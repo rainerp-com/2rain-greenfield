@@ -1,7 +1,7 @@
 # BUILDER-DRAFT-2 — Check the previewed release before saving a staff proposal
 
-Status: Combined CI passed at c18d20327. PR #282 merged. Requires PR #283 before integration.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49062797647
+Status: PRs #282 and #283 merged. The generation check and Save draft are undergoing combined testing.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49067562382
 
 ## Claims
 
@@ -23,6 +23,8 @@ CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49062
 
 ## Gates
 
+- [The service checks passed together](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49062797647) before adding the form. [PR #283](https://github.com/rainerp-com/2rain-greenfield/pull/283) merged with the same staff grant check.
+
 - TypeScript, lint, formatting and focused tests passed. Astra confirmed the service handoff at e6d88f6d1 conditional on #283. The local integration with #282 and #283 at c18d20327 passed all 19 approval tests, including revoked reuse. The full run above targets that combined candidate.
 - The tests submit different identities and generation values. They do not simulate a swap during compilation.
 
@@ -32,7 +34,7 @@ Run `node --import tsx --test test/postgres/release-approval.test.ts`. The produ
 
 ## Filed
 
-- The Builder screen is still preview-only. The host needs to pass the reviewed patch and generation over a restricted staff path. Approval and activation stay separate.
+- [Save draft](BUILDER-SAVE-1.md) uses this check in a signed-in test host. The pilot launcher still needs a restricted writer. Approval and activation stay separate.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"BUILDER-DRAFT-2","base":"a1197d50723299e833efb131ae537148397f2ec0","head":"e6d88f6d11d556de63778c400ce3e2a8fa8890b8","changedPaths":["packages/postgres-provider/src/customization-service.ts","packages/postgres-provider/src/request-context.ts","test/evidence/BUILDER-DRAFT-2.expected-red.json","test/helpers/staff-decision-checks.ts"],"symbols":[{"path":"packages/postgres-provider/src/customization-service.ts","name":"matchesStaffPreview"},{"path":"packages/postgres-provider/src/request-context.ts","name":"isStaffRequest"},{"path":"test/helpers/staff-decision-checks.ts","name":"checkStaffCustomizationWriter"}]}

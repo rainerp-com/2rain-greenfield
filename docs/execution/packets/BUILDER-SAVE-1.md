@@ -1,7 +1,7 @@
 # BUILDER-SAVE-1 — Save the reviewed staff field as a proposal
 
 Status: Browser and database proof complete. Integrated CI pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49064939078
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49067562382
 
 ## Claims
 
@@ -24,6 +24,8 @@ CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49064
 - [Both mutation controls passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49064935796). A changed review token and a different field label are refused independently.
 
 ## Gates
+
+- [The first combined run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49064939078) caught one missing entry in the shell button inventory. At 59587a54e all eight tour tests pass locally with the Save draft button counted. The [hosted Chromium journey](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49065890638) also passed.
 
 - The PostgreSQL test checked the proposed revision, staff identity, unchanged active pointer, failed requests and retry on the second ERP instance. TypeScript, lint, formatting and message checks passed. The full run above targets 3fdae67c5.
 - The additional Chromium journey passed locally at d98a59c3d. A passkey sign-in reached the Builder, saved one proposal, returned to the live record and saw the original fields. GET and Preview each used three transactions and 26 statements. Astra passed the combined diff in a static read.
