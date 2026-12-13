@@ -859,7 +859,7 @@ test('document relief preserves pre-swap frozen facts across open and exhausted 
     '17.008',
     '999999999999999.999',
   ]) {
-    for (const otherCost of ['0.025', '0', null]) {
+    for (const otherCost of ['0.025', '0', '1.001']) {
       for (const currency of ['CAD', 'USD']) {
         for (const quantity of ['-0.5', '-1', '-2', '-3']) {
           const prices = costs([
@@ -895,7 +895,7 @@ test('document relief preserves pre-swap frozen facts across open and exhausted 
   assert.equal(cases.length, 144);
   assert.equal(
     createHash('sha256').update(JSON.stringify(cases)).digest('hex'),
-    'b3762c176e66b9e8971edd5371706f797803e6c308634df2fbb25b44c79d5ecf',
+    'ec9d5a3ddf36fe7abece817f0890e0f5154efa0324cbf2e42b7fda474deb48ef',
     'allocation changed a frozen fact',
   );
 });
