@@ -38,8 +38,10 @@ those operations to receive seven, ship three and reconcile four on hand, includ
 [A configured purchase receipt](packets/ORDER-STOCK-BOOKS-1.md) posted CAD 22.75 exactly once.
 Its [full reversal](packets/ORDER-STOCK-REVERSE-1.md) cleared stock, inventory value and the original clearing claim on retry.
 [Shared stock cost allocation](packets/INV-ENGINE-ALLOCATE.md) passed local comparisons against the prior implementation.
-Next prove the shipment accounting path and bind fields, state and posting rules to a selected
-record graph. These tests use supplied records, master data and permissions. Owner setup from
+The [shared implementation](packets/INV-ENGINE-SHARE-1.md) passed the module guard. The [costing engine](packets/INV-COST-MIRROR-1.md)
+refuses reversal while later issues remain outstanding. [Stock line fields](packets/ORDER-STOCK-FIELDS-1.md)
+can select item, quantity and unit in storage tests. Publish those choices with the selected graph and
+bind state and posting rules. Prove the shipment journal and reversal against the original movements. These tests use supplied records, master data and permissions. Owner setup from
 blank and both complete reconciled cycles remain open.
 Continue the owner-built purchase and sales cycles in parallel with signed-in publishing.
 Keep the combined issue and application screen pending until it presents the target in

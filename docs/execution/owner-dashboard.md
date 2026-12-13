@@ -23,8 +23,12 @@
 
 **What passed since the last update**
 
+- **[Local demo restored](audits/RENTAL-CUSTOMIZE-GAPS.md).** We replayed six saved changes in a new demo company. Delivery, check-in, repair and both draft invoice amounts passed again. A browser confirmed a parts slip for one seal kit. The balance went from 10 to 9. The previous temporary database was lost, so these are new records.
+- **[Separate fields for buying and selling](https://github.com/rainerp-com/2rain-greenfield/commit/499df93210b411a9aa6c63707d92bf4da08111a2).** Both stock readers selected a different item, quantity and unit on their own document lines. The tests supply the mapping. Publishing it from Customize remains open.
+- **[Moving-average reversal check](https://github.com/rainerp-com/2rain-greenfield/commit/a439a4625ec419d3d8e37ea971673d1630d3d9dc).** The costing engine now refuses to undo a receipt while a later issue remains outstanding for that item and currency. This check still needs to reach the shipment writer.
+
 - **[Shared stock costing](https://github.com/rainerp-com/2rain-greenfield/commit/1813092bde074cf0581f9adfe3cf90dc03187e29).** Document issues now use the shared engine to distribute cents across lines in the test branch. All 144 comparison cases produced the same stored cost details as before. This is a step toward shipment accounting. The shipment journal remains open.
-- **[Combined checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49084676451)** cover the purchase and sale actions, signed-in publishing, recovery and shared costing. These changes are still in testing.
+- **[Combined checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49087527931)** cover the purchase and sale actions, signed-in publishing, recovery and shared costing. These changes are still in testing.
 
 - **[Separate order configurations merged](https://github.com/rainerp-com/2rain-greenfield/pull/286).** Each engine can distinguish two sets of records and actions in storage tests. The [full queue checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49080448641) passed. An owner still needs to define and publish those relationships through Customize.
 

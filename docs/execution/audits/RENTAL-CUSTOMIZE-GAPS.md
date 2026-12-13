@@ -1,5 +1,11 @@
 # RENTAL-CUSTOMIZE-GAPS · the rental + repair business built only through Customize
 
+## December 13 replay
+
+The temporary PostgreSQL container was lost. The original demo listener was restarted against a fresh database on the same local address. All six saved change sets activated on build `328051197`. The new fixture uses the same sample names with fresh record IDs.
+
+The booking went out and returned. The three-day draft agreed with the CAD 135 quote. The inspection generated the repair with the original customer and location. Its CAD 85 invoice stayed a draft and a repeated billing action was refused. Chromium confirmed one seal kit at the Calgary warehouse. The slip read **Taken** and the stock query returned 9 after opening at 10. A local backup captured this replay.
+
 ## Rental and repair rehearsal · December 12
 
 **The rental and repair workflow ran in a fresh local demo company.** The [setup test](../../../test/unit/rental-customize-discovery.test.ts) supplies reusable Customize declarations over the standard ERP base. The rehearsal grouped 39 changes into six change sets and called the real draft, approval and activation services programmatically. All six went live. Building the entire setup through the signed-in owner interface from an empty workspace remains unverified.

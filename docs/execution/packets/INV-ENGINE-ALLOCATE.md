@@ -1,7 +1,7 @@
 # INV-ENGINE-ALLOCATE — Share rounding and allocation when a document takes stock
 
 Status: Local comparisons passed. Hosted checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49084676451
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49087527931
 
 ## Claims
 

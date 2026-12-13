@@ -1,7 +1,7 @@
 # BUILDER-PENDING-1 — Keep competing drafts out of a pending storage change
 
 Status: Local PostgreSQL tests and two hosted mutation controls passed. Full checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49084676451
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49087527931
 
 ## Claims
 
