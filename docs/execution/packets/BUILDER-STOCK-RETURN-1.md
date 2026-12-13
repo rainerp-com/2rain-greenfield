@@ -1,6 +1,6 @@
 # BUILDER-STOCK-RETURN-1 — Put back a whole stock slip
 
-Status: Local checks passed. Hosted checks pending.
+Status: Full checks passed. Awaiting integration.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49161308057
 
 ## Claims
