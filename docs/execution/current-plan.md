@@ -6,6 +6,16 @@ Judge coverage by what an owner or the AI can assemble through Customize. Count 
 shipped engine, a compiled example and an owner-built workflow separately. Keep
 the current architecture. No new industry-specific screens. Messaging is parked.
 
+**Partial progress and payment evidence.** The [decimal line choice](packets/BUILDER-FRACTIONAL-1.md)
+and [linked progress record](packets/BUILDER-PROGRESS-CHOICE-1.md) passed staff publication.
+[Confirm and reopen](packets/BUILDER-PLAN-PROGRESS-1.md) use the original line. Neither changes physical stock.
+A [separate payment test](packets/BUILDER-LINE-BILLING-1.md) settled a charge on a configured
+outgoing request. Both open balances and receivables reached zero. The request used an installed
+configuration with test grants. Next, use posted receipts and shipments to reduce the planning
+quantities, distinguish item base units from freely entered units, and connect the corresponding
+payable path. Keep both end-to-end counts at zero until the stock and accounts reconcile on
+the same owner-created documents.
+
 **[Stock field selection](packets/ORDER-FIELDS-RUNTIME-1.md) merged in [#289](https://github.com/rainerp-com/2rain-greenfield/pull/289).**
 The released receipt and shipment definitions select their own item, unit and quantity fields.
 The test reconciled seven received and three shipped to four on hand. The supplied document graph
