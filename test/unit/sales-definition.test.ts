@@ -1341,6 +1341,8 @@ test('outbound: one index keeps two complete action sets on their own storage gr
   assert.equal(resolve(original, second.shipment.entityId)?.binding, second);
 });
 
+import { postingReaderMatches } from '../../packages/canonical-model/src/document-posting-engines.js';
+import { QUANTITY_ENTRY_OPERATION_READER } from '../../packages/canonical-model/src/quantity-entry-schema.js';
 import { inboundActions } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import { receiptBinding } from '../../packages/postgres-provider/src/goods-receipt.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -1453,6 +1455,39 @@ test('released order actions select eleven renamed operations and refuse incompl
     );
     return altered;
   };
+  const outboundOnly = {
+    operations: catalog.operations.filter(
+      (o) =>
+        o.orderAction &&
+        members.slice(6).some((_, i) => o.operationId === configured(i + 6)),
+    ),
+  };
+  assert.ok(orderActionCatalog(outboundOnly)?.outbound);
+  assert.equal(
+    postingReaderMatches(
+      outboundOnly,
+      QUANTITY_ENTRY_OPERATION_READER,
+      ORDER_ACTION_OPERATION_READER,
+    ),
+    true,
+  );
+  assert.equal(
+    postingReaderMatches(
+      outboundOnly,
+      QUANTITY_ENTRY_OPERATION_READER,
+      ORDER_ACTION_OPERATION_READER - 1,
+    ),
+    false,
+    'quantity entry masked the order reader',
+  );
+  const legacyCollision = change(0, (o) => {
+    o.operationId = operation('shipment_post');
+  });
+  assert.equal(
+    orderActionCatalog(legacyCollision),
+    null,
+    'another engine claimed a legacy ID',
+  );
   const partial = change(2, (o) => {
     delete o.orderAction;
   });

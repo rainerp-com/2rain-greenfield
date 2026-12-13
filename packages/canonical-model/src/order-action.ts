@@ -163,9 +163,12 @@ export function orderActionCatalog(
         return null;
     }
     if (
-      Object.entries(members).some(
-        ([other, { legacyOperation: name }]) =>
-          other !== action && op.operationId === ns + ':operation.' + name,
+      Object.entries(routes).some(([direction, contract]) =>
+        Object.entries(contract.members).some(
+          ([other, member]) =>
+            (direction !== flow || other !== action) &&
+            op.operationId === ns + ':operation.' + member.legacyOperation,
+        ),
       )
     )
       return null;

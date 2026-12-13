@@ -1,3 +1,4 @@
+import { QUANTITY_ENTRY_OPERATION_READER } from './quantity-entry-schema.js';
 import {
   hasStockAccounting,
   STOCK_ACCOUNTING_OPERATION_READER,
@@ -158,4 +159,22 @@ export function postingOperationReaderFloors(
   if (declaresProgressChain(revision))
     declared.push(PROGRESS_CHAIN_OPERATION_READER);
   return declared.length ? [Math.max(...declared, ...floors)] : floors;
+}
+
+/** All three admission points use the same rule. Older quantity-entry
+ * catalogs permitted several concurrent floors. They predate order actions,
+ * which require their exact reader even on a measured order. */
+export function postingReaderMatches(
+  revision: unknown,
+  concurrentFloor: number,
+  operationFloor: number,
+): boolean | undefined {
+  const floors = postingOperationReaderFloors(revision, concurrentFloor);
+  if (!floors.length) return undefined;
+  if (
+    concurrentFloor === QUANTITY_ENTRY_OPERATION_READER &&
+    !declaresOrderActions(revision)
+  )
+    return operationFloor >= QUANTITY_ENTRY_OPERATION_READER;
+  return floors.includes(operationFloor);
 }
