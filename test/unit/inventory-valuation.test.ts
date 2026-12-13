@@ -919,7 +919,7 @@ test('stock issues reserve the last cent for an exhausted item before sharing th
     { ...issue('6', '-1'), item: 'other' },
   ]);
   assert.deepEqual(
-    ['3', '4', '5', '6'].map((id) => result[id]!.components[0]!.minorDelta),
+    ['3', '4', '5', '6'].map((id) => result[id]!.components[0]?.minorDelta),
     ['-1', '0', '-1', '0'],
     'open stock took the last cent of an exhausted item',
   );
