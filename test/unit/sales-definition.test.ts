@@ -1148,7 +1148,10 @@ async function secondOutboundGraph() {
     reservationOrderLine: 'reservation_order_line',
     shippedOrderLine: 'sales_order_shipped_order_line',
     balanceReservation: 'reservation_balance_reservation',
-  } satisfies Record<Exclude<keyof FulfillmentRoleIds, 'movement'>, string>;
+  } satisfies Record<
+    Exclude<keyof FulfillmentRoleIds, 'movement' | 'stockLineFields'>,
+    string
+  >;
   const copy = (key: keyof typeof links) => {
     const original = target.relations.find(
       (r) => r.relationId === 'northstar.app:relation.' + links[key],
