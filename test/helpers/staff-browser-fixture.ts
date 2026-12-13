@@ -1,4 +1,8 @@
-import { openCustomizationService } from '../../packages/postgres-provider/src/customization-service.js';
+import {
+  openCustomizationService,
+  type DraftOutcome,
+  type PostgresCustomizationService,
+} from '../../packages/postgres-provider/src/customization-service.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { execFile } from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -101,6 +105,11 @@ export interface BrowserStaffFixture {
   company: string;
   locationId: string;
   locationTable: string;
+  review?: {
+    runtime: pg.Pool;
+    saved: () => Extract<DraftOutcome, { status: 'drafted' }> | undefined;
+    prepare: PostgresCustomizationService['prepareStaffReview'];
+  };
 }
 export async function withStaffBrowser<T>(
   run: (fixture: BrowserStaffFixture) => Promise<T>,
@@ -267,7 +276,9 @@ export async function withStaffBrowser<T>(
         const rateKey = randomBytes(32);
         // The installer owns the service. Each ERP listener receives only
         // the draft method and still authenticates with the runtime role.
-        let draftStaffPreview;
+        let draftStaffPreview:
+          PostgresCustomizationService['draftStaffPreview'] | undefined;
+        let review: BrowserStaffFixture['review'];
         if (options.drafts) {
           const authoredPath = 'apps/web/release/app.authored.json';
           const authored = JSON.parse(await readFile(authoredPath, 'utf8'));
@@ -286,9 +297,24 @@ export async function withStaffBrowser<T>(
             writeInvariants: INVENTORY_WRITE_INVARIANTS,
           });
           cleanup.push(() => writer.close());
-          draftStaffPreview = writer.service.draftStaffPreview.bind(
-            writer.service,
-          );
+          // Observe the exact diff returned by the first real save, without
+          // re-drafting it later to compute the expected review.
+          let saved: Extract<DraftOutcome, { status: 'drafted' }> | undefined;
+          draftStaffPreview = async (...args) => {
+            const result = await writer.service.draftStaffPreview(...args);
+            if (result.status === 'drafted') saved ??= result;
+            return result;
+          };
+          const runtime = new pg.Pool({
+            ...connection,
+            user: 'north_star_runtime',
+          });
+          cleanup.push(() => runtime.end());
+          review = {
+            runtime,
+            saved: () => saved,
+            prepare: writer.service.prepareStaffReview.bind(writer.service),
+          };
         }
         const instances = [];
         for (let i = 0; i < 2; i++) {
@@ -320,6 +346,7 @@ export async function withStaffBrowser<T>(
           company: COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId,
           locationId,
           locationTable: location.physicalTableName,
+          ...(review ? { review } : {}),
         });
       } finally {
         for (const server of services) {

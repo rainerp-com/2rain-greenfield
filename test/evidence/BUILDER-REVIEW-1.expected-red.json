@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "BUILDER-REVIEW-1",
+  "entries": [
+    {
+      "name": "builder-review-author",
+      "claim": "A second authorized staff member cannot submit the original author's saved field.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "AND authored_by=$4 AND channel='visualBuilder' AND patch_kind='addField'",
+      "replacement": "AND $4::uuid IS NOT NULL AND channel='visualBuilder' AND patch_kind='addField'",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "staff save records exactly the reviewed field once across hosts without publishing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "staff save records exactly the reviewed field once across hosts without publishing",
+          "expected": "Missing expected rejection: another author submitted the field"
+        }
+      ]
+    },
+    {
+      "name": "builder-review-generation",
+      "claim": "Submission checks the full reviewed release generation under the workspace lock.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "if (!matchesStaffPreview(active, base)) throw stale();",
+      "replacement": "if (false) throw stale();",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "staff save records exactly the reviewed field once across hosts without publishing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "staff save records exactly the reviewed field once across hosts without publishing",
+          "expected": "Missing expected rejection: a stale release reached review"
+        }
+      ]
+    }
+  ]
+}

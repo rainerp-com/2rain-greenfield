@@ -109,6 +109,7 @@ import {
   reconcileInventoryScopeToPointer,
   withReleaseScopeLock,
   approveModuleRelease,
+  insertModuleReleasePreparation,
   approveReleaseWithoutStorageTransition,
   assertExactSwapTriggerEnabled,
   ensurePersistedRelease,
@@ -2549,6 +2550,160 @@ export class PostgresCustomizationService {
     };
   }
 
+  async #prepareStorage(
+    context: TrustedRequestContext,
+    identity: PersistedReleaseIdentity,
+  ) {
+    const preparationId = randomUUID() as MintedUuid;
+    const prepared = await this.#materializer().prepare({
+      context,
+      // Inside the approval's own default window (24 hours).
+      expiresAt: new Date(Date.now() + 23 * 60 * 60_000).toISOString(),
+      generationId: randomUUID(),
+      initiatedBy: context.principalId,
+      preparationId,
+      targetReleaseId: identity.releaseId,
+    });
+    return { prepared, preparationId };
+  }
+
+  /**
+   * Submit an author's saved field to the existing staff decision inbox.
+   * The service verifies and stages storage. Only a separate decision can
+   * create an approval. Neither the candidate nor the diff comes from the host.
+   */
+  async prepareStaffReview(
+    patchId: string,
+    actor: TrustedRequestContext,
+    preview: StaffPreviewBase,
+  ): Promise<{
+    readonly status: 'prepared';
+    readonly preparationId: MintedUuid;
+  }> {
+    const unavailable = () =>
+      new CustomizationServiceRefusal(
+        'CUSTOMIZE_CHANGE_NOT_FOUND',
+        'This saved field is unavailable.',
+      );
+    const stale = () =>
+      new CustomizationServiceRefusal(
+        'CUSTOMIZE_DRAFT_STALE',
+        'Reopen the Builder and review this change again.',
+      );
+    if (!isStaffRequest(actor) || !preview) throw unavailable();
+    const base = {
+      pointerId: preview.pointerId,
+      releaseId: preview.releaseId,
+      fence: preview.fence,
+    };
+    await this.#context(actor);
+    const pool = this.connection.runtimePool;
+    const authorize = async (client: pg.PoolClient) => {
+      await assertStaffCustomizationAuthor(client, actor);
+      const owned = await client.query(
+        `SELECT 1 FROM platform.customization_patches
+          WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3
+            AND authored_by=$4 AND channel='visualBuilder' AND patch_kind='addField'`,
+        [actor.tenantId, actor.environmentId, patchId, actor.principalId],
+      );
+      if (owned.rowCount !== 1) throw unavailable();
+    };
+    await withTrustedRequestTransaction(pool, actor, authorize);
+    return this.#locked(async (admin, context, active) => {
+      if (!matchesStaffPreview(active, base)) throw stale();
+      const record = await this.#patch(context, patchId);
+      if (
+        record.parentRevisionId !== active.revisionId ||
+        record.resultingReleaseId === active.releaseId
+      )
+        throw stale();
+      const { parent, candidate } = await this.#reproduce(
+        context,
+        active,
+        record,
+      );
+      if (storageElements(candidate.compiled).length === 0) throw unavailable();
+      const identity = await this.#identity(context, record.resultingReleaseId);
+      const binding = releaseDiffBinding(parent, candidate);
+      // A retry (including through another host) must never create another
+      // decision. Do not present an expired or consumed plan as pending.
+      const existing = await admin.query<{
+        preparation_id: MintedUuid;
+        pending: boolean;
+      }>(
+        `SELECT p.preparation_id,
+                g.state='PREPARED' AND g.expires_at > clock_timestamp()
+                AND p.canonical_diff_digest=$7 AND p.rendered_diff_evidence_digest=$8
+                AND p.reviewed_diff=$9
+                AND NOT EXISTS (SELECT FROM platform.release_approvals a
+                  WHERE (a.tenant_id,a.environment_id,a.preparation_id)=(p.tenant_id,p.environment_id,p.preparation_id)) AS pending
+           FROM platform.release_activation_preparations p
+           LEFT JOIN north_star_internal.module_storage_generations g
+             USING (tenant_id,environment_id,preparation_id)
+          WHERE p.tenant_id=$1 AND p.environment_id=$2 AND p.expected_pointer_id=$3
+            AND p.expected_release_id=$4 AND p.expected_fence=$5 AND p.target_release_id=$6`,
+        [
+          context.tenantId,
+          context.environmentId,
+          base.pointerId,
+          base.releaseId,
+          base.fence,
+          identity.releaseId,
+          Buffer.from(binding.canonicalDiffDigest, 'hex'),
+          Buffer.from(binding.renderedDigest, 'hex'),
+          binding.renderedText,
+        ],
+      );
+      if (existing.rows.length) {
+        await withTrustedRequestTransaction(pool, actor, authorize);
+        if (existing.rows.length !== 1 || !existing.rows[0]!.pending)
+          throw stale();
+        return {
+          status: 'prepared' as const,
+          preparationId: existing.rows[0]!.preparation_id,
+        };
+      }
+      await assertStoredComputationsOnEmptyTables(
+        this.connection.adminPool,
+        context,
+        parent,
+        candidate,
+      ).catch(refuseStoredComputationOnRows);
+      await assertExactSwapTriggerEnabled(admin);
+      await withTrustedRequestTransaction(pool, actor, authorize);
+      const { prepared, preparationId } = await this.#prepareStorage(
+        context,
+        identity,
+      );
+      await ensureReleaseAdmitted(
+        pool,
+        context,
+        identity,
+        candidate,
+        this.options.providerErrorMappings ?? [],
+        this.options.writeInvariants,
+        this.options.capabilityOperationExecutorFactories ?? [],
+        this.connection.adminPool,
+      );
+      // The session, policy epoch and ownership are checked inside the
+      // transaction that first makes this change visible to reviewers.
+      await withTrustedRequestTransaction(pool, actor, async (client) => {
+        await authorize(client);
+        await insertModuleReleasePreparation(
+          client,
+          actor,
+          active.pointer,
+          identity,
+          candidate.compiled,
+          prepared,
+          preparationId,
+          binding,
+        );
+      });
+      return { status: 'prepared' as const, preparationId };
+    });
+  }
+
   /**
    * The human approval of one drafted change on the release it was drafted
    * on. The approval binds the canonical diff digest and the digest of the
@@ -2672,16 +2827,10 @@ export class PostgresCustomizationService {
       } else {
         // As at boot: the inert part of the plan (a new table) is prepared
         // first, so the candidate's verification scenarios run against it.
-        const preparationId = randomUUID() as MintedUuid;
-        const prepared = await this.#materializer().prepare({
+        const { prepared, preparationId } = await this.#prepareStorage(
           context,
-          // Inside the approval's own default window (24 hours).
-          expiresAt: new Date(Date.now() + 23 * 60 * 60_000).toISOString(),
-          generationId: randomUUID(),
-          initiatedBy: context.principalId,
-          preparationId,
-          targetReleaseId: identity.releaseId,
-        });
+          identity,
+        );
         await admit();
         activationAttemptId = await approveModuleRelease(
           this.connection.runtimePool,

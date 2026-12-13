@@ -2522,10 +2522,10 @@ async function approveInitialRelease(
   );
 }
 
-export async function approveModuleRelease(
-  pool: pg.Pool,
+/** The caller owns the transaction, including any author grant check. */
+export async function insertModuleReleasePreparation(
+  client: pg.PoolClient,
   context: TrustedRequestContext,
-  approverContext: TrustedRequestContext,
   pointer: PointerState,
   target: PersistedReleaseIdentity,
   compiled: CompileSuccess,
@@ -2533,8 +2533,7 @@ export async function approveModuleRelease(
   preparationId: MintedUuid,
   diffBinding: ReleaseDiffBinding,
   freshTenantBinding?: FreshTenantPreparationBinding,
-  customizationUpgradeId?: MintedUuid,
-): Promise<MintedUuid> {
+): Promise<void> {
   // The approver's diff and the plan the executor prepared are one plan.
   if (
     diffBinding.transitionPlanDigest === null ||
@@ -2547,9 +2546,8 @@ export async function approveModuleRelease(
     );
   }
   const receiptId = minted(randomUUID());
-  await withTrustedRequestTransaction(pool, context, async (client) => {
-    await client.query(
-      `INSERT INTO platform.transition_preparation_receipts (
+  await client.query(
+    `INSERT INTO platform.transition_preparation_receipts (
          tenant_id, environment_id, receipt_id, receipt_version,
          source_release_id, source_manifest_root, target_release_id,
          target_manifest_root, transition_scope, storage_domain_id,
@@ -2565,43 +2563,70 @@ export async function approveModuleRelease(
          $10,$11,'REVERSIBLE','SATISFIED',true,$12,$13,'APPLIED',true,
          $14,'ALLOW','REVERSIBLE',$15,$16,$17,'APPLIED',$18
        )`,
-      [
-        context.tenantId,
-        context.environmentId,
-        receiptId,
-        TRANSITION_PREPARATION_RECEIPT_V2_VERSION,
-        pointer.releaseId,
-        Buffer.from(prepared.sourceManifestRoot),
-        target.releaseId,
-        Buffer.from(prepared.targetManifestRoot),
-        prepared.generationNumber,
-        COMPILER_TRANSITION_FACTS_VERSION,
-        digest('module-compiler-facts', compiled.releaseRoot),
-        EXECUTOR_APPLIED_STATE_EVIDENCE_V2_VERSION,
-        digest('module-executor-evidence', compiled.releaseRoot),
-        TRANSITION_COMPATIBILITY_POLICY_V2_VERSION,
-        prepared.generationId,
-        Buffer.from(prepared.preparedSubsetDigest),
-        Buffer.from(prepared.remainingPlanDigest),
-        prepared.dataState,
-      ],
-    );
-    await insertReleasePreparation(client, {
-      bindingKind: 'RELEASE_DIFF',
-      bindingVersion: RELEASE_DIFF_BINDING_VERSION,
-      compiled,
-      context,
-      diffBinding,
-      evidenceId: target.evidenceId,
-      ...(freshTenantBinding ? { freshTenantBinding } : {}),
-      pointer,
-      preparationId,
+    [
+      context.tenantId,
+      context.environmentId,
       receiptId,
-      sourceRoot: Buffer.from(prepared.sourceManifestRoot),
-      targetReleaseId: target.releaseId,
-      transitionPlanDigest: Buffer.from(prepared.transitionPlanDigest),
-    });
+      TRANSITION_PREPARATION_RECEIPT_V2_VERSION,
+      pointer.releaseId,
+      Buffer.from(prepared.sourceManifestRoot),
+      target.releaseId,
+      Buffer.from(prepared.targetManifestRoot),
+      prepared.generationNumber,
+      COMPILER_TRANSITION_FACTS_VERSION,
+      digest('module-compiler-facts', compiled.releaseRoot),
+      EXECUTOR_APPLIED_STATE_EVIDENCE_V2_VERSION,
+      digest('module-executor-evidence', compiled.releaseRoot),
+      TRANSITION_COMPATIBILITY_POLICY_V2_VERSION,
+      prepared.generationId,
+      Buffer.from(prepared.preparedSubsetDigest),
+      Buffer.from(prepared.remainingPlanDigest),
+      prepared.dataState,
+    ],
+  );
+  await insertReleasePreparation(client, {
+    bindingKind: 'RELEASE_DIFF',
+    bindingVersion: RELEASE_DIFF_BINDING_VERSION,
+    compiled,
+    context,
+    diffBinding,
+    evidenceId: target.evidenceId,
+    ...(freshTenantBinding ? { freshTenantBinding } : {}),
+    pointer,
+    preparationId,
+    receiptId,
+    sourceRoot: Buffer.from(prepared.sourceManifestRoot),
+    targetReleaseId: target.releaseId,
+    transitionPlanDigest: Buffer.from(prepared.transitionPlanDigest),
   });
+}
+
+export async function approveModuleRelease(
+  pool: pg.Pool,
+  context: TrustedRequestContext,
+  approverContext: TrustedRequestContext,
+  pointer: PointerState,
+  target: PersistedReleaseIdentity,
+  compiled: CompileSuccess,
+  prepared: Awaited<ReturnType<PostgresModuleStorageMaterializer['prepare']>>,
+  preparationId: MintedUuid,
+  diffBinding: ReleaseDiffBinding,
+  freshTenantBinding?: FreshTenantPreparationBinding,
+  customizationUpgradeId?: MintedUuid,
+): Promise<MintedUuid> {
+  await withTrustedRequestTransaction(pool, context, (client) =>
+    insertModuleReleasePreparation(
+      client,
+      context,
+      pointer,
+      target,
+      compiled,
+      prepared,
+      preparationId,
+      diffBinding,
+      freshTenantBinding,
+    ),
+  );
   return createApproval(
     pool,
     context,

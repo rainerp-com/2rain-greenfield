@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { request } from 'node:https';
 import test from 'node:test';
+import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { csrf, digest, secret } from '../../apps/api/src/staff-protocol.js';
 import {
   withStaffBrowser,
@@ -16,13 +18,21 @@ import { holding, settle, waiters } from '../helpers/write-fence-race.js';
 
 // The separate Playwright journey enrolls and authenticates with a passkey.
 // Use the same two TLS listeners and the same protected staff session path here.
-async function ownerSession({ pool, realm }: BrowserStaffFixture) {
-  const handle = secret();
+async function ownerSession(f: BrowserStaffFixture) {
+  const { pool, realm } = f;
   const { rows } = await pool.query<{ principal_id: string }>(
     "UPDATE platform.staff_accounts SET status='active' WHERE tenant_id=$1 AND environment_id=$2 AND display_name='Pilot owner' RETURNING principal_id",
     [realm.tenantId, realm.environmentId],
   );
   assert.equal(rows.length, 1);
+  return sessionFor(f, rows[0]!.principal_id);
+}
+
+async function sessionFor(
+  { pool, realm }: BrowserStaffFixture,
+  principal: string,
+) {
+  const handle = secret();
   await pool.query(
     `INSERT INTO platform.staff_sessions(tenant_id,environment_id,principal_id,family_id,method,assurance,authenticated_at,last_activity,absolute_deadline,
       identity_digest,application_digest,handoff_deadline,browser_binding)
@@ -30,7 +40,7 @@ async function ownerSession({ pool, realm }: BrowserStaffFixture) {
     [
       realm.tenantId,
       realm.environmentId,
-      rows[0]!.principal_id,
+      principal,
       randomUUID(),
       digest(secret()),
       digest(handle),
@@ -99,6 +109,8 @@ async function snapshot({ pool, locationTable }: BrowserStaffFixture) {
     'platform.app_package_revisions',
     'platform.tenant_releases',
     'platform.tenant_release_admissions',
+    'north_star_internal.module_storage_generations',
+    'platform.transition_preparation_receipts',
     'platform.release_activation_preparations',
     'platform.release_activation_attempts',
     'platform.release_approvals',
@@ -470,6 +482,137 @@ test('staff save records exactly the reviewed field once across hosts without pu
         live.html,
         /Dock instructions/u,
         'the draft appeared on the live record',
+      );
+
+      // Preparing a human review is a separate command. Its caller must
+      // own the proposal, even when another author has the same grant.
+      const review = f.review;
+      assert.ok(review);
+      const draft = review.saved();
+      assert.ok(draft);
+      const { tenantId, environmentId } = realm;
+      const enter = (handle: string) =>
+        staffRequestEntry(review.runtime, () => ({
+          tenantId,
+          environmentId,
+          digest: digest(handle),
+          foreground: false,
+        })).enter({});
+      const other = randomUUID();
+      await pool.query(
+        "INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status) VALUES($1,$2,$3,$4,'Other author','attended','active')",
+        [tenantId, environmentId, other, randomBytes(32)],
+      );
+      const joined = await pool.query(
+        `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id)
+         SELECT tenant_id,environment_id,role_id,gen_random_uuid(),$3
+           FROM platform.current_policy_roles WHERE tenant_id=$1 AND environment_id=$2 AND role_key='preview-author'`,
+        [tenantId, environmentId, other],
+      );
+      assert.equal(joined.rowCount, 1);
+      const otherActor = await enter(await sessionFor(f, other));
+      const actor = await enter(session);
+      const base = await readVerifiedServing(review.runtime, actor);
+      assert.ok(base);
+      const beforeReview = await snapshot(f);
+      // Verification executes scenarios in a different workspace in the same
+      // physical tables. Compare every row version in the serving workspace.
+      const liveLocations = async () =>
+        (
+          await pool.query(
+            `SELECT xmin::text, ctid::text FROM north_star_module.${f.locationTable}
+          WHERE tenant_id=$1 AND environment_id=$2 ORDER BY 1, 2`,
+            [tenantId, environmentId],
+          )
+        ).rows;
+      const originalLocations = await liveLocations();
+      assert.ok(originalLocations.length > 0);
+      const wrongAuthor = () =>
+        assert.rejects(
+          review.prepare(draft.patchId, otherActor, base),
+          {
+            code: 'CUSTOMIZE_CHANGE_NOT_FOUND',
+          },
+          'another author submitted the field',
+        );
+      const stale = async () => {
+        for (const generation of [
+          { ...base, pointerId: randomUUID() },
+          { ...base, releaseId: randomUUID() },
+          { ...base, fence: base.fence - 1 },
+        ]) {
+          await assert.rejects(
+            review.prepare(draft.patchId, actor, generation),
+            { code: 'CUSTOMIZE_DRAFT_STALE' },
+            'a stale release reached review',
+          );
+        }
+      };
+      await wrongAuthor();
+      await stale();
+      assert.deepEqual(
+        await snapshot(f),
+        beforeReview,
+        'refused preparation wrote rows',
+      );
+
+      const prepare = () => review.prepare(draft.patchId, actor, base);
+      const prepared = await prepare();
+      assert.equal(prepared.status, 'prepared');
+      const terms = await pool.query(
+        `SELECT north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS review
+         FROM platform.release_activation_preparations
+         WHERE tenant_id=$1 AND environment_id=$2 AND target_release_id=$3`,
+        [tenantId, environmentId, draft.releaseId],
+      );
+      assert.equal(terms.rowCount, 1);
+      const persisted = terms.rows[0].review;
+      assert.ok(persisted);
+      assert.equal(persisted.preparation, prepared.preparationId);
+      assert.equal(persisted.candidate, draft.releaseId);
+      assert.equal(persisted.root, draft.releaseRoot);
+      assert.equal(persisted.source, base.releaseId);
+      assert.equal(persisted.pointer, base.pointerId);
+      assert.equal(persisted.fence, String(base.fence));
+      assert.equal(persisted.diff, draft.renderedDiff);
+      assert.equal(persisted.diffDigest, draft.canonicalDiffDigest);
+      assert.equal(persisted.renderedDiffDigest, draft.renderedDigest);
+      assert.equal(persisted.patches.length, 1);
+      assert.equal(persisted.patches[0].patch, draft.patchId);
+      assert.equal(persisted.patches[0].author, actor.principalId);
+      assert.deepEqual(
+        persisted.patches[0].change,
+        savedPatch.rows[0]!.payload,
+      );
+      const pending = await snapshot(f);
+      assert.deepEqual(
+        await liveLocations(),
+        originalLocations,
+        'preparing a review changed live locations',
+      );
+      for (const table of [
+        'platform.customization_patches',
+        'platform.release_activation_attempts',
+        'platform.release_approvals',
+        'platform.release_activation_history',
+        'platform.active_release_pointers',
+      ])
+        assert.deepEqual(
+          pending[table],
+          beforeReview[table],
+          'preparing a review changed ' + table,
+        );
+      await wrongAuthor();
+      await stale();
+      assert.deepEqual(await prepare(), prepared);
+      assert.deepEqual(await snapshot(f), pending, 'review retry wrote rows');
+      assert.equal((await grant.revoke()).rowCount, 1);
+      const afterRevoke = await snapshot(f);
+      await assert.rejects(prepare(), /customization author grant required/);
+      assert.deepEqual(
+        await snapshot(f),
+        afterRevoke,
+        'revoked retry wrote rows',
       );
     },
     { drafts: true },
