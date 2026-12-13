@@ -1,7 +1,7 @@
 # ORDER-STOCK-REVERSE-1 — Reverse a configured receipt against its original journal
 
-Status: Local PostgreSQL check passed. Hosted integration pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49083852940
+Status: Local PostgreSQL check passed. Full checks passed on the integrated tree. Queue pending.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49093476899
 
 ## Claims
 
@@ -20,6 +20,8 @@ A purchase receipt for CAD 22.75 debits inventory and credits clearing. A second
 The test requires a stored movement of minus seven joined to the original transaction, exact retirement and inverse journal. It reads seven then zero on hand. The reconciliation must return a CAD row with zero fact value, inventory, held value, outstanding entitlement, clearing and difference.
 
 ## Gates
+
+Astra accepted the integration at `9a9757f1a` with the unit split and signed-in draft changes on main. The earlier full run passed. The pull request run timed out in the former combined unit suite. Both split suites keep executed-file checks.
 
 Astra accepted `77fcff6a4`. The focused PostgreSQL case passed in 164 seconds. The integrated branch includes the [release](ORDER-RELEASE-1.md), [stock movements](ORDER-STOCK-1.md) and [receipt posting](ORDER-STOCK-BOOKS-1.md) checks.
 
