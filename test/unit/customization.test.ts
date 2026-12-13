@@ -4711,4 +4711,24 @@ test('signed-in money columns share one required document currency and preserve 
       1200,
     ),
   );
+  const { projectionPayload } = await import('../compiler/helpers.js');
+  const final = parseSerializedRelease(compiled.steps.at(-1)!.release);
+  const manifest = projectionPayload<{
+    documentGenerations: readonly import('../../packages/canonical-model/src/document-generation.js').DocumentGenerationDeclaration[];
+  }>(final.compiled, PROJECTION_FAMILY_IDS.surfaceManifest);
+  const bills = manifest.documentGenerations.filter(
+    (entry) =>
+      entry.target.kind === 'bill' &&
+      entry.target.documentEntityId === 'northstar.app:entity.custom_invoice',
+  );
+  assert.equal(bills.length, 1, 'expected one compiled billing action');
+  const action = bills[0]!.target;
+  assert.ok(action.kind === 'bill');
+  assert.equal(action.counterpartyRelationId, charge.customer);
+  assert.deepEqual(action.currency, charge.currency);
+  assert.equal(
+    action.lines.amountFieldId,
+    charge.amount,
+    'charge was replaced in the compiled billing action',
+  );
 });

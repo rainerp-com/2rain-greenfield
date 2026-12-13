@@ -16,7 +16,7 @@
         {
           "file": "test/unit/customization.test.ts",
           "name": "signed-in money columns share one required document currency and preserve the exact amount roles",
-          "expected": "every amount needs the same required header currency"
+          "expected": "missing the signed-in money choice"
         }
       ]
     },

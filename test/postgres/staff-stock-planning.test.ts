@@ -396,7 +396,9 @@ test('an owner publishes independent supply and demand plans through signed-in d
         const role = local === incoming ? 'supplier' : 'customer';
         const rate = local === incoming ? '3.25' : '5.5';
         const currency = local === incoming ? 'CAD' : 'USD';
-        const amount = local === incoming ? '32.5' : '33';
+        // Deliberately differ from quantity times rate. The entered amount
+        // must survive even if the author also chose a numeric rate.
+        const amount = local === incoming ? '32.47' : '33.06';
         await invoke('party_create', {
           recordId: partner,
           values: {
