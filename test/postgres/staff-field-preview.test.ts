@@ -1017,6 +1017,32 @@ test('a separate passkey reviewer approves one pending field and activation chan
       assert.equal(before.status, 200);
       assert.match(before.html, /North depot/u);
       assert.doesNotMatch(before.html, /Delivery reference/u);
+      // Serving can lag a physical swap. At this cut the verifier kernel has
+      // not even been constructed, so neither swap nor verification is due.
+      const assertUnswapped = async () => {
+        const pointer = await pool.query(
+          `SELECT p.xmin::text, p.ctid::text FROM platform.active_release_pointers p
+            WHERE (p.tenant_id,p.environment_id,p.pointer_id,p.release_id,p.fence)=($1,$2,$3,$4,$5)
+              AND NOT EXISTS (SELECT FROM platform.release_activation_swap_receipts s
+                WHERE (s.tenant_id,s.environment_id,s.activation_attempt_id)=($1,$2,$6))
+              AND NOT EXISTS (SELECT FROM platform.release_activation_verification_receipts v
+                WHERE (v.tenant_id,v.environment_id,v.activation_attempt_id)=($1,$2,$6))`,
+          [
+            realm.tenantId,
+            realm.environmentId,
+            base.pointerId,
+            base.releaseId,
+            base.fence,
+            result.attempt,
+          ],
+        );
+        assert.deepEqual(
+          pointer.rows,
+          approved['platform.active_release_pointers'],
+          'the pointer or decision changed before the approved retry',
+        );
+      };
+      await assertUnswapped();
       const alternate = await insertEquivalentPatch(f, actor, draft.patchId);
       await assert.rejects(
         review.activate(alternate),
@@ -1052,6 +1078,7 @@ test('a separate passkey reviewer approves one pending field and activation chan
         review.activate(draft.patchId),
         /test cut before verifier handoff/,
       );
+      await assertUnswapped();
       const ready = await storage();
       assert.equal(
         ready.length,
@@ -1068,6 +1095,7 @@ test('a separate passkey reviewer approves one pending field and activation chan
         { code: 'CUSTOMIZE_NOT_APPROVED' },
         'another patch resumed an interrupted approval',
       );
+      await assertUnswapped();
       const changed = await review.activate(draft.patchId);
       assert.equal(changed.status, 'activated');
       const live = await readVerifiedServing(review.runtime, actor);
