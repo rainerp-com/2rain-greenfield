@@ -1,6 +1,6 @@
 # BUILDER-DRAFT-1 — Check staff author access on draft retries
 
-Status: Focused PostgreSQL proof complete. Full CI and integration pending.
+Status: Full CI passed at 85d82ca4f. PR and queue checks pending.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49059749588
 
 ## Claims
