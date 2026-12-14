@@ -6443,6 +6443,21 @@ test('a signed priced supply receipt uses its own unit cost and currency without
       false,
       'replayed a substituted ' + key,
     );
+    if (key === 'unitCost') {
+      // The declarative editor can bind a different required decimal.
+      // Approval must name what that operation actually reads.
+      const alternative = await compileInSandbox(
+        sandboxRequest([source, patch(changed)]),
+      );
+      assert.ok(alternative.status === 'compiled');
+      const approval = alternative.steps.at(-1)!.rendered.text;
+      assert.ok(
+        approval.includes(
+          'Each line uses its Estimate and the document Currency for stock valuation',
+        ) && !approval.includes('Each line uses its Unit cost'),
+        'approval hid the configured cost column',
+      );
+    }
     Reflect.deleteProperty(step.receiveStock, key);
     assert.equal(
       parseCustomizationPatch(changed).status,
@@ -6479,11 +6494,12 @@ test('a signed priced supply receipt uses its own unit cost and currency without
     normalizedDefinitionBytes,
   );
   assert.ok(model.languageVersion === 'v6');
+  const definition: V6NormalizedApplicationPackage = model;
   for (const [id, label, kind] of [
     [unitCost, 'Unit cost', 'exactDecimalFieldType'],
     [currency, 'Currency', 'textFieldType'],
   ] as const) {
-    const field = model.fields.find((f) => f.fieldId === id);
+    const field = definition.fields.find((f) => f.fieldId === id);
     assert.equal(field?.presence, 'required', label + ' was optional');
     assert.equal(field.label, label);
     assert.equal(field.fieldType.kind, kind);
@@ -6548,7 +6564,7 @@ test('a signed priced supply receipt uses its own unit cost and currency without
   assert.equal(read.hostItemRelationId, plan.item);
   assert.equal(read.takenState, 'northstar.app:state.custom_arrivals_received');
   for (const name of ITEM_FLOW_LISTS) {
-    const surface = model.surfaces.find(
+    const surface = definition.surfaces.find(
       (s) => s.surfaceId === 'northstar.app:surface.' + name,
     );
     assert.ok(surface && 'list' in surface && surface.list?.figures);

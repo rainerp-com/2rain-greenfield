@@ -2458,9 +2458,15 @@ function lineStockSentences(
       const header = (block.header as Json).entity;
       const label =
         to.entities.find((e) => e.entityId === header)?.label ?? header;
+      const roleLabel = (role: 'unitCost' | 'currency') => {
+        const id = (block.roles as Json)[role];
+        return String(
+          to.fields.find((field) => field.fieldId === id)?.label ?? id,
+        );
+      };
       out.push(
         block.bindingVersion === 'documentStock/v5'
-          ? `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location. Each line uses its Unit cost and the document Currency for stock valuation, without creating a supplier bill or journal entry.`
+          ? `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location. Each line uses its ${roleLabel('unitCost')} and the document ${roleLabel('currency')} for stock valuation, without creating a supplier bill or journal entry.`
           : `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location without a cost or journal entry.`,
       );
       continue;

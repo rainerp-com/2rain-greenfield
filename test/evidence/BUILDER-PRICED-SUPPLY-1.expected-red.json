@@ -163,6 +163,24 @@
           "expected": "owner could bind a receipt without the source line grant"
         }
       ]
+    },
+    {
+      "name": "builder-valued-bound-label",
+      "claim": "Name the actual cost input for an alternate declarative binding.",
+      "file": "packages/customization/src/render.ts",
+      "original": "Each line uses its ${roleLabel('unitCost')}",
+      "replacement": "Each line uses its Unit cost",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "approval hid the configured cost column"
+        }
+      ]
     }
   ]
 }

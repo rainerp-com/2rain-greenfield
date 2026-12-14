@@ -131,7 +131,8 @@ export function receiveLifecycleStock(
       'Require a receipt time and a quantity and unit on every line.',
     );
 
-  const priced = choice.unitCost !== undefined;
+  const { unitCost } = choice;
+  const priced = unitCost !== undefined;
   if (
     priced &&
     (!choice.currency ||
@@ -142,8 +143,8 @@ export function receiveLifecycleStock(
           d.entityId === header &&
           d.logicalType === 'currencyCode',
       ) ||
-      choice.unitCost === choice.quantity ||
-      !required(line, choice.unitCost, 'exactDecimalFieldType'))
+      unitCost === choice.quantity ||
+      !required(line, unitCost, 'exactDecimalFieldType'))
   )
     return invalid(
       'Require a currency on the document and a separate unit cost on each line.',
