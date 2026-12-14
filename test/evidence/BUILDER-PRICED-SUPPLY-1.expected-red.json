@@ -199,6 +199,24 @@
           "expected": "different valuation bindings produced identical approval terms"
         }
       ]
+    },
+    {
+      "name": "builder-valued-money",
+      "claim": "Refuse a price denominated independently of the document currency.",
+      "file": "packages/customization/src/apply/lifecycle-receive.ts",
+      "original": "d.fieldId === unitCost && d.logicalType !== 'decimal'",
+      "replacement": "d.fieldId === unitCost && d.logicalType === 'quantity'",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "a fixed currency amount was treated as a price in the receipt currency"
+        }
+      ]
     }
   ]
 }

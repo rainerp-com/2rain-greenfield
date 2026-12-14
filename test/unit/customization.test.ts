@@ -6465,6 +6465,29 @@ test('a signed priced supply receipt uses its own unit cost and currency without
       'a receipt omitted only ' + key,
     );
   }
+  const foreign = structuredClone(receipt);
+  const foreignLines = foreign.patches.find((p) => p.kind === 'addLineTable');
+  const priceIndex = foreignLines?.fields.findIndex(
+    (f) => f.label === 'Unit cost',
+  );
+  assert.ok(foreignLines && priceIndex !== undefined && priceIndex >= 0);
+  foreignLines.fields[priceIndex] = {
+    label: 'Unit cost',
+    required: true,
+    type: 'money',
+    currency: { kind: 'fixed', code: 'USD' },
+  };
+  const conflictingPrice = applyCustomizationPatches(
+    setup.authored,
+    [patch(foreign)],
+    undefined,
+    true,
+  );
+  assert.equal(
+    conflictingPrice.status === 'refused' && conflictingPrice.code,
+    'CUSTOMIZE_LINE_STOCK_INVALID',
+    'a fixed currency amount was treated as a price in the receipt currency',
+  );
   for (const change of [{ type: 'number' }, { precision: 37 }, { scale: 17 }]) {
     const changed = structuredClone(receipt);
     const lines = changed.patches.find((p) => p.kind === 'addLineTable');

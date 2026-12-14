@@ -144,10 +144,15 @@ export function receiveLifecycleStock(
           d.logicalType === 'currencyCode',
       ) ||
       unitCost === choice.quantity ||
+      // A money column may carry a different currency, and a measured
+      // quantity may carry a unit. Neither is a bare price in header currency.
+      list(authored, 'logicalFields').some(
+        (d) => d.fieldId === unitCost && d.logicalType !== 'decimal',
+      ) ||
       !required(line, unitCost, 'exactDecimalFieldType'))
   )
     return invalid(
-      'Require a currency on the document and a separate unit cost on each line.',
+      'Require a currency on the document and a separate decimal unit cost in that currency on each line.',
     );
 
   const invalidQuantity = requireBaseQuantity(authored, authored, line, {
