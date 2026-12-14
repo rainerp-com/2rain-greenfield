@@ -2044,25 +2044,28 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const referenceName = escapeHtml(reference?.label ?? '');
   const referenceType = linkType(reference);
   const stock = document?.stock;
-  const againstSupply = stock === 'receiveAgainstSupply';
+  const pricedReceipt = stock === 'receiveAgainstSupplyWithCost';
+  const againstSupply = stock === 'receiveAgainstSupply' || pricedReceipt;
   const againstLines = stock === 'receiveAgainstLines' || againstSupply;
   const receiving = stock === 'receive' || againstLines;
   const valuedPlan = stock === 'demandAndTakeWithCost';
   const combined = stock === 'demandAndTake' || valuedPlan;
   const planning = stock === 'supply' || stock === 'demand' || combined;
-  const stockTitle = againstSupply
-    ? 'Receive stock and reduce On order'
-    : againstLines
-      ? 'Receive stock against source lines'
-      : receiving
-        ? 'Receive stock'
-        : stock === 'supply'
-          ? 'Plan incoming stock'
-          : stock === 'demand'
-            ? 'Plan outgoing stock'
-            : combined
-              ? 'Plan outgoing stock and take from stock'
-              : 'Take from stock';
+  const stockTitle = pricedReceipt
+    ? 'Receive stock at actual cost and reduce On order'
+    : againstSupply
+      ? 'Receive stock and reduce On order'
+      : againstLines
+        ? 'Receive stock against source lines'
+        : receiving
+          ? 'Receive stock'
+          : stock === 'supply'
+            ? 'Plan incoming stock'
+            : stock === 'demand'
+              ? 'Plan outgoing stock'
+              : combined
+                ? 'Plan outgoing stock and take from stock'
+                : 'Take from stock';
   const costReview =
     'Review moving average cost and any uncovered quantity before confirming. Confirmation freezes known inventory costs. Uncovered quantities remain unpriced. ' +
     'By default, no cost journal is posted. With stock accounting, your company must enable each issue and return action separately. Missing costs block posting. The confirmation screen shows the effect on inventory and cost of sales. ' +
@@ -2078,7 +2081,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       (againstSupply
         ? 'The hold leaves On order unchanged. Only a confirmed receipt reduces On order by the quantity received on each open source line. '
         : '') +
-      'Confirm Receive stock to set the status to Received. This adds each quantity at its line’s Stock location without a cost. No journal entry is created. Companies using stock accounting cannot post this receipt.'
+      (pricedReceipt
+        ? 'Enter Currency on the receipt and Unit cost on each line. Both are required. Enter zero only for items received free of charge. Confirm Receive stock to set the status to Received and add stock at the actual cost. This creates no supplier bill or journal entry. '
+        : 'Confirm Receive stock to set the status to Received. This adds each quantity at its line’s Stock location without a cost. No journal entry is created. ') +
+      'Companies using stock accounting cannot post this receipt.'
     : planning
       ? `Each <strong>${referenceName}</strong> line counts its ${combined ? 'remaining' : 'full'} <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. ` +
         (combined
@@ -2126,7 +2132,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       format,
       description: lineFormatLabels[format],
     }));
-  const money = requiredFields.some((column) => column.format === 'money');
+  const money =
+    pricedReceipt || requiredFields.some((column) => column.format === 'money');
   switch (context.slot.slot) {
     case 'modeSwitch':
       return (
@@ -2177,6 +2184,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             : '') +
           (againstLines
             ? '<div><dt>Origin</dt><dd>Required link to the source line</dd></div>'
+            : '') +
+          (pricedReceipt
+            ? '<div><dt>Unit cost</dt><dd>Required decimal, zero or greater</dd></div>'
             : '') +
           (stockLimitName
             ? `<div><dt>${stockLimitName}</dt><dd>Required positive decimal</dd></div>`
@@ -2306,7 +2316,13 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 (plans.includes('receiveAgainstSupply') &&
                 requiredValue &&
                 headerReference
-                  ? `<option value="receiveAgainstSupply"${againstSupply ? ' selected' : ''}>Receive stock and reduce On order · Quantity only</option>`
+                  ? `<option value="receiveAgainstSupply"${stock === 'receiveAgainstSupply' ? ' selected' : ''}>Receive stock and reduce On order · Quantity only</option>`
+                  : '') +
+                (stockCostAvailable &&
+                plans.includes('receiveAgainstSupplyWithCost') &&
+                requiredValue &&
+                headerReference
+                  ? `<option value="receiveAgainstSupplyWithCost"${pricedReceipt ? ' selected' : ''}>Receive stock and reduce On order · Actual cost</option>`
                   : '') +
                 (plans.includes('supply')
                   ? `<option value="supply"${stock === 'supply' ? ' selected' : ''}>Plan incoming stock · On order</option>`

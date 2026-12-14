@@ -2448,7 +2448,8 @@ function lineStockSentences(
   for (const operation of to.operations ?? []) {
     const block = operation.documentPosting as Json | undefined;
     if (
-      block?.bindingVersion === 'documentStock/v4' &&
+      (block?.bindingVersion === 'documentStock/v4' ||
+        block?.bindingVersion === 'documentStock/v5') &&
       block.effect === 'receive' &&
       !(from.operations ?? []).some(
         (o) => o.operationId === operation.operationId,
@@ -2458,7 +2459,9 @@ function lineStockSentences(
       const label =
         to.entities.find((e) => e.entityId === header)?.label ?? header;
       out.push(
-        `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location without a cost or journal entry.`,
+        block.bindingVersion === 'documentStock/v5'
+          ? `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location. Each line uses its Unit cost and the document Currency for stock valuation, without creating a supplier bill or journal entry.`
+          : `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location without a cost or journal entry.`,
       );
       continue;
     }

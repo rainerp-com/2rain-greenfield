@@ -1,7 +1,10 @@
 import { requireBaseQuantity } from './item-flow.js';
 /** The normal lifecycle readies the document. Only the stock engine can
  * post it and reach Received, after a separate review of the frozen lines. */
-import { STOCK_RECEIVE_BINDING_VERSION } from '../../../canonical-model/src/document-posting-schema.js';
+import {
+  STOCK_RECEIVE_BINDING_VERSION,
+  STOCK_PRICED_RECEIVE_BINDING_VERSION,
+} from '../../../canonical-model/src/document-posting-schema.js';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { linkTarget, statePrecondition } from './editor.js';
@@ -128,6 +131,24 @@ export function receiveLifecycleStock(
       'Require a receipt time and a quantity and unit on every line.',
     );
 
+  const priced = choice.unitCost !== undefined;
+  if (
+    priced &&
+    (!choice.currency ||
+      !required(header, choice.currency, 'textFieldType') ||
+      !list(authored, 'logicalFields').some(
+        (d) =>
+          d.fieldId === choice.currency &&
+          d.entityId === header &&
+          d.logicalType === 'currencyCode',
+      ) ||
+      choice.unitCost === choice.quantity ||
+      !required(line, choice.unitCost, 'exactDecimalFieldType'))
+  )
+    return invalid(
+      'Require a currency on the document and a separate unit cost on each line.',
+    );
+
   const invalidQuantity = requireBaseQuantity(authored, authored, line, {
     item: choice.item,
     quantity: choice.quantity,
@@ -181,7 +202,9 @@ export function receiveLifecycleStock(
     precondition: statePrecondition(stateField, from),
     confirmation: 'humanRequired',
     documentPosting: {
-      bindingVersion: STOCK_RECEIVE_BINDING_VERSION,
+      bindingVersion: priced
+        ? STOCK_PRICED_RECEIVE_BINDING_VERSION
+        : STOCK_RECEIVE_BINDING_VERSION,
       engine,
       header: { entity: header },
       lines: { relation: lines },
@@ -189,7 +212,7 @@ export function receiveLifecycleStock(
       roles,
       options: {},
       effect: 'receive',
-      costing: 'quantityOnly',
+      ...(priced ? { costing: 'actual' } : { costing: 'quantityOnly' }),
     },
     effect: {
       kind: 'registeredCapabilityEffect',
