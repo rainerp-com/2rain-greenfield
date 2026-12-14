@@ -263,7 +263,7 @@ export async function staffFreshInflow(
           description: 'First request line',
           line_number: '1',
           requested: '5',
-          ...(booked && { unit_rate: '7', amount: '35.00' }),
+          ...(booked && { unit_rate: '7', amount: '35' }),
           unit: 'EA',
         },
         { parent: origin, product: item },

@@ -97,7 +97,7 @@
       "claim": "Consume the linked receipt rather than the order.",
       "file": "packages/canonical-model/src/posted-charge.ts",
       "original": "sourceRelation: deliveryRelationId,",
-      "replacement": "sourceRelation: rule.order.relationId,",
+      "replacement": "sourceRelation: source.deliveryParentRelationId,",
       "test": {
         "files": ["test/unit/document-match-customize.test.ts"],
         "namePattern": "a posted charge previews issue and void against the delivery allocation"
