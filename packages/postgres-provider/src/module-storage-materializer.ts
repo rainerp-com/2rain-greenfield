@@ -6796,9 +6796,7 @@ function searchVocabularyTriggers(
   ]
     .map((value) => `'${value.replaceAll("'", "''")}'`)
     .join(', ');
-  const columns = [
-    ...new Set(segments.map((segment) => segment.sourceColumn)),
-  ]
+  const columns = [...new Set(segments.map((segment) => segment.sourceColumn))]
     .map((column) => quoted(column))
     .join(', ');
   return (['insert', 'update'] as const).map((event) => ({
