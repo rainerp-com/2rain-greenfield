@@ -40,10 +40,10 @@
     },
     {
       "name": "priced-demand-books",
-      "claim": "Tell the owner that freezing costs does not post a journal.",
+      "claim": "Explain that posting requires separate company setup for each issue and return action.",
       "file": "apps/web/src/component-registry.ts",
-      "original": "No cost of sales journal is created.",
-      "replacement": "A cost of sales journal is created.",
+      "original": "By default, no cost journal is posted. With stock accounting, your company must enable each issue and return action separately.",
+      "replacement": "Confirming any valued slip posts a journal automatically.",
       "test": {
         "files": ["apps/web/test/surface-runtime-contract.test.ts"],
         "namePattern": "the Builder offers stock only on eligible previews and preserves the explicit choice"

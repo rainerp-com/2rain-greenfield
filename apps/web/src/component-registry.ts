@@ -1969,9 +1969,11 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           ? 'Plan outgoing stock and take from stock'
           : 'Take from stock';
   const costReview =
-    'Review moving average cost and any uncovered quantity before confirming.';
+    'Review moving average cost and any uncovered quantity before confirming. Confirmation freezes known inventory costs. Uncovered quantities remain unpriced. ' +
+    'By default, no cost journal is posted. With stock accounting, your company must enable each issue and return action separately. Missing costs block posting. The confirmation screen shows the effect on inventory and cost of sales. ' +
+    'A full return reverses the original cost without changing customer credits or payments. The cost method is fixed after publication.';
   const combinedEffect = valuedPlan
-    ? `${costReview} Confirmation freezes known inventory costs. Uncovered quantities remain unpriced. No cost of sales journal is created. The cost method is fixed after publication.`
+    ? costReview
     : 'It changes quantities only. No journal entry is created.';
   const stockTerms = planning
     ? `Each <strong>${referenceName}</strong> line counts its ${combined ? 'remaining' : 'full'} <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. ` +
@@ -1981,7 +1983,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     : `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
       'Confirm each slip to take from stock. Saving the record never moves stock automatically. You can prepare a full return from a confirmed slip. Stock comes back only after a separate confirmation. ' +
       (stock === 'withCost'
-        ? `${costReview} The cost method is fixed after publication.`
+        ? costReview
         : 'This changes quantities only. No journal entry is created.');
   const progressName = escapeHtml(document?.progressLabel ?? '');
   const progressTerms = progressName

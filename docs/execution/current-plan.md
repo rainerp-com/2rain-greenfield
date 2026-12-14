@@ -20,12 +20,13 @@ The [new remainder calculation](packets/BUILDER-STOCK-REMAINDER-1.md) kept the p
 through preparation, issue and full return. Closing after the return cleared the restored 17.
 Older plans keep their original behavior.
 
-**Moving average cost on demand.** The [explicit choice](packets/BUILDER-VALUED-DEMAND-1.md)
+**Moving average cost on demand.** Merged in [PR #297](https://github.com/rainerp-com/2rain-greenfield/pull/297) at `748a65b89`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49206429309). The [explicit choice](packets/BUILDER-VALUED-DEMAND-1.md)
 passed signed-in publication with unpriced opening stock. The installed design used a supplied
 purchase order and a posted receipt at CAD 2.50. Six units carried CAD 15.00 of cost against a
-CAD 33.06 customer payment. The confirmed return restored the cost and quantity. Next, link
-the approved issue and return to inventory and cost of sales in an enrolled company. Keep the
-unchanged quantity-only choice. Partial stock fulfillment still needs a separate proof.
+CAD 33.06 customer payment. The confirmed return restored the cost and quantity. The [configured issue and return](packets/BUILDER-ISSUE-BOOKS-1.md)
+also balanced inventory and cost of sales in an enrolled company after administrator setup.
+Keep the quantity-only choice. Next, connect the signed-in authoring flow to the released stock
+actions and test partial fulfillment. The incoming route still uses a supplied purchase order.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
 and amounts. A progress undo goes to Draft. Bill voiding must retain the Void state. Keep both

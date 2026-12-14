@@ -31,6 +31,7 @@ type Row = { id: string; revision: string } & Record<string, string | null>;
 type Snapshot = Record<keyof typeof inputs.sources, Row[]> & {
   minorUnits: Record<string, number>;
   facts: Record<string, FrozenCost | null>;
+  stockJournal?: boolean;
 };
 const required = (v: string | undefined | null) => v ?? unavailable();
 
@@ -85,7 +86,7 @@ export async function readStockCosts(
   const {
     rows: [snapshot],
   } = await client.query<Snapshot>(
-    `SELECT book->'facts' AS facts,book->'minorUnits' AS "minorUnits",${parts.join(',')} FROM north_star_internal.inventory_book_history($4,$3,$5) book WHERE book IS NOT NULL`,
+    `SELECT (book->>'stockJournal')::boolean AS "stockJournal",book->'facts' AS facts,book->'minorUnits' AS "minorUnits",${parts.join(',')} FROM north_star_internal.inventory_book_history($4,$3,$5) book WHERE book IS NOT NULL`,
     [
       ctx.tenantId,
       ctx.environmentId,
@@ -227,8 +228,11 @@ export async function readStockCosts(
     },
     proposed,
   );
+  // Preserve the original approval bytes outside enrolled books.
+  const { stockJournal, ...valuation } = snapshot;
   return {
-    digest: costDigest(snapshot, costs),
+    stockJournal: stockJournal === true,
+    digest: costDigest(stockJournal ? snapshot : valuation, costs),
     figuresDigest: createHash('sha256')
       .update(canonicalize(costs))
       .digest('hex'),
