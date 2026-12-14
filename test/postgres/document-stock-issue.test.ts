@@ -16,7 +16,14 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { canonical, q } from '../agent/arrange.js';
+import {
+  canonical,
+  q,
+  salesOrder,
+  ship,
+  purchaseOrder,
+  onHand as postedQuantity,
+} from '../agent/arrange.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 
 test(
@@ -693,6 +700,89 @@ test(
           'fresh stock acquired an invented value',
         );
         assert.equal(figures[ns + 'metric.average_cost'], null);
+        // Exercise the ordinary reservation, shipment and purchase arms too.
+        // With no opening stock this shipment can only use the declared inflow.
+        const party = randomUUID();
+        assert.equal(
+          (
+            await world.invoke('party_create', {
+              recordId: party,
+              values: {
+                [ns + 'field.party_number']: 'P-X9',
+                [ns + 'field.party_name']: 'Trading partner',
+              },
+              relations: {},
+            })
+          ).outcome,
+          'succeeded',
+        );
+        for (const kind of ['customer', 'supplier']) {
+          assert.equal(
+            (
+              await world.invoke('party_role_create', {
+                recordId: randomUUID(),
+                values: {
+                  [ns + 'field.party_role_kind']: ns + 'option.' + kind,
+                  [ns + 'field.party_role_status']: ns + 'option.active',
+                },
+                relations: { [ns + 'relation.party_role_party']: party },
+              })
+            ).outcome,
+            'succeeded',
+          );
+        }
+        const sale = await salesOrder(world, party, [
+          { item, quantity: '3', price: '10' },
+        ]);
+        await ship(world, sale, item, '3', location);
+        assert.equal(
+          await postedQuantity(world, item, location),
+          2,
+          'shipment did not use the declared inflow',
+        );
+        const po = await purchaseOrder(
+          world,
+          party,
+          [{ item, quantity: '1', price: '3' }],
+          true,
+          location,
+        );
+        const receipt = await world.create(
+          'goods_receipt',
+          {
+            state: ns + 'option.goods_receipt_state_draft',
+            kind: ns + 'option.goods_receipt_kind_initial',
+            effective_at: new Date().toISOString(),
+            location_id: location,
+            reason_code: 'RECEIVE',
+            reason_narrative: 'Separate order received in full',
+          },
+          { order: po.recordId },
+        );
+        await world.create(
+          'goods_receipt_line',
+          {
+            line_number: '1',
+            item_id: item,
+            quantity: '1',
+            unit_id: 'EA',
+            cost_status: ns + 'option.goods_receipt_line_cost_status_absent',
+            unit_cost: null,
+            currency: null,
+          },
+          { receipt: receipt.recordId, order_line: po.lines[0]! },
+        );
+        const current = await world.read('goods_receipt', receipt.recordId);
+        assert.equal(
+          (
+            await world.invoke('goods_receipt_post', {
+              recordId: receipt.recordId,
+              expectedRevision: current.revision,
+            })
+          ).outcome,
+          'succeeded',
+        );
+        assert.equal(await postedQuantity(world, item, location), 3);
         // Require the reconciler to have examined this very companion line.
         const url = new URL(world.databaseUrl);
         url.username = 'north_star_runtime';
