@@ -4954,6 +4954,12 @@ test('a demand document bills only the chosen money column into a new receivable
   for (const stock of ['demandAndTake', 'demandAndTakeWithCost'] as const) {
     const change = preparePatchForRecording(patch(make({ ...options, stock })));
     assert.ok(change.kind === 'changeSet');
+    const item = change.patches.find((m) => m.kind === 'declareOpenItem');
+    assert.equal(
+      item?.numbering.prefix,
+      invoice.prefix,
+      'the invoice ignored the chosen number prefix',
+    );
     const generation = change.patches.at(-1);
     assert.ok(
       generation?.kind === 'declareDocumentGeneration' &&
@@ -5010,8 +5016,18 @@ test('a demand document bills only the chosen money column into a new receivable
       'accepted another posting option',
     );
   }
-  const { headerReference: _, ...withoutBuyer } = options;
-  assert.equal(make(withoutBuyer), null);
+  const { headerReference, ...noBuyer } = options;
+  assert.equal(
+    make({
+      ...options,
+      headerReference: {
+        ...headerReference,
+        target: 'northstar.app:entity.missing',
+      },
+    }),
+    null,
+  );
+  assert.equal(make(noBuyer), null);
   assert.equal(
     make({ ...options, stock: 'demand' }),
     null,

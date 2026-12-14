@@ -40,10 +40,10 @@
     },
     {
       "name": "order-bill-prefix",
-      "claim": "Reject lower case numbering prefixes at the draft boundary.",
+      "claim": "Use the owner's invoice prefix even when another one would also be valid.",
       "file": "packages/customization/src/linked-document-draft.ts",
-      "original": "!/^[A-Z][A-Z0-9]{0,7}$/u.test(invoice.prefix)",
-      "replacement": "!/^[A-Z][A-Z0-9]{0,7}$/iu.test(invoice.prefix)",
+      "original": "numbering: { prefix },",
+      "replacement": "numbering: { prefix: prefix === 'CB' ? 'AB' : prefix },",
       "test": {
         "files": ["test/unit/customization.test.ts"],
         "namePattern": "a demand document bills only the chosen money column into a new receivable"
@@ -52,7 +52,7 @@
         {
           "file": "test/unit/customization.test.ts",
           "name": "a demand document bills only the chosen money column into a new receivable",
-          "expected": "accepted an invalid invoice choice"
+          "expected": "the invoice ignored the chosen number prefix"
         }
       ]
     },
