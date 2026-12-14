@@ -411,7 +411,7 @@ async function handleRequest(
     const review = form.previewReview;
     const previewOnly = save === undefined && review === undefined;
     const fieldType = form.previewType ?? 'text';
-    const extra = previewColumns(form);
+    const extra = previewColumns(form, previewOnly);
     const stock = form.previewStock;
     const progressLabel = form.previewProgress?.trim();
     const stockLimitLabel = form.previewStockLimit?.trim();
@@ -422,6 +422,7 @@ async function handleRequest(
             valueLabel: form.previewValue,
             ...(progressLabel && { progressLabel }),
             ...(stockLimitLabel && { stockLimitLabel }),
+            ...(extra?.invoice && { invoice: extra.invoice }),
             ...(extra?.columns.length && { columns: extra.columns }),
             ...(extra?.headerReference && {
               headerReference: extra.headerReference,
@@ -441,7 +442,7 @@ async function handleRequest(
       !isStaffLineValueType(fieldType) ||
       (!document && !isStaffFieldType(fieldType)) ||
       !extra ||
-      (extra.pairs > 0 && !document) ||
+      ((extra.pairs > 0 || extra.invoiceFields) && !document) ||
       (form.previewStockLimit !== undefined &&
         (!document ||
           form.previewStockLimit.length > 80 ||
@@ -471,6 +472,7 @@ async function handleRequest(
           (stock === undefined ? 0 : 1) +
           (form.previewProgress === undefined ? 0 : 1) +
           (form.previewStockLimit === undefined ? 0 : 1) +
+          extra.invoiceFields +
           2 * extra.pairs ||
       (document &&
         (form.previewType === undefined ||
@@ -1326,8 +1328,14 @@ const lineControlNames = [
   'previewStock',
   'previewProgress',
   'previewStockLimit',
+  'previewInvoice',
+  'previewInvoiceAmount',
+  'previewInvoicePrefix',
 ];
-function previewColumns(form: Readonly<Record<string, string>>) {
+function previewColumns(
+  form: Readonly<Record<string, string>>,
+  previewOnly: boolean,
+) {
   const columns: StaffLineColumn[] = [];
   let pairs = 0;
   for (const slot of lineColumnSlots) {
@@ -1362,7 +1370,35 @@ function previewColumns(form: Readonly<Record<string, string>>) {
       return null;
     links[key] = { target, label: label.trim() };
   }
-  return { columns, pairs, ...links };
+  const label = form.previewInvoice?.trim();
+  const amountLabel = form.previewInvoiceAmount;
+  const prefix = form.previewInvoicePrefix;
+  const fields = { columns, pairs, ...links, invoice: undefined };
+  if (label === undefined && amountLabel === undefined && prefix === undefined)
+    return { ...fields, invoiceFields: 0 };
+  // A browser posts the three unused controls even when changing the plan.
+  // A signed decision must omit the entire group or name the exact choice.
+  if (previewOnly && label === '' && amountLabel === '' && prefix === '')
+    return { ...fields, invoiceFields: 3 };
+  const matches = columns.filter((column) => column.label === amountLabel);
+  if (
+    !label ||
+    label.length > 80 ||
+    !prefix ||
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix) ||
+    !links.headerReference ||
+    (form.previewStock !== 'demandAndTake' &&
+      form.previewStock !== 'demandAndTakeWithCost') ||
+    !amountLabel ||
+    matches.length !== 1 ||
+    matches[0]?.format !== 'money'
+  )
+    return null;
+  return {
+    ...fields,
+    invoiceFields: 3,
+    invoice: { label, amountLabel, prefix },
+  };
 }
 
 const staffForms = new WeakMap<

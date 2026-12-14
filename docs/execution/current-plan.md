@@ -33,10 +33,13 @@ Keep the quantity-only choice.
 issued six units worth CAD 15.00 and reversed the journal on a full return. Setup still supplied
 the purchasing route, permissions and accounts.
 
-**Partial issues on a published plan.** A [per-line limit](packets/BUILDER-SLIP-LIMIT-1.md)
+**Partial issues on a published plan.** Merged in [PR #300](https://github.com/rainerp-com/2rain-greenfield/pull/300) at `d52497944`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49235819759). A [per-line limit](packets/BUILDER-SLIP-LIMIT-1.md)
 split six units into four and two. Each return reversed its own costs. Each slip is still
-returned in full. Next, carry the owner selection into purchasing and billing. Keep payment
-on the same published design as an open check.
+returned in full.
+
+**Billing from a published order.** A [new invoice](packets/BUILDER-DEMAND-INVOICE-1.md) used the
+selected line amount while two units remained outstanding. Next, publish a receipt and apply
+payment to that same invoice. The full purchase route and accounting setup still need owner controls.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
 and amounts. A progress undo goes to Draft. Bill voiding must retain the Void state. Keep both

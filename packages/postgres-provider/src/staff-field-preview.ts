@@ -60,6 +60,11 @@ export function staffFieldPreview(
         readonly stock?: true | 'withCost' | StaffStockPlan;
         readonly progressLabel?: string;
         readonly stockLimitLabel?: string;
+        readonly invoice?: {
+          readonly label: string;
+          readonly amountLabel: string;
+          readonly prefix: string;
+        };
         readonly linesLabel: string;
         readonly valueLabel: string;
       };
@@ -203,6 +208,9 @@ export function staffFieldPreview(
                 }),
                 ...(headerReference && { headerReference }),
                 ...(reference && { reference }),
+                ...(target.document.invoice !== undefined && {
+                  invoice: target.document.invoice,
+                }),
                 ...(target.document.stockLimitLabel !== undefined && {
                   stockLimitLabel: target.document.stockLimitLabel,
                 }),
@@ -268,6 +276,7 @@ export function staffFieldPreview(
       const preview = {
         status: 'preview' as const,
         ...(headerReference && { headerReferenceAvailable: true as const }),
+        ...(target.document?.invoice && { invoiceAvailable: true as const }),
         ...(target.document?.stockLimitLabel && {
           stockLimitAvailable: true as const,
         }),

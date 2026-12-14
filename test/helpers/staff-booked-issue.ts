@@ -20,6 +20,7 @@ export async function staffBookedIssue(
   split?: {
     lineId: string;
     sourceLink: string;
+    afterFirst: () => Promise<void>;
     check: (
       onOrder: number,
       committed: number,
@@ -232,6 +233,8 @@ export async function staffBookedIssue(
     return;
   }
   const first = await post(4, 10);
+  await split.afterFirst();
+  await split.check(0, 2, 6);
   const second = await post(2, 6);
   assert.notEqual(first.slip, second.slip);
   await assert.rejects(

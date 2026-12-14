@@ -237,6 +237,12 @@ export interface DeclaredListRenderData {
   readonly state: DeclaredListState;
 }
 
+export interface StaffInvoiceChoice {
+  readonly label: string;
+  readonly amountLabel: string;
+  readonly prefix: string;
+}
+
 export type SurfaceDataRenderState =
   | { readonly status: 'UNBOUND' }
   | {
@@ -255,6 +261,7 @@ export type SurfaceDataRenderState =
           readonly stock?: true | 'withCost' | StaffStockPlan;
           readonly progressLabel?: string;
           readonly stockLimitLabel?: string;
+          readonly invoice?: StaffInvoiceChoice;
           readonly headerReference?: StaffLineReference;
           readonly reference?: StaffLineReference;
           readonly linesLabel: string;
@@ -1986,6 +1993,13 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       (stock === 'withCost'
         ? costReview
         : 'This changes quantities only. No journal entry is created.');
+  const invoice = document?.invoice;
+  const invoiceName = escapeHtml(invoice?.label ?? '');
+  const invoiceAmount = escapeHtml(invoice?.amountLabel ?? '');
+  const invoicePrefix = escapeHtml(invoice?.prefix ?? '');
+  const invoiceTerms = invoice
+    ? `<p>The customer invoice <strong>${invoiceName}</strong> uses number prefix <strong>${invoicePrefix}</strong>, the <strong>${headerName}</strong> header link and the record’s currency. It uses the full original <strong>${invoiceAmount}</strong> on each unbilled line, even after a partial stock issue. New lines can be billed later. Zero amounts are skipped. Negative amounts block billing. Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment.</p>`
+    : '';
   const stockLimitName = escapeHtml(document?.stockLimitLabel ?? '');
   const stockLimitTerms = stockLimitName
     ? `<p>Each line requires a positive decimal in <strong>${stockLimitName}</strong>. Each slip takes up to that amount from each line, capped at the quantity still needed. Prepare another slip for the remainder. A return puts back the entire selected slip.</p>`
@@ -1996,6 +2010,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     : '';
   const stockSummary = stock
     ? `<p><strong>${stockTitle}.</strong> ${stockTerms}</p>` +
+      invoiceTerms +
       stockLimitTerms +
       progressTerms
     : '';
@@ -2057,6 +2072,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           '</dl>' +
           (stock
             ? `<h3>${stockTitle}</h3><p>${stockTerms}</p>` +
+              invoiceTerms +
               stockLimitTerms +
               progressTerms
             : '') +
@@ -2127,6 +2143,24 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 '</select></label>'
               : `<label><input type="checkbox" name="previewStock" value="take"${stock ? ' checked' : ''}> Take from stock</label>`) +
             (stock ? `<p>${stockTerms}</p>` : '') +
+            (combined && headerReference && money
+              ? '<details class="draft-more"' +
+                (invoice ? ' open' : '') +
+                '><summary>Customer invoice (optional)</summary>' +
+                '<p>Fill in all three fields to bill each unbilled line at its full amount, regardless of stock issues. Zero amounts are skipped. Negative amounts block billing. Leave all three blank to skip invoicing.</p>' +
+                `<label>Invoice record name<input name="previewInvoice" maxlength="80" value="${invoiceName}"></label>` +
+                '<label>Invoice amount per line<select name="previewInvoiceAmount"><option value="">Choose a money field</option>' +
+                requiredFields
+                  .filter((column) => column.format === 'money')
+                  .map(
+                    (column) =>
+                      `<option value="${column.name}"${column.name === invoiceAmount ? ' selected' : ''}>${column.name}</option>`,
+                  )
+                  .join('') +
+                '</select></label>' +
+                `<label>Invoice number prefix<input name="previewInvoicePrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${invoicePrefix}"></label>` +
+                '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p></details>'
+              : '') +
             (combined && requiredValue
               ? `<label>Limit per slip (optional field name)<input name="previewStockLimit" maxlength="80" value="${stockLimitName}"></label><p>Name a field to set a maximum quantity per line on each slip. Leave blank to take the full remaining quantity.</p>`
               : '') +
@@ -2139,6 +2173,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             : '') +
         '<button type="submit">Preview record</button></form>';
       const reviewedType =
+        (invoice
+          ? `<input type="hidden" name="previewInvoice" value="${invoiceName}"><input type="hidden" name="previewInvoiceAmount" value="${invoiceAmount}"><input type="hidden" name="previewInvoicePrefix" value="${invoicePrefix}">`
+          : '') +
         (stockLimitName
           ? `<input type="hidden" name="previewStockLimit" value="${stockLimitName}">`
           : '') +

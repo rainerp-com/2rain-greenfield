@@ -54,6 +54,7 @@ import {
   lineStockTargets,
   matchesLinkedDocument,
   preparePatchForRecording,
+  pinCompiledPostings,
   layoutCommand,
   compileCustomizationCandidate,
   customizationTargets,
@@ -4922,4 +4923,127 @@ test('an owner can limit each demand slip with a separate exact quantity on each
   assert.equal(make('demandAndTake', 'Batch size', 'number'), null);
   assert.equal(make('demandAndTake', '  '), null);
   assert.equal(make('demandAndTake', 'Requested'), null);
+});
+test('a demand document bills only the chosen money column into a new receivable', () => {
+  const invoice = {
+    label: 'Customer bill',
+    amountLabel: 'Charge',
+    prefix: 'CB',
+  };
+  const options = {
+    linesLabel: 'Entries',
+    valueLabel: 'Requested',
+    stock: 'demandAndTakeWithCost',
+    reference: { label: 'Goods', target: 'northstar.app:entity.item' },
+    headerReference: { label: 'Buyer', target: 'northstar.app:entity.party' },
+    columns: [
+      { label: 'Discount', format: 'money' },
+      { label: 'Charge', format: 'money' },
+      { label: 'Factor', format: 'exactDecimal' },
+    ],
+    invoice,
+  } as const;
+  const make = (input: Parameters<typeof draftLinkedDocument>[4]) =>
+    draftLinkedDocument(
+      authored,
+      'northstar.app:entity.location',
+      'Orders',
+      'exactDecimal',
+      input,
+    );
+  for (const stock of ['demandAndTake', 'demandAndTakeWithCost'] as const) {
+    const change = preparePatchForRecording(patch(make({ ...options, stock })));
+    assert.ok(change.kind === 'changeSet');
+    const item = change.patches.find((m) => m.kind === 'declareOpenItem');
+    assert.equal(
+      item?.numbering.prefix,
+      invoice.prefix,
+      'the invoice ignored the chosen number prefix',
+    );
+    const generation = change.patches.at(-1);
+    assert.ok(
+      generation?.kind === 'declareDocumentGeneration' &&
+        generation.target.kind === 'bill' &&
+        generation.target.lines.kind === 'relation',
+    );
+    assert.equal(
+      generation.target.lines.amount,
+      'northstar.app:field.custom_orders_lines_charge',
+      'the invoice used another money column',
+    );
+    assert.equal(
+      generation.target.counterparty,
+      'northstar.app:relation.custom_orders_buyer',
+    );
+    assert.equal(
+      generation.target.document,
+      'northstar.app:entity.custom_customer_bill',
+    );
+    const result = applyCustomizationPatches(
+      authored,
+      [change],
+      undefined,
+      true,
+    );
+    assert.ok(
+      result.status === 'applied',
+      JSON.stringify(result.status === 'applied' ? null : result),
+    );
+    const model = normalizeApplicationPackage(result.authored);
+    const saved = pinCompiledPostings(change, model);
+    assert.ok(saved?.kind === 'changeSet');
+    assert.ok(
+      matchesLinkedDocument(authored, saved),
+      'approval did not reproduce the pinned invoice',
+    );
+    assert.equal(
+      matchesLinkedDocument(authored, change),
+      false,
+      'accepted a missing posting pin',
+    );
+    const posting = saved.patches.at(-2);
+    assert.ok(posting?.kind === 'declareOpenItemPosting' && posting.shape);
+    const extra = {
+      ...posting,
+      allowedRoleIds: [posting.defaultRoleId, 'northstar.ledger:role.expense'],
+    };
+    assert.equal(
+      matchesLinkedDocument(authored, {
+        ...saved,
+        patches: saved.patches.map((m) => (m === posting ? extra : m)),
+      }),
+      false,
+      'accepted another posting option',
+    );
+  }
+  const { headerReference, ...noBuyer } = options;
+  assert.equal(
+    make({
+      ...options,
+      headerReference: {
+        ...headerReference,
+        target: 'northstar.app:entity.missing',
+      },
+    }),
+    null,
+  );
+  assert.equal(make(noBuyer), null);
+  assert.equal(
+    make({ ...options, stock: 'demand' }),
+    null,
+    'accepted billing on planning alone',
+  );
+  for (const invalid of [
+    { amountLabel: 'Factor' },
+    { amountLabel: 'Missing' },
+    { prefix: 'a4' },
+    { label: 'Orders' },
+    { label: '' },
+  ]) {
+    assert.equal(
+      make({ ...options, invoice: { ...invoice, ...invalid } }),
+      null,
+      'accepted an invalid invoice choice',
+    );
+  }
 });

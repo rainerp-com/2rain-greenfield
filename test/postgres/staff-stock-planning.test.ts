@@ -17,6 +17,7 @@ import {
   staffStockCommands,
   staffPricedReceipt,
 } from '../helpers/staff-priced-receipt.js';
+import { staffIssuedInvoice } from '../helpers/staff-issued-invoice.js';
 import { staffBookedIssue } from '../helpers/staff-booked-issue.js';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
@@ -1071,11 +1072,25 @@ test('a signed-in owner publishes a demand plan that posts and reverses its conf
         previewType: 'exactDecimal',
         previewStock: 'demandAndTakeWithCost',
         previewStockLimit: 'Batch size',
+        previewColumn1: 'Discount',
+        previewFormat1: 'money',
+        previewColumn2: 'Charge',
+        previewFormat2: 'money',
+        previewInvoice: 'Customer bill',
+        previewInvoiceAmount: 'Charge',
+        previewInvoicePrefix: 'CB',
       });
       const proposal = await visit(builder, form);
       assert.equal(proposal.status, 200, 'expected a priced issue proposal');
       form.set('previewSave', field(proposal.html, 'previewSave'));
       const changedLimit = async () => {
+        const other = new URLSearchParams(form);
+        other.set('previewInvoiceAmount', 'Discount');
+        assert.equal(
+          (await visit(builder, other)).status,
+          409,
+          'the signed proposal accepted a different invoice amount',
+        );
         const changed = new URLSearchParams(form);
         changed.set('previewStockLimit', 'Other limit');
         assert.equal(
@@ -1135,6 +1150,14 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
         await grant(ns + 'permission.' + local + '_' + suffix);
       }
       await grantStock(grant, stock);
+      for (const permission of [
+        local + '_customer_bill_generate',
+        'custom_customer_bill_read',
+        'custom_customer_bill_update',
+        'custom_customer_bill_lines_read',
+        'custom_customer_bill_action_issue',
+      ])
+        await grant(ns + 'permission.' + permission);
       const scope = [tenantId, environmentId, f.company];
       await pool.query(
         "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,'2000-01-01')",
@@ -1144,6 +1167,14 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
         'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES ($1,$2,$3)',
         scope,
       );
+      for (const [code, role] of [
+        ['1100', 'receivable'],
+        ['4000', 'revenue'],
+      ] as const)
+        await pool.query(
+          'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
+          [...scope, code, 'northstar.ledger:role.' + role],
+        );
       const books = await enrolBuilderBooks(pool, scope, false);
       const item = await createMaterial(f, handle);
       await books.check('receipt', await staffPricedReceipt(f, handle, item));
@@ -1156,7 +1187,7 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
       const open = async (name: string, batch: string) => {
         const recordId = await create(
           local,
-          { name },
+          { name, currency: 'CAD' },
           { location: f.locationId, customer },
         );
         const lineId = await create(
@@ -1165,6 +1196,8 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
             description: 'Six pieces',
             line_number: '1',
             requested: '6',
+            discount: '1.23',
+            charge: '33.06',
             batch_size: batch,
           },
           { parent: recordId, product: item },
@@ -1192,6 +1225,9 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
       assert.equal(links.length, 1);
       await staffBookedIssue(f, handle, item, split.recordId, stock, books, {
         lineId: split.lineId,
+        // Billing uses the full line charge while two units are still due.
+        afterFirst: () =>
+          staffIssuedInvoice(f, handle, split.recordId, customer),
         sourceLink: links[0]!.relationId,
         check,
       });
@@ -1205,7 +1241,7 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
       // line distinguishes these two limits. Inspect the draft before posting.
       const pair = await create(
         local,
-        { name: 'Order 3' },
+        { name: 'Order 3', currency: 'CAD' },
         { location: f.locationId, customer },
       );
       const prepareLine = (number: string, limit: string) =>
@@ -1215,6 +1251,8 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
             description: 'Large batch',
             line_number: number,
             requested: '10000000000.000000002',
+            discount: '1.23',
+            charge: '33.06',
             batch_size: limit,
           },
           { parent: pair, product: item },
