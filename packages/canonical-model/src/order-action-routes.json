@@ -6,6 +6,7 @@
         "legacyOperation": "goods_receipt_post",
         "line": "goods_receipt_line",
         "lineDocument": "goods_receipt_line_receipt",
+        "lineOrigin": "goods_receipt_line_order_line",
         "entity": "goods_receipt"
       },
       "amend": {

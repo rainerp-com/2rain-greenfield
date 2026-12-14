@@ -1,0 +1,7 @@
+{
+  "packet": "ORDER-RECEIPT-ORIGIN-1",
+  "rationale": {
+    "unobserved": "The G2 fixtures predate orderAction/v4. The sales definition test covers release identity, reader compatibility and refusal to remap posted lines. The shipment reconciliation test uses the selected order line reference in a receipt, replay and reversal."
+  },
+  "obligationKinds": ["loweredStorage:$.orderReceiptOrigins.$presence"]
+}

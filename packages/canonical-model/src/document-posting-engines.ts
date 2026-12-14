@@ -27,7 +27,9 @@ import {
   declaresOrderActions,
   declaresOrderStockLines,
   declaresOrderReceiptCost,
+  declaresOrderReceiptOrigins,
   ORDER_RECEIPT_COST_OPERATION_READER,
+  ORDER_RECEIPT_ORIGIN_OPERATION_READER,
   ORDER_STOCK_LINE_OPERATION_READER,
   ORDER_ACTION_OPERATION_READER,
 } from './order-action.js';
@@ -158,6 +160,8 @@ export function postingOperationReaderFloors(
     declared.push(ORDER_STOCK_LINE_OPERATION_READER);
   if (declaresOrderReceiptCost(revision))
     declared.push(ORDER_RECEIPT_COST_OPERATION_READER);
+  if (declaresOrderReceiptOrigins(revision))
+    declared.push(ORDER_RECEIPT_ORIGIN_OPERATION_READER);
   // BOM-3a: a runtime below rung 117 would skip the acyclic check.
   if (declaresStructure(revision)) declared.push(STRUCTURE_OPERATION_READER);
   // BOOKING-SLOT-UI slice 3: a runtime below rung 110 would ignore a

@@ -86,10 +86,14 @@ export async function readStockCosts(
     for (const [role, link] of Object.entries(
       'links' in source ? source.links : {},
     )) {
+      const origin =
+        name === 'costs' && role === 'orderLine'
+          ? storage.orderReceiptOrigins?.[entityId]
+          : undefined;
+      const relationId =
+        origin ?? ns + 'relation.' + source.family + '_' + link;
       const rel = storage.relations.find(
-        (r) =>
-          r.sourceEntityId === entityId &&
-          r.relationId === ns + 'relation.' + source.family + '_' + link,
+        (r) => r.sourceEntityId === entityId && r.relationId === relationId,
       );
       columns.push(
         project(role, rel?.relationColumn.physicalName ?? unavailable()),

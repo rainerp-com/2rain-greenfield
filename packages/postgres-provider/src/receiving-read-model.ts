@@ -1,3 +1,4 @@
+import { orderReceiptOrigins } from '../../canonical-model/src/order-action.js';
 import { RECEIVING_READ_MODEL_BINDINGS } from '../../domain/src/purchasing/workspace.js';
 import { fulfillmentDecimal, fulfillmentQuantity } from './fulfillment.js';
 import {
@@ -121,7 +122,10 @@ export const receivingReadModel: SemanticQueryReadModelExecutor = async ({
       : null;
   // Each line's order line, from one list of the receipt's lines that states
   // the relation's target under current policy.
-  const orderLineRelation = relation('goods_receipt_line_order_line');
+  const orderLineRelation =
+    orderReceiptOrigins(view.projections.operation.payload)?.[
+      definition.sourceEntityId
+    ] ?? relation('goods_receipt_line_order_line');
   let orderLines: ReadonlyMap<string, string | null> | null = null;
   if (receiptId && result.records.length) {
     try {

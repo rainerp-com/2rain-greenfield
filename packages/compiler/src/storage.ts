@@ -1,4 +1,7 @@
-import { orderStockLines } from '../../canonical-model/src/order-action.js';
+import {
+  orderStockLines,
+  orderReceiptOrigins,
+} from '../../canonical-model/src/order-action.js';
 import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
 import { hasStockAccounting } from '../../canonical-model/src/stock-accounting.js';
 import {
@@ -288,6 +291,7 @@ export interface StorageTargetPayloadV1 {
     };
   };
   documentStock?: NonNullable<ReturnType<typeof documentStockDependencies>>;
+  orderReceiptOrigins?: NonNullable<ReturnType<typeof orderReceiptOrigins>>;
   orderStockLines?: NonNullable<ReturnType<typeof orderStockLines>>;
   /**
    * TIME-CLOCK (§5.2, confirm read A3): the business's tenant-wide time
@@ -705,6 +709,7 @@ export function lowerStorageTargetV1(
       ? declaredRevision.resolvedValues
       : undefined;
   const stockIssue = documentStockDependencies(declaredRevision);
+  const origins = orderReceiptOrigins(declaredRevision);
   const lineFields = orderStockLines(declaredRevision);
   const pins = stockDocumentMembers(packageRevision.package.namespace);
   const storageFields = stockIssue
@@ -1699,6 +1704,7 @@ export function lowerStorageTargetV1(
       version: BACKFILL_ADMISSIBILITY_VERSION,
     },
     ...(stockIssue ? { documentStock: stockIssue } : {}),
+    ...(origins ? { orderReceiptOrigins: origins } : {}),
     ...(lineFields ? { orderStockLines: lineFields } : {}),
     entities,
     fieldTypeTable: POSTGRESQL_FIELD_TYPE_TABLE,
@@ -2282,6 +2288,15 @@ export function buildStorageTransitionEnvelope(
   // A remap on an existing line could reinterpret posted history. New
   // lines may opt in when they are first introduced.
   for (const { entityId } of previous.entities) {
+    if (
+      (previous.orderReceiptOrigins?.[entityId] ?? null) !==
+      (candidate.orderReceiptOrigins?.[entityId] ?? null)
+    )
+      return failureDiagnostic(
+        'COMPILER_STORAGE_TRANSITION_UNSUPPORTED',
+        '$.orderReceiptOrigins',
+        entityId,
+      );
     if (
       canonicalize(previous.orderStockLines?.[entityId] ?? null) !==
       canonicalize(candidate.orderStockLines?.[entityId] ?? null)

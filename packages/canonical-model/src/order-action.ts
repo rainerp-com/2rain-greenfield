@@ -6,6 +6,7 @@ import routes from './order-action-routes.json' with { type: 'json' };
 export const ORDER_ACTION_OPERATION_READER = 118;
 export const ORDER_STOCK_LINE_OPERATION_READER = 119;
 export const ORDER_RECEIPT_COST_OPERATION_READER = 121;
+export const ORDER_RECEIPT_ORIGIN_OPERATION_READER = 122;
 const stockLineFields = z.strictObject({
   item_id: z.string(),
   unit_id: z.string(),
@@ -34,6 +35,12 @@ export const OrderActionBinding = z.discriminatedUnion('bindingVersion', [
     bindingVersion: z.literal('orderAction/v3'),
     action: z.literal('post'),
     stockLineFields: stockLineFields.extend({ unit_cost: z.string() }),
+  }),
+  z.strictObject({
+    bindingVersion: z.literal('orderAction/v4'),
+    action: z.literal('post'),
+    stockLineFields: stockLineFields.extend({ unit_cost: z.string() }),
+    orderLineRelation: z.string(),
   }),
 ]);
 export type OrderActionBinding = z.infer<typeof OrderActionBinding>;
@@ -66,6 +73,42 @@ export function declaresOrderReceiptCost(value: unknown) {
   );
 }
 
+export function declaresOrderReceiptOrigins(value: unknown) {
+  return rows(value, 'operations').some(
+    (op) =>
+      record(op.orderAction) &&
+      op.orderAction.bindingVersion === 'orderAction/v4',
+  );
+}
+
+// Only the receiving post may select the reference back to its order line.
+export function orderReceiptOrigins(value: unknown) {
+  const origins: Record<string, string> = {};
+  for (const op of rows(value, 'operations')) {
+    if (
+      !record(op.orderAction) ||
+      op.orderAction.bindingVersion !== 'orderAction/v4'
+    )
+      continue;
+    const bound = OrderActionBinding.safeParse(op.orderAction);
+    const effect = op.effect;
+    if (
+      bound.success &&
+      bound.data.bindingVersion === 'orderAction/v4' &&
+      record(effect) &&
+      reference(effect.capability) === routes.inbound.capability &&
+      typeof op.operationId === 'string'
+    ) {
+      origins[
+        op.operationId.split(':')[0] +
+          ':entity.' +
+          routes.inbound.members.post.line
+      ] = bound.data.orderLineRelation;
+    }
+  }
+  return Object.keys(origins).length ? origins : undefined;
+}
+
 // A v2 post chooses the scalar fields of its own stock line. The original
 // document graph, transition grant and other actions are still mandatory.
 export function orderStockLines(value: unknown) {
@@ -73,7 +116,7 @@ export function orderStockLines(value: unknown) {
     string,
     Extract<
       OrderActionBinding,
-      { bindingVersion: 'orderAction/v2' | 'orderAction/v3' }
+      { bindingVersion: 'orderAction/v2' | 'orderAction/v3' | 'orderAction/v4' }
     >['stockLineFields']
   > = {};
   for (const op of rows(value, 'operations')) {
@@ -202,6 +245,7 @@ export function orderActionCatalog(
     if (
       !parsed.success ||
       (parsed.data.bindingVersion === 'orderAction/v3' && flow !== 'inbound') ||
+      (parsed.data.bindingVersion === 'orderAction/v4' && flow !== 'inbound') ||
       typeof op.operationId !== 'string' ||
       op.tier !== 'o1' ||
       op.confirmation !== 'humanRequired'

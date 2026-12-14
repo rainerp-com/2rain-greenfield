@@ -1,6 +1,6 @@
 # BUILDER-PROGRESS-UNIT-1 — Require positive quantities in the linked item’s base unit
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #307](https://github.com/rainerp-com/2rain-greenfield/pull/307) at `ce29cc27c`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49370173489).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49279606968
 
 ## Claims

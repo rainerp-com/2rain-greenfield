@@ -1,4 +1,5 @@
 import {
+  orderReceiptOrigins,
   orderStockFieldId,
   orderStockLines,
 } from '../../canonical-model/src/order-action.js';
@@ -484,6 +485,10 @@ export async function readCommercialFigures(
     const resultRows = [];
     const relation = (local: string) => `${ns}:relation.${local}`;
     const stockLines = orderStockLines(view.projections.operation.payload);
+    const link =
+      orderReceiptOrigins(view.projections.operation.payload)?.[
+        ns + ':entity.' + source.receiptLine
+      ] ?? relation(source.lineOrderLine);
     const val = (row: SemanticRecordDto, entity: string, name: string) =>
       row.values[orderStockFieldId(stockLines, ns, entity, name)];
     const docValue = (row: SemanticRecordDto, name: string) =>
@@ -550,7 +555,6 @@ export async function readCommercialFigures(
         typeof value === 'string' && typeof currency === 'string'
           ? `${currency} ${value.replace(/(\.\d*?)0+$/u, '$1').replace(/\.$/u, '')}`
           : 'unstated';
-      const link = relation(source.lineOrderLine);
       for (const receipt of await listAll(
         'receipts',
         relation(source.receiptOrder),
