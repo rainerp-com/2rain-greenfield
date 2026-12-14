@@ -1,0 +1,329 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  matchClearingVariance,
+  type MatchClearingSource,
+  type MatchInput,
+  type MatchLineInput,
+} from '../../packages/canonical-model/src/index.js';
+
+const source: MatchClearingSource = {
+  deliveryLineId: 'delivery-1',
+  orderLineId: 'order-1',
+  movementId: 'movement-1',
+  currency: 'CAD',
+  unit: 'each',
+  entitlement: { quantity: '3', amountMinor: 10000n },
+  settlements: [],
+};
+
+const order = {
+  lineId: 'order-1',
+  currency: 'CAD',
+  unit: 'each',
+  unitPrice: '36',
+};
+const delivery = { lineId: 'delivery-1', currency: 'CAD', unitCost: '33.333' };
+
+function line(lineId: string): MatchLineInput {
+  return {
+    lineId,
+    unit: 'each',
+    quantity: '1',
+    unitPrice: '33.333',
+    amountMinor: 3333n,
+    order,
+    delivery,
+  };
+}
+
+const input: MatchInput = {
+  matchId: 'northstar.app:match.custom_document',
+  version: 1,
+  currency: 'CAD',
+  moneyScale: 2,
+  priceBasis: 'deliveryCostElseOrder',
+  deliveryDeclared: true,
+  twoWayClasses: [],
+  tolerance: {
+    revision: 1,
+    pricePercent: '0',
+    lineAbsoluteMinor: 0n,
+    documentAbsoluteMinor: 0n,
+    absoluteCurrency: 'CAD',
+    holdFavourable: true,
+  },
+  lines: [line('a')],
+};
+
+function evaluate(lines = input.lines, movement = source) {
+  const result = matchClearingVariance({ ...input, lines }, [movement]);
+  assert.ok(result.ok, result.ok ? '' : result.message);
+  return result;
+}
+
+function refuse(sources: readonly MatchClearingSource[], lines = input.lines) {
+  const result = matchClearingVariance({ ...input, lines }, sources);
+  assert.ok(!result.ok);
+  return result.code;
+}
+
+test('clearing: five units at CAD 4 match one posted movement', () => {
+  const result = evaluate(
+    [
+      {
+        ...line('a'),
+        quantity: '5',
+        unitPrice: '4',
+        amountMinor: 2000n,
+        delivery: { ...delivery, unitCost: '4' },
+      },
+    ],
+    { ...source, entitlement: { quantity: '5', amountMinor: 2000n } },
+  );
+  assert.equal(result.outcome, 'within');
+  assert.equal(result.lines[0]!.clearingMovementId, 'movement-1');
+  assert.equal(result.expectedTotalMinor, 2000n);
+  assert.equal(result.totalVarianceMinor, 0n);
+});
+
+test('clearing: remaining cents follow line IDs regardless of input order', () => {
+  const result = evaluate([line('b'), line('c'), line('a')]);
+  assert.deepEqual(
+    result.lines.map((l) => [l.lineId, l.expectedMinor]),
+    [
+      ['a', 3333n],
+      ['b', 3334n],
+      ['c', 3333n],
+    ],
+  );
+  assert.equal(result.expectedTotalMinor, 10000n);
+  assert.equal(result.totalVarianceMinor, -1n);
+  assert.deepEqual(evaluate([line('a'), line('b'), line('c')]), result);
+});
+
+test('clearing: absolute limits use relief while percentage uses frozen cost', () => {
+  const result = evaluate([line('a'), line('b')]);
+  assert.equal(result.outcome, 'held');
+  assert.deepEqual(result.lines[1]!.held, ['lineAbsolute']);
+  assert.deepEqual(result.documentHeld, ['documentAbsolute']);
+  // A price change below one cent leaves the rounded amount unchanged.
+  const repriced = evaluate([{ ...line('a'), unitPrice: '33.334' }]);
+  assert.equal(repriced.totalVarianceMinor, 0n);
+  assert.deepEqual(repriced.lines[0]!.held, ['pricePercent']);
+});
+
+test('clearing: a void restores the stored share', () => {
+  const first = { quantity: '1', clearingMinor: 3333n, live: true };
+  const second = { quantity: '1', clearingMinor: 3334n, live: true };
+  const remaining = (live: boolean) =>
+    evaluate(input.lines, {
+      ...source,
+      settlements: [first, { ...second, live }],
+    });
+  assert.equal(remaining(true).expectedTotalMinor, 3333n);
+  assert.equal(remaining(false).expectedTotalMinor, 3334n);
+});
+
+test('clearing: the digest binds each source identity', () => {
+  const original = evaluate().varianceDigest;
+  assert.notEqual(
+    evaluate(input.lines, { ...source, movementId: 'movement-2' })
+      .varianceDigest,
+    original,
+  );
+  assert.notEqual(
+    evaluate(
+      [{ ...line('a'), delivery: { ...delivery, lineId: 'delivery-2' } }],
+      { ...source, deliveryLineId: 'delivery-2' },
+    ).varianceDigest,
+    original,
+  );
+  assert.notEqual(
+    evaluate([{ ...line('a'), order: { ...order, lineId: 'order-2' } }], {
+      ...source,
+      orderLineId: 'order-2',
+    }).varianceDigest,
+    original,
+  );
+});
+
+test('clearing: delivery and order must identify the same source', () => {
+  assert.equal(refuse([]), 'MATCH_SOURCE_REQUIRED');
+  assert.equal(
+    refuse([{ ...source, deliveryLineId: 'delivery-2' }]),
+    'MATCH_SOURCE_REQUIRED',
+  );
+  assert.equal(
+    refuse([{ ...source, orderLineId: 'order-2' }]),
+    'MATCH_SOURCE_REQUIRED',
+  );
+});
+
+test('clearing: unit and currency must match the movement', () => {
+  assert.equal(refuse([{ ...source, unit: 'case' }]), 'MATCH_UNIT_MISMATCH');
+  assert.equal(
+    refuse([{ ...source, currency: 'USD' }]),
+    'MATCH_CURRENCY_MISMATCH',
+  );
+});
+
+test('clearing: combined quantities cannot overdraw an open movement', () => {
+  const partial = {
+    ...source,
+    settlements: [{ quantity: '2', clearingMinor: 6667n, live: true }],
+  };
+  assert.equal(
+    refuse([partial], [line('a'), line('b')]),
+    'MATCH_QUANTITY_OVER_CAP',
+  );
+  assert.equal(
+    refuse([partial], [{ ...line('a'), quantity: '2', amountMinor: 6667n }]),
+    'MATCH_QUANTITY_OVER_CAP',
+  );
+});
+
+test('clearing: reject ambiguous movement and delivery identities', () => {
+  assert.equal(
+    refuse([source, { ...source, deliveryLineId: 'other' }]),
+    'MATCH_INPUT_INVALID',
+  );
+  assert.equal(
+    refuse([source, { ...source, movementId: 'other' }]),
+    'MATCH_INPUT_INVALID',
+  );
+  for (const field of ['orderLineId', 'deliveryLineId', 'movementId'])
+    assert.equal(refuse([{ ...source, [field]: '' }]), 'MATCH_INPUT_INVALID');
+});
+
+test('clearing: reject invalid balances and zero quantities before splitting', () => {
+  assert.equal(
+    refuse([
+      {
+        ...source,
+        settlements: [{ quantity: '3', clearingMinor: 1n, live: true }],
+      },
+    ]),
+    'MATCH_INPUT_INVALID',
+  );
+  assert.equal(
+    refuse([source], [{ ...line('a'), quantity: '0', amountMinor: 0n }]),
+    'MATCH_INPUT_INVALID',
+  );
+  assert.equal(
+    refuse([source], [{ ...line('a'), remainingQuantity: '0' }]),
+    'MATCH_QUANTITY_OVER_CAP',
+  );
+});
+
+test('clearing: a revision of zero permits only the unedited company setting', () => {
+  const defaults = {
+    ...input.tolerance,
+    revision: 0,
+    lineAbsoluteMinor: null,
+    documentAbsoluteMinor: null,
+    absoluteCurrency: null,
+  };
+  const check = (tolerance: MatchInput['tolerance']) =>
+    matchClearingVariance({ ...input, tolerance }, [source]);
+  const result = check(defaults);
+  assert.ok(result.ok);
+  const edited = check({ ...defaults, revision: 1 });
+  assert.ok(edited.ok);
+  assert.notEqual(result.varianceDigest, edited.varianceDigest);
+  for (const change of [
+    { pricePercent: null },
+    { holdFavourable: false },
+    { lineAbsoluteMinor: 1n },
+    { documentAbsoluteMinor: 1n },
+    { absoluteCurrency: 'CAD' },
+    { revision: -1 },
+  ]) {
+    const invalid = check({ ...defaults, ...change });
+    assert.ok(!invalid.ok);
+    assert.equal(invalid.code, 'MATCH_INPUT_INVALID');
+  }
+});
+
+test('clearing: order-only charges stay separate from posted deliveries', () => {
+  const service = {
+    ...line('s'),
+    lineClass: 'service',
+    delivery: null,
+    unitPrice: '36',
+    amountMinor: 3600n,
+  };
+  const mixed = {
+    ...input,
+    twoWayClasses: ['service'],
+    lines: [service, line('a')],
+  };
+  const result = matchClearingVariance(mixed, [source]);
+  assert.ok(result.ok);
+  assert.equal(result.lines[1]!.clearingMovementId, undefined);
+  assert.equal(result.expectedTotalMinor, 6933n);
+  assert.equal(
+    matchClearingVariance({ ...mixed, lines: [{ ...service, delivery }] }, [
+      source,
+    ]).ok,
+    false,
+  );
+  assert.equal(
+    matchClearingVariance({ ...input, deliveryDeclared: false }, [source]).ok,
+    false,
+  );
+});
+
+test('clearing: the last fraction may draw zero money and close the quantity', () => {
+  const open = {
+    ...source,
+    entitlement: { quantity: '10', amountMinor: 500n },
+    settlements: [{ quantity: '9.99', clearingMinor: 500n, live: true }],
+  };
+  const result = evaluate(
+    [
+      {
+        ...line('a'),
+        quantity: '0.01',
+        unitPrice: '0.5',
+        amountMinor: 1n,
+        delivery: { ...delivery, unitCost: '0.5' },
+      },
+    ],
+    open,
+  );
+  assert.equal(result.expectedTotalMinor, 0n);
+  assert.equal(result.totalVarianceMinor, 1n);
+  assert.deepEqual(result.lines[0]!.held, ['lineAbsolute']);
+});
+
+test('clearing: the running balance is separate for each movement', () => {
+  const second = {
+    ...source,
+    movementId: 'm2',
+    deliveryLineId: 'd2',
+    entitlement: { quantity: '1', amountMinor: 3332n },
+  };
+  const result = matchClearingVariance(
+    {
+      ...input,
+      lines: [
+        line('a'),
+        { ...line('b'), delivery: { ...delivery, lineId: 'd2' } },
+        line('c'),
+      ],
+    },
+    [second, source],
+  );
+  assert.ok(result.ok);
+  assert.deepEqual(
+    result.lines.map((l) => [l.expectedMinor, l.clearingMovementId]),
+    [
+      [3333n, 'movement-1'],
+      [3332n, 'm2'],
+      [3334n, 'movement-1'],
+    ],
+  );
+  assert.deepEqual(result.documentHeld, ['documentAbsolute']);
+});

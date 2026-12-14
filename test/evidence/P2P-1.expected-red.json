@@ -360,7 +360,7 @@
       "name": "p2p1-version-revision-whole",
       "claim": "Review 7: a rule version or tolerance revision that is not a whole number from 1 refuses MATCH_INPUT_INVALID, never throws or evaluates.",
       "file": "packages/canonical-model/src/match-variance.ts",
-      "original": "    !Number.isSafeInteger(input.version) ||\n    input.version < 1 ||\n    !Number.isSafeInteger(tolerance.revision) ||\n    tolerance.revision < 1\n",
+      "original": "    !Number.isSafeInteger(input.version) ||\n    input.version < 1 ||\n    (!(clearing && isUneditedTolerance(tolerance)) &&\n      (!Number.isSafeInteger(tolerance.revision) || tolerance.revision < 1))\n",
       "replacement": "    !Number.isSafeInteger(input.version) &&\n    input.version < 1 &&\n    !Number.isSafeInteger(tolerance.revision) &&\n    tolerance.revision < 1\n",
       "test": {
         "files": ["test/unit/match-variance.test.ts"]
