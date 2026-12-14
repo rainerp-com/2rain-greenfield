@@ -1,6 +1,6 @@
 # BUILDER-STOCK-REMAINDER-1 — Count only unfulfilled demand on stock lists
 
-Status: Local checks passed. Hosted checks pending.
+Status: Merged in [PR #296](https://github.com/rainerp-com/2rain-greenfield/pull/296) at `27f8f4757`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49195903799).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49191223861
 
 ## Claims
