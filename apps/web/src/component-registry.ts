@@ -279,6 +279,7 @@ export type SurfaceDataRenderState =
         readonly document?: {
           readonly stock?: true | 'withCost' | StaffStockPlan;
           readonly progressLabel?: string;
+          readonly progressRateLabel?: string;
           readonly stockLimitLabel?: string;
           readonly invoice?: StaffInvoiceChoice;
           readonly headerReference?: StaffLineReference;
@@ -2055,8 +2056,13 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     ? `<p>Each line requires a positive decimal in <strong>${stockLimitName}</strong>. Each slip takes up to that amount from each line, capped at the quantity still needed. Prepare another slip for the remainder. A return puts back the entire selected slip.</p>`
     : '';
   const progressName = escapeHtml(document?.progressLabel ?? '');
+  const progressRateName = escapeHtml(document?.progressRateLabel ?? '');
+  const progressRateTerms = progressRateName
+    ? `<p>Enter Currency on each progress record and <strong>${progressRateName}</strong> on each entry. Both are required. The unit rate accepts up to 38 digits, including up to 18 decimal places. Recording a rate does not compare prices, post money or move stock.</p>`
+    : '';
   const progressTerms = progressName
-    ? `<p>Add a required Unit code to each plan line. Create <strong>${progressName}</strong> with a name and entries for Origin, Quantity and Unit. Confirm counts each entry against the linked line’s ${value} in the same unit. Reopen restores that quantity. This tracks progress separately from the plan status. It does not reduce the stock projection or post stock or money.</p>`
+    ? `<p>Add a required Unit code to each plan line. Create <strong>${progressName}</strong> with a name and entries for Origin, Quantity and Unit. Confirm counts each entry against the linked line’s ${value} in the same unit. Reopen restores that quantity. This tracks progress separately from the plan status. It does not reduce the stock projection or post stock or money.</p>` +
+      progressRateTerms
     : '';
   const stockSummary = stock
     ? `<p><strong>${stockTitle}.</strong> ${stockTerms}</p>` +
@@ -2253,7 +2259,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               ? `<label>Limit per slip (optional field name)<input name="previewStockLimit" maxlength="80" value="${stockLimitName}"></label><p>Name a field to set a maximum quantity per line on each slip. Leave blank to take the full remaining quantity.</p>`
               : '') +
             (planning && !combined && requiredValue
-              ? `<label>Progress record name (optional)<input name="previewProgress" maxlength="80" value="${progressName}"></label><p>To track partial quantities, name a second record type. This adds a required Unit code to the plan lines.</p>`
+              ? `<label>Progress record name (optional)<input name="previewProgress" maxlength="80" value="${progressName}"></label><p>To track partial quantities, name a second record type. This adds a required Unit code to the plan lines.</p>` +
+                `<label>Unit rate field on progress entries (optional)<input name="previewProgressRate" maxlength="80" value="${progressRateName}"></label><p>Name a progress record above to add a rate. Staff enter a currency on that record and a unit rate on every entry.</p>`
               : '') +
             '<p>Preview again after changing this choice.</p>'
           : referenceChoices.length
@@ -2272,6 +2279,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           : '') +
         (stockLimitName
           ? `<input type="hidden" name="previewStockLimit" value="${stockLimitName}">`
+          : '') +
+        (progressName && progressRateName
+          ? `<input type="hidden" name="previewProgressRate" value="${progressRateName}">`
           : '') +
         (progressName
           ? `<input type="hidden" name="previewProgress" value="${progressName}">`

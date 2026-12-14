@@ -178,6 +178,7 @@ export function draftLinkedDocument(
     readonly reference?: StaffLineReference;
     readonly stock?: true | 'withCost' | StaffStockPlan;
     readonly progressLabel?: string;
+    readonly progressRateLabel?: string;
     readonly stockLimitLabel?: string;
     readonly invoice?: {
       readonly label: string;
@@ -212,6 +213,18 @@ export function draftLinkedDocument(
   if (!parent?.label || (parent.lifecycle ?? 'active') !== 'active')
     return null;
   const { headerReference, progressLabel, stockLimitLabel, invoice } = document;
+  const rate = document.progressRateLabel;
+  if (
+    rate !== undefined &&
+    (!progressLabel ||
+      typeof rate !== 'string' ||
+      !rate.trim() ||
+      rate.length > 80 ||
+      ['unit', 'quantity', 'line_number', 'parent', 'origin'].includes(
+        slug(rate.trim()),
+      ))
+  )
+    return null;
   if (
     invoice !== undefined &&
     (!invoice ||
@@ -475,7 +488,12 @@ export function draftLinkedDocument(
           label: progressName,
           companyOwnership: 'entityOwned',
           companyAccessIndex: COMPANY_ACCESS_INDEX,
-          fields: [{ label: 'Name', type: 'text', required: true }],
+          fields: [
+            { label: 'Name', type: 'text', required: true },
+            ...(rate
+              ? [{ label: 'Currency', type: 'currency', required: true }]
+              : []),
+          ],
         },
         {
           kind: 'addLineTable',
@@ -484,6 +502,11 @@ export function draftLinkedDocument(
           fields: [
             requiredQuantity('Quantity'),
             { label: 'Unit', type: 'text', required: true },
+            // Keep unit rates exact. Only a subsequent financial action
+            // can determine rounding or create a posting.
+            ...(rate
+              ? [requiredColumn({ label: rate, format: 'exactDecimal' })]
+              : []),
           ],
         },
         {
@@ -1040,6 +1063,13 @@ export function matchesLinkedDocument(
     following?.kind === 'addRecordType' && next?.kind === 'declareItemFlow'
       ? following.label
       : undefined;
+  // The optional rate belongs to the progress entries. Infer only its
+  // label, then reproduce the currency, precision and required flags.
+  const entries = parsed.patch.patches.at(-3);
+  const progressRateLabel =
+    progressLabel && entries?.kind === 'addLineTable'
+      ? entries.fields[2]?.label
+      : undefined;
   // Only a binding to the final, generated quantity can be reconstructed.
   // The whole-patch comparison below catches substituted columns and IDs.
   const stockLimitLabel =
@@ -1093,6 +1123,7 @@ export function matchesLinkedDocument(
       linesLabel: lines.label,
       valueLabel: value.label,
       ...(progressLabel && { progressLabel }),
+      ...(progressRateLabel && { progressRateLabel }),
       ...(invoice && { invoice }),
       ...(stockLimitLabel && { stockLimitLabel }),
       columns,

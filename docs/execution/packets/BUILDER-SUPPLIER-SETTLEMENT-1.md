@@ -1,6 +1,6 @@
 # BUILDER-SUPPLIER-SETTLEMENT-1 — Publish an expense bill, supplier payment and allocation
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #303](https://github.com/rainerp-com/2rain-greenfield/pull/303) at `9987e74c5`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49271685042).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49239653842
 
 ## Claims

@@ -5180,6 +5180,95 @@ test('the Builder carries a progress record through both decisions with its unit
   });
 });
 
+test('the Builder carries a separate progress rate through both signed decisions', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const target = 'northstar.app:entity.item';
+    const base = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      label: 'Plan',
+      fieldType: 'exactDecimal' as const,
+      stockAvailable: true as const,
+      referenceChoices: [{ target, label: 'Item' }],
+    };
+    const document = {
+      linesLabel: 'Entries',
+      valueLabel: 'Length',
+      reference: { target, label: 'Material' },
+    };
+    const offer = { label: base.label, token: 'b'.repeat(64) };
+    const terms = (html: string) => {
+      assert.ok(
+        html.includes(
+          'Enter Currency on each progress record and <strong>Rate &amp; &lt;fee&gt;</strong> on each entry. Both are required.',
+        ),
+      );
+      assert.match(html, /38 digits, including up to 18 decimal places/u);
+      assert.match(html, /does not compare prices, post money or move stock/u);
+      assert.doesNotMatch(html, /<fee>/u);
+    };
+    for (const stock of [
+      'demandAndTake',
+      'demandAndTakeWithCost',
+      true,
+    ] as const) {
+      assert.doesNotMatch(
+        render('properties', { ...base, document: { ...document, stock } }),
+        /previewProgressRate/u,
+      );
+    }
+    for (const stock of ['supply', 'demand'] as const) {
+      const plain = {
+        ...base,
+        plans: [stock],
+        document: { ...document, stock, progressLabel: 'Progress' },
+      };
+      const legacy = render('properties', { ...plain, offer });
+      assert.match(
+        legacy,
+        /name="previewProgressRate" maxlength="80" value=""/u,
+      );
+      assert.doesNotMatch(
+        legacy,
+        /type="hidden" name="previewProgressRate"|Enter Currency on each progress record/u,
+      );
+      assert.doesNotMatch(
+        render('properties', { ...plain, fieldType: 'number' }),
+        /previewProgressRate/u,
+      );
+      const choice = {
+        ...plain,
+        document: { ...plain.document, progressRateLabel: 'Rate & <fee>' },
+      };
+      terms(render('selection', choice));
+      terms(render('publishDiff', choice));
+      for (const decision of [
+        { offer },
+        { reviewOffer: offer, outcome: 'saved' as const },
+      ]) {
+        const [edit, submit] = render('properties', {
+          ...choice,
+          ...decision,
+        }).match(/<form method="post">.*?<\/form>/gu)!;
+        assert.match(
+          edit!,
+          /name="previewProgressRate" maxlength="80" value="Rate &amp; &lt;fee&gt;"/u,
+        );
+        assert.ok(
+          submit!.includes(
+            'type="hidden" name="previewProgressRate" value="Rate &amp; &lt;fee&gt;"',
+          ),
+          'the decision lost the progress rate field',
+        );
+        terms(submit!);
+      }
+    }
+  });
+});
+
 test('the Builder keeps the per-line slip limit through both demand decisions', async () => {
   await demoEntry().run({}, (view) => {
     const render = previewRenderer(view);
@@ -5401,7 +5490,7 @@ test('the Builder offers full line billing for combined demand with a header lin
   });
 });
 
-test('signed-in Builder rejects incomplete or incompatible invoice choices before reading the proposal', async () => {
+test('signed-in Builder rejects incompatible invoice and progress rate choices before reading the proposal', async () => {
   let reads = 0;
   const server = createSurfaceRuntimeServer(
     demoEntry(),
@@ -5460,7 +5549,18 @@ test('signed-in Builder rejects incomplete or incompatible invoice choices befor
       await response.text();
       return response.status;
     };
+    const progress = {
+      previewStock: 'supply',
+      previewProgress: 'Progress',
+      previewProgressRate: 'Unit rate',
+    };
     for (const invalid of [
+      { ...progress, previewProgress: '' },
+      { ...progress, previewProgress: '  ' },
+      { ...progress, previewProgressRate: 'A'.repeat(81) },
+      { ...progress, previewStock: 'demandAndTake' },
+      { ...progress, previewType: 'number' },
+      { ...progress, previewProgressRate: '  ', ...save },
       { previewInvoice: 'Charges' },
       { ...invoice, previewInvoice: '  ' },
       { ...invoice, previewInvoice: 'A'.repeat(81) },
@@ -5478,8 +5578,17 @@ test('signed-in Builder rejects incomplete or incompatible invoice choices befor
     ]) {
       assert.equal(await send(invalid), 400, JSON.stringify(invalid));
     }
-    assert.equal(reads, 0, 'an invalid invoice reached proposal reads');
-    const valid = [{}, blank, invoice, { ...invoice, ...save }];
+    assert.equal(reads, 0, 'an invalid choice reached proposal reads');
+    const valid = [
+      {},
+      blank,
+      invoice,
+      { ...invoice, ...save },
+      progress,
+      { ...progress, previewStock: 'demand', ...save },
+      { ...progress, previewProgressRate: '' },
+      { previewStock: 'supply', previewProgress: '', previewProgressRate: '' },
+    ];
     for (const [before, accepted] of valid.entries()) {
       await send(accepted);
       assert.equal(
