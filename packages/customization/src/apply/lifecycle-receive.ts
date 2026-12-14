@@ -1,3 +1,4 @@
+import { requireBaseQuantity } from './item-flow.js';
 /** The normal lifecycle readies the document. Only the stock engine can
  * post it and reach Received, after a separate review of the frozen lines. */
 import { STOCK_RECEIVE_BINDING_VERSION } from '../../../canonical-model/src/document-posting-schema.js';
@@ -109,6 +110,13 @@ export function receiveLifecycleStock(
     return invalid(
       'Require a receipt time and a quantity and unit on every line.',
     );
+
+  const invalidQuantity = requireBaseQuantity(authored, authored, line, {
+    item: choice.item,
+    quantity: choice.quantity,
+    baseUnitField: choice.unit,
+  });
+  if (invalidQuantity) return invalidQuantity;
 
   const id = (kind: string, suffix: string) =>
     namespace + ':' + kind + '.' + localOf(header) + '_' + suffix;

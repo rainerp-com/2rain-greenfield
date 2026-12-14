@@ -171,6 +171,20 @@ export async function staffFreshInflow(f: BrowserStaffFixture) {
       expectedRevision,
       patch: { [ns + 'field.' + line + '_arrived']: quantity },
     });
+  await assert.rejects(
+    edit(1, '0'),
+    { code: 'MODULE_VALIDATION_REFUSED' },
+    'a receipt accepted a zero quantity',
+  );
+  await assert.rejects(
+    invoke(line + '_update', {
+      recordId: lineId,
+      expectedRevision: 1,
+      patch: { [ns + 'field.' + line + '_unit']: 'BOX' },
+    }),
+    { code: 'MODULE_VALIDATION_REFUSED' },
+    'a receipt accepted another unit',
+  );
   // Use the same editor with a current revision after posting.
   await edit(1, '5');
   await invoke(receipt + '_action_mark_ready', {
