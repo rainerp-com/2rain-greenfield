@@ -2466,8 +2466,8 @@ async function authorizeSharedListProjection(
             [stock.returnSlipRelationId, stock.returnHostRelationId],
           ],
         ] as const) {
-          const source = registeredQueryFromPinnedView(view, queryId);
-          if (!source?.legalEntityScope || source.sourceEntityId !== entity)
+          const dep = registeredQueryFromPinnedView(view, queryId);
+          if (!dep?.legalEntityScope || dep.sourceEntityId !== entity)
             throw new SharedListContractError(
               'LIST_FIELD_NOT_AUTHORIZED',
               'stock settlement requires the declared company-scoped query',
