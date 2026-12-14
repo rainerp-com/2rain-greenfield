@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import {
   DOCUMENT_TOLERANCE_STORED_DEFAULT,
-  matchClearingVariance,
+  matchPostedCharge,
+  type previewPostedCharge,
   type postedDeliveryPath,
 } from '../../packages/canonical-model/src/index.js';
 
@@ -19,8 +20,21 @@ interface PostedSource {
   minor_scale: number;
 }
 
-function checkCharge(row: PostedSource) {
+interface ChargeProposal {
+  preview: NonNullable<ReturnType<typeof previewPostedCharge>>;
+  order: Parameters<typeof matchPostedCharge>[1]['orders'][number];
+  orderLine: Parameters<typeof matchPostedCharge>[1]['orderLines'][number];
+}
+
+function checkCharge(row: PostedSource, proposal: ChargeProposal) {
+  const { preview, order, orderLine } = proposal;
+  const { rule, link } = preview;
   const source = {
+    orderId: order.recordId,
+    measureId: preview.source.measureId,
+    linkId: preview.source.linkId,
+    unitCost: row.unit_cost,
+    minorScale: row.minor_scale,
     movementId: row.movement_id,
     orderLineId: row.order_line_id,
     deliveryLineId: row.delivery_line_id,
@@ -32,43 +46,38 @@ function checkCharge(row: PostedSource) {
     },
     settlements: [],
   };
-  // The charge and an intentionally distinct fallback price are examples.
-  // The delivery cost and quantity bound must come from the posted facts.
-  const match = (quantity: string, unitPrice: string, amountMinor: bigint) =>
-    matchClearingVariance(
-      {
-        matchId: 'northstar.app:match.custom_arrivals',
-        version: 1,
-        currency: 'CAD',
-        moneyScale: row.minor_scale,
-        priceBasis: 'deliveryCostElseOrder',
-        deliveryDeclared: true,
-        twoWayClasses: [],
-        tolerance: { ...DOCUMENT_TOLERANCE_STORED_DEFAULT, revision: 0 },
-        lines: [
-          {
-            lineId: 'charge',
-            quantity,
-            unit: 'EA',
-            unitPrice,
-            amountMinor,
-            order: {
-              lineId: row.order_line_id,
-              currency: 'CAD',
-              unit: 'EA',
-              unitPrice: '7',
-            },
-            delivery: {
-              lineId: row.delivery_line_id,
-              currency: row.currency,
-              unitCost: row.unit_cost,
-            },
-          },
-        ],
+  // Only the proposed charge is synthetic. Read the order through the
+  // signed-in query gateway and the receipt through its posted allocation.
+  const match = (quantity: string, unitPrice: string, amount: string) =>
+    matchPostedCharge(preview, {
+      moneyScale: row.minor_scale,
+      toleranceSettingId: rule.toleranceSettingId,
+      tolerance: { ...DOCUMENT_TOLERANCE_STORED_DEFAULT, revision: 0 },
+      orders: [order],
+      orderLines: [orderLine],
+      sources: [source],
+      charge: {
+        recordId: 'charge',
+        entityId: rule.entityId,
+        values: { [preview.currencyFieldId]: 'CAD' },
       },
-      [source],
-    );
-  const exact = match('5', '4', 2000n);
+      lines: [
+        {
+          recordId: 'charged-line',
+          entityId: link.targetLineType,
+          values: {
+            [link.lineParentRelation]: 'charge',
+            [rule.order.relationId]: orderLine.recordId,
+            [link.sourceRelation]: row.delivery_line_id,
+            [link.unitField]: 'EA',
+            [link.quantityField]: quantity,
+            [rule.line.unitPriceFieldId]: unitPrice,
+            [preview.amountFieldId]: amount,
+          },
+        },
+      ],
+    });
+  const exact = match('5', '4', '20');
   assert.ok(exact.ok, 'posted receipt refused its exact charge');
   assert.equal(exact.outcome, 'within', 'posted receipt held its exact charge');
   assert.equal(
@@ -81,13 +90,13 @@ function checkCharge(row: PostedSource) {
     row.movement_id,
     'charge lost the posted movement',
   );
-  const excess = match('6', '4', 2400n);
+  const excess = match('6', '4', '24');
   assert.equal(
     !excess.ok && excess.code,
     'MATCH_QUANTITY_OVER_CAP',
     'posted receipt failed to cap the charge',
   );
-  const higher = match('5', '5', 2500n);
+  const higher = match('5', '5', '25');
   assert.ok(
     higher.ok && higher.outcome === 'held',
     'default tolerance admitted a higher price',
@@ -112,6 +121,7 @@ export async function checkPostedSource(
     deliveryLine: string;
     item: string;
   },
+  proposal: ChargeProposal,
 ) {
   const db = await pool.connect();
   try {
@@ -173,7 +183,7 @@ export async function checkPostedSource(
       ],
       'resolved posted source differs from the booked movement',
     );
-    checkCharge(rows[0]!);
+    checkCharge(rows[0]!, proposal);
     for (const [name] of key)
       assert.deepEqual(
         await read(name),

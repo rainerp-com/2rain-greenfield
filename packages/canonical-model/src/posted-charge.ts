@@ -130,6 +130,7 @@ export function previewPostedCharge(
     issueOperationId: item.issue.operationId,
     voidOperationId: item.void.operationId,
     amountFieldId: item.lines.amountFieldId,
+    currencyFieldId: item.currencyFieldId,
     source,
     rule,
     link: link.data,

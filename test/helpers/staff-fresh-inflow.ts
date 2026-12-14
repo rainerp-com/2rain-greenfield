@@ -7,6 +7,7 @@ import {
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { proposeReceiptCharge } from './builder-incoming-match.js';
 import { actualReceiptBooks } from './actual-receipt-books.js';
 import { checkPostedSource } from './match-posted-source.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
@@ -658,22 +659,70 @@ export async function staffFreshInflow(
   if (books) {
     await checkJournal();
     assert.ok(sourceLine);
-    const path = postedDeliveryPath(
-      (await active()).definition,
-      ns + 'entity.' + line,
-    );
+    const { definition } = await active();
+    const path = postedDeliveryPath(definition, ns + 'entity.' + line);
     assert.ok(path, 'the published receipt lost its order path');
     assert.equal(path.operationId, operationId);
-    await checkPostedSource(pool, path, {
-      tenant: tenantId,
-      environment: environmentId,
-      company: f.company,
-      order: origin,
-      orderLine: sourceLine,
-      delivery: recordId,
-      deliveryLine: lineId,
-      item,
-    });
+    const preview = proposeReceiptCharge(definition, path);
+    const read = async (local: string, id: string, parent?: string) => {
+      const result = await entry.run({}, (view) =>
+        queryGateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: ns + 'query.' + local + '_get',
+          arguments: {
+            recordId: id,
+            [ns + 'parameter.' + local + '_get_legal_entity_scope']: f.company,
+            ...(parent && { relationTargets: [parent] }),
+          },
+        }),
+      );
+      const saved = result.records[0];
+      assert.ok(saved && saved.recordId === id, 'missing published ' + local);
+      return {
+        entityId: ns + 'entity.' + local,
+        recordId: id,
+        values: {
+          ...saved.values,
+          ...(parent && { [parent]: saved.relationLabels?.[parent]?.recordId }),
+        },
+      };
+    };
+    const order = await read(source, origin);
+    const orderLine = await read(
+      source + '_lines',
+      sourceLine,
+      path.orderParentRelationId,
+    );
+    assert.equal(
+      orderLine.values[path.orderParentRelationId],
+      origin,
+      'lost stored order parent',
+    );
+    assert.equal(
+      Number(orderLine.values[preview.rule.order.unitPriceFieldId]),
+      7,
+      'lost stored order rate',
+    );
+    assert.equal(
+      Number(orderLine.values[path.orderQuantityFieldId]),
+      5,
+      'lost stored order quantity',
+    );
+    await checkPostedSource(
+      pool,
+      path,
+      {
+        tenant: tenantId,
+        environment: environmentId,
+        company: f.company,
+        order: origin,
+        orderLine: sourceLine,
+        delivery: recordId,
+        deliveryLine: lineId,
+        item,
+      },
+      { preview, order, orderLine },
+    );
   }
   await assert.rejects(
     edit(2, '6'),

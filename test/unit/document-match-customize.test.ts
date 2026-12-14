@@ -12,6 +12,8 @@ import test from 'node:test';
 
 import {
   bindDocumentMatches,
+  DOCUMENT_TOLERANCE_STORED_DEFAULT,
+  matchPostedCharge,
   matchVariance,
   normalizeApplicationPackage,
   previewPostedCharge,
@@ -910,4 +912,199 @@ test('a posted charge previews issue and void against the delivery allocation', 
     'accepted order-only rule',
   );
   assert.ok(JSON.stringify(fixture) === before, 'preview changed inputs');
+});
+
+test('a proposed charge reads the stored cells of the selected order and bill', () => {
+  const { revision, rule, deliveryRelationId } = pricedChargeSetup();
+  const ns = 'northstar.app:';
+  const preview = previewPostedCharge(
+    revision,
+    rule,
+    deliveryRelationId,
+    ns + 'measure.custom_supplier_bill',
+  );
+  assert.ok(preview, 'missing charge preview');
+  const { link, source, amountFieldId, currencyFieldId } = preview;
+  assert.equal(
+    currencyFieldId,
+    ns + 'field.custom_supplier_bill_currency',
+    'wrong charge currency',
+  );
+  const charge = {
+    recordId: 'bill',
+    entityId: rule.entityId,
+    values: { [currencyFieldId]: 'CAD' },
+  };
+  const order = {
+    recordId: 'request',
+    entityId: source.orderEntityId,
+    values: { [rule.order.currencyFieldId]: 'CAD' },
+  };
+  const orderLine = {
+    recordId: 'entry',
+    entityId: source.orderLineEntityId,
+    values: {
+      [rule.order.parentRelationId]: order.recordId,
+      [rule.order.unitFieldId]: 'EA',
+      [rule.order.quantityFieldId]: '10',
+      [rule.order.unitPriceFieldId]: '7',
+    },
+  };
+  const receipt = {
+    linkId: source.linkId,
+    measureId: source.measureId,
+    orderId: order.recordId,
+    orderLineId: orderLine.recordId,
+    deliveryLineId: 'intake-line',
+    movementId: 'movement',
+    currency: 'CAD',
+    minorScale: 2,
+    unit: 'EA',
+    unitCost: '4',
+    entitlement: { quantity: '5', amountMinor: 2000n },
+    settlements: [],
+  };
+  const line = (
+    changes: Record<string, string> = {},
+    recordId = 'bill-line',
+  ) => ({
+    recordId,
+    entityId: link.targetLineType,
+    values: {
+      [link.lineParentRelation]: charge.recordId,
+      [rule.order.relationId]: orderLine.recordId,
+      [deliveryRelationId]: receipt.deliveryLineId,
+      [rule.line.unitFieldId]: 'EA',
+      [rule.line.quantityFieldId]: '5',
+      [rule.line.unitPriceFieldId]: '4',
+      [amountFieldId]: '20.00',
+      ...changes,
+    },
+  });
+  const read = {
+    charge,
+    lines: [line()],
+    orders: [order],
+    orderLines: [orderLine],
+    sources: [receipt],
+    tolerance: { ...DOCUMENT_TOLERANCE_STORED_DEFAULT, revision: 0 },
+    toleranceSettingId: rule.toleranceSettingId,
+    moneyScale: 2,
+  };
+  type Read = Parameters<typeof matchPostedCharge>[1];
+  const match = (changes: Partial<Read> = {}) =>
+    matchPostedCharge(preview, { ...read, ...changes });
+  const exact = match();
+  assert.ok(
+    exact.ok && exact.outcome === 'within',
+    'held the exact posted cost',
+  );
+  assert.equal(exact.expectedTotalMinor, 2000n, 'ignored posted clearing');
+  assert.equal(exact.chargedTotalMinor, 2000n, 'wrong stored charge in cents');
+  assert.equal(
+    exact.lines[0]?.expectedUnit,
+    '4',
+    'used order rate instead of receipt cost',
+  );
+  assert.equal(
+    exact.lines[0]?.clearingMovementId,
+    receipt.movementId,
+    'lost the posted movement',
+  );
+  assert.deepEqual(
+    match({ lines: [line({ [amountFieldId]: '20.0000' })] }),
+    exact,
+    'trailing zeroes changed the match',
+  );
+  const higher = match({
+    lines: [
+      line({ [rule.line.unitPriceFieldId]: '5', [amountFieldId]: '25.00' }),
+    ],
+  });
+  assert.ok(
+    higher.ok && higher.outcome === 'held',
+    'admitted a higher bill price',
+  );
+  assert.equal(higher.totalVarianceMinor, 500n, 'wrong stored bill variance');
+
+  const refuse = (message: string, changes: Partial<Read>, code?: string) => {
+    const result = match(changes);
+    assert.ok(!result.ok, message);
+    if (code) assert.equal(result.code, code, message);
+  };
+  refuse(
+    'accepted a stale stored amount',
+    { lines: [line({ [amountFieldId]: '20.01' })] },
+    'MATCH_AMOUNT_MISMATCH',
+  );
+  refuse('rounded a fractional cent', {
+    lines: [line({ [amountFieldId]: '20.001' })],
+  });
+  for (const key of ['charge', 'lines', 'orders', 'orderLines'] as const) {
+    const row = key === 'charge' ? read.charge : read[key][0]!;
+    for (const id of Object.keys(row.values)) {
+      const values = { ...row.values };
+      delete values[id];
+      const missing = { ...row, values };
+      refuse(
+        'accepted missing ' + id,
+        key === 'charge' ? { charge: missing } : { [key]: [missing] },
+      );
+    }
+  }
+  refuse('accepted another bill parent', {
+    lines: [line({ [link.lineParentRelation]: 'other' })],
+  });
+  refuse('accepted another order line', {
+    lines: [line({ [rule.order.relationId]: 'other' })],
+  });
+  refuse('accepted another receipt line', {
+    lines: [line({ [deliveryRelationId]: 'other' })],
+  });
+  refuse('accepted another order parent', {
+    sources: [{ ...receipt, orderId: 'other' }],
+  });
+  refuse('accepted another allocation link', {
+    sources: [{ ...receipt, linkId: link.id }],
+  });
+  refuse('accepted another allocation measure', {
+    sources: [{ ...receipt, measureId: link.measureId }],
+  });
+  refuse('accepted another tolerance setting', {
+    toleranceSettingId: ns + 'setting.other',
+  });
+  refuse('accepted another receipt scale', {
+    sources: [{ ...receipt, minorScale: 3 }],
+  });
+  refuse('accepted duplicate posted sources', { sources: [receipt, receipt] });
+  const two = line(
+    { [rule.line.quantityFieldId]: '2', [amountFieldId]: '8.00' },
+    'second',
+  );
+  const three = line({
+    [rule.line.quantityFieldId]: '3',
+    [amountFieldId]: '12.00',
+  });
+  const split = match({ lines: [three, two] });
+  assert.ok(
+    split.ok && split.expectedTotalMinor === 2000n,
+    'refused a split within the receipt cap',
+  );
+  refuse(
+    'gave each bill line a separate receipt cap',
+    { lines: [three, { ...three, recordId: 'second' }] },
+    'MATCH_QUANTITY_OVER_CAP',
+  );
+  refuse(
+    'reused a settled receipt quantity',
+    {
+      sources: [
+        {
+          ...receipt,
+          settlements: [{ quantity: '1', clearingMinor: 400n, live: true }],
+        },
+      ],
+    },
+    'MATCH_QUANTITY_OVER_CAP',
+  );
 });

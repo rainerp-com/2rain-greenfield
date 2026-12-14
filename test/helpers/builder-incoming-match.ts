@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import {
-  normalizeApplicationPackage,
   bindDocumentMatches,
+  canonicalAuthoredProjection,
   itemFlowsOf,
+  normalizeApplicationPackage,
+  postedDeliveryPath,
+  previewPostedCharge,
   type DocumentMatchDeclaration,
   type V6AuthoredApplicationPackage,
+  type VersionedNormalizedApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
@@ -30,9 +34,14 @@ const orderLink = ns + 'relation.custom_supplier_bill_lines_request';
 const change = (value: unknown) =>
   preparePatchForRecording(CustomizationPatchSchema.parse(value));
 
+type ReceiptPath = NonNullable<ReturnType<typeof postedDeliveryPath>>;
+
 // Reuse the payable definition, adding the quantity and rate the bill charges
 // and the link to the source. Keep the declaration path all the way through.
-function supplierBill(consumeDelivery: boolean | 'linkOnly') {
+function supplierBill(
+  consumeDelivery: boolean | 'linkOnly',
+  path?: ReceiptPath,
+) {
   const members = supplierDocument(true).map((m) =>
     CustomizationPatchSchema.parse(m),
   );
@@ -68,7 +77,7 @@ function supplierBill(consumeDelivery: boolean | 'linkOnly') {
         kind: 'addLink',
         entity: bill + '_lines',
         label: 'Request',
-        target: order + '_lines',
+        target: path?.orderLineEntityId ?? order + '_lines',
         required: true,
       },
       ...(consumeDelivery
@@ -77,7 +86,7 @@ function supplierBill(consumeDelivery: boolean | 'linkOnly') {
               kind: 'addLink',
               entity: bill + '_lines',
               label: 'Delivery',
-              target: delivery + '_lines',
+              target: path?.deliveryLineEntityId ?? delivery + '_lines',
               required: true,
             },
           ]
@@ -123,12 +132,14 @@ export function attemptDeliveryMatch() {
   );
 }
 
+const chargeLine = {
+  quantityFieldId: billField('billed'),
+  unitPriceFieldId: billField('price'),
+  unitFieldId: billField('unit'),
+};
+
 const chargeFields = () => ({
-  line: {
-    quantityFieldId: billField('billed'),
-    unitPriceFieldId: billField('price'),
-    unitFieldId: billField('unit'),
-  },
+  line: chargeLine,
   order: {
     relationId: orderLink,
     quantityFieldId: requestField('expected'),
@@ -189,9 +200,17 @@ export function pricedChargeSetup() {
     },
   );
   assert.ok(receipt, 'priced intake requires one supply plan');
+  return pricedCharge(firstPartyAuthored, [plan, change(receipt)]);
+}
+
+function pricedCharge(
+  authored: Record<string, unknown>,
+  setupPatches: ReturnType<typeof change>[],
+  source?: ReceiptPath,
+) {
   const built = applyCustomizationPatches(
-    firstPartyAuthored,
-    [plan, change(receipt), supplierBill('linkOnly')],
+    authored,
+    [...setupPatches, supplierBill('linkOnly', source)],
     undefined,
     true,
   );
@@ -203,6 +222,22 @@ export function pricedChargeSetup() {
     built.authored as V6AuthoredApplicationPackage,
   );
   assert.ok(revision.languageVersion === 'v6');
+  const path = source ?? postedDeliveryPath(revision, delivery + '_lines');
+  assert.ok(path);
+  const field = (entity: string, suffix: string) => {
+    const matches = revision.fields.filter(
+      (f) =>
+        f.entity.targetId === entity &&
+        f.lifecycle === 'active' &&
+        f.fieldId.endsWith(suffix),
+    );
+    assert.equal(
+      matches.length,
+      1,
+      'expected one ' + suffix + ' field on ' + entity,
+    );
+    return matches[0]!.fieldId;
+  };
   const permission = revision.permissions.find(
     (p) =>
       p.permissionId === ns + 'permission.custom_supplier_bill_action_issue' &&
@@ -215,17 +250,49 @@ export function pricedChargeSetup() {
     version: 1,
     matchId: ns + 'match.custom_supplier_bill',
     entityId: bill,
-    ...chargeFields(),
+    line: chargeLine,
+    order: {
+      relationId: orderLink,
+      quantityFieldId: path.orderQuantityFieldId,
+      unitPriceFieldId: field(path.orderLineEntityId, '_unit_rate'),
+      unitFieldId: path.orderUnitFieldId,
+      parentRelationId: path.orderParentRelationId,
+      currencyFieldId: field(path.orderEntityId, '_currency'),
+    },
     delivery: {
       progressLinkId: ns + 'link.custom_supplier_bill',
-      unitCostFieldId: ns + 'field.custom_intake_lines_unit_cost',
-      currencyFieldId: ns + 'field.custom_intake_currency',
+      unitCostFieldId: path.deliveryUnitCostFieldId,
+      currencyFieldId: path.deliveryCurrencyFieldId,
     },
     priceBasis: 'deliveryCostElseOrder',
     toleranceSettingId: ns + 'setting.custom_supplier_bill_match_tolerance',
     deciderPermissionId: permission.permissionId,
   } satisfies DocumentMatchDeclaration;
   return { revision, rule, deliveryRelationId };
+}
+
+// Add only the draft bill to the published source and receipt definitions.
+export function proposeReceiptCharge(
+  definition: VersionedNormalizedApplicationPackage,
+  path: ReceiptPath,
+) {
+  const authored = canonicalAuthoredProjection(definition) as unknown as Record<
+    string,
+    unknown
+  >;
+  const { revision, rule } = pricedCharge(authored, [], path);
+  const preview = previewPostedCharge(
+    revision,
+    rule,
+    deliveryRelationId,
+    ns + 'measure.custom_supplier_bill',
+  );
+  assert.ok(
+    preview,
+    'the proposed bill could not charge the published receipt',
+  );
+  assert.deepEqual(preview.source, path);
+  return preview;
 }
 
 export function incomingMatch() {
