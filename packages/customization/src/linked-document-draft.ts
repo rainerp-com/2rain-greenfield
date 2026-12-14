@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   type V6AuthoredApplicationPackage,
   COMPANY_ACCESS_INDEX,
+  normalizeApplicationPackage,
 } from '@north-star/canonical-model';
 import {
   isStaffLineValueType,
@@ -13,6 +14,11 @@ import {
   type StaffStockPlan,
   type StaffLineReference,
 } from '../../canonical-model/src/record-members.js';
+import {
+  draftLineBilling,
+  lineBillingKey,
+  lineBillingTargets,
+} from './document-generation-draft.js';
 import { isLineEntity, linkTarget } from './apply/editor.js';
 import {
   lineTableEntityId,
@@ -24,6 +30,7 @@ import { applyCustomizationPatches } from './apply.js';
 import { lineStockTargets, draftLineStock } from './line-stock-draft.js';
 import {
   parseCustomizationPatch,
+  pinCompiledPostings,
   preparePatchForRecording,
   type CustomizationPatch,
 } from './patch.js';
@@ -168,6 +175,11 @@ export function draftLinkedDocument(
     readonly stock?: true | 'withCost' | StaffStockPlan;
     readonly progressLabel?: string;
     readonly stockLimitLabel?: string;
+    readonly invoice?: {
+      readonly label: string;
+      readonly amountLabel: string;
+      readonly prefix: string;
+    };
   },
   // Existing proposals predate the return panel. Replaying them must not
   // add a surface the original approval never showed.
@@ -195,7 +207,28 @@ export function draftLinkedDocument(
   const parent = base.entities.find((entity) => entity?.entityId === target);
   if (!parent?.label || (parent.lifecycle ?? 'active') !== 'active')
     return null;
-  const { headerReference, progressLabel, stockLimitLabel } = document;
+  const { headerReference, progressLabel, stockLimitLabel, invoice } = document;
+  if (
+    invoice !== undefined &&
+    (!invoice ||
+      !headerReference ||
+      (document.stock !== 'demandAndTake' &&
+        document.stock !== 'demandAndTakeWithCost') ||
+      Object.keys(invoice).some(
+        (key) => !['label', 'amountLabel', 'prefix'].includes(key),
+      ) ||
+      typeof invoice.label !== 'string' ||
+      !invoice.label.trim() ||
+      invoice.label.length > 80 ||
+      typeof invoice.prefix !== 'string' ||
+      !/^[A-Z][A-Z0-9]{0,7}$/u.test(invoice.prefix) ||
+      typeof invoice.amountLabel !== 'string' ||
+      columns.filter(
+        (c) =>
+          c.format === 'money' && c.label.trim() === invoice.amountLabel.trim(),
+      ).length !== 1)
+  )
+    return null;
   if (
     stockLimitLabel !== undefined &&
     (typeof stockLimitLabel !== 'string' ||
@@ -368,11 +401,57 @@ export function draftLinkedDocument(
       states: [entity.replace(':entity.', ':state.') + '_open'],
     };
     // The flow must resolve the issue and return actions already on these lines.
-    if (combined)
-      return {
+    if (combined) {
+      const order = {
         ...change,
         patches: [...change.patches, lifecycle, stock, flow],
       };
+      if (!invoice || !headerReference) return order;
+      const bill = recordTypeEntityId(
+        base.package.namespace,
+        invoice.label.trim(),
+      );
+      const enlarged = {
+        ...order,
+        patches: [
+          ...order.patches,
+          ...receivableDocument(
+            bill,
+            invoice.label.trim(),
+            headerReference.target,
+            invoice.prefix,
+          ),
+        ],
+      };
+      const parsedOrder = parseCustomizationPatch(enlarged);
+      if (parsedOrder.status !== 'parsed') return null;
+      const model = documentModel(
+        authored,
+        preparePatchForRecording(parsedOrder.patch),
+      );
+      if (!model) return null;
+      // Use the same eligible mappings as standalone line billing. Never
+      // fall back to a different amount, customer, or an existing invoice.
+      const amount = lineAmountId(entity, invoice.amountLabel);
+      const customer =
+        entity.replace(':entity.', ':relation.') +
+        '_' +
+        slug(headerReference.label.trim());
+      const choices = lineBillingTargets(model).filter(
+        (t) =>
+          t.source === entity &&
+          t.document === bill &&
+          t.customer === customer &&
+          t.amount === amount,
+      );
+      if (choices.length !== 1) return null;
+      const { member } = draftLineBilling(
+        choices,
+        lineBillingKey(choices[0]!),
+        'Bill lines',
+      );
+      return { ...order, patches: [...enlarged.patches, member] };
+    }
     const patches = [...change.patches, lifecycle, flow];
     if (!progressLabel) return { ...change, patches };
     // No posted stock or money is inferred from progress. Reuse the same
@@ -502,6 +581,115 @@ export function linkedDocumentStock(
     : draft;
 }
 
+function lineAmountId(entity: string, label: string) {
+  return (
+    lineTableEntityId(entity).replace(':entity.', ':field.') +
+    '_' +
+    slug(label.trim())
+  );
+}
+
+function documentModel(authored: unknown, change: CustomizationPatch) {
+  const applied = applyCustomizationPatches(
+    authored as Record<string, unknown>,
+    [change],
+    undefined,
+    true,
+  );
+  if (applied.status !== 'applied') return null;
+  return normalizeApplicationPackage(applied.authored);
+}
+
+// Compose a standard debit open item. The order and invoice have separate
+// lifecycles. Generating a draft never posts it or moves stock.
+function receivableDocument(
+  entity: string,
+  label: string,
+  target: string,
+  prefix: string,
+) {
+  const id = (kind: string, local: string) =>
+    entity.replace(':entity.', ':' + kind + '.') + '_' + local;
+  const field = (local: string) => id('field', local);
+  const currency = { kind: 'stored', fieldLabel: 'Currency' };
+  const revenue = 'northstar.ledger:role.revenue';
+  return [
+    {
+      kind: 'addRecordType',
+      label,
+      companyOwnership: 'entityOwned',
+      companyAccessIndex: COMPANY_ACCESS_INDEX,
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Currency', type: 'currency', required: true },
+        { label: 'Number', type: 'text' },
+        { label: 'Document date', type: 'date' },
+        ...['Subtotal', 'Total', 'Applied', 'Balance'].map((label) => ({
+          label,
+          type: 'money',
+          currency,
+        })),
+      ],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity,
+      initial: 'Draft',
+      states: ['Draft', 'Open', 'Partially settled', 'Settled', 'Void'].map(
+        (label) => ({ label }),
+      ),
+      transitions: [
+        { label: 'Issue', from: 'Draft', to: 'Open' },
+        { label: 'Void', from: 'Open', to: 'Void' },
+      ],
+    },
+    {
+      kind: 'addLineTable',
+      entity,
+      label: 'Lines',
+      fields: [
+        { label: 'Item', type: 'text' },
+        { label: 'Amount', type: 'money', currency },
+      ],
+    },
+    { kind: 'addLink', entity, label: 'Customer', target, required: true },
+    {
+      kind: 'declareOpenItem',
+      entity,
+      direction: 'receivable',
+      side: 'debit',
+      counterparty: id('relation', 'customer'),
+      currencyField: field('currency'),
+      numberField: field('number'),
+      documentDateField: field('document_date'),
+      subtotalField: field('subtotal'),
+      totalField: field('total'),
+      appliedField: field('applied'),
+      balanceField: field('balance'),
+      lines: {
+        relation: id('relation', 'lines_parent'),
+        amountField: field('lines_amount'),
+      },
+      states: {
+        draft: id('state', 'draft'),
+        open: id('state', 'open'),
+        partiallySettled: id('state', 'partially_settled'),
+        settled: id('state', 'settled'),
+        void: id('state', 'void'),
+      },
+      issue: id('transition', 'issue'),
+      void: id('transition', 'void'),
+      numbering: { prefix },
+    },
+    {
+      kind: 'declareOpenItemPosting',
+      entity,
+      defaultRoleId: revenue,
+      allowedRoleIds: [revenue],
+    },
+  ];
+}
+
 /** Reconstruct from the few choices the signed-in Builder allows and compare
  * the whole persisted change, including the generated ids and fixed fields. */
 export function matchesLinkedDocument(
@@ -570,6 +758,29 @@ export function matchesLinkedDocument(
     if (!format) return false;
     columns.push({ label: field.label, format });
   }
+  let invoice;
+  if (combined && headerReference && parsed.patch.patches.length > 8) {
+    const [bill, , , , item, , generation] = parsed.patch.patches.slice(8);
+    if (
+      bill?.kind !== 'addRecordType' ||
+      item?.kind !== 'declareOpenItem' ||
+      generation?.kind !== 'declareDocumentGeneration' ||
+      generation.target.kind !== 'bill' ||
+      generation.target.lines.kind !== 'relation'
+    )
+      return false;
+    const amount = generation.target.lines.amount;
+    const column = columns.find(
+      (c) =>
+        c.format === 'money' && lineAmountId(link.entity, c.label) === amount,
+    );
+    if (!column) return false;
+    invoice = {
+      label: bill.label,
+      amountLabel: column.label,
+      prefix: item.numbering.prefix,
+    };
+  }
   const draft = draftLinkedDocument(
     authored,
     link.target,
@@ -579,6 +790,7 @@ export function matchesLinkedDocument(
       linesLabel: lines.label,
       valueLabel: value.label,
       ...(progressLabel && { progressLabel }),
+      ...(invoice && { invoice }),
       ...(stockLimitLabel && { stockLimitLabel }),
       columns,
       ...(headerReference && {
@@ -611,5 +823,12 @@ export function matchesLinkedDocument(
     rebuilt.status === 'parsed'
       ? preparePatchForRecording(rebuilt.patch)
       : null;
+  if (invoice && expected) {
+    // Saving pins the posting shape. Recompute it against the same base,
+    // without using any supplied account mappings or shape as input.
+    const model = documentModel(authored, expected);
+    const pinned = model && pinCompiledPostings(expected, model);
+    return !!pinned && isDeepStrictEqual(pinned, patch);
+  }
   return expected !== null && isDeepStrictEqual(expected, patch);
 }

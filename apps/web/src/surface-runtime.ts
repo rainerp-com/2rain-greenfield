@@ -152,6 +152,7 @@ import {
   surfaceSupportsRuntimeIntent,
   surfaceHref,
   type SurfaceDataRenderState,
+  type StaffInvoiceChoice,
   type SurfaceFormReferenceChoices,
   type SurfaceOperationFeedback,
   type SurfaceRelationPicker,
@@ -323,6 +324,7 @@ type DocumentLabels = {
   readonly stock?: true | 'withCost' | StaffStockPlan;
   readonly progressLabel?: string;
   readonly stockLimitLabel?: string;
+  readonly invoice?: StaffInvoiceChoice;
   readonly headerReference?: StaffLineReference;
   readonly reference?: StaffLineReference;
   readonly columns?: readonly StaffLineColumn[];
@@ -364,6 +366,7 @@ export interface SurfaceRuntimeGateways {
         headerReferenceAvailable?: true;
         progressAvailable?: true;
         stockLimitAvailable?: true;
+        invoiceAvailable?: true;
         stockAvailable?: true;
         stockCostAvailable?: true;
         plans?: readonly StaffStockPlan[];
@@ -1817,12 +1820,26 @@ async function renderSurfaceRuntimeWithDataInContext(
           const columns = reads.preview?.document?.columns ?? [];
           const headerReference = reads.preview?.document?.headerReference;
           const stock = reads.preview?.document?.stock;
+          const invoice = reads.preview?.document?.invoice;
           // A gateway must both offer and preview the selected reference.
           // An older gateway may just echo the submitted document.
           if (
             result.status === 'preview' &&
             ((result.fieldType ?? 'text') !== fieldType ||
               result.document?.stock !== stock ||
+              result.document?.invoice?.label !== invoice?.label ||
+              result.document?.invoice?.amountLabel !== invoice?.amountLabel ||
+              result.document?.invoice?.prefix !== invoice?.prefix ||
+              (invoice !== undefined &&
+                (result.invoiceAvailable !== true ||
+                  !headerReference ||
+                  (stock !== 'demandAndTake' &&
+                    stock !== 'demandAndTakeWithCost') ||
+                  !columns.some(
+                    (column) =>
+                      column.format === 'money' &&
+                      column.label === invoice.amountLabel,
+                  ))) ||
               result.document?.stockLimitLabel !==
                 reads.preview?.document?.stockLimitLabel ||
               (result.document?.stockLimitLabel !== undefined &&

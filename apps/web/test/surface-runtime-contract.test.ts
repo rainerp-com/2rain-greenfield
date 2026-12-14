@@ -5273,3 +5273,221 @@ test('the Builder keeps the per-line slip limit through both demand decisions', 
     }
   });
 });
+
+test('the Builder offers one full-amount invoice for combined demand with a header link and a money field', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const reference = {
+      target: 'northstar.app:entity.item',
+      label: 'Material',
+    };
+    const headerReference = {
+      target: 'northstar.app:entity.contact',
+      label: 'Buyer & <contact>',
+    };
+    const amountLabel = 'Charge & <fee>';
+    const columns = [
+      { format: 'money', label: 'Deposit' },
+      { format: 'code', label: 'Batch' },
+      { format: 'money', label: amountLabel },
+    ] as const;
+    const document = {
+      linesLabel: 'Lines',
+      valueLabel: 'Requested',
+      reference,
+    };
+    const base = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      label: 'Plan',
+      fieldType: 'exactDecimal' as const,
+      stockAvailable: true as const,
+      stockCostAvailable: true as const,
+      referenceChoices: [reference, headerReference],
+    };
+    const offer = { label: base.label, token: 'b'.repeat(64) };
+    for (const stock of ['supply', 'demand', true, 'withCost'] as const) {
+      assert.doesNotMatch(
+        render('properties', {
+          ...base,
+          document: { ...document, stock, headerReference, columns },
+        }),
+        /previewInvoice/u,
+      );
+    }
+    for (const stock of ['demandAndTake', 'demandAndTakeWithCost'] as const) {
+      const plan = { ...base, plans: [stock] };
+      for (const missing of [
+        { columns },
+        { headerReference, columns: [columns[1]] },
+      ]) {
+        assert.doesNotMatch(
+          render('properties', {
+            ...plan,
+            document: { ...document, stock, ...missing },
+          }),
+          /previewInvoice/u,
+        );
+      }
+      const eligible = { ...document, stock, headerReference, columns };
+      const [editPlain, savePlain] = render('properties', {
+        ...plan,
+        document: eligible,
+        offer,
+      }).match(/<form method="post">.*?<\/form>/gu)!;
+      assert.match(
+        editPlain!,
+        /name="previewInvoice" maxlength="80" value=""/u,
+      );
+      assert.doesNotMatch(savePlain!, /previewInvoice|Bill once/u);
+      const invoice = { label: 'Bill & "record"', amountLabel, prefix: 'AR12' };
+      const choice = { ...plan, document: { ...eligible, invoice } };
+      const terms = (html: string) => {
+        for (const phrase of [
+          'Bill once per record',
+          'Bill &amp; &quot;record&quot;',
+          'number prefix <strong>AR12</strong>',
+          'Buyer &amp; &lt;contact&gt;</strong> header link',
+          'record’s currency',
+          'full original <strong>Charge &amp; &lt;fee&gt;</strong> on every line, even after a partial stock issue',
+          'Confirm separately to issue the invoice',
+          'debits receivables and credits revenue',
+          'does not collect payment',
+        ])
+          assert.ok(html.includes(phrase), phrase);
+        assert.doesNotMatch(html, /<fee>|<contact>|Bill & "record"/u);
+      };
+      terms(render('selection', choice));
+      terms(render('publishDiff', choice));
+      for (const decision of [
+        { offer },
+        { reviewOffer: offer, outcome: 'saved' as const },
+      ]) {
+        const [edit, submit] = render('properties', {
+          ...choice,
+          ...decision,
+        }).match(/<form method="post">.*?<\/form>/gu)!;
+        const amounts =
+          /<select name="previewInvoiceAmount">(.*?)<\/select>/u.exec(
+            edit!,
+          )![1]!;
+        assert.match(amounts, /value="Deposit"/u);
+        assert.match(amounts, /value="Charge &amp; &lt;fee&gt;" selected/u);
+        assert.doesNotMatch(amounts, /Batch/u);
+        assert.match(
+          edit!,
+          /name="previewInvoice" maxlength="80" value="Bill &amp; &quot;record&quot;"/u,
+        );
+        assert.match(edit!, /name="previewInvoicePrefix"[^>]*value="AR12"/u);
+        assert.match(
+          submit!,
+          /type="hidden" name="previewInvoice" value="Bill &amp; &quot;record&quot;"/u,
+        );
+        assert.match(
+          submit!,
+          /type="hidden" name="previewInvoiceAmount" value="Charge &amp; &lt;fee&gt;"/u,
+          'the decision lost the invoice amount field',
+        );
+        assert.match(
+          submit!,
+          /type="hidden" name="previewInvoicePrefix" value="AR12"/u,
+        );
+        terms(submit!);
+      }
+    }
+  });
+});
+
+test('signed-in Builder rejects incomplete or incompatible invoice choices before reading the proposal', async () => {
+  let reads = 0;
+  const server = createSurfaceRuntimeServer(
+    demoEntry(),
+    { fieldPreview: async () => null } as unknown as Parameters<
+      typeof createSurfaceRuntimeServer
+    >[1],
+    null,
+    undefined,
+    {
+      staffTransport: async () => ({
+        csrf: 'staff-test',
+        identityOrigin: 'https://staff.invalid',
+      }),
+      readSnapshot: async () => {
+        reads++;
+        throw new Error('Stop at the proposal read boundary.');
+      },
+    },
+  );
+  const origin = await listen(server);
+  try {
+    const plan = {
+      _csrf: 'staff-test',
+      previewBase: 'a'.repeat(64),
+      previewLabel: 'Orders',
+      previewLines: 'Lines',
+      previewValue: 'Requested',
+      previewType: 'exactDecimal',
+      previewStock: 'demandAndTake',
+      previewHeaderLink: 'northstar.app:entity.party',
+      previewHeaderLinkLabel: 'Buyer',
+      previewLink: 'northstar.app:entity.item',
+      previewLinkLabel: 'Item',
+      previewColumn1: 'Charge',
+      previewFormat1: 'money',
+      previewColumn2: 'Batch',
+      previewFormat2: 'code',
+    };
+    const invoice = {
+      previewInvoice: '  Charges  ',
+      previewInvoiceAmount: 'Charge',
+      previewInvoicePrefix: 'AR123456',
+    };
+    const blank = {
+      previewInvoice: '',
+      previewInvoiceAmount: '',
+      previewInvoicePrefix: '',
+    };
+    const save = { previewSave: 'b'.repeat(64) };
+    const send = async (fields: Record<string, string>) => {
+      const response = await fetch(origin + '/?surface=builder', {
+        method: 'POST',
+        headers: { origin },
+        body: new URLSearchParams({ ...plan, ...fields }),
+      });
+      await response.text();
+      return response.status;
+    };
+    for (const invalid of [
+      { previewInvoice: 'Charges' },
+      { ...invoice, previewInvoice: '  ' },
+      { ...invoice, previewInvoice: 'A'.repeat(81) },
+      { ...invoice, previewInvoiceAmount: '' },
+      { ...invoice, previewInvoiceAmount: 'Batch' },
+      { ...invoice, previewInvoiceAmount: 'Total' },
+      { ...invoice, previewColumn2: 'Charge' },
+      { ...invoice, previewStock: 'demand' },
+      { ...invoice, previewHeaderLink: '', previewHeaderLinkLabel: '' },
+      ...['', '123', 'ar', 'A-1', 'A12345678'].map((previewInvoicePrefix) => ({
+        ...invoice,
+        previewInvoicePrefix,
+      })),
+      { ...blank, ...save },
+    ]) {
+      assert.equal(await send(invalid), 400, JSON.stringify(invalid));
+    }
+    assert.equal(reads, 0, 'an invalid invoice reached proposal reads');
+    const valid = [{}, blank, invoice, { ...invoice, ...save }];
+    for (const [before, accepted] of valid.entries()) {
+      await send(accepted);
+      assert.equal(
+        reads,
+        before + 1,
+        'a valid form did not reach the proposal read',
+      );
+    }
+  } finally {
+    await close(server);
+  }
+});
