@@ -236,6 +236,69 @@ export async function actualReceiptBooks(
         ? 'a zero receipt must not book money'
         : 'a closed ledger must hold the confirmed receipt amount',
     );
+    if (!free) {
+      await scoped(async (db) => {
+        // Damage only a held component in this rollback-only owner probe.
+        // A balance check alone would subtract the same wrong cent twice.
+        await db.query(
+          'ALTER TABLE platform.inventory_cost_components DISABLE TRIGGER inventory_component_immutable',
+        );
+        await db.query('SAVEPOINT initial_amount');
+        const price = await db.query(
+          `UPDATE platform.inventory_cost_components k SET unit_cost='{"n":"5","d":"1"}'::jsonb
+            FROM platform.inventory_movement_facts m
+            WHERE (k.tenant_id,k.environment_id,k.company_id,k.movement_id)=(m.tenant_id,m.environment_id,m.company_id,m.movement_id)
+              AND (m.tenant_id,m.environment_id,m.company_id,m.source_line_id)=($1,$2,$3,$4)
+            RETURNING m.movement_id,m.transaction_id`,
+          [...keys, source.line],
+        );
+        assert.equal(price.rowCount, 1);
+        assert.equal(
+          (await reconcile(db)).rows[0]?.first_movement,
+          price.rows[0]!.movement_id,
+          'reconciliation missed a changed held price with unchanged cents',
+        );
+        await db.query('ROLLBACK TO initial_amount');
+        await db.query(
+          'ALTER TABLE platform.stock_accounting_outcomes DISABLE TRIGGER immutable',
+        );
+        const outcome = await db.query(
+          `UPDATE platform.stock_accounting_outcomes SET known_minor=known_minor+1
+            WHERE (tenant_id,environment_id,company_id,transaction_id)=($1,$2,$3,$4)`,
+          [...keys, price.rows[0]!.transaction_id],
+        );
+        assert.equal(outcome.rowCount, 1);
+        assert.equal(
+          (await reconcile(db)).rows[0]?.first_movement,
+          price.rows[0]!.movement_id,
+          'reconciliation missed a changed held outcome',
+        );
+        await db.query('ROLLBACK TO initial_amount');
+        const changed = await db.query(
+          `UPDATE platform.inventory_cost_components k SET minor_delta=k.minor_delta+1
+             FROM platform.inventory_movement_facts m
+            WHERE (k.tenant_id,k.environment_id,k.company_id,k.movement_id)=(m.tenant_id,m.environment_id,m.company_id,m.movement_id)
+              AND (m.tenant_id,m.environment_id,m.company_id,m.source_line_id)=($1,$2,$3,$4)
+            RETURNING m.movement_id,m.transaction_id`,
+          [...keys, source.line],
+        );
+        assert.equal(changed.rowCount, 1);
+        const damaged = changed.rows[0]!;
+        assert.equal(
+          (await reconcile(db)).rows[0]?.first_movement,
+          damaged.movement_id,
+          'reconciliation missed a changed held receipt component',
+        );
+        await assert.rejects(
+          db.query(
+            'SELECT north_star_internal.stock_release_hold($1,$2,(current_date+3)::timestamptz)',
+            [COMPANY, damaged.transaction_id],
+          ),
+          /stockAccounting\.damagedReceipt/u,
+          'release accepted a changed held receipt component',
+        );
+      }, true);
+    }
   };
   return { enable, enableIssue, check, close, checkUnposted };
 }

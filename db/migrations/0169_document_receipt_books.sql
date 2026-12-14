@@ -415,7 +415,15 @@ CREATE OR REPLACE FUNCTION north_star_internal.stock_books_reconcile(c uuid) RET
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); BEGIN
   RETURN QUERY WITH
-  facts AS (SELECT coalesce(k.currency,o.currency_code) AS code,o.known_minor,cardinality(o.movement_ids) AS expected_count,m.movement_id,CASE WHEN m.effect IN ('issue','return') THEN 'shipment' WHEN m.effect='receive' THEN 'receipt' ELSE m.effect END AS effect,m.transaction_id,m.source_line_id,m.reversal_of_movement_id AS reverses,m.effective_at,m.recorded_at,
+  facts AS (SELECT coalesce(k.currency,o.currency_code) AS code,o.known_minor,cardinality(o.movement_ids) AS expected_count,m.movement_id,
+      m.effect='receive' AS actual_receipt,
+      CASE WHEN m.effect='receive' THEN
+        m.movement_id<>ALL(o.movement_ids) OR k.currency IS DISTINCT FROM o.currency_code OR NOT EXISTS (
+          SELECT FROM platform.inventory_document_grants a
+          WHERE (a.tenant_id,a.environment_id,a.company_id,a.transaction_id)=(t,e,c,m.transaction_id)
+            AND a.consumed_at IS NOT NULL AND north_star_internal.inventory_cost_matches(a,m))
+        ELSE false END AS changed_cost,
+      CASE WHEN m.effect IN ('issue','return') THEN 'shipment' WHEN m.effect='receive' THEN 'receipt' ELSE m.effect END AS effect,m.transaction_id,m.source_line_id,m.reversal_of_movement_id AS reverses,m.effective_at,m.recorded_at,
       k.minor_delta::bigint AS minor,coalesce(o.entry_id,x.entry_id) AS entry,(o.disposition='held' AND x.entry_id IS NULL) AS unbooked
     FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
     JOIN (SELECT y.* FROM platform.stock_accounting_outcomes y WHERE y.currency_code IS NOT NULL) o USING (tenant_id,environment_id,company_id,transaction_id)
@@ -429,11 +437,13 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   -- Also compare the reverse direction. A component that shrinks to
   -- zero (or disappears) must not make its journal disappear from the check.
   -- Matched nonzero pairs below plus the exact line count exclude extra legs.
-  shipment_totals AS (
+  -- A held component contributes to both the fact and the held amount.
+  -- Compare against the independent decision even before a journal exists.
+  document_totals AS (
     SELECT f.transaction_id,f.entry,f.code,
       count(*) FILTER (WHERE f.minor<>0) AS pairs,
       count(f.minor)<>max(f.expected_count) OR sum(f.minor) IS DISTINCT FROM max(f.known_minor) AS damaged
-    FROM facts f WHERE f.effect='shipment' GROUP BY f.transaction_id,f.entry,f.code),
+    FROM facts f WHERE f.effect='shipment' OR f.actual_receipt GROUP BY f.transaction_id,f.entry,f.code),
   books AS (SELECT l.currency_code AS code,
       sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END) FILTER (WHERE a.kind_role_id='northstar.ledger:role.inventory_asset') AS asset,
       sum(CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END) FILTER (WHERE a.account_id IN
@@ -462,7 +472,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
         AND g.account_id=r.clearing_account_id AND g.amount=abs(f.minor) AND g.side=CASE WHEN f.minor>0 THEN 'C' ELSE 'D' END)
     UNION ALL
     SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f
-    WHERE f.effect='shipment' AND f.minor IS NULL
+    WHERE f.changed_cost OR (f.effect='shipment' AND f.minor IS NULL)
     UNION ALL
     SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f
     WHERE f.effect='shipment' AND f.minor<>0 AND NOT f.unbooked AND NOT EXISTS (
@@ -485,7 +495,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     SELECT * FROM wrong
     UNION ALL
     SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f
-    JOIN shipment_totals z ON z.transaction_id=f.transaction_id
+    JOIN document_totals z ON z.transaction_id=f.transaction_id
     WHERE (z.damaged OR (z.entry IS NOT NULL AND z.pairs*2<>(SELECT count(*) FROM platform.ledger_lines l
       WHERE (l.tenant_id,l.environment_id,l.company_id,l.entry_id,l.currency_code)=(t,e,c,z.entry,z.code))))
       AND NOT EXISTS (SELECT FROM wrong w JOIN facts related ON related.movement_id=w.movement_id
@@ -502,3 +512,45 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       -coalesce((SELECT b.asset FROM books b WHERE b.code=cur.code),0)
       -coalesce((SELECT sum(f.minor) FROM facts f WHERE f.code=cur.code AND f.unbooked),0))::bigint
     FROM codes cur ORDER BY cur.code; END $$;
+
+CREATE OR REPLACE FUNCTION north_star_internal.stock_release_hold(c uuid,tx uuid,at timestamptz) RETURNS uuid
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  o platform.stock_accounting_outcomes; original uuid; r uuid; entry uuid; BEGIN
+  PERFORM north_star_internal.ledger_require_writer();
+  -- X22 A8/A13: the obligation, then the writer's closed-through row inside ledger_write_entry.
+  PERFORM FROM platform.stock_accounting_obligations WHERE (tenant_id,environment_id,company_id,transaction_id)=(t,e,c,tx) FOR UPDATE;
+  SELECT * INTO o FROM platform.stock_accounting_outcomes WHERE (tenant_id,environment_id,company_id,transaction_id)=(t,e,c,tx);
+  IF o.disposition IS DISTINCT FROM 'held' OR EXISTS (SELECT FROM platform.stock_accounting_releases
+      WHERE (tenant_id,environment_id,company_id,transaction_id)=(t,e,c,tx)) THEN RAISE EXCEPTION 'stockAccounting.notHeld'; END IF;
+  -- A held document receipt cannot mint a clearing credit for a damaged
+  -- amount. Verify every frozen line against the approval before release.
+  IF EXISTS (SELECT FROM platform.inventory_document_grants a
+      WHERE (a.tenant_id,a.environment_id,a.company_id,a.transaction_id)=(t,e,c,tx) AND a.reviewed->>'effect'='receive')
+    AND (SELECT count(k.movement_id)=cardinality(o.movement_ids)
+        AND sum(k.minor_delta)=o.known_minor
+        AND bool_and((m.effect='receive' AND m.movement_id=ANY(o.movement_ids)
+          AND k.currency=o.currency_code AND a.consumed_at IS NOT NULL
+          AND north_star_internal.inventory_cost_matches(a,m)) IS TRUE)
+      FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_cost_components k
+        USING(tenant_id,environment_id,company_id,movement_id)
+      LEFT JOIN platform.inventory_document_grants a USING(tenant_id,environment_id,company_id,transaction_id)
+      WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)) IS NOT TRUE
+    THEN RAISE EXCEPTION 'stockAccounting.damagedReceipt'; END IF;
+  -- No journal dated before the goods arrived: the release day is the receipt's business day or later.
+  IF EXISTS (SELECT FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)
+      AND north_star_internal.ledger_business_day(c,at)<north_star_internal.ledger_business_day(c,m.effective_at))
+    THEN RAISE EXCEPTION 'stockAccounting.releaseBeforeReceipt'; END IF;
+  SELECT release_id INTO STRICT r FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=(t,e) FOR SHARE;
+  IF o.mirror_of IS NOT NULL THEN
+    SELECT coalesce(s.entry_id,x.entry_id) INTO original FROM platform.stock_accounting_outcomes s
+      LEFT JOIN platform.stock_accounting_releases x USING (tenant_id,environment_id,company_id,transaction_id)
+      WHERE (s.tenant_id,s.environment_id,s.company_id,s.transaction_id)=(t,e,c,o.mirror_of);
+    IF original IS NULL THEN RAISE EXCEPTION 'stockAccounting.notHeld'; END IF;
+    -- X22 A8: the retired entitlements FOR UPDATE, ascending, before the writer's closed-through row.
+    PERFORM FROM platform.stock_clearing_entitlements q JOIN platform.stock_clearing_retirements x USING (tenant_id,environment_id,company_id,movement_id)
+      WHERE (x.tenant_id,x.environment_id,x.company_id,x.transaction_id)=(t,e,c,tx) ORDER BY q.movement_id FOR UPDATE OF q; END IF;
+  entry:=north_star_internal.stock_books_write(r,c,tx,o.currency_code,at,original,'stock.release',1);
+  INSERT INTO platform.stock_accounting_releases(tenant_id,environment_id,company_id,transaction_id,currency_code,entry_id,accounting_instant)
+    VALUES(t,e,c,tx,o.currency_code,entry,at);
+  RETURN entry; END $$;

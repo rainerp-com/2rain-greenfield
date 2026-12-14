@@ -285,7 +285,7 @@
     {
       "name": "books-release-before-receipt",
       "claim": "Finding 6: a held receipt cannot be released on a day before the goods arrived.",
-      "file": "db/migrations/0146_stock_books_receive.sql",
+      "file": "db/migrations/0169_document_receipt_books.sql",
       "original": "north_star_internal.ledger_business_day(c,at)<north_star_internal.ledger_business_day(c,m.effective_at)",
       "replacement": "false",
       "test": {
@@ -478,7 +478,7 @@
     {
       "name": "books-release-entitlement-lock",
       "claim": "Claim 15, release side (TRAIN-7, ruling item 11): releasing a held mirror locks its retired entitlements FOR UPDATE, so it waits for a bill holding one.",
-      "file": "db/migrations/0146_stock_books_receive.sql",
+      "file": "db/migrations/0169_document_receipt_books.sql",
       "original": "ORDER BY q.movement_id FOR UPDATE OF q; END IF;",
       "replacement": "ORDER BY q.movement_id; END IF;",
       "test": {

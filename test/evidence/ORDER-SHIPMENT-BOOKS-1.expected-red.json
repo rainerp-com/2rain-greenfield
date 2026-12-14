@@ -108,8 +108,8 @@
       "name": "ship-books-zeroed",
       "claim": "Detect erased cost on both shipment and mirror despite a balanced net asset.",
       "file": "db/migrations/0169_document_receipt_books.sql",
-      "original": "JOIN shipment_totals z ON z.transaction_id=f.transaction_id",
-      "replacement": "JOIN shipment_totals z ON false AND z.transaction_id=f.transaction_id",
+      "original": "JOIN document_totals z ON z.transaction_id=f.transaction_id",
+      "replacement": "JOIN document_totals z ON false AND z.transaction_id=f.transaction_id",
       "test": {
         "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
       },
