@@ -6,6 +6,34 @@ Judge coverage by what an owner or the AI can assemble through Customize. Count 
 shipped engine, a compiled example and an owner-built workflow separately. Keep
 the current architecture. No new industry-specific screens. Messaging is parked.
 
+**Full stock returns and owner-selected money fields.** Merged in [PR #294](https://github.com/rainerp-com/2rain-greenfield/pull/294) at `b41f38b5a`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49178881319).
+
+**Stock issue and settlement on one outgoing record.** The [signed-in choice](packets/BUILDER-DEMAND-ISSUE-1.md)
+combines open demand and a separately confirmed stock button. [An installed configuration](packets/BUILDER-FULFILLMENT-1.md)
+issued six units and settled CAD 33.06. The stock button is independent of record state. The operator
+must close the plan separately. Next, verify the stock list through issue and close, then publish
+the whole choice as a signed-in author and reconcile a funded issue including cost of sales.
+The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
+and amounts. A progress undo goes to Draft. Bill voiding must retain the Void state. Keep both
+guards intact while connecting delivery claims to the financial posting and reversal.
+
+**Partial progress and payment evidence.** The [decimal line choice](packets/BUILDER-FRACTIONAL-1.md)
+and [linked progress record](packets/BUILDER-PROGRESS-CHOICE-1.md) passed staff publication.
+[Confirm and reopen](packets/BUILDER-PLAN-PROGRESS-1.md) use the original line. Neither changes physical stock.
+A [separate payment test](packets/BUILDER-LINE-BILLING-1.md) settled a charge on a configured
+outgoing request. Both open balances and receivables reached zero. The request used an installed
+configuration with test grants. Next, use posted receipts and shipments to reduce the planning
+quantities, distinguish item base units from freely entered units, and connect the corresponding
+payable path. Keep both end-to-end counts at zero until the stock and accounts reconcile on
+the same owner-created documents.
+
+The [supplier expense test](packets/BUILDER-PAYABLE-PROBE-1.md) settled a separately entered
+CAD 32.47 payable. Generating a stock bill from the incoming request remains unavailable.
+The current generation rule deliberately accepts receivables only. The next stock bill work
+needs to match order and delivery lines before issue, use the receipt clearing account and
+restore the original claim on reversal. The [browser check](packets/BUILDER-DECIMAL-BROWSER-1.md)
+now addresses the renamed line field and checks both primary quantity choices.
+
 **[Stock field selection](packets/ORDER-FIELDS-RUNTIME-1.md) merged in [#289](https://github.com/rainerp-com/2rain-greenfield/pull/289).**
 The released receipt and shipment definitions select their own item, unit and quantity fields.
 The test reconciled seven received and three shipped to four on hand. The supplied document graph

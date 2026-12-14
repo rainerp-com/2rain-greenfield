@@ -4420,6 +4420,52 @@ test('the Builder shows the linked record and carries its line fields through sa
   });
 });
 
+test('the Builder offers fractional quantities only for document lines and keeps them through both decisions', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const choice = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      label: 'Requests',
+      fieldType: 'exactDecimal' as const,
+      document: { linesLabel: 'Lines', valueLabel: 'Length' },
+    };
+    const offer = { label: choice.label, token: 'b'.repeat(64) };
+    assert.match(
+      render('selection', choice),
+      /<dt>Length<\/dt><dd>Required decimal \(up to 20 whole digits and 9 decimal places\)/u,
+      'the preview hid the required quantity precision',
+    );
+    assert.match(render('publishDiff', choice), /required Length \(decimal/u);
+    const plain = render('properties', {
+      base: choice.base,
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      label: 'Memo',
+    });
+    assert.doesNotMatch(plain, /value="exactDecimal"/u);
+    for (const decision of [
+      { offer },
+      { reviewOffer: offer, outcome: 'saved' as const },
+    ]) {
+      const html = render('properties', { ...choice, ...decision });
+      const selectors = [
+        ...html.matchAll(/<select name="previewType">([\s\S]*?)<\/select>/gu),
+      ];
+      assert.equal(selectors.length, 1);
+      assert.match(selectors[0]![1]!, /value="exactDecimal" selected>Decimal/u);
+      assert.ok(
+        html.includes('name="previewType" value="exactDecimal"'),
+        'lost the decimal line choice',
+      );
+      assert.match(html, /required Length \(decimal/u);
+    }
+  });
+});
+
 test('the Builder discloses a shared currency and keeps money through both decisions', async () => {
   await demoEntry().run({}, (view) => {
     const render = previewRenderer(view);
@@ -4917,6 +4963,43 @@ test('the Builder offers stock only on eligible previews and preserves the expli
         }
       }
     }
+    const combined = {
+      ...eligible,
+      plans: ['demandAndTake' as const],
+      document: { ...document, stock: 'demandAndTake' as const },
+    };
+    for (const action of ['previewSave', 'previewReview']) {
+      const [edit, submit] = forms(
+        render(
+          'properties',
+          action === 'previewSave'
+            ? { ...combined, offer }
+            : { ...combined, reviewOffer: offer, outcome: 'saved' },
+        ),
+      );
+      assert.match(edit!, /<option value="demandAndTake" selected>/u);
+      assert.ok(submit!.includes('name="' + action + '"'));
+      assert.ok(
+        submit!.includes(
+          'type="hidden" name="previewStock" value="demandAndTake"',
+        ),
+        'lost the stock button on a demand plan',
+      );
+      for (const html of [
+        submit!,
+        render('publishDiff', combined),
+        render('selection', combined),
+      ]) {
+        assert.match(html, /Committed/u);
+        assert.match(html, /Confirm a separate slip/u);
+        assert.ok(
+          html.includes('Close it after issue'),
+          'review omitted the manual planning step',
+        );
+        assert.match(html, /No journal entry is created/u);
+        assert.doesNotMatch(html, /does not reserve or move stock/u);
+      }
+    }
     const costReview = (html: string) => {
       assert.ok(
         html.includes('moving average cost') &&
@@ -4965,6 +5048,64 @@ test('the Builder offers stock only on eligible previews and preserves the expli
       );
       assert.match(submit!, /type="hidden" name="previewStock" value="take"/u);
       check(submit!);
+    }
+  });
+});
+
+test('the Builder carries a progress record through both decisions with its unit and limits', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const target = 'northstar.app:entity.item';
+    const choice = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      label: 'Plan',
+      fieldType: 'exactDecimal' as const,
+      plans: ['supply' as const],
+      stockAvailable: true as const,
+      referenceChoices: [{ target, label: 'Item' }],
+      document: {
+        linesLabel: 'Entries',
+        valueLabel: 'Length',
+        reference: { target, label: 'Material' },
+        stock: 'supply' as const,
+        progressLabel: 'Arrivals & checks',
+      },
+    };
+    const offer = { label: choice.label, token: 'b'.repeat(64) };
+    const terms = (html: string) => {
+      assert.ok(
+        html.includes('required Unit code') &&
+          html.includes('Arrivals &amp; checks'),
+        'the progress record or unit was not disclosed',
+      );
+      assert.match(html, /Reopen restores that quantity/u);
+      assert.match(
+        html,
+        /does not reduce the stock projection or post stock or money/u,
+      );
+    };
+    terms(render('selection', choice));
+    terms(render('publishDiff', choice));
+    for (const action of [
+      { offer },
+      { reviewOffer: offer, outcome: 'saved' as const },
+    ]) {
+      const html = render('properties', { ...choice, ...action });
+      const [edit, submit] = html.match(/<form method="post">.*?<\/form>/gu)!;
+      assert.match(
+        edit!,
+        /name="previewProgress" maxlength="80" value="Arrivals &amp; checks"/u,
+      );
+      assert.ok(
+        submit!.includes(
+          'type="hidden" name="previewProgress" value="Arrivals &amp; checks"',
+        ),
+        'the decision lost the progress name',
+      );
+      terms(submit!);
     }
   });
 });

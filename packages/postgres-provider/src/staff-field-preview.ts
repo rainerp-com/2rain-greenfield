@@ -1,7 +1,9 @@
 import {
   isStaffFieldType,
-  type StaffFieldType,
+  isStaffLineValueType,
+  type StaffLineValueType,
   type StaffLineColumn,
+  type StaffStockPlan,
   type StaffLineReference,
 } from '../../canonical-model/src/record-members.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
@@ -49,12 +51,13 @@ export function staffFieldPreview(
       readonly entityId: string;
       readonly label?: string;
       readonly previewBase?: string;
-      readonly fieldType?: StaffFieldType;
+      readonly fieldType?: StaffLineValueType;
       readonly document?: {
         readonly columns?: readonly StaffLineColumn[];
         readonly headerReference?: StaffLineReference;
         readonly reference?: StaffLineReference;
-        readonly stock?: true | 'withCost' | 'supply' | 'demand';
+        readonly stock?: true | 'withCost' | StaffStockPlan;
+        readonly progressLabel?: string;
         readonly linesLabel: string;
         readonly valueLabel: string;
       };
@@ -173,7 +176,8 @@ export function staffFieldPreview(
       const reference = target.document?.reference;
       const headerReference = target.document?.headerReference;
       if (
-        !isStaffFieldType(fieldType) ||
+        !isStaffLineValueType(fieldType) ||
+        (!target.document && !isStaffFieldType(fieldType)) ||
         (headerReference !== undefined &&
           !referenceChoices.some(
             (choice) => choice.target === headerReference.target,
@@ -197,6 +201,9 @@ export function staffFieldPreview(
                 }),
                 ...(headerReference && { headerReference }),
                 ...(reference && { reference }),
+                ...(target.document.progressLabel !== undefined && {
+                  progressLabel: target.document.progressLabel,
+                }),
                 ...(target.document.stock !== undefined && {
                   stock: target.document.stock,
                 }),
@@ -229,31 +236,36 @@ export function staffFieldPreview(
       // against the release, including the lifecycle, flow limit and labels.
       const plans =
         stockAvailable && target.document
-          ? (['supply', 'demand'] as const).filter((direction) => {
-              if (target.document?.stock === direction) return true;
-              const candidate = parseCustomizationPatch(
-                draftLinkedDocument(
-                  authored,
-                  entity.entityId,
-                  target.label!.trim(),
-                  fieldType,
-                  { ...target.document!, stock: direction },
-                ),
-              );
-              return (
-                candidate.status === 'parsed' &&
-                applyCustomizationPatches(
-                  authored,
-                  [candidate.patch],
-                  undefined,
-                  true,
-                ).status === 'applied'
-              );
-            })
+          ? (['supply', 'demand', 'demandAndTake'] as const).filter(
+              (direction) => {
+                if (target.document?.stock === direction) return true;
+                const candidate = parseCustomizationPatch(
+                  draftLinkedDocument(
+                    authored,
+                    entity.entityId,
+                    target.label!.trim(),
+                    fieldType,
+                    { ...target.document!, stock: direction },
+                  ),
+                );
+                return (
+                  candidate.status === 'parsed' &&
+                  applyCustomizationPatches(
+                    authored,
+                    [candidate.patch],
+                    undefined,
+                    true,
+                  ).status === 'applied'
+                );
+              },
+            )
           : [];
       const preview = {
         status: 'preview' as const,
         ...(headerReference && { headerReferenceAvailable: true as const }),
+        ...(target.document?.progressLabel && {
+          progressAvailable: true as const,
+        }),
         ...(plans.length > 0 && { plans }),
         ...(stockAvailable && {
           stockAvailable: true as const,

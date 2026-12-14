@@ -12,9 +12,14 @@ import test from 'node:test';
 
 import {
   bindDocumentMatches,
+  matchVariance,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
+import {
+  attemptDeliveryMatch,
+  incomingMatch,
+} from '../helpers/builder-incoming-match.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import { compileOpenItems } from '../helpers/open-item-fixture.js';
 import { EVAL_CASE_EXCEPTIONS } from '../agent/build-eval-cases.js';
@@ -600,4 +605,109 @@ test('a scripted model drafts the member from listed IDs (offline eval; live cas
   ]);
   assert.ok(result.status === 'applied', JSON.stringify(result));
   assert.equal((result.authored as Authored).documentMatches.length, 1);
+});
+
+test('an incoming Builder plan and payable bind their own fields for order-only variance', () => {
+  const { match, amount, currency } = incomingMatch();
+  assert.equal(match.delivery, undefined);
+  // Key sample values by the fields the author created, independently of
+  // the rule. This is the first charge, so the full order remains available.
+  const prefix = 'northstar.app:field.custom_';
+  const fields = new Map<string, string>(
+    (
+      [
+        ['incoming_requests_currency', 'CAD'],
+        ['incoming_requests_lines_expected', '2.5'],
+        ['incoming_requests_lines_unit_rate', '3.25'],
+        ['incoming_requests_lines_unit', 'm'],
+        ['supplier_bill_currency', 'CAD'],
+        ['supplier_bill_lines_billed', '2.5'],
+        ['supplier_bill_lines_price', '3.25'],
+        ['supplier_bill_lines_unit', 'm'],
+        ['supplier_bill_lines_amount', '813'],
+      ] as const
+    ).map(([key, value]) => [prefix + key, value]),
+  );
+  const read = (key: string | undefined) => {
+    assert.ok(key && fields.has(key), 'missing role ' + String(key));
+    return fields.get(key)!;
+  };
+  const evaluate = () =>
+    matchVariance({
+      matchId: match.matchId,
+      version: match.version,
+      priceBasis: match.priceBasis,
+      currency: read(currency),
+      moneyScale: 2,
+      deliveryDeclared: Boolean(match.delivery),
+      twoWayClasses: match.twoWayClasses ?? [],
+      tolerance: {
+        revision: 1,
+        pricePercent: null,
+        lineAbsoluteMinor: 0n,
+        absoluteCurrency: 'CAD',
+        documentAbsoluteMinor: null,
+        holdFavourable: true,
+      },
+      lines: [
+        {
+          lineId: 'bill-line',
+          amountMinor: BigInt(read(amount)),
+          quantity: read(match.line.quantityFieldId),
+          unitPrice: read(match.line.unitPriceFieldId),
+          unit: read(match.line.unitFieldId),
+          remainingQuantity: read(match.order.quantityFieldId),
+          order: {
+            lineId: 'request-line',
+            unitPrice: read(match.order.unitPriceFieldId),
+            unit: read(match.order.unitFieldId),
+            currency: read(match.order.currencyFieldId),
+          },
+          delivery: null,
+        },
+      ],
+    });
+  const exact = evaluate();
+  assert.ok(exact.ok);
+  assert.equal(exact.outcome, 'within');
+  assert.equal(exact.expectedTotalMinor, 813n);
+  assert.equal(exact.totalVarianceMinor, 0n);
+
+  fields.set(prefix + 'supplier_bill_lines_unit', 'cm');
+  const unit = evaluate();
+  assert.ok(!unit.ok);
+  assert.equal(unit.code, 'MATCH_UNIT_MISMATCH');
+  fields.set(prefix + 'supplier_bill_lines_unit', 'm');
+
+  fields.set(prefix + 'incoming_requests_currency', 'USD');
+  const mismatch = evaluate();
+  assert.ok(!mismatch.ok);
+  assert.equal(mismatch.code, 'MATCH_CURRENCY_MISMATCH');
+  fields.set(prefix + 'incoming_requests_currency', 'CAD');
+
+  fields.set(prefix + 'supplier_bill_lines_price', '3.254');
+  const stale = evaluate();
+  assert.ok(!stale.ok);
+  assert.equal(stale.code, 'MATCH_AMOUNT_MISMATCH');
+  fields.set(prefix + 'supplier_bill_lines_amount', '814');
+  const over = evaluate();
+  assert.ok(over.ok);
+  assert.equal(over.outcome, 'held');
+  assert.equal(over.totalVarianceMinor, 1n);
+  assert.deepEqual(over.lines[0]?.held, ['lineAbsolute']);
+
+  fields.set(prefix + 'supplier_bill_lines_billed', '2.500000001');
+  const excess = evaluate();
+  assert.ok(!excess.ok);
+  assert.equal(excess.code, 'MATCH_QUANTITY_OVER_CAP');
+});
+
+test('a progress reversal cannot yet use the payable’s Issue and Void transitions', () => {
+  const result = attemptDeliveryMatch();
+  assert.equal(result.status, 'unsupported');
+  assert.equal(result.missingCapability, 'this line progress rule');
+  assert.equal(
+    result.message,
+    'Choose an action from the initial state and the action that takes it back.',
+  );
 });

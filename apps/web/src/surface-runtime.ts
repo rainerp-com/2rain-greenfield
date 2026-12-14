@@ -1,6 +1,7 @@
 import type {
-  StaffFieldType,
+  StaffLineValueType,
   StaffLineColumn,
+  StaffStockPlan,
   StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
@@ -318,7 +319,8 @@ type FieldDraftOutcome =
   | { readonly status: 'saved' | 'reused'; readonly reviewToken: string };
 type FieldReviewOutcome = 'submitted' | 'stale' | 'refused';
 type DocumentLabels = {
-  readonly stock?: true | 'withCost' | 'supply' | 'demand';
+  readonly stock?: true | 'withCost' | StaffStockPlan;
+  readonly progressLabel?: string;
   readonly headerReference?: StaffLineReference;
   readonly reference?: StaffLineReference;
   readonly columns?: readonly StaffLineColumn[];
@@ -326,7 +328,7 @@ type DocumentLabels = {
   readonly valueLabel: string;
 };
 type FieldPreviewRequest = {
-  fieldType?: StaffFieldType;
+  fieldType?: StaffLineValueType;
   document?: DocumentLabels;
   base: string;
   label: string;
@@ -344,7 +346,7 @@ export interface SurfaceRuntimeGateways {
       entityId: string;
       label?: string;
       previewBase?: string;
-      fieldType?: StaffFieldType;
+      fieldType?: StaffLineValueType;
       document?: DocumentLabels;
     },
   ) => Promise<
@@ -358,12 +360,13 @@ export interface SurfaceRuntimeGateways {
     | {
         status: 'preview';
         headerReferenceAvailable?: true;
+        progressAvailable?: true;
         stockAvailable?: true;
         stockCostAvailable?: true;
-        plans?: readonly ('supply' | 'demand')[];
+        plans?: readonly StaffStockPlan[];
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
-        fieldType?: StaffFieldType;
+        fieldType?: StaffLineValueType;
         document?: DocumentLabels;
         label: string;
         draft?: {
@@ -1817,9 +1820,15 @@ async function renderSurfaceRuntimeWithDataInContext(
             result.status === 'preview' &&
             ((result.fieldType ?? 'text') !== fieldType ||
               result.document?.stock !== stock ||
+              result.document?.progressLabel !==
+                reads.preview?.document?.progressLabel ||
+              (result.document?.progressLabel !== undefined &&
+                result.progressAvailable !== true) ||
               (stock && result.stockAvailable !== true) ||
               (stock === 'withCost' && result.stockCostAvailable !== true) ||
-              ((stock === 'supply' || stock === 'demand') &&
+              ((stock === 'supply' ||
+                stock === 'demand' ||
+                stock === 'demandAndTake') &&
                 !result.plans?.includes(stock)) ||
               (headerReference && result.headerReferenceAvailable !== true) ||
               (['headerReference', 'reference'] as const).some((role) => {
