@@ -1,6 +1,6 @@
 # BUILDER-DECIMAL-BROWSER-1 — Verify whole and fractional previews in Chromium
 
-Status: Local checks passed. Hosted checks pending.
+Status: Full checks passed. Awaiting integration.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49179336561
 
 ## Claims

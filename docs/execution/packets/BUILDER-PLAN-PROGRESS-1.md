@@ -1,6 +1,6 @@
 # BUILDER-PLAN-PROGRESS-1 — Count partial quantities against the original lines
 
-Status: Local checks passed. Hosted checks pending.
+Status: Full checks passed. Awaiting integration.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49179336561
 
 ## Claims
