@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { setImmediate } from 'node:timers/promises';
 import type { Pool, PoolClient } from 'pg';
 import { COMPANY } from '../agent/agent-world.js';
 
@@ -37,7 +38,11 @@ export function withReceiptBooks(authored: Record<string, unknown>) {
 
 type Stage = 'receipt' | 'issue' | 'return';
 
-export async function enrolBuilderBooks(pool: Pool, scope: string[]) {
+export async function enrolBuilderBooks(
+  pool: Pool,
+  scope: string[],
+  race: boolean,
+) {
   const asset = randomUUID(),
     clearing = randomUUID(),
     expense = randomUUID();
@@ -88,6 +93,38 @@ export async function enrolBuilderBooks(pool: Pool, scope: string[]) {
         [COMPANY, operation],
       );
     });
+  const confirmReturn = async <T>(submit: () => Promise<T>) => {
+    if (!race) return submit();
+    // Commit the retirement only after the confirmer reaches the account
+    // lock. Observe the actual wait, without inferring it from elapsed time.
+    let pending: Promise<T> | undefined;
+    let blocked = false;
+    await scoped(async (db) => {
+      await db.query(
+        "SELECT north_star_internal.ledger_put_account($1,$2,'5000',$3,'5000',false)",
+        [COMPANY, expense, expenseRole],
+      );
+      let finished = false;
+      pending = submit();
+      const done = () => {
+        finished = true;
+      };
+      void pending.then(done, done);
+      for (let i = 0; i < 10000 && !finished; i += 1) {
+        const result = await db.query(
+          'SELECT EXISTS(SELECT FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS blocked',
+        );
+        if (result.rows[0].blocked) {
+          blocked = true;
+          break;
+        }
+        await setImmediate();
+      }
+    });
+    const result = await pending!;
+    assert.ok(blocked, 'return never waited on account retirement');
+    return result;
+  };
   const expected = [
     { role: clearingRole, currency: 'CAD', net: '-2500' },
     { role: expenseRole, currency: 'CAD', net: '1500' },
@@ -111,6 +148,32 @@ export async function enrolBuilderBooks(pool: Pool, scope: string[]) {
         received = stage === 'receipt';
       const prior = returned ? original.get('issue') : undefined;
       if (returned) assert.ok(prior);
+      if (returned && race) {
+        const held = await db.query(
+          `SELECT o.disposition, o.hold_reason, o.entry_id, o.known_minor::text AS minor,
+                  o.mirror_of, (SELECT count(*)::int FROM platform.ledger_entries
+                    WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3
+                      AND source_type_id='northstar.stock:transaction') AS journals
+           FROM platform.stock_accounting_outcomes o
+           WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3 AND movement_ids=ARRAY[$4::uuid]`,
+          [...scope, movement],
+        );
+        assert.deepEqual(
+          held.rows,
+          [
+            {
+              disposition: 'held',
+              hold_reason: 'missingMap',
+              entry_id: null,
+              minor: '1500',
+              mirror_of: prior!.transaction,
+              journals: 2,
+            },
+          ],
+          'retiring the account must hold the return without a journal',
+        );
+        return undefined;
+      }
       const minor = received ? '2500' : returned ? '1500' : '-1500';
       const facts = await db.query<{ tx: string; entry: string }>(
         `SELECT m.transaction_id AS tx,o.entry_id AS entry
@@ -213,5 +276,5 @@ export async function enrolBuilderBooks(pool: Pool, scope: string[]) {
       );
       return entry;
     });
-  return { check, expected, enable };
+  return { check, expected, enable, confirmReturn };
 }

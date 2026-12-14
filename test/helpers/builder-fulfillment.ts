@@ -101,7 +101,10 @@ export async function fulfillRequest(
           runtime.operationMediation.issueInvocation(view, 'UI'),
         ),
       );
-    const result = await submit();
+    const result =
+      books && operationId === stock.returnOperationId
+        ? await books.confirmReturn(submit)
+        : await submit();
     assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
     if (books) {
       assert.ok(result.trust?.invocationId);

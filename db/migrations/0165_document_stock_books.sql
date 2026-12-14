@@ -441,6 +441,10 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; tx 
     RETURN; END IF;
   -- The writer's closed-through row, FOR SHARE, decides open or held under the lock the writer itself takes.
   SELECT * INTO STRICT books FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c) FOR SHARE;
+  -- A mirror can legally use a retired account in the general writer.
+  -- Freeze both mappings in writer order before deciding whether to hold.
+  PERFORM FROM platform.ledger_accounts WHERE (tenant_id,environment_id,company_id)=(t,e,c)
+    AND account_id IN (b.asset_account,counter_account) ORDER BY account_id FOR SHARE;
   IF books.closed_through IS NOT NULL AND north_star_internal.ledger_business_day(c,instant)<=books.closed_through THEN held:='ledgerClosed';
   ELSIF (SELECT count(*) FROM platform.ledger_accounts WHERE (tenant_id,environment_id,company_id)=(t,e,c) AND active
       AND account_id IN (b.asset_account,counter_account))<>2 THEN held:='missingMap'; END IF;

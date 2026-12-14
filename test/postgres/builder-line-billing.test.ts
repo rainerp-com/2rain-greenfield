@@ -232,7 +232,13 @@ test(
   billingTest(true, true),
 );
 
-function billingTest(valued: boolean, enrolled = false) {
+test(
+  'an account retirement during a confirmed stock return holds the journal',
+  { timeout: 900_000 },
+  billingTest(true, true, true),
+);
+
+function billingTest(valued: boolean, enrolled = false, race = false) {
   return async () => {
     const compiledApplication = application(valued, enrolled);
     await withEphemeralPostgres(
@@ -335,7 +341,7 @@ function billingTest(valued: boolean, enrolled = false) {
             expectedRevision: 1,
           });
           const books = enrolled
-            ? await enrolBuilderBooks(pool, scope)
+            ? await enrolBuilderBooks(pool, scope, race)
             : undefined;
           const { assertFulfilled, returnStock } = await fulfillRequest(
             world,
@@ -349,6 +355,10 @@ function billingTest(valued: boolean, enrolled = false) {
             valued,
             books,
           );
+          if (race) {
+            assert.equal(await returnStock(), undefined);
+            return;
+          }
           // Include every company entry, even one without lines. Offsetting
           // entries could leave the role totals unchanged.
           const entries = async () =>
