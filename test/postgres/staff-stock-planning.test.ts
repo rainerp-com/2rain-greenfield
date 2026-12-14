@@ -987,7 +987,7 @@ function planGrant(
     pool,
     realm: { tenantId, environmentId },
   } = f;
-  const bindings = currentPolicyBindingsFromPermissions(model.permissions);
+  const bindings = currentPolicyBindingsFromPermissions(permissions);
   const grant = async (id: string) => {
     const permission = bindings.find((p) => p.permissionId === id);
     assert.ok(permission, 'missing plan grant ' + id);
