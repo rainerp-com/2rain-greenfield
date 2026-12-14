@@ -6,8 +6,8 @@
       "name": "progress-rate-currency",
       "claim": "Keep the currency on the progress header even when no currency exists on the order.",
       "file": "packages/customization/src/linked-document-draft.ts",
-      "original": "...(rate\n              ? [{ label: 'Currency', type: 'currency', required: true }]",
-      "replacement": "...(rate\n              ? [{ label: 'Currency', type: 'currency', required: false }]",
+      "original": "...(rate\n          ? [{ label: 'Currency', type: 'currency', required: true }]",
+      "replacement": "...(rate\n          ? [{ label: 'Currency', type: 'currency', required: false }]",
       "test": {
         "files": ["test/unit/customization.test.ts"],
         "namePattern": "progress can capture an independent exact unit rate and currency on either plan"

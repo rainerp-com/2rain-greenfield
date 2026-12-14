@@ -19,6 +19,10 @@ import {
 } from '../helpers/staff-priced-receipt.js';
 import { staffAppliedReceipt } from '../helpers/staff-applied-receipt.js';
 import { staffIssuedInvoice } from '../helpers/staff-issued-invoice.js';
+import {
+  checkProgressChain,
+  publishProgressChain,
+} from '../helpers/staff-progress-chain.js';
 import { staffBookedIssue } from '../helpers/staff-booked-issue.js';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
@@ -47,6 +51,7 @@ import { type transport, field } from '../helpers/staff-preview-client.js';
 test('an owner publishes independent supply and demand plans through signed-in decisions', async () => {
   await withStaffBrowser(
     async (f) => {
+      const session = await planningSession(f);
       const {
         pool,
         review,
@@ -57,7 +62,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
         environmentId,
         actor,
         active,
-      } = await planningSession(f);
+      } = session;
       // Use a proposal with no line reference. Otherwise its grant check
       // could hide a missing policy binding for the header alone.
       const partyRead = async (enabled: boolean) => {
@@ -483,7 +488,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
       }
       // Publish creates definitions only. Grant the owner exactly the new
       // permissions used by this test, then issue commands through staff entry.
-      const model = await active();
+      const model = await publishProgressChain(f, session);
       const grant = planGrant(f, model.permissions);
       const incoming = 'custom_incoming_requests';
       const outgoing = 'custom_outgoing_requests';
@@ -493,11 +498,18 @@ test('an owner publishes independent supply and demand plans through signed-in d
         issuePlan,
         'custom_intake',
         'custom_dispatch',
+        'custom_send_back',
+        'custom_bill_quantity',
       ]) {
+        // The four source types already had read access at chain design time.
+        const needsRead = [
+          issuePlan,
+          'custom_send_back',
+          'custom_bill_quantity',
+        ].includes(local);
         for (const suffix of [
-          'read',
+          ...(needsRead ? ['read', 'lines_read'] : []),
           'create',
-          'lines_read',
           'lines_create',
           ...(local === 'custom_intake' || local === incoming
             ? ['lines_update']
@@ -515,8 +527,8 @@ test('an owner publishes independent supply and demand plans through signed-in d
       }
       await grantStock(grant, stock);
       const item = await createMaterial(f, handle);
-      const { entry, operationGateway, operationMediation } =
-        await staffDocumentGateway(f, handle);
+      const gateway = await staffDocumentGateway(f, handle);
+      const { entry, operationGateway, operationMediation } = gateway;
       const invoke = async (local: string, input: ImmutableJsonValue) => {
         const operationId = ns + 'operation.' + local;
         const result = await entry.run({}, (view) => {
@@ -836,6 +848,8 @@ test('an owner publishes independent supply and demand plans through signed-in d
           assert.equal(await allocated(), '0');
         }
       }
+      await checkProgressChain(f, gateway, invoke, supply.lineId);
+      await check(10.75, 6.125);
       await invoke(outgoing + '_action_cancel', {
         recordId: demand.recordId,
         expectedRevision: 2,

@@ -412,6 +412,7 @@ async function handleRequest(
     const previewOnly = save === undefined && review === undefined;
     const fieldType = form.previewType ?? 'text';
     const extra = previewColumns(form, previewOnly);
+    const chain = previewChain(form);
     const receipt = previewReceipt(form);
     const payable = previewPayable(form);
     const stock = form.previewStock;
@@ -449,6 +450,12 @@ async function handleRequest(
       !isStaffLineValueType(fieldType) ||
       (!document && !isStaffFieldType(fieldType)) ||
       !extra ||
+      chain === null ||
+      (chain !== undefined &&
+        (receipt !== undefined ||
+          payable !== undefined ||
+          document ||
+          fieldType !== 'text')) ||
       payable === null ||
       receipt === null ||
       (receipt !== undefined && payable !== undefined) ||
@@ -493,6 +500,7 @@ async function handleRequest(
           (form.previewProgressBaseUnit === undefined ? 0 : 1) +
           (form.previewStockLimit === undefined ? 0 : 1) +
           extra.invoiceFields +
+          (chain ? 2 : 0) +
           (receipt ? 3 : 0) +
           (payable ? payableControls.length : 0) +
           2 * extra.pairs ||
@@ -526,6 +534,7 @@ async function handleRequest(
       base: form.previewBase,
       label: form.previewLabel,
       ...(document && { document }),
+      ...(chain && { chain }),
       ...(receipt && { receipt }),
       ...(payable && { payable }),
       fieldType,
@@ -1352,6 +1361,8 @@ const payableControls = [
 ];
 const lineControlNames = [
   ...payableControls,
+  'previewChainTarget',
+  'previewChainNext',
   ...lineColumnSlots.flatMap((i) => ['previewColumn' + i, 'previewFormat' + i]),
   'previewHeaderLink',
   'previewHeaderLinkLabel',
@@ -1369,6 +1380,25 @@ const lineControlNames = [
   'previewReceiptPrefix',
   'previewApplication',
 ];
+function previewChain(form: Readonly<Record<string, string>>) {
+  const target = form.previewChainTarget;
+  const next = form.previewChainNext;
+  if (target === undefined && next === undefined) return undefined;
+  const label = form.previewLabel?.trim();
+  if (
+    !target ||
+    !CanonicalIdSchema.safeParse(target).success ||
+    !target.includes(':entity.') ||
+    !label ||
+    !next?.trim() ||
+    next.length > 80 ||
+    label.normalize('NFC').toLowerCase() ===
+      next.trim().normalize('NFC').toLowerCase()
+  )
+    return null;
+  return { target, nextLabel: next.trim() };
+}
+
 function previewPayable(form: Readonly<Record<string, string>>) {
   if (!payableControls.some((key) => Object.hasOwn(form, key)))
     return undefined;

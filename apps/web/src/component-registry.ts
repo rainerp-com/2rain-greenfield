@@ -237,6 +237,15 @@ export interface DeclaredListRenderData {
   readonly state: DeclaredListState;
 }
 
+export interface StaffChainChoice {
+  readonly target: string;
+  readonly nextLabel: string;
+}
+export interface StaffChainTarget {
+  readonly target: string;
+  readonly label: string;
+  readonly sourceLabel: string;
+}
 export interface StaffReceiptChoice {
   readonly target: string;
   readonly applicationLabel: string;
@@ -272,6 +281,8 @@ export type SurfaceDataRenderState =
         readonly stockCostAvailable?: true;
         readonly plans?: readonly StaffStockPlan[];
         readonly referenceChoices?: readonly StaffLineReference[];
+        readonly chainChoices?: readonly StaffChainTarget[];
+        readonly chain?: StaffChainChoice;
         readonly receiptChoices?: readonly StaffReceiptTarget[];
         readonly receipt?: StaffReceiptChoice;
         readonly payableChoices?: readonly StaffLineReference[];
@@ -1957,6 +1968,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     label,
     document,
     referenceChoices = [],
+    chainChoices = [],
+    chain,
     payableChoices = [],
     payable,
     receiptChoices = [],
@@ -1997,8 +2010,22 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a receipt debits undeposited funds and credits receivables.</p>` +
         `<p>Apply the payment to <strong>${escapeHtml(invoiceTarget.label)}</strong> in a separate step using <strong>${applicationName}</strong>. The company, customer and currency must match. Publishing this design does not record a payment.</p>`
       : '';
-  const settlement = payable || receipt;
-  const settlementTerms = payable ? payableTerms : receiptTerms;
+  const selected = chainChoices.filter(
+    (choice) => choice.target === chain?.target,
+  );
+  const progressTarget = selected.length === 1 ? selected[0] : undefined;
+  const nextName = escapeHtml(chain?.nextLabel ?? '');
+  const chainTerms =
+    chain && progressTarget && !invalid
+      ? `<p>For each <strong>${escapeHtml(progressTarget.sourceLabel)}</strong> line, subtract quantities confirmed in <strong>${name}</strong> from those confirmed in <strong>${escapeHtml(progressTarget.label)}</strong>.</p>` +
+        `<p>Staff can confirm up to the remaining quantity in <strong>${nextName}</strong>. Both new record types use the original line and its unit. They track quantities only and do not change stock, money or the plan.</p>`
+      : '';
+  const standalone = chain || payable || receipt;
+  const standaloneTerms = chain
+    ? chainTerms
+    : payable
+      ? payableTerms
+      : receiptTerms;
   const typeName = previewTypeLabels[fieldType].toLowerCase();
   const requiredValue = fieldType === 'exactDecimal';
   const target = escapeHtml(entityLabel);
@@ -2102,9 +2129,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       }
       return '<p class="panel" role="status">Preview only. Nothing is saved or published.</p>';
     case 'selection':
-      if (settlement)
-        return settlementTerms
-          ? `<section class="panel"><h2>${payable ? 'Supplier bills and payments' : 'Customer receipt'}</h2>${settlementTerms}</section>`
+      if (standalone)
+        return standaloneTerms
+          ? `<section class="panel"><h2>${chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
           : '';
       if (document && label && !invalid)
         return (
@@ -2171,6 +2198,21 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           )
           .join('');
       const previewBase = `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">`;
+      const chainForm = chainChoices.length
+        ? `<form method="post">${previewBase}` +
+          '<p>Choose a progress record. Staff can give back quantities and use the balance in a later step. Neither action moves stock or money.</p>' +
+          '<label>Confirmed progress<select name="previewChainTarget" required><option value="">Choose a progress type</option>' +
+          chainChoices
+            .map(
+              (choice) =>
+                `<option value="${escapeHtml(choice.target)}"${choice.target === chain?.target ? ' selected' : ''}>${escapeHtml(choice.label)} · ${escapeHtml(choice.sourceLabel)}</option>`,
+            )
+            .join('') +
+          '</select></label>' +
+          `<label>Record name for quantities given back<input name="previewLabel" maxlength="80" required value="${chain ? name : ''}"></label>` +
+          `<label>Record name for the next step<input name="previewChainNext" maxlength="80" required value="${nextName}"></label>` +
+          '<button type="submit">Preview follow-up quantities</button></form>'
+        : '';
       const payableForm = payableChoices.length
         ? `<form method="post">${previewBase}` +
           '<p>Record expenses and payments separately. This does not receive stock, match an order or send money.</p>' +
@@ -2274,6 +2316,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             : '') +
         '<button type="submit">Preview record</button></form>';
       const reviewedType =
+        (chain
+          ? `<input type="hidden" name="previewChainTarget" value="${escapeHtml(chain.target)}"><input type="hidden" name="previewChainNext" value="${nextName}">`
+          : '') +
         (payable
           ? `<input type="hidden" name="previewPayableTarget" value="${escapeHtml(payable.target)}"><input type="hidden" name="previewBillPrefix" value="${billPrefix}"><input type="hidden" name="previewPayment" value="${paymentName}"><input type="hidden" name="previewPaymentPrefix" value="${paymentPrefix}"><input type="hidden" name="previewAllocation" value="${applicationName}">`
           : '') +
@@ -2318,73 +2363,82 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           )
           .join('') +
         `<input type="hidden" name="previewType" value="${escapeHtml(fieldType)}">`;
-      const summary = payable
-        ? `the expense bill <strong>${name}</strong> and payment <strong>${paymentName}</strong>`
-        : receipt
-          ? `the receipt <strong>${name}</strong>`
-          : document
-            ? `<strong>${name}</strong> linked to ${target}` +
-              (headerReference
-                ? ` and a required ${headerName} link to ${headerType} on each record`
-                : '') +
-              (money
-                ? ' and a required Currency field for all money amounts'
-                : '') +
-              ` with ${lines} and ${requiredValue ? 'required ' : ''}${value} (${typeName})` +
-              (requiredFields.length
-                ? ' plus required fields ' +
-                  requiredFields.map((column) => column.name).join(', ')
-                : '') +
-              (reference
-                ? ` and a required ${referenceName} link to ${referenceType} on each line`
-                : '')
-            : `<strong>${name}</strong> (${typeName})`;
+      const summary = chain
+        ? `<strong>${name}</strong> and <strong>${nextName}</strong>`
+        : payable
+          ? `the expense bill <strong>${name}</strong> and payment <strong>${paymentName}</strong>`
+          : receipt
+            ? `the receipt <strong>${name}</strong>`
+            : document
+              ? `<strong>${name}</strong> linked to ${target}` +
+                (headerReference
+                  ? ` and a required ${headerName} link to ${headerType} on each record`
+                  : '') +
+                (money
+                  ? ' and a required Currency field for all money amounts'
+                  : '') +
+                ` with ${lines} and ${requiredValue ? 'required ' : ''}${value} (${typeName})` +
+                (requiredFields.length
+                  ? ' plus required fields ' +
+                    requiredFields.map((column) => column.name).join(', ')
+                  : '') +
+                (reference
+                  ? ` and a required ${referenceName} link to ${referenceType} on each line`
+                  : '')
+              : `<strong>${name}</strong> (${typeName})`;
       return (
         '<aside class="panel">' +
         (invalid
-          ? payable
-            ? '<p role="alert">Check the supplier type. Choose three distinct, unused record names and different bill and payment prefixes.</p>'
-            : receipt
-              ? '<p role="alert">Check that the invoice type is available and choose two distinct, unused record names.</p>'
-              : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
+          ? chain
+            ? '<p role="alert">Choose an available progress type and two different, unused record names.</p>'
+            : payable
+              ? '<p role="alert">Check the supplier type. Choose three distinct, unused record names and different bill and payment prefixes.</p>'
+              : receipt
+                ? '<p role="alert">Check that the invoice type is available and choose two distinct, unused record names.</p>'
+                : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
           : '') +
         (invalid && document
           ? '<p>Check the record type and line table names too. Choose a new record type name and give each field a different name. Description and Line number are already in use.</p>'
           : '') +
-        (payable
-          ? '<h2>New supplier bills and payments</h2>' + payableForm
-          : receipt
-            ? '<h2>New customer receipt</h2>' + receiptForm
-            : document
-              ? '<h2>New record with lines</h2>' + documentForm
-              : fieldForm) +
-        (!settlement && !document && !label
+        (chain
+          ? '<h2>Follow-up quantities</h2>' + chainForm
+          : payable
+            ? '<h2>New supplier bills and payments</h2>' + payableForm
+            : receipt
+              ? '<h2>New customer receipt</h2>' + receiptForm
+              : document
+                ? '<h2>New record with lines</h2>' + documentForm
+                : fieldForm) +
+        (!standalone && !document && !label
           ? `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>` +
             (payableForm
               ? `<details class="draft-more"><summary>New supplier bills and payments</summary>${payableForm}</details>`
               : '') +
             (receiptForm
               ? `<details class="draft-more"><summary>New customer receipt</summary>${receiptForm}</details>`
+              : '') +
+            (chainForm
+              ? `<details class="draft-more"><summary>Follow-up quantities</summary>${chainForm}</details>`
               : '')
           : '') +
-        (offer && (!settlement || settlementTerms)
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${stockSummary}${settlementTerms}<button type="submit">Save draft</button></form>`
+        (offer && (!standalone || standaloneTerms)
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${stockSummary}${standaloneTerms}<button type="submit">Save draft</button></form>`
           : '') +
         (reviewOffer &&
-        (!settlement || settlementTerms) &&
+        (!standalone || standaloneTerms) &&
         (outcome === 'saved' || outcome === 'reused')
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${stockSummary}${settlementTerms}<button type="submit">Send for review</button></form>`
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${stockSummary}${standaloneTerms}<button type="submit">Send for review</button></form>`
           : '') +
         '</aside>' +
-        (document || settlement
+        (document || standalone
           ? '<p class="panel">Open Customize on a larger screen to edit the record type.</p>'
           : '<p class="panel">Open Customize on a larger screen to edit the field.</p>')
       );
     }
     case 'publishDiff':
-      if (settlement)
-        return settlementTerms
-          ? `<section class="panel"><h2>Proposed change</h2>${settlementTerms}</section>`
+      if (standalone)
+        return standaloneTerms
+          ? `<section class="panel"><h2>Proposed change</h2>${standaloneTerms}</section>`
           : '';
       if (document)
         return label && !invalid
