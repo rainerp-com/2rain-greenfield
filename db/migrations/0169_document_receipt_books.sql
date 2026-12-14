@@ -5,8 +5,7 @@ DO $$ DECLARE prior_name text; BEGIN
   SELECT conname INTO STRICT prior_name FROM pg_constraint
     WHERE conrelid='platform.stock_document_routes'::regclass AND contype='f'
       AND confrelid='platform.stock_cost_of_sales_accounts'::regclass;
-  EXECUTE format('ALTER TABLE platform.stock_document_routes DROP CONSTRAINT %I',prior_name);
-END $$;
+  EXECUTE format('ALTER TABLE platform.stock_document_routes DROP CONSTRAINT %I',prior_name); END $$;
 ALTER TABLE platform.stock_document_routes ADD CONSTRAINT stock_document_company
   FOREIGN KEY(tenant_id,environment_id,company_id) REFERENCES platform.stock_accounting_companies;
 
@@ -151,8 +150,7 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; tx 
     counter_account:=b.clearing_account;
   ELSE
     SELECT cost_account INTO STRICT counter_account FROM platform.stock_cost_of_sales_accounts
-      WHERE (tenant_id,environment_id,company_id)=(t,e,c);
-  END IF;
+      WHERE (tenant_id,environment_id,company_id)=(t,e,c); END IF;
   IF EXISTS (SELECT FROM platform.inventory_movement_facts m
       WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)
         AND (m.disposition<>'complete' OR m.operation_id<>a.operation_id OR m.source_record_id<>a.source_record_id
