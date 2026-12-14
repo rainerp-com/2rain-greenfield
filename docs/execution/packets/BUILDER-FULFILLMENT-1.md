@@ -1,6 +1,6 @@
 # BUILDER-FULFILLMENT-1 — Check physical issue and customer settlement against one outgoing request
 
-Status: Full checks passed. Awaiting integration.
+Status: Merged in [PR #295](https://github.com/rainerp-com/2rain-greenfield/pull/295) at `2b60b4faa`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49188209305).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49179336561
 
 ## Claims
