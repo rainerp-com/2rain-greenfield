@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import {
   DOCUMENT_TOLERANCE_STORED_DEFAULT,
   matchClearingVariance,
+  type postedDeliveryPath,
 } from '../../packages/canonical-model/src/index.js';
 
 interface PostedSource {
@@ -100,6 +101,7 @@ function checkCharge(row: PostedSource) {
 
 export async function checkPostedSource(
   pool: Pool,
+  path: NonNullable<ReturnType<typeof postedDeliveryPath>>,
   ids: {
     tenant: string;
     environment: string;
@@ -122,13 +124,13 @@ export async function checkPostedSource(
     await scope(ids.tenant, ids.environment);
     const key = [
       ['company', ids.company],
-      ['delivery entity', 'northstar.app:entity.custom_arrivals'],
-      ['delivery line entity', 'northstar.app:entity.custom_arrivals_lines'],
+      ['delivery entity', path.deliveryEntityId],
+      ['delivery line entity', path.deliveryLineEntityId],
       ['delivery', ids.delivery],
       ['delivery line', ids.deliveryLine],
-      ['measure', 'northstar.app:measure.custom_arrivals'],
-      ['link', 'northstar.app:link.custom_arrivals'],
-      ['order entity', 'northstar.app:entity.custom_source_requests'],
+      ['measure', path.measureId],
+      ['link', path.linkId],
+      ['order entity', path.orderEntityId],
       ['order', ids.order],
       ['order line', ids.orderLine],
       ['item', ids.item],

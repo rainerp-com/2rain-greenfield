@@ -6581,6 +6581,112 @@ test('a signed priced supply receipt uses its own unit cost and currency without
   );
   assert.equal(op.documentPosting.roles.unitCost, unitCost);
   assert.equal(op.documentPosting.roles.currency, currency);
+  const { postedDeliveryPath } =
+    await import('../../packages/canonical-model/src/posted-delivery.js');
+  const target = 'northstar.app:entity.custom_arrivals_lines';
+  const origin = postedDeliveryPath(definition, target);
+  assert.ok(origin, 'missing posted delivery path');
+  assert.deepEqual(
+    origin,
+    {
+      operationId: action,
+      deliveryEntityId: 'northstar.app:entity.custom_arrivals',
+      deliveryLineEntityId: target,
+      deliveryParentRelationId:
+        'northstar.app:relation.custom_arrivals_lines_parent',
+      deliveryItemRelationId:
+        'northstar.app:relation.custom_arrivals_lines_product',
+      deliveryQuantityFieldId:
+        'northstar.app:field.custom_arrivals_lines_arrived',
+      deliveryUnitFieldId: 'northstar.app:field.custom_arrivals_lines_unit',
+      deliveryUnitCostFieldId: unitCost,
+      deliveryCurrencyFieldId: currency,
+      measureId: 'northstar.app:measure.custom_arrivals',
+      linkId: 'northstar.app:link.custom_arrivals',
+      orderEntityId: plan.recordType,
+      orderLineEntityId: plan.recordType + '_lines',
+      orderParentRelationId:
+        'northstar.app:relation.custom_source_requests_lines_parent',
+      orderItemRelationId: plan.item,
+      orderQuantityFieldId: plan.quantity,
+      orderUnitFieldId: 'northstar.app:field.custom_source_requests_lines_unit',
+      originRelationId: 'northstar.app:relation.custom_arrivals_lines_origin',
+    },
+    'the charge resolved a different order or delivery',
+  );
+  assert.equal(
+    postedDeliveryPath(definition, origin.orderLineEntityId),
+    null,
+    'order lines became posted deliveries',
+  );
+  const link = definition.progressLinks!.find(
+    (candidate) => candidate.id === origin.linkId,
+  )!;
+  const withoutOrigin = {
+    ...definition,
+    progressLinks: definition.progressLinks!.filter(
+      (candidate) => candidate !== link,
+    ),
+  };
+  assert.equal(
+    postedDeliveryPath(withoutOrigin, target),
+    null,
+    'a receipt without an allocation became a posted source',
+  );
+  assert.equal(
+    postedDeliveryPath(
+      { ...definition, progressLinks: [...definition.progressLinks!, link] },
+      target,
+    ),
+    null,
+    'duplicate receipt paths were accepted',
+  );
+  assert.equal(
+    postedDeliveryPath(
+      {
+        ...definition,
+        operations: definition.operations.filter(
+          (o) => o.operationId !== action,
+        ),
+      },
+      target,
+    ),
+    null,
+    'a receipt without a posting operation was selected',
+  );
+  assert.equal(
+    postedDeliveryPath({ ...definition, surfaces: [] }, target),
+    null,
+    'a receipt outside the supply plan was selected',
+  );
+  const corrupt = structuredClone(definition);
+  const operation = corrupt.operations.find((o) => o.operationId === action)!;
+  Object.assign(operation, { confirmation: 'none' });
+  assert.equal(
+    postedDeliveryPath(corrupt, target),
+    null,
+    'the path bypassed the progress binder',
+  );
+  const unpriced = structuredClone(definition);
+  const unpricedBlock = unpriced.operations.find(
+    (o) => o.operationId === action,
+  )!.documentPosting!;
+  const quantityRoles = Object.fromEntries(
+    Object.entries(unpricedBlock.roles).filter(
+      ([key]) => key !== 'currency' && key !== 'unitCost',
+    ),
+  );
+  Object.assign(unpricedBlock, {
+    bindingVersion: 'documentStock/v4',
+    costing: 'quantityOnly',
+    roles: quantityRoles,
+  });
+  assert.equal(stockSettlementRead(unpriced, action)?.direction, 'supply');
+  assert.equal(
+    postedDeliveryPath(unpriced, target),
+    null,
+    'a quantity-only receipt offered a posted price',
+  );
   const read = stockSettlementRead(catalog, action);
   assert.ok(read && read.direction === 'supply');
   assert.equal(read.hostQuantityFieldId, plan.quantity);

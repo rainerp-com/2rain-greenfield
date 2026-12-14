@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
@@ -645,7 +646,13 @@ export async function staffFreshInflow(
   if (books) {
     await checkJournal();
     assert.ok(sourceLine);
-    await checkPostedSource(pool, {
+    const path = postedDeliveryPath(
+      (await active()).definition,
+      ns + 'entity.' + line,
+    );
+    assert.ok(path, 'the published receipt lost its order path');
+    assert.equal(path.operationId, operationId);
+    await checkPostedSource(pool, path, {
       tenant: tenantId,
       environment: environmentId,
       company: f.company,

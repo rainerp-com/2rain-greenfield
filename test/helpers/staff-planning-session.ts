@@ -5,6 +5,7 @@ import { ownerSession, transport } from './staff-preview-client.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
+import type { VersionedNormalizedApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { itemFlowsOf } from '../../packages/canonical-model/src/item-flow.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
 export async function planningSession(f: BrowserStaffFixture) {
@@ -34,6 +35,8 @@ export async function planningSession(f: BrowserStaffFixture) {
     assert.equal(revision.rowCount, 1);
     return {
       release: serving.releaseId,
+      definition: revision.rows[0]
+        .definition as VersionedNormalizedApplicationPackage,
       permissions: revision.rows[0].definition.permissions,
       relations: revision.rows[0].definition.relations as {
         sourceEntity: { targetId: string };
