@@ -5726,3 +5726,116 @@ test('the linked base unit rule protects both line writes and preserves unselect
     'legacy proposals gained a validation',
   );
 });
+
+test('a linked receipt compiles only the approved unpriced inflow', async () => {
+  const location = 'northstar.app:entity.location';
+  const source = patch(
+    draftLinkedDocument(authored, location, 'Source requests', 'number', {
+      linesLabel: 'Entries',
+      valueLabel: 'Count',
+    }),
+  );
+  const setup = applyCustomizationPatches(authored, [source], undefined, true);
+  assert.ok(setup.status === 'applied');
+  const options = {
+    linesLabel: 'Entries',
+    valueLabel: 'Arrived',
+    reference: { target: 'northstar.app:entity.item', label: 'Product' },
+    headerReference: {
+      target: 'northstar.app:entity.custom_source_requests',
+      label: 'Source',
+    },
+    stock: 'receive' as const,
+  };
+  const make = (changes: Record<string, unknown> = {}) =>
+    draftLinkedDocument(setup.authored, location, 'Intakes', 'exactDecimal', {
+      ...options,
+      ...changes,
+    });
+  for (const change of [
+    { reference: undefined },
+    { headerReference: undefined },
+    { headerReference: { target: location, label: 'Elsewhere' } },
+    { progressLabel: 'Stages' },
+    { stockLimitLabel: 'Maximum' },
+  ])
+    assert.equal(make(change), null, 'receipt accepted incompatible fields');
+  const proposal = make();
+  assert.ok(proposal, 'a receipt could not be configured');
+  const receipt = preparePatchForRecording(patch(proposal));
+  assert.ok(receipt.kind === 'changeSet');
+  const lifecycle = receipt.patches.at(-1);
+  assert.ok(
+    lifecycle?.kind === 'declareLifecycle' && lifecycle.receiveStock,
+    'receipt lost its confirmed lifecycle',
+  );
+  assert.ok(
+    matchesLinkedDocument(setup.authored, receipt),
+    'receipt could not be reconstructed',
+  );
+  const forged = structuredClone(receipt);
+  const last = forged.patches.at(-1)!;
+  assert.ok(last.kind === 'declareLifecycle' && last.receiveStock);
+  last.receiveStock.location = last.receiveStock.item;
+  assert.equal(
+    matchesLinkedDocument(setup.authored, forged),
+    false,
+    'reconstructed a substituted stock location',
+  );
+  const applied = applyCustomizationPatches(
+    setup.authored,
+    [receipt],
+    undefined,
+    true,
+  );
+  assert.ok(
+    applied.status === 'applied',
+    JSON.stringify(applied.status === 'applied' ? null : applied).slice(
+      0,
+      1200,
+    ),
+  );
+  const compiled = await compileInSandbox(sandboxRequest([source, receipt]));
+  assert.ok(
+    compiled.status === 'compiled',
+    JSON.stringify(compiled.status === 'compiled' ? null : compiled).slice(
+      0,
+      1700,
+    ),
+  );
+  const release = parseSerializedRelease(compiled.steps.at(-1)!.release);
+  const { projectionPayload } = await import('../compiler/helpers.js');
+  const { operations } = projectionPayload<{
+    operations: {
+      operationId: string;
+      confirmation: string;
+      documentPosting?: {
+        bindingVersion: string;
+        effect: string;
+        costing: string;
+        roles: Record<string, string>;
+      };
+    }[];
+  }>(release.compiled, PROJECTION_FAMILY_IDS.operationCatalog);
+  const op = operations.find(
+    (o) =>
+      o.operationId ===
+      'northstar.app:operation.custom_intakes_action_receive_stock',
+  );
+  assert.equal(
+    op?.confirmation,
+    'humanRequired',
+    'receipt lost its human confirmation',
+  );
+  assert.equal(op.documentPosting?.bindingVersion, 'documentStock/v4');
+  assert.equal(op.documentPosting.effect, 'receive');
+  assert.equal(op.documentPosting.costing, 'quantityOnly');
+  assert.equal(
+    op.documentPosting.roles.location,
+    'northstar.app:relation.custom_intakes_lines_stock_location',
+  );
+  assert.equal(
+    op.documentPosting.roles.costObject,
+    'northstar.app:relation.custom_intakes_source',
+  );
+});

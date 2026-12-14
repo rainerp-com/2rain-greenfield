@@ -2044,11 +2044,13 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const referenceName = escapeHtml(reference?.label ?? '');
   const referenceType = linkType(reference);
   const stock = document?.stock;
+  const receiving = stock === 'receive';
   const valuedPlan = stock === 'demandAndTakeWithCost';
   const combined = stock === 'demandAndTake' || valuedPlan;
   const planning = stock === 'supply' || stock === 'demand' || combined;
-  const stockTitle =
-    stock === 'supply'
+  const stockTitle = receiving
+    ? 'Receive stock'
+    : stock === 'supply'
       ? 'Plan incoming stock'
       : stock === 'demand'
         ? 'Plan outgoing stock'
@@ -2062,16 +2064,19 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const combinedEffect = valuedPlan
     ? costReview
     : 'It changes quantities only. No journal entry is created.';
-  const stockTerms = planning
-    ? `Each <strong>${referenceName}</strong> line counts its ${combined ? 'remaining' : 'full'} <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. ` +
-      (combined
-        ? `Confirm a separate slip to take stock from <strong>${target}</strong>. The slip can be prepared in any state. ${combinedEffect} A confirmed issue reduces the commitment. A confirmed full return restores demand only while the record is Open. Neither action changes the record’s status. Close or cancel the record to remove any remaining demand.`
-        : 'Close or cancel the record to remove its full quantity. This changes planning only. It does not reserve or move stock.')
-    : `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
-      'Confirm each slip to take from stock. Saving the record never moves stock automatically. You can prepare a full return from a confirmed slip. Stock comes back only after a separate confirmation. ' +
-      (stock === 'withCost'
-        ? costReview
-        : 'This changes quantities only. No journal entry is created.');
+  const stockTerms = receiving
+    ? `Link the receipt to <strong>${headerName}</strong> and enter Received at. On each line, choose <strong>${referenceName}</strong> and Stock location, then enter a positive <strong>${value}</strong> and the item’s base Unit. ` +
+      'Mark ready locks the draft. Confirm Receive stock to set the status to Received. This adds each quantity at its line’s Stock location without a cost. No journal entry is created. Companies using stock accounting cannot post this receipt.'
+    : planning
+      ? `Each <strong>${referenceName}</strong> line counts its ${combined ? 'remaining' : 'full'} <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. ` +
+        (combined
+          ? `Confirm a separate slip to take stock from <strong>${target}</strong>. The slip can be prepared in any state. ${combinedEffect} A confirmed issue reduces the commitment. A confirmed full return restores demand only while the record is Open. Neither action changes the record’s status. Close or cancel the record to remove any remaining demand.`
+          : 'Close or cancel the record to remove its full quantity. This changes planning only. It does not reserve or move stock.')
+      : `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
+        'Confirm each slip to take from stock. Saving the record never moves stock automatically. You can prepare a full return from a confirmed slip. Stock comes back only after a separate confirmation. ' +
+        (stock === 'withCost'
+          ? costReview
+          : 'This changes quantities only. No journal entry is created.');
   const invoice = document?.invoice;
   const invoiceName = escapeHtml(invoice?.label ?? '');
   const invoiceAmount = escapeHtml(invoice?.amountLabel ?? '');
@@ -2141,6 +2146,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             ? '<div><dt>Currency</dt><dd>Required for all money fields</dd></div>'
             : '') +
           `<div><dt>${target}</dt><dd>Required link</dd></div>` +
+          (receiving
+            ? '<div><dt>Received at</dt><dd>Required date and time</dd></div>'
+            : '') +
           (headerReference
             ? `<div><dt>${headerName}</dt><dd>Required link to ${headerType}</dd></div>`
             : '') +
@@ -2151,6 +2159,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           `<div><dt>${value}</dt><dd>${requiredValue ? 'Required' : 'Optional'} ${typeName}</dd></div>` +
           (reference
             ? `<div><dt>${referenceName}</dt><dd>Required link to ${referenceType}</dd></div>`
+            : '') +
+          (receiving
+            ? '<div><dt>Unit</dt><dd>Required base unit</dd></div><div><dt>Stock location</dt><dd>Required stock destination</dd></div>'
             : '') +
           (stockLimitName
             ? `<div><dt>${stockLimitName}</dt><dd>Required positive decimal</dd></div>`
@@ -2269,6 +2280,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 (stockCostAvailable
                   ? `<option value="valued"${stock === 'withCost' ? ' selected' : ''}>Take stock · Moving average cost</option>`
                   : '') +
+                (plans.includes('receive') && requiredValue && headerReference
+                  ? `<option value="receive"${receiving ? ' selected' : ''}>Receive stock · Quantity only</option>`
+                  : '') +
                 (plans.includes('supply')
                   ? `<option value="supply"${stock === 'supply' ? ' selected' : ''}>Plan incoming stock · On order</option>`
                   : '') +
@@ -2312,7 +2326,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '') +
             '<p>Preview again after changing this choice.</p>'
           : referenceChoices.length
-            ? '<p>Preview the record to see whether its lines can take from stock.</p>'
+            ? '<p>Preview the record to see whether its lines can take from stock. To receive stock, link a company record in the header and an item on each line, then choose a required decimal quantity.</p>'
             : '') +
         '<button type="submit">Preview record</button></form>';
       const reviewedType =
@@ -2340,7 +2354,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         (progressName
           ? `<input type="hidden" name="previewProgress" value="${progressName}">`
           : '') +
-        (planning
+        (planning || receiving
           ? `<input type="hidden" name="previewStock" value="${stock}">`
           : stock === 'withCost'
             ? '<input type="hidden" name="previewStock" value="valued">'

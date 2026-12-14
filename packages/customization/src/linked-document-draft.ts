@@ -322,6 +322,9 @@ export function draftLinkedDocument(
           ...(stockLimitLabel
             ? [requiredQuantity(stockLimitLabel.trim())]
             : []),
+          ...(document.stock === 'receive'
+            ? [{ label: 'Unit', type: 'text', required: true }]
+            : []),
           ...(progressLabel
             ? [requiredColumn({ label: 'Unit', format: 'shortCode' })]
             : []),
@@ -352,6 +355,71 @@ export function draftLinkedDocument(
     ],
   };
   if (document.stock === undefined) return change;
+  if (document.stock === 'receive') {
+    // Receiving is its own confirmed document. The contextual parent is
+    // navigation only. Every movement names its actual line location.
+    if (
+      fieldType !== 'exactDecimal' ||
+      !reference ||
+      !headerReference ||
+      reference.target !== base.package.namespace + ':entity.item' ||
+      target !== base.package.namespace + ':entity.location' ||
+      !linkTarget(
+        base as unknown as Parameters<typeof linkTarget>[0],
+        headerReference.target,
+      )?.companyOwned
+    )
+      return null;
+    const line = lineTableEntityId(entity);
+    const effectiveAt = entity.replace(':entity.', ':field.') + '_received_at';
+    const relation = (owner: string, label: string) =>
+      owner.replace(':entity.', ':relation.') + '_' + slug(label);
+    return {
+      ...change,
+      patches: [
+        ...change.patches,
+        {
+          kind: 'addLink',
+          entity: line,
+          label: 'Stock location',
+          target,
+          required: true,
+        },
+        {
+          kind: 'addDateTimeField',
+          schemaVersion: 'northstar.date-time-field/v1',
+          target: { kind: 'tenantRecordType', recordTypeId: entity },
+          fieldId: effectiveAt,
+          label: 'Received at',
+          required: true,
+          zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+        },
+        {
+          kind: 'declareLifecycle',
+          entity,
+          initial: 'Draft',
+          states: [
+            { label: 'Draft' },
+            { label: 'Ready', role: 'attention' },
+            { label: 'Received', role: 'success' },
+          ],
+          transitions: [{ label: 'Mark ready', from: 'Draft', to: 'Ready' }],
+          receiveStock: {
+            lines: relation(line, 'Parent'),
+            effectiveAt,
+            quantity:
+              line.replace(':entity.', ':field.') +
+              '_' +
+              slug(document.valueLabel.trim()),
+            unit: line.replace(':entity.', ':field.') + '_unit',
+            item: relation(line, reference.label.trim()),
+            location: relation(line, 'Stock location'),
+            costObject: relation(entity, headerReference.label.trim()),
+          },
+        },
+      ],
+    };
+  }
   const planning = isStaffStockPlan(document.stock);
   const combined =
     document.stock === 'demandAndTake' ||
@@ -1237,6 +1305,11 @@ export function matchesLinkedDocument(
   const value = lines.fields[1];
   if (!value || !isStaffLineValueType(value.type)) return false;
   const columns: StaffLineColumn[] = [];
+  const receive =
+    stock?.kind === 'addLink' &&
+    next?.kind === 'addDateTimeField' &&
+    following?.kind === 'declareLifecycle' &&
+    !!following.receiveStock;
   // The generated Unit is part of the progress option. Reconstruct and
   // compare the entire change below, including the cap, link and actions.
   const progressLabel =
@@ -1264,7 +1337,7 @@ export function matchesLinkedDocument(
       : undefined;
   for (const field of lines.fields.slice(
     2,
-    progressLabel || stockLimitLabel ? -1 : undefined,
+    progressLabel || stockLimitLabel || receive ? -1 : undefined,
   )) {
     const format = STAFF_LINE_FORMATS.find((candidate) =>
       isDeepStrictEqual(
@@ -1319,8 +1392,10 @@ export function matchesLinkedDocument(
         },
       }),
       ...(stock && {
-        stock:
-          stock.kind === 'declareLifecycle' && flow?.kind === 'declareItemFlow'
+        stock: receive
+          ? ('receive' as const)
+          : stock.kind === 'declareLifecycle' &&
+              flow?.kind === 'declareItemFlow'
             ? (combined ?? flow.direction)
             : stock.kind === 'declareLineStock' && stock.costing === 'withCost'
               ? ('withCost' as const)

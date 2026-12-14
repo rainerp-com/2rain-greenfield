@@ -24,6 +24,7 @@ import {
   publishProgressChain,
 } from '../helpers/staff-progress-chain.js';
 import { staffBookedIssue } from '../helpers/staff-booked-issue.js';
+import { staffFreshInflow } from '../helpers/staff-fresh-inflow.js';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
@@ -1458,4 +1459,8 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
     },
     { drafts: true, initial },
   );
+});
+
+test('a signed-in owner publishes an unpriced receipt and staff receive five units once', async () => {
+  await withStaffBrowser(staffFreshInflow, { drafts: true });
 });

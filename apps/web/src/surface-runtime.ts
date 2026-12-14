@@ -1939,6 +1939,11 @@ async function renderSurfaceRuntimeWithDataInContext(
                 reads.preview?.document?.progressLabel ||
               (result.document?.progressLabel !== undefined &&
                 result.progressAvailable !== true) ||
+              (stock === 'receive' &&
+                (fieldType !== 'exactDecimal' ||
+                  !headerReference ||
+                  !result.document?.reference ||
+                  result.document.progressLabel !== undefined)) ||
               (stock && result.stockAvailable !== true) ||
               ((stock === 'withCost' || stock === 'demandAndTakeWithCost') &&
                 result.stockCostAvailable !== true) ||
