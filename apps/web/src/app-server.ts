@@ -3,6 +3,7 @@ import {
   isStaffLineValueType,
   isStaffLineFormat,
   isStaffStockPlan,
+  isStaffStockReceipt,
   type StaffLineColumn,
   type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
@@ -483,7 +484,7 @@ async function handleRequest(
             (fieldType !== 'exactDecimal' ||
               (stock !== 'supply' && stock !== 'demand'))) ||
           (!progressLabel && !previewOnly))) ||
-      ((stock === 'receive' || stock === 'receiveAgainstLines') &&
+      (isStaffStockReceipt(stock) &&
         (fieldType !== 'exactDecimal' || !document?.headerReference)) ||
       (stock !== undefined &&
         ((stock !== 'take' &&

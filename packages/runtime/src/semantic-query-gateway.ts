@@ -2437,7 +2437,7 @@ async function authorizeSharedListProjection(
         )
           throw new SharedListContractError(
             'LIST_FIELD_NOT_AUTHORIZED',
-            'a stock remainder requires its own pinned issue and return actions',
+            'a stock remainder requires its own confirmed stock actions',
             sum.figureId,
           );
         // Authorization includes every operand of the correlated slip
@@ -2459,12 +2459,16 @@ async function authorizeSharedListProjection(
             stock.slipStateFieldId,
             [stock.slipHostRelationId],
           ],
-          [
-            stock.returnQueryId,
-            stock.returnEntityId,
-            stock.returnStateFieldId,
-            [stock.returnSlipRelationId, stock.returnHostRelationId],
-          ],
+          ...(stock.direction === 'demand'
+            ? [
+                [
+                  stock.returnQueryId,
+                  stock.returnEntityId,
+                  stock.returnStateFieldId,
+                  [stock.returnSlipRelationId, stock.returnHostRelationId],
+                ] as const,
+              ]
+            : []),
         ] as const) {
           const dep = registeredQueryFromPinnedView(view, queryId);
           if (!dep?.legalEntityScope || dep.sourceEntityId !== entity)

@@ -1,5 +1,6 @@
 import {
   isStaffStockPlan,
+  isStaffStockReceipt,
   type StaffLineValueType,
   type StaffLineColumn,
   type StaffStockPlan,
@@ -1939,7 +1940,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 reads.preview?.document?.progressLabel ||
               (result.document?.progressLabel !== undefined &&
                 result.progressAvailable !== true) ||
-              ((stock === 'receive' || stock === 'receiveAgainstLines') &&
+              (isStaffStockReceipt(stock) &&
                 (fieldType !== 'exactDecimal' ||
                   !headerReference ||
                   !result.document?.reference ||

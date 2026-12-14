@@ -89,7 +89,7 @@ export const ITEM_FLOW_SENTENCES = Object.freeze({
   settled:
     'Choose a number field on these lines for how many are already done, or none.',
   settledLater:
-    'Choose demand on the same lines, item and quantity as a stock action, or choose another way to count completed work.',
+    'Choose a stock action on the same lines, item and quantity. Use issues for demand or matching receipts for open supply.',
   lifecycle: (record: string) =>
     `${record} needs a lifecycle before its lines can count: they count only in the states you choose.`,
   states: (record: string) =>
@@ -159,7 +159,27 @@ export function declareItemFlow(
   };
   if (!number(patch.quantity)) return invalid(ITEM_FLOW_SENTENCES.quantity);
   let settledStock: string | undefined;
-  if (patch.settled.kind === 'lineStock') {
+  const receive =
+    patch.settled.kind === 'lineStock' && patch.direction === 'supply';
+  if (receive) {
+    const receipts = list(authored, 'operations')
+      .filter(
+        (op) => (op.documentPosting as Json | undefined)?.effect === 'receive',
+      )
+      .map((op) => stockSettlementRead(authored, String(op.operationId)))
+      .filter(
+        (read) =>
+          read?.direction === 'supply' &&
+          read.hostEntityId === patch.recordType &&
+          read.hostLineEntityId === lineEntityId &&
+          read.hostParentRelationId === patch.lines &&
+          read.hostItemRelationId === patch.item &&
+          read.hostQuantityFieldId === patch.quantity,
+      );
+    if (receipts.length !== 1 || !receipts[0])
+      return invalid(ITEM_FLOW_SENTENCES.settledLater);
+    settledStock = receipts[0].operationId;
+  } else if (patch.settled.kind === 'lineStock') {
     const candidates = lineStockBindings(authored).filter(
       ({ binding: { host } }) =>
         host.entity === patch.recordType &&
@@ -242,6 +262,25 @@ export function declareItemFlow(
         (sum.within as Json | undefined)?.relation === patch.lines &&
         sameDirection.has(sum.figureId),
     );
+    if (receive) {
+      // Both stock lists must already count this exact open supply. Attach
+      // the receipt without replacing an owner's existing settlement rule.
+      const rows = same?.rows as Json | undefined;
+      const within = same?.within as Json | undefined;
+      if (
+        !same ||
+        same.sum !== 'rows' ||
+        same.settled !== undefined ||
+        same.settledStock !== undefined ||
+        targetOf(rows?.query) !== lineQueryId ||
+        rows?.match !== patch.item ||
+        rows.quantity !== patch.quantity ||
+        targetOf(within?.query) !== recordQueryId ||
+        within?.field !== stateFieldId ||
+        !isDeepStrictEqual(within.values, patch.states)
+      )
+        return invalid(ITEM_FLOW_SENTENCES.settledLater);
+    }
     if (!same && existing.some((sum) => sum.figureId === ids.flow(flowSlug)))
       return invalid(ITEM_FLOW_SENTENCES.label(patch.label));
     if (!same && existing.length >= ITEM_FLOW_LIMIT)
