@@ -79,7 +79,7 @@ export async function staffFreshInflow(
         else plain.delete('previewStock');
         assert.equal(
           (await visit(builder, plain)).status,
-          409,
+          booked && alternative === 'receiveAgainstLines' ? 422 : 409,
           'signed proposal lost its stock action',
         );
       }
@@ -153,6 +153,12 @@ export async function staffFreshInflow(
     requests.set('previewStock', 'supply');
     requests.set('previewColumn1', 'Unit');
     requests.set('previewFormat1', 'shortCode');
+    if (booked) {
+      requests.set('previewColumn2', 'Unit rate');
+      requests.set('previewFormat2', 'exactDecimal');
+      requests.set('previewColumn3', 'Amount');
+      requests.set('previewFormat3', 'money');
+    }
   }
   const authorize = await publish(requests);
   const arrival = await proposal('Arrivals', 'Arrived');
@@ -178,7 +184,7 @@ export async function staffFreshInflow(
   );
   if (againstLines) {
     const matching = [
-      'receiveAgainstLines',
+      ...(booked ? [] : ['receiveAgainstLines']),
       'receiveAgainstSupply',
       ...(priced ? [mode] : []),
     ];
@@ -201,6 +207,11 @@ export async function staffFreshInflow(
       field((await visit(builder)).html, 'previewBase'),
     );
     const readable = await visit(builder, arrival);
+    if (booked)
+      assert.ok(
+        !readable.html.includes('value="receiveAgainstLines"'),
+        'an ordinary receipt guessed a quantity among several decimals',
+      );
     for (const choice of matching)
       assert.ok(
         readable.html.includes('value="' + choice + '"'),
@@ -242,7 +253,7 @@ export async function staffFreshInflow(
   const { create, invoke } = await staffStockCommands(f, handle);
   const origin = await create(
     source,
-    { name: 'Request 1' },
+    { name: 'Request 1', ...(booked && { currency: 'CAD' }) },
     { location: f.locationId },
   );
   const sourceLine = againstLines
@@ -252,6 +263,7 @@ export async function staffFreshInflow(
           description: 'First request line',
           line_number: '1',
           requested: '5',
+          ...(booked && { unit_rate: '7', amount: '35.00' }),
           unit: 'EA',
         },
         { parent: origin, product: item },
@@ -360,7 +372,7 @@ export async function staffFreshInflow(
   if (sourceLine) {
     const other = await create(
       source,
-      { name: 'Request 2' },
+      { name: 'Request 2', ...(booked && { currency: 'CAD' }) },
       { location: f.locationId },
     );
     const anotherItem = randomUUID();

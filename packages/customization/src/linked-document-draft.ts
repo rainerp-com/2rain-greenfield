@@ -168,7 +168,11 @@ export function staffLineReferenceTargets(authored: unknown) {
 
 /** Only offer an unambiguous stored quantity on a company record's lines.
  * One line can feed at most one matched receipt measure. */
-export function receiptLineSource(authored: unknown, header: string) {
+export function receiptLineSource(
+  authored: unknown,
+  header: string,
+  againstSupply = false,
+) {
   const base = authored as V6AuthoredApplicationPackage;
   if (
     !isTenantId(header) ||
@@ -183,10 +187,26 @@ export function receiptLineSource(authored: unknown, header: string) {
       f.entity.targetId === line &&
       f.presence === 'required',
   );
+  // A published supply plan explicitly names its quantity. An extra
+  // decimal such as a rate must neither disqualify that plan nor become
+  // the limit on an ordinary line-only receipt.
+  const planned = againstSupply
+    ? itemFlowsOf(base).filter(
+        (flow) =>
+          flow.direction === 'supply' &&
+          base.queries.some(
+            (q) =>
+              q.queryId === flow.lineQueryId &&
+              q.sourceEntity.targetId === line,
+          ),
+      )
+    : [];
+  if (againstSupply && planned.length !== 1) return null;
   const quantities = fields.filter(
     (f) =>
       f.fieldType.kind === 'exactDecimalFieldType' &&
-      f.fieldType.precision - f.fieldType.scale <= 20,
+      f.fieldType.precision - f.fieldType.scale <= 20 &&
+      (!againstSupply || f.fieldId === planned[0]!.quantityFieldId),
   );
   // The Builder gives only the primary quantity stock precision. A
   // required auxiliary decimal (for example a rate) also fits 20 whole
@@ -520,7 +540,7 @@ export function draftLinkedDocument(
       return null;
     const line = lineTableEntityId(entity);
     const origin = matched
-      ? receiptLineSource(base, headerReference.target)
+      ? receiptLineSource(base, headerReference.target, againstSupply)
       : null;
     if (matched && !origin) return null;
     const supply =

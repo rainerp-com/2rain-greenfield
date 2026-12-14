@@ -246,7 +246,8 @@ export function staffFieldPreview(
         headerReference &&
         reference &&
         referenceChoices.some((c) => c.target === headerReference.target) &&
-        receiptLineSource(authored, headerReference.target);
+        (receiptLineSource(authored, headerReference.target) ??
+          receiptLineSource(authored, headerReference.target, true));
       let originReadable = !!origin;
       if (origin)
         for (const id of origin.queries) {
