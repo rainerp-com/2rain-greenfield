@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "ORDER-COST-READS-1",
+  "entries": [
+    {
+      "name": "stock-read-dependencies",
+      "claim": "Make costed stock available when the query selects the configured receipt fields.",
+      "file": "packages/compiler/src/document-stock-dependencies.ts",
+      "original": "orderStockFieldId(lines, revision.package.namespace, family, field)",
+      "replacement": "orderStockFieldId(undefined, revision.package.namespace, family, field)",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "valued stock reads bind the selected cost and require its query selection"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "valued stock reads bind the selected cost and require its query selection",
+          "expected": "configured stock cost inputs were refused"
+        }
+      ]
+    },
+    {
+      "name": "stock-read-selection",
+      "claim": "Withhold costed stock if the query omits the selected unit cost.",
+      "file": "packages/compiler/src/document-stock-dependencies.ts",
+      "original": "q.selections.some((s) => s.field.targetId === id)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "valued stock reads bind the selected cost and require its query selection"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "valued stock reads bind the selected cost and require its query selection",
+          "expected": "query omitted the selected unit cost"
+        }
+      ]
+    },
+    {
+      "name": "stock-read-snapshot",
+      "claim": "Resolve the actual cost from the released numeric column for the frozen snapshot.",
+      "file": "packages/postgres-provider/src/document-stock-cost-inputs.ts",
+      "original": "      source.family,\n      field,",
+      "replacement": "      source.family,\n      field === 'unit_cost' ? 'quantity' : field,",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "valued stock reads bind the selected cost and require its query selection"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "valued stock reads bind the selected cost and require its query selection",
+          "expected": "stock cost snapshot lost the selected column"
+        }
+      ]
+    },
+    {
+      "name": "stock-read-valuation",
+      "claim": "Read the receipt cost in the operator valuation.",
+      "file": "packages/postgres-provider/src/inventory-valuation-read-model.ts",
+      "original": "orderStockFieldId(lines, ns, local, key)",
+      "replacement": "orderStockFieldId(lines, ns, local, key === 'unit_cost' ? 'quantity' : key)",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"],
+        "namePattern": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "inventory valuation lost the released receipt cost"
+        }
+      ]
+    },
+    {
+      "name": "stock-read-comparison",
+      "claim": "Show the actual received price separately from the agreed order price.",
+      "file": "packages/postgres-provider/src/commercial-read-model.ts",
+      "original": "orderStockFieldId(stockLines, ns, entity, name)",
+      "replacement": "orderStockFieldId(undefined, ns, entity, name)",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"],
+        "namePattern": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "bill comparison lost the released receipt cost"
+        }
+      ]
+    }
+  ]
+}
