@@ -662,21 +662,24 @@ test(
           /inventory.documentImmutable/u,
         );
         // The scoped aggregate is also the reconciliation anchor.
-        const horizon = new Date().toISOString();
-        const onHand = await runtime.entry.run(manager, (view) =>
-          runtime.queryGateway.invokeAggregate(view, {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId: q('inventory_movement_on_hand'),
-            arguments: {
-              [ns + 'parameter.on_hand_at_time']: horizon,
-              [ns + 'parameter.on_hand_recorded_at_horizon']: horizon,
-              [ns + 'parameter.on_hand_legal_entity_id']: COMPANY,
-              [ns + 'parameter.on_hand_item_id']: item,
-              [ns + 'parameter.on_hand_location_id']: location,
-            },
-          }),
-        );
-        assert.equal(canonical(String(onHand.value.value)), '5');
+        const checkQuantity = async (expected: string) => {
+          const horizon = new Date().toISOString();
+          const onHand = await runtime.entry.run(manager, (view) =>
+            runtime.queryGateway.invokeAggregate(view, {
+              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+              queryId: q('inventory_movement_on_hand'),
+              arguments: {
+                [ns + 'parameter.on_hand_at_time']: horizon,
+                [ns + 'parameter.on_hand_recorded_at_horizon']: horizon,
+                [ns + 'parameter.on_hand_legal_entity_id']: COMPANY,
+                [ns + 'parameter.on_hand_item_id']: item,
+                [ns + 'parameter.on_hand_location_id']: location,
+              },
+            }),
+          );
+          assert.equal(canonical(String(onHand.value.value)), expected);
+        };
+        await checkQuantity('5');
         const value = await runtime.entry.run(manager, async (view) => {
           const query = registeredSemanticQueryFromPinnedView(
             view,
@@ -783,6 +786,8 @@ test(
           'succeeded',
         );
         assert.equal(await postedQuantity(world, item, location), 3);
+        // Each posting supersedes the previous aggregate generation.
+        await checkQuantity('3');
         // Require the reconciler to have examined this very companion line.
         const url = new URL(world.databaseUrl);
         url.username = 'north_star_runtime';
