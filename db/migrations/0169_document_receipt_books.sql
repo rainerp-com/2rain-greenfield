@@ -409,6 +409,27 @@ LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ BEGIN
       AND north_star_internal.ledger_business_day(c,rel.accounting_instant)>north_star_internal.ledger_business_day(c,x.effective_at))
     THEN RAISE EXCEPTION 'stockAccounting.beforeFunding'; END IF; END $$;
 
+-- Reconciliation and release depend on the receipt as approved, including
+-- the identity and quantity that a later supplier bill will have to match.
+CREATE FUNCTION north_star_internal.stock_receipt_line_matches(
+  a platform.inventory_document_grants,m platform.inventory_movement_facts)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT a.consumed_at IS NOT NULL AND a.reviewed @> '{"effect":"receive","stockJournal":true}'
+    AND m.effect='receive' AND m.disposition='complete' AND m.reversal_of_movement_id IS NULL
+    AND (m.tenant_id,m.environment_id,m.company_id,m.transaction_id,m.operation_id,
+         m.source_entity_id,m.source_record_id,m.source_revision,m.source_line_entity_id,m.cost_object_entity_id)=
+        (a.tenant_id,a.environment_id,a.company_id,a.transaction_id,a.operation_id,
+         a.source_entity_id,a.source_record_id,a.source_revision,a.reviewed->>'lineEntity',a.reviewed->>'costEntity')
+    AND m.effective_at=(a.reviewed->>'effectiveAt')::timestamptz
+    AND EXISTS (SELECT FROM jsonb_array_elements(a.reviewed->'lines') l
+      WHERE l->>'id'=m.source_line_id::text AND l->>'unitId'=m.base_unit_id
+        AND l->>'itemId'=m.item_id::text AND l->>'locationId'=m.location_id::text
+        AND l->>'costId'=m.cost_object_record_id::text AND (l->>'quantity')::numeric=m.quantity_delta)
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.stock_receipt_line_matches(
+  platform.inventory_document_grants,platform.inventory_movement_facts)
+  FROM PUBLIC,north_star_runtime,north_star_module_runtime;
+
 -- Check each booked receipt against its own entitlement and journal pair.
 CREATE OR REPLACE FUNCTION north_star_internal.stock_books_reconcile(c uuid) RETURNS TABLE(currency_code text,fact_minor bigint,
   asset_minor bigint,held_minor bigint,entitlement_minor bigint,clearing_minor bigint,first_movement uuid,difference bigint)
@@ -416,12 +437,13 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); BEGIN
   RETURN QUERY WITH
   facts AS (SELECT coalesce(k.currency,o.currency_code) AS code,o.known_minor,cardinality(o.movement_ids) AS expected_count,m.movement_id,
-      m.effect='receive' AS actual_receipt,
+      m.effect='receive' AS actual_receipt,m.quantity_delta,m.item_id,m.base_unit_id,m.source_record_id,m.source_entity_id,
       CASE WHEN m.effect='receive' THEN
-        m.movement_id<>ALL(o.movement_ids) OR k.currency IS DISTINCT FROM o.currency_code OR NOT EXISTS (
+        o.mirror_of IS NOT NULL OR m.movement_id<>ALL(o.movement_ids) OR k.currency IS DISTINCT FROM o.currency_code OR NOT EXISTS (
           SELECT FROM platform.inventory_document_grants a
           WHERE (a.tenant_id,a.environment_id,a.company_id,a.transaction_id)=(t,e,c,m.transaction_id)
-            AND a.consumed_at IS NOT NULL AND north_star_internal.inventory_cost_matches(a,m))
+            AND north_star_internal.stock_receipt_line_matches(a,m)
+            AND north_star_internal.inventory_cost_matches(a,m))
         ELSE false END AS changed_cost,
       CASE WHEN m.effect IN ('issue','return') THEN 'shipment' WHEN m.effect='receive' THEN 'receipt' ELSE m.effect END AS effect,m.transaction_id,m.source_line_id,m.reversal_of_movement_id AS reverses,m.effective_at,m.recorded_at,
       k.minor_delta::bigint AS minor,coalesce(o.entry_id,x.entry_id) AS entry,(o.disposition='held' AND x.entry_id IS NULL) AS unbooked
@@ -465,6 +487,9 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       ON (g.tenant_id,g.environment_id,g.company_id,g.entry_id,g.line_number)=(r.tenant_id,r.environment_id,r.company_id,f.entry,r.original_line_number)
       WHERE (r.tenant_id,r.environment_id,r.company_id,r.movement_id)=(t,e,c,coalesce(f.reverses,f.movement_id))
         AND r.amount_minor=abs(f.minor) AND r.currency_code=f.code
+        AND (NOT f.actual_receipt OR (r.quantity=f.quantity_delta
+          AND (r.transaction_id,r.source_entity_id,r.source_record_id,r.source_line_id,r.item_id,r.base_unit_id)=
+            (f.transaction_id,f.source_entity_id,f.source_record_id,f.source_line_id,f.item_id,f.base_unit_id)))
         AND (f.reverses IS NOT NULL OR r.original_entry_id=f.entry)
         AND (f.reverses IS NULL OR EXISTS (SELECT FROM platform.stock_clearing_retirements x
           WHERE (x.tenant_id,x.environment_id,x.company_id,x.movement_id,x.reversal_movement_id)=(t,e,c,r.movement_id,f.movement_id)))
@@ -527,10 +552,11 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   -- amount. Verify every frozen line against the approval before release.
   IF EXISTS (SELECT FROM platform.inventory_document_grants a
       WHERE (a.tenant_id,a.environment_id,a.company_id,a.transaction_id)=(t,e,c,tx) AND a.reviewed->>'effect'='receive')
-    AND (SELECT count(k.movement_id)=cardinality(o.movement_ids)
+    AND (SELECT o.mirror_of IS NULL AND count(k.movement_id)=cardinality(o.movement_ids)
         AND sum(k.minor_delta)=o.known_minor
         AND bool_and((m.effect='receive' AND m.movement_id=ANY(o.movement_ids)
-          AND k.currency=o.currency_code AND a.consumed_at IS NOT NULL
+          AND k.currency=o.currency_code
+          AND north_star_internal.stock_receipt_line_matches(a,m) IS TRUE
           AND north_star_internal.inventory_cost_matches(a,m)) IS TRUE)
       FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_cost_components k
         USING(tenant_id,environment_id,company_id,movement_id)

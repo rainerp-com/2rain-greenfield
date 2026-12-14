@@ -190,11 +190,12 @@ export async function actualReceiptBooks(
         'the actual receipt and subsequent issue did not reconcile',
       );
       if (!issue) {
-        // Keep all totals identical while pointing at a nonexistent credit.
-        // The enclosing owner transaction rolls back both changes.
+        // Keep the monetary totals identical and change just one property
+        // of the clearing entitlement at a time.
         await db.query(
           'ALTER TABLE platform.stock_clearing_entitlements DISABLE TRIGGER immutable',
         );
+        await db.query('SAVEPOINT original_entitlement');
         const changed = await db.query(
           'UPDATE platform.stock_clearing_entitlements SET original_line_number=4 WHERE movement_id=$1',
           [movement],
@@ -204,6 +205,19 @@ export async function actualReceiptBooks(
           (await reconcile(db)).rows[0]?.first_movement,
           movement,
           'reconciliation missed a displaced receipt clearing line',
+        );
+        await db.query('ROLLBACK TO original_entitlement');
+        const quantity = await db.query(
+          `UPDATE platform.stock_clearing_entitlements SET quantity=6
+            WHERE (tenant_id,environment_id,company_id,movement_id)=($1,$2,$3,$4)
+              AND quantity=5 AND amount_minor=2000`,
+          [...keys, movement],
+        );
+        assert.equal(quantity.rowCount, 1);
+        assert.equal(
+          (await reconcile(db)).rows[0]?.first_movement,
+          movement,
+          'reconciliation missed a changed receipt entitlement quantity',
         );
       }
     }, true);
@@ -238,7 +252,7 @@ export async function actualReceiptBooks(
     );
     if (!free) {
       await scoped(async (db) => {
-        // Damage only a held component in this rollback-only owner probe.
+        // Isolate each change in this rollback-only owner probe.
         // A balance check alone would subtract the same wrong cent twice.
         await db.query(
           'ALTER TABLE platform.inventory_cost_components DISABLE TRIGGER inventory_component_immutable',
@@ -289,13 +303,63 @@ export async function actualReceiptBooks(
           damaged.movement_id,
           'reconciliation missed a changed held receipt component',
         );
-        await assert.rejects(
-          db.query(
-            'SELECT north_star_internal.stock_release_hold($1,$2,(current_date+3)::timestamptz)',
-            [COMPANY, damaged.transaction_id],
-          ),
-          /stockAccounting\.damagedReceipt/u,
+        const refuseRelease = async (message: string) => {
+          await assert.rejects(
+            db.query(
+              'SELECT north_star_internal.stock_release_hold($1,$2,(current_date+3)::timestamptz)',
+              [COMPANY, damaged.transaction_id],
+            ),
+            /stockAccounting\.damagedReceipt/u,
+            message,
+          );
+          // Clear the expected database error and undo this isolated change.
+          await db.query('ROLLBACK TO initial_amount');
+        };
+        await refuseRelease(
           'release accepted a changed held receipt component',
+        );
+
+        // A real, larger posted receipt makes this a valid foreign key but
+        // the held receipt must never reverse that journal.
+        await db.query(
+          'ALTER TABLE platform.stock_accounting_outcomes DISABLE TRIGGER immutable',
+        );
+        const mirror = await db.query(
+          `UPDATE platform.stock_accounting_outcomes o SET mirror_of=r.transaction_id
+             FROM platform.stock_clearing_entitlements r
+            WHERE (o.tenant_id,o.environment_id,o.company_id,o.transaction_id)=($1,$2,$3,$4)
+              AND (r.tenant_id,r.environment_id,r.company_id)=(o.tenant_id,o.environment_id,o.company_id)
+              AND r.amount_minor=2000 AND r.currency_code='CAD'
+              AND o.disposition='held' AND o.mirror_of IS NULL`,
+          [...keys, damaged.transaction_id],
+        );
+        assert.equal(mirror.rowCount, 1);
+        assert.equal(
+          (await reconcile(db)).rows[0]?.first_movement,
+          damaged.movement_id,
+          'reconciliation missed a held receipt marked as a mirror',
+        );
+        await refuseRelease(
+          'release accepted a held receipt marked as a mirror',
+        );
+
+        await db.query(
+          'ALTER TABLE platform.inventory_movement_facts DISABLE TRIGGER inventory_fact_immutable',
+        );
+        const quantity = await db.query(
+          `UPDATE platform.inventory_movement_facts SET quantity_delta=2
+            WHERE (tenant_id,environment_id,company_id,movement_id)=($1,$2,$3,$4)
+              AND effect='receive' AND quantity_delta=1`,
+          [...keys, damaged.movement_id],
+        );
+        assert.equal(quantity.rowCount, 1);
+        assert.equal(
+          (await reconcile(db)).rows[0]?.first_movement,
+          damaged.movement_id,
+          'reconciliation missed a changed held movement quantity',
+        );
+        await refuseRelease(
+          'release accepted a changed held movement quantity',
         );
       }, true);
     }
