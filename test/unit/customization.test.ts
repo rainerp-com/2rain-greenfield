@@ -4735,7 +4735,10 @@ test('signed-in money columns share one required document currency and preserve 
 });
 
 test('a demand plan can add a separately confirmed stock action on exactly its own lines', () => {
-  const make = (stock: 'demandAndTake' | 'demand', progressLabel?: string) =>
+  const make = (
+    stock: 'demandAndTake' | 'demandAndTakeWithCost' | 'demand',
+    progressLabel?: string,
+  ) =>
     draftLinkedDocument(
       authored,
       'northstar.app:entity.location',
@@ -4800,8 +4803,19 @@ test('a demand plan can add a separately confirmed stock action on exactly its o
       false,
       'obsolete or substituted planning terms were accepted',
     );
+  const valued = preparePatchForRecording(patch(make('demandAndTakeWithCost')));
+  assert.ok(valued.kind === 'changeSet');
+  assert.deepEqual(
+    valued.patches,
+    [...base, { ...issue, costing: 'withCost' }, flow],
+    'valued demand must retain the issue and add costing',
+  );
+  assert.ok(
+    matchesLinkedDocument(authored, valued),
+    'the chosen valuation cannot be reconstructed',
+  );
+  assert.equal(make('demandAndTakeWithCost', 'Dispatch'), null);
   for (const replacement of [
-    { ...issue, costing: 'withCost' },
     { ...issue, returnPanel: undefined },
     {
       ...issue,

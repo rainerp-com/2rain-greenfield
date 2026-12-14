@@ -1957,7 +1957,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const referenceName = escapeHtml(reference?.label ?? '');
   const referenceType = linkType(reference);
   const stock = document?.stock;
-  const combined = stock === 'demandAndTake';
+  const valuedPlan = stock === 'demandAndTakeWithCost';
+  const combined = stock === 'demandAndTake' || valuedPlan;
   const planning = stock === 'supply' || stock === 'demand' || combined;
   const stockTitle =
     stock === 'supply'
@@ -1967,15 +1968,20 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         : combined
           ? 'Plan outgoing stock and take from stock'
           : 'Take from stock';
+  const costReview =
+    'Review moving average cost and any uncovered quantity before confirming.';
+  const combinedEffect = valuedPlan
+    ? `${costReview} Confirmation freezes known inventory costs. Uncovered quantities remain unpriced. No cost of sales journal is created. The cost method is fixed after publication.`
+    : 'It changes quantities only. No journal entry is created.';
   const stockTerms = planning
     ? `Each <strong>${referenceName}</strong> line counts its ${combined ? 'remaining' : 'full'} <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. ` +
       (combined
-        ? `Confirm a separate slip to take stock from <strong>${target}</strong>. The slip can be prepared in any state. It changes quantities only. No journal entry is created. A confirmed issue reduces the commitment. A confirmed full return restores demand only while the record is Open. Neither action changes the record’s status. Close or cancel the record to remove any remaining demand.`
+        ? `Confirm a separate slip to take stock from <strong>${target}</strong>. The slip can be prepared in any state. ${combinedEffect} A confirmed issue reduces the commitment. A confirmed full return restores demand only while the record is Open. Neither action changes the record’s status. Close or cancel the record to remove any remaining demand.`
         : 'Close or cancel the record to remove its full quantity. This changes planning only. It does not reserve or move stock.')
     : `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
       'Confirm each slip to take from stock. Saving the record never moves stock automatically. You can prepare a full return from a confirmed slip. Stock comes back only after a separate confirmation. ' +
       (stock === 'withCost'
-        ? 'Review moving average cost and any uncovered quantity before confirming. The cost method is fixed after publication.'
+        ? `${costReview} The cost method is fixed after publication.`
         : 'This changes quantities only. No journal entry is created.');
   const progressName = escapeHtml(document?.progressLabel ?? '');
   const progressTerms = progressName
@@ -2099,7 +2105,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                   ? `<option value="demand"${stock === 'demand' ? ' selected' : ''}>Plan outgoing stock · Committed</option>`
                   : '') +
                 (plans.includes('demandAndTake')
-                  ? `<option value="demandAndTake"${combined ? ' selected' : ''}>Plan outgoing stock · Take on confirmation</option>`
+                  ? `<option value="demandAndTake"${stock === 'demandAndTake' ? ' selected' : ''}>Plan outgoing stock · Take on confirmation</option>`
+                  : '') +
+                (stockCostAvailable && plans.includes('demandAndTakeWithCost')
+                  ? `<option value="demandAndTakeWithCost"${valuedPlan ? ' selected' : ''}>Plan outgoing stock · Take at moving average cost</option>`
                   : '') +
                 '</select></label>'
               : `<label><input type="checkbox" name="previewStock" value="take"${stock ? ' checked' : ''}> Take from stock</label>`) +

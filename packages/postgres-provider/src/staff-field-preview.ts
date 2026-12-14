@@ -1,6 +1,7 @@
 import {
   isStaffFieldType,
   isStaffLineValueType,
+  STAFF_STOCK_PLANS,
   type StaffLineValueType,
   type StaffLineColumn,
   type StaffStockPlan,
@@ -232,33 +233,33 @@ export function staffFieldPreview(
         reference &&
         (target.document?.stock ||
           linkedDocumentStock(applied.authored, parsed.patch));
+      const canValue = stockAvailable && hasStockCostInputs(authored);
       // Planning changes two existing lists. Check each complete change
       // against the release, including the lifecycle, flow limit and labels.
       const plans =
         stockAvailable && target.document
-          ? (['supply', 'demand', 'demandAndTake'] as const).filter(
-              (direction) => {
-                if (target.document?.stock === direction) return true;
-                const candidate = parseCustomizationPatch(
-                  draftLinkedDocument(
-                    authored,
-                    entity.entityId,
-                    target.label!.trim(),
-                    fieldType,
-                    { ...target.document!, stock: direction },
-                  ),
-                );
-                return (
-                  candidate.status === 'parsed' &&
-                  applyCustomizationPatches(
-                    authored,
-                    [candidate.patch],
-                    undefined,
-                    true,
-                  ).status === 'applied'
-                );
-              },
-            )
+          ? STAFF_STOCK_PLANS.filter((plan) => {
+              if (plan === 'demandAndTakeWithCost' && !canValue) return false;
+              if (target.document?.stock === plan) return true;
+              const candidate = parseCustomizationPatch(
+                draftLinkedDocument(
+                  authored,
+                  entity.entityId,
+                  target.label!.trim(),
+                  fieldType,
+                  { ...target.document!, stock: plan },
+                ),
+              );
+              return (
+                candidate.status === 'parsed' &&
+                applyCustomizationPatches(
+                  authored,
+                  [candidate.patch],
+                  undefined,
+                  true,
+                ).status === 'applied'
+              );
+            })
           : [];
       const preview = {
         status: 'preview' as const,
@@ -269,7 +270,7 @@ export function staffFieldPreview(
         ...(plans.length > 0 && { plans }),
         ...(stockAvailable && {
           stockAvailable: true as const,
-          ...(hasStockCostInputs(authored) && {
+          ...(canValue && {
             stockCostAvailable: true as const,
           }),
         }),

@@ -5020,6 +5020,48 @@ test('the Builder offers stock only on eligible previews and preserves the expli
       );
       assert.match(html, /any uncovered quantity/u);
     };
+    const priced = {
+      ...withCost,
+      plans: ['demandAndTakeWithCost' as const],
+      document: { ...document, stock: 'demandAndTakeWithCost' as const },
+    };
+    for (const action of ['previewSave', 'previewReview']) {
+      const [edit, submit] = forms(
+        render(
+          'properties',
+          action === 'previewSave'
+            ? { ...priced, offer }
+            : { ...priced, reviewOffer: offer, outcome: 'saved' },
+        ),
+      );
+      assert.match(edit!, /<option value="demandAndTakeWithCost" selected>/u);
+      assert.ok(submit!.includes('name="' + action + '"'));
+      assert.ok(
+        submit!.includes(
+          'type="hidden" name="previewStock" value="demandAndTakeWithCost"',
+        ),
+        'lost the cost method before approval',
+      );
+      for (const html of [
+        submit!,
+        render('publishDiff', priced),
+        render('selection', priced),
+      ]) {
+        costReview(html);
+        assert.match(html, /A confirmed issue reduces the commitment/u);
+        assert.ok(
+          html.includes('No cost of sales journal is created.'),
+          'review must distinguish valuation from posting',
+        );
+        assert.match(html, /Uncovered quantities remain unpriced/u);
+        assert.doesNotMatch(html, /name="previewProgress"/u);
+      }
+    }
+    const unavailable = { ...combined, plans: priced.plans };
+    assert.doesNotMatch(
+      render('properties', unavailable),
+      /value="demandAndTakeWithCost"/u,
+    );
     costReview(render('publishDiff', withCost));
     for (const action of ['previewSave', 'previewReview']) {
       const [edit, submit] = forms(

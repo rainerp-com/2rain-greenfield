@@ -1,8 +1,9 @@
-import type {
-  StaffLineValueType,
-  StaffLineColumn,
-  StaffStockPlan,
-  StaffLineReference,
+import {
+  isStaffStockPlan,
+  type StaffLineValueType,
+  type StaffLineColumn,
+  type StaffStockPlan,
+  type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import type { TimeClockPageGateway } from './time-clock.js';
@@ -1825,11 +1826,9 @@ async function renderSurfaceRuntimeWithDataInContext(
               (result.document?.progressLabel !== undefined &&
                 result.progressAvailable !== true) ||
               (stock && result.stockAvailable !== true) ||
-              (stock === 'withCost' && result.stockCostAvailable !== true) ||
-              ((stock === 'supply' ||
-                stock === 'demand' ||
-                stock === 'demandAndTake') &&
-                !result.plans?.includes(stock)) ||
+              ((stock === 'withCost' || stock === 'demandAndTakeWithCost') &&
+                result.stockCostAvailable !== true) ||
+              (isStaffStockPlan(stock) && !result.plans?.includes(stock)) ||
               (headerReference && result.headerReferenceAvailable !== true) ||
               (['headerReference', 'reference'] as const).some((role) => {
                 const requested = reads.preview?.document?.[role];
