@@ -5473,7 +5473,11 @@ test('the Builder keeps actual cost receipts optional through both signed decisi
     );
     assert.doesNotMatch(
       render('selection', quantityOnly),
-      /Unit cost|Currency/u,
+      /Unit cost|Currency|debits inventory/u,
+    );
+    assert.match(
+      render('selection', quantityOnly),
+      /Companies using stock accounting cannot post this receipt/u,
     );
     const choice = {
       ...available,
@@ -5487,13 +5491,28 @@ test('the Builder keeps actual cost receipts optional through both signed decisi
           html.includes('The hold leaves On order unchanged') &&
           html.includes('Only a confirmed receipt reduces On order') &&
           html.includes('at the actual cost') &&
-          html.includes('no supplier bill or journal entry') &&
-          html.includes(
-            'Companies using stock accounting cannot post this receipt.',
-          ),
+          html.includes('no supplier bill') &&
+          html.includes('By default, no journal entry is created.'),
         'the priced receipt omitted its required costs, timing or accounting limits',
       );
-      assert.doesNotMatch(html, /without a cost/u);
+      assert.ok(
+        html.includes('Use one supported currency.') &&
+          html.includes(
+            'an administrator must enable this action for the published version.',
+          ) &&
+          html.includes(
+            'Confirmation debits inventory and credits the accrued liability for unbilled goods.',
+          ) &&
+          html.includes(
+            'Lines with zero booked value have no journal entries.',
+          ) &&
+          html.includes('Closed books or inactive accounts hold the journal.'),
+        'the priced receipt omitted its stock accounting setup or journal effect',
+      );
+      assert.doesNotMatch(
+        html,
+        /without a cost|cannot post this receipt|cost of sales/u,
+      );
     };
     const selection = render('selection', choice);
     assert.match(

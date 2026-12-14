@@ -253,7 +253,8 @@ export async function readStockCosts(
   };
   // An incoming price is supplied by the receipt's own reviewed columns.
   // Never derive it from a previous average or a purchase order estimate.
-  if (b.price && snapshot.stockJournal) return unavailable();
+  // The book snapshot is absent unless an enrolled company explicitly
+  // enabled this operation on this release. Keep its flag in the digest.
   const costs = b.price
     ? freezeReceiptCosts(
         inputsForBook,

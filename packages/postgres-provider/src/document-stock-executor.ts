@@ -226,6 +226,30 @@ export class DocumentStockExecutor {
     };
     const valued =
       binding.block.costing !== 'quantityOnly' ? await reviewCost() : undefined;
+    const journalSummary = () => {
+      if (!valued?.stockJournal) return '';
+      const hold = ' Closed books or inactive accounts hold the journal.';
+      if (binding.price) {
+        const values = image.lines.map(
+          (line) => valued.costs[line.id]!.components[0]!.minorDelta,
+        );
+        if (values.every((value) => value === '0'))
+          return '. The rounded value is zero. Record stock without a journal entry or supplier bill.';
+        return (
+          '. Debit inventory and credit the accrued liability for goods received but not yet billed. This creates no supplier bill.' +
+          hold +
+          (values.includes('0')
+            ? ' Lines with zero booked value have no journal entries.'
+            : '')
+        );
+      }
+      return (
+        (image.original
+          ? '. Restore inventory and reverse the original cost of sales.'
+          : '. Debit cost of sales and credit inventory using the confirmed value.') +
+        hold
+      );
+    };
     return {
       input: {
         recordId: request.recordId,
@@ -249,13 +273,7 @@ export class DocumentStockExecutor {
               : 'Receive stock without a cost effective ') + image.effectiveAt
           : image.original
             ? `Return all stock from issue ${image.original.record} effective ${image.effectiveAt}`
-            : 'Issue stock effective ' + image.effectiveAt) +
-        (valued?.stockJournal
-          ? (image.original
-              ? '. Restore inventory and reverse the original cost of sales.'
-              : '. Debit cost of sales and credit inventory using the confirmed value.') +
-            ' Closed books or inactive accounts hold the journal.'
-          : ''),
+            : 'Issue stock effective ' + image.effectiveAt) + journalSummary(),
       columns: [
         'Item',
         'Location',
@@ -310,7 +328,9 @@ export class DocumentStockExecutor {
       !object(v.arguments) ||
       !uuid(v.arguments.company) ||
       typeof v.arguments.lineSetDigest !== 'string' ||
-      (binding.price && v.arguments.stockJournal !== undefined) ||
+      ('stockJournal' in v.arguments &&
+        (v.arguments.stockJournal !== true ||
+          binding.block.costing === 'quantityOnly')) ||
       (binding.block.costing !== 'quantityOnly'
         ? Object.keys(v.arguments).length !==
             (v.arguments.stockJournal === true ? 5 : 4) ||

@@ -6605,9 +6605,24 @@ test('a signed priced supply receipt uses its own unit cost and currency without
   }
   assert.ok(
     step.rendered.text.includes(
-      'Each line uses its “Unit cost” and the document “Currency” for stock valuation, without creating a supplier bill or journal entry.',
+      'Each line uses its “Unit cost” and the document “Currency” for stock valuation. By default, confirmation records stock without creating a supplier bill or journal entry.',
     ),
     'review omitted the cost inputs or the limit on supplier bills and journals',
+  );
+  assert.ok(
+    step.rendered.text.includes(
+      'With stock accounting, an administrator must enable this action for the published version.',
+    ) &&
+      step.rendered.text.includes(
+        'Confirmation debits inventory and credits the accrued liability for unbilled goods in one supported currency.',
+      ) &&
+      step.rendered.text.includes(
+        'Lines with zero booked value have no journal entries.',
+      ) &&
+      step.rendered.text.includes(
+        'Closed books or inactive accounts hold the journal. No supplier bill is created.',
+      ),
+    'approval omitted the separate receipt accounting decision',
   );
   assert.doesNotMatch(step.rendered.text, /without a cost or journal entry/iu);
   // A separator may be part of either field name. Keep the same fields
