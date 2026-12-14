@@ -163,7 +163,7 @@ function receiptOriginMatches(target: StorageTargetPayloadV1) {
     !line.columns.some((c) => c.physicalName === column) &&
     !target.relations.some(
       (other) =>
-        other !== edge &&
+        edge !== other &&
         (other.relationId === prefix + post.lineOrigin ||
           (other.sourceEntityId === id &&
             other.relationColumn.physicalName === column)),
