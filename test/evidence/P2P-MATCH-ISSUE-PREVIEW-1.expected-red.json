@@ -253,6 +253,60 @@
           "expected": "the line grant did not enable receiveAgainstSupply"
         }
       ]
+    },
+    {
+      "name": "charge-preview-same-id",
+      "claim": "Reject a progress identity collision before publication (same-id).",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "measureId === linkId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "accepted the same measure and link identity"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-link-id",
+      "claim": "Reject a progress identity collision before publication (link-id).",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "m.id === linkId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "accepted an existing measure as a link"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-measure-id",
+      "claim": "Reject a progress identity collision before publication (measure-id).",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "l.id === measureId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "accepted an existing link as a measure"
+        }
+      ]
     }
   ]
 }

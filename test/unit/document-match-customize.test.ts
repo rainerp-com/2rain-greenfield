@@ -863,6 +863,24 @@ test('a posted charge previews issue and void against the delivery allocation', 
     null,
     'accepted existing link',
   );
+  assert.equal(
+    previewPostedCharge(revision, rule, deliveryRelationId, link.id),
+    null,
+    'accepted the same measure and link identity',
+  );
+  assert.equal(
+    previewPostedCharge(revision, rule, deliveryRelationId, source.linkId),
+    null,
+    'accepted an existing link as a measure',
+  );
+  assert.equal(
+    preview({
+      ...rule,
+      delivery: { ...rule.delivery, progressLinkId: source.measureId },
+    }),
+    null,
+    'accepted an existing measure as a link',
+  );
   const withoutVoid = {
     ...revision,
     openItems: revision.openItems!.map((item) =>

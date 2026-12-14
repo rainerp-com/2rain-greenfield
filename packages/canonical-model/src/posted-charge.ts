@@ -78,14 +78,23 @@ export function previewPostedCharge(
   const measures = revision.progressMeasures ?? [];
   const links = revision.progressLinks ?? [];
   const linkId = rule.delivery.progressLinkId;
+  // Progress measures and links share a single identity namespace.
   if (
+    measureId === linkId ||
     measures.length >= 128 ||
     links.length >= 128 ||
     measures.some(
       (m) =>
-        m.id === measureId || m.sourceLineType === source.deliveryLineEntityId,
+        m.id === measureId ||
+        m.id === linkId ||
+        m.sourceLineType === source.deliveryLineEntityId,
     ) ||
-    links.some((l) => l.id === linkId || l.targetHeaderType === item.entityId)
+    links.some(
+      (l) =>
+        l.id === linkId ||
+        l.id === measureId ||
+        l.targetHeaderType === item.entityId,
+    )
   )
     return null;
   const measure = ProgressMeasure.safeParse({
