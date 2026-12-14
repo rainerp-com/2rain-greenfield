@@ -55,9 +55,12 @@ posted seven units at CAD 3.25 and reversed the full CAD 22.75 on the supplied g
 **See the actual cost.** Merged in [PR #306](https://github.com/rainerp-com/2rain-greenfield/pull/306) at `14509f3c4`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49325605205). The [two staff reports](packets/ORDER-COST-READS-1.md)
 show the inventory value and distinguish received and ordered rates on the supplied graph.
 
-**Check the planned quantity.** [Signed-in plans](packets/BUILDER-PROGRESS-UNIT-1.md)
-can require positive quantities in the linked item’s base unit. Next, bind
-the receipt to its selected source line and verify that reversal preserves it.
+**Check the planned quantity.** Merged in [PR #307](https://github.com/rainerp-com/2rain-greenfield/pull/307) at `ce29cc27c`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49370173489). [Signed-in plans](packets/BUILDER-PROGRESS-UNIT-1.md)
+can require positive quantities in the linked item’s base unit.
+
+**Select the source of a receipt.** The [receiving operation](packets/ORDER-RECEIPT-ORIGIN-1.md)
+used a configured order line reference through reversal and valuation. Next,
+connect signed-in supply plans to physical receipt and check the on-order remainder.
 The accounting setup, permissions and reversal of customer payments still need owner verification.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
