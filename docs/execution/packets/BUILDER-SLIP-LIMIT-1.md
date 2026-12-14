@@ -1,6 +1,6 @@
 # BUILDER-SLIP-LIMIT-1 — Set a maximum per line on each stock slip
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #300](https://github.com/rainerp-com/2rain-greenfield/pull/300) at `d52497944`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49235819759).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49218523611
 
 ## Claims
