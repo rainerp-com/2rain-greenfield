@@ -14,7 +14,7 @@
 
 ## Recent results
 
-**[An owner chose the invoice amount in Customize](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49220977644/job/151422378590).** In a branch test, the owner chose Charge over Discount. A different test account approved the design. Staff issued **CAD 33.06** to the selected customer. The journal debited receivables and credited revenue by the same amount. Retrying added no invoice or journal. The full balance is still due. This test billed after both stock returns. The next check bills with two units still outstanding.
+**[An owner chose the invoice amount in Customize](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49222463167/job/151427897083).** In a branch test, the owner selected Charge over Discount. A different test account approved the design. Staff issued four of six units, then billed the full **CAD 33.06** line charge to the selected customer. The journal debited receivables and credited revenue by that amount. Two units remained committed. Retrying added no invoice or journal. The balance is still due. The [four checks on the invoice choices](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49222343286) passed.
 
 **[The split issue passed the full branch checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49218523611).** The earlier [signed-in stock journal change](https://github.com/rainerp-com/2rain-greenfield/pull/299) is in the merge queue.
 
