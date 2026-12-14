@@ -5908,6 +5908,83 @@ test('a linked receipt compiles only the approved unpriced inflow', async () => 
   );
 });
 
+test('signed stock holds never use a rate or a different planned quantity as the receipt limit', () => {
+  const location = 'northstar.app:entity.location';
+  const reference = { target: 'northstar.app:entity.item', label: 'Product' };
+  const plan = (value: 'number' | 'exactDecimal', rate: boolean) => {
+    const draft = patch(
+      draftLinkedDocument(authored, location, 'Source requests', value, {
+        linesLabel: 'Entries',
+        valueLabel: 'Expected units',
+        reference,
+        columns: rate
+          ? [
+              { label: 'Unit', format: 'shortCode' },
+              { label: 'Rate', format: 'exactDecimal' },
+            ]
+          : [{ label: 'Unit', format: 'shortCode' }],
+        stock: 'supply',
+      }),
+    );
+    assert.ok(draft.kind === 'changeSet');
+    return draft;
+  };
+  const receipt = (source: CustomizationPatch) => {
+    const setup = applyCustomizationPatches(
+      authored,
+      [source],
+      undefined,
+      true,
+    );
+    assert.ok(setup.status === 'applied');
+    return draftLinkedDocument(
+      setup.authored,
+      location,
+      'Arrivals',
+      'exactDecimal',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Arrived',
+        reference,
+        headerReference: {
+          target: 'northstar.app:entity.custom_source_requests',
+          label: 'Source',
+        },
+        stock: 'receiveAgainstLines',
+      },
+    );
+  };
+  const exact = plan('exactDecimal', false);
+  assert.ok(receipt(exact), 'a matching supply quantity must be usable');
+  assert.equal(
+    receipt(plan('number', true)),
+    null,
+    'a rate became the cap for a whole-number order',
+  );
+  assert.equal(
+    receipt(plan('exactDecimal', true)),
+    null,
+    'ambiguous decimal columns were allowed',
+  );
+  const flow = exact.patches.at(-1);
+  assert.ok(flow?.kind === 'declareItemFlow');
+  assert.equal(
+    receipt({
+      ...exact,
+      patches: [
+        ...exact.patches.slice(0, -1),
+        {
+          ...flow,
+          quantity:
+            'northstar.app:field.custom_source_requests_lines_line_number',
+        },
+      ],
+    }),
+    null,
+    'a mismatched planned quantity was allowed',
+  );
+});
+
 test('signed stock holds match the selected source line before posting', async () => {
   const location = 'northstar.app:entity.location';
   const reference = { target: 'northstar.app:entity.item', label: 'Product' };

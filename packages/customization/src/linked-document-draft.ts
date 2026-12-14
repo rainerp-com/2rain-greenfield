@@ -3,6 +3,7 @@ import {
   type V6AuthoredApplicationPackage,
   COMPANY_ACCESS_INDEX,
   isOpenItemIssue,
+  itemFlowsOf,
   bindOpenItems,
   normalizeApplicationPackage,
 } from '@north-star/canonical-model';
@@ -96,12 +97,12 @@ const lineFormats = {
 
 // Keep both sides of the cap at the same precision. Stock accepts nine
 // decimal places and progress allows twenty whole digits.
+const stockPrecision = { precision: 29, scale: 9 } as const;
 function requiredQuantity(label: string) {
   return {
     label,
     type: 'exactDecimal',
-    precision: 29,
-    scale: 9,
+    ...stockPrecision,
     required: true,
   } as const;
 }
@@ -186,7 +187,11 @@ export function receiptLineSource(authored: unknown, header: string) {
       f.fieldType.kind === 'exactDecimalFieldType' &&
       f.fieldType.precision - f.fieldType.scale <= 20,
   );
-  const quantity = quantities[0]?.fieldId;
+  // The Builder gives only the primary quantity stock precision. A
+  // required auxiliary decimal (for example a rate) also fits 20 whole
+  // digits but must never stand in for an integer or optional quantity.
+  const [primary] = quantities;
+  const quantity = primary?.fieldId;
   const unit = fields.find(
     (f) =>
       f.fieldType.kind === 'textFieldType' &&
@@ -204,6 +209,9 @@ export function receiptLineSource(authored: unknown, header: string) {
     !quantity ||
     !unit ||
     quantities.length !== 1 ||
+    primary?.fieldType.kind !== 'exactDecimalFieldType' ||
+    primary.fieldType.precision !== stockPrecision.precision ||
+    primary.fieldType.scale !== stockPrecision.scale ||
     items.length !== 1 ||
     base.progressLinks?.some(
       (l) =>
@@ -230,6 +238,18 @@ export function receiptLineSource(authored: unknown, header: string) {
       return null;
     queries.push(id);
   }
+  if (
+    itemFlowsOf(base).some(
+      (flow) =>
+        flow.quantityFieldId !== quantity &&
+        base.queries.some(
+          (query) =>
+            query.queryId === flow.lineQueryId &&
+            query.sourceEntity.targetId === line,
+        ),
+    )
+  )
+    return null;
   return { line, quantity, unit, item: items[0]!.relationId, queries };
 }
 
