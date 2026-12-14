@@ -124,7 +124,11 @@ export interface BrowserStaffFixture {
 }
 export async function withStaffBrowser<T>(
   run: (fixture: BrowserStaffFixture) => Promise<T>,
-  options: { drafts?: boolean; beforeSwap?: () => void } = {},
+  options: {
+    drafts?: boolean;
+    beforeSwap?: () => void;
+    initial?: { authored: Record<string, unknown>; compiled: unknown };
+  } = {},
 ) {
   return withEphemeralPostgres(
     'staff-browser',
@@ -135,9 +139,11 @@ export async function withStaffBrowser<T>(
         '@127.0.0.1:' +
         String(connection.port) +
         '/postgres';
-      const compiled: unknown = JSON.parse(
-        await readFile('apps/web/release/app.compiled.json', 'utf8'),
-      );
+      const compiled: unknown =
+        options.initial?.compiled ??
+        JSON.parse(
+          await readFile('apps/web/release/app.compiled.json', 'utf8'),
+        );
       // The one-time installer seeds a record through the real operation gateway.
       // Both HTTP listeners below use only the staff entry adapter.
       let installer: ComposedApplicationRuntime['identity'] | null = null;
@@ -292,7 +298,9 @@ export async function withStaffBrowser<T>(
         let review: BrowserStaffFixture['review'];
         if (options.drafts) {
           const authoredPath = 'apps/web/release/app.authored.json';
-          const authored = JSON.parse(await readFile(authoredPath, 'utf8'));
+          const authored =
+            options.initial?.authored ??
+            JSON.parse(await readFile(authoredPath, 'utf8'));
           const verifier = new pg.Pool({
             ...connection,
             user: 'north_star_activation_verifier',
