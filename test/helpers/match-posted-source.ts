@@ -200,6 +200,59 @@ export async function checkPostedSource(
         'posted source exposed to ' + role,
       );
     }
+    // Owner-only corruption probes. Revert every change, including the
+    // trigger setting, before observing the next independent failure.
+    const probe = async (name: string, sql: string, id: string) => {
+      await db.query('SAVEPOINT original_source');
+      await db.query("SET LOCAL session_replication_role='replica'");
+      const changed = await db.query(sql, [id]);
+      assert.equal(changed.rowCount, 1, 'missing probe for ' + name);
+      await db.query("SET LOCAL session_replication_role='origin'");
+      assert.deepEqual(await read(), [], 'posted source accepted ' + name);
+      await db.query('ROLLBACK TO SAVEPOINT original_source');
+      assert.deepEqual(await read(), rows, 'rollback did not restore ' + name);
+    };
+    await probe(
+      'two live order lines',
+      `INSERT INTO platform.progress_allocations
+       (tenant_id,environment_id,company_id,measure_id,source_line_id,source_parent_id,
+        link_id,target_header_id,target_line_id,header_revision,quantity,unit_id,release_id,invocation_id)
+       SELECT tenant_id,environment_id,company_id,measure_id,gen_random_uuid(),source_parent_id,
+        link_id,target_header_id,target_line_id,header_revision+100,quantity,unit_id,release_id,invocation_id
+       FROM platform.progress_allocations WHERE target_line_id=$1 AND compensates IS NULL
+       ORDER BY header_revision DESC LIMIT 1`,
+      ids.deliveryLine,
+    );
+    for (const [name, patch] of [
+      ['an altered allocated quantity', 'quantity=quantity+1'],
+      ['a different allocated unit', "unit_id='BOX'"],
+    ] as const) {
+      await probe(
+        name,
+        `UPDATE platform.progress_allocations a SET ${patch}
+         WHERE a.target_line_id=$1 AND a.compensates IS NULL
+         AND NOT EXISTS (SELECT FROM platform.progress_allocations u WHERE u.compensates=a.allocation_id)`,
+        ids.deliveryLine,
+      );
+    }
+    await probe(
+      'a different entitlement quantity',
+      'UPDATE platform.stock_clearing_entitlements SET quantity=quantity+1 WHERE movement_id=$1',
+      movementId,
+    );
+    await probe(
+      'an altered clearing credit',
+      `UPDATE platform.ledger_lines l SET amount=amount+1
+       FROM platform.stock_clearing_entitlements r WHERE r.movement_id=$1
+       AND (l.tenant_id,l.environment_id,l.company_id,l.entry_id,l.line_number)=
+           (r.tenant_id,r.environment_id,r.company_id,r.original_entry_id,r.original_line_number)`,
+      movementId,
+    );
+    await probe(
+      'a different cost basis',
+      "UPDATE platform.inventory_movement_facts SET basis_digest=repeat('f',64) WHERE movement_id=$1",
+      movementId,
+    );
     // Probe only the retirement marker, even before its journal is available.
     // Reuse the source keys as a synthetic mirror inside this rollback.
     const retired = await db.query(
