@@ -217,6 +217,96 @@
           "expected": "release accepted a changed held receipt component"
         }
       ]
+    },
+    {
+      "name": "receipt-books-rights-quantity",
+      "claim": "Reconcile the original receipt quantity on each clearing entitlement.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "r.quantity=f.quantity_delta",
+      "replacement": "r.quantity=r.quantity",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "reconciliation missed a changed receipt entitlement quantity"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-held-mirror",
+      "claim": "Flag a receipt outcome that refers to an earlier journal as a mirror.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "o.mirror_of IS NOT NULL OR m.movement_id<>ALL",
+      "replacement": "m.movement_id<>ALL",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "reconciliation missed a held receipt marked as a mirror"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-release-mirror",
+      "claim": "Refuse to release a receipt as the reversal of a different entry.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "SELECT o.mirror_of IS NULL AND count(k.movement_id)",
+      "replacement": "SELECT count(k.movement_id)",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "release accepted a held receipt marked as a mirror"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-held-quantity",
+      "claim": "Verify held movement quantity against the confirmed line.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "AND north_star_internal.stock_receipt_line_matches(a,m)\n            AND north_star_internal.inventory_cost_matches(a,m)",
+      "replacement": "AND north_star_internal.inventory_cost_matches(a,m)",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "reconciliation missed a changed held movement quantity"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-release-quantity",
+      "claim": "Check quantity before creating an entitlement from a held receipt.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "AND north_star_internal.stock_receipt_line_matches(a,m) IS TRUE",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "release accepted a changed held movement quantity"
+        }
+      ]
     }
   ]
 }
