@@ -2,7 +2,21 @@
 
 **14 December 2026 · Engineering snapshot** · [Main at 2796d018b](https://github.com/rainerp-com/2rain-greenfield/tree/2796d018b2c7c7bf1778751b997a17ac8ef14e6b) · [Cost of sales for configured demand](https://github.com/rainerp-com/2rain-greenfield/pull/298) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49214111627)
 
-**0 of 2 commercial cycles complete from blank.** In a branch test a signed-in owner built a new order, issued it in two parts and reconciled both returns. Owner-built purchasing, accounting setup and a paid invoice on that same published order are still open. Payment has passed on an installed design.
+**0 of 2 commercial cycles complete from blank.** A signed-in owner now has a tested path from a new order design to an issued invoice on the development branch. Payment works in a separate, preconfigured test. The same published order still needs payment, and purchasing still depends on supplied records and accounting setup.
+
+| Business | Working today | Next end-to-end check |
+|---|---|---|
+| Rental and repair | In the [scripted demo](audits/RENTAL-CUSTOMIZE-GAPS.md), booking through repair used one part and produced CAD 135 and CAD 85 drafts. | Configure it while signed in, collect both charges and reconcile the part and the payment. |
+| Distribution | A signed-in owner published a demand plan. The branch test split the issue, kept the outstanding quantity visible and reversed the stock journals on return. | Collect on the same published design. Replace the supplied purchase order and receiving setup. |
+| Fabrication and projects | The [parts list and project evidence](#business-tests) covers dependencies, demand and time totals. | Consume parts, receive finished goods and reconcile the job margin. |
+
+[Seven shared capabilities](#seven-shared-capabilities) · [21 ERP areas](#erp-coverage) · [Next proofs](#next-proofs)
+
+## Recent results
+
+**[An owner chose the invoice amount in Customize](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49220977644/job/151422378590).** In a branch test, the owner chose Charge over Discount. A different test account approved the design. Staff issued **CAD 33.06** to the selected customer. The journal debited receivables and credited revenue by the same amount. Retrying added no invoice or journal. The full balance is still due. This test billed after both stock returns. The next check bills with two units still outstanding.
+
+**[The split issue passed the full branch checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49218523611).** The earlier [signed-in stock journal change](https://github.com/rainerp-com/2rain-greenfield/pull/299) is in the merge queue.
 
 **[Six units went out as four, then two](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49216035284/job/151406663314).** The owner named a required line field “Batch size” and set it to four. With ten in stock, the first confirmation left six on hand and two committed. The next left four on hand and none committed. A third attempt was refused. Returning the first slip restored CAD 10.00 and the second restored CAD 5.00. Each return reversed its own posting. The limit comes from each order line. Staff still return a whole slip at a time.
 
@@ -26,7 +40,7 @@
 | Confirm the return | 20 | 17 | 3 |
 | Close the order | 20 | 0 | 20 |
 
-The list withholds these totals if the viewer cannot read the issue or return records. The change applies to newly published combined plans. Existing designs keep their previous behavior. The test covers one full issue and return. Partial shipments and inventory journals remain open.
+The list withholds these totals if the viewer cannot read the issue or return records. The change applies to newly published combined plans. Existing designs keep their previous behavior. This earlier test covered one full issue and return. See the newer split issue and journal checks above.
 
 **[One order issued six units and collected CAD 33.06](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49178962473/job/151287103345).** Preparing the stock slip left ten on hand. Confirmation left four. The slip pointed to the original line. A second attempt to issue it failed. The invoice and customer receipt settled, with no change to the four units or the original movements. This branch test installed a configuration with accounts and permissions. The stock issue was quantity only. The operator closed the plan separately to remove its commitment.
 
@@ -85,7 +99,7 @@ The list withholds these totals if the viewer cannot read the issue or return re
 | **Sales links on main** | Tests resolve renamed orders and lines through shipment links, even alongside the supplied records. | Configure a second shipping action, reserve and ship from it and reconcile its postings. |
 | **Signed-in entry on main** | An author can design a linked document, submit it for separate approval and use its generated editor in the test environment. | Create, approve, publish and roll back a linked order from an empty workspace. |
 
-**What passed since the last update**
+**Earlier checks**
 
 - **[Local demo restored](audits/RENTAL-CUSTOMIZE-GAPS.md).** We replayed six saved changes in a new demo company. Delivery, check-in, repair and both draft invoice amounts passed again. A browser confirmed a parts slip for one seal kit. The balance went from 10 to 9. The previous temporary database was lost, so these are new records.
 - **[Separate fields for buying and selling](https://github.com/rainerp-com/2rain-greenfield/commit/499df93210b411a9aa6c63707d92bf4da08111a2).** Both stock readers selected a different item, quantity and unit on their own document lines. The tests supply the mapping. Publishing it from Customize remains open.
@@ -120,7 +134,7 @@ The count below changes when a signed-in owner can complete the workflow from a 
 | Company | Best evidence | What works | What would move it forward | Evidence |
 |---|---|---|---|---|
 | **Rental + repair** | Ran in demo | Booking, handover, check-in, repair, one part withdrawn and two draft invoices. | Build it through signed-in Customize, then issue, collect and reconcile. | [RENTAL-CUSTOMIZE-GAPS](audits/RENTAL-CUSTOMIZE-GAPS.md) |
-| **Distributor** | Supplied orders | Owner-built plans store parties, items, rates, currencies and amounts. A configured sale tracked the cost of six units through payment and full return. On main the configured action also posted and reversed cost of sales. Receiving and reservations still use supplied orders. | Build the incoming order from blank and connect partial receipts, billing and payment to both published designs. | [DIST-CUSTOMIZE-GAPS](audits/DIST-CUSTOMIZE-GAPS.md) · [SHIP-ROLES-1](packets/SHIP-ROLES-1.md) · [RECEIVE-ROLES-1](packets/RECEIVE-ROLES-1.md) |
+| **Distributor** | Supplied purchasing | Owner-built plans store parties, items, rates, currencies and amounts. A configured sale tracked the cost of six units through payment and full return. On main the configured action also posted and reversed cost of sales. Receiving and reservations still use supplied orders. | Build the incoming order from blank and connect partial receipts, billing and payment to both published designs. | [DIST-CUSTOMIZE-GAPS](audits/DIST-CUSTOMIZE-GAPS.md) · [SHIP-ROLES-1](packets/SHIP-ROLES-1.md) · [RECEIVE-ROLES-1](packets/RECEIVE-ROLES-1.md) |
 | **Fabrication + projects** | Partial | Phases, task dependencies, parts lists, material demand, time and stage totals. | Consume materials, complete a build into stock and reconcile labor, parts and margin against invoices. | [FAB-PROJECT-GAPS](audits/FAB-PROJECT-GAPS.md) · [BOM-3a](packets/BOM-3a.md) · [BOM-5](packets/BOM-5.md) · [TIME-TOTALS-1-JOIN](packets/TIME-TOTALS-1-JOIN.md) |
 | **Field service** | Partial | Jobs, dispatch, technician time, notes and customer links for existing records. | Accept a new public request, dispatch by skill and area, and reconcile parts and labor to a bill. | [HANDYMAN-CUSTOMIZE-GAPS](audits/HANDYMAN-CUSTOMIZE-GAPS.md) · [X17-S4A](packets/X17-S4A.md) |
 | **Logistics** | Partial | Schedules, linked deliveries, resource rows, customer documents and proof uploads. | Run a multi-stop job with exceptions, costs and a reconciled invoice from owner-built records. | [LOGISTICS-CUSTOMIZE-GAPS](audits/LOGISTICS-CUSTOMIZE-GAPS.md) · [X14-CUSTOMER-LINKS-S2](packets/X14-CUSTOMER-LINKS-S2.md) |
