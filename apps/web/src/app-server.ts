@@ -2,6 +2,7 @@ import {
   isStaffFieldType,
   isStaffLineValueType,
   isStaffLineFormat,
+  isStaffStockPlan,
   type StaffLineColumn,
   type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
@@ -426,11 +427,7 @@ async function handleRequest(
             ...(extra?.reference && { reference: extra.reference }),
             ...(stock === 'take' && { stock: true as const }),
             ...(stock === 'valued' && { stock: 'withCost' as const }),
-            ...(stock === 'supply' && { stock: 'supply' as const }),
-            ...(stock === 'demand' && { stock: 'demand' as const }),
-            ...(stock === 'demandAndTake' && {
-              stock: 'demandAndTake' as const,
-            }),
+            ...(isStaffStockPlan(stock) && { stock }),
           }
         : undefined;
     if (
@@ -453,9 +450,7 @@ async function handleRequest(
       (stock !== undefined &&
         ((stock !== 'take' &&
           stock !== 'valued' &&
-          stock !== 'supply' &&
-          stock !== 'demand' &&
-          stock !== 'demandAndTake' &&
+          !isStaffStockPlan(stock) &&
           !(stock === 'off' && previewOnly)) ||
           !document?.reference ||
           (fieldType !== 'number' && fieldType !== 'exactDecimal'))) ||

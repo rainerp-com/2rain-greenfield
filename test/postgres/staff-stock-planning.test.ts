@@ -247,7 +247,11 @@ test('an owner publishes independent supply and demand plans through signed-in d
             available.html.includes('value="demandAndTake"'),
             'no combined option on this plan',
           );
-          form.set('previewStock', 'demandAndTake');
+          assert.ok(
+            available.html.includes('value="demandAndTakeWithCost"'),
+            'missing valued demand choice',
+          );
+          form.set('previewStock', 'demandAndTakeWithCost');
         }
         const progressLabel = direction === 'supply' ? 'Intake' : 'Dispatch';
         if (!combinedPlan) form.set('previewProgress', progressLabel);
@@ -264,6 +268,15 @@ test('an owner publishes independent supply and demand plans through signed-in d
           );
         form.set('previewSave', field(proposal.html, 'previewSave'));
         const switched = async (step: string) => {
+          if (combinedPlan) {
+            const quantityOnly = new URLSearchParams(form);
+            quantityOnly.set('previewStock', 'demandAndTake');
+            assert.equal(
+              (await visit(builder, quantityOnly)).status,
+              409,
+              step + ' accepted a change to the chosen cost method',
+            );
+          }
           const untracked = new URLSearchParams(form);
           if (combinedPlan) untracked.set('previewStock', 'demand');
           else untracked.delete('previewProgress');
@@ -353,7 +366,11 @@ test('an owner publishes independent supply and demand plans through signed-in d
         const tracked = parts.at(combinedPlan ? -2 : -1);
         if (combinedPlan) {
           assert.equal(tracked.kind, 'declareLineStock');
-          assert.equal(tracked.costing, 'quantityOnly');
+          assert.equal(
+            tracked.costing,
+            'withCost',
+            'lost the approved cost method',
+          );
           assert.deepEqual(tracked.take, { when: 'button' });
           assert.equal(tracked.returnPanel, true);
           assert.equal(
@@ -781,7 +798,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
         release.recordId,
         item,
         stock,
-        false,
+        true,
         {
           host: linkTo(ns + 'entity.' + issuePlan),
           slip: linkTo(stock.slipEntityId),

@@ -1,6 +1,6 @@
 # BUILDER-ISSUE-LIST-1 — Trace a signed-in outgoing plan through issue, close and return
 
-Status: Full checks passed on the candidate. Integration pending.
+Status: Merged in [PR #296](https://github.com/rainerp-com/2rain-greenfield/pull/296) at `27f8f4757`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49195903799).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49184811533
 
 ## Claims

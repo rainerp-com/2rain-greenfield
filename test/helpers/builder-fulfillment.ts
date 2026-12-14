@@ -9,6 +9,7 @@ import {
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, type AgentWorld } from '../agent/agent-world.js';
 
+import { receivePricedStock } from './builder-priced-receipt.js';
 const ns = 'northstar.app:';
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
@@ -23,6 +24,7 @@ export async function fulfillRequest(
   requestLine: string,
   product: string,
   location: string,
+  valued: boolean,
 ) {
   const { runtime } = world;
   const stock = deriveLineStockIds(ns + 'entity.' + source + '_lines');
@@ -41,6 +43,23 @@ export async function fulfillRequest(
         [[product, location, '6', 'EA', recordId]],
         'review must identify the original request, product, location, quantity and unit',
       );
+    if (
+      valued &&
+      (operationId === stock.issueOperationId ||
+        operationId === stock.returnOperationId)
+    ) {
+      assert.deepEqual(
+        reviewed.review.rows.map((row) => row.slice(5)),
+        [
+          [
+            'complete',
+            operationId === stock.issueOperationId ? 'CAD -15.00' : 'CAD 15.00',
+            '0/1',
+          ],
+        ],
+        'review must use the priced receipt, not the selling price',
+      );
+    }
     const result = await runtime.entry.run(manager, (view) =>
       runtime.operationGateway.invoke(
         view,
@@ -56,48 +75,53 @@ export async function fulfillRequest(
     );
     assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
   };
-  const opening = randomUUID();
-  const effective = new Date().toISOString();
-  await world.create(
-    'inventory_transaction',
-    {
-      actor_id: 'fixture',
-      effective_at: effective,
-      recorded_at: effective,
-      reason_code: 'SETUP',
-      reason_narrative: 'Opening balance',
-      source_id: opening,
-      source_type: 'inventoryTransaction',
-      state: ns + 'option.inventory_transaction_state_draft',
-      type: ns + 'option.inventory_transaction_type_adjustment',
-    },
-    {},
-    opening,
-  );
-  await world.create(
-    'inventory_transaction_line',
-    {
-      item_id: product,
-      to_location_id: location,
-      line_number: '1',
-      quantity: '10',
-      unit_id: 'EA',
-    },
-    { transaction: opening },
-  );
-  const op = ns + 'operation.inventory_transaction_post';
-  if (
-    await runtime.entry.run(manager, async (view) =>
-      requiresIssueReview(view, op),
+  const receipt = valued
+    ? await receivePricedStock(world, product, location)
+    : null;
+  if (!valued) {
+    const opening = randomUUID();
+    const effective = new Date().toISOString();
+    await world.create(
+      'inventory_transaction',
+      {
+        actor_id: 'fixture',
+        effective_at: effective,
+        recorded_at: effective,
+        reason_code: 'SETUP',
+        reason_narrative: 'Opening balance',
+        source_id: opening,
+        source_type: 'inventoryTransaction',
+        state: ns + 'option.inventory_transaction_state_draft',
+        type: ns + 'option.inventory_transaction_type_adjustment',
+      },
+      {},
+      opening,
+    );
+    await world.create(
+      'inventory_transaction_line',
+      {
+        item_id: product,
+        to_location_id: location,
+        line_number: '1',
+        quantity: '10',
+        unit_id: 'EA',
+      },
+      { transaction: opening },
+    );
+    const op = ns + 'operation.inventory_transaction_post';
+    if (
+      await runtime.entry.run(manager, async (view) =>
+        requiresIssueReview(view, op),
+      )
     )
-  )
-    await post(op, opening);
-  else {
-    const result = await world.invoke('inventory_transaction_post', {
-      recordId: opening,
-      expectedRevision: 1,
-    });
-    assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+      await post(op, opening);
+    else {
+      const result = await world.invoke('inventory_transaction_post', {
+        recordId: opening,
+        expectedRevision: 1,
+      });
+      assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+    }
   }
   const table = (entity: string) =>
     'north_star_module.' + physicalNameFor('table', entity);
@@ -150,6 +174,25 @@ export async function fulfillRequest(
   assert.deepEqual(values(before.balances), [expected('10')]);
   assert.deepEqual(values(before.movements), [expected('10')]);
   assert.deepEqual(before.slips, []);
+  if (receipt) {
+    // The valuation engine follows the posted movement to its receipt.
+    // A company without stock journal enrollment need not have a receipt
+    // entry in the accounting adapter's movement facts.
+    const column = (key: string) =>
+      physicalNameFor('column', ns + 'field.inventory_movement_' + key);
+    const movement = await pool.query(
+      `SELECT ${column('source_id')} AS source_record_id
+       FROM ${table(ns + 'entity.inventory_movement')}
+       WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4
+         AND ${column('source_type')}='goodsReceipt' AND ${column('source_line')}=$5`,
+      [...scope, before.movements[0].id, receipt.lineId],
+    );
+    assert.deepEqual(
+      movement.rows,
+      [{ source_record_id: receipt.recordId }],
+      'the opening stock did not come from the posted receipt',
+    );
+  }
   const take = stock.takeOperationId.slice((ns + 'operation.').length);
   const draft = await world.invoke(take, { recordId });
   assert.equal(draft.outcome, 'succeeded', JSON.stringify(draft));
@@ -171,16 +214,82 @@ export async function fulfillRequest(
     issued.slips.map((s) => s.id),
     [slip],
   );
-  const unchanged = async () =>
+  const frozen = async () =>
+    (
+      await pool.query(
+        `SELECT m.movement_id AS id, m.effect,m.disposition,m.reversal_of_movement_id AS original,
+      m.source_record_id AS document,m.cost_object_record_id AS request,
+      c.currency,c.minor_delta::text AS minor,c.unit_cost AS rate,
+      m.basis_digest=g.reviewed->>'costDigest' AS confirmed
+    FROM platform.inventory_movement_facts m
+    JOIN platform.inventory_cost_components c USING(tenant_id,environment_id,company_id,movement_id)
+    JOIN platform.inventory_document_grants g USING(tenant_id,environment_id,company_id,transaction_id)
+    WHERE m.tenant_id=$1 AND m.environment_id=$2 AND m.company_id=$3
+    ORDER BY m.effect`,
+        scope,
+      )
+    ).rows;
+  const expectedIssue = {
+    id: issued.movements[0].id,
+    effect: 'issue',
+    disposition: 'complete',
+    original: null,
+    document: slip,
+    request: recordId,
+    currency: 'CAD',
+    minor: '-1500',
+    rate: { n: '5', d: '2' },
+    confirmed: true,
+  };
+  const assertFulfilled = async () => {
+    assert.deepEqual(
+      await frozen(),
+      valued ? [expectedIssue] : [],
+      'the stored issue must match the reviewed cost and original request',
+    );
     assert.deepEqual(
       await readStock(),
       issued,
       'the posted quantities or their original records changed',
     );
+  };
   await assert.rejects(world.invoke(take, { recordId }), {
     code: 'LINE_STOCK_DRAFT_REFUSED',
     message: 'Nothing on this record is left to take from stock.',
   });
-  await unchanged();
-  return unchanged;
+  await assertFulfilled();
+  const returnStock = async () => {
+    const result = await world.invoke(
+      stock.putBackOperationId.slice((ns + 'operation.').length),
+      { recordId: slip },
+    );
+    assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+    const back = result.readBack?.recordId;
+    assert.ok(back);
+    await assertFulfilled();
+    await post(stock.returnOperationId, back);
+    const restored = await readStock();
+    assert.deepEqual(values(restored.balances), [expected('10')]);
+    assert.deepEqual(values(restored.movements), [
+      expected('-6'),
+      expected('6'),
+      expected('10'),
+    ]);
+    assert.deepEqual(
+      await frozen(),
+      [
+        expectedIssue,
+        {
+          ...expectedIssue,
+          id: restored.movements[1].id,
+          effect: 'return',
+          original: expectedIssue.id,
+          document: back,
+          minor: '1500',
+        },
+      ],
+      'the confirmed return must restore the original cost',
+    );
+  };
+  return { assertFulfilled, returnStock };
 }

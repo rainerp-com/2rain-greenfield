@@ -64,7 +64,7 @@ const party = ns + 'entity.party';
 const source = 'custom_outgoing_requests';
 const b = DOCGEN_BILL;
 
-function application() {
+function application(valued: boolean) {
   const request = preparePatchForRecording(
     CustomizationPatchSchema.parse(
       draftLinkedDocument(
@@ -82,7 +82,7 @@ function application() {
           ],
           headerReference: { label: 'Customer', target: party },
           reference: { label: 'Product', target: ns + 'entity.item' },
-          stock: 'demandAndTake',
+          stock: valued ? 'demandAndTakeWithCost' : 'demandAndTake',
         },
       ),
     ),
@@ -214,8 +214,17 @@ function application() {
 test(
   'a Builder demand document issues stock, bills its chosen charge once and settles the invoice against a posted receipt',
   { timeout: 900_000 },
-  async () => {
-    const compiledApplication = application();
+  billingTest(false),
+);
+test(
+  'a Builder demand document freezes priced receipt cost independently of settlement and restores it on return',
+  { timeout: 900_000 },
+  billingTest(true),
+);
+
+function billingTest(valued: boolean) {
+  return async () => {
+    const compiledApplication = application(valued);
     await withEphemeralPostgres(
       'builder-line-billing',
       async ({ pool, connection }) => {
@@ -315,7 +324,7 @@ test(
             recordId,
             expectedRevision: 1,
           });
-          const assertFulfilled = await fulfillRequest(
+          const { assertFulfilled, returnStock } = await fulfillRequest(
             world,
             pool,
             scope,
@@ -324,6 +333,7 @@ test(
             requestLine,
             product,
             location,
+            valued,
           );
           // Include every company entry, even one without lines. Offsetting
           // entries could leave the role totals unchanged.
@@ -713,11 +723,21 @@ test(
           });
           await assertFulfilled();
           await checkSettlement();
+          if (valued) {
+            const journals = await entries();
+            await returnStock();
+            await checkSettlement();
+            assert.deepEqual(
+              await entries(),
+              journals,
+              'return changed the customer books',
+            );
+          }
         } finally {
           await runtime.close();
         }
       },
       LINEAGE_INSTALL_VOLUME,
     );
-  },
-);
+  };
+}

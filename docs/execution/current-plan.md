@@ -10,14 +10,22 @@ the current architecture. No new industry-specific screens. Messaging is parked.
 
 **Owner-designed progress, demand, stock and billing.** Merged in [PR #295](https://github.com/rainerp-com/2rain-greenfield/pull/295) at `2b60b4faa`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49188209305).
 
+**Outstanding quantity after issue and return.** Merged in [PR #296](https://github.com/rainerp-com/2rain-greenfield/pull/296) at `27f8f4757`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49195903799).
+
 **Stock issue and settlement on one outgoing record.** The [signed-in choice](packets/BUILDER-DEMAND-ISSUE-1.md)
 combines open demand and a separately confirmed stock button. [An installed configuration](packets/BUILDER-FULFILLMENT-1.md)
 issued six units and settled CAD 33.06. The [first signed-in list test](packets/BUILDER-ISSUE-LIST-1.md)
 exposed a double count. Issuing 17 of 20 left 3 on hand and 17 committed until manual closure.
 The [new remainder calculation](packets/BUILDER-STOCK-REMAINDER-1.md) kept the projection at 3
 through preparation, issue and full return. Closing after the return cleared the restored 17.
-Older plans keep their original behavior. Next, reconcile a funded issue including inventory
-cost and cost of sales. Partial stock fulfillment still needs a separate proof.
+Older plans keep their original behavior.
+
+**Moving average cost on demand.** The [explicit choice](packets/BUILDER-VALUED-DEMAND-1.md)
+passed signed-in publication with unpriced opening stock. The installed design used a supplied
+purchase order and a posted receipt at CAD 2.50. Six units carried CAD 15.00 of cost against a
+CAD 33.06 customer payment. The confirmed return restored the cost and quantity. Next, link
+the approved issue and return to inventory and cost of sales in an enrolled company. Keep the
+unchanged quantity-only choice. Partial stock fulfillment still needs a separate proof.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
 and amounts. A progress undo goes to Draft. Bill voiding must retain the Void state. Keep both

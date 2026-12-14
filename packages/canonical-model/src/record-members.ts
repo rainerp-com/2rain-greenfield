@@ -76,7 +76,17 @@ export interface StaffLineReference {
   readonly target: string;
   readonly label: string;
 }
-export type StaffStockPlan = 'supply' | 'demand' | 'demandAndTake';
+export const STAFF_STOCK_PLANS = [
+  'supply',
+  'demand',
+  'demandAndTake',
+  'demandAndTakeWithCost',
+] as const;
+export type StaffStockPlan = (typeof STAFF_STOCK_PLANS)[number];
+export function isStaffStockPlan(value: unknown): value is StaffStockPlan {
+  return STAFF_STOCK_PLANS.some((plan) => plan === value);
+}
+
 export interface StaffLineColumn {
   readonly label: string;
   readonly format: (typeof STAFF_LINE_FORMATS)[number];

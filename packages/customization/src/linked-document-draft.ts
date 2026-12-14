@@ -7,6 +7,7 @@ import {
   isStaffLineValueType,
   type StaffLineValueType,
   isStaffLineFormat,
+  isStaffStockPlan,
   STAFF_LINE_FORMATS,
   type StaffLineColumn,
   type StaffStockPlan,
@@ -281,10 +282,10 @@ export function draftLinkedDocument(
     ],
   };
   if (document.stock === undefined) return change;
-  const planning =
-    document.stock === 'supply' ||
-    document.stock === 'demand' ||
-    document.stock === 'demandAndTake';
+  const planning = isStaffStockPlan(document.stock);
+  const combined =
+    document.stock === 'demandAndTake' ||
+    document.stock === 'demandAndTakeWithCost';
   if (
     (!planning && document.stock !== true && document.stock !== 'withCost') ||
     !reference ||
@@ -303,12 +304,15 @@ export function draftLinkedDocument(
   const action = linkedDocumentStock(
     applied.authored,
     parsed.patch,
-    document.stock === 'withCost' ? 'withCost' : true,
+    document.stock === 'withCost' || document.stock === 'demandAndTakeWithCost'
+      ? 'withCost'
+      : true,
   );
   if (!action) return null;
-  const stock = showReturns
-    ? { ...action, returnPanel: true as const }
-    : action;
+  const stock =
+    combined || showReturns
+      ? { ...action, returnPanel: true as const }
+      : action;
   if (planning) {
     // Only open commitments count. Issuing stock requires a separate
     // explicit choice and never changes the planning lifecycle.
@@ -332,19 +336,16 @@ export function draftLinkedDocument(
       kind: 'declareItemFlow',
       schemaVersion: 'v6',
       label: label.trim(),
-      direction: document.stock === 'demandAndTake' ? 'demand' : document.stock,
+      direction: combined ? 'demand' : document.stock,
       recordType: entity,
       lines: stock.lines,
       item: stock.item,
       quantity: stock.quantity,
-      settled:
-        document.stock === 'demandAndTake'
-          ? { kind: 'lineStock' }
-          : { kind: 'none' },
+      settled: combined ? { kind: 'lineStock' } : { kind: 'none' },
       states: [entity.replace(':entity.', ':state.') + '_open'],
     };
     // The flow must resolve the issue and return actions already on these lines.
-    if (document.stock === 'demandAndTake')
+    if (combined)
       return {
         ...change,
         patches: [...change.patches, lifecycle, stock, flow],
@@ -503,7 +504,11 @@ export function matchesLinkedDocument(
   // Only the new order can express a commitment reduced by confirmed stock.
   // An older proposal counting the full quantity needs a fresh preview.
   const combined =
-    stock?.kind === 'declareLifecycle' && next?.kind === 'declareLineStock';
+    stock?.kind === 'declareLifecycle' && next?.kind === 'declareLineStock'
+      ? next.costing === 'withCost'
+        ? 'demandAndTakeWithCost'
+        : 'demandAndTake'
+      : undefined;
   const flow = combined ? following : next;
   if (
     header?.kind !== 'addRecordType' ||
@@ -550,9 +555,7 @@ export function matchesLinkedDocument(
       ...(stock && {
         stock:
           stock.kind === 'declareLifecycle' && flow?.kind === 'declareItemFlow'
-            ? combined
-              ? ('demandAndTake' as const)
-              : flow.direction
+            ? (combined ?? flow.direction)
             : stock.kind === 'declareLineStock' && stock.costing === 'withCost'
               ? ('withCost' as const)
               : (true as const),
@@ -563,7 +566,7 @@ export function matchesLinkedDocument(
     },
     // The combined option always includes full returns. It has no legacy
     // proposals that predate the return panel.
-    combined ||
+    combined !== undefined ||
       (stock?.kind === 'declareLineStock' && stock.returnPanel === true),
   );
   // The saved stock operation and permission IDs are deterministic. Never
