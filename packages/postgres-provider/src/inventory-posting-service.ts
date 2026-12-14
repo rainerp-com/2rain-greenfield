@@ -1843,16 +1843,24 @@ export class PostgresInventoryPostingService {
       );
 
       // The function scan checks cutover before setting write provenance.
-      await client.query(
-        `SELECT set_config('north_star.creation_action', $4, true)
-           FROM north_star_internal.stock_check_fresh($1,$2,$3)`,
-        [
-          parsed.legalEntityId,
-          posting.postingRole,
-          legacyApproval?.grantId ?? null,
-          action,
-        ],
-      );
+      if (isDocumentPosting(posting)) {
+        await client.query(
+          `SELECT set_config('north_star.creation_action', $3, true)
+             FROM north_star_internal.stock_check_document($1,$2)`,
+          [parsed.legalEntityId, posting.request.grantId, action],
+        );
+      } else {
+        await client.query(
+          `SELECT set_config('north_star.creation_action', $4, true)
+             FROM north_star_internal.stock_check_fresh($1,$2,$3)`,
+          [
+            parsed.legalEntityId,
+            posting.postingRole,
+            legacyApproval?.grantId ?? null,
+            action,
+          ],
+        );
+      }
       if (legacyApproval && !isDocumentPosting(posting)) {
         const human =
           actorEnvelope.actor.approvingHumanId ??

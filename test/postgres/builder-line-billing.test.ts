@@ -32,6 +32,10 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provi
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { fulfillRequest } from '../helpers/builder-fulfillment.js';
+import {
+  enrolBuilderBooks,
+  withReceiptBooks,
+} from '../helpers/builder-stock-books.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
 import {
   firstPartyAuthored,
@@ -64,7 +68,7 @@ const party = ns + 'entity.party';
 const source = 'custom_outgoing_requests';
 const b = DOCGEN_BILL;
 
-function application(valued: boolean) {
+function application(valued: boolean, enrolled: boolean) {
   const request = preparePatchForRecording(
     CustomizationPatchSchema.parse(
       draftLinkedDocument(
@@ -206,7 +210,7 @@ function application(valued: boolean) {
     JSON.stringify(configured.status === 'applied' ? null : configured),
   );
   return rentalApplication(
-    configured.authored,
+    enrolled ? withReceiptBooks(configured.authored) : configured.authored,
     customPermissionBindings(configured.authored),
   );
 }
@@ -222,9 +226,15 @@ test(
   billingTest(true),
 );
 
-function billingTest(valued: boolean) {
+test(
+  'an enrolled Builder demand document reconciles stock cost with a settled invoice and full return',
+  { timeout: 900_000 },
+  billingTest(true, true),
+);
+
+function billingTest(valued: boolean, enrolled = false) {
   return async () => {
-    const compiledApplication = application(valued);
+    const compiledApplication = application(valued, enrolled);
     await withEphemeralPostgres(
       'builder-line-billing',
       async ({ pool, connection }) => {
@@ -324,6 +334,9 @@ function billingTest(valued: boolean) {
             recordId,
             expectedRevision: 1,
           });
+          const books = enrolled
+            ? await enrolBuilderBooks(pool, scope)
+            : undefined;
           const { assertFulfilled, returnStock } = await fulfillRequest(
             world,
             pool,
@@ -334,6 +347,7 @@ function billingTest(valued: boolean) {
             product,
             location,
             valued,
+            books,
           );
           // Include every company entry, even one without lines. Offsetting
           // entries could leave the role totals unchanged.
@@ -348,6 +362,12 @@ function billingTest(valued: boolean) {
                 scope,
               )
             ).rows;
+          const initialEntries = await entries();
+          assert.equal(
+            initialEntries.length,
+            enrolled ? 4 : 0,
+            'unexpected entries before customer billing',
+          );
           const generate = source + '_invoice_generate';
           const request = { recordId, expectedRevision: 2 };
           const key = { idempotencyKey: randomUUID() };
@@ -419,7 +439,11 @@ function billingTest(valued: boolean) {
           const checkDraft = async () => {
             assert.deepEqual(await billLines(), rows);
             assert.deepEqual(await headers(), before);
-            assert.deepEqual(await entries(), [], 'draft changed the books');
+            assert.deepEqual(
+              await entries(),
+              initialEntries,
+              'draft changed the books',
+            );
           };
           await checkDraft();
           await invoke(generate, request, key);
@@ -630,8 +654,8 @@ function billingTest(valued: boolean) {
           const posted = await entries();
           assert.equal(
             new Set(posted.map((row) => row.entry_id)).size,
-            4,
-            'expected invoice, two receipts and one void',
+            enrolled ? 6 : 4,
+            'expected invoice, two receipts and one void in addition to the stock journals',
           );
           await assert.rejects(
             () => invoke(apply, allocation(payment, '33.07')),
@@ -655,9 +679,16 @@ function billingTest(valued: boolean) {
           const pay = allocation(payment, '33.06');
           const applyKey = { idempotencyKey: randomUUID() };
           await invoke(apply, pay, applyKey);
-          const checkSettlement = async () => {
+          const checkSettlement = async (stockMirror?: string) => {
+            const current = await entries();
+            // Only the verified stock return can add lines after settlement.
+            if (stockMirror)
+              assert.equal(
+                current.filter((row) => row.entry_id === stockMirror).length,
+                2,
+              );
             assert.deepEqual(
-              await entries(),
+              current.filter((row) => row.entry_id !== stockMirror),
               posted,
               'application or replay changed the books',
             );
@@ -708,6 +739,7 @@ function billingTest(valued: boolean) {
           assert.deepEqual(
             balances,
             [
+              ...(books?.expected ?? []),
               { role: receivable, currency: 'CAD', net: '0' },
               { role: revenue, currency: 'CAD', net: '-3306' },
               { role: funds, currency: 'CAD', net: '3306' },
@@ -724,13 +756,12 @@ function billingTest(valued: boolean) {
           await assertFulfilled();
           await checkSettlement();
           if (valued) {
-            const journals = await entries();
-            await returnStock();
-            await checkSettlement();
+            const stockMirror = await returnStock();
+            assert.equal(Boolean(stockMirror), enrolled);
             assert.deepEqual(
-              await entries(),
-              journals,
-              'return changed the customer books',
+              await checkSettlement(stockMirror),
+              first,
+              'return changed customer settlement',
             );
           }
         } finally {

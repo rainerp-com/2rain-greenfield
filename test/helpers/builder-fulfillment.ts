@@ -10,6 +10,7 @@ import {
 import { COMPANY, type AgentWorld } from '../agent/agent-world.js';
 
 import { receivePricedStock } from './builder-priced-receipt.js';
+import type { enrolBuilderBooks } from './builder-stock-books.js';
 const ns = 'northstar.app:';
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
@@ -25,18 +26,43 @@ export async function fulfillRequest(
   product: string,
   location: string,
   valued: boolean,
+  books?: Awaited<ReturnType<typeof enrolBuilderBooks>>,
 ) {
   const { runtime } = world;
   const stock = deriveLineStockIds(ns + 'entity.' + source + '_lines');
   const post = async (operationId: string, id: string, check = false) => {
-    const reviewed = await runtime.entry.run(manager, (view) =>
-      runtime.operationGateway.prepareIssueConfirmation(
-        view,
-        operationId,
-        id,
-        COMPANY,
-      ),
-    );
+    const review = () =>
+      runtime.entry.run(manager, (view) =>
+        runtime.operationGateway.prepareIssueConfirmation(
+          view,
+          operationId,
+          id,
+          COMPANY,
+        ),
+      );
+    if (books) {
+      // Enrollment and account designation are not permission to use any
+      // document route, including the return of an already approved issue.
+      await assert.rejects(
+        review,
+        { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
+        'review accepted a document route before setup',
+      );
+      await books.enable(operationId);
+    }
+    const reviewed = await review();
+    if (books) {
+      assert.match(
+        reviewed.review.summary,
+        /cost of sales/iu,
+        'review omitted cost of sales',
+      );
+      assert.match(
+        reviewed.review.summary,
+        /inventory/iu,
+        'review omitted inventory',
+      );
+    }
     if (check)
       assert.deepEqual(
         reviewed.review.rows.map((row) => row.slice(0, 5)),
@@ -60,20 +86,33 @@ export async function fulfillRequest(
         'review must use the priced receipt, not the selling price',
       );
     }
-    const result = await runtime.entry.run(manager, (view) =>
-      runtime.operationGateway.invoke(
-        view,
-        {
-          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-          operationId,
-          input: reviewed.review.input,
-          confirmationGrant: reviewed.grant,
-          idempotencyKey: randomUUID(),
-        },
-        runtime.operationMediation.issueInvocation(view, 'UI'),
-      ),
-    );
+    const key = randomUUID();
+    const submit = () =>
+      runtime.entry.run(manager, (view) =>
+        runtime.operationGateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId,
+            input: reviewed.review.input,
+            confirmationGrant: reviewed.grant,
+            idempotencyKey: key,
+          },
+          runtime.operationMediation.issueInvocation(view, 'UI'),
+        ),
+      );
+    const result = await submit();
     assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+    if (books) {
+      assert.ok(result.trust?.invocationId);
+      const replay = await submit();
+      assert.equal(replay.outcome, 'succeeded', JSON.stringify(replay));
+      assert.deepEqual(
+        replay.trust,
+        result.trust,
+        'retry posted a second stock transaction',
+      );
+    }
   };
   const receipt = valued
     ? await receivePricedStock(world, product, location)
@@ -204,6 +243,7 @@ export async function fulfillRequest(
   assert.equal(pending.lines.length, 1);
   assert.equal(pending.lines[0].slip, slip);
   assert.equal(pending.lines[0].origin, requestLine);
+  await books?.check('receipt', before.movements[0].id);
   await post(stock.issueOperationId, slip, true);
   const issued = await readStock();
   assert.deepEqual(issued.lines, pending.lines);
@@ -214,6 +254,7 @@ export async function fulfillRequest(
     issued.slips.map((s) => s.id),
     [slip],
   );
+  await books?.check('issue', issued.movements[0].id);
   const frozen = async () =>
     (
       await pool.query(
@@ -290,6 +331,7 @@ export async function fulfillRequest(
       ],
       'the confirmed return must restore the original cost',
     );
+    return books?.check('return', restored.movements[1].id);
   };
   return { assertFulfilled, returnStock };
 }

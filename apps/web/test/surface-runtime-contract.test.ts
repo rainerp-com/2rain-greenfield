@@ -4911,6 +4911,7 @@ test('the Builder offers stock only on eligible previews and preserves the expli
       assert.match(html, /quantities only/u);
       assert.match(html, /never moves stock automatically/u);
       assert.match(html, /No journal entry is created/u);
+      assert.doesNotMatch(html, /enable each issue and return action/u);
     };
     const selection = render('selection', selected);
     assert.match(selection, /Optional whole number/u);
@@ -5009,6 +5010,7 @@ test('the Builder offers stock only on eligible previews and preserves the expli
           'review omitted the manual planning step',
         );
         assert.match(html, /No journal entry is created/u);
+        assert.doesNotMatch(html, /enable each issue and return action/u);
         assert.doesNotMatch(html, /does not reserve or move stock/u);
       }
     }
@@ -5019,6 +5021,23 @@ test('the Builder offers stock only on eligible previews and preserves the expli
         'the cost decision was described as quantity only',
       );
       assert.match(html, /any uncovered quantity/u);
+      assert.match(html, /Uncovered quantities remain unpriced/u);
+      assert.ok(
+        html.includes('By default, no cost journal is posted.') &&
+          html.includes(
+            'your company must enable each issue and return action separately.',
+          ),
+        'review must distinguish valuation from posting',
+      );
+      assert.match(html, /Missing costs block posting/u);
+      assert.match(
+        html,
+        /confirmation screen shows the effect on inventory and cost of sales/u,
+      );
+      assert.match(
+        html,
+        /full return reverses the original cost without changing customer credits or payments/u,
+      );
     };
     const priced = {
       ...withCost,
@@ -5049,11 +5068,6 @@ test('the Builder offers stock only on eligible previews and preserves the expli
       ]) {
         costReview(html);
         assert.match(html, /A confirmed issue reduces the commitment/u);
-        assert.ok(
-          html.includes('No cost of sales journal is created.'),
-          'review must distinguish valuation from posting',
-        );
-        assert.match(html, /Uncovered quantities remain unpriced/u);
         assert.doesNotMatch(html, /name="previewProgress"/u);
       }
     }
@@ -5064,6 +5078,7 @@ test('the Builder offers stock only on eligible previews and preserves the expli
       'offered a priced plan without stock cost inputs',
     );
     costReview(render('publishDiff', withCost));
+    costReview(render('selection', withCost));
     for (const action of ['previewSave', 'previewReview']) {
       const [edit, submit] = forms(
         render(

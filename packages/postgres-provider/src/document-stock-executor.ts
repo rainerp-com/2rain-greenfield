@@ -234,13 +234,24 @@ export class DocumentStockExecutor {
           company: request.company,
           lineSetDigest: image.digest,
           ...(valued
-            ? { costDigest: valued.digest, figuresDigest: valued.figuresDigest }
+            ? {
+                costDigest: valued.digest,
+                figuresDigest: valued.figuresDigest,
+                ...(valued.stockJournal ? { stockJournal: true } : {}),
+              }
             : {}),
         },
       },
-      summary: image.original
-        ? `Return all stock from issue ${image.original.record} effective ${image.effectiveAt}`
-        : 'Issue stock effective ' + image.effectiveAt,
+      summary:
+        (image.original
+          ? `Return all stock from issue ${image.original.record} effective ${image.effectiveAt}`
+          : 'Issue stock effective ' + image.effectiveAt) +
+        (valued?.stockJournal
+          ? (image.original
+              ? '. Restore inventory and reverse the original cost of sales.'
+              : '. Debit cost of sales and credit inventory using the confirmed value.') +
+            ' Closed books or inactive accounts hold the journal.'
+          : ''),
       columns: [
         'Item',
         'Location',
@@ -294,7 +305,8 @@ export class DocumentStockExecutor {
       !uuid(v.arguments.company) ||
       typeof v.arguments.lineSetDigest !== 'string' ||
       (binding.block.costing === 'movingAverage'
-        ? Object.keys(v.arguments).length !== 4 ||
+        ? Object.keys(v.arguments).length !==
+            (v.arguments.stockJournal === true ? 5 : 4) ||
           typeof v.arguments.figuresDigest !== 'string' ||
           !/^[a-f0-9]{64}$/u.test(v.arguments.figuresDigest) ||
           typeof v.arguments.costDigest !== 'string' ||
@@ -386,6 +398,9 @@ export class DocumentStockExecutor {
             ? {
                 costDigest: p.image.costDigest,
                 figuresDigest: request.input.arguments.figuresDigest,
+                ...(request.input.arguments.stockJournal === true
+                  ? { stockJournal: true }
+                  : {}),
               }
             : {}),
           lines: p.image.lines,
