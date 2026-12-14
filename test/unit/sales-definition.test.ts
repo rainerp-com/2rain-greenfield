@@ -2177,6 +2177,11 @@ test('released receipt cost pins one nullable decimal and refuses crossed roles'
   const received = receiptBinding(storage);
   assert.ok(received);
   assert.equal(
+    received.stockLineColumns?.unit_cost,
+    physicalNameFor('column', cost),
+    'post ignored the selected cost',
+  );
+  assert.equal(
     receiptLineColumn(received, 'unit_cost'),
     physicalNameFor('column', cost),
     'post ignored the selected cost',

@@ -1112,7 +1112,10 @@ test(
                 },
               ]);
             };
-            await postOnce(input);
+            await assert.doesNotReject(
+              postOnce(input),
+              'receipt post or replay lost the selected cost',
+            );
             await checkOnHand(world, '7');
             const stored = await db.query(
               `SELECT l.account_id, l.side, l.amount::text AS amount

@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "ORDER-COST-FIELDS-1",
+  "entries": [
+    {
+      "name": "receipt-cost-floor",
+      "claim": "Prevent an older reader from ignoring the receipt cost field.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "declared.push(ORDER_RECEIPT_COST_OPERATION_READER);",
+      "replacement": "declared.push(ORDER_STOCK_LINE_OPERATION_READER);",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt cost pins one nullable decimal and refuses crossed roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt cost pins one nullable decimal and refuses crossed roles",
+          "expected": "receipt cost requires reader 121"
+        }
+      ]
+    },
+    {
+      "name": "receipt-cost-direction",
+      "claim": "Keep receiving costs off outbound actions.",
+      "file": "packages/canonical-model/src/order-action.ts",
+      "original": "(parsed.data.bindingVersion === 'orderAction/v3' && flow !== 'inbound')",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt cost pins one nullable decimal and refuses crossed roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt cost pins one nullable decimal and refuses crossed roles",
+          "expected": "shipment accepted a receiving cost"
+        }
+      ]
+    },
+    {
+      "name": "receipt-cost-required",
+      "claim": "Allow a receipt line to record that its cost is absent.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "contract.required !== false ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt cost pins one nullable decimal and refuses crossed roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt cost pins one nullable decimal and refuses crossed roles",
+          "expected": "cost contract lost absence"
+        }
+      ]
+    },
+    {
+      "name": "receipt-cost-nullable",
+      "claim": "Refuse physical cost columns that cannot store absence.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "c.nullable !== true",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt cost pins one nullable decimal and refuses crossed roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt cost pins one nullable decimal and refuses crossed roles",
+          "expected": "physical cost column lost absence"
+        }
+      ]
+    },
+    {
+      "name": "receipt-cost-selected",
+      "claim": "Expose the extra column to the receiving operation.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "Object.freeze({ ...columns, unit_cost })",
+      "replacement": "Object.freeze(columns)",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released receipt cost pins one nullable decimal and refuses crossed roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released receipt cost pins one nullable decimal and refuses crossed roles",
+          "expected": "post ignored the selected cost"
+        }
+      ]
+    },
+    {
+      "name": "receipt-cost-lock",
+      "claim": "Recheck the actual cost under lock, independently of the ordered or received quantity.",
+      "file": "packages/postgres-provider/src/goods-receipt.ts",
+      "original": "stored[receiptLineColumn(binding, 'unit_cost')]",
+      "replacement": "stored[receiptLineColumn(binding, 'quantity')]",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"],
+        "namePattern": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "receipt post or replay lost the selected cost"
+        }
+      ]
+    },
+    {
+      "name": "receipt-cost-accounting",
+      "claim": "Compare the posted rate with the same received cost in the database.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "receiptLineColumn(pricedReceipt, 'unit_cost')",
+      "replacement": "receiptLineColumn(pricedReceipt, 'quantity')",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"],
+        "namePattern": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "receipt post or replay lost the selected cost"
+        }
+      ]
+    }
+  ]
+}
