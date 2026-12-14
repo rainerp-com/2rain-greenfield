@@ -175,13 +175,21 @@ export async function fulfillRequest(
   assert.deepEqual(values(before.movements), [expected('10')]);
   assert.deepEqual(before.slips, []);
   if (receipt) {
+    // The valuation engine follows the posted movement to its receipt.
+    // A company without stock journal enrollment need not have a receipt
+    // entry in the accounting adapter's movement facts.
+    const column = (key: string) =>
+      physicalNameFor('column', ns + 'field.inventory_movement_' + key);
     const movement = await pool.query(
-      "SELECT source_record_id FROM platform.inventory_movement_facts WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3 AND movement_id=$4 AND effect='receipt'",
-      [...scope, before.movements[0].id],
+      `SELECT ${column('source_id')} AS source_record_id
+       FROM ${table(ns + 'entity.inventory_movement')}
+       WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4
+         AND ${column('source_type')}='goodsReceipt' AND ${column('source_line')}=$5`,
+      [...scope, before.movements[0].id, receipt.lineId],
     );
     assert.deepEqual(
       movement.rows,
-      [{ source_record_id: receipt }],
+      [{ source_record_id: receipt.recordId }],
       'the opening stock did not come from the posted receipt',
     );
   }

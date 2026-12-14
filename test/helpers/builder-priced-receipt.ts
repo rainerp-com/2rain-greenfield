@@ -8,7 +8,7 @@ export async function receivePricedStock(
   world: AgentWorld,
   product: string,
   location: string,
-): Promise<string> {
+) {
   const supplier = randomUUID();
   const party = await world.invoke('party_create', {
     recordId: supplier,
@@ -50,7 +50,7 @@ export async function receivePricedStock(
     },
     { order: order.recordId },
   );
-  await world.create(
+  const line = await world.create(
     'goods_receipt_line',
     {
       line_number: '1',
@@ -74,5 +74,5 @@ export async function receivePricedStock(
     `${NS}:option.goods_receipt_state_posted`,
     'the priced goods receipt was not posted',
   );
-  return receipt.recordId;
+  return { recordId: receipt.recordId, lineId: line.recordId };
 }
