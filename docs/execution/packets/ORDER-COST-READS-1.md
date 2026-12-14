@@ -1,6 +1,6 @@
 # ORDER-COST-READS-1 — Read the released receipt cost in valuation and supplier comparison
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #306](https://github.com/rainerp-com/2rain-greenfield/pull/306) at `14509f3c4`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49325605205).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49268686919
 
 ## Claims
