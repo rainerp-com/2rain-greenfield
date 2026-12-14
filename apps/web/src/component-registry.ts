@@ -1998,7 +1998,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const invoiceAmount = escapeHtml(invoice?.amountLabel ?? '');
   const invoicePrefix = escapeHtml(invoice?.prefix ?? '');
   const invoiceTerms = invoice
-    ? `<p>Bill once per record. The customer invoice <strong>${invoiceName}</strong> uses number prefix <strong>${invoicePrefix}</strong>, the <strong>${headerName}</strong> header link and the record’s currency. It uses the full original <strong>${invoiceAmount}</strong> on every line, even after a partial stock issue. Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment.</p>`
+    ? `<p>The customer invoice <strong>${invoiceName}</strong> uses number prefix <strong>${invoicePrefix}</strong>, the <strong>${headerName}</strong> header link and the record’s currency. It uses the full original <strong>${invoiceAmount}</strong> on each unbilled line, even after a partial stock issue. New lines can be billed later. Zero amounts are skipped. Negative amounts block billing. Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment.</p>`
     : '';
   const stockLimitName = escapeHtml(document?.stockLimitLabel ?? '');
   const stockLimitTerms = stockLimitName
@@ -2147,7 +2147,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               ? '<details class="draft-more"' +
                 (invoice ? ' open' : '') +
                 '><summary>Customer invoice (optional)</summary>' +
-                '<p>Fill in all three fields to bill the full original line amounts once per record, regardless of stock issues. Leave all three blank to skip invoicing.</p>' +
+                '<p>Fill in all three fields to bill each unbilled line at its full amount, regardless of stock issues. Zero amounts are skipped. Negative amounts block billing. Leave all three blank to skip invoicing.</p>' +
                 `<label>Invoice record name<input name="previewInvoice" maxlength="80" value="${invoiceName}"></label>` +
                 '<label>Invoice amount per line<select name="previewInvoiceAmount"><option value="">Choose a money field</option>' +
                 requiredFields

@@ -5274,7 +5274,7 @@ test('the Builder keeps the per-line slip limit through both demand decisions', 
   });
 });
 
-test('the Builder offers one full-amount invoice for combined demand with a header link and a money field', async () => {
+test('the Builder offers full line billing for combined demand with a header link and a money field', async () => {
   await demoEntry().run({}, (view) => {
     const render = previewRenderer(view);
     const reference = {
@@ -5341,17 +5341,18 @@ test('the Builder offers one full-amount invoice for combined demand with a head
         editPlain!,
         /name="previewInvoice" maxlength="80" value=""/u,
       );
-      assert.doesNotMatch(savePlain!, /previewInvoice|Bill once/u);
+      assert.doesNotMatch(savePlain!, /previewInvoice|unbilled line/u);
       const invoice = { label: 'Bill & "record"', amountLabel, prefix: 'AR12' };
       const choice = { ...plan, document: { ...eligible, invoice } };
       const terms = (html: string) => {
         for (const phrase of [
-          'Bill once per record',
+          'New lines can be billed later.',
+          'Zero amounts are skipped. Negative amounts block billing.',
           'Bill &amp; &quot;record&quot;',
           'number prefix <strong>AR12</strong>',
           'Buyer &amp; &lt;contact&gt;</strong> header link',
           'record’s currency',
-          'full original <strong>Charge &amp; &lt;fee&gt;</strong> on every line, even after a partial stock issue',
+          'full original <strong>Charge &amp; &lt;fee&gt;</strong> on each unbilled line, even after a partial stock issue',
           'Confirm separately to issue the invoice',
           'debits receivables and credits revenue',
           'does not collect payment',

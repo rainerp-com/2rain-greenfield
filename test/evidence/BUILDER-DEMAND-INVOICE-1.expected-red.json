@@ -64,12 +64,12 @@
       "replacement": "type=\"hidden\" name=\"previewInvoiceAmount\" value=\"\"",
       "test": {
         "files": ["apps/web/test/surface-runtime-contract.test.ts"],
-        "namePattern": "the Builder offers one full-amount invoice for combined demand with a header link and a money field"
+        "namePattern": "the Builder offers full line billing for combined demand with a header link and a money field"
       },
       "kills": [
         {
           "file": "apps/web/test/surface-runtime-contract.test.ts",
-          "name": "the Builder offers one full-amount invoice for combined demand with a header link and a money field",
+          "name": "the Builder offers full line billing for combined demand with a header link and a money field",
           "expected": "the decision lost the invoice amount field"
         }
       ]
