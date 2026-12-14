@@ -956,6 +956,45 @@ test('fresh receive pins its own reader, operation, grants and physical roles', 
     'dependencies',
     'receive accepted a different read permission',
   );
+  // The confirmation follows the released get before the write checks run.
+  const line = entry.reads.find(
+    (r) => r.entityId === f.block.header.entity + '_line',
+  )!;
+  assert.ok(line.queryId && line.permissionId !== location.permissionId);
+  const catalogWith = (change: Record<string, string> | 'duplicate') => {
+    const copy = structuredClone(queries) as {
+      queries: Record<string, string>[];
+    };
+    const get = copy.queries.find((q) => q.queryId === line.queryId)!;
+    if (change === 'duplicate') copy.queries.push({ ...get });
+    else Object.assign(get, change);
+    return copy;
+  };
+  for (const storage of [undefined, f.storage]) {
+    assert.equal(
+      documentPostingReleaseProblem(state, catalog, queries, storage),
+      undefined,
+    );
+    for (const change of [
+      { permissionId: location.permissionId },
+      { sourceEntityId: location.entityId! },
+      { tier: 'q1' },
+      { lifecycle: 'retired' },
+      { queryType: 'list' },
+      'duplicate',
+    ] as const) {
+      assert.equal(
+        documentPostingReleaseProblem(
+          state,
+          catalog,
+          catalogWith(change),
+          storage,
+        )?.reason,
+        'dependencies',
+        'receive accepted a crossed compiled get ' + JSON.stringify(change),
+      );
+    }
+  }
   // Check the declaration without a storage projection so an independent
   // comparison of the compiled catalog cannot hide a missing grant check.
   const altered: Authored = structuredClone(state);

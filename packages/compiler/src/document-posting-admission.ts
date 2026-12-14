@@ -368,14 +368,35 @@ export function documentPostingReleaseProblem(
   });
   if (problem) return problem;
   const expected = documentStockDependencies(revision);
-  if (
-    expected?.operations.some(
-      (o) =>
-        (o.block.costing === 'movingAverage' || o.block.effect === 'receive') &&
-        o.reads.some((r) => !r.queryId || !r.permissionId || !r.resourceId),
-    )
-  )
-    return { operationId: revision.package.packageId, reason: 'dependencies' };
+  // The confirmation uses the compiled get before the posting transaction
+  // checks storage. Reject any ambiguous or substituted get at release.
+  const gets = rows(queries, 'queries');
+  for (const o of expected?.operations ?? []) {
+    const receive = o.block.effect === 'receive';
+    if (!receive && o.block.costing !== 'movingAverage') continue;
+    for (const r of o.reads) {
+      if (!r.queryId || !r.permissionId || !r.resourceId)
+        return {
+          operationId: revision.package.packageId,
+          reason: 'dependencies',
+        };
+      if (!receive) continue;
+      const matches = gets.filter((q) => q.queryId === r.queryId);
+      const get = matches[0];
+      if (
+        matches.length !== 1 ||
+        get?.lifecycle !== 'active' ||
+        get.queryType !== 'get' ||
+        get.tier !== 'q0' ||
+        get.sourceEntityId !== r.entityId ||
+        get.permissionId !== r.permissionId
+      )
+        return {
+          operationId: revision.package.packageId,
+          reason: 'dependencies',
+        };
+    }
+  }
   if (storage === undefined) return undefined;
   if (expected?.version === 8) {
     // The new movement and its companion must use their own enum members.

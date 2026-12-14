@@ -70,7 +70,7 @@
         {
           "file": "test/unit/inventory-definition.test.ts",
           "name": "fresh receive pins its own reader, operation, grants and physical roles",
-          "expected": "receive accepted a crossed item grant"
+          "expected": "receive accepted a crossed compiled get"
         }
       ]
     },
@@ -179,6 +179,42 @@
           "file": "test/postgres/document-stock-issue.test.ts",
           "name": "a declared unpriced receive adds five units once without a prior issue",
           "expected": "the declared receipt did not post five unpriced units"
+        }
+      ]
+    },
+    {
+      "name": "document-receive-get-permission",
+      "claim": "Match the permission on the compiled get used for confirmation.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "get.permissionId !== r.permissionId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/inventory-definition.test.ts"],
+        "namePattern": "fresh receive pins its own reader, operation, grants and physical roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-definition.test.ts",
+          "name": "fresh receive pins its own reader, operation, grants and physical roles",
+          "expected": "receive accepted a crossed compiled get"
+        }
+      ]
+    },
+    {
+      "name": "document-receive-get-unique",
+      "claim": "Refuse ambiguous compiled receipt reads.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "matches.length !== 1",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/inventory-definition.test.ts"],
+        "namePattern": "fresh receive pins its own reader, operation, grants and physical roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-definition.test.ts",
+          "name": "fresh receive pins its own reader, operation, grants and physical roles",
+          "expected": "receive accepted a crossed compiled get"
         }
       ]
     }
