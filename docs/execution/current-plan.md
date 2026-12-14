@@ -8,11 +8,17 @@ the current architecture. No new industry-specific screens. Messaging is parked.
 
 **Full stock returns and owner-selected money fields.** Merged in [PR #294](https://github.com/rainerp-com/2rain-greenfield/pull/294) at `b41f38b5a`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49178881319).
 
+**Owner-designed progress, demand, stock and billing.** Merged in [PR #295](https://github.com/rainerp-com/2rain-greenfield/pull/295) at `2b60b4faa`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49188209305).
+
 **Stock issue and settlement on one outgoing record.** The [signed-in choice](packets/BUILDER-DEMAND-ISSUE-1.md)
 combines open demand and a separately confirmed stock button. [An installed configuration](packets/BUILDER-FULFILLMENT-1.md)
-issued six units and settled CAD 33.06. The stock button is independent of record state. The operator
-must close the plan separately. Next, verify the stock list through issue and close, then publish
-the whole choice as a signed-in author and reconcile a funded issue including cost of sales.
+issued six units and settled CAD 33.06. The [first signed-in list test](packets/BUILDER-ISSUE-LIST-1.md)
+exposed a double count. Issuing 17 of 20 left 3 on hand and 17 committed until manual closure.
+The [new remainder calculation](packets/BUILDER-STOCK-REMAINDER-1.md) kept the projection at 3
+through preparation, issue and full return. Closing after the return cleared the restored 17.
+Older plans keep their original behavior. Next, reconcile a funded issue including inventory
+cost and cost of sales. Partial stock fulfillment still needs a separate proof.
+
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
 and amounts. A progress undo goes to Draft. Bill voiding must retain the Void state. Keep both
 guards intact while connecting delivery claims to the financial posting and reversal.

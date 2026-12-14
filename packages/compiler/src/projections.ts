@@ -18,7 +18,10 @@ import {
   readsViewer,
   WORK_LOG_SURFACE_READER,
 } from '../../canonical-model/src/work-log.js';
-import { ITEM_FLOW_SURFACE_READER } from '../../canonical-model/src/item-flow.js';
+import {
+  ITEM_FLOW_SURFACE_READER,
+  SETTLED_STOCK_SURFACE_READER,
+} from '../../canonical-model/src/item-flow.js';
 import { coupledScenarios } from './coupled-record-witness.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
@@ -2087,6 +2090,14 @@ function surfaceManifestPayload(
     [...compositions.values()].some((value) => readsViewer(value))
       ? WORK_LOG_SURFACE_READER
       : 0,
+    original.surfaces.some((surface) =>
+      (
+        ('list' in surface ? surface.list : undefined) as
+          SurfaceList | undefined
+      )?.figures?.sums.some((sum) => sum.settledStock !== undefined),
+    )
+      ? SETTLED_STOCK_SURFACE_READER
+      : 0,
     // BOM-5: a List figure matching its rows through a link, or subtracting
     // a settled number of the row's own (item flows on the stock Lists).
     original.surfaces.some((surface) =>
@@ -3219,6 +3230,9 @@ function agentFigures(figures: SurfaceListFigures) {
         ...(sum.rows.quantity ? { quantityFieldId: sum.rows.quantity } : {}),
       },
       ...(sum.settled ? { settledFieldId: sum.settled } : {}),
+      ...(sum.settledStock
+        ? { settledStockOperationId: sum.settledStock }
+        : {}),
       ...(sum.within ? { within: within(sum.within) } : {}),
       ...(sum.related
         ? {

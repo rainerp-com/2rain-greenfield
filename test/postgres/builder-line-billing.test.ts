@@ -705,8 +705,8 @@ test(
             'customer balance and company books did not reconcile',
           );
           await assertFulfilled();
-          // The issue leaves planning unchanged. Remove the commitment by
-          // closing this request explicitly. Closing must not take stock again.
+          // Issue settles the demand while the request is open. Closing the
+          // request later must neither take more stock nor change payment.
           await invoke(source + '_action_close', {
             recordId,
             expectedRevision: 2,

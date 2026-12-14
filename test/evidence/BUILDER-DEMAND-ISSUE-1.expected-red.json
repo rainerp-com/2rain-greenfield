@@ -6,8 +6,8 @@
       "name": "combined-plan-issue",
       "claim": "Require separate confirmation for stock with no change to costing.",
       "file": "packages/customization/src/linked-document-draft.ts",
-      "original": "patches: [...patches, stock]",
-      "replacement": "patches: [...patches, {...stock,costing:'withCost'}]",
+      "original": "patches: [...change.patches, lifecycle, stock, flow]",
+      "replacement": "patches: [...change.patches, lifecycle, {...stock,costing:'withCost'}, flow]",
       "test": {
         "files": ["test/unit/customization.test.ts"],
         "namePattern": "a demand plan can add a separately confirmed stock action on exactly its own lines"
@@ -22,9 +22,9 @@
     },
     {
       "name": "combined-plan-close",
-      "claim": "Disclose the separate step that removes the commitment.",
+      "claim": "Disclose how to remove any remaining demand.",
       "file": "apps/web/src/component-registry.ts",
-      "original": "Close it after issue to avoid counting the same demand twice.",
+      "original": "Close or cancel the record to remove any remaining demand.",
       "replacement": "Review your plan.",
       "test": {
         "files": ["apps/web/test/surface-runtime-contract.test.ts"],

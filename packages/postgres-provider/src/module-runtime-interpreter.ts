@@ -48,6 +48,7 @@ import {
   TimelinePageInput,
   type TimelinePage,
 } from '../../runtime/src/timeline-read.js';
+import type { StockSettlementRead } from '../../canonical-model/src/item-flow.js';
 import type { SurfaceTimeline } from '../../canonical-model/src/resource-timeline.js';
 import { BOOKING_WINDOW_BINDING } from '../../canonical-model/src/booking.js';
 import { readBookingWindow, traversalHash } from './booking-window.js';
@@ -10578,8 +10579,26 @@ interface FigureRelatedPlan {
   readonly quantityColumn: string;
 }
 
+interface FigureStockPlan {
+  readonly line: StorageEntity;
+  readonly slip: StorageEntity;
+  readonly back: StorageEntity;
+  readonly item: string;
+  readonly origin: string;
+  readonly parent: string;
+  readonly quantity: string;
+  readonly slipHost: string;
+  readonly slipState: string;
+  readonly taken: string;
+  readonly backHost: string;
+  readonly backSlip: string;
+  readonly backState: string;
+  readonly returned: string;
+}
+
 /** One sum's parts: rows, their parent, related rows and what it adds. */
 interface FigureSumPlan {
+  readonly stock: FigureStockPlan | null;
   readonly rows: FigureRowsPlan;
   readonly within: FigureWithinPlan | null;
   readonly related: FigureRelatedPlan | null;
@@ -10834,10 +10853,116 @@ function figurePartsPlanner(
       ).physicalName,
     });
   };
+  // A line-stock operand comes only from the authorized posting binding.
+  // Validate both ends of every link, including the host item's target.
+  const stockPlan = (
+    sum: Omit<SharedListFigureSum, 'figureId'>,
+    rows: FigureRowsPlan,
+    within: FigureWithinPlan | null,
+    listedEntityId: string | undefined,
+    read: StockSettlementRead | undefined,
+  ): FigureStockPlan | null => {
+    if (sum.settledStockOperationId === undefined && !read) return null;
+    const invalid = (subject: string) =>
+      refuse(
+        subject,
+        'stock settlement must match the authorized line, issue and return bindings',
+      );
+    if (
+      !read ||
+      sum.settledStockOperationId !== read.operationId ||
+      sum.sum !== 'remaining' ||
+      sum.related ||
+      sum.settledFieldId !== undefined ||
+      !listedEntityId ||
+      sum.rows.matchThrough !== 'relation' ||
+      sum.rows.matchFieldId !== read.hostItemRelationId ||
+      sum.rows.quantityFieldId !== read.hostQuantityFieldId ||
+      sum.within?.relationId !== read.hostParentRelationId ||
+      !within ||
+      within.through !== 'relation' ||
+      within.parent.entityId !== read.hostEntityId ||
+      rows.entity.entityId !== read.hostLineEntityId
+    )
+      return invalid(sum.rows.queryId);
+    const line = entityOf(read.lineQueryId);
+    const slip = entityOf(read.slipQueryId);
+    const back = entityOf(read.returnQueryId);
+    if (
+      line.entityId !== read.lineEntityId ||
+      slip.entityId !== read.slipEntityId ||
+      back.entityId !== read.returnEntityId ||
+      ![rows.entity, within.parent, line, slip, back].every(
+        legalEntityReadScopeRequirement,
+      )
+    )
+      return invalid(read.operationId);
+    const link = (
+      id: string,
+      source: StorageEntity,
+      target: string,
+      ownership: 'parentScopedChild' | 'reference' = 'reference',
+    ) => {
+      const edge = storage.relations.find((r) => r.relationId === id);
+      if (
+        !edge ||
+        edge.sourceEntityId !== source.entityId ||
+        edge.targetEntityId !== target ||
+        edge.ownership !== ownership
+      )
+        return invalid(id);
+      return edge.relationColumn.physicalName;
+    };
+    const state = (entity: StorageEntity, id: string, value: string) => {
+      const field = column(
+        entity,
+        id,
+        ['enumFieldType'],
+        'a stock state requires a compiled enumeration',
+      );
+      if (!field.fieldContract.enumOptionIds.includes(value))
+        return invalid(id);
+      return field.physicalName;
+    };
+    link(read.hostItemRelationId, rows.entity, listedEntityId);
+    link(
+      read.hostParentRelationId,
+      rows.entity,
+      within.parent.entityId,
+      'parentScopedChild',
+    );
+    return Object.freeze({
+      line,
+      slip,
+      back,
+      item: link(read.lineItemRelationId, line, listedEntityId),
+      origin: link(read.lineOriginRelationId, line, rows.entity.entityId),
+      parent: link(
+        read.lineParentRelationId,
+        line,
+        slip.entityId,
+        'parentScopedChild',
+      ),
+      quantity: column(
+        line,
+        read.lineQuantityFieldId,
+        ['exactDecimalFieldType'],
+        'a slip quantity requires a compiled exact decimal',
+      ).physicalName,
+      slipHost: link(read.slipHostRelationId, slip, within.parent.entityId),
+      slipState: state(slip, read.slipStateFieldId, read.takenState),
+      taken: read.takenState,
+      backHost: link(read.returnHostRelationId, back, within.parent.entityId),
+      backSlip: link(read.returnSlipRelationId, back, slip.entityId),
+      backState: state(back, read.returnStateFieldId, read.returnedState),
+      returned: read.returnedState,
+    });
+  };
   const sumPlan = (
     sum: Omit<SharedListFigureSum, 'figureId'>,
     matchMessage?: string,
     listedEntityId?: string,
+    stockRead?: StockSettlementRead,
   ): FigureSumPlan => {
     const rows = rowsPlan(
       sum.rows.queryId,
@@ -10849,10 +10974,12 @@ function figurePartsPlanner(
     );
     // Related rows resolve before the parent, as the figures always have.
     const related = sum.related ? relatedPlan(sum.related, rows) : null;
+    const within = sum.within ? withinPlan(rows, sum.within) : null;
     return Object.freeze({
       rows,
-      within: sum.within ? withinPlan(rows, sum.within) : null,
+      within,
       related,
+      stock: stockPlan(sum, rows, within, listedEntityId, stockRead),
       settledColumn:
         sum.settledFieldId === undefined
           ? null
@@ -10980,7 +11107,12 @@ function listFiguresPlan(
   const sums = requested.sums.map((sum) =>
     Object.freeze({
       figureId: sum.figureId,
-      ...sumPlan(sum, undefined, entity.entityId),
+      ...sumPlan(
+        sum,
+        undefined,
+        entity.entityId,
+        authorized.stockByFigure?.[sum.figureId],
+      ),
     }),
   );
   const totals = (requested.totals ?? []).map((total) =>
@@ -11133,6 +11265,48 @@ function figureRelatedTotalSql(
 }
 
 /**
+ * Match lineStockPosition: an issue counts for its original line only while
+ * the item is unchanged. A confirmed full return cancels that particular
+ * slip. A waiting or discarded document on either side contributes nothing.
+ */
+function figureStockTotalSql(
+  stock: FigureStockPlan,
+  rows: FigureRowsPlan,
+  rowsAlias: string,
+  parentAlias: string,
+  within: FigureWithinPlan,
+  readScope: VerifiedLegalEntityReadScope | null,
+  values: unknown[],
+): string {
+  const line = 'figure_stock_line',
+    slip = 'figure_stock_issue',
+    back = 'figure_stock_back';
+  const scoped = (alias: string, entity: StorageEntity) =>
+    `${qualified(alias, 'tenant_id')} = ${qualified(rowsAlias, 'tenant_id')}
+       AND ${qualified(alias, 'environment_id')} = ${qualified(rowsAlias, 'environment_id')}
+       AND ${qualified(alias, entity.archive.archivedAtColumn)} IS NULL${sameCompanySql(alias, entity, rowsAlias, rows.entity)}${legalEntityReadScopeJoinConjunction(entity, readScope, values, alias)}`;
+  const host = qualified(parentAlias, within.parent.recordIdentity.column);
+  const issue = qualified(slip, stock.slip.recordIdentity.column);
+  return `(SELECT coalesce(sum(${qualified(line, stock.quantity)}),0)
+      FROM north_star_module.${quoted(stock.line.physicalTableName)} AS ${quoted(line)}
+      JOIN north_star_module.${quoted(stock.slip.physicalTableName)} AS ${quoted(slip)}
+        ON ${issue} = ${qualified(line, stock.parent)}
+     WHERE ${scoped(line, stock.line)}
+       AND ${scoped(slip, stock.slip)}
+       AND ${qualified(line, stock.origin)} = ${qualified(rowsAlias, rows.entity.recordIdentity.column)}
+       AND ${qualified(line, stock.item)} = ${qualified(rowsAlias, rows.matchColumn)}
+       AND ${qualified(slip, stock.slipHost)} = ${host}
+       AND ${qualified(slip, stock.slipState)} = ${parameter(values, stock.taken)}::text
+       AND NOT EXISTS (
+         SELECT 1 FROM north_star_module.${quoted(stock.back.physicalTableName)} AS ${quoted(back)}
+          WHERE ${scoped(back, stock.back)}
+            AND ${qualified(back, stock.backSlip)} = ${issue}
+            AND ${qualified(back, stock.backHost)} = ${host}
+            AND ${qualified(back, stock.backState)} = ${parameter(values, stock.returned)}::text
+       ))`;
+}
+
+/**
  * One figure-like sum as a scalar subquery over the rows `match` keeps: their
  * quantity, what their related rows add up, or what remains of each -- never
  * below zero per row, so an over-recorded row cannot cancel what another row
@@ -11167,7 +11341,17 @@ function figureSumSql(
       )
     : sum.settledColumn
       ? `greatest(coalesce(${qualified(aliases.rows, sum.settledColumn)}, 0), 0)`
-      : null;
+      : sum.stock
+        ? figureStockTotalSql(
+            sum.stock,
+            sum.rows,
+            aliases.rows,
+            aliases.parent,
+            sum.within!,
+            readScope,
+            values,
+          )
+        : null;
   const term =
     sum.sum === 'rows'
       ? quantity!

@@ -337,12 +337,19 @@ export function draftLinkedDocument(
       lines: stock.lines,
       item: stock.item,
       quantity: stock.quantity,
-      settled: { kind: 'none' },
+      settled:
+        document.stock === 'demandAndTake'
+          ? { kind: 'lineStock' }
+          : { kind: 'none' },
       states: [entity.replace(':entity.', ':state.') + '_open'],
     };
-    const patches = [...change.patches, lifecycle, flow];
+    // The flow must resolve the issue and return actions already on these lines.
     if (document.stock === 'demandAndTake')
-      return { ...change, patches: [...patches, stock] };
+      return {
+        ...change,
+        patches: [...change.patches, lifecycle, stock, flow],
+      };
+    const patches = [...change.patches, lifecycle, flow];
     if (!progressLabel) return { ...change, patches };
     // No posted stock or money is inferred from progress. Reuse the same
     // capped lifecycle and scoped relation as a separately authored record.
@@ -490,9 +497,14 @@ export function matchesLinkedDocument(
     first.entity === link.entity
       ? first
       : undefined;
-  const [reference, stock, flow, progress] = headerReference
+  const [reference, stock, next, following] = headerReference
     ? rest.slice(1)
     : rest;
+  // Only the new order can express a commitment reduced by confirmed stock.
+  // An older proposal counting the full quantity needs a fresh preview.
+  const combined =
+    stock?.kind === 'declareLifecycle' && next?.kind === 'declareLineStock';
+  const flow = combined ? following : next;
   if (
     header?.kind !== 'addRecordType' ||
     link?.kind !== 'addLink' ||
@@ -506,8 +518,8 @@ export function matchesLinkedDocument(
   // The generated Unit is part of the progress option. Reconstruct and
   // compare the entire change below, including the cap, link and actions.
   const progressLabel =
-    progress?.kind === 'addRecordType' && flow?.kind === 'declareItemFlow'
-      ? progress.label
+    following?.kind === 'addRecordType' && next?.kind === 'declareItemFlow'
+      ? following.label
       : undefined;
   for (const field of lines.fields.slice(2, progressLabel ? -1 : undefined)) {
     const format = STAFF_LINE_FORMATS.find((candidate) =>
@@ -538,7 +550,7 @@ export function matchesLinkedDocument(
       ...(stock && {
         stock:
           stock.kind === 'declareLifecycle' && flow?.kind === 'declareItemFlow'
-            ? progress?.kind === 'declareLineStock'
+            ? combined
               ? ('demandAndTake' as const)
               : flow.direction
             : stock.kind === 'declareLineStock' && stock.costing === 'withCost'
@@ -551,7 +563,7 @@ export function matchesLinkedDocument(
     },
     // The combined option always includes full returns. It has no legacy
     // proposals that predate the return panel.
-    progress?.kind === 'declareLineStock' ||
+    combined ||
       (stock?.kind === 'declareLineStock' && stock.returnPanel === true),
   );
   // The saved stock operation and permission IDs are deterministic. Never

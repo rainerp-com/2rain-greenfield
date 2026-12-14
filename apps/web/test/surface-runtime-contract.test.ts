@@ -4992,8 +4992,20 @@ test('the Builder offers stock only on eligible previews and preserves the expli
       ]) {
         assert.match(html, /Committed/u);
         assert.match(html, /Confirm a separate slip/u);
+        assert.match(html, /A confirmed issue reduces the commitment/u);
+        assert.match(
+          html,
+          /A confirmed full return restores demand only while the record is Open/u,
+        );
+        assert.match(html, /Neither action changes the record’s status/u);
+        assert.doesNotMatch(
+          html,
+          /counts its full|Close it after issue|name="previewProgress"/u,
+        );
         assert.ok(
-          html.includes('Close it after issue'),
+          html.includes(
+            'Close or cancel the record to remove any remaining demand.',
+          ),
           'review omitted the manual planning step',
         );
         assert.match(html, /No journal entry is created/u);
