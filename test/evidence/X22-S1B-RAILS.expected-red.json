@@ -5,7 +5,7 @@
     {
       "name": "x22-empty-company",
       "claim": "Enrolment rejects existing movements.",
-      "file": "db/migrations/0104_stock_accounting_rails.sql",
+      "file": "db/migrations/0170_document_receipt_enrolment.sql",
       "original": "IF used THEN RAISE",
       "replacement": "IF false AND used THEN RAISE",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "x22-stock-cutover",
       "claim": "Cutover waits for a stock writer holding the period row.",
-      "file": "db/migrations/0104_stock_accounting_rails.sql",
+      "file": "db/migrations/0170_document_receipt_enrolment.sql",
       "original": "AND archived_at IS NULL FOR UPDATE',period_table",
       "replacement": "AND archived_at IS NULL FOR KEY SHARE',period_table",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "x22-live-entries",
       "claim": "Enrolment rejects live net-zero entries.",
-      "file": "db/migrations/0104_stock_accounting_rails.sql",
+      "file": "db/migrations/0170_document_receipt_enrolment.sql",
       "original": "AND l.account_id IN (asset,clearing) AND NOT EXISTS",
       "replacement": "AND false AND l.account_id IN (asset,clearing) AND NOT EXISTS",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "x22-company-snapshot",
       "claim": "An older company snapshot cannot write across cutover.",
-      "file": "db/migrations/0104_stock_accounting_rails.sql",
+      "file": "db/migrations/0170_document_receipt_enrolment.sql",
       "original": "UPDATE platform.ledger_companies SET books_start=books_start WHERE",
       "replacement": "UPDATE platform.ledger_companies SET books_start=books_start WHERE false AND",
       "test": {
@@ -124,7 +124,7 @@
     {
       "name": "x22-retained-coverage",
       "claim": "Cutover discovers retained tables independently of the new trigger.",
-      "file": "db/migrations/0104_stock_accounting_rails.sql",
+      "file": "db/migrations/0170_document_receipt_enrolment.sql",
       "original": "WHERE tr.tgfoid IN ('north_star_internal.reserve_inventory_movement_effect()'::regprocedure,\n                           'north_star_internal.stock_movement_complete()'::regprocedure)",
       "replacement": "WHERE tr.tgfoid='north_star_internal.stock_movement_complete()'::regprocedure",
       "test": {
@@ -141,7 +141,7 @@
     {
       "name": "x22-enabled-coverage",
       "claim": "Each retained table needs an enabled completeness trigger.",
-      "file": "db/migrations/0104_stock_accounting_rails.sql",
+      "file": "db/migrations/0170_document_receipt_enrolment.sql",
       "original": "AND tr.tgdeferrable AND tr.tginitdeferred AND tr.tgenabled IN ('O','A')",
       "replacement": "AND tr.tgdeferrable AND tr.tginitdeferred AND tr.tgenabled IN ('O','A','D')",
       "test": {
@@ -192,7 +192,7 @@
     {
       "name": "x22-designated-balances",
       "claim": "Cutover refuses nonzero balances independently of live journal entries.",
-      "file": "db/migrations/0104_stock_accounting_rails.sql",
+      "file": "db/migrations/0170_document_receipt_enrolment.sql",
       "original": "HAVING sum(b.debit_total)<>sum(b.credit_total)",
       "replacement": "HAVING false AND sum(b.debit_total)<>sum(b.credit_total)",
       "test": {

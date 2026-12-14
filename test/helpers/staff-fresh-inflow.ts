@@ -6,6 +6,7 @@ import {
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { actualReceiptBooks } from './actual-receipt-books.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffDocumentGateway } from './staff-document-stock.js';
 import { planningSession, planGrant } from './staff-planning-session.js';
@@ -22,10 +23,11 @@ const action = receipt + '_action_receive_stock';
 // owner-defined company record for the second document's cost object.
 export async function staffFreshInflow(
   f: BrowserStaffFixture,
-  supply: boolean | 'priced' = false,
+  supply: boolean | 'priced' | 'booked' = false,
 ) {
   const againstLines = Boolean(supply);
-  const priced = supply === 'priced';
+  const booked = supply === 'booked';
+  const priced = booked || supply === 'priced';
   const mode = priced
     ? 'receiveAgainstSupplyWithCost'
     : againstLines
@@ -204,7 +206,18 @@ export async function staffFreshInflow(
       );
   }
   arrival.set('previewStock', mode);
+  const setupBooks = () =>
+    actualReceiptBooks(pool, { t: tenantId, e: environmentId });
+  // The company has only the supply plan. An ordinary plan cannot by
+  // itself make the company eligible for inventory accounting.
+  if (booked)
+    await assert.rejects(
+      setupBooks,
+      /stockAccounting\.unavailable/u,
+      'an unpriced plan enabled inventory accounting',
+    );
   const grant = await publish(arrival);
+  const books = booked ? await setupBooks() : undefined;
   for (const permission of [
     source + '_create',
     ...(againstLines
@@ -463,6 +476,14 @@ export async function staffFreshInflow(
     'publishing granted permission to post',
   );
   await grant(ns + 'permission.' + action);
+  if (books) {
+    await assert.rejects(
+      prepare,
+      { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
+      'publication enabled receipt accounting without designation',
+    );
+    await books.enable(operationId);
+  }
   const revoke = async (permission: string, block: boolean) => {
     const changed = await pool.query(
       `UPDATE platform.current_policy_permission_grants g
@@ -489,6 +510,12 @@ export async function staffFreshInflow(
     }
   }
   const decision = await prepare();
+  if (books)
+    assert.match(
+      decision.review.summary,
+      /Debit inventory and credit the accrued liability for goods received but not yet billed\. This creates no supplier bill\./u,
+      'staff review omitted the inventory and clearing entries',
+    );
   assert.match(
     decision.review.summary,
     priced
@@ -597,6 +624,13 @@ export async function staffFreshInflow(
   );
   assert.ok(first.trust?.invocationId);
   if (priced) await checkCost(true);
+  const checkJournal = () =>
+    books?.check(
+      { id: recordId, line: lineId },
+      item,
+      ns + 'entity.' + receipt,
+    );
+  if (books) await checkJournal();
   if (sourceLine) await checkStock('confirmed receipt', 0, 5);
   assert.equal(
     first.readBack?.values[ns + 'derived_state_field.machine.' + receipt],
@@ -607,6 +641,7 @@ export async function staffFreshInflow(
     first.trust,
     'retry created another stock transaction',
   );
+  if (books) await checkJournal();
   await assert.rejects(
     edit(2, '6'),
     { code: 'MODULE_OPERATION_PRECONDITION_REFUSED' },
