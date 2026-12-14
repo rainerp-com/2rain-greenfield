@@ -1089,6 +1089,7 @@ test('an actual receipt binds its price, currency and authorized cost reads to t
     (o) => o.operationId === f.operation.operationId,
   )!;
   assertPinnedOperationDefinition(op);
+  assert.ok('documentPosting' in op);
   assert.deepEqual(op.documentPosting, f.block);
   assert.equal(
     compiled.bundle.releaseManifest.projections.find(
