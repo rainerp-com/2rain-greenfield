@@ -5795,13 +5795,81 @@ test('a linked receipt compiles only the approved unpriced inflow', async () => 
       1200,
     ),
   );
+  const rules = applied.authored.formulaRules as {
+    targetId: string;
+    boundOperationIds: string[];
+  }[];
+  const guard = rules?.find(
+    (rule) => rule.targetId === 'northstar.app:entity.custom_intakes_lines',
+  );
+  assert.deepEqual(
+    guard?.boundOperationIds.slice().sort(),
+    [
+      'northstar.app:operation.custom_intakes_lines_create',
+      'northstar.app:operation.custom_intakes_lines_update',
+    ],
+    'receipt lacked the base unit rule on both writes',
+  );
+  const operationsBeforeCompile = applied.authored.operations as {
+    operationId: string;
+    confirmation: string;
+    documentPosting?: {
+      effect: string;
+      costing: string;
+      roles: Record<string, string>;
+    };
+    precondition?: unknown;
+  }[];
+  const command = operationsBeforeCompile.find(
+    (o) =>
+      o.operationId ===
+      'northstar.app:operation.custom_intakes_action_receive_stock',
+  );
+  assert.equal(
+    command?.confirmation,
+    'humanRequired',
+    'receipt confirmation was optional',
+  );
+  assert.equal(
+    command.documentPosting?.effect,
+    'receive',
+    'receipt selected a different direction',
+  );
+  assert.equal(
+    command.documentPosting.costing,
+    'quantityOnly',
+    'receipt selected valuation',
+  );
+  for (const action of ['update', 'archive', 'restore']) {
+    const edit = operationsBeforeCompile.find(
+      (o) =>
+        o.operationId === 'northstar.app:operation.custom_intakes_' + action,
+    );
+    assert.ok(edit?.precondition, 'receipt lost its draft guard on ' + action);
+  }
+  const wrongRole = structuredClone(applied.authored);
+  const changedOp = (
+    wrongRole.operations as typeof operationsBeforeCompile
+  ).find((o) => o.operationId === command.operationId)!;
+  changedOp.documentPosting!.roles.quantity =
+    lifecycle.receiveStock.effectiveAt;
+  assert.throws(
+    () => normalizeApplicationPackage(wrongRole),
+    (error: unknown) =>
+      error instanceof CanonicalModelError &&
+      JSON.stringify(error.diagnostics).includes(
+        'CANON_DATE_TIME_CONSUMER_UNSUPPORTED',
+      ),
+    'receipt time was admitted as a quantity',
+  );
   const compiled = await compileInSandbox(sandboxRequest([source, receipt]));
   assert.ok(
     compiled.status === 'compiled',
-    JSON.stringify(compiled.status === 'compiled' ? null : compiled).slice(
-      0,
-      1700,
-    ),
+    'receipt did not compile its time and stock roles ' +
+      JSON.stringify(compiled.status === 'compiled' ? null : compiled).slice(
+        0,
+        1700,
+      ),
   );
   const release = parseSerializedRelease(compiled.steps.at(-1)!.release);
   const { projectionPayload } = await import('../compiler/helpers.js');
