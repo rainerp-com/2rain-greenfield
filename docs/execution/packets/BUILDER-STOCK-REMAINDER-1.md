@@ -1,7 +1,7 @@
 # BUILDER-STOCK-REMAINDER-1 — Count only unfulfilled demand on stock lists
 
 Status: Local checks passed. Hosted checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49189758338
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49191223861
 
 ## Claims
 
@@ -21,7 +21,7 @@ The [signed-in PostgreSQL test](https://github.com/rainerp-com/2rain-greenfield/
 
 ## Gates
 
-Astra accepted `7cde4e77a`. Preflight passed all 14 steps. The focused suite exercised the registered lists and the separate payment scenario.
+Astra accepted `d130409db`. All eight controls passed. An initial integration run flagged the name of the local dependent query. The corrected gateway passed 52 tests with the original check intact. Preflight passed all 14 steps. The focused suite exercised the registered lists and the separate payment scenario.
 
 ## Test it yourself
 
@@ -32,5 +32,5 @@ Run `node --import tsx --test test/postgres/staff-stock-planning.test.ts`.
 Previously published plans keep their original behavior. Recreate a stale preview before submission. This test proves one fully issued and returned line. Partial stock movements, same-item sibling lines, costing and the two commercial cycles from blank remain separate evidence.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"BUILDER-STOCK-REMAINDER-1","base":"8c9413bedc827f54225b2707ae7e111be1a94432","head":"7cde4e77a59747eb4111682b47612ff73936ca59","changedPaths":["apps/web/src/component-registry.ts","apps/web/src/list-declaration.ts","apps/web/test/surface-runtime-contract.test.ts","packages/canonical-model/src/item-flow.ts","packages/canonical-model/src/reader-rungs.ts","packages/canonical-model/src/schemas.ts","packages/canonical-model/src/surface-list.ts","packages/compiler/src/projections.ts","packages/customization/src/apply/item-flow.ts","packages/customization/src/item-flow.ts","packages/customization/src/linked-document-draft.ts","packages/customization/src/render.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","packages/runtime/src/list-behavior/figures.ts","packages/runtime/src/semantic-query-gateway.ts","test/evidence/BUILDER-DEMAND-ISSUE-1.expected-red.json","test/evidence/BUILDER-STOCK-REMAINDER-1.expected-red.json","test/fixtures/g2/language-conformance/decisions/BUILDER-STOCK-REMAINDER-1.json","test/helpers/staff-document-stock.ts","test/postgres/builder-line-billing.test.ts","test/postgres/staff-stock-planning.test.ts","test/unit/customization.test.ts","test/unit/item-flow-customize.test.ts"],"symbols":[{"path":"packages/customization/src/apply/item-flow.ts","name":"declareItemFlow"},{"path":"packages/canonical-model/src/item-flow.ts","name":"stockSettlementRead"},{"path":"packages/postgres-provider/src/module-runtime-interpreter.ts","name":"figureStockTotalSql"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"BUILDER-STOCK-REMAINDER-1","base":"8c9413bedc827f54225b2707ae7e111be1a94432","head":"d130409db8902cf9b8ae5857cf2bc2934e64b566","changedPaths":["apps/web/src/component-registry.ts","apps/web/src/list-declaration.ts","apps/web/test/surface-runtime-contract.test.ts","packages/canonical-model/src/item-flow.ts","packages/canonical-model/src/reader-rungs.ts","packages/canonical-model/src/schemas.ts","packages/canonical-model/src/surface-list.ts","packages/compiler/src/projections.ts","packages/customization/src/apply/item-flow.ts","packages/customization/src/item-flow.ts","packages/customization/src/linked-document-draft.ts","packages/customization/src/render.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","packages/runtime/src/list-behavior/figures.ts","packages/runtime/src/semantic-query-gateway.ts","test/evidence/BUILDER-DEMAND-ISSUE-1.expected-red.json","test/evidence/BUILDER-STOCK-REMAINDER-1.expected-red.json","test/fixtures/g2/language-conformance/decisions/BUILDER-STOCK-REMAINDER-1.json","test/helpers/staff-document-stock.ts","test/postgres/builder-line-billing.test.ts","test/postgres/staff-stock-planning.test.ts","test/unit/customization.test.ts","test/unit/item-flow-customize.test.ts"],"symbols":[{"path":"packages/customization/src/apply/item-flow.ts","name":"declareItemFlow"},{"path":"packages/canonical-model/src/item-flow.ts","name":"stockSettlementRead"},{"path":"packages/postgres-provider/src/module-runtime-interpreter.ts","name":"figureStockTotalSql"}]}
 ```
