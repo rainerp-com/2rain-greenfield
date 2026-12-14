@@ -2,7 +2,7 @@
 
 **14 December 2026 · Engineering snapshot** · [Main at c399ca84a](https://github.com/rainerp-com/2rain-greenfield/tree/c399ca84a7e327810a0c14ad9705f8a0a471063a) · [Signed-in stock journals](https://github.com/rainerp-com/2rain-greenfield/pull/299) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49221682381)
 
-**0 of 2 commercial cycles complete from blank.** In a branch test, a signed-in owner designed a sale, invoice, receipt and payment allocation. Staff shipped in two parts and collected **CAD 33.06**. Both balances reached zero. The test still supplied the purchase route, accounts, permissions and stock posting setup. Reservations and customer refunds need separate proof.
+**0 of 2 commercial cycles complete from blank.** In a branch test, a signed-in owner designed a sale, invoice, receipt and payment allocation. Staff shipped in two parts and collected **CAD 33.06**. Both balances reached zero. A separate branch test settled a supplier expense. The tests still supplied the stock purchase route, accounts, permissions and stock posting setup. Reservations and customer refunds need separate proof.
 
 | Business | Working today | Next end-to-end check |
 |---|---|---|
@@ -13,6 +13,9 @@
 [Seven shared capabilities](#seven-shared-capabilities) · [21 ERP areas](#erp-coverage) · [Next proofs](#next-proofs)
 
 ## Recent results
+
+**[A signed-in owner built a supplier bill, payment and allocation](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49228275635/job/151445913595).** A second account approved the design. In this branch test the staff gateway posted two expense lines totaling **CAD 32.47** and a separate cash payment. Applying CAD 12.34 left CAD 20.13 open. CAD 20.14 was refused. Applying the exact balance cleared both records without another journal. This is a manual expense. It moves no stock, matches no purchase order and sends no money to a bank.
+
 
 **[The same published sale reached payment](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49224075873/job/151432268268).** Two proposals went through separate approval. The owner chose a receipt type and an allocation record for the new invoice. After four of six units shipped, staff issued the full CAD 33.06 invoice and recorded a matching receipt in undeposited funds. The invoice stayed open until staff applied the receipt. CAD 33.07 was refused. Applying CAD 33.06 cleared both balances. A retry left one allocation and no additional journal. The remaining two units shipped and both stock returns reconciled. This test used staff operations after publication. It did not refund the customer.
 
