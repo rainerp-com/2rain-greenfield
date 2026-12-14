@@ -591,7 +591,8 @@ test('an owner publishes independent supply and demand plans through signed-in d
         const line = local + '_lines';
         const lineId = randomUUID();
         const unitId = ns + 'field.' + line + '_unit';
-        const createLine = (unit: string) =>
+        const qtyId = ns + 'field.' + line + '_' + quantity;
+        const createLine = (unit: string, count = units) =>
           invoke(line + '_create', {
             recordId: lineId,
             legalEntityId: f.company,
@@ -601,7 +602,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
               ...(local === issuePlan ? {} : { [unitId]: unit }),
               [ns + 'field.' + line + '_unit_rate']: rate,
               [ns + 'field.' + line + '_amount']: amount,
-              [ns + 'field.' + line + '_' + quantity]: units,
+              [qtyId]: count,
             },
             relations: {
               [ns + 'relation.' + line + '_parent']: recordId,
@@ -617,8 +618,9 @@ test('an owner publishes independent supply and demand plans through signed-in d
             'incoming line accepted a unit different from its item',
           );
         }
-        // The same record and item must be accepted in the base unit.
-        await createLine('EA');
+        // Use the same record and item in the correct unit, then change
+        // the planned quantity without changing its unit.
+        await createLine('EA', local === incoming ? '1' : units);
         if (local === incoming) {
           await assert.rejects(
             invoke(line + '_update', {
@@ -629,6 +631,18 @@ test('an owner publishes independent supply and demand plans through signed-in d
             { code: 'MODULE_VALIDATION_REFUSED' },
             'editing the incoming line bypassed the item unit check',
           );
+          const updateQuantity = (value: string) =>
+            invoke(line + '_update', {
+              recordId: lineId,
+              expectedRevision: 1,
+              patch: { [qtyId]: value },
+            });
+          await assert.rejects(
+            updateQuantity('0'),
+            { code: 'MODULE_VALIDATION_REFUSED' },
+            'plan accepted a zero quantity',
+          );
+          await updateQuantity(units);
         }
         const table = (id: string) =>
           'north_star_module.' + physicalNameFor('table', ns + 'entity.' + id);
@@ -668,7 +682,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
               location: f.locationId,
               item,
               exact_rate: true,
-              ...(local === incoming ? { unit: 'EA', revision: '1' } : {}),
+              ...(local === incoming ? { unit: 'EA', revision: '2' } : {}),
               currency,
               exact_amount: true,
             },

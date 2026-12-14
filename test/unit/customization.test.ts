@@ -5387,7 +5387,7 @@ test('progress can capture an independent exact unit rate and currency on either
   assert.equal(entries.fields.length, 2);
 });
 
-test('the linked base unit rule protects both line writes and preserves unselected progress', () => {
+test('the linked base unit rule protects both line writes and preserves unselected progress', async () => {
   const choices = {
     linesLabel: 'Entries',
     valueLabel: 'Ordered',
@@ -5400,7 +5400,7 @@ test('the linked base unit rule protects both line writes and preserves unselect
     draftLinkedDocument(
       authored,
       'northstar.app:entity.location',
-      'Requests',
+      'Incoming requests',
       'exactDecimal',
       options,
     );
@@ -5434,7 +5434,8 @@ test('the linked base unit rule protects both line writes and preserves unselect
     >['rule'];
     const rules = applied.authored.formulaRules as UnitRule[];
     const check = rules?.find(
-      (r) => r.targetId === 'northstar.app:entity.custom_requests_lines',
+      (r) =>
+        r.targetId === 'northstar.app:entity.custom_incoming_requests_lines',
     );
     assert.ok(check, 'no validation rule on the planned line');
     const replay = applyCustomizationPatches(authored, [saved, flow]);
@@ -5461,21 +5462,34 @@ test('the linked base unit rule protects both line writes and preserves unselect
     assert.deepEqual(
       [...check.boundOperationIds].sort(),
       [
-        'northstar.app:operation.custom_requests_lines_create',
-        'northstar.app:operation.custom_requests_lines_update',
+        'northstar.app:operation.custom_incoming_requests_lines_create',
+        'northstar.app:operation.custom_incoming_requests_lines_update',
       ],
       'the unit rule lost a line write',
     );
-    const pred = check.predicate;
+    assert.ok(check.predicate.kind === 'all');
+    const [pred, positive] = check.predicate.terms;
     assert.ok(
-      pred.kind === 'comparison' &&
+      positive?.kind === 'comparison' &&
+        positive.left.kind === 'field' &&
+        positive.right.kind === 'literal',
+    );
+    assert.equal(
+      positive.operator,
+      'greaterThan',
+      'the plan accepted zero quantity',
+    );
+    assert.equal(positive.left.fieldId, flow.quantity);
+    assert.equal(positive.right.scalar.value, '0');
+    assert.ok(
+      pred?.kind === 'comparison' &&
         pred.left.kind === 'field' &&
         pred.right.kind === 'path',
     );
     assert.equal(pred.operator, 'equal', 'the unit comparison was reversed');
     assert.equal(
       pred.left.fieldId,
-      'northstar.app:field.custom_requests_lines_unit',
+      'northstar.app:field.custom_incoming_requests_lines_unit',
     );
     assert.equal(
       pred.right.fieldId,
@@ -5483,12 +5497,23 @@ test('the linked base unit rule protects both line writes and preserves unselect
       'the item base unit was substituted',
     );
     assert.deepEqual(pred.right.relationIds, [
-      'northstar.app:relation.custom_requests_lines_material',
+      'northstar.app:relation.custom_incoming_requests_lines_material',
     ]);
     assert.ok(
       matchesLinkedDocument(authored, saved),
       'the signed unit choice was lost',
     );
+    if (stock === 'supply') {
+      const built = await compileInSandbox(sandboxRequest([saved]));
+      assert.equal(
+        built.status,
+        'compiled',
+        JSON.stringify(built.status === 'compiled' ? null : built).slice(
+          0,
+          1500,
+        ),
+      );
+    }
     const altered = structuredClone(saved);
     const alteredFlow = altered.patches.find(
       (m) => m.kind === 'declareItemFlow',

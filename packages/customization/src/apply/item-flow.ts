@@ -18,7 +18,10 @@
  * dropped from Committed or On order.
  */
 import { customizationTargets } from '../targets.js';
-import { fieldComparisonValidationDraft } from '../validation-draft.js';
+import {
+  fieldComparisonValidationDraft,
+  literalValidationDraft,
+} from '../validation-draft.js';
 import { addValidation } from './validation.js';
 import { catalogDefinition } from '../document-generation-draft.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -324,13 +327,46 @@ export function declareItemFlow(
       )
     )
       return invalid(message);
-    const check = fieldComparisonValidationDraft(target, {
+    const quantity = target.fields.find((f) => f.fieldId === patch.quantity);
+    if (
+      !quantity ||
+      !['decimal', 'integer'].includes(quantity.valueType.kind) ||
+      fields.find((f) => f.fieldId === patch.quantity)?.presence !== 'required'
+    )
+      return invalid(message);
+    // Recheck the unit when the quantity changes, including a valid change
+    // from one positive quantity to another in the same unit.
+    const feedback =
+      "Enter a positive quantity in the selected item's base unit.";
+    const minimum = literalValidationDraft(target, {
+      fieldId: patch.quantity,
+      check: 'minimum',
+      limit: '0',
+      message: feedback,
+    }).rule.predicate;
+    if (minimum.kind !== 'comparison') return invalid(message);
+    const comparison = fieldComparisonValidationDraft(target, {
       fieldId: patch.baseUnitField,
       relationId: patch.item,
       otherFieldId: baseUnit,
       operator: 'equal',
-      message: "Use the selected item's base unit.",
+      message: feedback,
     });
+    const check: typeof comparison = {
+      ...comparison,
+      rule: {
+        ...comparison.rule,
+        fieldAnchors: [patch.baseUnitField, patch.quantity],
+        predicate: {
+          kind: 'all',
+          schemaVersion: comparison.rule.schemaVersion,
+          terms: [
+            comparison.rule.predicate,
+            { ...minimum, operator: 'greaterThan' },
+          ],
+        },
+      },
+    };
     // A flow can be updated in place. Reuse only an identical generated rule.
     if (
       work.formulaRules === undefined ||

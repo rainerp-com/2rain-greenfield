@@ -2065,7 +2065,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const progressTerms = progressName
     ? `<p>Add a required Unit code to each plan line. Create <strong>${progressName}</strong> with a name and entries for Origin, Quantity and Unit. Confirm counts each entry against the linked line’s ${value} in the same unit. Reopen restores that quantity. This tracks progress separately from the plan status. It does not reduce the stock projection or post stock or money.</p>` +
       (progressBaseUnit
-        ? '<p>When you add or edit a plan line, its Unit must match the linked item’s base unit.</p>'
+        ? '<p>When you enter or change a quantity or unit on a plan line, use a positive quantity and the linked item’s base unit.</p>'
         : '') +
       progressRateTerms
     : '';
@@ -2265,7 +2265,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '') +
             (planning && !combined && requiredValue
               ? `<label>Progress record name (optional)<input name="previewProgress" maxlength="80" value="${progressName}"></label><p>To track partial quantities, name a second record type. This adds a required Unit code to the plan lines.</p>` +
-                `<label><input type="checkbox" name="previewProgressBaseUnit" value="yes"${progressBaseUnit ? ' checked' : ''}> Require the linked item’s base unit on each plan line</label><p>Name a progress record above to use this check.</p>` +
+                `<label><input type="checkbox" name="previewProgressBaseUnit" value="yes"${progressBaseUnit ? ' checked' : ''}> Require a positive quantity in the linked item’s base unit</label><p>Name a progress record above to use this check.</p>` +
                 `<label>Unit rate field on progress entries (optional)<input name="previewProgressRate" maxlength="80" value="${progressRateName}"></label><p>Name a progress record above to add a rate. Staff enter a currency on that record and a unit rate on every entry.</p>`
               : '') +
             '<p>Preview again after changing this choice.</p>'

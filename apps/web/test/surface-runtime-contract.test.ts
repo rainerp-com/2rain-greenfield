@@ -5203,7 +5203,7 @@ test('the Builder carries the optional base unit check through both signed decis
     const check = 'type="checkbox" name="previewProgressBaseUnit" value="yes"';
     const hidden = 'type="hidden" name="previewProgressBaseUnit" value="yes"';
     const terms =
-      'When you add or edit a plan line, its Unit must match the linked item’s base unit.';
+      'When you enter or change a quantity or unit on a plan line, use a positive quantity and the linked item’s base unit.';
     for (const stock of [
       'demandAndTake',
       'demandAndTakeWithCost',

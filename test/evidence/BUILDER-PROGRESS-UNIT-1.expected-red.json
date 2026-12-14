@@ -109,6 +109,24 @@
           "expected": "the decision lost the base unit check"
         }
       ]
+    },
+    {
+      "name": "plan-unit-positive",
+      "claim": "Require a positive quantity in the chosen unit.",
+      "file": "packages/customization/src/apply/item-flow.ts",
+      "original": "operator: 'greaterThan'",
+      "replacement": "operator: 'greaterThanOrEqual'",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "the linked base unit rule protects both line writes and preserves unselected progress"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "the linked base unit rule protects both line writes and preserves unselected progress",
+          "expected": "the plan accepted zero quantity"
+        }
+      ]
     }
   ]
 }

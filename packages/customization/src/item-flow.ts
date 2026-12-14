@@ -40,7 +40,7 @@ export const DeclareItemFlowSchema = z.strictObject({
   item: id,
   /** Line number field: the quantity, in the item's base unit. */
   quantity: id,
-  /** Check a required unit on each line against the linked item's base unit on save. */
+  /** Require a positive quantity in the linked item's base unit on save. */
   baseUnitField: id.optional(),
   /** What is already done, subtracted per line and never below zero. */
   settled: z.discriminatedUnion('kind', [
