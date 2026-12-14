@@ -23,10 +23,16 @@ Older plans keep their original behavior.
 **Moving average cost on demand.** Merged in [PR #297](https://github.com/rainerp-com/2rain-greenfield/pull/297) at `748a65b89`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49206429309). The [explicit choice](packets/BUILDER-VALUED-DEMAND-1.md)
 passed signed-in publication with unpriced opening stock. The installed design used a supplied
 purchase order and a posted receipt at CAD 2.50. Six units carried CAD 15.00 of cost against a
-CAD 33.06 customer payment. The confirmed return restored the cost and quantity. The [configured issue and return](packets/BUILDER-ISSUE-BOOKS-1.md)
+CAD 33.06 customer payment. The confirmed return restored the cost and quantity.
+
+**Stock journals on demand.** Merged in [PR #298](https://github.com/rainerp-com/2rain-greenfield/pull/298) at `2796d018b`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49214111627). The [configured issue and return](packets/BUILDER-ISSUE-BOOKS-1.md)
 also balanced inventory and cost of sales in an enrolled company after administrator setup.
-Keep the quantity-only choice. Next, connect the signed-in authoring flow to the released stock
-actions and test partial fulfillment. The incoming route still uses a supplied purchase order.
+Keep the quantity-only choice.
+
+**From a signed-in design to a balanced return.** A [newly published plan](packets/BUILDER-STAFF-BOOKS-1.md)
+issued six units worth CAD 15.00 and reversed the journal on a full return. Setup still supplied
+the purchasing route, permissions and accounts. Next, prove partial issues and carry the owner
+selection into purchasing and billing. Keep payment on the same published design as an open check.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
 and amounts. A progress undo goes to Draft. Bill voiding must retain the Void state. Keep both

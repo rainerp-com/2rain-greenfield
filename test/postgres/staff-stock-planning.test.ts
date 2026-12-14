@@ -7,6 +7,17 @@ import {
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import assert from 'node:assert/strict';
+import { firstPartyAuthored } from '../helpers/customization-fixture.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import {
+  enrolBuilderBooks,
+  withReceiptBooks,
+} from '../helpers/builder-stock-books.js';
+import {
+  staffStockCommands,
+  staffPricedReceipt,
+} from '../helpers/staff-priced-receipt.js';
+import { staffBookedIssue } from '../helpers/staff-booked-issue.js';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
@@ -25,7 +36,10 @@ import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
 import { itemFlowsOf } from '../../packages/canonical-model/src/item-flow.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
-import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import {
+  withStaffBrowser,
+  type BrowserStaffFixture,
+} from '../helpers/staff-browser-fixture.js';
 import {
   grantPreview,
   previewPaths,
@@ -39,43 +53,17 @@ import {
 test('an owner publishes independent supply and demand plans through signed-in decisions', async () => {
   await withStaffBrowser(
     async (f) => {
-      const { pool, review, realm } = f;
-      assert.ok(review);
-      const handle = await ownerSession(f);
-      await grantPreview(f);
-      const visit = transport(f, handle);
-      const { builder } = previewPaths(f);
-      const { tenantId, environmentId } = realm;
-      const actor = await staffRequestEntry(review.runtime, () => ({
+      const {
+        pool,
+        review,
+        handle,
+        visit,
+        builder,
         tenantId,
         environmentId,
-        digest: digest(handle),
-        foreground: false,
-      })).enter({});
-      const active = async () => {
-        const serving = await readVerifiedServing(review.runtime, actor);
-        assert.ok(serving);
-        const revision = await pool.query(
-          `SELECT convert_from(v.desired_state,'UTF8')::jsonb AS definition
-       FROM platform.tenant_releases r
-       JOIN platform.app_package_revisions v ON (v.tenant_id,v.revision_id)=(r.tenant_id,r.app_package_revision_id)
-       WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.release_id=$3`,
-          [tenantId, environmentId, serving.releaseId],
-        );
-        assert.equal(revision.rowCount, 1);
-        return {
-          release: serving.releaseId,
-          permissions: revision.rows[0].definition.permissions,
-          relations: revision.rows[0].definition.relations as {
-            sourceEntity: { targetId: string };
-            targetEntity: { targetId: string };
-            ownership: string;
-            required: boolean;
-            relationId: string;
-          }[],
-          flows: itemFlowsOf(revision.rows[0].definition),
-        };
-      };
+        actor,
+        active,
+      } = await planningSession(f);
       // Use a proposal with no line reference. Otherwise its grant check
       // could hide a missing policy binding for the header alone.
       const partyRead = async (enabled: boolean) => {
@@ -444,19 +432,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
       // Publish creates definitions only. Grant the owner exactly the new
       // permissions used by this test, then issue commands through staff entry.
       const model = await active();
-      const bindings = currentPolicyBindingsFromPermissions(model.permissions);
-      const grant = async (id: string) => {
-        const permission = bindings.find((p) => p.permissionId === id);
-        assert.ok(permission, 'missing plan grant ' + id);
-        const grant = await pool.query(
-          `INSERT INTO platform.current_policy_permission_grants
-       (tenant_id,environment_id,role_id,permission_id,resource_id)
-     SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
-      WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL`,
-          [tenantId, environmentId, id, permission.resourceId],
-        );
-        assert.equal(grant.rowCount, 1);
-      };
+      const grant = planGrant(f, model.permissions);
       const incoming = 'custom_incoming_requests';
       const outgoing = 'custom_outgoing_requests';
       for (const local of [
@@ -482,17 +458,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
           await grant(id);
         }
       }
-      for (const id of [
-        stock.draftPermissionId,
-        stock.issuePermissionId,
-        stock.returnPermissionId,
-        ...[
-          stock.slipEntityId,
-          stock.slipLineEntityId,
-          stock.returnEntityId,
-        ].map((id) => id.replace(':entity.', ':permission.') + '_read'),
-      ])
-        await grant(id);
+      await grantStock(grant, stock);
       const item = await createMaterial(f, handle);
       const { entry, operationGateway, operationMediation } =
         await staffDocumentGateway(f, handle);
@@ -958,5 +924,225 @@ test('an owner publishes independent supply and demand plans through signed-in d
       await check(0, 0, 20);
     },
     { drafts: true },
+  );
+});
+
+async function planningSession(f: BrowserStaffFixture) {
+  const { pool, review, realm } = f;
+  assert.ok(review);
+  const handle = await ownerSession(f);
+  await grantPreview(f);
+  const visit = transport(f, handle);
+  const { builder } = previewPaths(f);
+  const { tenantId, environmentId } = realm;
+  const actor = await staffRequestEntry(review.runtime, () => ({
+    tenantId,
+    environmentId,
+    digest: digest(handle),
+    foreground: false,
+  })).enter({});
+  const active = async () => {
+    const serving = await readVerifiedServing(review.runtime, actor);
+    assert.ok(serving);
+    const revision = await pool.query(
+      `SELECT convert_from(v.desired_state,'UTF8')::jsonb AS definition
+       FROM platform.tenant_releases r
+       JOIN platform.app_package_revisions v ON (v.tenant_id,v.revision_id)=(r.tenant_id,r.app_package_revision_id)
+       WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.release_id=$3`,
+      [tenantId, environmentId, serving.releaseId],
+    );
+    assert.equal(revision.rowCount, 1);
+    return {
+      release: serving.releaseId,
+      permissions: revision.rows[0].definition.permissions,
+      relations: revision.rows[0].definition.relations as {
+        sourceEntity: { targetId: string };
+        targetEntity: { targetId: string };
+        ownership: string;
+        required: boolean;
+        relationId: string;
+      }[],
+      flows: itemFlowsOf(revision.rows[0].definition),
+    };
+  };
+
+  return {
+    pool,
+    review,
+    handle,
+    visit,
+    builder,
+    tenantId,
+    environmentId,
+    actor,
+    active,
+  };
+}
+
+function planGrant(
+  f: BrowserStaffFixture,
+  permissions: Parameters<typeof currentPolicyBindingsFromPermissions>[0],
+) {
+  const {
+    pool,
+    realm: { tenantId, environmentId },
+  } = f;
+  const bindings = currentPolicyBindingsFromPermissions(permissions);
+  const grant = async (id: string) => {
+    const permission = bindings.find((p) => p.permissionId === id);
+    assert.ok(permission, 'missing plan grant ' + id);
+    const grant = await pool.query(
+      `INSERT INTO platform.current_policy_permission_grants
+       (tenant_id,environment_id,role_id,permission_id,resource_id)
+     SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
+      WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL`,
+      [tenantId, environmentId, id, permission.resourceId],
+    );
+    assert.equal(grant.rowCount, 1);
+  };
+  return grant;
+}
+
+async function grantStock(
+  grant: ReturnType<typeof planGrant>,
+  stock: ReturnType<typeof deriveLineStockIds>,
+) {
+  for (const id of [
+    stock.draftPermissionId,
+    stock.issuePermissionId,
+    stock.returnPermissionId,
+    ...[stock.slipEntityId, stock.slipLineEntityId, stock.returnEntityId].map(
+      (id) => id.replace(':entity.', ':permission.') + '_read',
+    ),
+  ])
+    await grant(id);
+}
+
+// Only the receipt binding and ledger setup are supplied. No outgoing document,
+// grant for its actions, or outgoing stock route exists in the initial release.
+test('a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost', async () => {
+  const authored = withReceiptBooks(firstPartyAuthored);
+  const initial = { authored, compiled: rentalApplication(authored, []) };
+  await withStaffBrowser(
+    async (f) => {
+      const {
+        pool,
+        review,
+        handle,
+        visit,
+        builder,
+        tenantId,
+        environmentId,
+        actor,
+        active,
+      } = await planningSession(f);
+      const ns = 'northstar.app:';
+      const local = 'custom_dispatch_orders';
+      const stock = deriveLineStockIds(ns + 'entity.' + local + '_lines');
+      const before = await active();
+      assert.deepEqual(before.flows, []);
+      assert.equal(
+        before.permissions.some(
+          (p: { permissionId: string }) =>
+            p.permissionId === stock.issuePermissionId,
+        ),
+        false,
+        'stock issue permission existed before publication',
+      );
+      const form = new URLSearchParams({
+        _csrf: csrf(handle),
+        previewBase: field((await visit(builder)).html, 'previewBase'),
+        previewLabel: 'Dispatch orders',
+        previewHeaderLink: ns + 'entity.party',
+        previewHeaderLinkLabel: 'Customer',
+        previewLink: ns + 'entity.item',
+        previewLinkLabel: 'Product',
+        previewLines: 'Entries',
+        previewValue: 'Requested',
+        previewType: 'exactDecimal',
+        previewStock: 'demandAndTakeWithCost',
+      });
+      const proposal = await visit(builder, form);
+      assert.equal(proposal.status, 200, 'expected a priced issue proposal');
+      form.set('previewSave', field(proposal.html, 'previewSave'));
+      const saved = await visit(builder, form);
+      assert.equal(saved.status, 200, 'expected a saved plan');
+      form.delete('previewSave');
+      const token = field(saved.html, 'previewReview');
+      form.set('previewReview', token);
+      const sent = await visit(builder, form);
+      assert.equal(sent.status, 200);
+      assert.match(sent.html, /Sent for review/u);
+      assert.equal(
+        (await active()).release,
+        before.release,
+        'unapproved demand went live',
+      );
+      const patch = token.split('.')[0]!;
+      const decisionTerms = await pool.query(
+        `SELECT north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS terms
+FROM platform.release_activation_preparations
+WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+        [tenantId, environmentId, patch],
+      );
+      assert.equal(decisionTerms.rowCount, 1);
+      const terms = decisionTerms.rows[0].terms;
+      const decision = await review.approve(
+        terms.preparation,
+        actor.principalId,
+      );
+      assert.notEqual(decision.approver, actor.principalId);
+      assert.equal((await review.activate(patch)).status, 'activated');
+      const model = await active();
+      assert.equal(model.release, terms.candidate);
+      assert.notEqual(model.release, before.release);
+      assert.deepEqual(
+        model.flows.map((flow) => flow.settledStockOperationId),
+        [stock.takeOperationId],
+        'approved demand missing from the serving release',
+      );
+
+      const grant = planGrant(f, model.permissions);
+      for (const suffix of [
+        'read',
+        'create',
+        'lines_read',
+        'lines_create',
+        'action_open',
+      ]) {
+        await grant(ns + 'permission.' + local + '_' + suffix);
+      }
+      await grantStock(grant, stock);
+      const scope = [tenantId, environmentId, f.company];
+      await pool.query(
+        "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,'2000-01-01')",
+        scope,
+      );
+      await pool.query(
+        'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES ($1,$2,$3)',
+        scope,
+      );
+      const books = await enrolBuilderBooks(pool, scope, false);
+      const item = await createMaterial(f, handle);
+      await books.check('receipt', await staffPricedReceipt(f, handle, item));
+      const { create, invoke } = await staffStockCommands(f, handle);
+      const customer = await create('party', {
+        number: 'C-01',
+        name: 'Customer A',
+      });
+      const recordId = await create(
+        local,
+        { name: 'Order 1' },
+        { location: f.locationId, customer },
+      );
+      await create(
+        local + '_lines',
+        { description: 'Six pieces', line_number: '1', requested: '6' },
+        { parent: recordId, product: item },
+      );
+      await invoke(local + '_action_open', { recordId, expectedRevision: 1 });
+      await staffBookedIssue(f, handle, item, recordId, stock, books);
+    },
+    { drafts: true, initial },
   );
 });
