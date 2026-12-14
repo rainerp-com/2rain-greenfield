@@ -75,5 +75,4 @@ DECLARE
       CASE WHEN subject ? 'legalEntity' THEN 'AND r.legal_entity_id=s.legal_entity_id' ELSE '' END)
       INTO matched USING north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
         target,auth.revision,link->>'id',auth.invocation,released,measure->>'id';
-    IF matched IS NOT TRUE THEN RAISE EXCEPTION 'PROGRESS_ENDPOINT_UNAVAILABLE'; END IF; END LOOP;
-END $$;
+    IF matched IS NOT TRUE THEN RAISE EXCEPTION 'PROGRESS_ENDPOINT_UNAVAILABLE'; END IF; END LOOP; END $$;
