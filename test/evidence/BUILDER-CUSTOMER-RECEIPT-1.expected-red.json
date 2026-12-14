@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "BUILDER-CUSTOMER-RECEIPT-1",
+  "entries": [
+    {
+      "name": "staff-receipt-account",
+      "claim": "Post receipt amounts to undeposited funds.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": ": 'northstar.ledger:role.undeposited_funds';",
+      "replacement": ": 'northstar.ledger:role.cash';",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a customer receipt settles a posted invoice type through a named application"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a customer receipt settles a posted invoice type through a named application",
+          "expected": "the receipt posted to the wrong account role"
+        }
+      ]
+    },
+    {
+      "name": "staff-receipt-party",
+      "claim": "Require a readable customer before offering a receipt.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "const party = readable.find((r) => r.target === customer);",
+      "replacement": "const party = readable.find((r) => r.target === customer) ?? invoice;",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a customer receipt settles a posted invoice type through a named application"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a customer receipt settles a posted invoice type through a named application",
+          "expected": "a missing invoice or customer read still offered receipts"
+        }
+      ]
+    },
+    {
+      "name": "staff-receipt-approval",
+      "claim": "Replay only an exact pinned receipt change.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "return !!pinned && isDeepStrictEqual(pinned, patch);",
+      "replacement": "return !!pinned && (isDeepStrictEqual(pinned, patch) || isDeepStrictEqual(expected, patch));",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a customer receipt settles a posted invoice type through a named application"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a customer receipt settles a posted invoice type through a named application",
+          "expected": "receipt approval accepted an unpinned posting"
+        }
+      ]
+    },
+    {
+      "name": "staff-receipt-decision",
+      "claim": "Carry the chosen invoice through save and submit.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "type=\"hidden\" name=\"previewReceiptTarget\" value=\"${escapeHtml(receipt.target)}\"",
+      "replacement": "type=\"hidden\" name=\"previewReceiptTarget\" value=\"\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder carries the chosen invoice and receipt terms through save and review"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder carries the chosen invoice and receipt terms through save and review",
+          "expected": "the decision lost the receipt invoice type"
+        }
+      ]
+    }
+  ]
+}

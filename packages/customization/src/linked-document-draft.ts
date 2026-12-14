@@ -2,6 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   type V6AuthoredApplicationPackage,
   COMPANY_ACCESS_INDEX,
+  isOpenItemIssue,
+  bindOpenItems,
   normalizeApplicationPackage,
 } from '@north-star/canonical-model';
 import {
@@ -15,12 +17,14 @@ import {
   type StaffLineReference,
 } from '../../canonical-model/src/record-members.js';
 import {
+  catalogDefinition,
   draftLineBilling,
   lineBillingKey,
   lineBillingTargets,
 } from './document-generation-draft.js';
 import { isLineEntity, linkTarget } from './apply/editor.js';
 import {
+  isTenantId,
   lineTableEntityId,
   slug,
   recordTypeEntityId,
@@ -600,19 +604,23 @@ function documentModel(authored: unknown, change: CustomizationPatch) {
   return normalizeApplicationPackage(applied.authored);
 }
 
-// Compose a standard debit open item. The order and invoice have separate
-// lifecycles. Generating a draft never posts it or moves stock.
+// Both sides share a lifecycle and ledger-controlled figures. A debit
+// derives its amount from its lines. A credit has one entered amount.
 function receivableDocument(
   entity: string,
   label: string,
   target: string,
   prefix: string,
+  side: 'debit' | 'credit' = 'debit',
 ) {
   const id = (kind: string, local: string) =>
     entity.replace(':entity.', ':' + kind + '.') + '_' + local;
   const field = (local: string) => id('field', local);
   const currency = { kind: 'stored', fieldLabel: 'Currency' };
-  const revenue = 'northstar.ledger:role.revenue';
+  const role =
+    side === 'debit'
+      ? 'northstar.ledger:role.revenue'
+      : 'northstar.ledger:role.undeposited_funds';
   return [
     {
       kind: 'addRecordType',
@@ -624,6 +632,9 @@ function receivableDocument(
         { label: 'Currency', type: 'currency', required: true },
         { label: 'Number', type: 'text' },
         { label: 'Document date', type: 'date' },
+        ...(side === 'credit'
+          ? [{ label: 'Amount', type: 'money', currency }]
+          : []),
         ...['Subtotal', 'Total', 'Applied', 'Balance'].map((label) => ({
           label,
           type: 'money',
@@ -643,21 +654,25 @@ function receivableDocument(
         { label: 'Void', from: 'Open', to: 'Void' },
       ],
     },
-    {
-      kind: 'addLineTable',
-      entity,
-      label: 'Lines',
-      fields: [
-        { label: 'Item', type: 'text' },
-        { label: 'Amount', type: 'money', currency },
-      ],
-    },
+    ...(side === 'debit'
+      ? [
+          {
+            kind: 'addLineTable',
+            entity,
+            label: 'Lines',
+            fields: [
+              { label: 'Item', type: 'text' },
+              { label: 'Amount', type: 'money', currency },
+            ],
+          },
+        ]
+      : []),
     { kind: 'addLink', entity, label: 'Customer', target, required: true },
     {
       kind: 'declareOpenItem',
       entity,
       direction: 'receivable',
-      side: 'debit',
+      side,
       counterparty: id('relation', 'customer'),
       currencyField: field('currency'),
       numberField: field('number'),
@@ -666,10 +681,14 @@ function receivableDocument(
       totalField: field('total'),
       appliedField: field('applied'),
       balanceField: field('balance'),
-      lines: {
-        relation: id('relation', 'lines_parent'),
-        amountField: field('lines_amount'),
-      },
+      ...(side === 'debit'
+        ? {
+            lines: {
+              relation: id('relation', 'lines_parent'),
+              amountField: field('lines_amount'),
+            },
+          }
+        : { amountField: field('amount') }),
       states: {
         draft: id('state', 'draft'),
         open: id('state', 'open'),
@@ -684,10 +703,147 @@ function receivableDocument(
     {
       kind: 'declareOpenItemPosting',
       entity,
-      defaultRoleId: revenue,
-      allowedRoleIds: [revenue],
+      defaultRoleId: role,
+      allowedRoleIds: [role],
     },
   ];
+}
+
+/** Restrict payment targets to live, posted receivable types. Both ends
+ * must also be available as record links in the staff member's catalog. */
+export function staffReceiptTargets(
+  authored: unknown,
+  readable: readonly StaffLineReference[],
+) {
+  const model = catalogDefinition(authored);
+  if (model.languageVersion !== 'v6') return [];
+  const result = bindOpenItems(model);
+  if (result.status !== 'bound') return [];
+  const choices: {
+    target: string;
+    label: string;
+    customer: string;
+    customerLabel: string;
+  }[] = [];
+  for (const op of result.binding.operations.values()) {
+    if (!isOpenItemIssue(op)) continue;
+    const item = op.item;
+    if (
+      item.direction !== 'receivable' ||
+      item.side !== 'debit' ||
+      !item.posting ||
+      !isTenantId(item.entityId) ||
+      item.scale !== 2
+    )
+      continue;
+    const invoice = readable.find((r) => r.target === item.entityId);
+    const customer = model.relations.find(
+      (r) =>
+        r.relationId === item.counterpartyRelationId &&
+        r.lifecycle === 'active',
+    )?.targetEntity.targetId;
+    const party = readable.find((r) => r.target === customer);
+    if (!invoice || !party) continue;
+    choices.push({
+      target: invoice.target,
+      label: invoice.label,
+      customer: party.target,
+      customerLabel: party.label,
+    });
+  }
+  const key = (label: string) =>
+    label.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+  return choices.filter(
+    (c) =>
+      choices.filter((other) => key(other.label) === key(c.label)).length === 1,
+  );
+}
+
+export function draftCustomerReceipt(
+  authored: unknown,
+  label: string,
+  receipt: {
+    readonly target: string;
+    readonly applicationLabel: string;
+    readonly prefix: string;
+  },
+) {
+  const base = authored as V6AuthoredApplicationPackage;
+  if (
+    !base?.package?.namespace ||
+    !receipt ||
+    typeof receipt.prefix !== 'string' ||
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(receipt.prefix) ||
+    ![label, receipt.applicationLabel].every(
+      (name) => typeof name === 'string' && name.trim() && name.length <= 80,
+    )
+  )
+    return null;
+  const target = staffReceiptTargets(
+    authored,
+    staffLineReferenceTargets(authored),
+  ).find((t) => t.target === receipt.target);
+  if (!target) return null;
+  const entity = recordTypeEntityId(base.package.namespace, label.trim());
+  const application = recordTypeEntityId(
+    base.package.namespace,
+    receipt.applicationLabel.trim(),
+  );
+  if (entity === application) return null;
+  const link = application.replace(':entity.', ':relation.');
+  return {
+    kind: 'changeSet',
+    patches: [
+      ...receivableDocument(
+        entity,
+        label.trim(),
+        target.customer,
+        receipt.prefix,
+        'credit',
+      ),
+      {
+        kind: 'addRecordType',
+        label: receipt.applicationLabel.trim(),
+        companyOwnership: 'entityOwned',
+        companyAccessIndex: COMPANY_ACCESS_INDEX,
+        fields: [
+          { label: 'Name', type: 'text' },
+          { label: 'Amount', type: 'decimal', scale: 2 },
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity: application,
+        label: 'Receipt',
+        target: entity,
+        required: true,
+      },
+      {
+        kind: 'addLink',
+        entity: application,
+        label: 'Invoice',
+        target: target.target,
+        required: true,
+      },
+      {
+        kind: 'declareOpenItemApplication',
+        entity: application,
+        source: link + '_receipt',
+        target: link + '_invoice',
+        amountField: application.replace(':entity.', ':field.') + '_amount',
+      },
+    ],
+  };
+}
+
+function matchesPostedChange(
+  authored: unknown,
+  expected: CustomizationPatch,
+  patch: unknown,
+) {
+  const model = documentModel(authored, expected);
+  const pinned = model && pinCompiledPostings(expected, model);
+  return !!pinned && isDeepStrictEqual(pinned, patch);
 }
 
 /** Reconstruct from the few choices the signed-in Builder allows and compare
@@ -700,6 +856,30 @@ export function matchesLinkedDocument(
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
   const [header, link, lines, ...rest] = parsed.patch.patches;
+  if (header?.kind === 'addRecordType' && link?.kind === 'declareLifecycle') {
+    const [item, , application, , invoice] = rest;
+    if (
+      item?.kind !== 'declareOpenItem' ||
+      application?.kind !== 'addRecordType' ||
+      invoice?.kind !== 'addLink'
+    )
+      return false;
+    const expected = parseCustomizationPatch(
+      draftCustomerReceipt(authored, header.label, {
+        target: invoice.target,
+        applicationLabel: application.label,
+        prefix: item.numbering.prefix,
+      }),
+    );
+    return (
+      expected.status === 'parsed' &&
+      matchesPostedChange(
+        authored,
+        preparePatchForRecording(expected.patch),
+        patch,
+      )
+    );
+  }
   // Older proposals go directly to the line link. An additional header
   // reference has the new record as its source, never its lines.
   const first = rest[0];
@@ -826,9 +1006,7 @@ export function matchesLinkedDocument(
   if (invoice && expected) {
     // Saving pins the posting shape. Recompute it against the same base,
     // without using any supplied account mappings or shape as input.
-    const model = documentModel(authored, expected);
-    const pinned = model && pinCompiledPostings(expected, model);
-    return !!pinned && isDeepStrictEqual(pinned, patch);
+    return matchesPostedChange(authored, expected, patch);
   }
   return expected !== null && isDeepStrictEqual(expected, patch);
 }

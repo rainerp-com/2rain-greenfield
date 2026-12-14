@@ -1,6 +1,6 @@
 # BUILDER-DEMAND-INVOICE-1 — Publish a receivable with an owner-designed order
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #301](https://github.com/rainerp-com/2rain-greenfield/pull/301) at `b7ae26aee`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49246838659).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49223320192
 
 ## Claims

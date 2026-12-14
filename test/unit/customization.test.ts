@@ -50,6 +50,9 @@ import {
   applyCustomizationPatches,
   draftLayoutRevision,
   draftLinkedDocument,
+  draftCustomerReceipt,
+  staffLineReferenceTargets,
+  staffReceiptTargets,
   draftLineStock,
   lineStockTargets,
   matchesLinkedDocument,
@@ -5046,4 +5049,111 @@ test('a demand document bills only the chosen money column into a new receivable
       'accepted an invalid invoice choice',
     );
   }
+});
+test('a customer receipt settles a posted invoice type through a named application', () => {
+  const source = preparePatchForRecording(
+    patch(
+      draftLinkedDocument(
+        authored,
+        'northstar.app:entity.location',
+        'Dispatch orders',
+        'exactDecimal',
+        {
+          linesLabel: 'Entries',
+          valueLabel: 'Requested',
+          stock: 'demandAndTake',
+          reference: { label: 'Goods', target: 'northstar.app:entity.item' },
+          headerReference: {
+            label: 'Buyer',
+            target: 'northstar.app:entity.party',
+          },
+          columns: [{ label: 'Gross', format: 'money' }],
+          invoice: {
+            label: 'Customer bill',
+            prefix: 'CB',
+            amountLabel: 'Gross',
+          },
+        },
+      ),
+    ),
+  );
+  const result = applyCustomizationPatches(authored, [source], undefined, true);
+  assert.ok(result.status === 'applied');
+  const base = result.authored;
+  const target = 'northstar.app:entity.custom_customer_bill';
+  const options = {
+    target,
+    prefix: 'RC',
+    applicationLabel: 'Payment allocation',
+  };
+  const references = staffLineReferenceTargets(base);
+  const choices = staffReceiptTargets(base, references);
+  assert.deepEqual(
+    choices.map((c) => [c.target, c.customer]),
+    [[target, 'northstar.app:entity.party']],
+    'the posted invoice did not offer a receipt',
+  );
+  for (const id of [target, 'northstar.app:entity.party']) {
+    assert.deepEqual(
+      staffReceiptTargets(
+        base,
+        references.filter((r) => r.target !== id),
+      ),
+      [],
+      'a missing invoice or customer read still offered receipts',
+    );
+  }
+  const draft = draftCustomerReceipt(base, 'Customer receipt', options);
+  const change = preparePatchForRecording(patch(draft));
+  const next = applyCustomizationPatches(base, [change], undefined, true);
+  assert.ok(
+    next.status === 'applied',
+    JSON.stringify(next.status === 'applied' ? null : next),
+  );
+  const saved = pinCompiledPostings(
+    change,
+    normalizeApplicationPackage(next.authored),
+  );
+  assert.ok(saved?.kind === 'changeSet');
+  const posting = saved.patches.find(
+    (m) => m.kind === 'declareOpenItemPosting',
+  );
+  assert.equal(
+    posting?.defaultRoleId,
+    'northstar.ledger:role.undeposited_funds',
+    'the receipt posted to the wrong account role',
+  );
+  const apply = saved.patches.at(-1);
+  assert.ok(apply?.kind === 'declareOpenItemApplication');
+  assert.equal(
+    apply.target,
+    'northstar.app:relation.custom_payment_allocation_invoice',
+  );
+  assert.ok(
+    matchesLinkedDocument(base, saved),
+    'a saved receipt could not be approved',
+  );
+  assert.equal(
+    matchesLinkedDocument(base, change),
+    false,
+    'receipt approval accepted an unpinned posting',
+  );
+  assert.equal(
+    matchesLinkedDocument(base, {
+      ...saved,
+      patches: saved.patches.map((m) =>
+        m === apply ? { ...apply, target: apply.source } : m,
+      ),
+    }),
+    false,
+    'a receipt could apply to itself',
+  );
+  assert.equal(
+    draftCustomerReceipt(base, 'Customer receipt', {
+      ...options,
+      target: 'northstar.app:entity.party',
+    }),
+    null,
+  );
+  assert.equal(draftCustomerReceipt(base, 'Payment allocation', options), null);
 });
