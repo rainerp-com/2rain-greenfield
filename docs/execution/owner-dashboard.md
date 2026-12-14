@@ -1,6 +1,6 @@
 # Can an owner build the ERP from reusable blocks?
 
-**14 December 2026 · Engineering snapshot** · [Main at 2796d018b](https://github.com/rainerp-com/2rain-greenfield/tree/2796d018b2c7c7bf1778751b997a17ac8ef14e6b) · [Cost of sales for configured demand](https://github.com/rainerp-com/2rain-greenfield/pull/298) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49214111627)
+**14 December 2026 · Engineering snapshot** · [Main at c399ca84a](https://github.com/rainerp-com/2rain-greenfield/tree/c399ca84a7e327810a0c14ad9705f8a0a471063a) · [Signed-in stock journals](https://github.com/rainerp-com/2rain-greenfield/pull/299) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49221682381)
 
 **0 of 2 commercial cycles complete from blank.** In a branch test, a signed-in owner designed a sale, invoice, receipt and payment allocation. Staff shipped in two parts and collected **CAD 33.06**. Both balances reached zero. The test still supplied the purchase route, accounts, permissions and stock posting setup. Reservations and customer refunds need separate proof.
 
@@ -19,7 +19,7 @@
 
 **[An owner chose the invoice amount in Customize](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49222463167/job/151427897083).** In a branch test, the owner selected Charge over Discount. A different test account approved the design. Staff issued four of six units, then billed the full **CAD 33.06** line charge to the selected customer. The journal debited receivables and credited revenue by that amount. Two units remained committed. Retrying added no invoice or journal. This earlier check stopped before collection. The [four checks on the invoice choices](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49222343286) passed.
 
-**[The split issue passed the full branch checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49218523611).** The earlier [signed-in stock journal change](https://github.com/rainerp-com/2rain-greenfield/pull/299) is in the merge queue.
+**[The split issue passed the full branch checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49218523611).** The earlier signed-in stock journal change has landed. Merged in [PR #299](https://github.com/rainerp-com/2rain-greenfield/pull/299) at `c399ca84a`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49221682381).
 
 **[Six units went out as four, then two](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49216035284/job/151406663314).** The owner named a required line field “Batch size” and set it to four. With ten in stock, the first confirmation left six on hand and two committed. The next left four on hand and none committed. A third attempt was refused. Returning the first slip restored CAD 10.00 and the second restored CAD 5.00. Each return reversed its own posting. The limit comes from each order line. Staff still return a whole slip at a time.
 
