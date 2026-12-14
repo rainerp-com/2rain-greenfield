@@ -1,6 +1,6 @@
 # BUILDER-STAFF-BOOKS-1 — Post stock cost from a signed-in demand design
 
-Status: Local checks passed. Hosted checks pending.
+Status: Merged in [PR #299](https://github.com/rainerp-com/2rain-greenfield/pull/299) at `c399ca84a`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49221682381).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49212897140
 
 ## Claims
