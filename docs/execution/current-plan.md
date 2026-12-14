@@ -23,7 +23,9 @@ Older plans keep their original behavior.
 **Moving average cost on demand.** Merged in [PR #297](https://github.com/rainerp-com/2rain-greenfield/pull/297) at `748a65b89`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49206429309). The [explicit choice](packets/BUILDER-VALUED-DEMAND-1.md)
 passed signed-in publication with unpriced opening stock. The installed design used a supplied
 purchase order and a posted receipt at CAD 2.50. Six units carried CAD 15.00 of cost against a
-CAD 33.06 customer payment. The confirmed return restored the cost and quantity. The [configured issue and return](packets/BUILDER-ISSUE-BOOKS-1.md)
+CAD 33.06 customer payment. The confirmed return restored the cost and quantity.
+
+**Stock journals on demand.** Merged in [PR #298](https://github.com/rainerp-com/2rain-greenfield/pull/298) at `2796d018b`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49214111627). The [configured issue and return](packets/BUILDER-ISSUE-BOOKS-1.md)
 also balanced inventory and cost of sales in an enrolled company after administrator setup.
 Keep the quantity-only choice.
 
