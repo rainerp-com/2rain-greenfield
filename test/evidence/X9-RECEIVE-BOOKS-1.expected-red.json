@@ -163,6 +163,60 @@
           "expected": "each confirmation must book exactly one balanced journal from its own frozen value"
         }
       ]
+    },
+    {
+      "name": "receipt-books-price",
+      "claim": "Compare held unit costs to the consumed grant even with unchanged amounts.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "WHERE f.changed_cost OR (f.effect='shipment'",
+      "replacement": "WHERE false OR (f.effect='shipment'",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "reconciliation missed a changed held price with unchanged cents"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-decision",
+      "claim": "Compare held receipt totals with the original accounting decision.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "OR f.actual_receipt GROUP BY",
+      "replacement": "OR false GROUP BY",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "reconciliation missed a changed held outcome"
+        }
+      ]
+    },
+    {
+      "name": "receipt-books-release",
+      "claim": "Prevent posting a held receipt with a damaged component.",
+      "file": "db/migrations/0169_document_receipt_books.sql",
+      "original": "a.transaction_id)=(t,e,c,tx) AND a.reviewed->>'effect'='receive')",
+      "replacement": "a.transaction_id)=(t,e,c,tx) AND false)",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"],
+        "namePattern": "an enabled priced receipt books one clearing credit and funds a reconciled issue"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an enabled priced receipt books one clearing credit and funds a reconciled issue",
+          "expected": "release accepted a changed held receipt component"
+        }
+      ]
     }
   ]
 }
