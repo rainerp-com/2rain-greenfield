@@ -43,9 +43,12 @@ selected line amount while two units remained outstanding.
 **Collect on the same published sale.** Merged in [PR #302](https://github.com/rainerp-com/2rain-greenfield/pull/302) at `31ddb6d8e`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49259355619). A second [receipt proposal](packets/BUILDER-CUSTOMER-RECEIPT-1.md)
 linked the payment to the new invoice. The test recorded CAD 33.06 and applied it separately.
 
-**Settle a supplier expense.** A [separate signed-in proposal](packets/BUILDER-SUPPLIER-SETTLEMENT-1.md)
+**Settle a supplier expense.** Merged in [PR #303](https://github.com/rainerp-com/2rain-greenfield/pull/303) at `9987e74c5`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49271685042). A [separate signed-in proposal](packets/BUILDER-SUPPLIER-SETTLEMENT-1.md)
 created a bill and payment. Applying CAD 12.34 and CAD 20.13 cleared CAD 32.47.
-Next, capture the delivered rate independently of the order and connect receipts to stock.
+
+**Capture the delivered rate.** A [priced progress entry](packets/BUILDER-PROGRESS-RATE-1.md)
+keeps the rate and currency separate from the original line. The quantity claim is reversible.
+Next, bind an actual receipt cost through posting and reconciliation.
 The accounting setup, permissions and reversal of customer payments still need owner verification.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
