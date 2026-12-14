@@ -7,6 +7,7 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { actualReceiptBooks } from './actual-receipt-books.js';
+import { checkPostedSource } from './match-posted-source.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffDocumentGateway } from './staff-document-stock.js';
 import { planningSession, planGrant } from './staff-planning-session.js';
@@ -641,7 +642,20 @@ export async function staffFreshInflow(
     first.trust,
     'retry created another stock transaction',
   );
-  if (books) await checkJournal();
+  if (books) {
+    await checkJournal();
+    assert.ok(sourceLine);
+    await checkPostedSource(pool, {
+      tenant: tenantId,
+      environment: environmentId,
+      company: f.company,
+      order: origin,
+      orderLine: sourceLine,
+      delivery: recordId,
+      deliveryLine: lineId,
+      item,
+    });
+  }
   await assert.rejects(
     edit(2, '6'),
     { code: 'MODULE_OPERATION_PRECONDITION_REFUSED' },
