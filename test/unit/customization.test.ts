@@ -51,6 +51,7 @@ import {
   draftLayoutRevision,
   draftLinkedDocument,
   draftCustomerReceipt,
+  draftSupplierSettlement,
   staffLineReferenceTargets,
   staffReceiptTargets,
   draftLineStock,
@@ -5156,4 +5157,121 @@ test('a customer receipt settles a posted invoice type through a named applicati
     null,
   );
   assert.equal(draftCustomerReceipt(base, 'Payment allocation', options), null);
+});
+test('a supplier expense uses separate bill, cash payment and allocation declarations', () => {
+  const choice = {
+    target: 'northstar.app:entity.party',
+    prefix: 'SB',
+    paymentLabel: 'Supplier payment',
+    paymentPrefix: 'SP',
+    applicationLabel: 'Supplier allocation',
+  };
+  const make = (changes: Partial<typeof choice> = {}) =>
+    draftSupplierSettlement(authored, 'Supplier bill', {
+      ...choice,
+      ...changes,
+    });
+  const change = preparePatchForRecording(patch(make()));
+  assert.ok(change.kind === 'changeSet');
+  const items = change.patches.filter((m) => m.kind === 'declareOpenItem');
+  assert.deepEqual(
+    items.map((item) => [
+      item.direction,
+      item.side,
+      item.numbering.prefix,
+      item.counterparty,
+    ]),
+    [
+      [
+        'payable',
+        'debit',
+        'SB',
+        'northstar.app:relation.custom_supplier_bill_supplier',
+      ],
+      [
+        'payable',
+        'credit',
+        'SP',
+        'northstar.app:relation.custom_supplier_payment_supplier',
+      ],
+    ],
+    'incorrect supplier terms',
+  );
+  const roles = change.patches.filter(
+    (m) => m.kind === 'declareOpenItemPosting',
+  );
+  assert.deepEqual(
+    roles.map((m) => [m.defaultRoleId, ...m.allowedRoleIds]),
+    ['expense', 'cash'].map((name) =>
+      Array(2).fill('northstar.ledger:role.' + name),
+    ),
+    'incorrect supplier posting roles',
+  );
+  assert.deepEqual(
+    change.patches.at(-1),
+    {
+      kind: 'declareOpenItemApplication',
+      entity: 'northstar.app:entity.custom_supplier_allocation',
+      source: 'northstar.app:relation.custom_supplier_allocation_payment',
+      target: 'northstar.app:relation.custom_supplier_allocation_bill',
+      amountField: 'northstar.app:field.custom_supplier_allocation_amount',
+    },
+    'supplier allocation missing the chosen endpoints',
+  );
+  const applied = applyCustomizationPatches(
+    authored,
+    [change],
+    undefined,
+    true,
+  );
+  assert.ok(
+    applied.status === 'applied',
+    JSON.stringify(applied.status === 'applied' ? null : applied),
+  );
+  const saved = pinCompiledPostings(
+    change,
+    normalizeApplicationPackage(applied.authored),
+  );
+  assert.ok(saved?.kind === 'changeSet');
+  assert.ok(
+    matchesLinkedDocument(authored, saved),
+    'supplier approval did not reproduce both posting pins',
+  );
+  for (const role of roles) {
+    const edited: unknown = {
+      ...saved,
+      patches: saved.patches.map((m) =>
+        m.kind === 'declareOpenItemPosting' && m.entity === role.entity
+          ? role
+          : m,
+      ),
+    };
+    assert.equal(
+      matchesLinkedDocument(authored, edited),
+      false,
+      'approval accepted a missing supplier posting pin',
+    );
+  }
+  const otherParty = {
+    ...saved,
+    patches: saved.patches.map((m) =>
+      m.kind === 'addLink' &&
+      m.entity === 'northstar.app:entity.custom_supplier_payment'
+        ? { ...m, target: 'northstar.app:entity.item' }
+        : m,
+    ),
+  };
+  assert.equal(
+    matchesLinkedDocument(authored, otherParty),
+    false,
+    'approval let payment change counterparty type',
+  );
+  for (const invalid of [
+    { prefix: 'SP' },
+    { target: 'northstar.app:entity.missing' },
+    { paymentLabel: 'Supplier bill' },
+    { applicationLabel: 'Supplier payment' },
+    { paymentPrefix: '-' },
+  ])
+    assert.equal(make(invalid), null, 'accepted invalid supplier terms');
 });

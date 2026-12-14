@@ -419,7 +419,7 @@ export function draftLinkedDocument(
         ...order,
         patches: [
           ...order.patches,
-          ...receivableDocument(
+          ...openDocument(
             bill,
             invoice.label.trim(),
             headerReference.target,
@@ -606,19 +606,25 @@ function documentModel(authored: unknown, change: CustomizationPatch) {
 
 // Both sides share a lifecycle and ledger-controlled figures. A debit
 // derives its amount from its lines. A credit has one entered amount.
-function receivableDocument(
+function openDocument(
   entity: string,
   label: string,
   target: string,
   prefix: string,
   side: 'debit' | 'credit' = 'debit',
+  direction: 'receivable' | 'payable' = 'receivable',
 ) {
   const id = (kind: string, local: string) =>
     entity.replace(':entity.', ':' + kind + '.') + '_' + local;
   const field = (local: string) => id('field', local);
   const currency = { kind: 'stored', fieldLabel: 'Currency' };
-  const role =
-    side === 'debit'
+  const supplier = direction === 'payable';
+  const party = supplier ? 'Supplier' : 'Customer';
+  const role = supplier
+    ? side === 'debit'
+      ? 'northstar.ledger:role.expense'
+      : 'northstar.ledger:role.cash'
+    : side === 'debit'
       ? 'northstar.ledger:role.revenue'
       : 'northstar.ledger:role.undeposited_funds';
   return [
@@ -667,13 +673,13 @@ function receivableDocument(
           },
         ]
       : []),
-    { kind: 'addLink', entity, label: 'Customer', target, required: true },
+    { kind: 'addLink', entity, label: party, target, required: true },
     {
       kind: 'declareOpenItem',
       entity,
-      direction: 'receivable',
+      direction,
       side,
-      counterparty: id('relation', 'customer'),
+      counterparty: id('relation', slug(party)),
       currencyField: field('currency'),
       numberField: field('number'),
       documentDateField: field('document_date'),
@@ -790,48 +796,135 @@ export function draftCustomerReceipt(
     receipt.applicationLabel.trim(),
   );
   if (entity === application) return null;
-  const link = application.replace(':entity.', ':relation.');
   return {
     kind: 'changeSet',
     patches: [
-      ...receivableDocument(
+      ...openDocument(
         entity,
         label.trim(),
         target.customer,
         receipt.prefix,
         'credit',
       ),
-      {
-        kind: 'addRecordType',
-        label: receipt.applicationLabel.trim(),
-        companyOwnership: 'entityOwned',
-        companyAccessIndex: COMPANY_ACCESS_INDEX,
-        fields: [
-          { label: 'Name', type: 'text' },
-          { label: 'Amount', type: 'decimal', scale: 2 },
-        ],
-      },
-      {
-        kind: 'addLink',
-        entity: application,
-        label: 'Receipt',
-        target: entity,
-        required: true,
-      },
-      {
-        kind: 'addLink',
-        entity: application,
-        label: 'Invoice',
-        target: target.target,
-        required: true,
-      },
-      {
-        kind: 'declareOpenItemApplication',
-        entity: application,
-        source: link + '_receipt',
-        target: link + '_invoice',
-        amountField: application.replace(':entity.', ':field.') + '_amount',
-      },
+      ...applicationDocument(
+        application,
+        receipt.applicationLabel.trim(),
+        entity,
+        target.target,
+        'Receipt',
+        'Invoice',
+      ),
+    ],
+  };
+}
+
+function applicationDocument(
+  application: string,
+  label: string,
+  credit: string,
+  debit: string,
+  sourceLink: string,
+  targetLink: string,
+) {
+  const link = application.replace(':entity.', ':relation.');
+  return [
+    {
+      kind: 'addRecordType',
+      label: label,
+      companyOwnership: 'entityOwned',
+      companyAccessIndex: COMPANY_ACCESS_INDEX,
+      fields: [
+        { label: 'Name', type: 'text' },
+        { label: 'Amount', type: 'decimal', scale: 2 },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: application,
+      label: sourceLink,
+      target: credit,
+      required: true,
+    },
+    {
+      kind: 'addLink',
+      entity: application,
+      label: targetLink,
+      target: debit,
+      required: true,
+    },
+    {
+      kind: 'declareOpenItemApplication',
+      entity: application,
+      source: link + '_' + slug(sourceLink),
+      target: link + '_' + slug(targetLink),
+      amountField: application.replace(':entity.', ':field.') + '_amount',
+    },
+  ];
+}
+
+export interface StaffPayableChoice {
+  readonly target: string;
+  readonly prefix: string;
+  readonly paymentLabel: string;
+  readonly paymentPrefix: string;
+  readonly applicationLabel: string;
+}
+
+// A separately entered expense. No order, receipt, stock or bank operation
+// is inferred from a supplier link. Application is a third explicit action.
+export function draftSupplierSettlement(
+  authored: unknown,
+  label: string,
+  choice: StaffPayableChoice,
+) {
+  const ns = (authored as V6AuthoredApplicationPackage | null)?.package
+    ?.namespace;
+  if (
+    !ns ||
+    !choice ||
+    ![label, choice.paymentLabel, choice.applicationLabel].every(
+      (value) =>
+        typeof value === 'string' && value.trim() && value.length <= 80,
+    ) ||
+    ![choice.prefix, choice.paymentPrefix].every(
+      (value) =>
+        typeof value === 'string' && /^[A-Z][A-Z0-9]{0,7}$/u.test(value),
+    ) ||
+    choice.prefix === choice.paymentPrefix ||
+    !staffLineReferenceTargets(authored).some((t) => t.target === choice.target)
+  )
+    return null;
+  const bill = recordTypeEntityId(ns, label.trim());
+  const payment = recordTypeEntityId(ns, choice.paymentLabel.trim());
+  const allocation = recordTypeEntityId(ns, choice.applicationLabel.trim());
+  if (new Set([bill, payment, allocation]).size !== 3) return null;
+  return {
+    kind: 'changeSet',
+    patches: [
+      ...openDocument(
+        bill,
+        label.trim(),
+        choice.target,
+        choice.prefix,
+        'debit',
+        'payable',
+      ),
+      ...openDocument(
+        payment,
+        choice.paymentLabel.trim(),
+        choice.target,
+        choice.paymentPrefix,
+        'credit',
+        'payable',
+      ),
+      ...applicationDocument(
+        allocation,
+        choice.applicationLabel.trim(),
+        payment,
+        bill,
+        'Payment',
+        'Bill',
+      ),
     ],
   };
 }
@@ -857,6 +950,36 @@ export function matchesLinkedDocument(
     return false;
   const [header, link, lines, ...rest] = parsed.patch.patches;
   if (header?.kind === 'addRecordType' && link?.kind === 'declareLifecycle') {
+    // The expense proposal starts with a lined debit, then an entered
+    // credit and their allocation. Derive both posting pins independently.
+    if (lines?.kind === 'addLineTable') {
+      const [supplier, bill, , payment, , , credit, , allocation] = rest;
+      if (
+        supplier?.kind !== 'addLink' ||
+        bill?.kind !== 'declareOpenItem' ||
+        payment?.kind !== 'addRecordType' ||
+        credit?.kind !== 'declareOpenItem' ||
+        allocation?.kind !== 'addRecordType'
+      )
+        return false;
+      const expected = parseCustomizationPatch(
+        draftSupplierSettlement(authored, header.label, {
+          target: supplier.target,
+          prefix: bill.numbering.prefix,
+          paymentLabel: payment.label,
+          paymentPrefix: credit.numbering.prefix,
+          applicationLabel: allocation.label,
+        }),
+      );
+      return (
+        expected.status === 'parsed' &&
+        matchesPostedChange(
+          authored,
+          preparePatchForRecording(expected.patch),
+          patch,
+        )
+      );
+    }
     const [item, , application, , invoice] = rest;
     if (
       item?.kind !== 'declareOpenItem' ||

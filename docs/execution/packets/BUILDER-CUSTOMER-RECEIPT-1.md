@@ -1,6 +1,6 @@
 # BUILDER-CUSTOMER-RECEIPT-1 — Publish a customer receipt and apply it to a chosen invoice
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #302](https://github.com/rainerp-com/2rain-greenfield/pull/302) at `31ddb6d8e`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49259355619).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49235509095
 
 ## Claims
