@@ -416,6 +416,7 @@ async function handleRequest(
     const payable = previewPayable(form);
     const stock = form.previewStock;
     const progressLabel = form.previewProgress?.trim();
+    const progressRateLabel = form.previewProgressRate?.trim();
     const stockLimitLabel = form.previewStockLimit?.trim();
     const document =
       form.previewLines !== undefined && form.previewValue !== undefined
@@ -423,6 +424,7 @@ async function handleRequest(
             linesLabel: form.previewLines,
             valueLabel: form.previewValue,
             ...(progressLabel && { progressLabel }),
+            ...(progressRateLabel && { progressRateLabel }),
             ...(stockLimitLabel && { stockLimitLabel }),
             ...(extra?.invoice && { invoice: extra.invoice }),
             ...(extra?.columns.length && { columns: extra.columns }),
@@ -458,6 +460,10 @@ async function handleRequest(
               (stock !== 'demandAndTake' &&
                 stock !== 'demandAndTakeWithCost'))) ||
           (!stockLimitLabel && !previewOnly))) ||
+      (form.previewProgressRate !== undefined &&
+        (!document ||
+          form.previewProgressRate.length > 80 ||
+          (progressRateLabel ? !progressLabel : !previewOnly))) ||
       (form.previewProgress !== undefined &&
         (!document ||
           form.previewProgress.length > 80 ||
@@ -478,6 +484,7 @@ async function handleRequest(
           (document ? 2 : 0) +
           (stock === undefined ? 0 : 1) +
           (form.previewProgress === undefined ? 0 : 1) +
+          (form.previewProgressRate === undefined ? 0 : 1) +
           (form.previewStockLimit === undefined ? 0 : 1) +
           extra.invoiceFields +
           (receipt ? 3 : 0) +
@@ -1346,6 +1353,7 @@ const lineControlNames = [
   'previewLinkLabel',
   'previewStock',
   'previewProgress',
+  'previewProgressRate',
   'previewStockLimit',
   'previewInvoice',
   'previewInvoiceAmount',

@@ -5275,3 +5275,114 @@ test('a supplier expense uses separate bill, cash payment and allocation declara
   ])
     assert.equal(make(invalid), null, 'accepted invalid supplier terms');
 });
+test('progress can capture an independent exact unit rate and currency on either plan', () => {
+  const choices = {
+    linesLabel: 'Entries',
+    valueLabel: 'Ordered',
+    reference: { label: 'Material', target: 'northstar.app:entity.item' },
+    progressLabel: 'Intake',
+    progressRateLabel: 'Received rate',
+    stock: 'supply',
+  } as const;
+  const make = (options: Parameters<typeof draftLinkedDocument>[4]) =>
+    draftLinkedDocument(
+      authored,
+      'northstar.app:entity.location',
+      'Requests',
+      'exactDecimal',
+      options,
+    );
+  for (const stock of ['supply', 'demand'] as const) {
+    const saved = preparePatchForRecording(patch(make({ ...choices, stock })));
+    assert.ok(saved.kind === 'changeSet');
+    const record = saved.patches.at(-4);
+    const lines = saved.patches.at(-3);
+    assert.ok(
+      record?.kind === 'addRecordType' && lines?.kind === 'addLineTable',
+    );
+    assert.deepEqual(
+      record.fields[1],
+      { label: 'Currency', type: 'currency', required: true },
+      'the progress header lost its own currency',
+    );
+    assert.deepEqual(
+      lines.fields[2],
+      {
+        label: 'Received rate',
+        type: 'exactDecimal',
+        precision: 38,
+        scale: 18,
+        required: true,
+      },
+      'the selected progress rate lost precision',
+    );
+    assert.ok(
+      matchesLinkedDocument(authored, saved),
+      'the chosen progress rate could not be reproduced',
+    );
+    const persisted = applyCustomizationPatches(
+      authored,
+      [saved],
+      undefined,
+      true,
+    );
+    assert.ok(
+      persisted.status === 'applied',
+      JSON.stringify(persisted.status === 'applied' ? null : persisted),
+    );
+    for (const wrong of [
+      { ...record, fields: record.fields.slice(0, 1) },
+      {
+        ...lines,
+        fields: lines.fields.map((c, i) => (i === 2 ? { ...c, scale: 2 } : c)),
+      },
+    ]) {
+      assert.equal(
+        matchesLinkedDocument(authored, {
+          ...saved,
+          patches: saved.patches.map((m) =>
+            m.kind === wrong.kind && (m === record || m === lines) ? wrong : m,
+          ),
+        }),
+        false,
+        'approval accepted different progress terms',
+      );
+    }
+  }
+  for (const label of [
+    '  ',
+    'Unit',
+    'Quantity',
+    'Line number',
+    'Origin',
+    'x'.repeat(81),
+  ]) {
+    assert.equal(
+      make({ ...choices, progressRateLabel: label }),
+      null,
+      'expected an independent rate label',
+    );
+  }
+  const plain = {
+    linesLabel: choices.linesLabel,
+    valueLabel: choices.valueLabel,
+    reference: choices.reference,
+    stock: choices.stock,
+  };
+  assert.equal(
+    make({ ...plain, progressRateLabel: 'Rate' }),
+    null,
+    'accepted rate without progress',
+  );
+  const old = preparePatchForRecording(
+    patch(make({ ...plain, progressLabel: 'Intake' })),
+  );
+  assert.ok(old.kind === 'changeSet' && matchesLinkedDocument(authored, old));
+  const header = old.patches.at(-4);
+  const entries = old.patches.at(-3);
+  assert.ok(
+    header?.kind === 'addRecordType' && entries?.kind === 'addLineTable',
+  );
+  assert.equal(header.fields.length, 1);
+  assert.equal(entries.fields.length, 2);
+});

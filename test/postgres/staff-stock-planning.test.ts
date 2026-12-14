@@ -237,6 +237,8 @@ test('an owner publishes independent supply and demand plans through signed-in d
         }
         const progressLabel = direction === 'supply' ? 'Intake' : 'Dispatch';
         if (!combinedPlan) form.set('previewProgress', progressLabel);
+        if (direction === 'supply')
+          form.set('previewProgressRate', 'Received rate');
         const proposal = await visit(builder, form);
         assert.equal(
           proposal.status,
@@ -259,7 +261,17 @@ test('an owner publishes independent supply and demand plans through signed-in d
               step + ' accepted a change to the chosen cost method',
             );
           }
+          if (direction === 'supply') {
+            const changedRate = new URLSearchParams(form);
+            changedRate.set('previewProgressRate', 'Other rate');
+            assert.equal(
+              (await visit(builder, changedRate)).status,
+              409,
+              step + ' accepted a changed progress rate field',
+            );
+          }
           const untracked = new URLSearchParams(form);
+          untracked.delete('previewProgressRate');
           if (combinedPlan) untracked.set('previewStock', 'demand');
           else untracked.delete('previewProgress');
           assert.equal(
@@ -272,6 +284,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
           );
           const whole = new URLSearchParams(form);
           whole.delete('previewProgress');
+          whole.delete('previewProgressRate');
           whole.set('previewType', 'number');
           assert.equal(
             (await visit(builder, whole)).status,
@@ -369,6 +382,35 @@ test('an owner publishes independent supply and demand plans through signed-in d
           });
           assert.deepEqual(tracked.ids, stock);
         } else {
+          const headerFields = parts.at(-4).fields;
+          const entryFields = parts.at(-3).fields;
+          if (direction === 'supply') {
+            assert.deepEqual(headerFields.at(-1), {
+              label: 'Currency',
+              type: 'currency',
+              required: true,
+            });
+            assert.deepEqual(
+              entryFields.at(-1),
+              {
+                label: 'Received rate',
+                type: 'exactDecimal',
+                precision: 38,
+                scale: 18,
+                required: true,
+              },
+              'the reviewed intake lost its chosen rate',
+            );
+          } else {
+            assert.deepEqual(
+              headerFields.map((field: { label: string }) => field.label),
+              ['Name'],
+            );
+            assert.deepEqual(
+              entryFields.map((field: { label: string }) => field.label),
+              ['Quantity', 'Unit'],
+            );
+          }
           assert.equal(
             tracked.entity,
             'northstar.app:entity.custom_' + progressLabel.toLowerCase(),
@@ -441,6 +483,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
           'create',
           'lines_read',
           'lines_create',
+          ...(local === 'custom_intake' ? ['lines_update'] : []),
           ...(local === incoming || local === outgoing || local === issuePlan
             ? [
                 'action_open',
@@ -625,7 +668,46 @@ test('an owner publishes independent supply and demand plans through signed-in d
         ['custom_dispatch', demand],
       ] as const) {
         const recordId = randomUUID(),
+          lineId = randomUUID(),
           line = local + '_lines';
+        const priced = local === 'custom_intake';
+        const rate = '3.375000000000000001';
+        const rateId = ns + 'field.' + line + '_received_rate';
+        const correction = () =>
+          invoke(line + '_update', {
+            recordId: lineId,
+            expectedRevision: 1,
+            patch: { [rateId]: '3.5' },
+          });
+        const storedRate = async (expectedRate = rate) => {
+          const table = (id: string) =>
+            'north_star_module.' +
+            physicalNameFor('table', ns + 'entity.' + id);
+          const link = (id: string) =>
+            physicalNameFor(
+              'column',
+              ns + 'relation.' + line + '_' + id + '/target-record-id',
+            );
+          const currency = physicalNameFor(
+            'column',
+            ns + 'field.' + local + '_currency',
+          );
+          const value = physicalNameFor('column', rateId);
+          const result = await pool.query(
+            `SELECT h.${currency} AS currency,l.${link('origin')} AS origin, trim_scale(l.${value})::text AS rate
+             FROM ${table(local)} h JOIN ${table(line)} l
+               ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.${link('parent')}) =
+                  (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
+             WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.legal_entity_id=$3
+               AND h.record_id=$4 AND l.record_id=$5 AND h.archived_at IS NULL AND l.archived_at IS NULL`,
+            [tenantId, environmentId, f.company, recordId, lineId],
+          );
+          assert.deepEqual(
+            result.rows,
+            [{ currency: 'CAD', origin: source.lineId, rate: expectedRate }],
+            'the progress rate, currency or source line changed',
+          );
+        };
         const allocated = async () =>
           (
             await pool.query(
@@ -636,13 +718,17 @@ test('an owner publishes independent supply and demand plans through signed-in d
         await invoke(local + '_create', {
           recordId,
           legalEntityId: f.company,
-          values: { [ns + 'field.' + local + '_name']: 'Partial' },
+          values: {
+            [ns + 'field.' + local + '_name']: 'Partial',
+            ...(priced ? { [ns + 'field.' + local + '_currency']: 'CAD' } : {}),
+          },
           relations: {},
         });
         await invoke(line + '_create', {
-          recordId: randomUUID(),
+          recordId: lineId,
           legalEntityId: f.company,
           values: {
+            ...(priced ? { [rateId]: rate } : {}),
             [ns + 'field.' + line + '_unit']: 'EA',
             [ns + 'field.' + line + '_quantity']: '2.000000001',
             [ns + 'field.' + line + '_line_number']: '1',
@@ -657,6 +743,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
           '0',
           'a draft consumed part of the source',
         );
+        if (priced) await storedRate();
         await invoke(local + '_action_confirm', {
           recordId,
           expectedRevision: 1,
@@ -666,6 +753,14 @@ test('an owner publishes independent supply and demand plans through signed-in d
           '2.000000001',
           'confirmation did not count the exact partial quantity',
         );
+        if (priced) {
+          await storedRate();
+          await assert.rejects(correction(), {
+            code: 'MODULE_OPERATION_PRECONDITION_REFUSED',
+          });
+          await storedRate();
+          assert.equal(await allocated(), '2.000000001');
+        }
         await check(10.75, 6.125);
         await invoke(local + '_action_reopen', {
           recordId,
@@ -676,6 +771,14 @@ test('an owner publishes independent supply and demand plans through signed-in d
           '0',
           'reopening did not undo the allocation',
         );
+        if (priced) {
+          await storedRate();
+          // Use the identical staff command and line revision to distinguish
+          // the confirmed parent guard from a missing grant or stale line.
+          await correction();
+          await storedRate('3.5');
+          assert.equal(await allocated(), '0');
+        }
       }
       await invoke(outgoing + '_action_cancel', {
         recordId: demand.recordId,
