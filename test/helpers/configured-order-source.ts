@@ -31,9 +31,10 @@ const customStockFields = {
   },
 };
 
+export const customReceiptCost = 'northstar.app:field.custom_received_rate';
 export function configuredOrderSource(
   withReceiptBooks = false,
-  lineFields: 'supplied' | 'renamed' = 'supplied',
+  lineFields: 'supplied' | 'renamed' | 'priced' = 'supplied',
 ) {
   let authored = JSON.stringify(composedApplicationDefinition());
   for (const [i, [name]] of members.entries())
@@ -41,9 +42,17 @@ export function configuredOrderSource(
       JSON.stringify(operation(name)),
       JSON.stringify(configured(i)),
     );
-  if (lineFields === 'renamed') {
+  const pricedFields = {
+    ...customStockFields.goods_receipt_line,
+    unit_cost: customReceiptCost,
+  };
+  if (lineFields !== 'supplied') {
+    const selected =
+      lineFields === 'priced'
+        ? { goods_receipt_line: pricedFields }
+        : customStockFields;
     // Rewrite authored references together, before the compiler generates storage.
-    for (const [line, fields] of Object.entries(customStockFields))
+    for (const [line, fields] of Object.entries(selected))
       for (const [slot, id] of Object.entries(fields))
         authored = authored.replaceAll(
           JSON.stringify(`northstar.app:field.${line}_${slot}`),
@@ -76,6 +85,15 @@ export function configuredOrderSource(
         bindingVersion: 'orderAction/v2',
         action: 'post',
         stockLineFields: { ...stockLineFields },
+      };
+  }
+
+  if (lineFields === 'priced') {
+    app.operations.find((op) => op.operationId === configured(0))!.orderAction =
+      {
+        bindingVersion: 'orderAction/v3',
+        action: 'post',
+        stockLineFields: pricedFields,
       };
   }
 

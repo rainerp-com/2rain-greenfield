@@ -2126,3 +2126,117 @@ test('released stock fields cannot be withdrawn from existing stock lines', () =
     'compiler allowed stock fields to be withdrawn',
   );
 });
+
+test('released receipt cost pins one nullable decimal and refuses crossed roles', () => {
+  const app = configuredOrderSource(true, 'priced');
+  const definition = parseNormalizedApplicationPackageJson(
+    normalizedBytes(app),
+  );
+  const release = compiledOrderRelease(app, (value) => value);
+  const family = PROJECTION_FAMILY_IDS.operationCatalog;
+  const catalog = projectionPayload<typeof app>(release, family);
+  const queries = projectionPayload(
+    release,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  const storage = projectionPayload<StorageTargetPayloadV1>(
+    release,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  );
+  const id = 'northstar.app:entity.goods_receipt_line';
+  const cost = 'northstar.app:field.custom_received_rate';
+  const fields = {
+    item_id: 'northstar.app:field.custom_inbound_resource',
+    quantity: 'northstar.app:field.custom_inbound_amount',
+    unit_id: 'northstar.app:field.custom_inbound_measure',
+    unit_cost: cost,
+  };
+  assert.deepEqual(
+    storage.orderStockLines,
+    { [id]: fields },
+    'release dropped the receipt cost',
+  );
+  assert.equal(
+    release.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === family,
+    )?.requiredRuntimeCapability.minimumVersion,
+    121,
+    'receipt cost requires reader 121',
+  );
+  assert.equal(
+    postingReaderMatches(catalog, QUANTITY_ENTRY_OPERATION_READER, 120),
+    false,
+  );
+  assert.equal(
+    postingReaderMatches(catalog, QUANTITY_ENTRY_OPERATION_READER, 121),
+    true,
+  );
+  const problem = (target: unknown) =>
+    documentPostingReleaseProblem(definition, catalog, queries, target);
+  assert.equal(problem(storage), undefined);
+  const received = receiptBinding(storage);
+  assert.ok(received);
+  assert.equal(
+    received.stockLineColumns?.unit_cost,
+    physicalNameFor('column', cost),
+    'post ignored the selected cost',
+  );
+  assert.equal(
+    receiptLineColumn(received, 'unit_cost'),
+    physicalNameFor('column', cost),
+    'post ignored the selected cost',
+  );
+  assert.equal(
+    inboundActions(received, catalog)?.(
+      configured(0),
+      received.receipt.entityId,
+    )?.action,
+    'post',
+  );
+  const crossed = structuredClone(catalog);
+  crossed.operations.find(
+    (op) => op.operationId === configured(6),
+  )!.orderAction = {
+    bindingVersion: 'orderAction/v3',
+    action: 'post',
+    stockLineFields: fields,
+  };
+  assert.equal(
+    orderActionCatalog(crossed),
+    null,
+    'shipment accepted a receiving cost',
+  );
+  const missing = structuredClone(catalog);
+  delete missing.operations.find((op) => op.operationId === configured(0))!
+    .orderAction!.stockLineFields!.unit_cost;
+  assert.equal(
+    orderActionCatalog(missing),
+    null,
+    'v3 silently used the legacy unit cost',
+  );
+  const wrong = {
+    ...storage,
+    orderStockLines: { [id]: { ...fields, unit_cost: fields.quantity } },
+  };
+  assert.ok(problem(wrong));
+  assert.throws(
+    () => receiptBinding(wrong),
+    /Stock line fields/,
+    'quantity substituted for receipt cost',
+  );
+  const broken = () => {
+    const target = structuredClone(storage);
+    const line = target.entities.find((e) => e.entityId === id)!;
+    const col = line.columns.find((c) => c.canonicalFieldId === cost)!;
+    return { target, col };
+  };
+  const required = broken();
+  required.col.fieldContract!.required = true;
+  assert.ok(problem(required.target), 'cost contract lost absence');
+  const notNull = broken();
+  notNull.col.nullable = false;
+  assert.ok(problem(notNull.target), 'physical cost column lost absence');
+  const stale = broken();
+  stale.col.fieldContract!.bounds.scale = 2;
+  assert.ok(problem(stale.target), 'cost accepted reduced precision');
+});

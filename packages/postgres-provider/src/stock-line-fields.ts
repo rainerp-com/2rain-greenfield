@@ -15,13 +15,13 @@ export interface StockLineRoles {
 }
 
 export interface StockLineColumns {
-  readonly stockLineColumns?: Readonly<Record<Slot, string>>;
+  readonly stockLineColumns?: StockLineFields;
 }
 
 function invalid(): never {
   throw new InventoryPostingError(
     'INVENTORY_POSTING_STORAGE_INVALID',
-    'Stock line fields must resolve to three distinct required columns on the selected document line.',
+    'Stock line fields must resolve to distinct columns of the declared types on the selected document line.',
   );
 }
 
