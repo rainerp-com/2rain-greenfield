@@ -371,12 +371,35 @@ export function documentPostingReleaseProblem(
   if (
     expected?.operations.some(
       (o) =>
-        o.block.costing === 'movingAverage' &&
+        (o.block.costing === 'movingAverage' || o.block.effect === 'receive') &&
         o.reads.some((r) => !r.queryId || !r.permissionId || !r.resourceId),
     )
   )
     return { operationId: revision.package.packageId, reason: 'dependencies' };
   if (storage === undefined) return undefined;
+  if (expected?.version === 8) {
+    // The new movement and its companion must use their own enum members.
+    // Check the concrete fields as well as the copy in the dependency set.
+    for (const member of [
+      expected.members.movement,
+      expected.members.transaction,
+    ]) {
+      const columns = rows(storage, 'entities')
+        .flatMap((entity) => rows(entity, 'columns'))
+        .filter((c) => c.canonicalFieldId === member.field);
+      const contract = columns[0]?.fieldContract;
+      const ids = record(contract) ? contract.enumOptionIds : undefined;
+      if (
+        columns.length !== 1 ||
+        !Array.isArray(ids) ||
+        ids.filter((id) => id === member.receive).length !== 1
+      )
+        return {
+          operationId: revision.package.packageId,
+          reason: 'dependencies',
+        };
+    }
+  }
   if (
     canonicalize(expected ?? null) !==
     canonicalize((record(storage) && storage.documentStock) || null)

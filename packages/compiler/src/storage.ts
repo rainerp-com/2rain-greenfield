@@ -5,7 +5,7 @@ import {
 import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
 import { hasStockAccounting } from '../../canonical-model/src/stock-accounting.js';
 import {
-  stockDocumentMembers,
+  stockReceiveMembers,
   STOCK_MOVEMENT_FAMILY,
 } from '../../canonical-model/src/inventory-document-posting.js';
 import { documentStockDependencies } from './document-stock-dependencies.js';
@@ -711,7 +711,7 @@ export function lowerStorageTargetV1(
   const stockIssue = documentStockDependencies(declaredRevision);
   const origins = orderReceiptOrigins(declaredRevision);
   const lineFields = orderStockLines(declaredRevision);
-  const pins = stockDocumentMembers(packageRevision.package.namespace);
+  const pins = stockReceiveMembers(packageRevision.package.namespace);
   const storageFields = stockIssue
     ? packageRevision.fields.map((field) => {
         if (field.fieldType.kind !== 'enumFieldType') return field;
@@ -723,8 +723,12 @@ export function lowerStorageTargetV1(
           (o) => o.optionId === member.transfer,
         );
         if (!peer) return field;
-        const effects: ('issue' | 'return')[] =
-          'members' in stockIssue ? ['issue', 'return'] : ['issue'];
+        const effects: ('issue' | 'return' | 'receive')[] =
+          stockIssue.version === 8
+            ? ['issue', 'return', 'receive']
+            : 'members' in stockIssue
+              ? ['issue', 'return']
+              : ['issue'];
         const options = effects.map((effect, index) => ({
           ...peer,
           label: effect,

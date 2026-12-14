@@ -9,6 +9,7 @@ import {
   DOCUMENT_STOCK_DEPENDENCY_ROOT,
   DOCUMENT_RETURN_DEPENDENCY_ROOT,
   DOCUMENT_VALUED_DEPENDENCY_ROOT,
+  DOCUMENT_RECEIVE_DEPENDENCY_ROOT,
 } from '../../compiler/src/document-stock-dependencies.js';
 import {
   approvalRequired,
@@ -525,6 +526,7 @@ type DerivedPostingCommand =
   | InventoryTransferPostingCommandV1;
 
 export type InventoryPostingRoleV1 =
+  | 'receive'
   | 'issue'
   | 'return'
   | 'adjustment'
@@ -967,7 +969,7 @@ export interface DocumentStockRequest extends PostingAdmission {
   readonly authorization: InventoryPostingAuthorizationV1;
 }
 type DeclaredStockPosting = {
-  readonly postingRole: 'issue' | 'return';
+  readonly postingRole: 'issue' | 'return' | 'receive';
   readonly family: ResolvedPostingFamily;
   readonly command: InventoryAdjustmentPostingCommandV1;
   readonly request: DocumentStockRequest;
@@ -976,7 +978,11 @@ type DeclaredStockPosting = {
 function isDocumentPosting(
   posting: ParsedPosting,
 ): posting is DeclaredStockPosting {
-  return posting.postingRole === 'issue' || posting.postingRole === 'return';
+  return (
+    posting.postingRole === 'issue' ||
+    posting.postingRole === 'return' ||
+    posting.postingRole === 'receive'
+  );
 }
 type ParsedPosting =
   | DeclaredStockPosting
@@ -1050,12 +1056,17 @@ export class PostgresInventoryPostingService {
     );
     const lines = request.image.lines.map((l, index) => {
       if (decimalToScaled(l.quantity, 'quantity') <= 0n)
-        throw inputError('An issue requires a positive base quantity.');
+        throw inputError(
+          binding.block.effect === 'receive'
+            ? 'Receiving requires a positive base quantity.'
+            : 'An issue requires a positive base quantity.',
+        );
       return {
         itemId: l.itemId,
         locationId: l.locationId,
         unitId: l.unitId,
-        quantityDelta: binding.original ? l.quantity : '-' + l.quantity,
+        quantityDelta:
+          binding.block.effect === 'issue' ? '-' + l.quantity : l.quantity,
         sourceLine: String(index + 1),
         transactionLineId:
           binding.original && l.originalMovementId
@@ -1066,7 +1077,12 @@ export class PostgresInventoryPostingService {
             : derive(this.#binding.transactionLine.entityId, l.id),
       };
     });
-    if (!lines.length) throw inputError('An issue requires at least one line.');
+    if (!lines.length)
+      throw inputError(
+        binding.block.effect === 'receive'
+          ? 'Receiving requires at least one line.'
+          : 'An issue requires at least one line.',
+      );
     return this.#post(context, actor, request, {
       postingRole: binding.block.effect,
       family,
@@ -1084,7 +1100,12 @@ export class PostgresInventoryPostingService {
         effectiveAt: request.image.effectiveAt,
         stockDimensionSetVersion: 'v1',
         reason: {
-          code: binding.original ? 'RETURN' : 'ISSUE',
+          code:
+            binding.block.effect === 'receive'
+              ? 'RECEIVE'
+              : binding.original
+                ? 'RETURN'
+                : 'ISSUE',
           narrative: null,
         },
         lines,
@@ -2433,14 +2454,18 @@ function validateRegistration(
     (registration.documentStock &&
       registration.dependencySetRoot !==
         (registration.storageTarget.documentStock?.operations.some(
-          (o) => o.block.bindingVersion === 'documentStock/v3',
+          (o) => o.block.bindingVersion === 'documentStock/v4',
         )
-          ? DOCUMENT_VALUED_DEPENDENCY_ROOT
+          ? DOCUMENT_RECEIVE_DEPENDENCY_ROOT
           : registration.storageTarget.documentStock?.operations.some(
-                (o) => o.block.bindingVersion === 'documentStock/v2',
+                (o) => o.block.bindingVersion === 'documentStock/v3',
               )
-            ? DOCUMENT_RETURN_DEPENDENCY_ROOT
-            : DOCUMENT_STOCK_DEPENDENCY_ROOT))
+            ? DOCUMENT_VALUED_DEPENDENCY_ROOT
+            : registration.storageTarget.documentStock?.operations.some(
+                  (o) => o.block.bindingVersion === 'documentStock/v2',
+                )
+              ? DOCUMENT_RETURN_DEPENDENCY_ROOT
+              : DOCUMENT_STOCK_DEPENDENCY_ROOT))
   ) {
     throw postingError(
       'INVENTORY_POSTING_CAPABILITY_MISMATCH',
@@ -3289,8 +3314,18 @@ function resolvePostingFamilies(
       target.documentStock.operations.map((o) => o.block.effect),
     );
     for (const effect of effects) {
-      const movementPostingRoleOption = pins.movement[effect],
-        transactionTypeOption = pins.transaction[effect];
+      const movementPostingRoleOption =
+          effect === 'receive'
+            ? target.documentStock.version === 8
+              ? target.documentStock.members.movement.receive
+              : unavailable()
+            : pins.movement[effect],
+        transactionTypeOption =
+          effect === 'receive'
+            ? target.documentStock.version === 8
+              ? target.documentStock.members.transaction.receive
+              : unavailable()
+            : pins.transaction[effect];
       if (
         !movementPostingRoleField.enumOptionIds.includes(
           movementPostingRoleOption,
@@ -6524,7 +6559,7 @@ async function verifyQuantityCompanions(
   binding: PostingStorageBinding,
   posting: Extract<
     ParsedPosting,
-    { postingRole: 'receipt' | 'issue' | 'return' }
+    { postingRole: 'receipt' | 'issue' | 'return' | 'receive' }
   >,
   recordedAt: string,
   actorId: string,
@@ -6665,7 +6700,7 @@ function documentFacts(
       m.locationId !== line.locationId ||
       m.unitId !== line.unitId ||
       m.quantityDelta !==
-        (posting.postingRole === 'return'
+        (posting.postingRole === 'return' || posting.postingRole === 'receive'
           ? line.quantity
           : '-' + line.quantity) ||
       m.sourceType !== 'documentStock' ||
@@ -6741,7 +6776,13 @@ async function writeCompanionTransaction(
     ParsedPosting,
     {
       postingRole:
-        'correction' | 'count' | 'receipt' | 'shipment' | 'issue' | 'return';
+        | 'correction'
+        | 'count'
+        | 'receipt'
+        | 'shipment'
+        | 'issue'
+        | 'return'
+        | 'receive';
     }
   >,
   recordedAt: string,
@@ -10499,7 +10540,12 @@ function requiredRecordedPostingRole(
   postingRole: InventoryPostingRoleV1 | undefined,
   version: number,
 ): InventoryPostingRoleV1 {
-  if (version === 7 && (postingRole === 'issue' || postingRole === 'return'))
+  if (
+    version === 7 &&
+    (postingRole === 'issue' ||
+      postingRole === 'return' ||
+      postingRole === 'receive')
+  )
     return postingRole;
   if (version === 5 && postingRole === 'receipt') return postingRole;
   if (version === 6 && postingRole === 'shipment') return postingRole;

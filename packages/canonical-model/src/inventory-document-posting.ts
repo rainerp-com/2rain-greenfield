@@ -2,6 +2,7 @@ import {
   STOCK_ISSUE_BINDING_VERSION,
   STOCK_RETURN_BINDING_VERSION,
   STOCK_VALUED_BINDING_VERSION,
+  STOCK_RECEIVE_BINDING_VERSION,
 } from './document-posting-schema.js';
 import type {
   DocumentPostingEngine,
@@ -57,11 +58,29 @@ export function stockDocumentMembers(namespace: string) {
     };
   }
 }
+// Keep the members projected by earlier bindings byte-for-byte unchanged.
+export function stockReceiveMembers(namespace: string) {
+  const prior = stockDocumentMembers(namespace);
+  const option = namespace + ':option.';
+  return {
+    ...prior,
+    movement: {
+      ...prior.movement,
+      receive: option + roster.documentMembers.movement.receive,
+    },
+    transaction: {
+      ...prior.transaction,
+      receive: option + roster.documentMembers.transaction.receive,
+    },
+  };
+}
 export const STOCK_ISSUE_OPERATION_READER = 26;
 
 export const STOCK_RETURN_OPERATION_READER = 27;
 
 export const STOCK_VALUED_OPERATION_READER = 28;
+
+export const STOCK_RECEIVE_OPERATION_READER = 123;
 
 export function declaresDocumentStock(operation: object): boolean {
   if (!('documentPosting' in operation)) return false;
@@ -72,7 +91,8 @@ export function declaresDocumentStock(operation: object): boolean {
     'bindingVersion' in block &&
     (block.bindingVersion === STOCK_ISSUE_BINDING_VERSION ||
       block.bindingVersion === STOCK_RETURN_BINDING_VERSION ||
-      block.bindingVersion === STOCK_VALUED_BINDING_VERSION)
+      block.bindingVersion === STOCK_VALUED_BINDING_VERSION ||
+      block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION)
   );
 }
 

@@ -18,6 +18,8 @@ export const STOCK_RETURN_BINDING_VERSION = 'documentStock/v2' as const;
 
 export const STOCK_VALUED_BINDING_VERSION = 'documentStock/v3' as const;
 
+export const STOCK_RECEIVE_BINDING_VERSION = 'documentStock/v4' as const;
+
 const id = z
   .string()
   .max(180)
@@ -84,6 +86,13 @@ export const DocumentPostingBinding = z.union([
     effect: z.literal('return'),
     costing: z.enum(['quantityOnly', 'movingAverage']),
     issueOperation: id,
+  }),
+  // A fresh inflow is independent of any prior issue. Quantity-only is
+  // explicit and cannot carry a price, a return reference or an issue sign.
+  documentPosting.extend({
+    bindingVersion: z.literal(STOCK_RECEIVE_BINDING_VERSION),
+    effect: z.literal('receive'),
+    costing: z.literal('quantityOnly'),
   }),
 ]);
 export type DocumentPostingBinding = z.infer<typeof DocumentPostingBinding>;

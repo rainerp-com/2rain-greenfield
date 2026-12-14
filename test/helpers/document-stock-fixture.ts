@@ -159,9 +159,15 @@ export function stockIssueApplication(
   withReturn = false,
   valued = false,
   rails = false,
+  effect: 'issue' | 'receive' = 'issue',
 ) {
   const name = 'custom_material_slip';
   const { app, block, operation } = stockIssueFixture(name);
+  if (effect === 'receive') {
+    assert.ok(!withReturn && !valued);
+    block.bindingVersion = 'documentStock/v4';
+    block.effect = effect;
+  }
   // One declared cost object can be another record of the header's own type.
   app.relations.find(
     (r: Authored) => r.relationId === block.roles.costObject,
