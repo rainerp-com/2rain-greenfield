@@ -70,7 +70,7 @@
         {
           "file": "test/unit/inventory-definition.test.ts",
           "name": "fresh receive pins its own reader, operation, grants and physical roles",
-          "expected": "receive accepted a crossed compiled get"
+          "expected": "receive widened a withheld line read"
         }
       ]
     },
@@ -215,6 +215,24 @@
           "file": "test/unit/inventory-definition.test.ts",
           "name": "fresh receive pins its own reader, operation, grants and physical roles",
           "expected": "receive accepted a crossed compiled get"
+        }
+      ]
+    },
+    {
+      "name": "document-receive-get-filter",
+      "claim": "Preserve the declared receipt line filter when confirming stock.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "canonicalize(get.filter ?? null) !== canonicalize(declaredGet.filter)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/inventory-definition.test.ts"],
+        "namePattern": "fresh receive pins its own reader, operation, grants and physical roles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-definition.test.ts",
+          "name": "fresh receive pins its own reader, operation, grants and physical roles",
+          "expected": "receive widened a withheld line read"
         }
       ]
     }

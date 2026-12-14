@@ -381,6 +381,7 @@ export function documentPostingReleaseProblem(
           reason: 'dependencies',
         };
       if (!receive) continue;
+      const declaredGet = revision.queries.find((q) => q.queryId === r.queryId);
       const matches = gets.filter((q) => q.queryId === r.queryId);
       const get = matches[0];
       if (
@@ -389,7 +390,9 @@ export function documentPostingReleaseProblem(
         get.queryType !== 'get' ||
         get.tier !== 'q0' ||
         get.sourceEntityId !== r.entityId ||
-        get.permissionId !== r.permissionId
+        get.permissionId !== r.permissionId ||
+        !declaredGet ||
+        canonicalize(get.filter ?? null) !== canonicalize(declaredGet.filter)
       )
         return {
           operationId: revision.package.packageId,

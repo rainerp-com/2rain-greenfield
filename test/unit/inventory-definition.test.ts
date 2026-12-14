@@ -970,7 +970,24 @@ test('fresh receive pins its own reader, operation, grants and physical roles', 
     else Object.assign(get, change);
     return copy;
   };
+  const withheld: Authored = structuredClone(state);
+  const lineGet = withheld.queries.find(
+    (q: Authored) => q.queryId === line.queryId,
+  );
+  assert.equal(lineGet.filter.kind, 'booleanPredicate');
+  assert.equal(lineGet.filter.value, true);
+  lineGet.filter.value = false;
   for (const storage of [undefined, f.storage]) {
+    assert.equal(
+      documentPostingReleaseProblem(
+        withheld as VersionedNormalizedApplicationPackage,
+        catalog,
+        queries,
+        storage,
+      )?.reason,
+      'dependencies',
+      'receive widened a withheld line read',
+    );
     assert.equal(
       documentPostingReleaseProblem(state, catalog, queries, storage),
       undefined,
