@@ -1,6 +1,6 @@
 # ORDER-COST-FIELDS-1 — Select the actual cost field for stock receipts
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #305](https://github.com/rainerp-com/2rain-greenfield/pull/305) at `b21128938`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49302369334).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49259009722
 
 ## Claims
