@@ -10,6 +10,7 @@ import {
   STOCK_RETURN_BINDING_VERSION,
   STOCK_VALUED_BINDING_VERSION,
   STOCK_RECEIVE_BINDING_VERSION,
+  STOCK_PRICED_RECEIVE_BINDING_VERSION,
 } from './document-posting-schema.js';
 import {
   CARRY_IN_OPERATION_READER,
@@ -75,6 +76,7 @@ import {
   STOCK_RETURN_OPERATION_READER,
   STOCK_VALUED_OPERATION_READER,
   STOCK_RECEIVE_OPERATION_READER,
+  STOCK_PRICED_RECEIVE_OPERATION_READER,
   INVENTORY_DOCUMENT_V2_ENGINE,
 } from './inventory-document-posting.js';
 import {
@@ -111,6 +113,24 @@ export const DOCUMENT_POSTING_ENGINES: readonly DocumentPostingEngine[] =
       ...INVENTORY_DOCUMENT_POSTING_ENGINE,
       bindingVersion: STOCK_RECEIVE_BINDING_VERSION,
     },
+    {
+      ...INVENTORY_DOCUMENT_POSTING_ENGINE,
+      bindingVersion: STOCK_PRICED_RECEIVE_BINDING_VERSION,
+      roles: {
+        ...INVENTORY_DOCUMENT_POSTING_ENGINE.roles,
+        unitCost: {
+          scope: 'line',
+          valueClass: 'exactNumber',
+          maximumDecimal: { integerDigits: 20, scale: 18 },
+          required: true,
+        },
+        currency: {
+          scope: 'header',
+          valueClass: 'currencyCode',
+          required: true,
+        },
+      },
+    },
   ]);
 
 /** Preserve historical open-item floors unless another declaration raises the catalog. */
@@ -125,15 +145,17 @@ export function postingOperationReaderFloors(
         ? [COST_OBJECT_OPERATION_READER]
         : block.bindingVersion === LEDGER_DIMENSION_BINDING_VERSION
           ? [LEDGER_DIMENSION_OPERATION_READER]
-          : block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION
-            ? [STOCK_RECEIVE_OPERATION_READER]
-            : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
-              ? [STOCK_VALUED_OPERATION_READER]
-              : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
-                ? [STOCK_RETURN_OPERATION_READER]
-                : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
-                  ? [STOCK_ISSUE_OPERATION_READER]
-                  : []
+          : block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION
+            ? [STOCK_PRICED_RECEIVE_OPERATION_READER]
+            : block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION
+              ? [STOCK_RECEIVE_OPERATION_READER]
+              : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
+                ? [STOCK_VALUED_OPERATION_READER]
+                : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
+                  ? [STOCK_RETURN_OPERATION_READER]
+                  : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
+                    ? [STOCK_ISSUE_OPERATION_READER]
+                    : []
       : [],
   );
   if (hasStockAccounting(revision))

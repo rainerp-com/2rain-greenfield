@@ -22,11 +22,16 @@ import {
   type Fraction,
 } from './inventory-valuation.js';
 import {
+  freezeReceiptCosts,
   freezeStockCosts,
   costDigest,
   type FrozenCost,
 } from './document-stock-cost.js';
-import { unavailable, type DocumentStockBinding } from './document-stock.js';
+import {
+  unavailable,
+  type DocumentStockBinding,
+  type DocumentStockLine,
+} from './document-stock.js';
 
 type Row = { id: string; revision: string } & Record<string, string | null>;
 type Snapshot = Record<keyof typeof inputs.sources, Row[]> & {
@@ -65,6 +70,7 @@ export async function readStockCosts(
   company: string,
   proposed: CostMovement[],
   releaseId: string,
+  lines: readonly DocumentStockLine[],
 ) {
   const ns = b.header.entityId.split(':')[0] + ':';
   const parts = Object.entries(inputs.sources).map(([name, source]) => {
@@ -237,17 +243,32 @@ export async function readStockCosts(
       (entry): entry is [string, FrozenCost] => entry[1] !== null,
     ),
   );
-  const costs = freezeStockCosts(
-    {
-      history,
-      receipts,
-      charges,
-      invalidItems,
-      facts,
-      minorUnits: snapshot.minorUnits,
-    },
-    proposed,
-  );
+  const inputsForBook = {
+    history,
+    receipts,
+    charges,
+    invalidItems,
+    facts,
+    minorUnits: snapshot.minorUnits,
+  };
+  // An incoming price is supplied by the receipt's own reviewed columns.
+  // Never derive it from a previous average or a purchase order estimate.
+  if (b.price && snapshot.stockJournal) return unavailable();
+  const costs = b.price
+    ? freezeReceiptCosts(
+        inputsForBook,
+        proposed,
+        new Map(
+          lines.map((line) => [
+            line.id,
+            {
+              unitCost: required(line.unitCost),
+              currency: required(line.currency),
+            },
+          ]),
+        ),
+      )
+    : freezeStockCosts(inputsForBook, proposed);
   // Preserve the original approval bytes outside enrolled books.
   const { stockJournal, ...valuation } = snapshot;
   return {

@@ -7,6 +7,7 @@ import { postingReaderMatches } from '../../packages/canonical-model/src/documen
 import { QUANTITY_ENTRY_OPERATION_READER } from '../../packages/canonical-model/src/quantity-entry-schema.js';
 import {
   DOCUMENT_RECEIVE_DEPENDENCY_ROOT,
+  DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT,
   DOCUMENT_VALUED_DEPENDENCY_ROOT,
 } from '../../packages/compiler/src/document-stock-dependencies.js';
 import { documentPostingReleaseProblem } from '../../packages/compiler/src/document-posting-admission.js';
@@ -1064,5 +1065,149 @@ test('fresh receive cannot borrow issue, mirror or valued bindings', () => {
       DocumentPostingBinding.safeParse({ ...valid, ...unsupported }).success,
       false,
       'receive accepted ' + JSON.stringify(unsupported),
+    );
+});
+
+test('an actual receipt binds its price, currency and authorized cost reads to the released columns', () => {
+  const f = stockIssueApplication(false, true, false, 'receive');
+  const { compiled, normalizedDefinitionBytes } = parseCompiledApplication(
+    f.application,
+  ).application;
+  const model = JSON.parse(
+    Buffer.from(normalizedDefinitionBytes).toString(),
+  ) as VersionedNormalizedApplicationPackage;
+  const family = PROJECTION_FAMILY_IDS.operationCatalog;
+  const catalog = projectionPayload<{ operations: Authored[] }>(
+    compiled,
+    family,
+  );
+  const queries = projectionPayload<{ queries: Authored[] }>(
+    compiled,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  const op = catalog.operations.find(
+    (o) => o.operationId === f.operation.operationId,
+  )!;
+  assertPinnedOperationDefinition(op);
+  assert.deepEqual(op.documentPosting, f.block);
+  assert.equal(
+    compiled.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === family,
+    )?.requiredRuntimeCapability.minimumVersion,
+    125,
+    'actual receipt did not require the priced reader',
+  );
+  assert.equal(
+    postingReaderMatches(catalog, QUANTITY_ENTRY_OPERATION_READER, 124),
+    false,
+  );
+  assert.equal(
+    postingReaderMatches(catalog, QUANTITY_ENTRY_OPERATION_READER, 125),
+    true,
+  );
+  const route = f.storage.documentStock;
+  assert.ok(
+    route?.version === 9,
+    'actual receipt used an older dependency set',
+  );
+  assert.equal(
+    route.dependencySetRoot,
+    DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT,
+  );
+  assert.equal(route.extends, DOCUMENT_RECEIVE_DEPENDENCY_ROOT);
+  const entry = route.operations.find(
+    (o) => o.operationId === f.operation.operationId,
+  )!;
+  assert.deepEqual(entry.block, f.block);
+  assert.ok(
+    'factReadQueryId' in entry &&
+      entry.factReadQueryId === f.operation.readBack.targetId,
+    'actual receipt lost its frozen cost read',
+  );
+  assert.ok(
+    entry.reads.some(
+      (r) =>
+        r.queryId === ns + ':query.goods_receipt_line_list' && r.permissionId,
+    ),
+    'actual receipt lost the cost input permissions',
+  );
+  assert.equal(
+    documentPostingReleaseProblem(model, catalog, queries, f.storage),
+    undefined,
+  );
+  const noCurrency: Authored = structuredClone(model);
+  noCurrency.logicalFields = noCurrency.logicalFields.filter(
+    (d: Authored) => d.fieldId !== f.block.roles.currency,
+  );
+  assert.equal(
+    documentPostingReleaseProblem(
+      noCurrency as VersionedNormalizedApplicationPackage,
+      catalog,
+      queries,
+    )?.reason,
+    'role.currency',
+    'ordinary text supplied the receipt currency',
+  );
+  for (const key of ['unitCost', 'currency'] as const) {
+    const id: string = f.block.roles[key];
+    const stripped = structuredClone(f.block);
+    delete stripped.roles[key];
+    assert.equal(
+      DocumentPostingBinding.safeParse(stripped).success,
+      false,
+      'actual receipt omitted ' + key,
+    );
+    const without: Authored = structuredClone(model);
+    const field = without.fields.find((v: Authored) => v.fieldId === id);
+    const ref = entry.reads.find((r) => r.entityId === field.entity.targetId)!;
+    const get = without.queries.find(
+      (q: Authored) => q.queryId === ref.queryId,
+    );
+    const released = structuredClone(queries);
+    const visible = released.queries.find((q) => q.queryId === ref.queryId)!;
+    visible.selections = visible.selections.filter(
+      (s: Authored) => s.fieldId !== id,
+    );
+    assert.equal(
+      documentPostingReleaseProblem(model, catalog, released, f.storage)
+        ?.reason,
+      'dependencies',
+      'compiled receipt get omitted ' + key,
+    );
+    get.selections = get.selections.filter(
+      (s: Authored) => s.field.targetId !== id,
+    );
+    assert.equal(
+      documentPostingReleaseProblem(
+        without as VersionedNormalizedApplicationPackage,
+        catalog,
+        released,
+      )?.reason,
+      'dependencies',
+      'declared receipt get omitted ' + key,
+    );
+    const substituted = structuredClone(f.storage);
+    const column = substituted.entities
+      .flatMap((e) => e.columns)
+      .find((c) => c.canonicalFieldId === id)!;
+    column.physicalName += '_other';
+    assert.equal(
+      documentPostingReleaseProblem(model, catalog, queries, substituted)
+        ?.reason,
+      'dependencies',
+      'physical receipt column changed for ' + key,
+    );
+  }
+  for (const change of [
+    { effect: 'issue' },
+    { effect: 'return' },
+    { costing: 'movingAverage' },
+    { costing: 'quantityOnly' },
+    { bindingVersion: 'documentStock/v4' },
+  ])
+    assert.equal(
+      DocumentPostingBinding.safeParse({ ...f.block, ...change }).success,
+      false,
+      'actual receipt accepted ' + JSON.stringify(change),
     );
 });

@@ -219,14 +219,13 @@ export class DocumentStockExecutor {
               request.company,
               proposed,
               request.view.release.releaseId,
+              image.lines,
             ),
           ),
       );
     };
     const valued =
-      binding.block.costing === 'movingAverage'
-        ? await reviewCost()
-        : undefined;
+      binding.block.costing !== 'quantityOnly' ? await reviewCost() : undefined;
     return {
       input: {
         recordId: request.recordId,
@@ -245,7 +244,9 @@ export class DocumentStockExecutor {
       },
       summary:
         (binding.block.effect === 'receive'
-          ? 'Receive stock without a cost effective ' + image.effectiveAt
+          ? (binding.block.costing === 'actual'
+              ? 'Receive stock at actual cost effective '
+              : 'Receive stock without a cost effective ') + image.effectiveAt
           : image.original
             ? `Return all stock from issue ${image.original.record} effective ${image.effectiveAt}`
             : 'Issue stock effective ' + image.effectiveAt) +
@@ -261,6 +262,7 @@ export class DocumentStockExecutor {
         'Quantity',
         'Base unit',
         'Cost object',
+        ...(binding.price ? ['Unit cost'] : []),
         ...(valued ? ['Coverage', 'Frozen value', 'Uncovered quantity'] : []),
       ],
       rows: image.lines.map((l) => [
@@ -269,6 +271,7 @@ export class DocumentStockExecutor {
         l.quantity,
         l.unitId,
         l.costId,
+        ...(binding.price ? [l.currency + ' ' + l.unitCost] : []),
         ...(valued
           ? (() => {
               const c = valued.costs[l.id]!;
@@ -307,7 +310,8 @@ export class DocumentStockExecutor {
       !object(v.arguments) ||
       !uuid(v.arguments.company) ||
       typeof v.arguments.lineSetDigest !== 'string' ||
-      (binding.block.costing === 'movingAverage'
+      (binding.price && v.arguments.stockJournal !== undefined) ||
+      (binding.block.costing !== 'quantityOnly'
         ? Object.keys(v.arguments).length !==
             (v.arguments.stockJournal === true ? 5 : 4) ||
           typeof v.arguments.figuresDigest !== 'string' ||

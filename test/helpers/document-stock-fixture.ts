@@ -8,6 +8,7 @@ import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '../../packages/compiler/src/index.js';
+import { STORED_MONEY_CURRENCIES } from '../../packages/canonical-model/src/record-members.js';
 import { serializeRelease } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
@@ -154,6 +155,83 @@ export function addFullReturn(
   return { operation, block, name: returnName };
 }
 
+export function pricedReceiptFixture() {
+  const f = stockIssueFixture();
+  const { app, block } = f;
+  const currency =
+    block.header.entity.replace(':entity.', ':field.') + '_currency';
+  const field = (id: string) =>
+    (app.fields as Authored[]).find((r) => r.fieldId === id)!;
+  field(currency).collation = 'binary';
+  app.logicalFields = [
+    ...(app.logicalFields ?? []),
+    {
+      schemaVersion: 'v6',
+      logicalType: 'currencyCode',
+      allowedValues: [...STORED_MONEY_CURRENCIES],
+      fieldId: currency,
+      entityId: block.header.entity,
+    },
+  ];
+  const price = structuredClone(field(block.roles.quantity));
+  price.fieldId =
+    block.header.entity.replace(':entity.', ':field.') + '_line_unit_cost';
+  price.label = 'Unit cost';
+  price.orderKey = 50;
+  app.fields.push(price);
+  for (const query of app.queries as Authored[]) {
+    if (query.sourceEntity?.targetId !== price.entity.targetId) continue;
+    const selection = structuredClone(
+      query.selections.find(
+        (entry: Authored) => entry.field.targetId === block.roles.quantity,
+      ),
+    );
+    if (!selection) continue;
+    selection.field.targetId = price.fieldId;
+    selection.selectionId += '_unit_cost';
+    selection.orderKey = 50;
+    query.selections.push(selection);
+  }
+  Object.assign(block, {
+    bindingVersion: 'documentStock/v5',
+    effect: 'receive',
+    costing: 'actual',
+    roles: { ...block.roles, currency, unitCost: price.fieldId },
+  });
+  return f;
+}
+
+// A separate issue reads the frozen value of the new stock. Give it its
+// own record ids, transitions and permissions on the same release.
+function addValuedIssue(app: Authored) {
+  const name = 'custom_material_take';
+  const issue = stockIssueFixture(name);
+  issue.block.bindingVersion = 'documentStock/v3';
+  issue.block.costing = 'movingAverage';
+  issue.app.relations.find(
+    (r: Authored) => r.relationId === issue.block.roles.costObject,
+  ).targetEntity.targetId = issue.block.header.entity;
+  for (const collection of [
+    'entities',
+    'fields',
+    'operations',
+    'queries',
+    'permissions',
+    'stateMachines',
+    'storageMappings',
+    'surfaces',
+    'assertions',
+    'relations',
+  ]) {
+    for (const row of issue.app[collection] as Authored[]) {
+      if (!JSON.stringify(row).includes(name)) continue;
+      if (typeof row.orderKey === 'number') row.orderKey += 500;
+      app[collection].push(row);
+    }
+  }
+  return { name, block: issue.block, operation: issue.operation };
+}
+
 /** The installable fixture keeps the same policy bindings as the renamed document. */
 export function stockIssueApplication(
   withReturn = false,
@@ -162,9 +240,12 @@ export function stockIssueApplication(
   effect: 'issue' | 'receive' = 'issue',
 ) {
   const name = 'custom_material_slip';
-  const { app, block, operation } = stockIssueFixture(name);
-  if (effect === 'receive') {
-    assert.ok(!withReturn && !valued);
+  const priced = effect === 'receive' && valued;
+  const { app, block, operation } = priced
+    ? pricedReceiptFixture()
+    : stockIssueFixture(name);
+  if (effect === 'receive') assert.ok(!withReturn);
+  if (effect === 'receive' && !valued) {
     block.bindingVersion = 'documentStock/v4';
     block.effect = effect;
   }
@@ -175,7 +256,8 @@ export function stockIssueApplication(
   const fullReturn = withReturn
     ? addFullReturn({ app, block, operation }, name)
     : undefined;
-  if (valued)
+  const take = priced ? addValuedIssue(app) : undefined;
+  if (valued && !priced)
     for (const b of [block, ...(fullReturn ? [fullReturn.block] : [])]) {
       b.bindingVersion = 'documentStock/v3';
       b.costing = 'movingAverage';
@@ -218,24 +300,17 @@ export function stockIssueApplication(
   const bindings = JSON.parse(
     JSON.stringify(acknowledgement).replaceAll('bookkeeping_draft', name),
   ) as typeof acknowledgement;
-  const copyBindings = <T>(rows: readonly T[]) =>
-    fullReturn
-      ? [
-          ...rows,
-          ...rows
-            .filter(
-              (r) =>
-                JSON.stringify(r).includes(name) &&
-                !JSON.stringify(r).includes(name + '_line'),
-            )
-            .map(
-              (r) =>
-                JSON.parse(
-                  JSON.stringify(r).replaceAll(name, fullReturn.name),
-                ) as T,
-            ),
-        ]
-      : rows;
+  const copyBindings = <T>(rows: readonly T[]) => {
+    const second = take ?? fullReturn;
+    if (!second) return rows;
+    const copies = rows.flatMap((row) => {
+      const text = JSON.stringify(row);
+      if (!text.includes(name) || (fullReturn && text.includes(name + '_line')))
+        return [];
+      return [JSON.parse(text.replaceAll(name, second.name)) as T];
+    });
+    return [...rows, ...copies];
+  };
   const result = compileApplicationRelease(
     {
       ...input,
@@ -261,6 +336,7 @@ export function stockIssueApplication(
   );
   return {
     name,
+    take,
     fullReturn,
     operation,
     block,

@@ -1,4 +1,4 @@
-import { physicalNameFor } from './storage.js';
+import { physicalNameFor, postgresqlTypeFor } from './storage.js';
 import { orderStockLinesMatch } from './order-stock-lines.js';
 import { compiledCapabilityDeclarations } from '../../canonical-model/src/capability-moves.js';
 import {
@@ -478,24 +478,73 @@ export function documentPostingReleaseProblem(
       const declaredGet = revision.queries.find((q) => q.queryId === r.queryId);
       const matches = gets.filter((q) => q.queryId === r.queryId);
       const get = matches[0];
+      // An actual receipt also reads the same unconditional cost lists
+      // as a valued issue. Its own header and line gets must expose the
+      // price operands that the reviewed posting will read from storage.
+      const actual = o.block.costing === 'actual';
+      const costList = actual && declaredGet?.queryType === 'list';
       if (
         matches.length !== 1 ||
         get?.lifecycle !== 'active' ||
-        get.queryType !== 'get' ||
-        get.tier !== 'q0' ||
+        get.queryType !== (costList ? 'list' : 'get') ||
+        get.tier !== (costList ? declaredGet.tier : 'q0') ||
         get.sourceEntityId !== r.entityId ||
         get.permissionId !== r.permissionId ||
         !declaredGet ||
-        canonicalize(get.filter ?? null) !== canonicalize(declaredGet.filter)
+        !('selections' in declaredGet) ||
+        canonicalize(get.filter ?? null) !== canonicalize(declaredGet.filter) ||
+        (actual &&
+          declaredGet.selections.some(
+            (selection) =>
+              !rows(get, 'selections').some(
+                (s) => s.fieldId === selection.field.targetId,
+              ),
+          ))
       )
         return {
           operationId: revision.package.packageId,
           reason: 'dependencies',
         };
     }
+    if (o.block.costing === 'actual') {
+      for (const id of [o.block.roles.unitCost, o.block.roles.currency]) {
+        const field = revision.fields.find((f) => f.fieldId === id);
+        const owner = field?.entity.targetId;
+        const read = o.reads.find((r) => r.entityId === owner);
+        const query = revision.queries.find((q) => q.queryId === read?.queryId);
+        if (
+          !field ||
+          !owner ||
+          query?.queryType !== 'get' ||
+          !query.selections.some((s) => s.field.targetId === id)
+        )
+          return { operationId: o.operationId, reason: 'dependencies' };
+        if (storage === undefined) continue;
+        const source = rows(storage, 'entities').filter(
+          (e) => e.entityId === owner,
+        );
+        const columns = rows(source[0], 'columns').filter(
+          (c) => c.canonicalFieldId === id,
+        );
+        const column = columns[0];
+        if (
+          source.length !== 1 ||
+          source[0]?.physicalTableName !== physicalNameFor('table', owner) ||
+          columns.length !== 1 ||
+          column?.physicalName !== physicalNameFor('column', field.fieldId) ||
+          column.nullable !== false ||
+          column.postgresqlType !== postgresqlTypeFor(field.fieldType) ||
+          !record(column.fieldContract) ||
+          column.fieldContract.fieldId !== id ||
+          column.fieldContract.fieldKind !== field.fieldType.kind ||
+          column.fieldContract.required !== true
+        )
+          return { operationId: o.operationId, reason: 'dependencies' };
+      }
+    }
   }
   if (storage === undefined) return undefined;
-  if (expected?.version === 8) {
+  if (expected?.version === 8 || expected?.version === 9) {
     // The new movement and its companion must use their own enum members.
     // Check the concrete fields as well as the copy in the dependency set.
     for (const member of [

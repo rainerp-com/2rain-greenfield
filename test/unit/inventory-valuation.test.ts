@@ -690,6 +690,7 @@ test('missing or wrong compensation and mismatched receipt lineage refuse; negat
 });
 
 import {
+  freezeReceiptCosts,
   freezeStockCosts,
   type BookInputs,
 } from '../../packages/postgres-provider/src/document-stock-cost.js';
@@ -712,6 +713,131 @@ function freeze(input: BookInputs, m: CostMovement) {
   input.facts.set(m.id, c);
   return c;
 }
+const fresh = (id: string, quantity = '1') =>
+  movement(id, quantity, {
+    sourceType: 'documentStock',
+    sourceId: 'delivery',
+    role: 'receive',
+  });
+const price = (unitCost: string, currency = 'CAD') => ({ unitCost, currency });
+
+test('actual receipt cost covers the next stock issue without an order estimate', () => {
+  const b = bookInput([], new Map());
+  const line = fresh('1', '5');
+  const prices = new Map([['1', price('4.00')]]);
+  const received = freezeReceiptCosts(b, [line], prices)['1']!;
+  assert.deepEqual(
+    received,
+    {
+      disposition: 'complete',
+      coverageReason: null,
+      unvaluedQuantityDelta: { n: '0', d: '1' },
+      components: [
+        {
+          currency: 'CAD',
+          minorScale: 2,
+          minorDelta: '2000',
+          coveredQuantityDelta: { n: '5', d: '1' },
+          unitCost: { n: '4', d: '1' },
+          valueDelta: { n: '20', d: '1' },
+        },
+      ],
+    },
+    'the receipt lost its actual cost or quantity',
+  );
+  b.history.push(line);
+  b.facts.set(line.id, received);
+  prices.set('1', price('9.00'));
+  const next = freeze(b, issue('2', '-2'));
+  assert.deepEqual(
+    [next.disposition, next.components[0]?.minorDelta],
+    ['complete', '-800'],
+    'the issue ignored the frozen receipt value',
+  );
+  assert.equal(freeze(b, issue('3', '-3')).components[0]?.minorDelta, '-1200');
+});
+
+test('fresh receipt costs round once per currency with a stable line tie and known zero', () => {
+  const b = bookInput([], new Map());
+  b.minorUnits = { CAD: 2, JPY: 0 };
+  const rows = ['1', '2', '3', '4', '5'].map((id) => fresh(id));
+  const prices = new Map([
+    ['1', price('0.005')],
+    ['2', price('0.005')],
+    ['3', price('0.008')],
+    ['4', price('2.50', 'JPY')],
+    ['5', price('0')],
+  ]);
+  const result = freezeReceiptCosts(b, [...rows].reverse(), prices);
+  assert.deepEqual(result, freezeReceiptCosts(b, rows, prices));
+  assert.deepEqual(
+    rows.map((row) => result[row.sourceLine]!.components[0]?.minorDelta),
+    ['1', '0', '1', '3', '0'],
+    'the receipt allocated the wrong residual cent',
+  );
+  assert.deepEqual(
+    result['2']!.components[0]?.valueDelta,
+    { n: '1', d: '200' },
+    'rounding replaced the exact receipt value',
+  );
+  assert.equal(
+    result['5']!.disposition,
+    'complete',
+    'a known zero lost coverage',
+  );
+});
+
+test('actual receipt quantities and prices must match one fresh document exactly', () => {
+  const b = bookInput([], new Map());
+  const line = fresh('1');
+  const prices = new Map([['1', price('4')]]);
+  const invalid = { code: 'INVENTORY_POSTING_INPUT_INVALID' };
+  for (const [problem, change] of [
+    ['zero quantity', { quantity: '0' }],
+    ['negative quantity', { quantity: '-1' }],
+    ['reversal', { reversal: 'old' }],
+    ['another effect', { role: 'issue' }],
+    ['another source', { sourceType: 'goodsReceipt' }],
+  ] as const)
+    assert.throws(
+      () => freezeReceiptCosts(b, [{ ...line, ...change }], prices),
+      invalid,
+      'receipt accepted ' + problem,
+    );
+  for (const amount of ['-0.01', '', '1e3', '0.0000000000000000001'])
+    assert.throws(
+      () => freezeReceiptCosts(b, [line], new Map([['1', price(amount)]])),
+      invalid,
+      'receipt accepted an invalid unit cost',
+    );
+  assert.throws(
+    () => freezeReceiptCosts(b, [line], new Map([['1', price('0', 'XYZ')]])),
+    { code: 'INVENTORY_DOCUMENT_COST_CURRENCY' },
+    'receipt accepted unknown currency',
+  );
+  const pair = new Map([...prices, ['2', price('1')] as const]);
+  assert.throws(
+    () => freezeReceiptCosts(b, [line], pair),
+    invalid,
+    'receipt accepted extra prices',
+  );
+  assert.throws(
+    () => freezeReceiptCosts(b, [fresh('2')], prices),
+    invalid,
+    'receipt used another line price',
+  );
+  for (const [problem, change] of [
+    ['duplicate source line', { sourceLine: '1' }],
+    ['duplicate movement', { id: line.id }],
+    ['mixed documents', { sourceId: 'other' }],
+  ] as const)
+    assert.throws(
+      () => freezeReceiptCosts(b, [line, { ...fresh('2'), ...change }], pair),
+      invalid,
+      'receipt accepted ' + problem,
+    );
+});
+
 test('valued stock cannot sort before a booked movement of the item', () => {
   const b = bookInput(
     [movement('1', '10'), movement('2', '10')],
@@ -725,6 +851,11 @@ test('valued stock cannot sort before a booked movement of the item', () => {
     () => freeze(b, issue('4', '-10')),
     { code: 'INVENTORY_DOCUMENT_COST_ORDER' },
     'backdated stock changed booked relief',
+  );
+  assert.throws(
+    () => freezeReceiptCosts(b, [fresh('4')], new Map([['4', price('3')]])),
+    { code: 'INVENTORY_DOCUMENT_COST_ORDER' },
+    'a priced receipt moved before a frozen issue',
   );
 });
 test('missing cost preserves uncovered quantity and a known zero stays complete', () => {
@@ -757,6 +888,20 @@ test('missing cost preserves uncovered quantity and a known zero stays complete'
   assert.deepEqual(
     [free.disposition, free.components[0]?.minorDelta],
     ['complete', '0'],
+  );
+  const mixed = bookInput([fresh('1', '2')], new Map());
+  const priced = { ...fresh('2', '8'), sourceId: 'priced' };
+  const receipt = freezeReceiptCosts(
+    mixed,
+    [priced],
+    new Map([['2', price('8')]]),
+  );
+  mixed.history.push(priced);
+  mixed.facts.set(priced.id, receipt['2']!);
+  assert.deepEqual(
+    freeze(mixed, issue('3', '-5')),
+    partial,
+    'fresh receipt pricing hid uncovered quantity',
   );
 });
 test('full monetary return mirrors stored relief after the average changes', () => {
@@ -808,6 +953,23 @@ test('the last unit exhausts the book cents actually left after earlier issues',
     }
   });
   assert.deepEqual(deltas, ['0', '-1', '0'], 'zero stock retained book value');
+  const lines = [fresh('1'), fresh('2')];
+  const same = bookInput([], new Map());
+  const values = freezeReceiptCosts(
+    same,
+    lines,
+    new Map([
+      ['1', price('0.005')],
+      ['2', price('0.005')],
+    ]),
+  );
+  same.history.push(...lines);
+  same.facts = new Map(Object.entries(values));
+  assert.equal(
+    freeze(same, issue('3', '-2')).components[0]?.minorDelta,
+    '-1',
+    'receipt cent did not follow the last unit',
+  );
 });
 test('multi-line relief allocates a rounding cent by stable line ID per currency', () => {
   const b = bookInput(

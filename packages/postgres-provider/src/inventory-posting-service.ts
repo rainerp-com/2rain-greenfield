@@ -10,6 +10,7 @@ import {
   DOCUMENT_RETURN_DEPENDENCY_ROOT,
   DOCUMENT_VALUED_DEPENDENCY_ROOT,
   DOCUMENT_RECEIVE_DEPENDENCY_ROOT,
+  DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT,
 } from '../../compiler/src/document-stock-dependencies.js';
 import {
   approvalRequired,
@@ -1814,7 +1815,7 @@ export class PostgresInventoryPostingService {
       );
       if (
         isDocumentPosting(posting) &&
-        posting.binding.block.costing === 'movingAverage'
+        posting.binding.block.costing !== 'quantityOnly'
       ) {
         const locked = await readStockCosts(
           client,
@@ -1836,6 +1837,7 @@ export class PostgresInventoryPostingService {
             reversal: m.reversalOfMovementId,
           })),
           posting.request.releaseId,
+          posting.request.image.lines,
         );
         if (locked.digest !== posting.request.image.costDigest) return stale();
         costPlan = canonicalize(locked.costs);
@@ -2454,18 +2456,22 @@ function validateRegistration(
     (registration.documentStock &&
       registration.dependencySetRoot !==
         (registration.storageTarget.documentStock?.operations.some(
-          (o) => o.block.bindingVersion === 'documentStock/v4',
+          (o) => o.block.bindingVersion === 'documentStock/v5',
         )
-          ? DOCUMENT_RECEIVE_DEPENDENCY_ROOT
+          ? DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT
           : registration.storageTarget.documentStock?.operations.some(
-                (o) => o.block.bindingVersion === 'documentStock/v3',
+                (o) => o.block.bindingVersion === 'documentStock/v4',
               )
-            ? DOCUMENT_VALUED_DEPENDENCY_ROOT
+            ? DOCUMENT_RECEIVE_DEPENDENCY_ROOT
             : registration.storageTarget.documentStock?.operations.some(
-                  (o) => o.block.bindingVersion === 'documentStock/v2',
+                  (o) => o.block.bindingVersion === 'documentStock/v3',
                 )
-              ? DOCUMENT_RETURN_DEPENDENCY_ROOT
-              : DOCUMENT_STOCK_DEPENDENCY_ROOT))
+              ? DOCUMENT_VALUED_DEPENDENCY_ROOT
+              : registration.storageTarget.documentStock?.operations.some(
+                    (o) => o.block.bindingVersion === 'documentStock/v2',
+                  )
+                ? DOCUMENT_RETURN_DEPENDENCY_ROOT
+                : DOCUMENT_STOCK_DEPENDENCY_ROOT))
   ) {
     throw postingError(
       'INVENTORY_POSTING_CAPABILITY_MISMATCH',
@@ -3316,13 +3322,15 @@ function resolvePostingFamilies(
     for (const effect of effects) {
       const movementPostingRoleOption =
           effect === 'receive'
-            ? target.documentStock.version === 8
+            ? target.documentStock.version === 8 ||
+              target.documentStock.version === 9
               ? target.documentStock.members.movement.receive
               : unavailable()
             : pins.movement[effect],
         transactionTypeOption =
           effect === 'receive'
-            ? target.documentStock.version === 8
+            ? target.documentStock.version === 8 ||
+              target.documentStock.version === 9
               ? target.documentStock.members.transaction.receive
               : unavailable()
             : pins.transaction[effect];

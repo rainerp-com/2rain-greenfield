@@ -19,6 +19,7 @@ export const STOCK_RETURN_BINDING_VERSION = 'documentStock/v2' as const;
 export const STOCK_VALUED_BINDING_VERSION = 'documentStock/v3' as const;
 
 export const STOCK_RECEIVE_BINDING_VERSION = 'documentStock/v4' as const;
+export const STOCK_PRICED_RECEIVE_BINDING_VERSION = 'documentStock/v5' as const;
 
 const id = z
   .string()
@@ -93,6 +94,27 @@ export const DocumentPostingBinding = z.union([
     bindingVersion: z.literal(STOCK_RECEIVE_BINDING_VERSION),
     effect: z.literal('receive'),
     costing: z.literal('quantityOnly'),
+  }),
+  // Every line carries an actual price. Zero is a known cost. Unpriced
+  // receipts retain their distinct binding and do not default to zero.
+  documentPosting.extend({
+    bindingVersion: z.literal(STOCK_PRICED_RECEIVE_BINDING_VERSION),
+    effect: z.literal('receive'),
+    costing: z.literal('actual'),
+    roles: roleMap.refine(
+      (roles) =>
+        Object.keys(roles).length === 8 &&
+        [
+          'effectiveAt',
+          'quantity',
+          'unit',
+          'item',
+          'location',
+          'costObject',
+          'unitCost',
+          'currency',
+        ].every((key) => Object.hasOwn(roles, key)),
+    ),
   }),
 ]);
 export type DocumentPostingBinding = z.infer<typeof DocumentPostingBinding>;
