@@ -914,7 +914,8 @@ test('fresh receive pins its own reader, operation, grants and physical roles', 
     ['movement', 'inventory_posting_role_receive'],
     ['transaction', 'inventory_transaction_type_receive'],
   ] as const) {
-    const member = route.members[key];
+    const member: { field: string; issue: string; receive: string } =
+      route.members[key];
     assert.equal(member.receive, ns + ':option.' + id);
     const forged = structuredClone(f.storage);
     const changed = forged.documentStock;

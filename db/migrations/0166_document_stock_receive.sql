@@ -49,8 +49,7 @@ DECLARE plan jsonb; route jsonb; movement jsonb; cols jsonb; matched bigint; sto
       OR (SELECT count(DISTINCT (x->>'source_line_id')::uuid) FROM jsonb_array_elements(facts) x) <> jsonb_array_length(facts)
       OR (SELECT count(DISTINCT (x->>'movement_id')::uuid) FROM jsonb_array_elements(facts) x) <> jsonb_array_length(facts)
       THEN RETURN false; END IF;
-  ELSIF effect NOT IN ('issue','return') OR a.reviewed ? 'effect' THEN RETURN false;
-  END IF;
+  ELSIF effect NOT IN ('issue','return') OR a.reviewed ? 'effect' THEN RETURN false; END IF;
   IF (route#>>'{block,costing}'='movingAverage') IS DISTINCT FROM (a.reviewed ? 'costDigest') THEN RETURN false; END IF;
   IF effect='return' AND EXISTS (SELECT FROM platform.inventory_movement_facts src WHERE
     (src.tenant_id,src.environment_id,src.company_id,src.transaction_id)=(a.tenant_id,a.environment_id,a.company_id,(a.reviewed->>'originalTransaction')::uuid)
