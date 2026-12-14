@@ -237,6 +237,17 @@ export interface DeclaredListRenderData {
   readonly state: DeclaredListState;
 }
 
+export interface StaffReceiptChoice {
+  readonly target: string;
+  readonly applicationLabel: string;
+  readonly prefix: string;
+}
+export interface StaffReceiptTarget {
+  readonly target: string;
+  readonly label: string;
+  readonly customerLabel: string;
+}
+
 export interface StaffInvoiceChoice {
   readonly label: string;
   readonly amountLabel: string;
@@ -257,6 +268,8 @@ export type SurfaceDataRenderState =
         readonly stockCostAvailable?: true;
         readonly plans?: readonly StaffStockPlan[];
         readonly referenceChoices?: readonly StaffLineReference[];
+        readonly receiptChoices?: readonly StaffReceiptTarget[];
+        readonly receipt?: StaffReceiptChoice;
         readonly document?: {
           readonly stock?: true | 'withCost' | StaffStockPlan;
           readonly progressLabel?: string;
@@ -1936,6 +1949,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     label,
     document,
     referenceChoices = [],
+    receiptChoices = [],
+    receipt,
     stockAvailable,
     stockCostAvailable,
     plans = [],
@@ -1947,6 +1962,16 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   } = data.fieldPreview;
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
+  const invoiceTarget = receiptChoices.find(
+    (choice) => choice.target === receipt?.target,
+  );
+  const applicationName = escapeHtml(receipt?.applicationLabel ?? '');
+  const receiptPrefix = escapeHtml(receipt?.prefix ?? '');
+  const receiptTerms =
+    receipt && invoiceTarget && !invalid
+      ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a receipt debits undeposited funds and credits receivables.</p>` +
+        `<p>Apply the payment to <strong>${escapeHtml(invoiceTarget.label)}</strong> in a separate step using <strong>${applicationName}</strong>. The company, customer and currency must match. Publishing this design does not record a payment.</p>`
+      : '';
   const typeName = previewTypeLabels[fieldType].toLowerCase();
   const requiredValue = fieldType === 'exactDecimal';
   const target = escapeHtml(entityLabel);
@@ -2041,6 +2066,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       }
       return '<p class="panel" role="status">Preview only. Nothing is saved or published.</p>';
     case 'selection':
+      if (receipt)
+        return receiptTerms
+          ? `<section class="panel"><h2>Customer receipt</h2>${receiptTerms}</section>`
+          : '';
       if (document && label && !invalid)
         return (
           `<section class="panel"><h2>${name}</h2><dl class="record-fields">` +
@@ -2106,6 +2135,21 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           )
           .join('');
       const previewBase = `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">`;
+      const receiptForm = receiptChoices.length
+        ? `<form method="post">${previewBase}` +
+          `<label>Receipt record name<input name="previewLabel" maxlength="80" required value="${receipt ? name : ''}"></label>` +
+          '<label>Invoice type<select name="previewReceiptTarget" required><option value="">Choose an invoice type</option>' +
+          receiptChoices
+            .map(
+              (choice) =>
+                `<option value="${escapeHtml(choice.target)}"${choice.target === receipt?.target ? ' selected' : ''}>${escapeHtml(choice.label)} · ${escapeHtml(choice.customerLabel)}</option>`,
+            )
+            .join('') +
+          '</select></label>' +
+          `<label>Receipt number prefix<input name="previewReceiptPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${receiptPrefix}"></label>` +
+          `<label>Payment application record name<input name="previewApplication" maxlength="80" required value="${applicationName}"></label>` +
+          '<button type="submit">Preview receipt</button></form>'
+        : '';
       const fieldForm =
         '<h2>New field</h2>' +
         `<form method="post">${previewBase}` +
@@ -2173,6 +2217,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             : '') +
         '<button type="submit">Preview record</button></form>';
       const reviewedType =
+        (receipt
+          ? `<input type="hidden" name="previewReceiptTarget" value="${escapeHtml(receipt.target)}"><input type="hidden" name="previewReceiptPrefix" value="${receiptPrefix}"><input type="hidden" name="previewApplication" value="${applicationName}">`
+          : '') +
         (invoice
           ? `<input type="hidden" name="previewInvoice" value="${invoiceName}"><input type="hidden" name="previewInvoiceAmount" value="${invoiceAmount}"><input type="hidden" name="previewInvoicePrefix" value="${invoicePrefix}">`
           : '') +
@@ -2205,48 +2252,65 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           )
           .join('') +
         `<input type="hidden" name="previewType" value="${escapeHtml(fieldType)}">`;
-      const summary = document
-        ? `<strong>${name}</strong> linked to ${target}` +
-          (headerReference
-            ? ` and a required ${headerName} link to ${headerType} on each record`
-            : '') +
-          (money
-            ? ' and a required Currency field for all money amounts'
-            : '') +
-          ` with ${lines} and ${requiredValue ? 'required ' : ''}${value} (${typeName})` +
-          (requiredFields.length
-            ? ' plus required fields ' +
-              requiredFields.map((column) => column.name).join(', ')
-            : '') +
-          (reference
-            ? ` and a required ${referenceName} link to ${referenceType} on each line`
-            : '')
-        : `<strong>${name}</strong> (${typeName})`;
+      const summary = receipt
+        ? `the receipt <strong>${name}</strong>`
+        : document
+          ? `<strong>${name}</strong> linked to ${target}` +
+            (headerReference
+              ? ` and a required ${headerName} link to ${headerType} on each record`
+              : '') +
+            (money
+              ? ' and a required Currency field for all money amounts'
+              : '') +
+            ` with ${lines} and ${requiredValue ? 'required ' : ''}${value} (${typeName})` +
+            (requiredFields.length
+              ? ' plus required fields ' +
+                requiredFields.map((column) => column.name).join(', ')
+              : '') +
+            (reference
+              ? ` and a required ${referenceName} link to ${referenceType} on each line`
+              : '')
+          : `<strong>${name}</strong> (${typeName})`;
       return (
         '<aside class="panel">' +
-        (invalid ? diagnostic({ code: 'FIELD_PREVIEW_INVALID' }) : '') +
+        (invalid
+          ? receipt
+            ? '<p role="alert">Check that the invoice type is available and choose two distinct, unused record names.</p>'
+            : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
+          : '') +
         (invalid && document
           ? '<p>Check the record type and line table names too. Choose a new record type name and give each field a different name. Description and Line number are already in use.</p>'
           : '') +
-        (document
-          ? '<h2>New record with lines</h2>' + documentForm
-          : fieldForm) +
-        (!document && !label
-          ? `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>`
+        (receipt
+          ? '<h2>New customer receipt</h2>' + receiptForm
+          : document
+            ? '<h2>New record with lines</h2>' + documentForm
+            : fieldForm) +
+        (!receipt && !document && !label
+          ? `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>` +
+            (receiptForm
+              ? `<details class="draft-more"><summary>New customer receipt</summary>${receiptForm}</details>`
+              : '')
           : '') +
-        (offer
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${stockSummary}<button type="submit">Save draft</button></form>`
+        (offer && (!receipt || receiptTerms)
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${stockSummary}${receiptTerms}<button type="submit">Save draft</button></form>`
           : '') +
-        (reviewOffer && (outcome === 'saved' || outcome === 'reused')
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${stockSummary}<button type="submit">Send for review</button></form>`
+        (reviewOffer &&
+        (!receipt || receiptTerms) &&
+        (outcome === 'saved' || outcome === 'reused')
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${stockSummary}${receiptTerms}<button type="submit">Send for review</button></form>`
           : '') +
         '</aside>' +
-        (document
+        (document || receipt
           ? '<p class="panel">Open Customize on a larger screen to edit the record type.</p>'
           : '<p class="panel">Open Customize on a larger screen to edit the field.</p>')
       );
     }
     case 'publishDiff':
+      if (receipt)
+        return receiptTerms
+          ? `<section class="panel"><h2>Proposed change</h2>${receiptTerms}</section>`
+          : '';
       if (document)
         return label && !invalid
           ? `<section class="panel"><h2>Proposed change</h2><p>Create ${name} with a required name and a required link to ${target}. Add the ${lines} table with a line number, required description and ${requiredValue ? 'required' : 'optional'} ${value} (${typeName}) on each line.</p>` +

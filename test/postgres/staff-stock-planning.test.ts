@@ -17,6 +17,7 @@ import {
   staffStockCommands,
   staffPricedReceipt,
 } from '../helpers/staff-priced-receipt.js';
+import { staffAppliedReceipt } from '../helpers/staff-applied-receipt.js';
 import { staffIssuedInvoice } from '../helpers/staff-issued-invoice.js';
 import { staffBookedIssue } from '../helpers/staff-booked-issue.js';
 import test from 'node:test';
@@ -1158,6 +1159,72 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
         'custom_customer_bill_action_issue',
       ])
         await grant(ns + 'permission.' + permission);
+      // The second proposal can reference only an already published invoice.
+      // The same staff member must now have permission to read that type.
+      const payments = new URLSearchParams({
+        _csrf: csrf(handle),
+        previewBase: field((await visit(builder)).html, 'previewBase'),
+        previewLabel: 'Customer receipt',
+        previewReceiptTarget: ns + 'entity.custom_customer_bill',
+        previewReceiptPrefix: 'RC',
+        previewApplication: 'Payment allocation',
+        previewType: 'text',
+      });
+      const preview = await visit(builder, payments);
+      assert.equal(preview.status, 200, 'expected a receipt preview');
+      payments.set('previewSave', field(preview.html, 'previewSave'));
+      const tamper = async () => {
+        const changed = new URLSearchParams(payments);
+        changed.set('previewApplication', 'Other allocation');
+        assert.equal(
+          (await visit(builder, changed)).status,
+          409,
+          'the signed receipt accepted a different allocation',
+        );
+      };
+      await tamper();
+      const savedReceipt = await visit(builder, payments);
+      assert.equal(
+        savedReceipt.status,
+        200,
+        'expected a saved receipt proposal',
+      );
+      payments.delete('previewSave');
+      const paymentToken = field(savedReceipt.html, 'previewReview');
+      payments.set('previewReview', paymentToken);
+      await tamper();
+      const submitted = await visit(builder, payments);
+      assert.equal(submitted.status, 200, 'expected a submitted receipt');
+      assert.match(submitted.html, /Sent for review/u);
+      assert.equal((await active()).release, model.release);
+      const paymentPatch = paymentToken.split('.')[0]!;
+      const pendingPayment = await pool.query(
+        `SELECT north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS terms
+          FROM platform.release_activation_preparations
+          WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+        [tenantId, environmentId, paymentPatch],
+      );
+      assert.equal(pendingPayment.rowCount, 1);
+      const paymentTerms = pendingPayment.rows[0].terms;
+      assert.notEqual(
+        (await review.approve(paymentTerms.preparation, actor.principalId))
+          .approver,
+        actor.principalId,
+      );
+      assert.equal((await review.activate(paymentPatch)).status, 'activated');
+      const paidModel = await active();
+      assert.equal(paidModel.release, paymentTerms.candidate);
+      assert.notEqual(paidModel.release, model.release);
+      const grantPayment = planGrant(f, paidModel.permissions);
+      for (const permission of [
+        'custom_customer_receipt_read',
+        'custom_customer_receipt_create',
+        'custom_customer_receipt_action_issue',
+        'custom_payment_allocation_create',
+        'custom_payment_allocation_read',
+      ]) {
+        await grantPayment(ns + 'permission.' + permission);
+      }
       const scope = [tenantId, environmentId, f.company];
       await pool.query(
         "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,'2000-01-01')",
@@ -1168,6 +1235,7 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
         scope,
       );
       for (const [code, role] of [
+        ['1050', 'undeposited_funds'],
         ['1100', 'receivable'],
         ['4000', 'revenue'],
       ] as const)
@@ -1226,8 +1294,15 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
       await staffBookedIssue(f, handle, item, split.recordId, stock, books, {
         lineId: split.lineId,
         // Billing uses the full line charge while two units are still due.
-        afterFirst: () =>
-          staffIssuedInvoice(f, handle, split.recordId, customer),
+        afterFirst: async () => {
+          const invoice = await staffIssuedInvoice(
+            f,
+            handle,
+            split.recordId,
+            customer,
+          );
+          await staffAppliedReceipt(f, handle, invoice, customer);
+        },
         sourceLink: links[0]!.relationId,
         check,
       });

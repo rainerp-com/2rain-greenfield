@@ -5492,3 +5492,207 @@ test('signed-in Builder rejects incomplete or incompatible invoice choices befor
     await close(server);
   }
 });
+test('the Builder carries the chosen invoice and receipt terms through save and review', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const target = 'northstar.app:entity.custom_fees';
+    const receiptChoices = [
+      {
+        target: 'northstar.app:entity.custom_other',
+        label: 'Other',
+        customerLabel: 'Patron',
+      },
+      { target, label: 'Fees & <charges>', customerLabel: 'Client "name"' },
+    ];
+    const base = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+    };
+    assert.doesNotMatch(
+      render('properties', base),
+      /previewReceipt|previewApplication/u,
+    );
+    const initial = render('properties', { ...base, receiptChoices });
+    const forms = (html: string) =>
+      html.match(/<form method="post">.*?<\/form>/gu)!;
+    const initialForms = forms(initial);
+    assert.equal(initialForms.length, 3);
+    assert.match(initialForms[2]!, /name="previewReceiptTarget" required/u);
+    assert.match(initialForms[2]!, /name="previewReceiptPrefix"/u);
+    assert.match(initialForms[2]!, /name="previewApplication"/u);
+    assert.doesNotMatch(
+      initialForms[0]! + initialForms[1]!,
+      /previewReceipt|previewApplication/u,
+    );
+    const choice = {
+      ...base,
+      receiptChoices,
+      label: 'Payment & <cash>',
+      receipt: { target, prefix: 'RC12', applicationLabel: 'Apply "cash"' },
+    };
+    const terms = (html: string) => {
+      for (const phrase of [
+        'Payment &amp; &lt;cash&gt;',
+        'number prefix <strong>RC12</strong>',
+        'Client &quot;name&quot;',
+        'debits undeposited funds and credits receivables',
+        'Fees &amp; &lt;charges&gt;',
+        'in a separate step using <strong>Apply &quot;cash&quot;</strong>',
+        'company, customer and currency must match',
+        'does not record a payment',
+      ])
+        assert.ok(html.includes(phrase), phrase);
+      assert.doesNotMatch(
+        html,
+        /<cash>|<charges>|Optional text|new field|previewLines|as optional text/iu,
+      );
+    };
+    terms(render('selection', choice));
+    terms(render('publishDiff', choice));
+    const offer = { token: 'b'.repeat(64), label: choice.label };
+    for (const decision of [
+      { offer },
+      { reviewOffer: offer, outcome: 'saved' as const },
+    ]) {
+      const [edit, submit] = forms(
+        render('properties', { ...choice, ...decision }),
+      );
+      assert.ok(edit && submit);
+      assert.match(edit, /value="northstar.app:entity.custom_fees" selected/u);
+      assert.match(edit, /name="previewReceiptPrefix"[^>]*value="RC12"/u);
+      assert.match(
+        edit,
+        /name="previewApplication"[^>]*value="Apply &quot;cash&quot;"/u,
+      );
+      assert.match(
+        submit,
+        /type="hidden" name="previewReceiptTarget" value="northstar.app:entity.custom_fees"/u,
+        'the decision lost the receipt invoice type',
+      );
+      assert.match(
+        submit,
+        /type="hidden" name="previewReceiptPrefix" value="RC12"/u,
+      );
+      assert.match(
+        submit,
+        /type="hidden" name="previewApplication" value="Apply &quot;cash&quot;"/u,
+      );
+      assert.match(
+        submit,
+        /name="previewLabel" value="Payment &amp; &lt;cash&gt;"/u,
+      );
+      assert.match(
+        submit,
+        'offer' in decision ? /name="previewSave"/u : /name="previewReview"/u,
+      );
+      terms(submit);
+    }
+    for (const invalid of [
+      { receiptChoices: receiptChoices.slice(0, 1) },
+      { invalid: true },
+    ]) {
+      const data = { ...choice, offer, ...invalid };
+      assert.doesNotMatch(
+        render('properties', data),
+        /name="previewSave"|New field/u,
+      );
+      assert.doesNotMatch(
+        render('publishDiff', data),
+        /Proposed change|receivables|receipt/u,
+      );
+    }
+  });
+});
+
+test('signed-in Builder admits a receipt only as a complete separate proposal', async () => {
+  let reads = 0;
+  const server = createSurfaceRuntimeServer(
+    demoEntry(),
+    { fieldPreview: async () => null } as unknown as Parameters<
+      typeof createSurfaceRuntimeServer
+    >[1],
+    null,
+    undefined,
+    {
+      staffTransport: async () => ({
+        csrf: 'staff-test',
+        identityOrigin: 'https://staff.invalid',
+      }),
+      readSnapshot: async () => {
+        reads++;
+        throw new Error('Stop at the proposal read boundary.');
+      },
+    },
+  );
+  const origin = await listen(server);
+  try {
+    const base = {
+      _csrf: 'staff-test',
+      previewBase: 'a'.repeat(64),
+      previewLabel: 'Payment',
+    };
+    const receipt = {
+      previewReceiptTarget: 'northstar.app:entity.custom_bill',
+      previewReceiptPrefix: 'RC2',
+      previewApplication: 'Apply',
+    };
+    const send = async (fields: Record<string, string>) => {
+      const response = await fetch(origin + '/?surface=builder', {
+        method: 'POST',
+        headers: { origin },
+        body: new URLSearchParams({ ...base, ...fields }),
+      });
+      await response.text();
+      return response.status;
+    };
+    for (const invalid of [
+      { previewReceiptTarget: receipt.previewReceiptTarget },
+      { previewApplication: 'Apply' },
+      { previewReceiptPrefix: 'RC' },
+      { ...receipt, previewReceiptTarget: 'northstar.app:field.custom_bill' },
+      { ...receipt, previewLabel: ' ' },
+      { ...receipt, previewApplication: ' ' },
+      { ...receipt, previewApplication: 'a'.repeat(81) },
+      { ...receipt, previewType: 'number' },
+      {
+        ...receipt,
+        previewLines: 'Lines',
+        previewValue: 'Count',
+        previewType: 'text',
+      },
+      { ...receipt, previewHeaderLink: '', previewHeaderLinkLabel: '' },
+      {
+        ...receipt,
+        previewInvoice: '',
+        previewInvoicePrefix: '',
+        previewInvoiceAmount: '',
+      },
+      ...['', 'r', '3', 'RC-', 'AB1234567'].map((previewReceiptPrefix) => ({
+        ...receipt,
+        previewReceiptPrefix,
+      })),
+    ])
+      assert.equal(await send(invalid), 400, JSON.stringify(invalid));
+    assert.equal(reads, 0, 'an invalid receipt reached the proposal read');
+    for (const [index, accepted] of [
+      receipt,
+      { ...receipt, previewType: 'text', previewSave: 'b'.repeat(64) },
+      {
+        ...receipt,
+        previewType: 'text',
+        previewReview: '52f31087-fb02-40bc-a2c2-cb6797c37340.' + 'c'.repeat(64),
+      },
+    ].entries()) {
+      await send(accepted);
+      assert.equal(
+        reads,
+        index + 1,
+        'a valid receipt did not reach the proposal read',
+      );
+    }
+  } finally {
+    await close(server);
+  }
+});

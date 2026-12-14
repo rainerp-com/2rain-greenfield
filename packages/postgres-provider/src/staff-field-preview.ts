@@ -18,6 +18,8 @@ import {
 import {
   applyCustomizationPatches,
   customizationTargets,
+  draftCustomerReceipt,
+  staffReceiptTargets,
   draftLinkedDocument,
   linkedDocumentStock,
   hasStockCostInputs,
@@ -53,6 +55,11 @@ export function staffFieldPreview(
       readonly label?: string;
       readonly previewBase?: string;
       readonly fieldType?: StaffLineValueType;
+      readonly receipt?: {
+        readonly target: string;
+        readonly prefix: string;
+        readonly applicationLabel: string;
+      };
       readonly document?: {
         readonly columns?: readonly StaffLineColumn[];
         readonly headerReference?: StaffLineReference;
@@ -176,14 +183,33 @@ export function staffFieldPreview(
         if (eligible)
           referenceChoices.push({ target: choice.target, label: choice.label });
       }
+      const receiptChoices = staffReceiptTargets(
+        definition,
+        referenceChoices,
+      ).map(({ target, label, customerLabel }) => ({
+        target,
+        label,
+        customerLabel,
+      }));
+      const choices = {
+        referenceChoices,
+        ...(receiptChoices.length && { receiptChoices }),
+      };
       if (target.label === undefined)
-        return { status: 'ready' as const, entityLabel, referenceChoices };
+        return { status: 'ready' as const, entityLabel, ...choices };
       const fieldType =
         target.fieldType === undefined ? 'text' : target.fieldType;
       const reference = target.document?.reference;
       const headerReference = target.document?.headerReference;
       if (
         !isStaffLineValueType(fieldType) ||
+        (target.receipt !== undefined &&
+          (!target.receipt ||
+            target.document !== undefined ||
+            fieldType !== 'text' ||
+            !receiptChoices.some(
+              (c) => c.target === target.receipt?.target,
+            ))) ||
         (!target.document && !isStaffFieldType(fieldType)) ||
         (headerReference !== undefined &&
           !referenceChoices.some(
@@ -194,45 +220,47 @@ export function staffFieldPreview(
             (choice) => choice.target === reference.target,
           ))
       )
-        return { status: 'invalid' as const, entityLabel, referenceChoices };
+        return { status: 'invalid' as const, entityLabel, ...choices };
       const parsed = parseCustomizationPatch(
-        target.document
-          ? draftLinkedDocument(
-              authored,
-              entity.entityId,
-              target.label.trim(),
-              fieldType,
-              {
-                ...(target.document.columns && {
-                  columns: target.document.columns,
-                }),
-                ...(headerReference && { headerReference }),
-                ...(reference && { reference }),
-                ...(target.document.invoice !== undefined && {
-                  invoice: target.document.invoice,
-                }),
-                ...(target.document.stockLimitLabel !== undefined && {
-                  stockLimitLabel: target.document.stockLimitLabel,
-                }),
-                ...(target.document.progressLabel !== undefined && {
-                  progressLabel: target.document.progressLabel,
-                }),
-                ...(target.document.stock !== undefined && {
-                  stock: target.document.stock,
-                }),
-                linesLabel: target.document.linesLabel.trim(),
-                valueLabel: target.document.valueLabel.trim(),
+        target.receipt
+          ? draftCustomerReceipt(authored, target.label.trim(), target.receipt)
+          : target.document
+            ? draftLinkedDocument(
+                authored,
+                entity.entityId,
+                target.label.trim(),
+                fieldType,
+                {
+                  ...(target.document.columns && {
+                    columns: target.document.columns,
+                  }),
+                  ...(headerReference && { headerReference }),
+                  ...(reference && { reference }),
+                  ...(target.document.invoice !== undefined && {
+                    invoice: target.document.invoice,
+                  }),
+                  ...(target.document.stockLimitLabel !== undefined && {
+                    stockLimitLabel: target.document.stockLimitLabel,
+                  }),
+                  ...(target.document.progressLabel !== undefined && {
+                    progressLabel: target.document.progressLabel,
+                  }),
+                  ...(target.document.stock !== undefined && {
+                    stock: target.document.stock,
+                  }),
+                  linesLabel: target.document.linesLabel.trim(),
+                  valueLabel: target.document.valueLabel.trim(),
+                },
+              )
+            : {
+                kind: 'addField',
+                entity: entity.entityId,
+                field: { type: fieldType, label: target.label.trim() },
+                screens: 'record',
               },
-            )
-          : {
-              kind: 'addField',
-              entity: entity.entityId,
-              field: { type: fieldType, label: target.label.trim() },
-              screens: 'record',
-            },
       );
       if (parsed.status !== 'parsed')
-        return { status: 'invalid' as const, entityLabel, referenceChoices };
+        return { status: 'invalid' as const, entityLabel, ...choices };
       const applied = applyCustomizationPatches(
         authored,
         [parsed.patch],
@@ -240,7 +268,7 @@ export function staffFieldPreview(
         true,
       );
       if (applied.status !== 'applied')
-        return { status: 'invalid' as const, entityLabel, referenceChoices };
+        return { status: 'invalid' as const, entityLabel, ...choices };
       const stockAvailable =
         reference &&
         (target.document?.stock ||
@@ -290,7 +318,11 @@ export function staffFieldPreview(
             stockCostAvailable: true as const,
           }),
         }),
-        referenceChoices,
+        ...choices,
+        ...(target.receipt && {
+          receiptAvailable: true as const,
+          receipt: target.receipt,
+        }),
         ...(target.document && { document: target.document }),
         fieldType,
         entityLabel,
@@ -303,7 +335,7 @@ export function staffFieldPreview(
       // The token grants no permission. Every POST repeats the authorized read
       // and the proposal service checks the live staff session and grant.
       const generation = {
-        ...((headerReference || reference) && {
+        ...((headerReference || reference || target.receipt) && {
           policyEpoch: source.policyEpoch,
         }),
         pointerId: view.pointer.pointerId,

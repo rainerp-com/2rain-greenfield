@@ -153,6 +153,8 @@ import {
   surfaceHref,
   type SurfaceDataRenderState,
   type StaffInvoiceChoice,
+  type StaffReceiptChoice,
+  type StaffReceiptTarget,
   type SurfaceFormReferenceChoices,
   type SurfaceOperationFeedback,
   type SurfaceRelationPicker,
@@ -334,6 +336,7 @@ type DocumentLabels = {
 type FieldPreviewRequest = {
   fieldType?: StaffLineValueType;
   document?: DocumentLabels;
+  receipt?: StaffReceiptChoice;
   base: string;
   label: string;
   save?: string;
@@ -352,6 +355,7 @@ export interface SurfaceRuntimeGateways {
       previewBase?: string;
       fieldType?: StaffLineValueType;
       document?: DocumentLabels;
+      receipt?: StaffReceiptChoice;
     },
   ) => Promise<
     | null
@@ -360,6 +364,7 @@ export interface SurfaceRuntimeGateways {
         status: 'ready' | 'invalid';
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
+        receiptChoices?: readonly StaffReceiptTarget[];
       }
     | {
         status: 'preview';
@@ -367,13 +372,16 @@ export interface SurfaceRuntimeGateways {
         progressAvailable?: true;
         stockLimitAvailable?: true;
         invoiceAvailable?: true;
+        receiptAvailable?: true;
         stockAvailable?: true;
         stockCostAvailable?: true;
         plans?: readonly StaffStockPlan[];
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
+        receiptChoices?: readonly StaffReceiptTarget[];
         fieldType?: StaffLineValueType;
         document?: DocumentLabels;
+        receipt?: StaffReceiptChoice;
         label: string;
         draft?: {
           token: string;
@@ -1811,6 +1819,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           ...(reads.preview && {
             label: reads.preview.label,
             ...(reads.preview.document && { document: reads.preview.document }),
+            ...(reads.preview.receipt && { receipt: reads.preview.receipt }),
             previewBase: base,
             fieldType: reads.preview.fieldType ?? 'text',
           }),
@@ -1821,11 +1830,24 @@ async function renderSurfaceRuntimeWithDataInContext(
           const headerReference = reads.preview?.document?.headerReference;
           const stock = reads.preview?.document?.stock;
           const invoice = reads.preview?.document?.invoice;
+          const receipt = reads.preview?.receipt;
           // A gateway must both offer and preview the selected reference.
           // An older gateway may just echo the submitted document.
           if (
             result.status === 'preview' &&
             ((result.fieldType ?? 'text') !== fieldType ||
+              result.receipt?.target !== receipt?.target ||
+              result.receipt?.prefix !== receipt?.prefix ||
+              result.receipt?.applicationLabel !== receipt?.applicationLabel ||
+              (receipt !== undefined &&
+                (result.receiptAvailable !== true ||
+                  fieldType !== 'text' ||
+                  result.document !== undefined ||
+                  reads.preview?.document !== undefined ||
+                  result.label !== reads.preview?.label.trim() ||
+                  result.receiptChoices?.filter(
+                    (choice) => choice.target === receipt.target,
+                  ).length !== 1)) ||
               result.document?.stock !== stock ||
               result.document?.invoice?.label !== invoice?.label ||
               result.document?.invoice?.amountLabel !== invoice?.amountLabel ||
@@ -1918,6 +1940,13 @@ async function renderSurfaceRuntimeWithDataInContext(
                 referenceChoices: result.referenceChoices,
               }),
               fieldType,
+              ...(result.receiptChoices && {
+                receiptChoices: result.receiptChoices,
+              }),
+              ...(reads.preview?.receipt && {
+                receipt: reads.preview.receipt,
+                label: reads.preview.label,
+              }),
               ...(reads.preview?.document && {
                 document: reads.preview.document,
                 label: reads.preview.label,

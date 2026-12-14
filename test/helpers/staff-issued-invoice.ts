@@ -11,17 +11,11 @@ import {
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffDocumentGateway } from './staff-document-stock.js';
 
-// Every write goes through the published operations under the staff session.
-// Inspect the stored source, invoice and journal independently of the previews.
-export async function staffIssuedInvoice(
+export async function staffBillingCommands(
   f: BrowserStaffFixture,
   handle: string,
-  recordId: string,
-  customer: string,
-): Promise<void> {
+) {
   const ns = 'northstar.app:';
-  const order = 'custom_dispatch_orders';
-  const bill = 'custom_customer_bill';
   const { entry, operationGateway, operationMediation } =
     await staffDocumentGateway(f, handle);
   const request = (local: string, input: ImmutableJsonValue) =>
@@ -65,18 +59,10 @@ export async function staffIssuedInvoice(
   const scope = [f.realm.tenantId, f.realm.environmentId, f.company];
   const table = (local: string) =>
     'north_star_module.' + physicalNameFor('table', ns + 'entity.' + local);
-  const field = (name: string) => ns + 'field.' + bill + '_' + name;
-  const column = (name: string) => physicalNameFor('column', field(name));
   const link = (name: string) =>
     physicalNameFor('column', ns + 'relation.' + name + '/target-record-id');
   const live =
     'tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND archived_at IS NULL';
-  const source = await f.pool.query<{ id: string; revision: number }>(
-    `SELECT record_id AS id, revision::int FROM ${table(order + '_lines')}
-      WHERE ${live} AND ${link(order + '_lines_parent')}=$4`,
-    [...scope, recordId],
-  );
-  assert.equal(source.rowCount, 1);
   const ledger = async () =>
     (
       await f.pool.query(
@@ -87,6 +73,49 @@ export async function staffIssuedInvoice(
         scope,
       )
     ).rows;
+  return {
+    entry,
+    operationGateway,
+    request,
+    invoke,
+    scope,
+    table,
+    link,
+    live,
+    ledger,
+  };
+}
+
+// Every write goes through the published operations under the staff session.
+// Inspect the stored source, invoice and journal independently of the previews.
+export async function staffIssuedInvoice(
+  f: BrowserStaffFixture,
+  handle: string,
+  recordId: string,
+  customer: string,
+): Promise<string> {
+  const ns = 'northstar.app:';
+  const order = 'custom_dispatch_orders';
+  const bill = 'custom_customer_bill';
+  const {
+    entry,
+    operationGateway,
+    request,
+    invoke,
+    scope,
+    table,
+    link,
+    live,
+    ledger,
+  } = await staffBillingCommands(f, handle);
+  const field = (name: string) => ns + 'field.' + bill + '_' + name;
+  const column = (name: string) => physicalNameFor('column', field(name));
+  const source = await f.pool.query<{ id: string; revision: number }>(
+    `SELECT record_id AS id, revision::int FROM ${table(order + '_lines')}
+      WHERE ${live} AND ${link(order + '_lines_parent')}=$4`,
+    [...scope, recordId],
+  );
+  assert.equal(source.rowCount, 1);
   const headers = async () =>
     (
       await f.pool.query(
@@ -243,4 +272,5 @@ export async function staffIssuedInvoice(
       ],
     },
   ]);
+  return invoice;
 }

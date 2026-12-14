@@ -412,6 +412,7 @@ async function handleRequest(
     const previewOnly = save === undefined && review === undefined;
     const fieldType = form.previewType ?? 'text';
     const extra = previewColumns(form, previewOnly);
+    const receipt = previewReceipt(form);
     const stock = form.previewStock;
     const progressLabel = form.previewProgress?.trim();
     const stockLimitLabel = form.previewStockLimit?.trim();
@@ -442,6 +443,9 @@ async function handleRequest(
       !isStaffLineValueType(fieldType) ||
       (!document && !isStaffFieldType(fieldType)) ||
       !extra ||
+      receipt === null ||
+      (receipt !== undefined &&
+        (document || fieldType !== 'text' || !form.previewLabel?.trim())) ||
       ((extra.pairs > 0 || extra.invoiceFields) && !document) ||
       (form.previewStockLimit !== undefined &&
         (!document ||
@@ -473,6 +477,7 @@ async function handleRequest(
           (form.previewProgress === undefined ? 0 : 1) +
           (form.previewStockLimit === undefined ? 0 : 1) +
           extra.invoiceFields +
+          (receipt ? 3 : 0) +
           2 * extra.pairs ||
       (document &&
         (form.previewType === undefined ||
@@ -504,6 +509,7 @@ async function handleRequest(
       base: form.previewBase,
       label: form.previewLabel,
       ...(document && { document }),
+      ...(receipt && { receipt }),
       fieldType,
       ...(save !== undefined && { save }),
       ...(review !== undefined && { review }),
@@ -1331,7 +1337,33 @@ const lineControlNames = [
   'previewInvoice',
   'previewInvoiceAmount',
   'previewInvoicePrefix',
+  'previewReceiptTarget',
+  'previewReceiptPrefix',
+  'previewApplication',
 ];
+function previewReceipt(form: Readonly<Record<string, string>>) {
+  const target = form.previewReceiptTarget;
+  const applicationLabel = form.previewApplication;
+  const prefix = form.previewReceiptPrefix;
+  if (
+    target === undefined &&
+    applicationLabel === undefined &&
+    prefix === undefined
+  )
+    return undefined;
+  if (
+    !target ||
+    !CanonicalIdSchema.safeParse(target).success ||
+    !target.includes(':entity.') ||
+    !applicationLabel?.trim() ||
+    applicationLabel.length > 80 ||
+    !prefix ||
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix)
+  )
+    return null;
+  return { target, applicationLabel: applicationLabel.trim(), prefix };
+}
+
 function previewColumns(
   form: Readonly<Record<string, string>>,
   previewOnly: boolean,
