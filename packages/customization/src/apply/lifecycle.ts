@@ -384,7 +384,10 @@ export function declareLifecycle(
   // LINE-ROWS-1 (G6): a line row has no list or record page of its own, so
   // its status and moves live in its header page's line table.
   const lineHeader = lineTableHeader(authored, patch.entity);
-  if (patch.receiveStock && (lineHeader || patch.progress))
+  if (
+    patch.receiveStock &&
+    (lineHeader || (patch.progress && !patch.progress.referenceMatch))
+  )
     return unsupported(
       'stock receipt on a line or progress record',
       'Choose a separate document with its own lines to receive stock.',

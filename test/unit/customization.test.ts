@@ -5907,3 +5907,82 @@ test('a linked receipt compiles only the approved unpriced inflow', async () => 
     'northstar.app:relation.custom_intakes_source',
   );
 });
+
+test('signed stock holds match the selected source line before posting', async () => {
+  const location = 'northstar.app:entity.location';
+  const reference = { target: 'northstar.app:entity.item', label: 'Product' };
+  const source = patch(
+    draftLinkedDocument(authored, location, 'Source requests', 'exactDecimal', {
+      linesLabel: 'Entries',
+      valueLabel: 'Requested',
+      reference,
+      columns: [{ label: 'Unit', format: 'shortCode' }],
+    }),
+  );
+  const setup = applyCustomizationPatches(authored, [source], undefined, true);
+  assert.ok(setup.status === 'applied');
+  const make = (base: unknown, label = 'Arrivals') =>
+    draftLinkedDocument(base, location, label, 'exactDecimal', {
+      linesLabel: 'Entries',
+      valueLabel: 'Arrived',
+      reference,
+      headerReference: {
+        target: 'northstar.app:entity.custom_source_requests',
+        label: 'Source',
+      },
+      stock: 'receiveAgainstLines',
+    });
+  const proposal = make(setup.authored);
+  assert.ok(proposal, 'owner could not target the original quantity');
+  const receipt = preparePatchForRecording(patch(proposal));
+  assert.ok(receipt.kind === 'changeSet');
+  assert.ok(
+    matchesLinkedDocument(setup.authored, receipt),
+    'matched receipt did not replay',
+  );
+  const lifecycle = receipt.patches.at(-1);
+  assert.ok(
+    lifecycle?.kind === 'declareLifecycle' &&
+      lifecycle.receiveStock &&
+      lifecycle.progress?.referenceMatch,
+    'matched receipt lost the source comparison',
+  );
+  const applied = applyCustomizationPatches(
+    setup.authored,
+    [receipt],
+    undefined,
+    true,
+  );
+  assert.ok(
+    applied.status === 'applied',
+    JSON.stringify(applied.status === 'applied' ? null : applied).slice(
+      0,
+      1200,
+    ),
+  );
+  const links = applied.authored.progressLinks as { referenceMatch: unknown }[];
+  assert.deepEqual(
+    links[0]?.referenceMatch,
+    {
+      headerRelation: 'northstar.app:relation.custom_arrivals_source',
+      sourceReference:
+        'northstar.app:relation.custom_source_requests_lines_product',
+      targetReference: 'northstar.app:relation.custom_arrivals_lines_product',
+    },
+    'wrong roles bound to receipt',
+  );
+  assert.equal(
+    make(applied.authored, 'Further arrivals'),
+    null,
+    'offered a second allowance on the same line',
+  );
+  const compiled = await compileInSandbox(sandboxRequest([source, receipt]));
+  assert.ok(
+    compiled.status === 'compiled',
+    'matched receipt failed to compile ' +
+      JSON.stringify(compiled.status === 'compiled' ? null : compiled).slice(
+        0,
+        1700,
+      ),
+  );
+});

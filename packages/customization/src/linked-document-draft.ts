@@ -164,6 +164,75 @@ export function staffLineReferenceTargets(authored: unknown) {
     );
 }
 
+/** Only offer an unambiguous stored quantity on a company record's lines.
+ * One line can feed at most one matched receipt measure. */
+export function receiptLineSource(authored: unknown, header: string) {
+  const base = authored as V6AuthoredApplicationPackage;
+  if (
+    !isTenantId(header) ||
+    !linkTarget(base as unknown as Parameters<typeof linkTarget>[0], header)
+      ?.companyOwned
+  )
+    return null;
+  const line = lineTableEntityId(header);
+  const fields = base.fields.filter(
+    (f) =>
+      f.lifecycle !== 'retired' &&
+      f.entity.targetId === line &&
+      f.presence === 'required',
+  );
+  const quantities = fields.filter(
+    (f) =>
+      f.fieldType.kind === 'exactDecimalFieldType' &&
+      f.fieldType.precision - f.fieldType.scale <= 20,
+  );
+  const quantity = quantities[0]?.fieldId;
+  const unit = fields.find(
+    (f) =>
+      f.fieldType.kind === 'textFieldType' &&
+      f.fieldId === line.replace(':entity.', ':field.') + '_unit',
+  )?.fieldId;
+  const items = base.relations.filter(
+    (r) =>
+      r.lifecycle !== 'retired' &&
+      r.ownership === 'reference' &&
+      r.required &&
+      r.sourceEntity.targetId === line &&
+      r.targetEntity.targetId === base.package.namespace + ':entity.item',
+  );
+  if (
+    !quantity ||
+    !unit ||
+    quantities.length !== 1 ||
+    items.length !== 1 ||
+    base.progressLinks?.some(
+      (l) =>
+        l.referenceMatch &&
+        base.progressMeasures?.some(
+          (m) => m.id === l.measureId && m.sourceLineType === line,
+        ),
+    )
+  )
+    return null;
+  const queries: string[] = [];
+  for (const kind of ['get', 'list'] as const) {
+    const id = line.replace(':entity.', ':query.') + '_' + kind;
+    if (
+      !base.queries.some(
+        (q) =>
+          q.queryId === id &&
+          q.lifecycle !== 'retired' &&
+          q.sourceEntity.targetId === line &&
+          q.queryType === kind &&
+          !('readModel' in q),
+      )
+    )
+      return null;
+    queries.push(id);
+  }
+  return { line, quantity, unit, item: items[0]!.relationId, queries };
+}
+
 /** Build the entire change from owner-facing choices. Derive new IDs here. */
 export function draftLinkedDocument(
   authored: unknown,
@@ -287,6 +356,7 @@ export function draftLinkedDocument(
   }
   const reference = document.reference;
   const entity = recordTypeEntityId(base.package.namespace, label.trim());
+  const matched = document.stock === 'receiveAgainstLines';
   const change = {
     kind: 'changeSet',
     patches: [
@@ -322,7 +392,7 @@ export function draftLinkedDocument(
           ...(stockLimitLabel
             ? [requiredQuantity(stockLimitLabel.trim())]
             : []),
-          ...(document.stock === 'receive'
+          ...(matched || document.stock === 'receive'
             ? [{ label: 'Unit', type: 'text', required: true }]
             : []),
           ...(progressLabel
@@ -355,7 +425,7 @@ export function draftLinkedDocument(
     ],
   };
   if (document.stock === undefined) return change;
-  if (document.stock === 'receive') {
+  if (matched || document.stock === 'receive') {
     // Receiving is its own confirmed document. The contextual parent is
     // navigation only. Every movement names its actual line location.
     if (
@@ -371,6 +441,10 @@ export function draftLinkedDocument(
     )
       return null;
     const line = lineTableEntityId(entity);
+    const origin = matched
+      ? receiptLineSource(base, headerReference.target)
+      : null;
+    if (matched && !origin) return null;
     const effectiveAt = entity.replace(':entity.', ':field.') + '_received_at';
     const relation = (owner: string, label: string) =>
       owner.replace(':entity.', ':relation.') + '_' + slug(label);
@@ -385,6 +459,17 @@ export function draftLinkedDocument(
           target,
           required: true,
         },
+        ...(origin
+          ? [
+              {
+                kind: 'addLink',
+                entity: line,
+                label: 'Origin',
+                target: origin.line,
+                required: true,
+              },
+            ]
+          : []),
         {
           kind: 'addDateTimeField',
           schemaVersion: 'northstar.date-time-field/v1',
@@ -403,7 +488,34 @@ export function draftLinkedDocument(
             { label: 'Ready', role: 'attention' },
             { label: 'Received', role: 'success' },
           ],
-          transitions: [{ label: 'Mark ready', from: 'Draft', to: 'Ready' }],
+          transitions: [
+            { label: 'Mark ready', from: 'Draft', to: 'Ready' },
+            ...(origin
+              ? [{ label: 'Reopen', from: 'Ready', to: 'Draft' }]
+              : []),
+          ],
+          ...(origin && {
+            progress: {
+              sourceLink: relation(line, 'Origin'),
+              quantity:
+                line.replace(':entity.', ':field.') +
+                '_' +
+                slug(document.valueLabel.trim()),
+              unit: line.replace(':entity.', ':field.') + '_unit',
+              cap: {
+                kind: 'stored',
+                quantity: origin.quantity,
+                unit: origin.unit,
+              },
+              apply: 'Mark ready',
+              undo: 'Reopen',
+              referenceMatch: {
+                headerRelation: relation(entity, headerReference.label.trim()),
+                sourceReference: origin.item,
+                targetReference: relation(line, reference.label.trim()),
+              },
+            },
+          }),
           receiveStock: {
             lines: relation(line, 'Parent'),
             effectiveAt,
@@ -658,6 +770,7 @@ export function staffProgressTargets(
     if (
       !measure ||
       measure.cap.kind !== 'storedField' ||
+      link.referenceMatch ||
       link.kind ||
       !isTenantId(target) ||
       links.some(
@@ -1305,11 +1418,19 @@ export function matchesLinkedDocument(
   const value = lines.fields[1];
   if (!value || !isStaffLineValueType(value.type)) return false;
   const columns: StaffLineColumn[] = [];
-  const receive =
+  const tail = parsed.patch.patches.at(-1);
+  const againstLines =
     stock?.kind === 'addLink' &&
-    next?.kind === 'addDateTimeField' &&
-    following?.kind === 'declareLifecycle' &&
-    !!following.receiveStock;
+    next?.kind === 'addLink' &&
+    following?.kind === 'addDateTimeField' &&
+    tail?.kind === 'declareLifecycle' &&
+    !!tail.progress?.referenceMatch;
+  const receive =
+    againstLines ||
+    (stock?.kind === 'addLink' &&
+      next?.kind === 'addDateTimeField' &&
+      following?.kind === 'declareLifecycle' &&
+      !!following.receiveStock);
   // The generated Unit is part of the progress option. Reconstruct and
   // compare the entire change below, including the cap, link and actions.
   const progressLabel =
@@ -1393,7 +1514,9 @@ export function matchesLinkedDocument(
       }),
       ...(stock && {
         stock: receive
-          ? ('receive' as const)
+          ? againstLines
+            ? ('receiveAgainstLines' as const)
+            : ('receive' as const)
           : stock.kind === 'declareLifecycle' &&
               flow?.kind === 'declareItemFlow'
             ? (combined ?? flow.direction)

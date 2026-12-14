@@ -299,6 +299,9 @@ test('each never entry alone keeps its link from being offered (S2 review G5, R3
     'documentGenerations[].target.lines.toRelationId',
     'documentGenerations[].target.perLine.relationId',
     'operations[].generationTarget.lines.relation',
+    'progressLinks[].referenceMatch.headerRelation',
+    'progressLinks[].referenceMatch.sourceReference',
+    'progressLinks[].referenceMatch.targetReference',
   ].map((path) => [path] as const);
   assert.deepEqual(
     Object.entries(LINK_DEPENDENT_REGISTRY)
