@@ -61,9 +61,12 @@ can require positive quantities in the linked item’s base unit.
 **Select the source of a receipt.** Merged in [PR #308](https://github.com/rainerp-com/2rain-greenfield/pull/308) at `5e7427a38`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49383169169). The [receiving operation](packets/ORDER-RECEIPT-ORIGIN-1.md)
 used a configured order line reference through reversal and valuation.
 
-**Control quantities after a return.** [Two owner-created records](packets/BUILDER-PROGRESS-CHAIN-1.md)
+**Control quantities after a return.** Merged in [PR #309](https://github.com/rainerp-com/2rain-greenfield/pull/309) at `af5cc71de`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49403384792). [Two owner-created records](packets/BUILDER-PROGRESS-CHAIN-1.md)
 enforced 10 confirmed less 2 returned less 5 used, leaving 3 available.
-Next, connect the supply plan to actual stock movements and a supplier bill.
+
+
+**Receive stock without an earlier issue.** The [declared receipt](packets/X9-RECEIVE-1.md)
+put five units into empty stock and left them unvalued. Next, publish that receipt in Customize.
 The accounting setup, permissions and reversal of customer payments still need owner verification.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
