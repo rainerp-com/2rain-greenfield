@@ -144,8 +144,8 @@ async function checkOnHand(world: AgentWorld, expected: string) {
 
 // The two operator views must agree with the posted cost even though the
 // order price is different and the supplied receipt columns no longer exist.
-async function checkReceiptCostViews(world: AgentWorld, order: string) {
-  const read = (local: string, recordId: string) =>
+function costViewReader(world: AgentWorld) {
+  return (local: string, recordId: string) =>
     world.runtime.entry.run(
       { headers: { cookie: 'northstar-demo-actor=manager' } },
       async (view) => {
@@ -165,13 +165,11 @@ async function checkReceiptCostViews(world: AgentWorld, order: string) {
         return result.records[0]!.values;
       },
     );
-  const value = await read('inventory_value_get', ids().notebook).catch(
-    (cause: unknown) => {
-      throw new Error('valuation could not follow the configured order line', {
-        cause,
-      });
-    },
-  );
+}
+
+async function checkReceiptCostViews(world: AgentWorld, order: string) {
+  const read = costViewReader(world);
+  const value = await read('inventory_value_get', ids().notebook);
   assert.equal(
     value[NS + ':metric.inventory_value'],
     'CAD 22.75',
@@ -1350,6 +1348,50 @@ test(
                 difference: '0',
               },
             ]);
+
+            // A live supplier bill with a nonzero charge forces valuation to
+            // follow the receipt's own order line. A draft alone skips this join.
+            const charged = await draftSeven({
+              ...world,
+              create: (local, values, ...rest) =>
+                world.create(
+                  local,
+                  local === 'purchase_order'
+                    ? { ...values, freight_amount: '7' }
+                    : values,
+                  ...rest,
+                ),
+            });
+            await postOnce(charged.input);
+            const bill = await world.create(
+              'vendor_bill',
+              {
+                state: NS + ':option.vendor_bill_state_draft',
+                bill_date: new Date().toISOString(),
+                supplier_total: '29.75',
+                supplier_invoice_number: 'FREIGHT-' + randomUUID(),
+              },
+              { order: charged.order },
+            );
+            const billed = await world.invoke('vendor_bill_post', {
+              recordId: bill.recordId,
+              expectedRevision: bill.revision,
+            });
+            assert.equal(billed.outcome, 'succeeded');
+            const landed = await costViewReader(world)(
+              'inventory_value_get',
+              ids().notebook,
+            ).catch((cause: unknown) => {
+              throw new Error(
+                'valuation could not follow the configured order line',
+                { cause },
+              );
+            });
+            assert.equal(
+              landed[NS + ':metric.landed_cost_coverage'],
+              'Operational estimate · Allocated by actual receipt value',
+            );
+            assert.equal(landed[NS + ':metric.inventory_value'], 'CAD 29.75');
           } finally {
             db.release(true);
           }

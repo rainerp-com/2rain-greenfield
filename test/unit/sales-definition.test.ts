@@ -2364,7 +2364,10 @@ test('released receipt origin binds the selected order line and preserves posted
     scalar.physicalName = edge.relationColumn.physicalName;
   });
   reject('a duplicate reference', (edge, target) => {
-    target.relations.push(structuredClone(edge));
+    // Isolate duplicate identity from the distinct physical collision check.
+    const duplicate = structuredClone(edge);
+    duplicate.relationColumn.physicalName += '_different';
+    target.relations.push(duplicate);
   });
   function alternateLink(
     edge: StorageTargetPayloadV1['relations'][number],
