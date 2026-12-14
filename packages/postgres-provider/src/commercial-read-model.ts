@@ -1,3 +1,7 @@
+import {
+  orderStockFieldId,
+  orderStockLines,
+} from '../../canonical-model/src/order-action.js';
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
 import type { SettlementSpec } from './settlement-capability-executor.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
@@ -479,8 +483,9 @@ export async function readCommercialFigures(
   if (source?.spec.fields.statedTotal) {
     const resultRows = [];
     const relation = (local: string) => `${ns}:relation.${local}`;
+    const stockLines = orderStockLines(view.projections.operation.payload);
     const val = (row: SemanticRecordDto, entity: string, name: string) =>
-      row.values[field(`${entity}_${name}`)];
+      row.values[orderStockFieldId(stockLines, ns, entity, name)];
     const docValue = (row: SemanticRecordDto, name: string) =>
       val(row, source.spec.entities.document, name);
     const preview = async (

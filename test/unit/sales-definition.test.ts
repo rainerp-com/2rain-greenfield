@@ -2240,3 +2240,92 @@ test('released receipt cost pins one nullable decimal and refuses crossed roles'
   stale.col.fieldContract!.bounds.scale = 2;
   assert.ok(problem(stale.target), 'cost accepted reduced precision');
 });
+
+import { costReads } from '../../packages/compiler/src/document-stock-dependencies.js';
+import costInputs from '../../packages/canonical-model/src/stock-cost-inputs.json';
+import { stockCostColumns } from '../../packages/postgres-provider/src/document-stock-cost-inputs.js';
+import { hasStockCostInputs } from '../../packages/customization/src/line-stock.js';
+import { orderStockFieldId } from '../../packages/canonical-model/src/order-action.js';
+
+test('valued stock reads bind the selected cost and require its query selection', () => {
+  const ns = 'northstar.app';
+  const key = ns + ':field.custom_received_rate';
+  const receipt = ns + ':entity.goods_receipt_line';
+  for (const choice of ['priced', 'renamed'] as const) {
+    const app = configuredOrderSource(false, choice);
+    const release = compiledOrderRelease(app, (value) => value);
+    const storage = projectionPayload<StorageTargetPayloadV1>(
+      release,
+      PROJECTION_FAMILY_IDS.storageTarget,
+    );
+    assert.ok(
+      hasStockCostInputs(app),
+      'configured stock cost inputs were refused',
+    );
+    const line = storage.entities.find((e) => e.entityId === receipt)!;
+    const map = new Map(
+      stockCostColumns(storage, line, costInputs.sources.costs),
+    );
+    assert.equal(
+      map.get('item'),
+      physicalNameFor('column', ns + ':field.custom_inbound_resource'),
+    );
+    assert.equal(
+      map.get('unit'),
+      physicalNameFor('column', ns + ':field.custom_inbound_measure'),
+    );
+    assert.equal(
+      map.get('unitCost'),
+      physicalNameFor(
+        'column',
+        choice === 'priced' ? key : ns + ':field.goods_receipt_line_unit_cost',
+      ),
+      'stock cost snapshot lost the selected column',
+    );
+    assert.equal(
+      map.get('currency'),
+      physicalNameFor('column', ns + ':field.goods_receipt_line_currency'),
+    );
+    assert.equal(
+      orderStockFieldId(
+        storage.orderStockLines,
+        ns,
+        'shipment_line',
+        'item_id',
+      ),
+      ns +
+        (choice === 'priced'
+          ? ':field.shipment_line_item_id'
+          : ':field.custom_outbound_resource'),
+    );
+    if (choice === 'priced') {
+      const stripped = structuredClone(storage);
+      const altered = stripped.entities.find((e) => e.entityId === receipt)!;
+      const rate = altered.columns.find((c) => c.canonicalFieldId === key)!;
+      rate.canonicalFieldId = ns + ':field.goods_receipt_line_unit_cost';
+      assert.throws(
+        () => stockCostColumns(stripped, altered, costInputs.sources.costs),
+        'missing rate used the supplied column',
+      );
+      // Inspect compiler admission directly, isolating the selected list from
+      // surface validation that independently requires this field.
+      const revision = structuredClone(
+        parseNormalizedApplicationPackageJson(normalizedBytes(app)),
+      ) as Parameters<typeof costReads>[0];
+      const read = () =>
+        costReads(revision).find((r) => r.entityId === receipt);
+      const active = read();
+      assert.ok(active?.queryId && active.permissionId);
+      const list = revision.queries.find((q) => q.queryId === active.queryId);
+      assert.ok(list && list.queryType === 'list');
+      const reduced = list.selections.filter((s) => s.field.targetId !== key);
+      assert.equal(reduced.length, list.selections.length - 1);
+      Object.assign(list, { selections: reduced });
+      assert.equal(
+        read()?.permissionId,
+        null,
+        'query omitted the selected unit cost',
+      );
+    }
+  }
+});

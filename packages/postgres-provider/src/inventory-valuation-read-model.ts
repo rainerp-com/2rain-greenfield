@@ -1,4 +1,8 @@
 import {
+  orderStockFieldId,
+  orderStockLines,
+} from '../../canonical-model/src/order-action.js';
+import {
   allocateLandedCharges,
   type BilledReceiptSource,
 } from './inventory-landed-cost.js';
@@ -60,8 +64,9 @@ function valuationReader({
   ];
   if (typeof company !== 'string')
     throw new Error('Valuation company is not exact');
+  const lines = orderStockLines(view.projections.operation.payload);
   const value = (row: SemanticRecordDto, local: string, key: string) =>
-    row.values[`${ns}:field.${local}_${key}`];
+    row.values[orderStockFieldId(lines, ns, local, key)];
   const text = (row: SemanticRecordDto, local: string, key: string) => {
     const answer = value(row, local, key);
     if (typeof answer !== 'string')

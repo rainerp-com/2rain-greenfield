@@ -102,6 +102,22 @@ export function orderStockLines(value: unknown) {
   return Object.keys(fields).length ? fields : undefined;
 }
 
+// Use the released field for this exact line and role. Unmapped fields
+// (including currency and cost status) keep their supplied identities.
+// A missing value in a selected column must never fall back to another one.
+export function orderStockFieldId(
+  lines: ReturnType<typeof orderStockLines>,
+  namespace: string,
+  family: string,
+  role: string,
+): string {
+  const fields = lines?.[namespace + ':entity.' + family];
+  if (fields && Object.hasOwn(fields, role)) {
+    return (fields as Readonly<Record<string, string>>)[role]!;
+  }
+  return namespace + ':field.' + family + '_' + role;
+}
+
 type Flow = keyof typeof routes;
 type ActionIds<F extends Flow> = Readonly<
   Record<keyof (typeof routes)[F]['members'], string>

@@ -23,7 +23,10 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as qi,
 } from '../../packages/postgres-provider/src/fulfillment.js';
-import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
 import {
   COMPANY,
   NS,
@@ -136,6 +139,56 @@ async function checkOnHand(world: AgentWorld, expected: string) {
       }),
   );
   assert.equal(canonical(String(onHand.value.value)), expected);
+}
+
+// The two operator views must agree with the posted cost even though the
+// order price is different and the supplied receipt columns no longer exist.
+async function checkReceiptCostViews(world: AgentWorld, order: string) {
+  const read = (local: string, recordId: string) =>
+    world.runtime.entry.run(
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+      async (view) => {
+        const query = registeredSemanticQueryFromPinnedView(view, q(local));
+        assert.ok(query?.legalEntityScope);
+        const result = await world.runtime.queryGateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: query.queryId,
+          arguments: {
+            recordId,
+            includeArchived: false,
+            [query.legalEntityScope.operand.parameterId]: COMPANY,
+          },
+        });
+        assert.equal(result.records.length, 1);
+        assert.equal(result.records[0]!.recordId, recordId);
+        return result.records[0]!.values;
+      },
+    );
+  const value = await read('inventory_value_get', ids().notebook);
+  assert.equal(
+    value[NS + ':metric.inventory_value'],
+    'CAD 22.75',
+    'inventory valuation lost the released receipt cost',
+  );
+  assert.equal(value[NS + ':metric.on_hand'], '7');
+  assert.equal(value[NS + ':metric.average_cost'], 'CAD 3.25');
+  assert.equal(value[NS + ':metric.unvalued_quantity'], '0');
+  const draft = await world.create(
+    'vendor_bill',
+    {
+      state: NS + ':option.vendor_bill_state_draft',
+      bill_date: new Date().toISOString(),
+      supplier_total: '22.75',
+      supplier_invoice_number: null,
+    },
+    { order },
+  );
+  const comparison = await read('bill_comparison_get', draft.recordId);
+  assert.match(
+    String(comparison[NS + ':metric.receipt_prices']),
+    /receipt CAD 3\.25, PO CAD 3$/u,
+    'bill comparison lost the released receipt cost',
+  );
 }
 
 async function reconcile(world: AgentWorld): Promise<Report> {
@@ -1117,6 +1170,7 @@ test(
               'receipt post or replay lost the selected cost',
             );
             await checkOnHand(world, '7');
+            await checkReceiptCostViews(world, order);
             const stored = await db.query(
               `SELECT l.account_id, l.side, l.amount::text AS amount
           FROM platform.inventory_movement_facts m

@@ -49,9 +49,12 @@ created a bill and payment. Applying CAD 12.34 and CAD 20.13 cleared CAD 32.47.
 **Capture the delivered rate.** Merged in [PR #304](https://github.com/rainerp-com/2rain-greenfield/pull/304) at `89760afc6`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49289736652). A [priced progress entry](packets/BUILDER-PROGRESS-RATE-1.md)
 keeps the rate and currency separate from the original line. The quantity claim is reversible.
 
-**Book the selected receipt cost.** The [receipt operation](packets/ORDER-COST-FIELDS-1.md)
+**Book the selected receipt cost.** Merged in [PR #305](https://github.com/rainerp-com/2rain-greenfield/pull/305) at `b21128938`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49302369334). The [receipt operation](packets/ORDER-COST-FIELDS-1.md)
 posted seven units at CAD 3.25 and reversed the full CAD 22.75 on the supplied graph.
-Next, carry the same fields into valuation and the supplier price comparison.
+
+**See the actual cost.** The [two staff reports](packets/ORDER-COST-READS-1.md)
+show the inventory value and distinguish received and ordered rates on the supplied graph.
+Next, verify the unit on owner-designed plan lines against the item.
 The accounting setup, permissions and reversal of customer payments still need owner verification.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
