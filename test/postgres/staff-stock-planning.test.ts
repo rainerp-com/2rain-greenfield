@@ -1,4 +1,10 @@
 // postgres-suite: postgres-88 (estimate 470 s)
+import {
+  PARAMETERIZED_PREDICATE_LOWERING_PLAN_VERSION,
+  PREDICATE_POSITION_PROFILE_VERSION,
+  canonicalizeAndHash,
+} from '../../packages/canonical-model/src/index.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -786,6 +792,96 @@ test('an owner publishes independent supply and demand plans through signed-in d
             // The plan is still open. The confirmed issue, not closing, must
             // remove its commitment, leaving the same projection of three.
             await check(0, 0, 3);
+            // The item is visible but the issue is hidden by a row policy.
+            // A projected total must not reveal that issue.
+            const hidden =
+              stock.slipEntityId.replace(':entity.', ':query.') + '_list';
+            const narrowed = await staffDocumentGateway(f, handle, {
+              async narrow({ definition }) {
+                const value = definition.queryId !== hidden;
+                const filter = {
+                  kind: 'booleanPredicate',
+                  schemaVersion: 'v6',
+                  value,
+                };
+                return {
+                  filter,
+                  filterPlan: {
+                    costClass: 'tenantBoundedScan',
+                    kind: 'predicateLoweringPlan',
+                    positionProfileVersion: PREDICATE_POSITION_PROFILE_VERSION,
+                    predicateDigest: canonicalizeAndHash(filter).contentHash,
+                    root: { kind: 'booleanPredicate', value },
+                    schemaVersion:
+                      PARAMETERIZED_PREDICATE_LOWERING_PLAN_VERSION,
+                  },
+                };
+              },
+            });
+            const flow = model.flows.find(
+              (flow) => flow.settledStockOperationId === stock.takeOperationId,
+            );
+            assert.ok(flow);
+            const readList = (net: boolean) =>
+              narrowed.entry.run({}, (view) =>
+                narrowed.queryGateway.invoke(view, {
+                  schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                  queryId: ns + 'query.item_stock_list',
+                  arguments: {
+                    includeArchived: false,
+                    [ns + 'parameter.item_stock_list_legal_entity_scope']:
+                      f.company,
+                    list: {
+                      cursor: null,
+                      matchMode: 'substring',
+                      pageSize: 10,
+                      relationLabels: [],
+                      schemaVersion: 'northstar.shared-list-query/v1',
+                      search: '',
+                      sort: [],
+                      figures: {
+                        sums: [
+                          {
+                            figureId: flow.figureId,
+                            rows: {
+                              matchThrough: 'relation',
+                              matchFieldId: flow.itemRelationId,
+                              quantityFieldId: flow.quantityFieldId,
+                              queryId: flow.lineQueryId,
+                            },
+                            within: {
+                              fieldId: flow.stateFieldId,
+                              queryId: flow.recordQueryId,
+                              relationId: flow.parentRelationId,
+                              values: [...flow.states],
+                            },
+                            ...(net
+                              ? {
+                                  sum: 'remaining',
+                                  settledStockOperationId:
+                                    stock.takeOperationId,
+                                }
+                              : { sum: 'rows' }),
+                          },
+                        ],
+                      },
+                    },
+                  },
+                }),
+              );
+            const plain = await readList(false);
+            assert.equal(plain.outcome, 'exact');
+            assert.ok(
+              plain.records.some((row) => row.recordId === item),
+              'the item should be visible',
+            );
+            const withheld = await readList(true);
+            assert.equal(
+              withheld.unsupportedReason,
+              'stock-remainder-policy-unsupported',
+              'a hidden issue could change visible demand',
+            );
+            assert.deepEqual(withheld.records, []);
             for (const entity of [
               stock.slipEntityId,
               stock.slipLineEntityId,
@@ -815,10 +911,18 @@ test('an owner publishes independent supply and demand plans through signed-in d
                         f.company,
                     }),
                 );
-                assert.equal(
-                  denied.status,
-                  403,
+                assert.match(
+                  denied.html,
+                  /data-diagnostic-code="QUERY_PERMISSION_DENIED"/u,
                   'stock planning without ' + permission,
+                );
+                assert.ok(
+                  !denied.html.includes('data-record-id="' + item + '"'),
+                  'denied list exposed the item row',
+                );
+                assert.doesNotMatch(
+                  denied.html,
+                  /data-column-label="(?:Committed|Projected)"/u,
                 );
               } finally {
                 await revoke(false);

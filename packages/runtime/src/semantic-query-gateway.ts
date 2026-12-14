@@ -1460,6 +1460,19 @@ export class SemanticQueryGateway {
         definition.queryId,
       );
     }
+    // A stock remainder requires the complete issue and return populations.
+    // The executor applies live narrowing only to the outer list. Do not
+    // reveal a hidden issue or return through a change in a visible total.
+    if (
+      this.policyNarrowing &&
+      listQuery?.figures?.sums.some(
+        (sum) => sum.settledStockOperationId !== undefined,
+      )
+    )
+      return unsupportedQueryResult(
+        request.queryId,
+        'stock-remainder-policy-unsupported',
+      );
     const list =
       listQuery && definition.queryType === 'list'
         ? await authorizeSharedListProjection(

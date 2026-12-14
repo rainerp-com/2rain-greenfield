@@ -26,9 +26,12 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provi
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 
+import type { QueryPolicyNarrowingGateway } from '../../packages/runtime/src/semantic-query-gateway.js';
+
 export async function staffDocumentGateway(
   f: BrowserStaffFixture,
   handle: string,
+  queryPolicyNarrowing?: QueryPolicyNarrowingGateway,
 ) {
   assert.ok(f.review);
   const pool = f.review.runtime;
@@ -41,7 +44,7 @@ export async function staffDocumentGateway(
   const pointer = await readVerifiedServing(pool, service);
   assert.ok(pointer);
   const serving = await loadServingRelease(pool, service, pointer.releaseId);
-  const { policy, operationGateway, operationMediation } =
+  const { policy, operationGateway, operationMediation, queryGateway } =
     composeServingGateways(
       pool,
       pool,
@@ -50,6 +53,7 @@ export async function staffDocumentGateway(
       new ObservabilityMetrics(),
       {
         approvalPool: f.review.approvals,
+        ...(queryPolicyNarrowing ? { queryPolicyNarrowing } : {}),
         capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
         providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
         writeInvariants: INVENTORY_WRITE_INVARIANTS,
@@ -65,7 +69,7 @@ export async function staffDocumentGateway(
     new PostgresRequestRuntimeViewService(pool),
     policy,
   );
-  return { entry, operationMediation, operationGateway };
+  return { entry, operationMediation, operationGateway, queryGateway };
 }
 // Exercise the activated release through the same staff entry and gateways as
 // the two TLS hosts. The test submits the review grant on behalf of the user.
