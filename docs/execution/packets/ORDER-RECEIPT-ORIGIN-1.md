@@ -1,6 +1,6 @@
 # ORDER-RECEIPT-ORIGIN-1 — Follow the selected order line through receipt and reversal
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #308](https://github.com/rainerp-com/2rain-greenfield/pull/308) at `5e7427a38`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49383169169).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49291784170
 
 ## Claims
