@@ -5985,4 +5985,93 @@ test('signed stock holds match the selected source line before posting', async (
         1700,
       ),
   );
+  const release = parseSerializedRelease(compiled.steps.at(-1)!.release);
+  const model = parseNormalizedApplicationPackageJson(
+    release.normalizedDefinitionBytes,
+  );
+  assert.ok(model.languageVersion === 'v6');
+  const { bindProgress } =
+    await import('../../packages/canonical-model/src/progress.js');
+  const { postingOperationReaderFloors } =
+    await import('../../packages/canonical-model/src/document-posting-engines.js');
+  const { documentPostingReleaseProblem } =
+    await import('../../packages/compiler/src/document-posting-admission.js');
+  const { projectionPayload } = await import('../compiler/helpers.js');
+  const op = projectionPayload(
+    release.compiled,
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  const queries = projectionPayload(
+    release.compiled,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  const storage = projectionPayload<{
+    relations: {
+      relationId: string;
+      relationColumn: { physicalName: string };
+    }[];
+  }>(release.compiled, PROJECTION_FAMILY_IDS.storageTarget);
+  assert.deepEqual(
+    postingOperationReaderFloors(model),
+    [124],
+    'matched stock needs reader 124',
+  );
+  assert.equal(bindProgress(model).status, 'bound');
+  assert.equal(
+    documentPostingReleaseProblem(model, op, queries, storage),
+    undefined,
+  );
+  const match = model.progressLinks![0]!.referenceMatch!;
+  const changedStorage = structuredClone(storage);
+  const ref = changedStorage.relations.find(
+    (r) => r.relationId === match.sourceReference,
+  )!;
+  ref.relationColumn.physicalName += '_other';
+  assert.equal(
+    documentPostingReleaseProblem(model, op, queries, changedStorage)?.reason,
+    'dependencies',
+    'receipt accepted a changed source reference column',
+  );
+  const changedSubject = structuredClone(model);
+  Object.assign(changedSubject.progressLinks![0]!.referenceMatch!, {
+    targetReference: lifecycle.receiveStock.location,
+  });
+  assert.equal(
+    bindProgress(changedSubject).status,
+    'refused',
+    'matched different subject types',
+  );
+  for (const role of ['costObject', 'item', 'quantity', 'unit'] as const) {
+    const altered = structuredClone(model);
+    const receiptOp = altered.operations.find(
+      (o) =>
+        o.operationId ===
+        'northstar.app:operation.custom_arrivals_action_receive_stock',
+    )!;
+    Object.assign(receiptOp.documentPosting!.roles, {
+      [role]: lifecycle.receiveStock.location,
+    });
+    assert.equal(
+      bindProgress(altered).status,
+      'refused',
+      'receipt changed its counted ' + role,
+    );
+  }
+  const edited = structuredClone(receipt);
+  const step = edited.patches.at(-1)!;
+  assert.ok(step.kind === 'declareLifecycle' && step.progress?.referenceMatch);
+  step.progress.referenceMatch.sourceReference = match.targetReference;
+  assert.equal(
+    matchesLinkedDocument(setup.authored, edited),
+    false,
+    'accepted a substituted source item',
+  );
+  assert.deepEqual(
+    staffProgressTargets(
+      applied.authored,
+      staffLineReferenceTargets(applied.authored),
+    ),
+    [],
+    'a held line was offered as confirmed progress',
+  );
 });
