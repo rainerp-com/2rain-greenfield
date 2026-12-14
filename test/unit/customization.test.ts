@@ -6042,7 +6042,7 @@ test('signed stock holds match the selected source line before posting', async (
     'matched different subject types',
   );
   for (const role of ['costObject', 'item', 'quantity', 'unit'] as const) {
-    const altered = structuredClone(model);
+    const altered: V6NormalizedApplicationPackage = structuredClone(model);
     const receiptOp = altered.operations.find(
       (o) =>
         o.operationId ===
