@@ -1,6 +1,6 @@
 # BUILDER-PROGRESS-RATE-1 — Choose a separate unit rate on a partial delivery
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #304](https://github.com/rainerp-com/2rain-greenfield/pull/304) at `89760afc6`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49289736652).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49247402493
 
 ## Claims
