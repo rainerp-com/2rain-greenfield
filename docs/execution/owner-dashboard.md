@@ -14,7 +14,9 @@
 
 ## Recent results
 
-**[An owner required positive quantities in the item’s base unit](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49275253187/job/151603736494).** A signed-in supply plan rejected BOX on creation and on edit for an item counted in EA. Zero was refused. A positive quantity edit in EA succeeded. The [seven checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49275265499) passed. This optional setting validates plan lines. Receiving them into stock is a separate step.
+**[A receipt followed a selected order line link](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49283024133/job/151630623872).** A developer changed the link in the configuration and removed the supplied link. PostgreSQL stored the chosen order line on both the receipt and its reversal. Seven units at CAD 3.25 posted **CAD 22.75** once. Shipment, return and reversal reconciled. All six tests passed on the branch. The signed-in Builder still needs to connect the owner’s own lines to stock.
+
+**[An owner required positive quantities in the item’s base unit](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49275253187/job/151603736494).** A signed-in supply plan rejected BOX on creation and on edit for an item counted in EA. Zero was refused. A positive quantity edit in EA succeeded. [Full branch checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49279606968). The [seven checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49275265499) passed. This optional setting validates plan lines. Receiving them into stock is a separate step.
 
 **[Staff saw the actual receipt cost in both reports](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49257828904/job/151544033000).** On a test branch, the inventory view showed seven units worth CAD 22.75 at CAD 3.25 each, with zero unvalued units. The supplier bill comparison showed CAD 3.25 received against CAD 3 agreed. A developer still set up the receipt fields. This check did not approve a price difference or post a stock bill.
 
