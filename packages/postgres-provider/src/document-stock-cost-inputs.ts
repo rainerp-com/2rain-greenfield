@@ -228,15 +228,11 @@ export async function readStockCosts(
     },
     proposed,
   );
+  // Preserve the original approval bytes outside enrolled books.
+  const { stockJournal, ...valuation } = snapshot;
   return {
-    // Preserve the original approval bytes outside enrolled books.
-    stockJournal: snapshot.stockJournal === true,
-    digest: costDigest(
-      snapshot.stockJournal
-        ? snapshot
-        : (({ stockJournal: _flag, ...rest }) => rest)(snapshot),
-      costs,
-    ),
+    stockJournal: stockJournal === true,
+    digest: costDigest(stockJournal ? snapshot : valuation, costs),
     figuresDigest: createHash('sha256')
       .update(canonicalize(costs))
       .digest('hex'),

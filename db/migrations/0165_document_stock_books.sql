@@ -33,8 +33,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       WHERE v->>'operationId'=op AND v#>>'{block,costing}'='movingAverage'
         AND v#>>'{block,effect}' IN ('issue','return'))
     THEN RAISE EXCEPTION 'stockAccounting.unavailable'; END IF;
-  INSERT INTO platform.stock_document_routes VALUES(t,e,c,r,op) ON CONFLICT DO NOTHING;
-END $$;
+  INSERT INTO platform.stock_document_routes VALUES(t,e,c,r,op) ON CONFLICT DO NOTHING; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.stock_enable_document_books(uuid,text)
   FROM PUBLIC,north_star_runtime,north_star_module_runtime;
 
@@ -52,8 +51,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       AND a.consumed_at IS NULL AND a.reviewed @> '{"stockJournal":true}'
       AND a.reviewed ? 'costDigest'
       AND north_star_internal.inventory_valued_route(a.operation_id,c,a.release_id) IS NOT NULL)
-    THEN RAISE EXCEPTION 'stockAccounting.valuedRefused'; END IF;
-END $$;
+    THEN RAISE EXCEPTION 'stockAccounting.valuedRefused'; END IF; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.stock_check_document(uuid,uuid) FROM PUBLIC,north_star_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.stock_check_document(uuid,uuid) TO north_star_module_runtime;
 
@@ -389,8 +387,7 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; tx 
   SELECT * INTO b FROM platform.stock_accounting_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c);
   IF NOT FOUND THEN
     IF a.reviewed ? 'stockJournal' THEN RAISE EXCEPTION 'stockAccounting.unavailable'; END IF;
-    RETURN;
-  END IF;
+    RETURN; END IF;
   IF a.book_plan IS NULL OR NOT a.reviewed @> '{"stockJournal":true}'
       OR north_star_internal.inventory_valued_route(a.operation_id,c,a.release_id) IS NULL
       OR NOT EXISTS (SELECT FROM platform.stock_document_routes WHERE
@@ -428,8 +425,7 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; tx 
               AND k.value_delta=jsonb_build_object('n',(-(v.value_delta->>'n')::numeric)::text,'d',v.value_delta->>'d')))
       THEN RAISE EXCEPTION 'stockAccounting.partialReversal'; END IF;
   ELSE
-    cur:=north_star_internal.stock_ship_relief(t,e,c,tx);
-  END IF;
+    cur:=north_star_internal.stock_ship_relief(t,e,c,tx); END IF;
   -- Check after all reads which can accept a hold release. At READ COMMITTED
   -- a release can become visible during relief; once read, it is immutable.
   -- Validate its day before any decision, including a zero-value decision.
@@ -453,8 +449,7 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; tx 
       CASE WHEN original IS NULL THEN 'stock.shipment' ELSE 'stock.shipmentMirror' END,revision); END IF;
   INSERT INTO platform.stock_accounting_outcomes(tenant_id,environment_id,company_id,transaction_id,disposition,currency_code,
       known_minor,entry_id,hold_reason,mirror_of,movement_ids)
-    VALUES(t,e,c,tx,CASE WHEN held IS NULL THEN 'posted' ELSE 'held' END,cur,total,entry,held,source.transaction_id,ids);
-END $$;
+    VALUES(t,e,c,tx,CASE WHEN held IS NULL THEN 'posted' ELSE 'held' END,cur,total,entry,held,source.transaction_id,ids); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.stock_book_document(platform.inventory_document_grants)
   FROM PUBLIC,north_star_runtime,north_star_module_runtime;
 
@@ -498,8 +493,7 @@ DECLARE a platform.inventory_document_grants; BEGIN
       c."coveredQuantityDelta",c."unitCost",c."valueDelta" FROM jsonb_to_recordset(facts) x(movement_id uuid,source_line_id uuid)
       CROSS JOIN LATERAL jsonb_to_recordset(a.book_plan::jsonb->x.source_line_id::text->'components')
         c(currency text,"minorScale" smallint,"minorDelta" numeric,"coveredQuantityDelta" jsonb,"unitCost" jsonb,"valueDelta" jsonb);
-  PERFORM north_star_internal.stock_book_document(a);
-END $$;
+  PERFORM north_star_internal.stock_book_document(a); END $$;
 
 CREATE OR REPLACE FUNCTION north_star_internal.stock_movement_complete() RETURNS trigger
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
