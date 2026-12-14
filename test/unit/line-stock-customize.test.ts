@@ -623,6 +623,10 @@ test('a slip limit must be a distinct required decimal on the source line and fi
   stock.host.limitPerSlip = limit.fieldId;
   assert.equal(check(), undefined);
   const slip = fields.find((f) => f.fieldId === EXPECTED_ISSUE.roles.quantity)!;
+  const capacity = (slip.fieldType as Row).precision;
+  (slip.fieldType as Row).precision = 3;
+  assert.equal(check(), reason, 'the slip could overflow an admitted limit');
+  (slip.fieldType as Row).precision = capacity;
   (slip.fieldType as Row).scale = 1;
   assert.equal(
     check(),

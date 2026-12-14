@@ -1195,6 +1195,64 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
         sourceLink: links[0]!.relationId,
         check,
       });
+      await invoke(local + '_action_close', {
+        recordId: split.recordId,
+        expectedRevision: 2,
+      });
+      await check(0, 0, 10);
+
+      // Identical product, location and requested quantity. Only the source
+      // line distinguishes these two limits. Inspect the draft before posting.
+      const pair = await create(
+        local,
+        { name: 'Order 3' },
+        { location: f.locationId, customer },
+      );
+      const prepareLine = (number: string, limit: string) =>
+        create(
+          local + '_lines',
+          {
+            description: 'Large batch',
+            line_number: number,
+            requested: '10000000000.000000002',
+            batch_size: limit,
+          },
+          { parent: pair, product: item },
+        );
+      const firstLine = await prepareLine('1', '1.25');
+      const secondLine = await prepareLine('2', '10000000000.000000001');
+      await invoke(local + '_action_open', {
+        recordId: pair,
+        expectedRevision: 1,
+      });
+      await invoke(stock.takeOperationId.slice((ns + 'operation.').length), {
+        recordId: pair,
+      });
+      const table = physicalNameFor('table', stock.slipLineEntityId);
+      const link = physicalNameFor(
+        'column',
+        links[0]!.relationId + '/target-record-id',
+      );
+      const amount = physicalNameFor(
+        'column',
+        stock.slipLineEntityId.replace(':entity.', ':field.') + '_quantity',
+      );
+      const batches = await pool.query(
+        `SELECT ${link} AS source, trim_scale(${amount})::text AS quantity
+         FROM north_star_module.${table}
+         WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3
+           AND ${link} IN ($4,$5)
+         ORDER BY ${amount}`,
+        [...scope, firstLine, secondLine],
+      );
+      assert.deepEqual(
+        batches.rows,
+        [
+          { source: firstLine, quantity: '1.25' },
+          { source: secondLine, quantity: '10000000000.000000001' },
+        ],
+        'the draft reused a limit from another line of the same product',
+      );
     },
     { drafts: true, initial },
   );

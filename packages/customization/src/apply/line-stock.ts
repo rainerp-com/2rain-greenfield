@@ -415,7 +415,9 @@ function mint(
     fields: [
       {
         label: 'Quantity',
-        type: 'decimal',
+        ...(patch.limitPerSlip === undefined
+          ? { type: 'decimal' as const }
+          : { type: 'exactDecimal' as const, precision: 20 + context.scale }),
         scale: context.scale,
         required: true,
       },

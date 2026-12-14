@@ -4900,6 +4900,22 @@ test('an owner can limit each demand slip with a separate exact quantity on each
       ),
       'the applied action silently dropped the slip limit',
     );
+    const slipField = (
+      applied.authored.fields as {
+        fieldId: string;
+        fieldType: { precision: number; scale: number };
+      }[]
+    ).find(
+      (field) =>
+        field.fieldId ===
+        action.ids!.slipLineEntityId.replace(':entity.', ':field.') +
+          '_quantity',
+    );
+    assert.deepEqual(
+      [slipField?.fieldType.precision, slipField?.fieldType.scale],
+      [29, 9],
+      'the slip cannot hold the selected exact quantity',
+    );
   }
   assert.equal(make('supply', 'Batch size'), null);
   assert.equal(make('demand', 'Batch size'), null);

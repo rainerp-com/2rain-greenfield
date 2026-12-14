@@ -309,6 +309,10 @@ export function lineStockDeclarationProblem(
         quantityType.kind === 'integerFieldType'
           ? 0
           : Number(quantityType.scale);
+      const requestDigits =
+        quantityType.kind === 'integerFieldType'
+          ? Infinity
+          : Number(quantityType.precision) - scale;
       const slipType = fields.find(
         (f) =>
           f.fieldId === issueRoles.quantity &&
@@ -323,7 +327,14 @@ export function lineStockDeclarationProblem(
         !(Number(limitType.scale) <= scale) ||
         !record(slipType) ||
         slipType.kind !== 'exactDecimalFieldType' ||
-        !(Number(slipType.scale) >= scale)
+        !(Number(slipType.scale) >= scale) ||
+        !(
+          Number(slipType.precision) - Number(slipType.scale) >=
+          Math.min(
+            requestDigits,
+            Number(limitType.precision) - Number(limitType.scale),
+          )
+        )
       )
         return fail('lineStock.limitPerSlip');
     }

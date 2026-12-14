@@ -163,6 +163,60 @@
           "expected": "the first issue must stop at the configured batch size"
         }
       ]
+    },
+    {
+      "name": "slip-cap-whole",
+      "claim": "Reject slip quantities too narrow for the smaller input.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "Number(slipType.precision) - Number(slipType.scale) >=",
+      "replacement": "Infinity >=",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a slip limit must be a distinct required decimal on the source line and fit the slip"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a slip limit must be a distinct required decimal on the source line and fit the slip",
+          "expected": "the slip could overflow an admitted limit"
+        }
+      ]
+    },
+    {
+      "name": "slip-cap-precision",
+      "claim": "Mint precise quantity fields for limited slips.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "precision: 20 + context.scale",
+      "replacement": "precision: 18",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "an owner can limit each demand slip with a separate exact quantity on each line"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "an owner can limit each demand slip with a separate exact quantity on each line",
+          "expected": "the slip cannot hold the selected exact quantity"
+        }
+      ]
+    },
+    {
+      "name": "slip-cap-source",
+      "claim": "Keep separate limits for two lines requesting the same product.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "limitedSlipQuantity(p.status.quantity, row.limit_per_slip)",
+      "replacement": "limitedSlipQuantity(p.status.quantity, lines.rows[0]!.limit_per_slip)",
+      "test": {
+        "files": ["test/postgres/staff-stock-planning.test.ts"],
+        "namePattern": "a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stock-planning.test.ts",
+          "name": "a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost",
+          "expected": "the draft reused a limit from another line of the same product"
+        }
+      ]
     }
   ]
 }
