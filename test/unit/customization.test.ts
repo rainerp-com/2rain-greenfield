@@ -51,6 +51,8 @@ import {
   draftLayoutRevision,
   draftLinkedDocument,
   draftCustomerReceipt,
+  draftProgressChain,
+  staffProgressTargets,
   draftSupplierSettlement,
   staffLineReferenceTargets,
   staffReceiptTargets,
@@ -5275,6 +5277,179 @@ test('a supplier expense uses separate bill, cash payment and allocation declara
   ])
     assert.equal(make(invalid), null, 'accepted invalid supplier terms');
 });
+test('a signed progress chain counts only net quantities on the original plan line', async () => {
+  const source = preparePatchForRecording(
+    patch(
+      draftLinkedDocument(
+        authored,
+        'northstar.app:entity.location',
+        'Incoming requests',
+        'exactDecimal',
+        {
+          linesLabel: 'Entries',
+          valueLabel: 'Ordered',
+          reference: { label: 'Material', target: 'northstar.app:entity.item' },
+          progressLabel: 'Intake',
+          progressRateLabel: 'Received rate',
+          progressBaseUnit: true,
+          stock: 'supply',
+        },
+      ),
+    ),
+  );
+  const result = applyCustomizationPatches(authored, [source], undefined, true);
+  assert.ok(result.status === 'applied');
+  const base = result.authored;
+  const plan = 'northstar.app:entity.custom_incoming_requests';
+  const target = 'northstar.app:entity.custom_intake';
+  const givenBack = 'northstar.app:entity.custom_send_back';
+  const next = 'northstar.app:entity.custom_bill_quantity';
+  const choice = { target, nextLabel: 'Bill quantity' };
+  const references = staffLineReferenceTargets(base);
+  const offered = staffProgressTargets(base, references);
+  assert.deepEqual(
+    offered.map((c) => [c.target, c.label, c.sourceLabel]),
+    [[target, 'Intake', 'Incoming requests']],
+    'the first count did not offer a progress chain',
+  );
+  for (const [id, subject] of [
+    [plan, 'source'],
+    [target, 'progress'],
+  ] as const) {
+    assert.deepEqual(
+      staffProgressTargets(
+        base,
+        references.filter((r) => r.target !== id),
+      ),
+      [],
+      'a progress chain was offered without its ' + subject + ' read',
+    );
+  }
+  const make = (label: string, options = choice) =>
+    draftProgressChain(base, label, options);
+  assert.equal(
+    make('Send back', { ...choice, target: plan }),
+    null,
+    'a plan was accepted as a progress target',
+  );
+  assert.equal(
+    make('Bill quantity'),
+    null,
+    'the progress chain accepted colliding labels',
+  );
+  for (const bad of [' ', 'x'.repeat(81)]) {
+    assert.equal(make(bad), null, 'the give-back name was invalid');
+    assert.equal(
+      make('Send back', { ...choice, nextLabel: bad }),
+      null,
+      'the next count name was invalid',
+    );
+  }
+  const saved = preparePatchForRecording(patch(make('Send back')));
+  assert.ok(saved.kind === 'changeSet');
+  assert.equal(saved.patches.length, 8);
+  const giveBack = saved.patches[3];
+  const count = saved.patches[7];
+  assert.ok(
+    giveBack?.kind === 'declareLifecycle' && count?.kind === 'declareLifecycle',
+  );
+  assert.deepEqual(
+    giveBack.progress?.cap,
+    { kind: 'net', from: target },
+    'the give-back was not capped by the first count',
+  );
+  assert.deepEqual(
+    count.progress?.cap,
+    { kind: 'net', from: target, minus: givenBack },
+    'the next cap omitted the give-back',
+  );
+  assert.ok(
+    matchesLinkedDocument(base, saved),
+    'the signed progress chain could not be reproduced',
+  );
+  const altered = (index: number, replacement: object) => {
+    return matchesLinkedDocument(base, {
+      ...saved,
+      patches: saved.patches.map((m, i) =>
+        i === index ? { ...m, ...replacement } : m,
+      ),
+    });
+  };
+  assert.equal(
+    altered(7, {
+      progress: { ...count.progress, cap: { kind: 'net', from: target } },
+    }),
+    false,
+    'approval accepted a missing subtraction',
+  );
+  assert.equal(
+    altered(6, { target: target + '_lines' }),
+    false,
+    'approval accepted a crossed source',
+  );
+  assert.equal(
+    altered(3, {
+      progress: { ...giveBack.progress, cap: { kind: 'net', from: plan } },
+    }),
+    false,
+    'approval accepted a changed progress target',
+  );
+  const applied = applyCustomizationPatches(base, [saved], undefined, true);
+  assert.ok(
+    applied.status === 'applied',
+    JSON.stringify(applied.status === 'applied' ? null : applied),
+  );
+  assert.deepEqual(
+    staffProgressTargets(
+      applied.authored,
+      staffLineReferenceTargets(applied.authored),
+    ),
+    [],
+    'a second chain was offered on the same progress',
+  );
+  assert.equal(
+    draftProgressChain(applied.authored, 'Other return', {
+      target,
+      nextLabel: 'Other count',
+    }),
+    null,
+    'the progress chain reused an existing target',
+  );
+  const built = await compileInSandbox(sandboxRequest([source, saved]));
+  assert.ok(
+    built.status === 'compiled',
+    JSON.stringify(built.status === 'compiled' ? null : built).slice(0, 1500),
+  );
+  const model = parseNormalizedApplicationPackageJson(
+    parseSerializedRelease(built.steps[1]!.release).normalizedDefinitionBytes,
+  );
+  assert.ok(model.languageVersion === 'v6');
+  const link = (header: string) => {
+    const found = model.progressLinks?.find(
+      (l) => l.targetHeaderType === header,
+    );
+    assert.ok(found);
+    const measure = model.progressMeasures?.find(
+      (m) => m.id === found.measureId,
+    );
+    assert.ok(measure);
+    assert.equal(measure.sourceLineType, plan + '_lines');
+    assert.equal(
+      measure.unitField,
+      'northstar.app:field.custom_incoming_requests_lines_unit',
+    );
+    return { id: found.id, cap: measure.cap };
+  };
+  const first = link(target);
+  const returns = link(givenBack);
+  assert.deepEqual(returns.cap, { kind: 'link', linkIds: [first.id] });
+  assert.deepEqual(
+    link(next).cap,
+    { kind: 'link', linkIds: [first.id], reduceLinkIds: [returns.id] },
+    'the released next count ignored give-backs',
+  );
+});
+
 test('progress can capture an independent exact unit rate and currency on either plan', () => {
   const choices = {
     linesLabel: 'Entries',

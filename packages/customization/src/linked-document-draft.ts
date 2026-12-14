@@ -484,74 +484,225 @@ export function draftLinkedDocument(
     // No posted stock or money is inferred from progress. Reuse the same
     // capped lifecycle and scoped relation as a separately authored record.
     const progressName = progressLabel.trim();
-    const progress = recordTypeEntityId(base.package.namespace, progressName);
     const origin = lineTableEntityId(entity);
-    const entries = lineTableEntityId(progress);
-    const field = (type: string, suffix: string) =>
-      type.replace(':entity.', ':field.') + '_' + suffix;
     return {
       ...change,
       patches: [
         ...patches,
-        {
-          kind: 'addRecordType',
-          label: progressName,
-          companyOwnership: 'entityOwned',
-          companyAccessIndex: COMPANY_ACCESS_INDEX,
-          fields: [
-            { label: 'Name', type: 'text', required: true },
-            ...(rate
-              ? [{ label: 'Currency', type: 'currency', required: true }]
-              : []),
-          ],
-        },
-        {
-          kind: 'addLineTable',
-          entity: progress,
-          label: 'Entries',
-          fields: [
-            requiredQuantity('Quantity'),
-            { label: 'Unit', type: 'text', required: true },
-            // Keep unit rates exact. Only a subsequent financial action
-            // can determine rounding or create a posting.
-            ...(rate
-              ? [requiredColumn({ label: rate, format: 'exactDecimal' })]
-              : []),
-          ],
-        },
-        {
-          kind: 'addLink',
-          entity: entries,
-          target: origin,
-          label: 'Origin',
-          required: true,
-        },
-        {
-          kind: 'declareLifecycle',
-          entity: progress,
-          initial: 'Draft',
-          states: [{ label: 'Draft' }, { label: 'Confirmed' }],
-          transitions: [
-            { label: 'Confirm', from: 'Draft', to: 'Confirmed' },
-            { label: 'Reopen', from: 'Confirmed', to: 'Draft' },
-          ],
-          progress: {
-            sourceLink: entries.replace(':entity.', ':relation.') + '_origin',
-            quantity: field(entries, 'quantity'),
-            unit: field(entries, 'unit'),
-            apply: 'Confirm',
-            undo: 'Reopen',
-            cap: {
-              kind: 'stored',
-              quantity: flow.quantity,
-              unit: field(origin, 'unit'),
-            },
+        ...progressRecord(
+          base.package.namespace,
+          progressName,
+          origin,
+          {
+            kind: 'stored',
+            quantity: flow.quantity,
+            unit: origin.replace(':entity.', ':field.') + '_unit',
           },
-        },
+          rate,
+        ),
       ],
     };
   }
   return { ...change, patches: [...change.patches, stock] };
+}
+
+function progressRecord(
+  namespace: string,
+  progressName: string,
+  origin: string,
+  cap:
+    | { kind: 'stored'; quantity: string; unit: string }
+    | { kind: 'net'; from: string; minus?: string },
+  rate?: string,
+) {
+  const progress = recordTypeEntityId(namespace, progressName);
+  const entries = lineTableEntityId(progress);
+  const field = (type: string, suffix: string) =>
+    type.replace(':entity.', ':field.') + '_' + suffix;
+  return [
+    {
+      kind: 'addRecordType',
+      label: progressName,
+      companyOwnership: 'entityOwned',
+      companyAccessIndex: COMPANY_ACCESS_INDEX,
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        ...(rate
+          ? [{ label: 'Currency', type: 'currency', required: true }]
+          : []),
+      ],
+    },
+    {
+      kind: 'addLineTable',
+      entity: progress,
+      label: 'Entries',
+      fields: [
+        requiredQuantity('Quantity'),
+        { label: 'Unit', type: 'text', required: true },
+        // Keep unit rates exact. Only a subsequent financial action
+        // can determine rounding or create a posting.
+        ...(rate
+          ? [requiredColumn({ label: rate, format: 'exactDecimal' })]
+          : []),
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: entries,
+      target: origin,
+      label: 'Origin',
+      required: true,
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: progress,
+      initial: 'Draft',
+      states: [{ label: 'Draft' }, { label: 'Confirmed' }],
+      transitions: [
+        { label: 'Confirm', from: 'Draft', to: 'Confirmed' },
+        { label: 'Reopen', from: 'Confirmed', to: 'Draft' },
+      ],
+      progress: {
+        sourceLink: entries.replace(':entity.', ':relation.') + '_origin',
+        quantity: field(entries, 'quantity'),
+        unit: field(entries, 'unit'),
+        apply: 'Confirm',
+        undo: 'Reopen',
+        cap,
+      },
+    },
+  ];
+}
+
+// A second, independent chain could spend the same progress twice. Offer
+// only an unused, stored cap. Keep the two new counts on its original line.
+export function staffProgressTargets(
+  authored: unknown,
+  readable: readonly StaffLineReference[],
+) {
+  const base = authored as V6AuthoredApplicationPackage | null;
+  if (!base?.progressMeasures?.length || !base.progressLinks?.length) return [];
+  const links = base.progressLinks;
+  const measures = base.progressMeasures;
+  const choices = links.flatMap((link) => {
+    const measure = measures.find((m) => m.id === link.measureId);
+    const target = link.targetHeaderType;
+    if (
+      !measure ||
+      measure.cap.kind !== 'storedField' ||
+      link.kind ||
+      !isTenantId(target) ||
+      links.some(
+        (other) =>
+          other !== link &&
+          (other.measureId === measure.id || other.targetHeaderType === target),
+      ) ||
+      measures.some(
+        (m) =>
+          m.cap.kind === 'link' &&
+          (m.cap.linkIds.includes(link.id) ||
+            m.cap.reduceLinkIds?.includes(link.id)),
+      )
+    )
+      return [];
+    const parent = base.relations.find(
+      (r) =>
+        r.relationId === measure.sourceParentRelation &&
+        r.ownership === 'parentScopedChild' &&
+        r.lifecycle !== 'retired' &&
+        r.sourceEntity.targetId === measure.sourceLineType,
+    );
+    const source = parent?.targetEntity.targetId;
+    const plan = readable.find((r) => r.target === source);
+    const progress = readable.find((r) => r.target === target);
+    if (
+      !plan ||
+      !progress ||
+      !source ||
+      !isTenantId(source) ||
+      measure.sourceLineType !== lineTableEntityId(source) ||
+      link.targetLineType !== lineTableEntityId(target)
+    )
+      return [];
+    const queries: string[] = [];
+    for (const type of [measure.sourceLineType, link.targetLineType]) {
+      for (const kind of ['get', 'list'] as const) {
+        const id = type.replace(':entity.', ':query.') + '_' + kind;
+        if (
+          !base.queries.some(
+            (q) =>
+              q.queryId === id &&
+              q.queryType === kind &&
+              q.lifecycle !== 'retired' &&
+              q.sourceEntity.targetId === type,
+          )
+        )
+          return [];
+        queries.push(id);
+      }
+    }
+    return [
+      {
+        target,
+        label: progress.label,
+        sourceLabel: plan.label,
+        origin: measure.sourceLineType,
+        queries,
+      },
+    ];
+  });
+  const key = (label: string) =>
+    label.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+  return choices.filter(
+    (c) =>
+      choices.filter(
+        (other) =>
+          key(other.label) === key(c.label) &&
+          key(other.sourceLabel) === key(c.sourceLabel),
+      ).length === 1,
+  );
+}
+
+export function draftProgressChain(
+  authored: unknown,
+  label: string,
+  choice: { readonly target: string; readonly nextLabel: string },
+) {
+  if (
+    !choice ||
+    ![label, choice.nextLabel].every(
+      (name) => typeof name === 'string' && name.trim() && name.length <= 80,
+    )
+  )
+    return null;
+  const pick = staffProgressTargets(
+    authored,
+    staffLineReferenceTargets(authored),
+  ).find((c) => c.target === choice.target);
+  if (!pick) return null;
+  const base = authored as V6AuthoredApplicationPackage;
+  const ns = base.package.namespace;
+  const back = recordTypeEntityId(ns, label.trim());
+  const next = recordTypeEntityId(ns, choice.nextLabel.trim());
+  if (
+    back === next ||
+    base.entities.some((e) => e.entityId === back || e.entityId === next)
+  )
+    return null;
+  return {
+    kind: 'changeSet',
+    patches: [
+      ...progressRecord(ns, label.trim(), pick.origin, {
+        kind: 'net',
+        from: pick.target,
+      }),
+      ...progressRecord(ns, choice.nextLabel.trim(), pick.origin, {
+        kind: 'net',
+        from: pick.target,
+        minus: back,
+      }),
+    ],
+  };
 }
 
 // Derive all roles from the newly applied document, using the existing
@@ -982,6 +1133,25 @@ export function matchesLinkedDocument(
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
   const [header, link, lines, ...rest] = parsed.patch.patches;
+  if (header?.kind === 'addRecordType' && link?.kind === 'addLineTable') {
+    const [first, next] = rest;
+    if (
+      first?.kind !== 'declareLifecycle' ||
+      first.progress?.cap.kind !== 'net' ||
+      next?.kind !== 'addRecordType'
+    )
+      return false;
+    const rebuilt = parseCustomizationPatch(
+      draftProgressChain(authored, header.label, {
+        target: first.progress.cap.from,
+        nextLabel: next.label,
+      }),
+    );
+    return (
+      rebuilt.status === 'parsed' &&
+      isDeepStrictEqual(preparePatchForRecording(rebuilt.patch), patch)
+    );
+  }
   if (header?.kind === 'addRecordType' && link?.kind === 'declareLifecycle') {
     // The expense proposal starts with a lined debit, then an entered
     // credit and their allocation. Derive both posting pins independently.

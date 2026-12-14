@@ -19,6 +19,8 @@ import {
   applyCustomizationPatches,
   customizationTargets,
   draftCustomerReceipt,
+  draftProgressChain,
+  staffProgressTargets,
   draftSupplierSettlement,
   type StaffPayableChoice,
   staffReceiptTargets,
@@ -57,6 +59,7 @@ export function staffFieldPreview(
       readonly label?: string;
       readonly previewBase?: string;
       readonly fieldType?: StaffLineValueType;
+      readonly chain?: { readonly target: string; readonly nextLabel: string };
       readonly payable?: StaffPayableChoice;
       readonly receipt?: {
         readonly target: string;
@@ -196,8 +199,32 @@ export function staffFieldPreview(
         label,
         customerLabel,
       }));
+      const chainChoices: {
+        target: string;
+        label: string;
+        sourceLabel: string;
+      }[] = [];
+      // Header access alone does not authorize the two sets of lines.
+      for (const pick of staffProgressTargets(authored, referenceChoices)) {
+        let visible = true;
+        for (const query of pick.queries) {
+          if (
+            (await queries.previewEligibility(view, query, null)) !== 'eligible'
+          ) {
+            visible = false;
+            break;
+          }
+        }
+        if (visible)
+          chainChoices.push({
+            target: pick.target,
+            label: pick.label,
+            sourceLabel: pick.sourceLabel,
+          });
+      }
       const choices = {
         referenceChoices,
+        ...(chainChoices.length && { chainChoices }),
         ...(referenceChoices.length && { payableChoices: referenceChoices }),
         ...(receiptChoices.length && { receiptChoices }),
       };
@@ -209,6 +236,13 @@ export function staffFieldPreview(
       const headerReference = target.document?.headerReference;
       if (
         !isStaffLineValueType(fieldType) ||
+        (target.chain !== undefined &&
+          (!target.chain ||
+            target.payable !== undefined ||
+            target.receipt !== undefined ||
+            target.document !== undefined ||
+            fieldType !== 'text' ||
+            !chainChoices.some((c) => c.target === target.chain?.target))) ||
         (target.payable !== undefined &&
           (!target.payable ||
             target.receipt !== undefined ||
@@ -236,58 +270,60 @@ export function staffFieldPreview(
       )
         return { status: 'invalid' as const, entityLabel, ...choices };
       const parsed = parseCustomizationPatch(
-        target.payable
-          ? draftSupplierSettlement(
-              authored,
-              target.label.trim(),
-              target.payable,
-            )
-          : target.receipt
-            ? draftCustomerReceipt(
+        target.chain
+          ? draftProgressChain(authored, target.label.trim(), target.chain)
+          : target.payable
+            ? draftSupplierSettlement(
                 authored,
                 target.label.trim(),
-                target.receipt,
+                target.payable,
               )
-            : target.document
-              ? draftLinkedDocument(
+            : target.receipt
+              ? draftCustomerReceipt(
                   authored,
-                  entity.entityId,
                   target.label.trim(),
-                  fieldType,
-                  {
-                    ...(target.document.columns && {
-                      columns: target.document.columns,
-                    }),
-                    ...(headerReference && { headerReference }),
-                    ...(reference && { reference }),
-                    ...(target.document.invoice !== undefined && {
-                      invoice: target.document.invoice,
-                    }),
-                    ...(target.document.stockLimitLabel !== undefined && {
-                      stockLimitLabel: target.document.stockLimitLabel,
-                    }),
-                    ...(target.document.progressBaseUnit !== undefined && {
-                      progressBaseUnit: target.document.progressBaseUnit,
-                    }),
-                    ...(target.document.progressRateLabel !== undefined && {
-                      progressRateLabel: target.document.progressRateLabel,
-                    }),
-                    ...(target.document.progressLabel !== undefined && {
-                      progressLabel: target.document.progressLabel,
-                    }),
-                    ...(target.document.stock !== undefined && {
-                      stock: target.document.stock,
-                    }),
-                    linesLabel: target.document.linesLabel.trim(),
-                    valueLabel: target.document.valueLabel.trim(),
-                  },
+                  target.receipt,
                 )
-              : {
-                  kind: 'addField',
-                  entity: entity.entityId,
-                  field: { type: fieldType, label: target.label.trim() },
-                  screens: 'record',
-                },
+              : target.document
+                ? draftLinkedDocument(
+                    authored,
+                    entity.entityId,
+                    target.label.trim(),
+                    fieldType,
+                    {
+                      ...(target.document.columns && {
+                        columns: target.document.columns,
+                      }),
+                      ...(headerReference && { headerReference }),
+                      ...(reference && { reference }),
+                      ...(target.document.invoice !== undefined && {
+                        invoice: target.document.invoice,
+                      }),
+                      ...(target.document.stockLimitLabel !== undefined && {
+                        stockLimitLabel: target.document.stockLimitLabel,
+                      }),
+                      ...(target.document.progressBaseUnit !== undefined && {
+                        progressBaseUnit: target.document.progressBaseUnit,
+                      }),
+                      ...(target.document.progressRateLabel !== undefined && {
+                        progressRateLabel: target.document.progressRateLabel,
+                      }),
+                      ...(target.document.progressLabel !== undefined && {
+                        progressLabel: target.document.progressLabel,
+                      }),
+                      ...(target.document.stock !== undefined && {
+                        stock: target.document.stock,
+                      }),
+                      linesLabel: target.document.linesLabel.trim(),
+                      valueLabel: target.document.valueLabel.trim(),
+                    },
+                  )
+                : {
+                    kind: 'addField',
+                    entity: entity.entityId,
+                    field: { type: fieldType, label: target.label.trim() },
+                    screens: 'record',
+                  },
       );
       if (parsed.status !== 'parsed')
         return { status: 'invalid' as const, entityLabel, ...choices };
@@ -355,6 +391,10 @@ export function staffFieldPreview(
           }),
         }),
         ...choices,
+        ...(target.chain && {
+          chainAvailable: true as const,
+          chain: target.chain,
+        }),
         ...(target.payable && {
           payableAvailable: true as const,
           payable: target.payable,
@@ -378,6 +418,7 @@ export function staffFieldPreview(
         ...((headerReference ||
           reference ||
           target.receipt ||
+          target.chain ||
           target.payable) && {
           policyEpoch: source.policyEpoch,
         }),

@@ -5812,6 +5812,114 @@ test('the Builder carries the chosen invoice and receipt terms through save and 
   });
 });
 
+test('follow-up quantities preserve both names and the selected progress through both decisions', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const base = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+    };
+    const target = 'northstar.app:entity.custom_received';
+    const chosen = {
+      target,
+      label: 'Progress & <steps>',
+      sourceLabel: 'Plan "A"',
+    };
+    const chainChoices = [
+      {
+        target: 'northstar.app:entity.custom_other',
+        label: 'Other',
+        sourceLabel: 'Other plan',
+      },
+      chosen,
+    ];
+    const forms = (html: string) =>
+      html.match(/<form method="post">.*?<\/form>/gu)!;
+    assert.doesNotMatch(render('properties', base), /previewChain/u);
+    const initial = forms(render('properties', { ...base, chainChoices }));
+    assert.equal(initial.length, 3);
+    assert.doesNotMatch(initial[0]! + initial[1]!, /previewChain/u);
+    assert.match(initial[2]!, /name="previewChainTarget" required/u);
+    assert.match(
+      initial[2]!,
+      /name="previewChainNext" maxlength="80" required/u,
+    );
+    const choice = {
+      ...base,
+      chainChoices,
+      label: 'Give <back>',
+      chain: { target, nextLabel: 'Complete & "finish"' },
+    };
+    const terms = (html: string) => {
+      for (const text of [
+        'Plan &quot;A&quot;',
+        'Progress &amp; &lt;steps&gt;',
+        'subtract quantities confirmed in <strong>Give &lt;back&gt;</strong>',
+        'remaining quantity in <strong>Complete &amp; &quot;finish&quot;</strong>',
+        'do not change stock, money or the plan',
+      ])
+        assert.ok(html.includes(text), text);
+      assert.doesNotMatch(
+        html,
+        /<steps>|<back>|as optional text|previewLines|previewReceipt|previewPayable/u,
+      );
+    };
+    terms(render('selection', choice));
+    terms(render('publishDiff', choice));
+    const offer = { token: 'c'.repeat(64), label: choice.label };
+    for (const decision of [
+      { offer },
+      { reviewOffer: offer, outcome: 'saved' as const },
+    ]) {
+      const [edit, submit] = forms(
+        render('properties', { ...choice, ...decision }),
+      );
+      assert.ok(edit && submit);
+      assert.match(
+        edit,
+        /value="northstar.app:entity.custom_received" selected/u,
+      );
+      assert.match(
+        edit,
+        /name="previewChainNext"[^>]*value="Complete &amp; &quot;finish&quot;"/u,
+      );
+      assert.match(submit, /name="previewLabel" value="Give &lt;back&gt;"/u);
+      assert.match(
+        submit,
+        /type="hidden" name="previewChainTarget" value="northstar.app:entity.custom_received"/u,
+        'the decision lost the chosen progress type',
+      );
+      assert.match(
+        submit,
+        /type="hidden" name="previewChainNext" value="Complete &amp; &quot;finish&quot;"/u,
+        'the decision lost the next record name',
+      );
+      assert.match(
+        submit,
+        'offer' in decision ? /name="previewSave"/u : /name="previewReview"/u,
+      );
+      terms(submit);
+      for (const stale of [
+        { invalid: true },
+        { chainChoices: chainChoices.slice(0, 1) },
+        { chainChoices: [chosen, chosen] },
+      ]) {
+        const data = { ...choice, ...decision, ...stale };
+        assert.doesNotMatch(
+          render('properties', data),
+          /name="preview(Save|Review)"|New field/u,
+        );
+        assert.doesNotMatch(
+          render('publishDiff', data),
+          /Proposed change|remaining quantity/u,
+        );
+      }
+    }
+  });
+});
+
 test('signed-in Builder admits receipts and payables only as separate complete proposals', async () => {
   let reads = 0;
   const server = createSurfaceRuntimeServer(
@@ -5915,8 +6023,45 @@ test('signed-in Builder admits receipts and payables only as separate complete p
     ])
       assert.equal(await send(invalid), 400, JSON.stringify(invalid));
 
+    const chain = {
+      previewChainTarget: 'northstar.app:entity.custom_received',
+      previewChainNext: 'Complete',
+    };
+    for (const invalid of [
+      { previewChainNext: 'Complete' },
+      { previewChainTarget: chain.previewChainTarget },
+      { ...chain, previewChainTarget: 'northstar.app:field.custom_received' },
+      { ...chain, previewLabel: ' ' },
+      { ...chain, previewChainNext: '  ' },
+      { ...chain, previewChainNext: ' payment ' },
+      { ...chain, previewChainNext: 'a'.repeat(81) },
+      { ...chain, previewType: 'number' },
+      {
+        ...chain,
+        previewLines: 'Lines',
+        previewValue: 'Count',
+        previewType: 'text',
+      },
+      { ...chain, ...receipt },
+      { ...chain, ...payable },
+    ])
+      assert.equal(
+        await send(invalid),
+        400,
+        'mixed or incomplete follow-up proposal accepted ' +
+          JSON.stringify(invalid),
+      );
+    // The transport refuses unknown controls before proposal validation.
+    assert.equal(await send({ ...chain, previewUnexpected: 'x' }), 403);
     assert.equal(reads, 0, 'an invalid settlement reached the proposal read');
     for (const [index, accepted] of [
+      chain,
+      { ...chain, previewType: 'text', previewSave: 'd'.repeat(64) },
+      {
+        ...chain,
+        previewType: 'text',
+        previewReview: '52f31087-fb02-40bc-a2c2-cb6797c37340.' + 'c'.repeat(64),
+      },
       payable,
       { ...payable, previewType: 'text', previewSave: 'b'.repeat(64) },
       {

@@ -153,6 +153,8 @@ import {
   surfaceHref,
   type SurfaceDataRenderState,
   type StaffInvoiceChoice,
+  type StaffChainChoice,
+  type StaffChainTarget,
   type StaffReceiptChoice,
   type StaffPayableChoice,
   type StaffReceiptTarget,
@@ -339,6 +341,7 @@ type DocumentLabels = {
 type FieldPreviewRequest = {
   fieldType?: StaffLineValueType;
   document?: DocumentLabels;
+  chain?: StaffChainChoice;
   receipt?: StaffReceiptChoice;
   payable?: StaffPayableChoice;
   base: string;
@@ -359,6 +362,7 @@ export interface SurfaceRuntimeGateways {
       previewBase?: string;
       fieldType?: StaffLineValueType;
       document?: DocumentLabels;
+      chain?: StaffChainChoice;
       receipt?: StaffReceiptChoice;
       payable?: StaffPayableChoice;
     },
@@ -369,6 +373,7 @@ export interface SurfaceRuntimeGateways {
         status: 'ready' | 'invalid';
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
+        chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
       }
@@ -380,6 +385,7 @@ export interface SurfaceRuntimeGateways {
         progressBaseUnitAvailable?: true;
         stockLimitAvailable?: true;
         invoiceAvailable?: true;
+        chainAvailable?: true;
         receiptAvailable?: true;
         payableAvailable?: true;
         stockAvailable?: true;
@@ -387,10 +393,12 @@ export interface SurfaceRuntimeGateways {
         plans?: readonly StaffStockPlan[];
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
+        chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
         fieldType?: StaffLineValueType;
         document?: DocumentLabels;
+        chain?: StaffChainChoice;
         receipt?: StaffReceiptChoice;
         payable?: StaffPayableChoice;
         label: string;
@@ -1830,6 +1838,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           ...(reads.preview && {
             label: reads.preview.label,
             ...(reads.preview.document && { document: reads.preview.document }),
+            ...(reads.preview.chain && { chain: reads.preview.chain }),
             ...(reads.preview.receipt && { receipt: reads.preview.receipt }),
             ...(reads.preview.payable && { payable: reads.preview.payable }),
             previewBase: base,
@@ -1842,6 +1851,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           const headerReference = reads.preview?.document?.headerReference;
           const stock = reads.preview?.document?.stock;
           const invoice = reads.preview?.document?.invoice;
+          const chain = reads.preview?.chain;
           const receipt = reads.preview?.receipt;
           const payable = reads.preview?.payable;
           // A gateway must both offer and preview the selected reference.
@@ -1849,6 +1859,19 @@ async function renderSurfaceRuntimeWithDataInContext(
           if (
             result.status === 'preview' &&
             ((result.fieldType ?? 'text') !== fieldType ||
+              result.chain?.target !== chain?.target ||
+              result.chain?.nextLabel !== chain?.nextLabel ||
+              (chain !== undefined &&
+                (result.chainAvailable !== true ||
+                  fieldType !== 'text' ||
+                  result.document !== undefined ||
+                  reads.preview?.document !== undefined ||
+                  receipt !== undefined ||
+                  payable !== undefined ||
+                  result.label !== reads.preview?.label.trim() ||
+                  result.chainChoices?.filter(
+                    (choice) => choice.target === chain.target,
+                  ).length !== 1)) ||
               result.payable?.target !== payable?.target ||
               result.payable?.prefix !== payable?.prefix ||
               result.payable?.paymentLabel !== payable?.paymentLabel ||
@@ -1983,6 +2006,13 @@ async function renderSurfaceRuntimeWithDataInContext(
                 referenceChoices: result.referenceChoices,
               }),
               fieldType,
+              ...(result.chainChoices && {
+                chainChoices: result.chainChoices,
+              }),
+              ...(reads.preview?.chain && {
+                chain: reads.preview.chain,
+                label: reads.preview.label,
+              }),
               ...(result.payableChoices && {
                 payableChoices: result.payableChoices,
               }),
