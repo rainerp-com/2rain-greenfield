@@ -6,13 +6,11 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 DECLARE
   auth record; binding jsonb; link jsonb; measure jsonb; choice jsonb;
   storage jsonb; header jsonb; child jsonb; source jsonb; parent jsonb;
-  selected jsonb; source_ref jsonb; target_ref jsonb; subject jsonb; matched boolean;
-BEGIN
+  selected jsonb; source_ref jsonb; target_ref jsonb; subject jsonb; matched boolean; BEGIN
   IF north_star_internal.progress_chain_release(released) THEN
     PERFORM north_star_internal.progress_chain_change(released,operation,request_key,target,'apply');
   ELSE
-    PERFORM north_star_internal.progress_change(released,operation,request_key,target,'apply');
-  END IF;
+    PERFORM north_star_internal.progress_change(released,operation,request_key,target,'apply'); END IF;
 
   -- The header, source parents and both sets of lines are still locked.
   -- A mismatch aborts this very transition and every allocation it made.
@@ -24,8 +22,7 @@ BEGIN
     choice := link->'referenceMatch';
     IF storage IS NULL THEN
       storage := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.storage-target');
-      header := north_star_internal.progress_entity(storage,auth.op#>>'{effect,entity,targetId}');
-    END IF;
+      header := north_star_internal.progress_entity(storage,auth.op#>>'{effect,entity,targetId}'); END IF;
     child := north_star_internal.progress_entity(storage,link->>'targetLineType');
     source := north_star_internal.progress_entity(storage,measure->>'sourceLineType');
     parent := north_star_internal.progress_relation(storage,measure->>'sourceParentRelation');
@@ -78,6 +75,5 @@ BEGIN
       CASE WHEN subject ? 'legalEntity' THEN 'AND r.legal_entity_id=s.legal_entity_id' ELSE '' END)
       INTO matched USING north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
         target,auth.revision,link->>'id',auth.invocation,released,measure->>'id';
-    IF matched IS NOT TRUE THEN RAISE EXCEPTION 'PROGRESS_ENDPOINT_UNAVAILABLE'; END IF;
-  END LOOP;
+    IF matched IS NOT TRUE THEN RAISE EXCEPTION 'PROGRESS_ENDPOINT_UNAVAILABLE'; END IF; END LOOP;
 END $$;
