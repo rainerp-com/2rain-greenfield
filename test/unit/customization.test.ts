@@ -5428,36 +5428,45 @@ test('the linked base unit rule protects both line writes and preserves unselect
       applied.status === 'applied',
       applied.status === 'applied' ? '' : JSON.stringify(applied),
     );
-    const check = {
-      rule: (
-        applied.authored.formulaRules as {
-          targetId: string;
-          boundOperationIds: string[];
-          predicate: {
-            kind: string;
-            operator: string;
-            left: { kind: string; fieldId: string };
-            right: { kind: string; fieldId: string; relationIds: string[] };
-          };
-        }[]
-      ).find(
-        (r) => r.targetId === 'northstar.app:entity.custom_requests_lines',
-      ),
-    };
-    assert.ok(check.rule, 'no validation rule on the planned line');
-    assert.equal(
-      check.rule.targetId,
-      'northstar.app:entity.custom_requests_lines',
+    type UnitRule = Extract<
+      CustomizationPatch,
+      { kind: 'addValidation' }
+    >['rule'];
+    const rules = applied.authored.formulaRules as UnitRule[];
+    const check = rules?.find(
+      (r) => r.targetId === 'northstar.app:entity.custom_requests_lines',
+    );
+    assert.ok(check, 'no validation rule on the planned line');
+    const replay = applyCustomizationPatches(authored, [saved, flow]);
+    assert.ok(
+      replay.status === 'applied',
+      'updating the same flow lost the base unit rule',
     );
     assert.deepEqual(
-      [...check.rule.boundOperationIds].sort(),
+      replay.authored.formulaRules,
+      rules,
+      'the flow duplicated its line check',
+    );
+    const optional = structuredClone(saved);
+    const link = optional.patches.find(
+      (m) => m.kind === 'addLink' && m.target === choices.reference.target,
+    );
+    assert.ok(link);
+    Object.assign(link, { required: false });
+    assert.equal(
+      applyCustomizationPatches(authored, [optional]).status,
+      'refused',
+      'a missing item could skip the base unit rule',
+    );
+    assert.deepEqual(
+      [...check.boundOperationIds].sort(),
       [
         'northstar.app:operation.custom_requests_lines_create',
         'northstar.app:operation.custom_requests_lines_update',
       ],
       'the unit rule lost a line write',
     );
-    const pred = check.rule.predicate;
+    const pred = check.predicate;
     assert.ok(
       pred.kind === 'comparison' &&
         pred.left.kind === 'field' &&
