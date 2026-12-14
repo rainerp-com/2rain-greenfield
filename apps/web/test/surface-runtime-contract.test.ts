@@ -5061,6 +5061,7 @@ test('the Builder offers stock only on eligible previews and preserves the expli
     assert.doesNotMatch(
       render('properties', unavailable),
       /value="demandAndTakeWithCost"/u,
+      'offered a priced plan without stock cost inputs',
     );
     costReview(render('publishDiff', withCost));
     for (const action of ['previewSave', 'previewReview']) {
