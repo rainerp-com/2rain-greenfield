@@ -5238,7 +5238,7 @@ test('a supplier expense uses separate bill, cash payment and allocation declara
     'supplier approval did not reproduce both posting pins',
   );
   for (const role of roles) {
-    const edited = {
+    const edited: unknown = {
       ...saved,
       patches: saved.patches.map((m) =>
         m.kind === 'declareOpenItemPosting' && m.entity === role.entity
