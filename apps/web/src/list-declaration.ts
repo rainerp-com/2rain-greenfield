@@ -503,6 +503,9 @@ export function figuresArgument(
               : {}),
           }),
           ...(entry.settled ? { settledFieldId: entry.settled } : {}),
+          ...(entry.settledStock
+            ? { settledStockOperationId: entry.settledStock }
+            : {}),
           sum: entry.sum,
           ...(entry.within ? { within: within(entry.within) } : {}),
         }),

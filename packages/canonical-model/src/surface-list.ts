@@ -10,6 +10,7 @@ import {
   compareCodeUnits,
   diagnostic,
 } from './diagnostics.js';
+import { stockSettlementRead } from './item-flow.js';
 import { searchChildProblem } from './picker-eligibility.js';
 import {
   CONTEXT_OPERAND_IDS,
@@ -899,7 +900,10 @@ export function validateSurfaceLists(
         // BOM-5: a settled number of the row's own takes the place of
         // related rows in `remaining`.
         const quantity = sum.sum !== 'related';
-        const related = sum.sum !== 'rows' && sum.settled === undefined;
+        const related =
+          sum.sum !== 'rows' &&
+          sum.settled === undefined &&
+          sum.settledStock === undefined;
         if (
           (sum.rows.quantity !== undefined) !== quantity ||
           (sum.related !== undefined) !== related ||
@@ -918,6 +922,43 @@ export function validateSurfaceLists(
         };
         if (sum.rows.quantity !== undefined) number(sum.rows.quantity);
         if (sum.settled !== undefined) number(sum.settled);
+        if (sum.settledStock !== undefined) {
+          const pick = stockSettlementRead(model, sum.settledStock);
+          if (
+            !pick ||
+            sum.sum !== 'remaining' ||
+            sum.settled !== undefined ||
+            !sum.rows.relation ||
+            !sum.within ||
+            !('relation' in sum.within) ||
+            sum.within.relation !== pick.hostParentRelationId ||
+            pick.hostLineEntityId !== rows.sourceEntity.targetId ||
+            pick.hostItemRelationId !== sum.rows.match ||
+            pick.hostQuantityFieldId !== sum.rows.quantity
+          )
+            return fail(
+              id,
+              'a stock remainder follows its own lines, parent, item and quantity',
+            );
+          for (const [queryId, entityId, fieldId] of [
+            [pick.lineQueryId, pick.lineEntityId, pick.lineQuantityFieldId],
+            [pick.slipQueryId, pick.slipEntityId, pick.slipStateFieldId],
+            [pick.returnQueryId, pick.returnEntityId, pick.returnStateFieldId],
+          ] as const) {
+            const source = read(queryId);
+            if (
+              source.sourceEntity.targetId !== entityId ||
+              !selects(source, fieldId) ||
+              !('legalEntityScope' in source && source.legalEntityScope) ||
+              source.filter.kind !== 'booleanPredicate' ||
+              source.filter.value !== true
+            )
+              fail(
+                id,
+                'a stock remainder reads the company-scoped slip, its lines and returns',
+              );
+          }
+        }
         if (sum.within) parentOf(rows, sum.within);
         if (sum.related) {
           const pointing = read(sum.related.query.targetId);

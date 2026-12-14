@@ -1944,6 +1944,8 @@ const listFigureSum = z.strictObject({
    * it records what is done itself (BOM-5 item flow). Optional v6 key.
    */
   settled: CanonicalIdSchema.optional(),
+  /** A line-stock draft operation identifies the issue and its full return. */
+  settledStock: CanonicalIdSchema.optional(),
   sum: z.enum(['rows', 'related', 'remaining']),
 });
 /** A figure declared before, or an exact decimal the List's own query selects. */

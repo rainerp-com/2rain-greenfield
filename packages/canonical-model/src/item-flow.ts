@@ -1,3 +1,4 @@
+import { LineStockBinding } from './line-stock.js';
 /**
  * BOM-5 ITEM-FLOW (`docs/design-notes/BOM-PLANNING.md` §5, amendments 13, 14,
  * 20, 24): "Lines count toward stock planning". The open remainder of a line
@@ -55,6 +56,7 @@ export interface ItemFlowRead {
   readonly quantityFieldId: string;
   /** A number of the line's own that is already done; absent: nothing. */
   readonly settledFieldId?: string;
+  readonly settledStockOperationId?: string;
   /** The lines' parent relation, the record's list query and its states. */
   readonly parentRelationId: string;
   readonly recordQueryId: string;
@@ -118,6 +120,9 @@ export function itemFlowsOf(application: unknown): readonly ItemFlowRead[] {
           ...(typeof sum.settled === 'string'
             ? { settledFieldId: sum.settled }
             : {}),
+          ...(typeof sum.settledStock === 'string'
+            ? { settledStockOperationId: sum.settledStock }
+            : {}),
           parentRelationId: String(within.relation),
           recordQueryId: target(within.query),
           stateFieldId: String(within.field),
@@ -129,3 +134,94 @@ export function itemFlowsOf(application: unknown): readonly ItemFlowRead[] {
     }),
   );
 }
+
+// Surface readers below this rung cannot deduct a confirmed movement.
+export const SETTLED_STOCK_SURFACE_READER = 113;
+
+/** Resolve all stock reads from the released action, never from list input.
+ * The generated slip has a single child table. Each list query and each
+ * relation is checked against its actual entity again at the read boundary.
+ */
+export function stockSettlementRead(catalog: unknown, operationId: string) {
+  const ops = rows(catalog, 'operations').filter(
+    (op) => op.lifecycle !== 'retired',
+  );
+  const activeOp = (id: string) => {
+    const found = ops.filter((op) => op.operationId === id);
+    return found.length === 1 ? found[0] : undefined;
+  };
+  const take = activeOp(operationId);
+  const parsed = LineStockBinding.safeParse(take?.lineStock);
+  if (!parsed.success) return null;
+  const { host, slip, return: back } = parsed.data;
+  const issue = activeOp(slip.issueOperation)?.documentPosting;
+  const reversal = activeOp(back.returnOperation)?.documentPosting;
+  if (
+    !record(issue) ||
+    !record(reversal) ||
+    issue.effect !== 'issue' ||
+    reversal.effect !== 'return' ||
+    reversal.issueOperation !== slip.issueOperation ||
+    !record(issue.header) ||
+    !record(issue.lines) ||
+    !record(issue.state) ||
+    !record(issue.roles) ||
+    !record(reversal.header) ||
+    !record(reversal.state) ||
+    !record(reversal.roles) ||
+    issue.roles.costObject !== slip.host
+  )
+    return null;
+  const { entity: slipEntityId } = issue.header;
+  const { entity: returnEntityId } = reversal.header;
+  const { relation: lineParentRelationId } = issue.lines;
+  const { quantity: lineQuantityFieldId, item: lineItemRelationId } =
+    issue.roles;
+  const { field: slipStateFieldId, to: takenState } = issue.state;
+  const { field: returnStateFieldId, to: returnedState } = reversal.state;
+  const returnSlipRelationId = reversal.roles.originalIssue;
+  if (
+    typeof slipEntityId !== 'string' ||
+    typeof returnEntityId !== 'string' ||
+    typeof lineParentRelationId !== 'string' ||
+    typeof lineQuantityFieldId !== 'string' ||
+    typeof lineItemRelationId !== 'string' ||
+    typeof slipStateFieldId !== 'string' ||
+    typeof takenState !== 'string' ||
+    typeof returnStateFieldId !== 'string' ||
+    typeof returnedState !== 'string' ||
+    typeof returnSlipRelationId !== 'string'
+  )
+    return null;
+  const lineEntityId = slipEntityId + '_lines';
+  const query = (entity: string) =>
+    entity.replace(':entity.', ':query.') + '_list';
+  return Object.freeze({
+    operationId,
+    hostEntityId: host.entity,
+    hostLineEntityId: host.lineEntity,
+    hostParentRelationId: host.lines,
+    hostItemRelationId: host.item,
+    hostQuantityFieldId: host.quantity,
+    lineQueryId: query(lineEntityId),
+    lineEntityId,
+    lineParentRelationId,
+    lineOriginRelationId: slip.hostLine,
+    lineItemRelationId,
+    lineQuantityFieldId,
+    slipQueryId: query(slipEntityId),
+    slipEntityId,
+    slipHostRelationId: slip.host,
+    slipStateFieldId,
+    takenState,
+    returnQueryId: query(returnEntityId),
+    returnEntityId,
+    returnSlipRelationId,
+    returnHostRelationId: back.host,
+    returnStateFieldId,
+    returnedState,
+  });
+}
+export type StockSettlementRead = NonNullable<
+  ReturnType<typeof stockSettlementRead>
+>;

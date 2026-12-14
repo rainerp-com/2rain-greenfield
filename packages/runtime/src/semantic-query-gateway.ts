@@ -17,6 +17,10 @@ import {
   BOOKING_WINDOW_BINDING,
   BOOKING_WINDOW_CAPABILITY,
 } from '../../canonical-model/src/booking.js';
+import {
+  stockSettlementRead,
+  type StockSettlementRead,
+} from '../../canonical-model/src/item-flow.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
   isTimeEntryRollup,
@@ -2404,7 +2408,62 @@ async function authorizeSharedListProjection(
     // the rows hold: the rows' query must select the field that holds it.
     const referenced = (within: { readonly referenceFieldId?: string }) =>
       within.referenceFieldId === undefined ? [] : [within.referenceFieldId];
+    const stockByFigure: Record<string, StockSettlementRead> = {};
     for (const sum of query.figures.sums) {
+      if (sum.settledStockOperationId !== undefined) {
+        const stock = stockSettlementRead(
+          view.projections.operation.payload,
+          sum.settledStockOperationId,
+        );
+        if (
+          !stock ||
+          !scope ||
+          stock.hostItemRelationId !== sum.rows.matchFieldId ||
+          stock.hostQuantityFieldId !== sum.rows.quantityFieldId ||
+          stock.hostParentRelationId !== sum.within?.relationId
+        )
+          throw new SharedListContractError(
+            'LIST_FIELD_NOT_AUTHORIZED',
+            'a stock remainder requires its own pinned issue and return actions',
+            sum.figureId,
+          );
+        // Authorization includes every operand of the correlated slip
+        // and return reads, even when no matching slip exists yet.
+        for (const [queryId, entity, field, links] of [
+          [
+            stock.lineQueryId,
+            stock.lineEntityId,
+            stock.lineQuantityFieldId,
+            [
+              stock.lineOriginRelationId,
+              stock.lineParentRelationId,
+              stock.lineItemRelationId,
+            ],
+          ],
+          [
+            stock.slipQueryId,
+            stock.slipEntityId,
+            stock.slipStateFieldId,
+            [stock.slipHostRelationId],
+          ],
+          [
+            stock.returnQueryId,
+            stock.returnEntityId,
+            stock.returnStateFieldId,
+            [stock.returnSlipRelationId, stock.returnHostRelationId],
+          ],
+        ] as const) {
+          const source = registeredQueryFromPinnedView(view, queryId);
+          if (!source?.legalEntityScope || source.sourceEntityId !== entity)
+            throw new SharedListContractError(
+              'LIST_FIELD_NOT_AUTHORIZED',
+              'stock settlement requires the declared company-scoped query',
+              queryId,
+            );
+          for (const link of links) use(queryId, [field], link);
+        }
+        stockByFigure[sum.figureId] = stock;
+      }
       // BOM-5: rows matched through their link to the listed record read
       // that relation, and a settled number is a field the rows' query
       // must select, as the quantity is.
@@ -2471,6 +2530,9 @@ async function authorizeSharedListProjection(
     figures = Object.freeze({
       entityIds: Object.freeze(entityIds),
       figures: query.figures,
+      ...(Object.keys(stockByFigure).length
+        ? { stockByFigure: Object.freeze(stockByFigure) }
+        : {}),
     });
   }
   const relationLabels = [];

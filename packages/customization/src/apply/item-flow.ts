@@ -19,6 +19,8 @@
  */
 import {
   ITEM_FLOW_LIMIT,
+  lineStockBindings,
+  stockSettlementRead,
   ITEM_FLOW_LISTS,
   itemFlowFigureIds,
   type ItemFlowList,
@@ -78,7 +80,7 @@ export const ITEM_FLOW_SENTENCES = Object.freeze({
   settled:
     'Choose a number field on these lines for how many are already done, or none.',
   settledLater:
-    'Counting what was taken on stock slips is coming soon; choose a number field on the lines, or none.',
+    'Choose demand on the same lines, item and quantity as a stock action, or choose another way to count completed work.',
   lifecycle: (record: string) =>
     `${record} needs a lifecycle before its lines can count: they count only in the states you choose.`,
   states: (record: string) =>
@@ -147,8 +149,26 @@ export function declareItemFlow(
     );
   };
   if (!number(patch.quantity)) return invalid(ITEM_FLOW_SENTENCES.quantity);
-  if (patch.settled.kind === 'lineStock')
-    return invalid(ITEM_FLOW_SENTENCES.settledLater);
+  let settledStock: string | undefined;
+  if (patch.settled.kind === 'lineStock') {
+    const candidates = lineStockBindings(authored).filter(
+      ({ binding: { host } }) =>
+        host.entity === patch.recordType &&
+        host.lineEntity === lineEntityId &&
+        host.lines === patch.lines &&
+        host.item === patch.item &&
+        host.quantity === patch.quantity,
+    );
+    const take = candidates[0];
+    if (
+      patch.direction !== 'demand' ||
+      candidates.length !== 1 ||
+      !take ||
+      !stockSettlementRead(authored, take.operationId)
+    )
+      return invalid(ITEM_FLOW_SENTENCES.settledLater);
+    settledStock = take.operationId;
+  }
   if (
     patch.settled.kind === 'field' &&
     (!number(patch.settled.field) || patch.settled.field === patch.quantity)
@@ -247,7 +267,9 @@ export function declareItemFlow(
         },
         ...(patch.settled.kind === 'field'
           ? { settled: patch.settled.field, sum: 'remaining' }
-          : { sum: 'rows' }),
+          : settledStock
+            ? { settledStock, sum: 'remaining' }
+            : { sum: 'rows' }),
       },
       patch.direction,
       same,

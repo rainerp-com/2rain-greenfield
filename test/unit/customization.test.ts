@@ -4758,9 +4758,18 @@ test('a demand plan can add a separately confirmed stock action on exactly its o
   assert.ok(saved.kind === 'changeSet');
   const plain = preparePatchForRecording(patch(make('demand')));
   assert.ok(plain.kind === 'changeSet');
-  assert.deepEqual(saved.patches.slice(0, -1), plain.patches);
-  const flow = saved.patches.at(-2);
-  const issue = saved.patches.at(-1);
+  const base = plain.patches.slice(0, -1);
+  assert.deepEqual(saved.patches.slice(0, -2), base);
+  const plainFlow = plain.patches.at(-1);
+  assert.ok(plainFlow?.kind === 'declareItemFlow');
+  assert.deepEqual(plainFlow.settled, { kind: 'none' });
+  const issue = saved.patches.at(-2);
+  const flow = saved.patches.at(-1);
+  assert.deepEqual(
+    flow,
+    { ...plainFlow, settled: { kind: 'lineStock' } },
+    'combined demand must count confirmed stock against the plan',
+  );
   assert.ok(flow?.kind === 'declareItemFlow' && flow.direction === 'demand');
   assert.ok(
     issue?.kind === 'declareLineStock',
@@ -4781,6 +4790,16 @@ test('a demand plan can add a separately confirmed stock action on exactly its o
     matchesLinkedDocument(authored, saved),
     'combined approval cannot be reconstructed',
   );
+  for (const patches of [
+    [...plain.patches, issue],
+    [...base, issue, plainFlow],
+    [...base, issue, { ...flow, direction: 'supply' }],
+  ])
+    assert.equal(
+      matchesLinkedDocument(authored, { ...saved, patches }),
+      false,
+      'obsolete or substituted planning terms were accepted',
+    );
   for (const replacement of [
     { ...issue, costing: 'withCost' },
     { ...issue, returnPanel: undefined },
@@ -4792,7 +4811,7 @@ test('a demand plan can add a separately confirmed stock action on exactly its o
     assert.equal(
       matchesLinkedDocument(authored, {
         ...saved,
-        patches: [...plain.patches, replacement],
+        patches: [...base, replacement, flow],
       }),
       false,
       'a substituted posting action was accepted',

@@ -78,7 +78,11 @@ export async function issueFromStaffDocument(
   stock: ReturnType<typeof deriveLineStockIds>,
   withCost: boolean,
   returnLinks: { host: string; slip: string },
-  planning?: { prepared(): Promise<void>; issued(): Promise<void> },
+  planning?: {
+    prepared(): Promise<void>;
+    issued(): Promise<void>;
+    returnReady(): Promise<void>;
+  },
 ) {
   const { tenantId, environmentId } = f.realm;
   const { entry, operationMediation, operationGateway } =
@@ -336,6 +340,7 @@ export async function issueFromStaffDocument(
     ['-17', '20'],
     'return draft posted a movement',
   );
+  await planning?.returnReady();
   await invoke(stock.returnOperationId, { recordId: back }, back);
   await assert.rejects(
     putBack(),

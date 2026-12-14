@@ -253,7 +253,9 @@ test('an owner publishes independent supply and demand plans through signed-in d
         );
         assert.ok(proposal.html.includes('while this record is Open'));
         if (combinedPlan)
-          assert.ok(proposal.html.includes('Close it after issue'));
+          assert.ok(
+            proposal.html.includes('A confirmed issue reduces the commitment.'),
+          );
         form.set('previewSave', field(proposal.html, 'previewSave'));
         const switched = async (step: string) => {
           const untracked = new URLSearchParams(form);
@@ -336,8 +338,13 @@ test('an owner publishes independent supply and demand plans through signed-in d
           },
           'review did not bind the header party',
         );
-        assert.equal(terms.patches[0].change.patches[6].direction, direction);
-        const tracked = terms.patches[0].change.patches.at(-1);
+        const parts = terms.patches[0].change.patches;
+        const flow = parts[combinedPlan ? 7 : 6];
+        assert.equal(flow.direction, direction);
+        assert.deepEqual(flow.settled, {
+          kind: combinedPlan ? 'lineStock' : 'none',
+        });
+        const tracked = parts.at(combinedPlan ? -2 : -1);
         if (combinedPlan) {
           assert.equal(tracked.kind, 'declareLineStock');
           assert.equal(tracked.costing, 'quantityOnly');
@@ -383,6 +390,13 @@ test('an owner publishes independent supply and demand plans through signed-in d
         assert.equal((await review.activate(patchId)).status, 'activated');
         const current = await active();
         assert.equal(current.release, terms.candidate);
+        if (combinedPlan)
+          assert.equal(
+            current.flows.find((f) => f.quantityFieldId === flow.quantity)
+              ?.settledStockOperationId,
+            stock.takeOperationId,
+            'the live demand lost its issue action',
+          );
         expected.push({
           direction,
           item:
@@ -769,17 +783,57 @@ test('an owner publishes independent supply and demand plans through signed-in d
         {
           prepared: () => check(0, 17, 20),
           issued: async () => {
-            // Physical issue and closure are separate decisions. The open
-            // demand remains visible until the operator explicitly closes it.
-            await check(0, 17, 3);
-            await invoke(issuePlan + '_action_close', {
-              recordId: release.recordId,
-              expectedRevision: 2,
-            });
+            // The plan is still open. The confirmed issue, not closing, must
+            // remove its commitment, leaving the same projection of three.
+            await check(0, 0, 3);
+            for (const entity of [
+              stock.slipEntityId,
+              stock.slipLineEntityId,
+              stock.returnEntityId,
+            ]) {
+              const permission =
+                entity.replace(':entity.', ':permission.') + '_read';
+              const revoke = async (block: boolean) => {
+                const result = await pool.query(
+                  `UPDATE platform.current_policy_permission_grants g
+                SET revoked_at=CASE WHEN $4::boolean THEN now() ELSE NULL END
+                FROM platform.current_policy_roles r
+                WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+                  AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+                  AND g.permission_id=$3`,
+                  [tenantId, environmentId, permission, block],
+                );
+                assert.equal(result.rowCount, 1);
+              };
+              await revoke(true);
+              try {
+                const denied = await visit(
+                  '/?' +
+                    new URLSearchParams({
+                      surface: ns + 'surface.item_stock_list',
+                      [ns + 'parameter.item_stock_list_legal_entity_scope']:
+                        f.company,
+                    }),
+                );
+                assert.equal(
+                  denied.status,
+                  403,
+                  'stock planning without ' + permission,
+                );
+              } finally {
+                await revoke(false);
+              }
+            }
             await check(0, 0, 3);
           },
+          returnReady: () => check(0, 0, 3),
         },
       );
+      await check(0, 17, 20);
+      await invoke(issuePlan + '_action_close', {
+        recordId: release.recordId,
+        expectedRevision: 2,
+      });
       await check(0, 0, 20);
     },
     { drafts: true },
