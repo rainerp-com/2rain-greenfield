@@ -5911,7 +5911,11 @@ test('a linked receipt compiles only the approved unpriced inflow', async () => 
 test('signed stock holds never use a rate or a different planned quantity as the receipt limit', () => {
   const location = 'northstar.app:entity.location';
   const reference = { target: 'northstar.app:entity.item', label: 'Product' };
-  const plan = (value: 'number' | 'exactDecimal', rate: boolean) => {
+  const plan = (
+    value: 'number' | 'exactDecimal',
+    rate: boolean,
+    planned = true,
+  ) => {
     const draft = patch(
       draftLinkedDocument(authored, location, 'Source requests', value, {
         linesLabel: 'Entries',
@@ -5923,16 +5927,16 @@ test('signed stock holds never use a rate or a different planned quantity as the
               { label: 'Rate', format: 'exactDecimal' },
             ]
           : [{ label: 'Unit', format: 'shortCode' }],
-        stock: 'supply',
+        ...(planned ? { stock: 'supply' as const } : {}),
       }),
     );
     assert.ok(draft.kind === 'changeSet');
     return draft;
   };
-  const receipt = (source: CustomizationPatch) => {
+  const receipt = (source: unknown) => {
     const setup = applyCustomizationPatches(
       authored,
-      [source],
+      [patch(source)],
       undefined,
       true,
     );
@@ -5965,6 +5969,11 @@ test('signed stock holds never use a rate or a different planned quantity as the
     receipt(plan('exactDecimal', true)),
     null,
     'ambiguous decimal columns were allowed',
+  );
+  assert.equal(
+    receipt(plan('number', true, false)),
+    null,
+    'a rate became the cap without a plan',
   );
   const flow = exact.patches.at(-1);
   assert.ok(flow?.kind === 'declareItemFlow');

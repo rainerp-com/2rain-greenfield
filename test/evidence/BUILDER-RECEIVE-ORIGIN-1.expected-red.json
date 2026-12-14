@@ -253,6 +253,60 @@
           "expected": "owner bypassed the source line grant on submit"
         }
       ]
+    },
+    {
+      "name": "inflow-origin-primary",
+      "claim": "Do not use an auxiliary rate as a receipt limit on a record without a plan.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "primary.fieldType.precision !== stockPrecision.precision ||\n    primary.fieldType.scale !== stockPrecision.scale ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed stock holds never use a rate or a different planned quantity as the receipt limit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed stock holds never use a rate or a different planned quantity as the receipt limit",
+          "expected": "a rate became the cap without a plan"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-planned",
+      "claim": "Match the quantity on the source plan.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "flow.quantityFieldId !== quantity &&",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed stock holds never use a rate or a different planned quantity as the receipt limit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed stock holds never use a rate or a different planned quantity as the receipt limit",
+          "expected": "a mismatched planned quantity was allowed"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-ambiguous",
+      "claim": "Do not infer a limit from several decimal fields.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "quantities.length !== 1 ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed stock holds never use a rate or a different planned quantity as the receipt limit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed stock holds never use a rate or a different planned quantity as the receipt limit",
+          "expected": "ambiguous decimal columns were allowed"
+        }
+      ]
     }
   ]
 }
