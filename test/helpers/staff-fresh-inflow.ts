@@ -145,6 +145,10 @@ export async function staffFreshInflow(f: BrowserStaffFixture) {
     { location: f.locationId },
   );
   const recordId = randomUUID();
+  // Prior UTC day at noon stays inside the posting window and avoids
+  // any gap or fold in the company's Edmonton business calendar.
+  const day = new Date();
+  day.setUTCDate(day.getUTCDate() - 1);
   await invoke(receipt + '_create', {
     recordId,
     legalEntityId: f.company,
@@ -152,7 +156,7 @@ export async function staffFreshInflow(f: BrowserStaffFixture) {
       [ns + 'field.' + receipt + '_name']: 'First delivery',
       [ns + 'field.' + receipt + '_received_at']: {
         schemaVersion: 'northstar.date-time-value/v1',
-        civil: '2026-01-15T09:00',
+        civil: day.toISOString().slice(0, 10) + 'T12:00',
       },
     },
     relations: {

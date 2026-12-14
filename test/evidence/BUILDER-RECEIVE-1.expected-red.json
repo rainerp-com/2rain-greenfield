@@ -189,12 +189,12 @@
       "original": "plan === 'receive' && !locationReadable",
       "replacement": "plan === 'receive'",
       "test": {
-        "files": ["test/postgres/staff-stock-planning.test.ts"],
+        "files": ["test/postgres/staff-fresh-inflow.test.ts"],
         "namePattern": "a signed-in owner publishes an unpriced receipt and staff receive five units once"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-stock-planning.test.ts",
+          "file": "test/postgres/staff-fresh-inflow.test.ts",
           "name": "a signed-in owner publishes an unpriced receipt and staff receive five units once",
           "expected": "signed-in owner could not choose to receive stock"
         }
