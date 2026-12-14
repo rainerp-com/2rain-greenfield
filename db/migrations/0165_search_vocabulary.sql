@@ -354,13 +354,17 @@ SET search_path = pg_catalog, pg_temp AS $search_vocab_sweep_apply$ DECLARE
      ORDER BY l.word LIMIT max_words) AS w;
   IF last_word IS NULL THEN RETURN NULL; END IF;
   PERFORM north_star_internal.search_vocab_analyze_if_stale();
-  -- Present words: refresh the count on every deletion row of the word.
-  UPDATE north_star_internal.search_vocab AS v SET n = c.n
-    FROM (SELECT l.company_id, l.tag, l.word, l.n FROM north_star_internal.search_vocab_live AS l
-          WHERE l.tenant_id = t AND l.environment_id = e AND l.entity = table_name
-            AND (after_word IS NULL OR l.word > after_word COLLATE "C") AND l.word <= last_word COLLATE "C") AS c CROSS JOIN LATERAL north_star_internal.search_deletes_v1(c.word) AS d(del)
+  -- Present words: refresh the count on every deletion row of the word. The
+  -- deletions are materialized first, so the vocabulary is probed on its whole
+  -- key (del included) whatever the staging table's statistics say.
+  WITH c AS MATERIALIZED (
+    SELECT l.company_id, l.tag, l.word, l.n, d.del FROM north_star_internal.search_vocab_live AS l
+      CROSS JOIN LATERAL north_star_internal.search_deletes_v1(l.word) AS d(del)
+     WHERE l.tenant_id = t AND l.environment_id = e AND l.entity = table_name
+       AND (after_word IS NULL OR l.word > after_word COLLATE "C") AND l.word <= last_word COLLATE "C")
+  UPDATE north_star_internal.search_vocab AS v SET n = c.n FROM c
    WHERE (v.tenant_id, v.environment_id, v.entity, v.company_id) = (t, e, table_name, c.company_id)
-     AND v.del = d.del AND v.tag = c.tag AND v.word = c.word AND v.n <> c.n;
+     AND v.del = c.del AND v.tag = c.tag AND v.word = c.word AND v.n <> c.n;
   -- Missing words: promoted per company, within the ceilings.
   FOR scope IN SELECT DISTINCT c.company_id FROM (SELECT l.company_id, l.tag, l.word, l.n FROM north_star_internal.search_vocab_live AS l
           WHERE l.tenant_id = t AND l.environment_id = e AND l.entity = table_name
@@ -414,11 +418,14 @@ SET search_path = pg_catalog, pg_temp AS $search_vocab_sweep_prune$ DECLARE
              WHERE (l.tenant_id, l.environment_id, l.entity, l.word, l.company_id, l.tag)
                  = (t, e, table_name, v.word, v.company_id, v.tag) LIMIT 1) IS NULL
      ORDER BY v.company_id, v.tag, v.word LIMIT max_words),
+  doomed AS MATERIALIZED (
+    SELECT s.company_id, s.tag, s.word, d.del FROM stale AS s
+      CROSS JOIN LATERAL north_star_internal.search_deletes_v1(s.word) AS d(del)),
   removed_rows AS (
     DELETE FROM north_star_internal.search_vocab AS v
-     USING stale AS s CROSS JOIN LATERAL north_star_internal.search_deletes_v1(s.word) AS d(del)
+     USING doomed AS s
      WHERE (v.tenant_id, v.environment_id, v.entity, v.company_id) = (t, e, table_name, s.company_id)
-       AND v.del = d.del AND v.tag = s.tag AND v.word = s.word RETURNING 1)
+       AND v.del = s.del AND v.tag = s.tag AND v.word = s.word RETURNING 1)
   SELECT count(*) INTO removed FROM stale;
   RETURN removed; END
 $search_vocab_sweep_prune$;
