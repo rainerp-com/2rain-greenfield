@@ -7,7 +7,7 @@
       "claim": "Post receipt amounts to undeposited funds.",
       "file": "packages/customization/src/linked-document-draft.ts",
       "original": ": 'northstar.ledger:role.undeposited_funds';",
-      "replacement": ": 'northstar.ledger:role.revenue';",
+      "replacement": ": 'northstar.ledger:role.cash';",
       "test": {
         "files": ["test/unit/customization.test.ts"],
         "namePattern": "a customer receipt settles a posted invoice type through a named application"
