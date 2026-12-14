@@ -167,6 +167,7 @@ export function draftLinkedDocument(
     readonly reference?: StaffLineReference;
     readonly stock?: true | 'withCost' | StaffStockPlan;
     readonly progressLabel?: string;
+    readonly stockLimitLabel?: string;
   },
   // Existing proposals predate the return panel. Replaying them must not
   // add a surface the original approval never showed.
@@ -194,7 +195,17 @@ export function draftLinkedDocument(
   const parent = base.entities.find((entity) => entity?.entityId === target);
   if (!parent?.label || (parent.lifecycle ?? 'active') !== 'active')
     return null;
-  const { headerReference, progressLabel } = document;
+  const { headerReference, progressLabel, stockLimitLabel } = document;
+  if (
+    stockLimitLabel !== undefined &&
+    (typeof stockLimitLabel !== 'string' ||
+      !stockLimitLabel.trim() ||
+      stockLimitLabel.length > 80 ||
+      fieldType !== 'exactDecimal' ||
+      (document.stock !== 'demandAndTake' &&
+        document.stock !== 'demandAndTakeWithCost'))
+  )
+    return null;
   if (
     progressLabel !== undefined &&
     (typeof progressLabel !== 'string' ||
@@ -252,6 +263,9 @@ export function draftLinkedDocument(
             ? requiredQuantity(document.valueLabel.trim())
             : { label: document.valueLabel.trim(), type: fieldType },
           ...columns.map(requiredColumn),
+          ...(stockLimitLabel
+            ? [requiredQuantity(stockLimitLabel.trim())]
+            : []),
           ...(progressLabel
             ? [requiredColumn({ label: 'Unit', format: 'shortCode' })]
             : []),
@@ -309,9 +323,18 @@ export function draftLinkedDocument(
       : true,
   );
   if (!action) return null;
+  const limitPerSlip = stockLimitLabel
+    ? lineTableEntityId(entity).replace(':entity.', ':field.') +
+      '_' +
+      slug(stockLimitLabel.trim())
+    : undefined;
   const stock =
     combined || showReturns
-      ? { ...action, returnPanel: true as const }
+      ? {
+          ...action,
+          returnPanel: true as const,
+          ...(limitPerSlip && { limitPerSlip }),
+        }
       : action;
   if (planning) {
     // Only open commitments count. Issuing stock requires a separate
@@ -526,7 +549,18 @@ export function matchesLinkedDocument(
     following?.kind === 'addRecordType' && next?.kind === 'declareItemFlow'
       ? following.label
       : undefined;
-  for (const field of lines.fields.slice(2, progressLabel ? -1 : undefined)) {
+  // Only a binding to the final, generated quantity can be reconstructed.
+  // The whole-patch comparison below catches substituted columns and IDs.
+  const stockLimitLabel =
+    combined &&
+    next?.kind === 'declareLineStock' &&
+    next.limitPerSlip !== undefined
+      ? lines.fields.at(-1)?.label
+      : undefined;
+  for (const field of lines.fields.slice(
+    2,
+    progressLabel || stockLimitLabel ? -1 : undefined,
+  )) {
     const format = STAFF_LINE_FORMATS.find((candidate) =>
       isDeepStrictEqual(
         field,
@@ -545,6 +579,7 @@ export function matchesLinkedDocument(
       linesLabel: lines.label,
       valueLabel: value.label,
       ...(progressLabel && { progressLabel }),
+      ...(stockLimitLabel && { stockLimitLabel }),
       columns,
       ...(headerReference && {
         headerReference: {

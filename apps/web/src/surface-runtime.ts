@@ -322,6 +322,7 @@ type FieldReviewOutcome = 'submitted' | 'stale' | 'refused';
 type DocumentLabels = {
   readonly stock?: true | 'withCost' | StaffStockPlan;
   readonly progressLabel?: string;
+  readonly stockLimitLabel?: string;
   readonly headerReference?: StaffLineReference;
   readonly reference?: StaffLineReference;
   readonly columns?: readonly StaffLineColumn[];
@@ -362,6 +363,7 @@ export interface SurfaceRuntimeGateways {
         status: 'preview';
         headerReferenceAvailable?: true;
         progressAvailable?: true;
+        stockLimitAvailable?: true;
         stockAvailable?: true;
         stockCostAvailable?: true;
         plans?: readonly StaffStockPlan[];
@@ -1821,6 +1823,13 @@ async function renderSurfaceRuntimeWithDataInContext(
             result.status === 'preview' &&
             ((result.fieldType ?? 'text') !== fieldType ||
               result.document?.stock !== stock ||
+              result.document?.stockLimitLabel !==
+                reads.preview?.document?.stockLimitLabel ||
+              (result.document?.stockLimitLabel !== undefined &&
+                (result.stockLimitAvailable !== true ||
+                  fieldType !== 'exactDecimal' ||
+                  (stock !== 'demandAndTake' &&
+                    stock !== 'demandAndTakeWithCost'))) ||
               result.document?.progressLabel !==
                 reads.preview?.document?.progressLabel ||
               (result.document?.progressLabel !== undefined &&

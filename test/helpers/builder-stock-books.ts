@@ -131,7 +131,7 @@ export async function enrolBuilderBooks(
     { role: assetRole, currency: 'CAD', net: '1000' },
   ];
   const original = new Map<
-    Stage,
+    string,
     { movement: string; transaction: string; entry: string }
   >();
   const legs: {
@@ -142,11 +142,17 @@ export async function enrolBuilderBooks(
     side: string;
     amount: string;
   }[] = [];
-  const check = async (stage: Stage, movement: string) =>
+  const check = async (
+    stage: Stage,
+    movement: string,
+    batch?: { amount: string; balance: string; reverses?: string },
+  ) =>
     scoped(async (db) => {
       const returned = stage === 'return',
         received = stage === 'receipt';
-      const prior = returned ? original.get('issue') : undefined;
+      const prior = returned
+        ? original.get(batch?.reverses ?? 'issue')
+        : undefined;
       if (returned) assert.ok(prior);
       if (returned && race) {
         const held = await db.query(
@@ -195,7 +201,8 @@ export async function enrolBuilderBooks(
         await assert.rejects(release, /stockAccounting\.notHeld/u);
         await db.query('ROLLBACK TO SAVEPOINT after_release');
       }
-      const minor = received ? '2500' : returned ? '1500' : '-1500';
+      const amount = received ? '2500' : (batch?.amount ?? '1500');
+      const minor = stage === 'issue' ? '-' + amount : amount;
       const facts = await db.query<{ tx: string; entry: string }>(
         `SELECT m.transaction_id AS tx,coalesce(o.entry_id,x.entry_id) AS entry
        FROM platform.inventory_movement_facts m
@@ -228,7 +235,11 @@ export async function enrolBuilderBooks(
       );
       const { tx, entry } = facts.rows[0]!;
       assert.ok(entry);
-      original.set(stage, { movement, transaction: tx, entry });
+      original.set(batch ? movement : stage, {
+        movement,
+        transaction: tx,
+        entry,
+      });
       const reason = received
         ? 'stock.receipt'
         : returned
@@ -236,7 +247,7 @@ export async function enrolBuilderBooks(
             ? 'stock.release'
             : 'stock.shipmentMirror'
           : 'stock.shipment';
-      const amount = received ? '2500' : '1500';
+
       const debit = stage === 'issue' ? expense : asset;
       const credit = received ? clearing : returned ? expense : asset;
       legs.push(
@@ -278,7 +289,7 @@ export async function enrolBuilderBooks(
         ],
         'issue or return changed receipt clearing rights',
       );
-      const balance = stage === 'issue' ? '1000' : '2500';
+      const balance = batch?.balance ?? (stage === 'issue' ? '1000' : '2500');
       const report = await db.query(
         'SELECT * FROM north_star_internal.stock_books_reconcile($1)',
         [COMPANY],

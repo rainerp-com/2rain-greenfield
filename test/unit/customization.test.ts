@@ -4832,3 +4832,94 @@ test('a demand plan can add a separately confirmed stock action on exactly its o
     );
   assert.equal(make('demandAndTake', 'Dispatch'), null);
 });
+
+test('an owner can limit each demand slip with a separate exact quantity on each line', () => {
+  const make = (
+    stock: 'demandAndTake' | 'demandAndTakeWithCost' | 'supply' | 'demand',
+    stockLimitLabel: string,
+    type: 'number' | 'exactDecimal' = 'exactDecimal',
+  ) =>
+    draftLinkedDocument(
+      authored,
+      'northstar.app:entity.location',
+      'Orders',
+      type,
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Requested',
+        reference: { label: 'Goods', target: 'northstar.app:entity.item' },
+        columns: [{ label: 'Price', format: 'exactDecimal' }],
+        stock,
+        stockLimitLabel,
+      },
+    );
+  for (const stock of ['demandAndTake', 'demandAndTakeWithCost'] as const) {
+    const saved = preparePatchForRecording(patch(make(stock, 'Batch size')));
+    assert.ok(saved.kind === 'changeSet');
+    const action = saved.patches.at(-2);
+    assert.ok(action?.kind === 'declareLineStock');
+    assert.equal(
+      action.limitPerSlip,
+      'northstar.app:field.custom_orders_lines_batch_size',
+      'the selected slip limit was not recorded',
+    );
+    assert.ok(
+      matchesLinkedDocument(authored, saved),
+      'approval could not reproduce the chosen slip limit',
+    );
+    assert.equal(
+      matchesLinkedDocument(authored, {
+        ...saved,
+        patches: saved.patches.map((member) =>
+          member === action
+            ? { ...action, limitPerSlip: action.quantity }
+            : member,
+        ),
+      }),
+      false,
+      'accepted demand quantity as the limit',
+    );
+    const applied = applyCustomizationPatches(
+      authored,
+      [saved],
+      undefined,
+      true,
+    );
+    assert.equal(
+      applied.status,
+      'applied',
+      JSON.stringify(applied.status === 'applied' ? null : applied),
+    );
+    if (applied.status !== 'applied') return;
+    const operations = applied.authored.operations as {
+      lineStock?: { host: { limitPerSlip?: string } };
+    }[];
+    assert.ok(
+      operations.some(
+        (op) => op.lineStock?.host.limitPerSlip === action.limitPerSlip,
+      ),
+      'the applied action silently dropped the slip limit',
+    );
+    const slipField = (
+      applied.authored.fields as {
+        fieldId: string;
+        fieldType: { precision: number; scale: number };
+      }[]
+    ).find(
+      (field) =>
+        field.fieldId ===
+        action.ids!.slipLineEntityId.replace(':entity.', ':field.') +
+          '_quantity',
+    );
+    assert.deepEqual(
+      [slipField?.fieldType.precision, slipField?.fieldType.scale],
+      [29, 9],
+      'the slip cannot hold the selected exact quantity',
+    );
+  }
+  assert.equal(make('supply', 'Batch size'), null);
+  assert.equal(make('demand', 'Batch size'), null);
+  assert.equal(make('demandAndTake', 'Batch size', 'number'), null);
+  assert.equal(make('demandAndTake', '  '), null);
+  assert.equal(make('demandAndTake', 'Requested'), null);
+});
