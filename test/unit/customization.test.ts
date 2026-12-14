@@ -5340,7 +5340,7 @@ test('progress can capture an independent exact unit rate and currency on either
       assert.equal(
         matchesLinkedDocument(authored, {
           ...saved,
-          patches: saved.patches.map((m) =>
+          patches: saved.patches.map((m): (typeof saved.patches)[number] =>
             m.kind === wrong.kind && (m === record || m === lines) ? wrong : m,
           ),
         }),
