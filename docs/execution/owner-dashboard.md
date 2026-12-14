@@ -1,10 +1,20 @@
 # Can an owner build the ERP from reusable blocks?
 
-**13 December 2026 · Engineering snapshot** · [Main at b41f38b5a](https://github.com/rainerp-com/2rain-greenfield/tree/b41f38b5aa095f16f1d2583448e6a6241baebe46) · [Stock returns and money fields](https://github.com/rainerp-com/2rain-greenfield/pull/294) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49178881319)
+**14 December 2026 · Engineering snapshot** · [Main at b41f38b5a](https://github.com/rainerp-com/2rain-greenfield/tree/b41f38b5aa095f16f1d2583448e6a6241baebe46) · [Stock returns and money fields](https://github.com/rainerp-com/2rain-greenfield/pull/294) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49178881319)
 
 **0 of 2 commercial cycles complete from blank.** A configured outgoing request now issues physical stock and settles an invoice in the same test company. To count the sale, an owner still needs to set it up from blank, handle partial shipments and returns and reconcile inventory cost. On the purchase side, the order, receipt and bill still need to work together.
 
-**[A signed-in owner published the stock button and tested a full return](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49180659851/job/151292530327).** A second person approved the design. Before confirmation, storage showed **20 on hand** and the signed-in list showed **17 committed and 3 projected**. Issuing the 17 left **3 on hand**. Until the operator closed the plan, the list still counted the commitment and projected **−14**. Closing cleared the commitment and restored the projection to **3**. A confirmed full return restored **20**. The test used explicit permissions and staff operations. Automatic removal of fulfilled demand is still missing.
+**[The stock list now clears fulfilled demand automatically](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49188364766/job/151317432343).** A signed-in owner published a plan with a separate stock action. Another person approved it. The new version passed the focused tests on a branch. [The earlier version](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49180659851/job/151292530327) showed **−14 projected** until someone closed the order.
+
+| Owner action | On hand | Committed | Projected |
+|---|---:|---:|---:|
+| Prepare an issue for 17 units | 20 | 17 | 3 |
+| Confirm the issue, keeping the order open | 3 | 0 | 3 |
+| Prepare a full return | 3 | 0 | 3 |
+| Confirm the return | 20 | 17 | 3 |
+| Close the order | 20 | 0 | 20 |
+
+The list withholds these totals if the viewer cannot read the issue or return records. The change applies to newly published combined plans. Existing designs keep their previous behavior. The test covers one full issue and return. Partial shipments and inventory cost remain open.
 
 **[One order issued six units and collected CAD 33.06](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49178962473/job/151287103345).** Preparing the stock slip left ten on hand. Confirmation left four. The slip pointed to the original line. A second attempt to issue it failed. The invoice and customer receipt settled, with no change to the four units or the original movements. This branch test installed a configuration with accounts and permissions. The stock issue was quantity only. The operator closed the plan separately to remove its commitment.
 

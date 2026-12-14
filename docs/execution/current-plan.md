@@ -10,12 +10,13 @@ the current architecture. No new industry-specific screens. Messaging is parked.
 
 **Stock issue and settlement on one outgoing record.** The [signed-in choice](packets/BUILDER-DEMAND-ISSUE-1.md)
 combines open demand and a separately confirmed stock button. [An installed configuration](packets/BUILDER-FULFILLMENT-1.md)
-issued six units and settled CAD 33.06. The stock button is independent of record state. The operator
-must close the plan separately. The [signed-in issue and return test](packets/BUILDER-ISSUE-LIST-1.md)
-published the whole choice. Issuing 17 out of 20 left 3, with 17 still committed until manual
-closure. The live projection changed from 3 to −14, then back to 3 on closure. A confirmed
-return restored 20. Next, remove fulfilled demand from planning based on confirmed stock
-movements and reconcile a funded issue including cost of sales.
+issued six units and settled CAD 33.06. The [first signed-in list test](packets/BUILDER-ISSUE-LIST-1.md)
+exposed a double count. Issuing 17 of 20 left 3 on hand and 17 committed until manual closure.
+The [new remainder calculation](packets/BUILDER-STOCK-REMAINDER-1.md) kept the projection at 3
+through preparation, issue and full return. Closing after the return cleared the restored 17.
+Older plans keep their original behavior. Next, reconcile a funded issue including inventory
+cost and cost of sales. Partial stock fulfillment still needs a separate proof.
+
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
 and amounts. A progress undo goes to Draft. Bill voiding must retain the Void state. Keep both
 guards intact while connecting delivery claims to the financial posting and reversal.

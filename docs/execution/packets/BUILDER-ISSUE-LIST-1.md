@@ -1,11 +1,11 @@
 # BUILDER-ISSUE-LIST-1 — Trace a signed-in outgoing plan through issue, close and return
 
-Status: Local checks passed. Hosted checks pending.
+Status: Full checks passed on the candidate. Integration pending.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49184811533
 
 ## Claims
 
-A signed-in author can publish a demand plan with a separate stock action. The plan stays committed until closed and a confirmed return restores the original stock.
+A signed-in author can publish a demand plan with a separate stock action. At this revision the plan stayed committed until closed. A confirmed return restored the original stock. [The subsequent change](BUILDER-STOCK-REMAINDER-1.md) clears fulfilled demand automatically on newly published plans.
 
 ## Decisions
 
