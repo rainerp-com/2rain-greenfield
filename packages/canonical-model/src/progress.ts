@@ -1,6 +1,8 @@
 import { canonicalize } from './canonicalize.js';
 import { guardRefusesState } from './document-posting.js';
 import { headerReadingFieldIds } from './header-reads.js';
+import { STOCK_RECEIVE_BINDING_VERSION } from './document-posting-schema.js';
+import { INVENTORY_DOCUMENT_POSTING_ENGINE } from './inventory-document-posting.js';
 import { type ProgressOperation } from './progress-schema.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
@@ -17,6 +19,19 @@ export const PROGRESS_OPERATION_READER = 35;
  * for this rung and an older reader refuses it.
  */
 export const PROGRESS_CHAIN_OPERATION_READER = 112;
+
+// A prior reader cannot bind the identities checked at allocation.
+export const PROGRESS_REFERENCE_MATCH_OPERATION_READER = 124;
+
+export function declaresProgressReferenceMatch(value: unknown): boolean {
+  return (
+    object(value) &&
+    Array.isArray(value.progressLinks) &&
+    value.progressLinks.some(
+      (link) => object(link) && Object.hasOwn(link, 'referenceMatch'),
+    )
+  );
+}
 
 /** A revision opts into chained caps or reduce links (and nothing else does). */
 export function declaresProgressChain(value: unknown): boolean {
@@ -176,6 +191,8 @@ export function bindProgress(
         });
     }
   }
+  const matchedCaps = new Set<string>();
+  const receiptSeats = new Set<string>();
   for (const link of links) {
     const problem = (message: string, subject = link.id) =>
       refuse('$.progressLinks', subject, message);
@@ -237,6 +254,135 @@ export function bindProgress(
         'Apply and undo must be reverse transitions between draft and counted on the target header.',
       );
     const counted = apply.toState.targetId;
+    if (link.referenceMatch) {
+      const match = link.referenceMatch;
+      // One named allocation authority per stored quantity. Reusing it
+      // through another measure would create a second independent ceiling.
+      if (
+        measure.cap.kind !== 'storedField' ||
+        link.kind === 'reduce' ||
+        links.some(
+          (other) =>
+            other !== link &&
+            (other.measureId === link.measureId ||
+              other.targetHeaderType === link.targetHeaderType ||
+              other.targetLineType === link.targetLineType),
+        )
+      )
+        return problem('Match one consuming link to a stored source quantity.');
+      const capKey = measure.sourceLineType + '|' + measure.cap.fieldId;
+      if (matchedCaps.has(capKey))
+        return problem(
+          'A source quantity already has a matched progress link.',
+        );
+      matchedCaps.add(capKey);
+
+      const parent = relation(
+        measure.sourceParentRelation,
+        measure.sourceLineType,
+        'parentScopedChild',
+      );
+      const header = relation(
+        match.headerRelation,
+        link.targetHeaderType,
+        'reference',
+      );
+      if (
+        !parent ||
+        header?.cardinality !== 'manyToOne' ||
+        header.targetEntity.targetId !== parent.targetEntity.targetId
+      )
+        return problem(
+          'The document must reference the company record that owns the source line.',
+        );
+
+      // The subject may be shared across the tenant (for example, an item).
+      const subject = (id: string, source: string) => {
+        const reference = revision.relations.find(
+          (r) =>
+            r.relationId === id &&
+            r.lifecycle === 'active' &&
+            r.required &&
+            r.cardinality === 'manyToOne' &&
+            r.ownership === 'reference' &&
+            r.sourceEntity.targetId === source,
+        );
+        if (!reference) return undefined;
+        const target = reference.targetEntity.targetId;
+        if (companyOwned(target) && scoped && !scoped(id)) return undefined;
+        return revision.entities.find(
+          (e) => e.entityId === target && e.lifecycle === 'active',
+        )?.entityId;
+      };
+      const sourceSubject = subject(
+        match.sourceReference,
+        measure.sourceLineType,
+      );
+      if (
+        !sourceSubject ||
+        match.targetReference === link.sourceRelation ||
+        subject(match.targetReference, link.targetLineType) !== sourceSubject
+      )
+        return problem(
+          'Require matching references from both lines to the same record type.',
+        );
+
+      // A stock receipt can follow the counted state without changing the
+      // allocation. Only the inverse draft move can release the hold, and
+      // neither it nor any ordinary transition can leave a posted receipt.
+      const receipts = revision.operations.filter(
+        (op) =>
+          op.lifecycle === 'active' &&
+          op.documentPosting?.header.entity === link.targetHeaderType,
+      );
+      if (receipts.length) {
+        const op = receipts[0]!;
+        const block = op.documentPosting!;
+        if (
+          receipts.length !== 1 ||
+          block.bindingVersion !== STOCK_RECEIVE_BINDING_VERSION ||
+          block.engine !== INVENTORY_DOCUMENT_POSTING_ENGINE.capabilityId ||
+          op.effect.kind !== 'registeredCapabilityEffect' ||
+          op.effect.capability.targetId !== block.engine ||
+          op.confirmation !== 'humanRequired' ||
+          block.lines.relation !== link.lineParentRelation ||
+          block.roles.costObject !== match.headerRelation ||
+          block.roles.item !== match.targetReference ||
+          block.roles.quantity !== link.quantityField ||
+          block.roles.unit !== link.unitField ||
+          block.state.field !== machine.stateField.fieldId ||
+          block.state.from !== counted ||
+          block.state.to === machine.initialState.targetId ||
+          !machine.states.some(
+            (s) => s.stateId === block.state.to && s.terminal,
+          ) ||
+          machine.transitions.some(
+            (t) =>
+              t.toState.targetId === block.state.to ||
+              t.fromState.targetId === block.state.to,
+          ) ||
+          !revision.queries.some(
+            (q) =>
+              q.queryId === op.readBack.targetId &&
+              q.lifecycle === 'active' &&
+              q.queryType === 'get' &&
+              q.sourceEntity.targetId === link.targetHeaderType,
+          ) ||
+          !revision.permissions.some(
+            (p) =>
+              p.permissionId === op.permission.targetId &&
+              p.lifecycle === 'active' &&
+              p.action === 'transition' &&
+              p.resource.targetId === link.targetHeaderType,
+          )
+        )
+          return problem(
+            'Only the confirmed stock receipt for these counted lines may post from their counted state.',
+            op.operationId,
+          );
+        receiptSeats.add(op.operationId);
+      }
+    }
     if (
       machine.transitions.some(
         (t) =>
@@ -333,6 +479,7 @@ export function bindProgress(
         !fed ||
         !fedMeasure ||
         fed.kind === 'reduce' ||
+        !!fed.referenceMatch ||
         fed.measureId === measure.id ||
         fedMeasure.sourceLineType !== measure.sourceLineType ||
         fedMeasure.sourceParentRelation !== measure.sourceParentRelation ||
@@ -409,7 +556,8 @@ export function bindProgress(
   for (const op of revision.operations) {
     if (
       op.lifecycle !== 'active' ||
-      op.effect.kind !== 'registeredCapabilityEffect'
+      op.effect.kind !== 'registeredCapabilityEffect' ||
+      receiptSeats.has(op.operationId)
     )
       continue;
     const readBack = revision.queries.find(
