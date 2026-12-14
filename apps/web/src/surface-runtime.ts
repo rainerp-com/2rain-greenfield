@@ -154,6 +154,7 @@ import {
   type SurfaceDataRenderState,
   type StaffInvoiceChoice,
   type StaffReceiptChoice,
+  type StaffPayableChoice,
   type StaffReceiptTarget,
   type SurfaceFormReferenceChoices,
   type SurfaceOperationFeedback,
@@ -337,6 +338,7 @@ type FieldPreviewRequest = {
   fieldType?: StaffLineValueType;
   document?: DocumentLabels;
   receipt?: StaffReceiptChoice;
+  payable?: StaffPayableChoice;
   base: string;
   label: string;
   save?: string;
@@ -356,6 +358,7 @@ export interface SurfaceRuntimeGateways {
       fieldType?: StaffLineValueType;
       document?: DocumentLabels;
       receipt?: StaffReceiptChoice;
+      payable?: StaffPayableChoice;
     },
   ) => Promise<
     | null
@@ -365,6 +368,7 @@ export interface SurfaceRuntimeGateways {
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
         receiptChoices?: readonly StaffReceiptTarget[];
+        payableChoices?: readonly StaffLineReference[];
       }
     | {
         status: 'preview';
@@ -373,15 +377,18 @@ export interface SurfaceRuntimeGateways {
         stockLimitAvailable?: true;
         invoiceAvailable?: true;
         receiptAvailable?: true;
+        payableAvailable?: true;
         stockAvailable?: true;
         stockCostAvailable?: true;
         plans?: readonly StaffStockPlan[];
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
         receiptChoices?: readonly StaffReceiptTarget[];
+        payableChoices?: readonly StaffLineReference[];
         fieldType?: StaffLineValueType;
         document?: DocumentLabels;
         receipt?: StaffReceiptChoice;
+        payable?: StaffPayableChoice;
         label: string;
         draft?: {
           token: string;
@@ -1820,6 +1827,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             label: reads.preview.label,
             ...(reads.preview.document && { document: reads.preview.document }),
             ...(reads.preview.receipt && { receipt: reads.preview.receipt }),
+            ...(reads.preview.payable && { payable: reads.preview.payable }),
             previewBase: base,
             fieldType: reads.preview.fieldType ?? 'text',
           }),
@@ -1831,11 +1839,27 @@ async function renderSurfaceRuntimeWithDataInContext(
           const stock = reads.preview?.document?.stock;
           const invoice = reads.preview?.document?.invoice;
           const receipt = reads.preview?.receipt;
+          const payable = reads.preview?.payable;
           // A gateway must both offer and preview the selected reference.
           // An older gateway may just echo the submitted document.
           if (
             result.status === 'preview' &&
             ((result.fieldType ?? 'text') !== fieldType ||
+              result.payable?.target !== payable?.target ||
+              result.payable?.prefix !== payable?.prefix ||
+              result.payable?.paymentLabel !== payable?.paymentLabel ||
+              result.payable?.paymentPrefix !== payable?.paymentPrefix ||
+              result.payable?.applicationLabel !== payable?.applicationLabel ||
+              (payable !== undefined &&
+                (result.payableAvailable !== true ||
+                  fieldType !== 'text' ||
+                  result.document !== undefined ||
+                  reads.preview?.document !== undefined ||
+                  receipt !== undefined ||
+                  result.label !== reads.preview?.label.trim() ||
+                  result.payableChoices?.filter(
+                    (choice) => choice.target === payable.target,
+                  ).length !== 1)) ||
               result.receipt?.target !== receipt?.target ||
               result.receipt?.prefix !== receipt?.prefix ||
               result.receipt?.applicationLabel !== receipt?.applicationLabel ||
@@ -1940,6 +1964,13 @@ async function renderSurfaceRuntimeWithDataInContext(
                 referenceChoices: result.referenceChoices,
               }),
               fieldType,
+              ...(result.payableChoices && {
+                payableChoices: result.payableChoices,
+              }),
+              ...(reads.preview?.payable && {
+                payable: reads.preview.payable,
+                label: reads.preview.label,
+              }),
               ...(result.receiptChoices && {
                 receiptChoices: result.receiptChoices,
               }),

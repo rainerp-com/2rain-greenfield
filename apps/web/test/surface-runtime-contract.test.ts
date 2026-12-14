@@ -5606,7 +5606,7 @@ test('the Builder carries the chosen invoice and receipt terms through save and 
   });
 });
 
-test('signed-in Builder admits a receipt only as a complete separate proposal', async () => {
+test('signed-in Builder admits receipts and payables only as separate complete proposals', async () => {
   let reads = 0;
   const server = createSurfaceRuntimeServer(
     demoEntry(),
@@ -5675,8 +5675,49 @@ test('signed-in Builder admits a receipt only as a complete separate proposal', 
       })),
     ])
       assert.equal(await send(invalid), 400, JSON.stringify(invalid));
-    assert.equal(reads, 0, 'an invalid receipt reached the proposal read');
+    const payable = {
+      previewPayableTarget: 'northstar.app:entity.party',
+      previewBillPrefix: 'SB',
+      previewPayment: 'Transfer',
+      previewPaymentPrefix: 'SP1',
+      previewAllocation: 'Apply',
+    };
+    for (const invalid of [
+      ...Object.keys(payable).map((field) =>
+        Object.fromEntries(
+          Object.entries(payable).filter(([key]) => key !== field),
+        ),
+      ),
+      { ...payable, previewPayableTarget: 'northstar.app:field.party' },
+      { ...payable, previewLabel: ' ' },
+      { ...payable, previewPayment: ' ' },
+      { ...payable, previewPayment: 'a'.repeat(81) },
+      { ...payable, previewAllocation: ' ' },
+      { ...payable, previewAllocation: 'a'.repeat(81) },
+      { ...payable, previewBillPrefix: 'SP1' },
+      { ...payable, previewBillPrefix: 'sb' },
+      { ...payable, previewPaymentPrefix: '1A' },
+      { ...payable, previewPaymentPrefix: 'AB1234567' },
+      { ...payable, previewType: 'number' },
+      { ...payable, ...receipt },
+      {
+        ...payable,
+        previewLines: 'Lines',
+        previewValue: 'Count',
+        previewType: 'text',
+      },
+    ])
+      assert.equal(await send(invalid), 400, JSON.stringify(invalid));
+
+    assert.equal(reads, 0, 'an invalid settlement reached the proposal read');
     for (const [index, accepted] of [
+      payable,
+      { ...payable, previewType: 'text', previewSave: 'b'.repeat(64) },
+      {
+        ...payable,
+        previewType: 'text',
+        previewReview: '52f31087-fb02-40bc-a2c2-cb6797c37340.' + 'c'.repeat(64),
+      },
       receipt,
       { ...receipt, previewType: 'text', previewSave: 'b'.repeat(64) },
       {
@@ -5689,10 +5730,131 @@ test('signed-in Builder admits a receipt only as a complete separate proposal', 
       assert.equal(
         reads,
         index + 1,
-        'a valid receipt did not reach the proposal read',
+        'a valid settlement did not reach the proposal read',
       );
     }
   } finally {
     await close(server);
   }
+});
+
+test('the Builder preserves supplier bill and payment choices through both decisions', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const base = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+    };
+    const forms = (html: string) =>
+      html.match(/<form method="post">.*?<\/form>/gu)!;
+    const target = 'northstar.app:entity.party';
+    const payableChoices = [
+      { target: 'northstar.app:entity.custom_other', label: 'Other' },
+      { target, label: 'Supplier & <company>' },
+    ];
+    assert.doesNotMatch(render('properties', base), /previewPayableTarget/u);
+    const initial = forms(
+      render('properties', {
+        ...base,
+        payableChoices,
+        receiptChoices: [
+          {
+            target: 'northstar.app:entity.custom_invoice',
+            label: 'Charges',
+            customerLabel: 'Client',
+          },
+        ],
+      }),
+    );
+    assert.equal(initial.length, 4);
+    assert.match(initial[2]!, /name="previewPayableTarget" required/u);
+    assert.match(initial[3]!, /name="previewReceiptTarget"/u);
+    assert.doesNotMatch(
+      initial[0]! + initial[1]! + initial[3]!,
+      /previewPayableTarget|previewBillPrefix|previewPayment/u,
+    );
+    const choice = {
+      ...base,
+      payableChoices,
+      label: 'Bill & <cost>',
+      payable: {
+        target,
+        prefix: 'SB1',
+        paymentLabel: 'Payment "sent"',
+        paymentPrefix: 'SP3',
+        applicationLabel: 'Apply & <link>',
+      },
+    };
+    const terms = (html: string) => {
+      for (const phrase of [
+        'Supplier &amp; &lt;company&gt;',
+        'Bill &amp; &lt;cost&gt;',
+        'number prefix <strong>SB1</strong>',
+        'debits expense and credits payables',
+        'Payment &quot;sent&quot;',
+        'number prefix <strong>SP3</strong>',
+        'debits payables and credits cash',
+        'separately using <strong>Apply &amp; &lt;link&gt;</strong>',
+        'company, supplier and currency must match',
+        'do not move stock, match orders or transfer money through a bank',
+      ])
+        assert.ok(html.includes(phrase), phrase);
+      assert.doesNotMatch(
+        html,
+        /<cost>|<company>|<link>|previewReceiptTarget|previewLines|as optional text|customer receipt/iu,
+      );
+    };
+    terms(render('selection', choice));
+    terms(render('publishDiff', choice));
+    const offer = { token: 'b'.repeat(64), label: choice.label };
+    for (const decision of [
+      { offer },
+      { reviewOffer: offer, outcome: 'saved' as const },
+    ]) {
+      const [edit, submit] = forms(
+        render('properties', { ...choice, ...decision }),
+      );
+      assert.ok(edit && submit);
+      assert.match(edit, /value="northstar.app:entity.party" selected/u);
+      assert.match(edit, /name="previewPaymentPrefix"[^>]*value="SP3"/u);
+      assert.match(
+        submit,
+        /type="hidden" name="previewPaymentPrefix" value="SP3"/u,
+        'the decision lost the payment prefix',
+      );
+      for (const [key, value] of Object.entries({
+        previewPayableTarget: target,
+        previewBillPrefix: 'SB1',
+        previewPayment: 'Payment &quot;sent&quot;',
+        previewAllocation: 'Apply &amp; &lt;link&gt;',
+        previewLabel: 'Bill &amp; &lt;cost&gt;',
+      }))
+        assert.ok(
+          submit.includes(`type="hidden" name="${key}" value="${value}"`),
+          key,
+        );
+      assert.match(
+        submit,
+        'offer' in decision ? /name="previewSave"/u : /name="previewReview"/u,
+      );
+      terms(submit);
+    }
+    for (const invalid of [
+      { invalid: true },
+      { payableChoices: payableChoices.slice(0, 1) },
+      { payableChoices: [...payableChoices, ...payableChoices] },
+    ]) {
+      const data = { ...choice, offer, ...invalid };
+      assert.doesNotMatch(
+        render('properties', data),
+        /name="previewSave"|New field/u,
+      );
+      assert.doesNotMatch(
+        render('publishDiff', data),
+        /Proposed change|debits expense|supplier record/iu,
+      );
+    }
+  });
 });

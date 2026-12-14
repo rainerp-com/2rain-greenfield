@@ -413,6 +413,7 @@ async function handleRequest(
     const fieldType = form.previewType ?? 'text';
     const extra = previewColumns(form, previewOnly);
     const receipt = previewReceipt(form);
+    const payable = previewPayable(form);
     const stock = form.previewStock;
     const progressLabel = form.previewProgress?.trim();
     const stockLimitLabel = form.previewStockLimit?.trim();
@@ -443,8 +444,10 @@ async function handleRequest(
       !isStaffLineValueType(fieldType) ||
       (!document && !isStaffFieldType(fieldType)) ||
       !extra ||
+      payable === null ||
       receipt === null ||
-      (receipt !== undefined &&
+      (receipt !== undefined && payable !== undefined) ||
+      ((receipt !== undefined || payable !== undefined) &&
         (document || fieldType !== 'text' || !form.previewLabel?.trim())) ||
       ((extra.pairs > 0 || extra.invoiceFields) && !document) ||
       (form.previewStockLimit !== undefined &&
@@ -478,6 +481,7 @@ async function handleRequest(
           (form.previewStockLimit === undefined ? 0 : 1) +
           extra.invoiceFields +
           (receipt ? 3 : 0) +
+          (payable ? payableControls.length : 0) +
           2 * extra.pairs ||
       (document &&
         (form.previewType === undefined ||
@@ -510,6 +514,7 @@ async function handleRequest(
       label: form.previewLabel,
       ...(document && { document }),
       ...(receipt && { receipt }),
+      ...(payable && { payable }),
       fieldType,
       ...(save !== undefined && { save }),
       ...(review !== undefined && { review }),
@@ -1325,7 +1330,15 @@ function sameOriginRequest(request: IncomingMessage): boolean {
 }
 
 const lineColumnSlots = [1, 2, 3] as const;
+const payableControls = [
+  'previewPayableTarget',
+  'previewBillPrefix',
+  'previewPayment',
+  'previewPaymentPrefix',
+  'previewAllocation',
+];
 const lineControlNames = [
+  ...payableControls,
   ...lineColumnSlots.flatMap((i) => ['previewColumn' + i, 'previewFormat' + i]),
   'previewHeaderLink',
   'previewHeaderLinkLabel',
@@ -1341,6 +1354,38 @@ const lineControlNames = [
   'previewReceiptPrefix',
   'previewApplication',
 ];
+function previewPayable(form: Readonly<Record<string, string>>) {
+  if (!payableControls.some((key) => Object.hasOwn(form, key)))
+    return undefined;
+  const target = form.previewPayableTarget;
+  const prefix = form.previewBillPrefix;
+  const paymentPrefix = form.previewPaymentPrefix;
+  const paymentLabel = form.previewPayment;
+  const applicationLabel = form.previewAllocation;
+  if (
+    !target ||
+    !CanonicalIdSchema.safeParse(target).success ||
+    !target.includes(':entity.') ||
+    !paymentLabel?.trim() ||
+    paymentLabel.length > 80 ||
+    !applicationLabel?.trim() ||
+    applicationLabel.length > 80 ||
+    !prefix ||
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix) ||
+    !paymentPrefix ||
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(paymentPrefix) ||
+    prefix === paymentPrefix
+  )
+    return null;
+  return {
+    target,
+    prefix,
+    paymentPrefix,
+    paymentLabel: paymentLabel.trim(),
+    applicationLabel: applicationLabel.trim(),
+  };
+}
+
 function previewReceipt(form: Readonly<Record<string, string>>) {
   const target = form.previewReceiptTarget;
   const applicationLabel = form.previewApplication;
