@@ -103,11 +103,15 @@ function suppliedReceiptRoles(
   const ns = namespaces[0]!;
   const relation = (key: keyof typeof receiptLinks) =>
     ns + ':relation.' + receiptLinks[key];
+  const line = target.relations.find(
+    (r) => r.relationId === relation('lineReceipt'),
+  )?.sourceEntityId;
   return {
     receiptOrder: relation('receiptOrder'),
     receiptSupersedes: relation('receiptSupersedes'),
     lineReceipt: relation('lineReceipt'),
-    lineOrderLine: relation('lineOrderLine'),
+    lineOrderLine:
+      (line && target.orderReceiptOrigins?.[line]) ?? relation('lineOrderLine'),
     orderLineOrder: relation('orderLineOrder'),
     receivedOrderLine: relation('receivedOrderLine'),
     movement: stockDocumentMembers(ns).movementEntity,
@@ -150,6 +154,9 @@ export function receiptBinding(
   const source = link('receiptOrder', 'reference');
   const supersedes = link('receiptSupersedes', 'reference', true);
   const lines = link('lineReceipt', 'parentScopedChild');
+  const pinned = target.orderReceiptOrigins?.[lines.sourceEntityId];
+  if (pinned !== undefined && ids.lineOrderLine !== pinned)
+    invalidReceiptRoles();
   const ordered = link('lineOrderLine', 'reference');
   const parent = link('orderLineOrder', 'parentScopedChild');
   const progress = link('receivedOrderLine', 'reference');

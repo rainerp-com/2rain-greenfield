@@ -1,4 +1,5 @@
 import {
+  orderReceiptOrigins,
   orderStockFieldId,
   orderStockLines,
 } from '../../canonical-model/src/order-action.js';
@@ -46,6 +47,8 @@ import {
 } from './inventory-shipment-cost.js';
 
 type ModelContext = Parameters<SemanticQueryReadModelExecutor>[0];
+const receiptLine = 'goods_receipt_line';
+const receiptOrigin = 'goods_receipt_line_order_line';
 
 /** Every input is an authorized plain dependency, never a table or a cached answer. */
 function valuationReader({
@@ -65,6 +68,13 @@ function valuationReader({
   if (typeof company !== 'string')
     throw new Error('Valuation company is not exact');
   const lines = orderStockLines(view.projections.operation.payload);
+  const origin = orderReceiptOrigins(view.projections.operation.payload)?.[
+    ns + ':entity.' + receiptLine
+  ];
+  const relationId = (local: string) =>
+    local === receiptOrigin && origin !== undefined
+      ? origin
+      : `${ns}:relation.${local}`;
   const value = (row: SemanticRecordDto, local: string, key: string) =>
     row.values[orderStockFieldId(lines, ns, local, key)];
   const text = (row: SemanticRecordDto, local: string, key: string) => {
@@ -113,7 +123,7 @@ function valuationReader({
                 if (!queryId)
                   throw new Error('Undeclared valuation relation target');
                 return {
-                  relationId: `${ns}:relation.${relation}`,
+                  relationId: relationId(relation),
                   queryId,
                   fieldId: `${ns}:field.${field}`,
                 };
@@ -134,7 +144,7 @@ function valuationReader({
     return rows;
   };
   const relation = (row: SemanticRecordDto, local: string) => {
-    const answer = row.relationLabels?.[`${ns}:relation.${local}`]?.recordId;
+    const answer = row.relationLabels?.[relationId(local)]?.recordId;
     if (!answer) throw new Error(`Valuation relation is absent: ${local}`);
     return answer;
   };
@@ -273,10 +283,10 @@ async function landedReplay(
   );
   const lines = new Map(
     (
-      await listAll('goods_receipt_line', [
+      await listAll(receiptLine, [
         ['goods_receipt_line_receipt', 'goods_receipt', 'goods_receipt_number'],
         [
-          'goods_receipt_line_order_line',
+          receiptOrigin,
           'purchase_order_line',
           'purchase_order_line_line_number',
         ],
@@ -294,7 +304,7 @@ async function landedReplay(
       relation(line, 'goods_receipt_line_receipt') !== m.sourceId
     )
       throw new Error('Landed receipt parent is incomplete');
-    const orderLine = relation(line, 'goods_receipt_line_order_line');
+    const orderLine = relation(line, receiptOrigin);
     const ordered = purchaseLines.get(orderLine);
     if (
       !ordered ||
