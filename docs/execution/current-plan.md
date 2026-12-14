@@ -52,9 +52,12 @@ keeps the rate and currency separate from the original line. The quantity claim 
 **Book the selected receipt cost.** Merged in [PR #305](https://github.com/rainerp-com/2rain-greenfield/pull/305) at `b21128938`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49302369334). The [receipt operation](packets/ORDER-COST-FIELDS-1.md)
 posted seven units at CAD 3.25 and reversed the full CAD 22.75 on the supplied graph.
 
-**See the actual cost.** The [two staff reports](packets/ORDER-COST-READS-1.md)
+**See the actual cost.** Merged in [PR #306](https://github.com/rainerp-com/2rain-greenfield/pull/306) at `14509f3c4`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49325605205). The [two staff reports](packets/ORDER-COST-READS-1.md)
 show the inventory value and distinguish received and ordered rates on the supplied graph.
-Next, verify the unit on owner-designed plan lines against the item.
+
+**Check the planned quantity.** [Signed-in plans](packets/BUILDER-PROGRESS-UNIT-1.md)
+can require positive quantities in the linked item’s base unit. Next, bind
+the receipt to its selected source line and verify that reversal preserves it.
 The accounting setup, permissions and reversal of customer payments still need owner verification.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields

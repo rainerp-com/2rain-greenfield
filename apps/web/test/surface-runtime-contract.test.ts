@@ -5180,6 +5180,86 @@ test('the Builder carries a progress record through both decisions with its unit
   });
 });
 
+test('the Builder carries the optional base unit check through both signed decisions', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const target = 'northstar.app:entity.item';
+    const base = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      label: 'Plan',
+      fieldType: 'exactDecimal' as const,
+      stockAvailable: true as const,
+      referenceChoices: [{ target, label: 'Item' }],
+    };
+    const document = {
+      linesLabel: 'Entries',
+      valueLabel: 'Length',
+      reference: { target, label: 'Material' },
+    };
+    const offer = { label: base.label, token: 'b'.repeat(64) };
+    const check = 'type="checkbox" name="previewProgressBaseUnit" value="yes"';
+    const hidden = 'type="hidden" name="previewProgressBaseUnit" value="yes"';
+    const terms =
+      'When you enter or change a quantity or unit on a plan line, use a positive quantity and the linked item’s base unit.';
+    for (const stock of [
+      'demandAndTake',
+      'demandAndTakeWithCost',
+      true,
+    ] as const) {
+      assert.doesNotMatch(
+        render('properties', { ...base, document: { ...document, stock } }),
+        /previewProgressBaseUnit/u,
+      );
+    }
+    for (const stock of ['supply', 'demand'] as const) {
+      const plain = {
+        ...base,
+        plans: [stock],
+        document: { ...document, stock, progressLabel: 'Progress' },
+      };
+      const legacy = render('properties', { ...plain, offer });
+      assert.ok(legacy.includes(check + '>'));
+      assert.ok(!legacy.includes(hidden) && !legacy.includes(terms));
+      assert.doesNotMatch(
+        render('properties', { ...plain, fieldType: 'number' }),
+        /previewProgressBaseUnit/u,
+      );
+      const choice = {
+        ...plain,
+        document: {
+          ...plain.document,
+          progressBaseUnit: true as const,
+          ...(stock === 'supply' && { progressRateLabel: 'Price' }),
+        },
+      };
+      assert.ok(render('selection', choice).includes(terms));
+      assert.ok(render('publishDiff', choice).includes(terms));
+      for (const decision of [
+        { offer },
+        { reviewOffer: offer, outcome: 'saved' as const },
+      ]) {
+        const [edit, submit] = render('properties', {
+          ...choice,
+          ...decision,
+        }).match(/<form method="post">.*?<\/form>/gu)!;
+        assert.ok(edit!.includes(check + ' checked>'));
+        assert.ok(
+          submit!.includes(hidden),
+          'the decision lost the base unit check',
+        );
+        assert.ok(submit!.includes(terms));
+        assert.equal(
+          submit!.includes('name="previewProgressRate"'),
+          stock === 'supply',
+        );
+      }
+    }
+  });
+});
+
 test('the Builder carries a separate progress rate through both signed decisions', async () => {
   await demoEntry().run({}, (view) => {
     const render = previewRenderer(view);
@@ -5555,6 +5635,16 @@ test('signed-in Builder rejects incompatible invoice and progress rate choices b
       previewProgressRate: 'Unit rate',
     };
     for (const invalid of [
+      { previewStock: 'supply', previewProgressBaseUnit: 'yes' },
+      {
+        previewStock: 'supply',
+        previewProgress: ' ',
+        previewProgressBaseUnit: 'yes',
+      },
+      { ...progress, previewProgressBaseUnit: '' },
+      { ...progress, previewProgressBaseUnit: 'no', ...save },
+      { ...progress, previewProgressBaseUnit: 'yes', previewStock: 'take' },
+      { ...progress, previewProgressBaseUnit: 'yes', previewType: 'number' },
       { ...progress, previewProgress: '' },
       { ...progress, previewProgress: '  ' },
       { ...progress, previewProgressRate: 'A'.repeat(81) },
@@ -5585,6 +5675,13 @@ test('signed-in Builder rejects incompatible invoice and progress rate choices b
       invoice,
       { ...invoice, ...save },
       progress,
+      { ...progress, previewProgressBaseUnit: 'yes' },
+      {
+        previewStock: 'demand',
+        previewProgress: 'Entries',
+        previewProgressBaseUnit: 'yes',
+        ...save,
+      },
       { ...progress, previewStock: 'demand', ...save },
       { ...progress, previewProgressRate: '' },
       { previewStock: 'supply', previewProgress: '', previewProgressRate: '' },

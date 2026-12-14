@@ -425,6 +425,9 @@ async function handleRequest(
             valueLabel: form.previewValue,
             ...(progressLabel && { progressLabel }),
             ...(progressRateLabel && { progressRateLabel }),
+            ...(form.previewProgressBaseUnit === 'yes' && {
+              progressBaseUnit: true as const,
+            }),
             ...(stockLimitLabel && { stockLimitLabel }),
             ...(extra?.invoice && { invoice: extra.invoice }),
             ...(extra?.columns.length && { columns: extra.columns }),
@@ -460,6 +463,8 @@ async function handleRequest(
               (stock !== 'demandAndTake' &&
                 stock !== 'demandAndTakeWithCost'))) ||
           (!stockLimitLabel && !previewOnly))) ||
+      (form.previewProgressBaseUnit !== undefined &&
+        (form.previewProgressBaseUnit !== 'yes' || !progressLabel)) ||
       (form.previewProgressRate !== undefined &&
         (!document ||
           form.previewProgressRate.length > 80 ||
@@ -485,6 +490,7 @@ async function handleRequest(
           (stock === undefined ? 0 : 1) +
           (form.previewProgress === undefined ? 0 : 1) +
           (form.previewProgressRate === undefined ? 0 : 1) +
+          (form.previewProgressBaseUnit === undefined ? 0 : 1) +
           (form.previewStockLimit === undefined ? 0 : 1) +
           extra.invoiceFields +
           (receipt ? 3 : 0) +
@@ -1354,6 +1360,7 @@ const lineControlNames = [
   'previewStock',
   'previewProgress',
   'previewProgressRate',
+  'previewProgressBaseUnit',
   'previewStockLimit',
   'previewInvoice',
   'previewInvoiceAmount',

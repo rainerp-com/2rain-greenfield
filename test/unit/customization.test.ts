@@ -5386,3 +5386,168 @@ test('progress can capture an independent exact unit rate and currency on either
   assert.equal(header.fields.length, 1);
   assert.equal(entries.fields.length, 2);
 });
+
+test('the linked base unit rule protects both line writes and preserves unselected progress', async () => {
+  const choices = {
+    linesLabel: 'Entries',
+    valueLabel: 'Ordered',
+    reference: { label: 'Material', target: 'northstar.app:entity.item' },
+    progressLabel: 'Intake',
+    progressBaseUnit: true,
+    stock: 'supply',
+  } as const;
+  const make = (options: Parameters<typeof draftLinkedDocument>[4]) =>
+    draftLinkedDocument(
+      authored,
+      'northstar.app:entity.location',
+      'Incoming requests',
+      'exactDecimal',
+      options,
+    );
+  for (const stock of ['supply', 'demand'] as const) {
+    const candidate = make({
+      ...choices,
+      stock,
+      ...(stock === 'supply' && { progressRateLabel: 'Rate' }),
+    });
+    assert.ok(candidate, 'the selected base unit check was unavailable');
+    const saved = preparePatchForRecording(patch(candidate));
+    assert.ok(saved.kind === 'changeSet');
+    const flow = saved.patches.find((m) => m.kind === 'declareItemFlow');
+    assert.ok(
+      flow?.kind === 'declareItemFlow' && flow.baseUnitField,
+      'the unit rule was omitted',
+    );
+    const applied = applyCustomizationPatches(
+      authored,
+      [saved],
+      undefined,
+      true,
+    );
+    assert.ok(
+      applied.status === 'applied',
+      applied.status === 'applied' ? '' : JSON.stringify(applied),
+    );
+    type UnitRule = Extract<
+      CustomizationPatch,
+      { kind: 'addValidation' }
+    >['rule'];
+    const rules = applied.authored.formulaRules as UnitRule[];
+    const check = rules?.find(
+      (r) =>
+        r.targetId === 'northstar.app:entity.custom_incoming_requests_lines',
+    );
+    assert.ok(check, 'no validation rule on the planned line');
+    const replay = applyCustomizationPatches(authored, [saved, flow]);
+    assert.ok(
+      replay.status === 'applied',
+      'updating the same flow lost the base unit rule',
+    );
+    assert.deepEqual(
+      replay.authored.formulaRules,
+      rules,
+      'the flow duplicated its line check',
+    );
+    const optional = structuredClone(saved);
+    const link = optional.patches.find(
+      (m) => m.kind === 'addLink' && m.target === choices.reference.target,
+    );
+    assert.ok(link);
+    Object.assign(link, { required: false });
+    assert.equal(
+      applyCustomizationPatches(authored, [optional]).status,
+      'refused',
+      'a missing item could skip the base unit rule',
+    );
+    assert.deepEqual(
+      [...check.boundOperationIds].sort(),
+      [
+        'northstar.app:operation.custom_incoming_requests_lines_create',
+        'northstar.app:operation.custom_incoming_requests_lines_update',
+      ],
+      'the unit rule lost a line write',
+    );
+    assert.ok(check.predicate.kind === 'all');
+    const [pred, positive] = check.predicate.terms;
+    assert.ok(
+      positive?.kind === 'comparison' &&
+        positive.left.kind === 'field' &&
+        positive.right.kind === 'literal',
+    );
+    assert.equal(
+      positive.operator,
+      'greaterThan',
+      'the plan accepted zero quantity',
+    );
+    assert.equal(positive.left.fieldId, flow.quantity);
+    assert.equal(positive.right.scalar.value, '0');
+    assert.ok(
+      pred?.kind === 'comparison' &&
+        pred.left.kind === 'field' &&
+        pred.right.kind === 'path',
+    );
+    assert.equal(pred.operator, 'equal', 'the unit comparison was reversed');
+    assert.equal(
+      pred.left.fieldId,
+      'northstar.app:field.custom_incoming_requests_lines_unit',
+    );
+    assert.equal(
+      pred.right.fieldId,
+      'northstar.app:field.item_base_unit',
+      'the item base unit was substituted',
+    );
+    assert.deepEqual(pred.right.relationIds, [
+      'northstar.app:relation.custom_incoming_requests_lines_material',
+    ]);
+    assert.ok(
+      matchesLinkedDocument(authored, saved),
+      'the signed unit choice was lost',
+    );
+    if (stock === 'supply') {
+      const built = await compileInSandbox(sandboxRequest([saved]));
+      assert.equal(
+        built.status,
+        'compiled',
+        JSON.stringify(built.status === 'compiled' ? null : built).slice(
+          0,
+          1500,
+        ),
+      );
+    }
+    const altered = structuredClone(saved);
+    const alteredFlow = altered.patches.find(
+      (m) => m.kind === 'declareItemFlow',
+    );
+    assert.ok(alteredFlow?.kind === 'declareItemFlow');
+    Object.assign(alteredFlow, { baseUnitField: alteredFlow.quantity });
+    assert.equal(
+      matchesLinkedDocument(authored, altered),
+      false,
+      'approval accepted a different unit field',
+    );
+    assert.equal(
+      applyCustomizationPatches(authored, [altered], undefined, true).status,
+      'refused',
+      'quantity could become a unit field',
+    );
+  }
+  const { progressLabel, progressBaseUnit, ...plain } = choices;
+  assert.equal(
+    make({ ...plain, progressBaseUnit }),
+    null,
+    'accepted base unit without progress',
+  );
+  const legacy = preparePatchForRecording(
+    patch(make({ ...plain, progressLabel })),
+  );
+  assert.ok(
+    legacy.kind === 'changeSet' && matchesLinkedDocument(authored, legacy),
+  );
+  assert.equal(
+    legacy.patches.some(
+      (m) => m.kind === 'declareItemFlow' && m.baseUnitField !== undefined,
+    ),
+    false,
+    'legacy proposals gained a validation',
+  );
+});
