@@ -58,13 +58,13 @@ interface Report {
   readonly integrity: { consistentSubjectIds: readonly string[] };
 }
 
-async function draftSeven(world: AgentWorld) {
+async function draftSeven(world: AgentWorld, orderPrice = '3.25') {
   const { notebook: item, calgary: location, cascade } = ids();
   const instant = new Date().toISOString();
   const po = await purchaseOrder(
     world,
     cascade,
-    [{ item, quantity: '7', price: '3.25' }],
+    [{ item, quantity: '7', price: orderPrice }],
     true,
     location,
   );
@@ -357,15 +357,24 @@ test(
 
 // Submit the authored IDs through the same mediated gateway as the supplied
 // fields. The order lines, reservation, links and all other fields are unchanged.
-function createWithRenamedFields(world: AgentWorld): AgentWorld['create'] {
+function createWithRenamedFields(
+  world: AgentWorld,
+  selection: 'renamed' | 'priced',
+): AgentWorld['create'] {
   return async (local, values, relations = {}, recordId = randomUUID()) => {
-    if (local !== 'goods_receipt_line' && local !== 'shipment_line')
+    if (
+      local !== 'goods_receipt_line' &&
+      (selection === 'priced' || local !== 'shipment_line')
+    )
       return world.create(local, values, relations, recordId);
     const side = local === 'goods_receipt_line' ? 'inbound' : 'outbound';
     const fields: Record<string, string> = {
       item_id: `${NS}:field.custom_${side}_resource`,
       unit_id: `${NS}:field.custom_${side}_measure`,
       quantity: `${NS}:field.custom_${side}_amount`,
+      ...(selection === 'priced' && {
+        unit_cost: `${NS}:field.custom_received_rate`,
+      }),
     };
     const result = await world.invoke(`${local}_create`, {
       recordId,
@@ -388,7 +397,9 @@ function createWithRenamedFields(world: AgentWorld): AgentWorld['create'] {
     for (const [slot, field] of Object.entries(fields)) {
       const observed: unknown = result.readBack.values[field];
       assert.equal(
-        slot === 'quantity' ? canonical(String(observed)) : observed,
+        slot === 'quantity' || (slot === 'unit_cost' && observed !== null)
+          ? canonical(String(observed))
+          : observed,
         values[slot],
         field,
       );
@@ -435,7 +446,7 @@ function configuredStockCycle(lineFields: 'supplied' | 'renamed') {
             ...world,
             create:
               lineFields === 'renamed'
-                ? createWithRenamedFields(world)
+                ? createWithRenamedFields(world, lineFields)
                 : world.create,
             async invoke(local, input, options) {
               const name = names.get(local);
@@ -991,7 +1002,7 @@ test(
   'released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing',
   { timeout: 900_000 },
   async () => {
-    const source = configuredOrderSource(true);
+    const source = configuredOrderSource(true, 'priced');
     source.operations.find(
       (op) => op.operationId === NS + ':operation.custom_step_6',
     )!.stockBinding = {
@@ -1014,12 +1025,16 @@ test(
           tenantSlug: 'receipt-books',
         });
         try {
-          const world = worldOver(
+          const base = worldOver(
             app.runtime,
             String(connection.database),
             databaseUrl,
             'receipt-books',
           );
+          const world = {
+            ...base,
+            create: createWithRenamedFields(base, 'priced'),
+          };
           const { tenantId, environmentId } = world.runtime.identity;
           const db = await pool.connect();
           try {
@@ -1068,7 +1083,9 @@ test(
             );
             await designate(costOfSales);
             await designate(costOfSales);
-            const { input, order, orderLine } = await draftSeven(world);
+            // The order price must not substitute for the actual cost on the
+            // receipt. Only the renamed CAD 3.25 rate yields CAD 22.75.
+            const { input, order, orderLine } = await draftSeven(world, '3.00');
             const postOnce = async (
               command: typeof input,
               operation = 'custom_step_0',

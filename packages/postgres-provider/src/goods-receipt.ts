@@ -537,8 +537,7 @@ export async function lockReceipt(
         'INVENTORY_TRANSACTION_STATE_CONFLICT',
         'Receipt quantity changed',
       );
-    const cost =
-      stored[receiptColumn(binding.line, 'goods_receipt_line_unit_cost')];
+    const cost = stored[receiptLineColumn(binding, 'unit_cost')];
     if (
       line.costStatus === 'absent'
         ? cost !== null || line.unitCost !== null || line.currency !== null

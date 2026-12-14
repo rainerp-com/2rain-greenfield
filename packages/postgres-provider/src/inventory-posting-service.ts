@@ -71,6 +71,7 @@ import {
   receivedLedger,
   receiptRow,
   receiptColumn,
+  receiptLineColumn,
   receiptRelation,
   receiptTable,
   receiptOption,
@@ -1898,9 +1899,10 @@ export class PostgresInventoryPostingService {
           ),
         );
         // The stored line's cost columns: SQL re-reads the line's cost against this image (finding 1).
-        const costLine = this.#binding.receipt?.line;
+        const pricedReceipt = this.#binding.receipt;
+        const costLine = pricedReceipt?.line;
         const costColumns =
-          receiptCosts.size > 0 && costLine
+          receiptCosts.size > 0 && pricedReceipt && costLine
             ? {
                 status: receiptColumn(
                   costLine,
@@ -1911,10 +1913,7 @@ export class PostgresInventoryPostingService {
                   'goods_receipt_line_cost_status',
                   'known',
                 ),
-                unitCost: receiptColumn(
-                  costLine,
-                  'goods_receipt_line_unit_cost',
-                ),
+                unitCost: receiptLineColumn(pricedReceipt, 'unit_cost'),
                 currency: receiptColumn(
                   costLine,
                   'goods_receipt_line_currency',

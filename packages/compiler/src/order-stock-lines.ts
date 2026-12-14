@@ -4,8 +4,10 @@ import { orderStockLines } from '../../canonical-model/src/order-action.js';
 import { physicalNameFor, type StorageTargetPayloadV1 } from './storage.js';
 type Entity = StorageTargetPayloadV1['entities'][number];
 const keys = ['item_id', 'quantity', 'unit_id'] as const;
-type Slot = (typeof keys)[number];
-export type StockLineFields = Readonly<Record<Slot, string>>;
+export type StockLineFields = Readonly<
+  Record<(typeof keys)[number], string> & { unit_cost?: string }
+>;
+type Slot = keyof StockLineFields;
 
 /** Compile, activate and bind against one definition of a usable column. */
 export function resolveStockLineColumns(
@@ -13,7 +15,16 @@ export function resolveStockLineColumns(
   line: Entity,
   chosen: StockLineFields | undefined,
 ) {
-  if (!chosen || Object.keys(chosen).length !== keys.length) return null;
+  if (!chosen) return null;
+  const priced = Object.hasOwn(chosen, 'unit_cost');
+  if (Object.keys(chosen).length !== keys.length + Number(priced)) return null;
+  if (
+    priced &&
+    (!target.orderStockLines ||
+      !Object.hasOwn(target.orderStockLines, line.entityId) ||
+      line.entityId.split(':entity.')[1] !== routes.inbound.members.post.line)
+  )
+    return null;
   const prefix = line.entityId.split(':')[0] + ':field.';
   const resolve = (key: Slot) => {
     const id = chosen[key];
@@ -47,9 +58,10 @@ export function resolveStockLineColumns(
     const length = key === 'item_id' ? 80 : key === 'unit_id' ? 32 : null;
     if (
       contract?.fieldId !== id ||
-      contract.required !== true ||
+      (key === 'unit_cost'
+        ? contract.required !== false || c.nullable !== true
+        : contract.required !== true || c.nullable !== false) ||
       contract.writable !== true ||
-      c.nullable !== false ||
       contract.normalization !== 'none' ||
       c.collation !== 'binary' ||
       contract.fieldKind !==
@@ -76,9 +88,12 @@ export function resolveStockLineColumns(
   const item_id = resolve('item_id');
   const unit_id = resolve('unit_id');
   const quantity = resolve('quantity');
-  return item_id && unit_id && quantity
-    ? Object.freeze({ item_id, unit_id, quantity })
-    : null;
+  if (!item_id || !unit_id || !quantity) return null;
+  const columns = { item_id, unit_id, quantity };
+  if (!priced) return Object.freeze(columns);
+  // A separate, nullable cost preserves the distinction between absent and zero.
+  const unit_cost = resolve('unit_cost');
+  return unit_cost ? Object.freeze({ ...columns, unit_cost }) : null;
 }
 
 // The stock writer follows a specific parent link. Another link to the

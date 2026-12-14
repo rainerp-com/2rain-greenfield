@@ -5,6 +5,12 @@ import routes from './order-action-routes.json' with { type: 'json' };
 // never be interpreted by such a server, even if all the IDs look familiar.
 export const ORDER_ACTION_OPERATION_READER = 118;
 export const ORDER_STOCK_LINE_OPERATION_READER = 119;
+export const ORDER_RECEIPT_COST_OPERATION_READER = 121;
+const stockLineFields = z.strictObject({
+  item_id: z.string(),
+  unit_id: z.string(),
+  quantity: z.string(),
+});
 export const OrderActionBinding = z.discriminatedUnion('bindingVersion', [
   z.strictObject({
     bindingVersion: z.literal('orderAction/v1'),
@@ -22,11 +28,12 @@ export const OrderActionBinding = z.discriminatedUnion('bindingVersion', [
   z.strictObject({
     bindingVersion: z.literal('orderAction/v2'),
     action: z.literal('post'),
-    stockLineFields: z.strictObject({
-      item_id: z.string(),
-      unit_id: z.string(),
-      quantity: z.string(),
-    }),
+    stockLineFields,
+  }),
+  z.strictObject({
+    bindingVersion: z.literal('orderAction/v3'),
+    action: z.literal('post'),
+    stockLineFields: stockLineFields.extend({ unit_cost: z.string() }),
   }),
 ]);
 export type OrderActionBinding = z.infer<typeof OrderActionBinding>;
@@ -51,6 +58,14 @@ export function declaresOrderStockLines(value: unknown) {
   );
 }
 
+export function declaresOrderReceiptCost(value: unknown) {
+  return rows(value, 'operations').some(
+    (op) =>
+      record(op.orderAction) &&
+      op.orderAction.bindingVersion === 'orderAction/v3',
+  );
+}
+
 // A v2 post chooses the scalar fields of its own stock line. The original
 // document graph, transition grant and other actions are still mandatory.
 export function orderStockLines(value: unknown) {
@@ -58,20 +73,20 @@ export function orderStockLines(value: unknown) {
     string,
     Extract<
       OrderActionBinding,
-      { bindingVersion: 'orderAction/v2' }
+      { bindingVersion: 'orderAction/v2' | 'orderAction/v3' }
     >['stockLineFields']
   > = {};
   for (const op of rows(value, 'operations')) {
     if (
       !record(op.orderAction) ||
-      op.orderAction.bindingVersion !== 'orderAction/v2'
+      op.orderAction.bindingVersion === 'orderAction/v1'
     )
       continue;
     const bound = OrderActionBinding.safeParse(op.orderAction);
     const effect = op.effect;
     if (
       !bound.success ||
-      bound.data.bindingVersion !== 'orderAction/v2' ||
+      bound.data.bindingVersion === 'orderAction/v1' ||
       !record(effect) ||
       typeof op.operationId !== 'string'
     )
@@ -170,6 +185,7 @@ export function orderActionCatalog(
     const parsed = OrderActionBinding.safeParse(op.orderAction);
     if (
       !parsed.success ||
+      (parsed.data.bindingVersion === 'orderAction/v3' && flow !== 'inbound') ||
       typeof op.operationId !== 'string' ||
       op.tier !== 'o1' ||
       op.confirmation !== 'humanRequired'
