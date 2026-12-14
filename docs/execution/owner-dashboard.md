@@ -1,6 +1,6 @@
 # Can an owner build the ERP from reusable blocks?
 
-**14 December 2026 · Engineering snapshot** · [Main at b41f38b5a](https://github.com/rainerp-com/2rain-greenfield/tree/b41f38b5aa095f16f1d2583448e6a6241baebe46) · [Stock returns and money fields](https://github.com/rainerp-com/2rain-greenfield/pull/294) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49178881319)
+**14 December 2026 · Engineering snapshot** · [Main at 2b60b4faa](https://github.com/rainerp-com/2rain-greenfield/tree/2b60b4faad719eccf746f631f2012122e703acfc) · [Demand, stock and billing](https://github.com/rainerp-com/2rain-greenfield/pull/295) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49188209305)
 
 **0 of 2 commercial cycles complete from blank.** A configured outgoing request now issues physical stock and settles an invoice in the same test company. To count the sale, an owner still needs to set it up from blank, handle partial shipments and returns and reconcile inventory cost. On the purchase side, the order, receipt and bill still need to work together.
 
