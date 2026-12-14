@@ -172,18 +172,40 @@ export async function enrolBuilderBooks(
           ],
           'retiring the account must hold the return without a journal',
         );
-        return undefined;
+        const release = () =>
+          db.query(
+            `SELECT north_star_internal.stock_release_hold(company_id,transaction_id,effective_at) AS entry
+             FROM platform.inventory_movement_facts
+            WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3 AND movement_id=$4`,
+            [...scope, movement],
+          );
+        await db.query('SAVEPOINT before_release');
+        await assert.rejects(
+          release,
+          /ledger\.accountInactive/u,
+          'release bypassed the inactive stock account',
+        );
+        await db.query('ROLLBACK TO SAVEPOINT before_release');
+        await db.query(
+          "SELECT north_star_internal.ledger_put_account($1,$2,'5000',$3,'5000',true)",
+          [COMPANY, expense, expenseRole],
+        );
+        assert.ok((await release()).rows[0].entry);
+        await db.query('SAVEPOINT after_release');
+        await assert.rejects(release, /stockAccounting\.notHeld/u);
+        await db.query('ROLLBACK TO SAVEPOINT after_release');
       }
       const minor = received ? '2500' : returned ? '1500' : '-1500';
       const facts = await db.query<{ tx: string; entry: string }>(
-        `SELECT m.transaction_id AS tx,o.entry_id AS entry
+        `SELECT m.transaction_id AS tx,coalesce(o.entry_id,x.entry_id) AS entry
        FROM platform.inventory_movement_facts m
        JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
        JOIN platform.stock_accounting_outcomes o USING (tenant_id,environment_id,company_id,transaction_id)
+       LEFT JOIN platform.stock_accounting_releases x USING (tenant_id,environment_id,company_id,transaction_id)
        JOIN platform.stock_books_claims b USING (tenant_id,environment_id,company_id,transaction_id)
        WHERE m.tenant_id=$1 AND m.environment_id=$2 AND m.company_id=$3 AND m.movement_id=$4
          AND m.effect=$5 AND m.disposition='complete' AND k.currency='CAD' AND k.minor_scale=2 AND k.minor_delta=$6
-         AND o.currency_code='CAD' AND o.disposition='posted' AND o.known_minor=k.minor_delta
+         AND o.currency_code='CAD' AND o.disposition=$10 AND o.known_minor=k.minor_delta
          AND o.movement_ids=ARRAY[m.movement_id]
          AND m.reversal_of_movement_id IS NOT DISTINCT FROM $7::uuid
          AND o.mirror_of IS NOT DISTINCT FROM $8::uuid
@@ -196,6 +218,7 @@ export async function enrolBuilderBooks(
           prior?.movement ?? null,
           prior?.transaction ?? null,
           prior?.entry ?? null,
+          returned && race ? 'held' : 'posted',
         ],
       );
       assert.equal(
@@ -209,7 +232,9 @@ export async function enrolBuilderBooks(
       const reason = received
         ? 'stock.receipt'
         : returned
-          ? 'stock.shipmentMirror'
+          ? race
+            ? 'stock.release'
+            : 'stock.shipmentMirror'
           : 'stock.shipment';
       const amount = received ? '2500' : '1500';
       const debit = stage === 'issue' ? expense : asset;
@@ -274,7 +299,7 @@ export async function enrolBuilderBooks(
         ],
         'confirmed ' + stage + ' did not reconcile to the stock books',
       );
-      return entry;
+      return returned && race ? undefined : entry;
     });
   return { check, expected, enable, confirmReturn };
 }

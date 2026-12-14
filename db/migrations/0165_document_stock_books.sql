@@ -193,6 +193,18 @@ LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
   b platform.stock_accounting_companies; legs jsonb; prov jsonb; entry uuid; expense uuid; BEGIN
   SELECT * INTO STRICT b FROM platform.stock_accounting_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c);
+  -- The general ledger allows inactive accounts on mirrors. A held
+  -- document return must still wait for both stock accounts to be active.
+  IF reason='stock.release' AND original IS NOT NULL AND EXISTS (
+      SELECT FROM platform.stock_accounting_obligations WHERE
+        (tenant_id,environment_id,company_id,transaction_id)=(t,e,c,tx) AND document_grant IS NOT NULL) THEN
+    PERFORM FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c) FOR SHARE;
+    SELECT cost_account INTO STRICT expense FROM platform.stock_cost_of_sales_accounts
+      WHERE (tenant_id,environment_id,company_id)=(t,e,c);
+    PERFORM FROM platform.ledger_accounts WHERE (tenant_id,environment_id,company_id)=(t,e,c)
+      AND account_id IN (b.asset_account,expense) ORDER BY account_id FOR SHARE;
+    IF (SELECT count(*) FROM platform.ledger_accounts WHERE (tenant_id,environment_id,company_id)=(t,e,c)
+      AND active AND account_id IN (b.asset_account,expense))<>2 THEN RAISE EXCEPTION 'ledger.accountInactive'; END IF; END IF;
   prov:=jsonb_build_object('sourceTypeId','northstar.stock:transaction','recordId',tx,'sourceHeaderRevision',revision,
     'sourceLineSetVersion',1,'ruleId','stockAccounting/v1','ruleVersion',1,'reasonCode',reason);
   IF original IS NULL THEN

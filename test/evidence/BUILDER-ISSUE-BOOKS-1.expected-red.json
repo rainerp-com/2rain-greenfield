@@ -109,6 +109,24 @@
           "expected": "confirmed return did not reconcile to the stock books"
         }
       ]
+    },
+    {
+      "name": "document-books-release",
+      "claim": "Do not release a held return until both stock accounts are active.",
+      "file": "db/migrations/0165_document_stock_books.sql",
+      "original": "IF reason='stock.release' AND original IS NOT NULL AND EXISTS (",
+      "replacement": "IF false AND reason='stock.release' AND original IS NOT NULL AND EXISTS (",
+      "test": {
+        "files": ["test/postgres/builder-line-billing.test.ts"],
+        "namePattern": "an account retirement during a confirmed stock return holds the journal"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/builder-line-billing.test.ts",
+          "name": "an account retirement during a confirmed stock return holds the journal",
+          "expected": "release bypassed the inactive stock account"
+        }
+      ]
     }
   ]
 }
