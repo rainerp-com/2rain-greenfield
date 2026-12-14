@@ -79,7 +79,7 @@ export async function staffFreshInflow(
         else plain.delete('previewStock');
         assert.equal(
           (await visit(builder, plain)).status,
-          booked && alternative === 'receiveAgainstLines' ? 422 : 409,
+          booked && alternative === 'receiveAgainstLines' ? 403 : 409,
           'signed proposal lost its stock action',
         );
       }

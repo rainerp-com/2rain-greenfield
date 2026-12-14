@@ -3,12 +3,14 @@ import {
   normalizeApplicationPackage,
   bindDocumentMatches,
   itemFlowsOf,
+  type DocumentMatchDeclaration,
   type V6AuthoredApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
   customPermissionBindings,
   CustomizationPatchSchema,
+  draftLinkedDocument,
   preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
 import { incomingRequest, supplierDocument } from './builder-payable.js';
@@ -23,13 +25,14 @@ const billField = (key: string) =>
   ns + 'field.custom_supplier_bill_lines_' + key;
 const requestField = (key: string) =>
   ns + 'field.custom_incoming_requests_lines_' + key;
+const deliveryRelationId = ns + 'relation.custom_supplier_bill_lines_delivery';
 const orderLink = ns + 'relation.custom_supplier_bill_lines_request';
 const change = (value: unknown) =>
   preparePatchForRecording(CustomizationPatchSchema.parse(value));
 
 // Reuse the payable definition, adding the quantity and rate the bill charges
 // and the link to the source. Keep the declaration path all the way through.
-function supplierBill(consumeDelivery: boolean) {
+function supplierBill(consumeDelivery: boolean | 'linkOnly') {
   const members = supplierDocument(true).map((m) =>
     CustomizationPatchSchema.parse(m),
   );
@@ -81,9 +84,9 @@ function supplierBill(consumeDelivery: boolean) {
         : []),
       {
         ...lifecycle,
-        ...(consumeDelivery && {
+        ...(consumeDelivery === true && {
           progress: {
-            sourceLink: ns + 'relation.custom_supplier_bill_lines_delivery',
+            sourceLink: deliveryRelationId,
             quantity: billField('billed'),
             unit: billField('unit'),
             apply: 'Issue',
@@ -120,6 +123,111 @@ export function attemptDeliveryMatch() {
   );
 }
 
+const chargeFields = () => ({
+  line: {
+    quantityFieldId: billField('billed'),
+    unitPriceFieldId: billField('price'),
+    unitFieldId: billField('unit'),
+  },
+  order: {
+    relationId: orderLink,
+    quantityFieldId: requestField('expected'),
+    unitPriceFieldId: requestField('unit_rate'),
+    unitFieldId: requestField('unit'),
+    parentRelationId: ns + 'relation.custom_incoming_requests_lines_parent',
+    currencyFieldId: ns + 'field.custom_incoming_requests_currency',
+  },
+});
+
+// A real priced receipt supplies the earlier delivery-to-order allocation.
+// The proposed charge stays separate until the issue and void operations
+// can own the second allocation. No progress is installed on the bill.
+export function pricedChargeSetup() {
+  const location = ns + 'entity.location';
+  const reference = { label: 'Material', target: ns + 'entity.item' };
+  const plan = change(
+    draftLinkedDocument(
+      firstPartyAuthored,
+      location,
+      'Incoming requests',
+      'exactDecimal',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Expected',
+        columns: [
+          { label: 'Unit', format: 'shortCode' },
+          { label: 'Unit rate', format: 'exactDecimal' },
+          { label: 'Amount', format: 'money' },
+        ],
+        headerReference: { label: 'Supplier', target: ns + 'entity.party' },
+        reference,
+        stock: 'supply',
+      },
+    ),
+  );
+  const source = applyCustomizationPatches(
+    firstPartyAuthored,
+    [plan],
+    undefined,
+    true,
+  );
+  assert.ok(
+    source.status === 'applied',
+    JSON.stringify(source.status === 'applied' ? null : source),
+  );
+  const receipt = draftLinkedDocument(
+    source.authored,
+    location,
+    'Intake',
+    'exactDecimal',
+    {
+      linesLabel: 'Entries',
+      valueLabel: 'Quantity',
+      reference,
+      headerReference: { label: 'Source', target: order },
+      stock: 'receiveAgainstSupplyWithCost',
+    },
+  );
+  assert.ok(receipt, 'priced intake requires one supply plan');
+  const built = applyCustomizationPatches(
+    firstPartyAuthored,
+    [plan, change(receipt), supplierBill('linkOnly')],
+    undefined,
+    true,
+  );
+  assert.ok(
+    built.status === 'applied',
+    JSON.stringify(built.status === 'applied' ? null : built),
+  );
+  const revision = normalizeApplicationPackage(
+    built.authored as V6AuthoredApplicationPackage,
+  );
+  assert.ok(revision.languageVersion === 'v6');
+  const permission = revision.permissions.find(
+    (p) =>
+      p.permissionId === ns + 'permission.custom_supplier_bill_action_issue' &&
+      p.resource.targetId === bill &&
+      p.action === 'transition',
+  );
+  assert.ok(permission);
+  const rule = {
+    schemaVersion: 'v6',
+    version: 1,
+    matchId: ns + 'match.custom_supplier_bill',
+    entityId: bill,
+    ...chargeFields(),
+    delivery: {
+      progressLinkId: ns + 'link.custom_supplier_bill',
+      unitCostFieldId: ns + 'field.custom_intake_lines_unit_cost',
+      currencyFieldId: ns + 'field.custom_intake_currency',
+    },
+    priceBasis: 'deliveryCostElseOrder',
+    toleranceSettingId: ns + 'setting.custom_supplier_bill_match_tolerance',
+    deciderPermissionId: permission.permissionId,
+  } satisfies DocumentMatchDeclaration;
+  return { revision, rule, deliveryRelationId };
+}
+
 export function incomingMatch() {
   const patches = setup(false);
   const base = applyCustomizationPatches(
@@ -142,19 +250,7 @@ export function incomingMatch() {
     kind: 'declareDocumentMatch',
     schemaVersion: 'v6',
     entity: bill,
-    line: {
-      quantityFieldId: billField('billed'),
-      unitPriceFieldId: billField('price'),
-      unitFieldId: billField('unit'),
-    },
-    order: {
-      relationId: orderLink,
-      quantityFieldId: requestField('expected'),
-      unitPriceFieldId: requestField('unit_rate'),
-      unitFieldId: requestField('unit'),
-      parentRelationId: ns + 'relation.custom_incoming_requests_lines_parent',
-      currencyFieldId: ns + 'field.custom_incoming_requests_currency',
-    },
+    ...chargeFields(),
     priceBasis: 'order',
     deciderPermissionId: permission.permissionId,
   });

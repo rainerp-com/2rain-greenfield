@@ -14,11 +14,14 @@ import {
   bindDocumentMatches,
   matchVariance,
   normalizeApplicationPackage,
+  previewPostedCharge,
+  type DocumentMatchDeclaration,
 } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import {
   attemptDeliveryMatch,
   incomingMatch,
+  pricedChargeSetup,
 } from '../helpers/builder-incoming-match.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import { compileOpenItems } from '../helpers/open-item-fixture.js';
@@ -710,4 +713,183 @@ test('a progress reversal cannot yet use the payable’s Issue and Void transiti
     result.message,
     'Choose an action from the initial state and the action that takes it back.',
   );
+});
+
+test('a posted charge previews issue and void against the delivery allocation', () => {
+  const fixture = pricedChargeSetup();
+  const before = JSON.stringify(fixture);
+  const { revision, rule, deliveryRelationId } = fixture;
+  const ns = 'northstar.app:';
+  const measureId = ns + 'measure.custom_supplier_bill';
+  const preview = (candidate: DocumentMatchDeclaration) =>
+    previewPostedCharge(revision, candidate, deliveryRelationId, measureId);
+  const result = preview(rule);
+  assert.ok(result, 'missing charge preview');
+  const { link, measure, source } = result;
+  assert.equal(
+    result.issueOperationId,
+    ns + 'operation.custom_supplier_bill_action_issue',
+    'wrong issue operation',
+  );
+  assert.equal(
+    result.voidOperationId,
+    ns + 'operation.custom_supplier_bill_action_void',
+    'wrong void operation',
+  );
+  assert.equal(
+    link.applyTransition,
+    ns + 'transition.custom_supplier_bill_issue',
+    'wrong issue transition',
+  );
+  assert.equal(
+    link.undoTransition,
+    ns + 'transition.custom_supplier_bill_void',
+    'wrong void transition',
+  );
+  assert.equal(
+    link.quantityField,
+    ns + 'field.custom_supplier_bill_lines_billed',
+    'wrong charge quantity',
+  );
+  assert.equal(
+    link.unitField,
+    ns + 'field.custom_supplier_bill_lines_unit',
+    'wrong charge unit',
+  );
+  assert.equal(link.id, ns + 'link.custom_supplier_bill', 'wrong charge link');
+  assert.equal(source.linkId, ns + 'link.custom_intake', 'wrong source link');
+  assert.equal(
+    link.sourceRelation,
+    deliveryRelationId,
+    'wrong delivery relation',
+  );
+  assert.equal(link.measureId, measureId, 'wrong charge measure');
+  assert.equal(measure.id, measureId, 'wrong measure identity');
+  assert.equal(
+    measure.sourceLineType,
+    ns + 'entity.custom_intake_lines',
+    'wrong delivery lines',
+  );
+  assert.equal(
+    measure.sourceParentRelation,
+    ns + 'relation.custom_intake_lines_parent',
+    'wrong delivery parent',
+  );
+  assert.equal(
+    measure.unitField,
+    ns + 'field.custom_intake_lines_unit',
+    'wrong delivery unit',
+  );
+  assert.deepEqual(
+    measure.cap,
+    { kind: 'storedField', fieldId: ns + 'field.custom_intake_lines_quantity' },
+    'wrong delivery cap',
+  );
+  assert.equal(
+    result.rule.order.unitPriceFieldId,
+    ns + 'field.custom_incoming_requests_lines_unit_rate',
+    'wrong order rate',
+  );
+  assert.equal(
+    result.rule.delivery?.unitCostFieldId,
+    ns + 'field.custom_intake_lines_unit_cost',
+    'wrong delivery price',
+  );
+  assert.equal(
+    result.amountFieldId,
+    ns + 'field.custom_supplier_bill_lines_amount',
+    'wrong charge amount',
+  );
+  assert.deepEqual(result.rule, rule, 'changed charge rule');
+
+  assert.equal(
+    preview({
+      ...rule,
+      order: {
+        ...rule.order,
+        quantityFieldId: rule.order.unitPriceFieldId,
+        unitPriceFieldId: rule.order.quantityFieldId,
+      },
+    }),
+    null,
+    'accepted swapped order quantity',
+  );
+  assert.equal(
+    preview({
+      ...rule,
+      line: { ...rule.line, unitFieldId: undefined },
+      order: { ...rule.order, unitFieldId: undefined },
+    }),
+    null,
+    'accepted missing units',
+  );
+  assert.equal(
+    preview({
+      ...rule,
+      delivery: {
+        ...rule.delivery,
+        unitCostFieldId: source.deliveryQuantityFieldId,
+      },
+    }),
+    null,
+    'accepted delivery quantity as cost',
+  );
+  assert.equal(
+    preview({
+      ...rule,
+      delivery: {
+        ...rule.delivery,
+        currencyFieldId: ns + 'field.custom_intake_name',
+      },
+    }),
+    null,
+    'accepted wrong delivery currency',
+  );
+  assert.equal(
+    previewPostedCharge(revision, rule, rule.order.relationId, measureId),
+    null,
+    'accepted order as delivery',
+  );
+  assert.equal(
+    previewPostedCharge(revision, rule, deliveryRelationId, source.measureId),
+    null,
+    'accepted existing measure',
+  );
+  assert.equal(
+    preview({
+      ...rule,
+      delivery: { ...rule.delivery, progressLinkId: source.linkId },
+    }),
+    null,
+    'accepted existing link',
+  );
+  const withoutVoid = {
+    ...revision,
+    openItems: revision.openItems!.map((item) =>
+      item.entityId === rule.entityId ? { ...item, void: undefined } : item,
+    ),
+  };
+  assert.equal(
+    previewPostedCharge(withoutVoid, rule, deliveryRelationId, measureId),
+    null,
+    'accepted missing void',
+  );
+  assert.equal(
+    preview({
+      ...rule,
+      line: {
+        ...rule.line,
+        classFieldId: ns + 'field.custom_supplier_bill_lines_item',
+      },
+      twoWayClasses: ['Service'],
+    }),
+    null,
+    'accepted two-way classes',
+  );
+  assert.equal(
+    preview({ ...rule, delivery: undefined, priceBasis: 'order' }),
+    null,
+    'accepted order-only rule',
+  );
+  assert.ok(JSON.stringify(fixture) === before, 'preview changed inputs');
 });
