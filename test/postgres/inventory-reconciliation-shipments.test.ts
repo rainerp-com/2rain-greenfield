@@ -1085,7 +1085,7 @@ test(
             await designate(costOfSales);
             // The order price must not substitute for the actual cost on the
             // receipt. Only the renamed CAD 3.25 rate yields CAD 22.75.
-            const { input, order, orderLine } = await draftSeven(world, '3.00');
+            const { input, order, orderLine } = await draftSeven(world, '3');
             const postOnce = async (
               command: typeof input,
               operation = 'custom_step_0',
