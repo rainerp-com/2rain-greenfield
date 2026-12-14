@@ -179,6 +179,7 @@ export function draftLinkedDocument(
     readonly stock?: true | 'withCost' | StaffStockPlan;
     readonly progressLabel?: string;
     readonly progressRateLabel?: string;
+    readonly progressBaseUnit?: true;
     readonly stockLimitLabel?: string;
     readonly invoice?: {
       readonly label: string;
@@ -214,6 +215,11 @@ export function draftLinkedDocument(
     return null;
   const { headerReference, progressLabel, stockLimitLabel, invoice } = document;
   const rate = document.progressRateLabel;
+  if (
+    document.progressBaseUnit !== undefined &&
+    (document.progressBaseUnit !== true || !progressLabel)
+  )
+    return null;
   if (
     rate !== undefined &&
     (!progressLabel ||
@@ -413,6 +419,10 @@ export function draftLinkedDocument(
       recordType: entity,
       lines: stock.lines,
       item: stock.item,
+      ...(document.progressBaseUnit && {
+        baseUnitField:
+          lineTableEntityId(entity).replace(':entity.', ':field.') + '_unit',
+      }),
       quantity: stock.quantity,
       settled: combined ? { kind: 'lineStock' } : { kind: 'none' },
       states: [entity.replace(':entity.', ':state.') + '_open'],
@@ -1063,6 +1073,10 @@ export function matchesLinkedDocument(
     following?.kind === 'addRecordType' && next?.kind === 'declareItemFlow'
       ? following.label
       : undefined;
+  const progressBaseUnit =
+    progressLabel &&
+    next?.kind === 'declareItemFlow' &&
+    next.baseUnitField !== undefined;
   // The optional rate belongs to the progress entries. Infer only its
   // label, then reproduce the currency, precision and required flags.
   const entries = parsed.patch.patches.at(-3);
@@ -1124,6 +1138,7 @@ export function matchesLinkedDocument(
       valueLabel: value.label,
       ...(progressLabel && { progressLabel }),
       ...(progressRateLabel && { progressRateLabel }),
+      ...(progressBaseUnit && { progressBaseUnit: true }),
       ...(invoice && { invoice }),
       ...(stockLimitLabel && { stockLimitLabel }),
       columns,

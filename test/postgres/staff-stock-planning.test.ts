@@ -237,8 +237,10 @@ test('an owner publishes independent supply and demand plans through signed-in d
         }
         const progressLabel = direction === 'supply' ? 'Intake' : 'Dispatch';
         if (!combinedPlan) form.set('previewProgress', progressLabel);
-        if (direction === 'supply')
+        if (direction === 'supply') {
           form.set('previewProgressRate', 'Received rate');
+          form.set('previewProgressBaseUnit', 'yes');
+        }
         const proposal = await visit(builder, form);
         assert.equal(
           proposal.status,
@@ -262,6 +264,13 @@ test('an owner publishes independent supply and demand plans through signed-in d
             );
           }
           if (direction === 'supply') {
+            const unchecked = new URLSearchParams(form);
+            unchecked.delete('previewProgressBaseUnit');
+            assert.equal(
+              (await visit(builder, unchecked)).status,
+              409,
+              step + ' accepted removal of the item unit check',
+            );
             const changedRate = new URLSearchParams(form);
             changedRate.set('previewProgressRate', 'Other rate');
             assert.equal(
@@ -272,6 +281,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
           }
           const untracked = new URLSearchParams(form);
           untracked.delete('previewProgressRate');
+          untracked.delete('previewProgressBaseUnit');
           if (combinedPlan) untracked.set('previewStock', 'demand');
           else untracked.delete('previewProgress');
           assert.equal(
@@ -285,6 +295,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
           const whole = new URLSearchParams(form);
           whole.delete('previewProgress');
           whole.delete('previewProgressRate');
+          whole.delete('previewProgressBaseUnit');
           whole.set('previewType', 'number');
           assert.equal(
             (await visit(builder, whole)).status,
@@ -385,6 +396,11 @@ test('an owner publishes independent supply and demand plans through signed-in d
           const headerFields = parts.at(-4).fields;
           const entryFields = parts.at(-3).fields;
           if (direction === 'supply') {
+            assert.equal(
+              flow.baseUnitField,
+              tracked.progress.cap.unit,
+              'review lost the linked unit check',
+            );
             assert.deepEqual(headerFields.at(-1), {
               label: 'Currency',
               type: 'currency',
@@ -483,7 +499,9 @@ test('an owner publishes independent supply and demand plans through signed-in d
           'create',
           'lines_read',
           'lines_create',
-          ...(local === 'custom_intake' ? ['lines_update'] : []),
+          ...(local === 'custom_intake' || local === incoming
+            ? ['lines_update']
+            : []),
           ...(local === incoming || local === outgoing || local === issuePlan
             ? [
                 'action_open',
@@ -572,24 +590,46 @@ test('an owner publishes independent supply and demand plans through signed-in d
         });
         const line = local + '_lines';
         const lineId = randomUUID();
-        await invoke(line + '_create', {
-          recordId: lineId,
-          legalEntityId: f.company,
-          values: {
-            [ns + 'field.' + line + '_description']: description,
-            [ns + 'field.' + line + '_line_number']: '1',
-            ...(local === issuePlan
-              ? {}
-              : { [ns + 'field.' + line + '_unit']: 'EA' }),
-            [ns + 'field.' + line + '_unit_rate']: rate,
-            [ns + 'field.' + line + '_amount']: amount,
-            [ns + 'field.' + line + '_' + quantity]: units,
-          },
-          relations: {
-            [ns + 'relation.' + line + '_parent']: recordId,
-            [ns + 'relation.' + line + '_' + material]: item,
-          },
-        });
+        const unitId = ns + 'field.' + line + '_unit';
+        const createLine = (unit: string) =>
+          invoke(line + '_create', {
+            recordId: lineId,
+            legalEntityId: f.company,
+            values: {
+              [ns + 'field.' + line + '_description']: description,
+              [ns + 'field.' + line + '_line_number']: '1',
+              ...(local === issuePlan ? {} : { [unitId]: unit }),
+              [ns + 'field.' + line + '_unit_rate']: rate,
+              [ns + 'field.' + line + '_amount']: amount,
+              [ns + 'field.' + line + '_' + quantity]: units,
+            },
+            relations: {
+              [ns + 'relation.' + line + '_parent']: recordId,
+              [ns + 'relation.' + line + '_' + material]: item,
+            },
+          });
+        if (local === incoming) {
+          await assert.rejects(
+            createLine('BOX'),
+            {
+              code: 'MODULE_VALIDATION_REFUSED',
+            },
+            'incoming line accepted a unit different from its item',
+          );
+        }
+        // The same record and item must be accepted in the base unit.
+        await createLine('EA');
+        if (local === incoming) {
+          await assert.rejects(
+            invoke(line + '_update', {
+              recordId: lineId,
+              expectedRevision: 1,
+              patch: { [unitId]: 'BOX' },
+            }),
+            { code: 'MODULE_VALIDATION_REFUSED' },
+            'editing the incoming line bypassed the item unit check',
+          );
+        }
         const table = (id: string) =>
           'north_star_module.' + physicalNameFor('table', ns + 'entity.' + id);
         const relation = (id: string) =>
@@ -613,6 +653,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
           `SELECT h.${relation(local + '_' + role)} AS partner,h.${relation(local + '_location')} AS location,
                   l.${relation(line + '_' + material)} AS item, l.${price}=$5::numeric AS exact_rate,
                   h.${currencyColumn} AS currency, l.${amountColumn}=$6::numeric AS exact_amount
+                  ${local === incoming ? ', l.' + physicalNameFor('column', unitId) + ' AS unit, l.revision::text AS revision' : ''}
            FROM ${table(local)} h JOIN ${table(line)} l
            ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.${relation(line + '_parent')}) =
               (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
@@ -627,6 +668,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
               location: f.locationId,
               item,
               exact_rate: true,
+              ...(local === incoming ? { unit: 'EA', revision: '1' } : {}),
               currency,
               exact_amount: true,
             },

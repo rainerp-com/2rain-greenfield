@@ -70,6 +70,7 @@ export function staffFieldPreview(
         readonly stock?: true | 'withCost' | StaffStockPlan;
         readonly progressLabel?: string;
         readonly progressRateLabel?: string;
+        readonly progressBaseUnit?: true;
         readonly stockLimitLabel?: string;
         readonly invoice?: {
           readonly label: string;
@@ -265,6 +266,9 @@ export function staffFieldPreview(
                     ...(target.document.stockLimitLabel !== undefined && {
                       stockLimitLabel: target.document.stockLimitLabel,
                     }),
+                    ...(target.document.progressBaseUnit !== undefined && {
+                      progressBaseUnit: target.document.progressBaseUnit,
+                    }),
                     ...(target.document.progressRateLabel !== undefined && {
                       progressRateLabel: target.document.progressRateLabel,
                     }),
@@ -333,6 +337,9 @@ export function staffFieldPreview(
         ...(target.document?.invoice && { invoiceAvailable: true as const }),
         ...(target.document?.stockLimitLabel && {
           stockLimitAvailable: true as const,
+        }),
+        ...(target.document?.progressBaseUnit && {
+          progressBaseUnitAvailable: true as const,
         }),
         ...(target.document?.progressRateLabel && {
           progressRateAvailable: true as const,

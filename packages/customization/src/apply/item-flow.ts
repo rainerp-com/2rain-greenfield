@@ -17,7 +17,13 @@
  * it (`joinItemFlowStates`): a record moved into it is never silently
  * dropped from Committed or On order.
  */
+import { customizationTargets } from '../targets.js';
+import { fieldComparisonValidationDraft } from '../validation-draft.js';
+import { addValidation } from './validation.js';
+import { catalogDefinition } from '../document-generation-draft.js';
+import { isDeepStrictEqual } from 'node:util';
 import {
+  CanonicalModelError,
   ITEM_FLOW_LIMIT,
   lineStockBindings,
   stockSettlementRead,
@@ -275,6 +281,66 @@ export function declareItemFlow(
       same,
     );
     if (refused) return refused;
+  }
+  if (patch.baseUnitField !== undefined) {
+    // The rule is generated from the flow's own roles. Grouped drafts still
+    // cannot supply a validation predicate or choose its bound operations.
+    const message =
+      'Choose a required unit field and an item link on these lines.';
+    const field = fields.find((f) => f.fieldId === patch.baseUnitField);
+    if (
+      !active(field) ||
+      field.presence !== 'required' ||
+      item.required !== true ||
+      targetOf(field.entity) !== lineEntityId ||
+      (field.fieldType as Json)?.kind !== 'textFieldType'
+    )
+      return invalid(message);
+    let definition;
+    try {
+      definition = catalogDefinition(authored);
+    } catch (error) {
+      if (error instanceof CanonicalModelError) return invalid(message);
+      throw error;
+    }
+    const target = customizationTargets(
+      definition as unknown as Parameters<typeof customizationTargets>[0],
+    ).validationTargets?.find((v) => v.entityId === lineEntityId);
+    const writes = new Set(
+      definition.operations
+        .filter((op) => target?.operationIds.includes(op.operationId))
+        .map((op) => op.effect.kind),
+    );
+    const baseUnit =
+      String(targetOf(item.targetEntity)).replace(':entity.', ':field.') +
+      '_base_unit';
+    if (
+      !target ||
+      !writes.has('createRecordEffect') ||
+      !writes.has('updateRecordEffect') ||
+      !target.fields.some((f) => f.fieldId === patch.baseUnitField) ||
+      !target.relatedFields?.some(
+        (f) => f.relationId === patch.item && f.fieldId === baseUnit,
+      )
+    )
+      return invalid(message);
+    const check = fieldComparisonValidationDraft(target, {
+      fieldId: patch.baseUnitField,
+      relationId: patch.item,
+      otherFieldId: baseUnit,
+      operator: 'equal',
+      message: "Use the selected item's base unit.",
+    });
+    // A flow can be updated in place. Reuse only an identical generated rule.
+    if (
+      work.formulaRules === undefined ||
+      !list(work, 'formulaRules').some((rule) =>
+        isDeepStrictEqual(rule, check.rule),
+      )
+    ) {
+      const refused = addValidation(work, check);
+      if (refused) return refused;
+    }
   }
   for (const key of Object.keys(work)) authored[key] = work[key];
   return null;

@@ -327,6 +327,7 @@ type DocumentLabels = {
   readonly stock?: true | 'withCost' | StaffStockPlan;
   readonly progressLabel?: string;
   readonly progressRateLabel?: string;
+  readonly progressBaseUnit?: true;
   readonly stockLimitLabel?: string;
   readonly invoice?: StaffInvoiceChoice;
   readonly headerReference?: StaffLineReference;
@@ -376,6 +377,7 @@ export interface SurfaceRuntimeGateways {
         headerReferenceAvailable?: true;
         progressAvailable?: true;
         progressRateAvailable?: true;
+        progressBaseUnitAvailable?: true;
         stockLimitAvailable?: true;
         invoiceAvailable?: true;
         receiptAvailable?: true;
@@ -1895,6 +1897,14 @@ async function renderSurfaceRuntimeWithDataInContext(
                   fieldType !== 'exactDecimal' ||
                   (stock !== 'demandAndTake' &&
                     stock !== 'demandAndTakeWithCost'))) ||
+              result.document?.progressBaseUnit !==
+                reads.preview?.document?.progressBaseUnit ||
+              (result.document?.progressBaseUnit !== undefined &&
+                (result.document.progressBaseUnit !== true ||
+                  result.progressBaseUnitAvailable !== true ||
+                  !result.document.progressLabel ||
+                  fieldType !== 'exactDecimal' ||
+                  (stock !== 'supply' && stock !== 'demand'))) ||
               result.document?.progressRateLabel !==
                 reads.preview?.document?.progressRateLabel ||
               (result.document?.progressRateLabel !== undefined &&
