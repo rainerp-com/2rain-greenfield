@@ -42,7 +42,7 @@ import {
   planningSession,
   planGrant,
 } from '../helpers/staff-planning-session.js';
-import { transport, field } from '../helpers/staff-preview-client.js';
+import { type transport, field } from '../helpers/staff-preview-client.js';
 
 test('an owner publishes independent supply and demand plans through signed-in decisions', async () => {
   await withStaffBrowser(
