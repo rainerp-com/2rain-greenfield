@@ -1,6 +1,6 @@
 # BUILDER-FRACTIONAL-1 — Choose a required decimal quantity on a plan
 
-Status: Local checks passed. Hosted checks pending.
+Status: Full checks passed. Awaiting integration.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49179336561
 
 ## Claims

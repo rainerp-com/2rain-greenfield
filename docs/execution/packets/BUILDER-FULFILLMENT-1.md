@@ -1,6 +1,6 @@
 # BUILDER-FULFILLMENT-1 — Check physical issue and customer settlement against one outgoing request
 
-Status: Local checks passed. Hosted checks pending.
+Status: Full checks passed. Awaiting integration.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49179336561
 
 ## Claims

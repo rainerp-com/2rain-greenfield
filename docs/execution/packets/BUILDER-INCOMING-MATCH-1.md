@@ -1,6 +1,6 @@
 # BUILDER-INCOMING-MATCH-1 — Compare a configured supplier charge with the incoming line
 
-Status: Local checks passed. Hosted checks pending.
+Status: Full checks passed. Awaiting integration.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49179336561
 
 ## Claims
