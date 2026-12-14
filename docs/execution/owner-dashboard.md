@@ -1,10 +1,14 @@
 # Can an owner build the ERP from reusable blocks?
 
-**14 December 2026 · Engineering snapshot** · [Main at 2b60b4faa](https://github.com/rainerp-com/2rain-greenfield/tree/2b60b4faad719eccf746f631f2012122e703acfc) · [Demand, stock and billing](https://github.com/rainerp-com/2rain-greenfield/pull/295) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49188209305)
+**14 December 2026 · Engineering snapshot** · [Main at 27f8f4757](https://github.com/rainerp-com/2rain-greenfield/tree/27f8f475768d95e7df855ddc58783f6c865f1d7a) · [Fulfilled demand and returns](https://github.com/rainerp-com/2rain-greenfield/pull/296) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49195903799)
 
-**0 of 2 commercial cycles complete from blank.** A configured outgoing request now issues physical stock and settles an invoice in the same test company. To count the sale, an owner still needs to set it up from blank, handle partial shipments and returns and reconcile inventory cost. On the purchase side, the order, receipt and bill still need to work together.
+**0 of 2 commercial cycles complete from blank.** One test company now receives priced stock, issues it against a configurable order, collects payment and returns the goods. It uses a supplied purchase order and an installed outgoing design. The general ledger still needs to reflect the inventory cost on owner-built orders. Partial fulfillment and the supplier bill also remain open.
 
-**[The stock list now clears fulfilled demand automatically](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49188364766/job/151317432343).** A signed-in owner published a plan with a separate stock action. Another person approved it. The new version passed the focused tests on a branch. [The earlier version](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49180659851/job/151292530327) showed **−14 projected** until someone closed the order.
+**[Six units carried CAD 15.00 in cost through a paid sale and return](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49195886178/job/151341703143).** In the branch test, a posted receipt supplied 10 units at CAD 2.50. Staff confirmed the issue of 6, leaving 4. The customer paid **CAD 33.06**. Returning those 6 units brought stock back to 10 and reversed exactly **CAD 15.00** of cost. The customer payment stayed applied. This test did not create a customer credit or post cost of sales.
+
+**[An owner chose moving average cost in the signed-in Builder](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49192858206/job/151332060758).** A second person approved the plan. Changing the cost method after preview prevented both saving and submission. In this separate test, the opening stock had no price. The review showed that the cost was unknown.
+
+**[The stock list now clears fulfilled demand automatically](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49188364766/job/151317432343).** A signed-in owner published a plan with a separate stock action. Another person approved it. This change merged in [PR #296](https://github.com/rainerp-com/2rain-greenfield/pull/296). [The earlier version](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49180659851/job/151292530327) showed **−14 projected** until someone closed the order.
 
 | Owner action | On hand | Committed | Projected |
 |---|---:|---:|---:|
@@ -14,7 +18,7 @@
 | Confirm the return | 20 | 17 | 3 |
 | Close the order | 20 | 0 | 20 |
 
-The list withholds these totals if the viewer cannot read the issue or return records. The change applies to newly published combined plans. Existing designs keep their previous behavior. The test covers one full issue and return. Partial shipments and inventory cost remain open.
+The list withholds these totals if the viewer cannot read the issue or return records. The change applies to newly published combined plans. Existing designs keep their previous behavior. The test covers one full issue and return. Partial shipments and inventory journals remain open.
 
 **[One order issued six units and collected CAD 33.06](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49178962473/job/151287103345).** Preparing the stock slip left ten on hand. Confirmation left four. The slip pointed to the original line. A second attempt to issue it failed. The invoice and customer receipt settled, with no change to the four units or the original movements. This branch test installed a configuration with accounts and permissions. The stock issue was quantity only. The operator closed the plan separately to remove its commitment.
 
