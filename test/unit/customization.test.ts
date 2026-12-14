@@ -6300,6 +6300,45 @@ test('a signed supply receipt changes only its published open supply after confi
     read,
     'compiled receipt lost its source and confirmation binding',
   );
+  const { validateSurfaceLists } =
+    await import('../../packages/canonical-model/src/surface-list.js');
+  const model = parseNormalizedApplicationPackageJson(
+    parseSerializedRelease(built.steps.at(-1)!.release)
+      .normalizedDefinitionBytes,
+  );
+  assert.ok(model.languageVersion === 'v6');
+  validateSurfaceLists(model);
+  for (const [total, side] of [
+    ['on_order', 'plus'],
+    ['on_order', 'minus'],
+    ['committed', 'plus'],
+    ['committed', 'minus'],
+  ] as const) {
+    const changed: V6NormalizedApplicationPackage = structuredClone(model);
+    const stock = changed.surfaces.find(
+      (s) => s.surfaceId === 'northstar.app:surface.item_stock_list',
+    );
+    assert.ok(stock && 'list' in stock && stock.list?.figures);
+    const figures = stock.list.figures;
+    const sum = figures.sums.find((entry) => entry.settledStock === action);
+    const target = figures.totals?.find(
+      (entry) =>
+        entry.figureId === 'northstar.app:list_figure.item_stock_list_' + total,
+    );
+    assert.ok(sum && target);
+    target[side].push({ figure: sum.figureId });
+    assert.throws(
+      () => validateSurfaceLists(changed),
+      (error: unknown) =>
+        error instanceof Error &&
+        error.name === 'CanonicalModelError' &&
+        'diagnostics' in error &&
+        JSON.stringify(error.diagnostics).includes(
+          'a receipt can only reduce On order',
+        ),
+      'a confirmed receipt changed ' + total + ' ' + side,
+    );
+  }
   const surfaceFloor = (candidate: typeof compiled) =>
     candidate.bundle.releaseManifest.projections.find(
       (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,

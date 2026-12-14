@@ -953,16 +953,19 @@ export function validateSurfaceLists(
             if (!listId)
               return fail(id, 'a receipt settles a stock planning list');
             const ids = itemFlowFigureIds(id.split(':')[0]!, listId);
-            const uses = (totalId: string) =>
-              figures.totals?.some(
-                (total) =>
-                  total.figureId === totalId &&
-                  total.plus.some(
-                    (operand) =>
-                      'figure' in operand && operand.figure === sum.figureId,
-                  ),
-              );
-            if (!uses(ids.onOrder) || uses(ids.committed))
+            const inTotal = (totalId: string, side: 'plus' | 'minus') =>
+              figures.totals
+                ?.find((total) => total.figureId === totalId)
+                ?.[side].filter(
+                  (operand) =>
+                    'figure' in operand && operand.figure === sum.figureId,
+                ).length ?? 0;
+            if (
+              inTotal(ids.onOrder, 'plus') !== 1 ||
+              inTotal(ids.onOrder, 'minus') !== 0 ||
+              inTotal(ids.committed, 'plus') !== 0 ||
+              inTotal(ids.committed, 'minus') !== 0
+            )
               return fail(id, 'a receipt can only reduce On order');
           }
           for (const [queryId, entityId, fieldId] of [
