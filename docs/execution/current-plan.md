@@ -40,10 +40,13 @@ returned in full.
 **Billing from a published order.** Merged in [PR #301](https://github.com/rainerp-com/2rain-greenfield/pull/301) at `b7ae26aee`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49246838659). A [new invoice](packets/BUILDER-DEMAND-INVOICE-1.md) used the
 selected line amount while two units remained outstanding.
 
-**Collect on the same published sale.** A second [receipt proposal](packets/BUILDER-CUSTOMER-RECEIPT-1.md)
+**Collect on the same published sale.** Merged in [PR #302](https://github.com/rainerp-com/2rain-greenfield/pull/302) at `31ddb6d8e`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49259355619). A second [receipt proposal](packets/BUILDER-CUSTOMER-RECEIPT-1.md)
 linked the payment to the new invoice. The test recorded CAD 33.06 and applied it separately.
-Next, replace the supplied purchase and receiving route. The accounting setup, permissions
-and reversal of customer payments still need owner verification.
+
+**Settle a supplier expense.** A [separate signed-in proposal](packets/BUILDER-SUPPLIER-SETTLEMENT-1.md)
+created a bill and payment. Applying CAD 12.34 and CAD 20.13 cleared CAD 32.47.
+Next, capture the delivered rate independently of the order and connect receipts to stock.
+The accounting setup, permissions and reversal of customer payments still need owner verification.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
 and amounts. A progress undo goes to Draft. Bill voiding must retain the Void state. Keep both
