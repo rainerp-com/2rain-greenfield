@@ -23,6 +23,9 @@ import {
 import { OPERATION_READER_RUNGS } from '../../packages/canonical-model/src/reader-rungs.js';
 import {
   applyCustomizationPatches,
+  draftLinkedDocument,
+  preparePatchForRecording,
+  matchesLinkedDocument,
   CustomizationPatchSchema,
   customPermissionBindings,
   renderReleaseDiff,
@@ -706,4 +709,176 @@ test('owner line progress keeps quoted contributor names distinct from subtracti
       'the net quantity from “Shipment” minus “Customer return”',
     ),
   );
+});
+
+test('fractional plan quantities bind the original line as the progress cap for either direction', () => {
+  for (const [names, direction] of [
+    [SALES_CHAIN, 'demand'],
+    [FABRICATOR_CHAIN, 'supply'],
+  ] as const) {
+    const app = baseApp();
+    const change = draftLinkedDocument(
+      app,
+      'northstar.app:entity.location',
+      names.source,
+      'exactDecimal',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Hours',
+        columns: [{ label: 'Unit', format: 'shortCode' }],
+        reference: { target: 'northstar.app:entity.item', label: 'Product' },
+        headerReference: {
+          target: 'northstar.app:entity.party',
+          label: 'Account',
+        },
+        stock: direction,
+      },
+    );
+    assert.ok(change, 'the Builder could not plan a fractional quantity');
+    const saved = preparePatchForRecording(
+      CustomizationPatchSchema.parse(change),
+    );
+    assert.ok(saved.kind === 'changeSet');
+    const lines = saved.patches[2];
+    assert.ok(lines?.kind === 'addLineTable');
+    assert.deepEqual(
+      lines.fields[1],
+      {
+        label: 'Hours',
+        type: 'exactDecimal',
+        precision: 29,
+        scale: 9,
+        required: true,
+      },
+      'the fractional quantity lost its required precision',
+    );
+    assert.ok(
+      matchesLinkedDocument(app, saved),
+      'the fractional plan did not replay',
+    );
+    const altered = structuredClone(saved);
+    const edited = altered.patches[2];
+    assert.ok(edited?.kind === 'addLineTable');
+    Object.assign(edited.fields[1]!, { scale: 8 });
+    assert.equal(
+      matchesLinkedDocument(app, altered),
+      false,
+      'a different scale replayed as the same choice',
+    );
+    // Keep the downstream receipt or shipment and all reductions unchanged.
+    const [first, ...rest] = ownerChain(names);
+    const result = configure([
+      saved,
+      { ...first, patches: first!.patches.slice(2) },
+      ...rest,
+    ]);
+    assert.equal(
+      result.status,
+      'applied',
+      JSON.stringify(result.status === 'applied' ? null : result).slice(0, 650),
+    );
+    const revision = normalizeApplicationPackage(result.authored);
+    const binding = bindProgress(revision);
+    assert.equal(
+      binding.status,
+      'bound',
+      JSON.stringify(binding.status === 'bound' ? null : binding),
+    );
+    const source = local(names.source);
+    const firstAction = binding.operations.get(
+      'northstar.app:operation.' + local(names.receive) + '_action_issue',
+    );
+    assert.ok(firstAction?.action === 'apply');
+    const cap = firstAction.links.find(
+      (pair) =>
+        pair.measure.id === 'northstar.app:measure.' + local(names.receive),
+    )?.measure;
+    assert.equal(
+      cap?.sourceLineType,
+      'northstar.app:entity.' + source + '_lines',
+    );
+    assert.equal(
+      cap?.unitField,
+      'northstar.app:field.' + source + '_lines_unit',
+    );
+    assert.deepEqual(cap?.cap, {
+      kind: 'storedField',
+      fieldId: 'northstar.app:field.' + source + '_lines_hours',
+    });
+  }
+});
+
+test('a signed-in plan replays the complete progress record and the original cap', () => {
+  const base = baseApp();
+  const document = {
+    linesLabel: 'Items',
+    valueLabel: 'Units',
+    stock: 'supply',
+    columns: [{ label: 'Alternate', format: 'exactDecimal' }],
+    reference: { target: 'northstar.app:entity.item', label: 'Material' },
+    progressLabel: 'Intake',
+  } as const;
+  const build = (choice: Parameters<typeof draftLinkedDocument>[4]) =>
+    draftLinkedDocument(
+      base,
+      'northstar.app:entity.location',
+      'Supplies',
+      'exactDecimal',
+      choice,
+    );
+  assert.equal(
+    build({ ...document, stock: true }),
+    null,
+    'an issue cannot also create a progress plan',
+  );
+  assert.equal(
+    build({ linesLabel: 'Lines', valueLabel: 'Units', progressLabel: 'Extra' }),
+    null,
+  );
+  const saved = preparePatchForRecording(
+    CustomizationPatchSchema.parse(build(document)),
+  );
+  assert.ok(saved.kind === 'changeSet');
+  assert.ok(
+    matchesLinkedDocument(base, saved),
+    'the generated progress option did not replay',
+  );
+  const progress = saved.patches.at(-1);
+  assert.ok(
+    progress?.kind === 'declareLifecycle' &&
+      progress.progress?.cap.kind === 'stored',
+  );
+  assert.equal(
+    progress.progress.cap.quantity,
+    'northstar.app:field.custom_supplies_lines_units',
+    'the progress cap lost its planned quantity',
+  );
+  assert.equal(
+    progress.progress.cap.unit,
+    'northstar.app:field.custom_supplies_lines_unit',
+  );
+  assert.equal(
+    progress.progress.sourceLink,
+    'northstar.app:relation.custom_intake_lines_origin',
+  );
+  const wrong = {
+    ...progress,
+    progress: {
+      ...progress.progress,
+      cap: {
+        ...progress.progress.cap,
+        quantity: 'northstar.app:field.custom_supplies_lines_alternate',
+      },
+    },
+  };
+  assert.equal(
+    matchesLinkedDocument(base, {
+      ...saved,
+      patches: [...saved.patches.slice(0, -1), wrong],
+    }),
+    false,
+    'a substituted progress cap replayed',
+  );
+  const extra = configure([saved]);
+  assert.equal(extra.status, 'applied');
 });

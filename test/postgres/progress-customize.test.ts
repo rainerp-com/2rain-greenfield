@@ -1,4 +1,8 @@
 // postgres-suite: postgres-21 (estimate 135 s)
+import {
+  plannedChanges,
+  plannedProgress,
+} from '../helpers/planned-line-progress.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FABRICATOR_CHAIN } from '../fixtures/progress-chain.js';
@@ -10,23 +14,24 @@ test(
   { timeout: 900_000 },
   async (t) => {
     const changes = ownerChain(FABRICATOR_CHAIN);
-    const configured = configure(changes);
+    const configured = configure([...changes, ...plannedChanges()]);
     assert.ok(configured.status === 'applied');
     await inChain(
       t,
       FABRICATOR_CHAIN,
-      async ({
-        order,
-        post,
-        refusedPost,
-        move,
-        draft,
-        kinds,
-        remaining,
-        readRemaining,
-        nets,
-        withoutReadGrant,
-      }) => {
+      async (suite) => {
+        const {
+          order,
+          post,
+          refusedPost,
+          move,
+          draft,
+          kinds,
+          remaining,
+          readRemaining,
+          nets,
+          withoutReadGrant,
+        } = suite;
         const src = await order('10');
         const read = () => remaining(kinds.bill + '_remaining', src);
         await post(kinds.receive, src, '10');
@@ -69,6 +74,7 @@ test(
           consumed: '8',
           remaining: '0',
         });
+        await plannedProgress(suite);
       },
       configured.authored,
     );

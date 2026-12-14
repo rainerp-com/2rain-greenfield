@@ -4,11 +4,13 @@ import {
   COMPANY_ACCESS_INDEX,
 } from '@north-star/canonical-model';
 import {
-  isStaffFieldType,
-  type StaffFieldType,
+  isStaffLineValueType,
+  type StaffLineValueType,
   isStaffLineFormat,
+  isStaffStockPlan,
   STAFF_LINE_FORMATS,
   type StaffLineColumn,
+  type StaffStockPlan,
   type StaffLineReference,
 } from '../../canonical-model/src/record-members.js';
 import { isLineEntity, linkTarget } from './apply/editor.js';
@@ -69,13 +71,29 @@ function hasBuilder(
   });
 }
 
-// Only these three scalar formats are exposed by the signed-in editor.
-// The saved definition uses the ordinary line-field schema.
+// Store money against the header's currency so billing and reporting
+// can read the same declared amount. Plain decimal fields stay unitless.
 const lineFormats = {
   shortCode: { type: 'code', maximumLength: 32 },
   code: { type: 'code', maximumLength: 80 },
   exactDecimal: { type: 'exactDecimal', precision: 38, scale: 18 },
+  money: {
+    type: 'money',
+    currency: { kind: 'stored', fieldLabel: 'Currency' },
+  },
 } as const satisfies Record<StaffLineColumn['format'], object>;
+
+// Keep both sides of the cap at the same precision. Stock accepts nine
+// decimal places and progress allows twenty whole digits.
+function requiredQuantity(label: string) {
+  return {
+    label,
+    type: 'exactDecimal',
+    precision: 29,
+    scale: 9,
+    required: true,
+  } as const;
+}
 
 function requiredColumn({ label, format }: StaffLineColumn) {
   return { label: label.trim(), ...lineFormats[format], required: true };
@@ -140,21 +158,25 @@ export function draftLinkedDocument(
   authored: unknown,
   target: string,
   label: string,
-  fieldType: StaffFieldType,
+  fieldType: StaffLineValueType,
   document: {
     readonly linesLabel: string;
     readonly valueLabel: string;
     readonly columns?: readonly StaffLineColumn[];
     readonly headerReference?: StaffLineReference;
     readonly reference?: StaffLineReference;
-    readonly stock?: true | 'withCost' | 'supply' | 'demand';
+    readonly stock?: true | 'withCost' | StaffStockPlan;
+    readonly progressLabel?: string;
   },
+  // Existing proposals predate the return panel. Replaying them must not
+  // add a surface the original approval never showed.
+  showReturns = true,
 ): unknown {
   const base = authored as V6AuthoredApplicationPackage | null;
   if (
     !base?.package?.namespace ||
     !Array.isArray(base.entities) ||
-    !isStaffFieldType(fieldType) ||
+    !isStaffLineValueType(fieldType) ||
     !hasBuilder(base, target)
   )
     return null;
@@ -172,7 +194,15 @@ export function draftLinkedDocument(
   const parent = base.entities.find((entity) => entity?.entityId === target);
   if (!parent?.label || (parent.lifecycle ?? 'active') !== 'active')
     return null;
-  const { headerReference } = document;
+  const { headerReference, progressLabel } = document;
+  if (
+    progressLabel !== undefined &&
+    (typeof progressLabel !== 'string' ||
+      !progressLabel.trim() ||
+      fieldType !== 'exactDecimal' ||
+      (document.stock !== 'supply' && document.stock !== 'demand'))
+  )
+    return null;
   for (const reference of [document.reference, headerReference]) {
     if (
       reference !== undefined &&
@@ -198,7 +228,12 @@ export function draftLinkedDocument(
         label: label.trim(),
         companyOwnership: 'entityOwned',
         companyAccessIndex: COMPANY_ACCESS_INDEX,
-        fields: [{ label: 'Name', type: 'text', required: true }],
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          ...(columns.some((column) => column.format === 'money')
+            ? [{ label: 'Currency', type: 'currency', required: true }]
+            : []),
+        ],
       },
       {
         kind: 'addLink',
@@ -213,8 +248,13 @@ export function draftLinkedDocument(
         label: document.linesLabel.trim(),
         fields: [
           { label: 'Description', type: 'text', required: true },
-          { label: document.valueLabel.trim(), type: fieldType },
+          fieldType === 'exactDecimal'
+            ? requiredQuantity(document.valueLabel.trim())
+            : { label: document.valueLabel.trim(), type: fieldType },
           ...columns.map(requiredColumn),
+          ...(progressLabel
+            ? [requiredColumn({ label: 'Unit', format: 'shortCode' })]
+            : []),
         ],
       },
       ...(headerReference
@@ -242,11 +282,14 @@ export function draftLinkedDocument(
     ],
   };
   if (document.stock === undefined) return change;
-  const planning = document.stock === 'supply' || document.stock === 'demand';
+  const planning = isStaffStockPlan(document.stock);
+  const combined =
+    document.stock === 'demandAndTake' ||
+    document.stock === 'demandAndTakeWithCost';
   if (
     (!planning && document.stock !== true && document.stock !== 'withCost') ||
     !reference ||
-    fieldType !== 'number'
+    (fieldType !== 'number' && fieldType !== 'exactDecimal')
   )
     return null;
   const parsed = parseCustomizationPatch(change);
@@ -258,15 +301,21 @@ export function draftLinkedDocument(
     true,
   );
   if (applied.status !== 'applied') return null;
-  const stock = linkedDocumentStock(
+  const action = linkedDocumentStock(
     applied.authored,
     parsed.patch,
-    document.stock === 'withCost' ? 'withCost' : true,
+    document.stock === 'withCost' || document.stock === 'demandAndTakeWithCost'
+      ? 'withCost'
+      : true,
   );
-  if (!stock) return null;
-  if (document.stock === 'supply' || document.stock === 'demand') {
-    // The same verified Item and quantity roles can feed planning without
-    // granting a posting action. Count only commitments the owner opens.
+  if (!action) return null;
+  const stock =
+    combined || showReturns
+      ? { ...action, returnPanel: true as const }
+      : action;
+  if (planning) {
+    // Only open commitments count. Issuing stock requires a separate
+    // explicit choice and never changes the planning lifecycle.
     const lifecycle = {
       kind: 'declareLifecycle',
       entity,
@@ -287,15 +336,81 @@ export function draftLinkedDocument(
       kind: 'declareItemFlow',
       schemaVersion: 'v6',
       label: label.trim(),
-      direction: document.stock,
+      direction: combined ? 'demand' : document.stock,
       recordType: entity,
       lines: stock.lines,
       item: stock.item,
       quantity: stock.quantity,
-      settled: { kind: 'none' },
+      settled: combined ? { kind: 'lineStock' } : { kind: 'none' },
       states: [entity.replace(':entity.', ':state.') + '_open'],
     };
-    return { ...change, patches: [...change.patches, lifecycle, flow] };
+    // The flow must resolve the issue and return actions already on these lines.
+    if (combined)
+      return {
+        ...change,
+        patches: [...change.patches, lifecycle, stock, flow],
+      };
+    const patches = [...change.patches, lifecycle, flow];
+    if (!progressLabel) return { ...change, patches };
+    // No posted stock or money is inferred from progress. Reuse the same
+    // capped lifecycle and scoped relation as a separately authored record.
+    const progressName = progressLabel.trim();
+    const progress = recordTypeEntityId(base.package.namespace, progressName);
+    const origin = lineTableEntityId(entity);
+    const entries = lineTableEntityId(progress);
+    const field = (type: string, suffix: string) =>
+      type.replace(':entity.', ':field.') + '_' + suffix;
+    return {
+      ...change,
+      patches: [
+        ...patches,
+        {
+          kind: 'addRecordType',
+          label: progressName,
+          companyOwnership: 'entityOwned',
+          companyAccessIndex: COMPANY_ACCESS_INDEX,
+          fields: [{ label: 'Name', type: 'text', required: true }],
+        },
+        {
+          kind: 'addLineTable',
+          entity: progress,
+          label: 'Entries',
+          fields: [
+            requiredQuantity('Quantity'),
+            { label: 'Unit', type: 'text', required: true },
+          ],
+        },
+        {
+          kind: 'addLink',
+          entity: entries,
+          target: origin,
+          label: 'Origin',
+          required: true,
+        },
+        {
+          kind: 'declareLifecycle',
+          entity: progress,
+          initial: 'Draft',
+          states: [{ label: 'Draft' }, { label: 'Confirmed' }],
+          transitions: [
+            { label: 'Confirm', from: 'Draft', to: 'Confirmed' },
+            { label: 'Reopen', from: 'Confirmed', to: 'Draft' },
+          ],
+          progress: {
+            sourceLink: entries.replace(':entity.', ':relation.') + '_origin',
+            quantity: field(entries, 'quantity'),
+            unit: field(entries, 'unit'),
+            apply: 'Confirm',
+            undo: 'Reopen',
+            cap: {
+              kind: 'stored',
+              quantity: flow.quantity,
+              unit: field(origin, 'unit'),
+            },
+          },
+        },
+      ],
+    };
   }
   return { ...change, patches: [...change.patches, stock] };
 }
@@ -316,7 +431,8 @@ export function linkedDocumentStock(
     header?.kind !== 'addRecordType' ||
     link?.kind !== 'addLink' ||
     lines?.kind !== 'addLineTable' ||
-    lines.fields[1]?.type !== 'number' ||
+    (lines.fields[1]?.type !== 'number' &&
+      lines.fields[1]?.type !== 'exactDecimal') ||
     (links.length !== 1 &&
       !(
         links.length === 2 &&
@@ -382,7 +498,18 @@ export function matchesLinkedDocument(
     first.entity === link.entity
       ? first
       : undefined;
-  const [reference, stock, flow] = headerReference ? rest.slice(1) : rest;
+  const [reference, stock, next, following] = headerReference
+    ? rest.slice(1)
+    : rest;
+  // Only the new order can express a commitment reduced by confirmed stock.
+  // An older proposal counting the full quantity needs a fresh preview.
+  const combined =
+    stock?.kind === 'declareLifecycle' && next?.kind === 'declareLineStock'
+      ? next.costing === 'withCost'
+        ? 'demandAndTakeWithCost'
+        : 'demandAndTake'
+      : undefined;
+  const flow = combined ? following : next;
   if (
     header?.kind !== 'addRecordType' ||
     link?.kind !== 'addLink' ||
@@ -391,9 +518,15 @@ export function matchesLinkedDocument(
   )
     return false;
   const value = lines.fields[1];
-  if (!value || !isStaffFieldType(value.type)) return false;
+  if (!value || !isStaffLineValueType(value.type)) return false;
   const columns: StaffLineColumn[] = [];
-  for (const field of lines.fields.slice(2)) {
+  // The generated Unit is part of the progress option. Reconstruct and
+  // compare the entire change below, including the cap, link and actions.
+  const progressLabel =
+    following?.kind === 'addRecordType' && next?.kind === 'declareItemFlow'
+      ? following.label
+      : undefined;
+  for (const field of lines.fields.slice(2, progressLabel ? -1 : undefined)) {
     const format = STAFF_LINE_FORMATS.find((candidate) =>
       isDeepStrictEqual(
         field,
@@ -411,6 +544,7 @@ export function matchesLinkedDocument(
     {
       linesLabel: lines.label,
       valueLabel: value.label,
+      ...(progressLabel && { progressLabel }),
       columns,
       ...(headerReference && {
         headerReference: {
@@ -421,7 +555,7 @@ export function matchesLinkedDocument(
       ...(stock && {
         stock:
           stock.kind === 'declareLifecycle' && flow?.kind === 'declareItemFlow'
-            ? flow.direction
+            ? (combined ?? flow.direction)
             : stock.kind === 'declareLineStock' && stock.costing === 'withCost'
               ? ('withCost' as const)
               : (true as const),
@@ -430,6 +564,10 @@ export function matchesLinkedDocument(
         reference: { label: reference.label, target: reference.target },
       }),
     },
+    // The combined option always includes full returns. It has no legacy
+    // proposals that predate the return panel.
+    combined !== undefined ||
+      (stock?.kind === 'declareLineStock' && stock.returnPanel === true),
   );
   // The saved stock operation and permission IDs are deterministic. Never
   // trust supplied IDs, a substituted quantity or different posting options.

@@ -185,7 +185,7 @@ export async function previewJourney(page: Page, f: PreviewFixture) {
   const recordName = page.getByLabel('Record type name', { exact: true });
   await recordName.fill('Work log');
   await page.getByLabel('Line table name', { exact: true }).fill('Entries');
-  await page.getByLabel('Optional line field', { exact: true }).fill('Units');
+  await page.getByLabel('Line field name', { exact: true }).fill('Units');
   await page
     .getByRole('combobox', { name: 'Line field type', exact: true })
     .selectOption('number');
@@ -201,6 +201,24 @@ export async function previewJourney(page: Page, f: PreviewFixture) {
   assert.match(
     await page.locator('.builder-diff').innerText(),
     /required link to Location/u,
+  );
+  // A fractional value uses the same primary field, but is required on
+  // every line. Previewing either type leaves the live record untouched.
+  await page
+    .getByRole('combobox', { name: 'Line field type', exact: true })
+    .selectOption('exactDecimal');
+  await page
+    .getByRole('button', { name: 'Preview record', exact: true })
+    .click();
+  await selection
+    .getByText(
+      'Required decimal (up to 20 whole digits and 9 decimal places)',
+      { exact: true },
+    )
+    .waitFor();
+  assert.match(
+    await page.locator('.builder-diff').innerText(),
+    /required Units \(decimal/u,
   );
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await recordName.isHidden());

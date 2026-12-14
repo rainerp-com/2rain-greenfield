@@ -1126,6 +1126,7 @@ async function publishLinkedDocument(
           link: 'northstar.app:relation.custom_work_log_location',
         },
         take: { when: 'button' },
+        returnPanel: true,
         costing: withCost ? 'withCost' : 'quantityOnly',
         putBackOn: [],
         ids: stock,
@@ -1275,6 +1276,7 @@ async function publishLinkedDocument(
     }[];
     permissions: Parameters<typeof currentPolicyBindingsFromPermissions>[0];
     relations: {
+      relationId: string;
       sourceEntity: { targetId: string };
       targetEntity: { targetId: string };
       ownership: string;
@@ -1380,7 +1382,7 @@ async function publishLinkedDocument(
   );
 
   // Publication grants no data access. Enable the specific record and slip
-  // permissions for this owner only. No Put back permission is needed.
+  // permissions, including return read and confirmation, for this owner only.
   const permissions = currentPolicyBindingsFromPermissions(model.permissions);
   const grants = ['custom_work_log', 'custom_work_log_lines'].flatMap((local) =>
     ['read', 'create', 'update'].map(
@@ -1390,7 +1392,8 @@ async function publishLinkedDocument(
   grants.push(
     stock.draftPermissionId,
     stock.issuePermissionId,
-    ...[stock.slipEntityId, stock.slipLineEntityId].map(
+    stock.returnPermissionId,
+    ...[stock.slipEntityId, stock.slipLineEntityId, stock.returnEntityId].map(
       (id) => id.replace(':entity.', ':permission.') + '_read',
     ),
   );
@@ -1412,7 +1415,25 @@ async function publishLinkedDocument(
     assert.equal(inserted.rowCount, 1);
   }
   const recordId = await enterLinkedDocument(f, handle, itemId);
-  await issueFromStaffDocument(f, handle, recordId, itemId, stock, withCost);
+  const returnLink = (target: string) => {
+    const links = model.relations.filter(
+      (r) =>
+        r.sourceEntity.targetId === stock.returnEntityId &&
+        r.targetEntity.targetId === target &&
+        r.ownership === 'reference' &&
+        r.required,
+    );
+    assert.equal(
+      links.length,
+      1,
+      'missing required return reference to ' + target,
+    );
+    return links[0]!.relationId;
+  };
+  await issueFromStaffDocument(f, handle, recordId, itemId, stock, withCost, {
+    host: returnLink(header),
+    slip: returnLink(stock.slipEntityId),
+  });
 }
 
 async function enterLinkedDocument(

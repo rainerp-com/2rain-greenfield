@@ -24,6 +24,8 @@ import test from 'node:test';
 
 import {
   ITEM_FLOW_SURFACE_READER,
+  SETTLED_STOCK_SURFACE_READER,
+  stockSettlementRead,
   itemFlowsOf,
 } from '../../packages/canonical-model/src/item-flow.js';
 import { SURFACE_READER_RUNGS } from '../../packages/canonical-model/src/reader-rungs.js';
@@ -49,6 +51,7 @@ import {
   ent,
   fld,
   hostChange,
+  lineStockMember,
   parse,
   rel,
   serializeRelease,
@@ -543,4 +546,75 @@ test('flows named in a non-Latin script take distinct ids', () => {
   );
   // Each is the script-less local plus a hash of the name itself.
   assert.ok(ids.every((id) => /_flow_field_[0-9a-f]{8}$/u.test(id)));
+});
+
+test('a net demand flow follows its own stock button and raises the surface reader only for this option', async () => {
+  const choice = { settled: { kind: 'lineStock' } };
+  const stock = lineStockMember();
+  const demand = itemFlowMember(choice);
+  const chain = [hostChange(), stock, demand];
+  const definition = applied(chain);
+  const action = NS + ':operation.custom_repair_order_lines_stock_draft_take';
+  assert.equal(itemFlowsOf(definition)[0]?.settledStockOperationId, action);
+  const read = stockSettlementRead(definition, action);
+  assert.ok(read);
+  assert.equal(read.hostItemRelationId, demand.item);
+  assert.equal(read.hostQuantityFieldId, demand.quantity);
+  assert.equal(
+    read.lineOriginRelationId,
+    rel('repair_order_lines_stock_slip_lines_repair_order_line'),
+  );
+  for (const name of LISTS) {
+    const sum = figures(definition, name).sums.find(
+      (sum) => sum.settledStock === action,
+    );
+    assert.ok(sum, 'stock remainder absent on ' + name);
+    assert.equal(sum.sum, 'remaining');
+    assert.equal(sum.related, undefined);
+    assert.equal(sum.settled, undefined);
+  }
+  const reason =
+    'CUSTOMIZE_ITEM_FLOW_INVALID: ' + ITEM_FLOW_SENTENCES.settledLater;
+  assert.equal(
+    refusal([hostChange(), stock, { ...demand, direction: 'supply' }]),
+    reason,
+    'a stock issue cannot fulfill incoming supply',
+  );
+  assert.equal(
+    refusal([
+      hostChange(),
+      stock,
+      usedField,
+      { ...demand, quantity: fld('repair_order_lines_used') },
+    ]),
+    reason,
+    'a stock issue cannot fulfill a different quantity',
+  );
+  const built = await compileInSandbox({
+    acknowledgement: acknowledgement(),
+    base: base(),
+    chain: chain.map((entry) => preparePatchForRecording(parse(entry))),
+    tip: serializeRelease(tip()),
+  });
+  assert.ok(
+    built.status === 'compiled',
+    JSON.stringify(built.status === 'compiled' ? null : built).slice(0, 1800),
+  );
+  const steps = (built as unknown as { steps: { release: unknown }[] }).steps;
+  const readsStock = (i: number) =>
+    [
+      ...JSON.stringify(steps[i]!.release).matchAll(
+        /surface-manifest\\?"(?:[^{}]*?)minimumVersion\\?":(\d+)/gu,
+      ),
+    ].some((m) => Number(m[1]) === SETTLED_STOCK_SURFACE_READER);
+  assert.equal(
+    readsStock(1),
+    false,
+    'standalone stock changed the reader floor',
+  );
+  assert.equal(
+    readsStock(2),
+    true,
+    'a reader could silently count confirmed demand twice',
+  );
 });

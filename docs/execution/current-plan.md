@@ -6,6 +6,49 @@ Judge coverage by what an owner or the AI can assemble through Customize. Count 
 shipped engine, a compiled example and an owner-built workflow separately. Keep
 the current architecture. No new industry-specific screens. Messaging is parked.
 
+**Full stock returns and owner-selected money fields.** Merged in [PR #294](https://github.com/rainerp-com/2rain-greenfield/pull/294) at `b41f38b5a`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49178881319).
+
+**Owner-designed progress, demand, stock and billing.** Merged in [PR #295](https://github.com/rainerp-com/2rain-greenfield/pull/295) at `2b60b4faa`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49188209305).
+
+**Outstanding quantity after issue and return.** Merged in [PR #296](https://github.com/rainerp-com/2rain-greenfield/pull/296) at `27f8f4757`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49195903799).
+
+**Stock issue and settlement on one outgoing record.** The [signed-in choice](packets/BUILDER-DEMAND-ISSUE-1.md)
+combines open demand and a separately confirmed stock button. [An installed configuration](packets/BUILDER-FULFILLMENT-1.md)
+issued six units and settled CAD 33.06. The [first signed-in list test](packets/BUILDER-ISSUE-LIST-1.md)
+exposed a double count. Issuing 17 of 20 left 3 on hand and 17 committed until manual closure.
+The [new remainder calculation](packets/BUILDER-STOCK-REMAINDER-1.md) kept the projection at 3
+through preparation, issue and full return. Closing after the return cleared the restored 17.
+Older plans keep their original behavior.
+
+**Moving average cost on demand.** Merged in [PR #297](https://github.com/rainerp-com/2rain-greenfield/pull/297) at `748a65b89`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49206429309). The [explicit choice](packets/BUILDER-VALUED-DEMAND-1.md)
+passed signed-in publication with unpriced opening stock. The installed design used a supplied
+purchase order and a posted receipt at CAD 2.50. Six units carried CAD 15.00 of cost against a
+CAD 33.06 customer payment. The confirmed return restored the cost and quantity. The [configured issue and return](packets/BUILDER-ISSUE-BOOKS-1.md)
+also balanced inventory and cost of sales in an enrolled company after administrator setup.
+Keep the quantity-only choice. Next, connect the signed-in authoring flow to the released stock
+actions and test partial fulfillment. The incoming route still uses a supplied purchase order.
+
+The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
+and amounts. A progress undo goes to Draft. Bill voiding must retain the Void state. Keep both
+guards intact while connecting delivery claims to the financial posting and reversal.
+
+**Partial progress and payment evidence.** The [decimal line choice](packets/BUILDER-FRACTIONAL-1.md)
+and [linked progress record](packets/BUILDER-PROGRESS-CHOICE-1.md) passed staff publication.
+[Confirm and reopen](packets/BUILDER-PLAN-PROGRESS-1.md) use the original line. Neither changes physical stock.
+A [separate payment test](packets/BUILDER-LINE-BILLING-1.md) settled a charge on a configured
+outgoing request. Both open balances and receivables reached zero. The request used an installed
+configuration with test grants. Next, use posted receipts and shipments to reduce the planning
+quantities, distinguish item base units from freely entered units, and connect the corresponding
+payable path. Keep both end-to-end counts at zero until the stock and accounts reconcile on
+the same owner-created documents.
+
+The [supplier expense test](packets/BUILDER-PAYABLE-PROBE-1.md) settled a separately entered
+CAD 32.47 payable. Generating a stock bill from the incoming request remains unavailable.
+The current generation rule deliberately accepts receivables only. The next stock bill work
+needs to match order and delivery lines before issue, use the receipt clearing account and
+restore the original claim on reversal. The [browser check](packets/BUILDER-DECIMAL-BROWSER-1.md)
+now addresses the renamed line field and checks both primary quantity choices.
+
 **[Stock field selection](packets/ORDER-FIELDS-RUNTIME-1.md) merged in [#289](https://github.com/rainerp-com/2rain-greenfield/pull/289).**
 The released receipt and shipment definitions select their own item, unit and quantity fields.
 The test reconciled seven received and three shipped to four on hand. The supplied document graph
@@ -36,14 +79,19 @@ The focused test verified the stored Item and Location and the approved confirma
 The [confirmed issue](packets/BUILDER-DOCUMENT-ISSUE-1.md) and both cost choices are on main.
 The staff test reduced 20 to 3 and matched the two posted movements. The [cost choice](packets/BUILDER-STOCK-VALUATION-1.md)
 passed signed-in publication and confirmed an issue after recovering the previous release.
-The [planning candidate](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49150062668)
-published two independent open-line plans. The [staff stock list](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49151057783)
+The signed-in authoring of separate incoming and outgoing plans merged in [PR #293](https://github.com/rainerp-com/2rain-greenfield/pull/293). The [staff stock list](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49151057783)
 showed 10 on order and 6 committed, projecting 4 units. Cancelling demand and closing supply
 returned the projection to zero. The [plan definitions](packets/BUILDER-ITEM-PLANS-1.md)
 also work with an [independent header link](packets/BUILDER-DOCUMENT-HEADER-1.md).
 The signed-in test saved a supplier or customer, location, item, quantity and exact unit rate
 on each side. Next, receive or ship against those same lines and reduce the open quantities.
-A manually entered rate does not yet drive posting.
+The [money field](packets/BUILDER-LINE-MONEY-1.md) stores entered amounts and their shared currency.
+The compiler can select one of those fields for invoicing. A [separate billing test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49165778158)
+settled the selected amount with matching journals in a preconfigured test company.
+The signed-in author still needs to configure invoicing and collection.
+The [whole return](packets/BUILDER-STOCK-RETURN-1.md) restored 17 units against the original issue.
+A stock slip alone does not settle a commercial order. Keep the next receiving and shipping
+work tied to the owner-selected lines, remaining quantities and posting roles.
 [Shard 88](packets/BUILDER-PLAN-RUNNER-1.md) runs the staff plans separately after the commercial
 suite hit its time limit. The [combined matrix passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49155630213).
 The restricted pilot writer, signed rollback and both commercial cycles remain open.

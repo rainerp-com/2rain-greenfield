@@ -53,15 +53,40 @@ export function isStaffFieldType(value: unknown): value is StaffFieldType {
   return STAFF_FIELD_TYPES.some((type) => type === value);
 }
 
+// A primary decimal on a document line has a fixed quantity contract.
+// It is not an optional field on a standalone record.
+export const STAFF_LINE_VALUE_TYPES = [
+  ...STAFF_FIELD_TYPES,
+  'exactDecimal',
+] as const;
+export type StaffLineValueType = (typeof STAFF_LINE_VALUE_TYPES)[number];
+export function isStaffLineValueType(
+  value: unknown,
+): value is StaffLineValueType {
+  return STAFF_LINE_VALUE_TYPES.some((type) => type === value);
+}
+
 export const STAFF_LINE_FORMATS = [
   'shortCode',
   'code',
   'exactDecimal',
+  'money',
 ] as const;
 export interface StaffLineReference {
   readonly target: string;
   readonly label: string;
 }
+export const STAFF_STOCK_PLANS = [
+  'supply',
+  'demand',
+  'demandAndTake',
+  'demandAndTakeWithCost',
+] as const;
+export type StaffStockPlan = (typeof STAFF_STOCK_PLANS)[number];
+export function isStaffStockPlan(value: unknown): value is StaffStockPlan {
+  return STAFF_STOCK_PLANS.some((plan) => plan === value);
+}
+
 export interface StaffLineColumn {
   readonly label: string;
   readonly format: (typeof STAFF_LINE_FORMATS)[number];

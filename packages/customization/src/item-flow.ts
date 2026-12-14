@@ -16,8 +16,8 @@ import { z } from 'zod';
  *
  * Slice scope (one line each in the packet record): the lines carry the
  * flow (a header-level flow, the planner's dates and drafts and the `make`
- * link wait for BOM-6b and BOM-7b, which read them); `settled: lineStock`
- * (taken less returned on slips) waits for the read of slips and returns.
+ * link wait for BOM-6b and BOM-7b, which read them). Demand can use
+ * confirmed issues less full returns from the same lines.
  */
 const id = CanonicalIdSchema;
 

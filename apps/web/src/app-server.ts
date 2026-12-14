@@ -1,6 +1,8 @@
 import {
   isStaffFieldType,
+  isStaffLineValueType,
   isStaffLineFormat,
+  isStaffStockPlan,
   type StaffLineColumn,
   type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
@@ -411,11 +413,13 @@ async function handleRequest(
     const fieldType = form.previewType ?? 'text';
     const extra = previewColumns(form);
     const stock = form.previewStock;
+    const progressLabel = form.previewProgress?.trim();
     const document =
       form.previewLines !== undefined && form.previewValue !== undefined
         ? {
             linesLabel: form.previewLines,
             valueLabel: form.previewValue,
+            ...(progressLabel && { progressLabel }),
             ...(extra?.columns.length && { columns: extra.columns }),
             ...(extra?.headerReference && {
               headerReference: extra.headerReference,
@@ -423,8 +427,7 @@ async function handleRequest(
             ...(extra?.reference && { reference: extra.reference }),
             ...(stock === 'take' && { stock: true as const }),
             ...(stock === 'valued' && { stock: 'withCost' as const }),
-            ...(stock === 'supply' && { stock: 'supply' as const }),
-            ...(stock === 'demand' && { stock: 'demand' as const }),
+            ...(isStaffStockPlan(stock) && { stock }),
           }
         : undefined;
     if (
@@ -433,22 +436,30 @@ async function handleRequest(
       url.pathname !== '/' ||
       request.headers[FRAGMENT_REQUEST_HEADER] !== undefined ||
       !sameOriginRequest(request) ||
-      !isStaffFieldType(fieldType) ||
+      !isStaffLineValueType(fieldType) ||
+      (!document && !isStaffFieldType(fieldType)) ||
       !extra ||
       (extra.pairs > 0 && !document) ||
+      (form.previewProgress !== undefined &&
+        (!document ||
+          form.previewProgress.length > 80 ||
+          (progressLabel &&
+            (fieldType !== 'exactDecimal' ||
+              (stock !== 'supply' && stock !== 'demand'))) ||
+          (!progressLabel && !previewOnly))) ||
       (stock !== undefined &&
         ((stock !== 'take' &&
           stock !== 'valued' &&
-          stock !== 'supply' &&
-          stock !== 'demand' &&
+          !isStaffStockPlan(stock) &&
           !(stock === 'off' && previewOnly)) ||
           !document?.reference ||
-          fieldType !== 'number')) ||
+          (fieldType !== 'number' && fieldType !== 'exactDecimal'))) ||
       Object.keys(form).length !==
         (previewOnly ? 2 : 3) +
           (form.previewType === undefined ? 0 : 1) +
           (document ? 2 : 0) +
           (stock === undefined ? 0 : 1) +
+          (form.previewProgress === undefined ? 0 : 1) +
           2 * extra.pairs ||
       (document &&
         (form.previewType === undefined ||
@@ -1302,6 +1313,7 @@ const lineControlNames = [
   'previewLink',
   'previewLinkLabel',
   'previewStock',
+  'previewProgress',
 ];
 function previewColumns(form: Readonly<Record<string, string>>) {
   const columns: StaffLineColumn[] = [];

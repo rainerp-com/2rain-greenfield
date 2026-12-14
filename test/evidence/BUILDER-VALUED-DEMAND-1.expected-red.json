@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "BUILDER-VALUED-DEMAND-1",
+  "entries": [
+    {
+      "name": "priced-demand-cost",
+      "claim": "Keep the chosen cost method on the saved stock action.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "document.stock === 'withCost' || document.stock === 'demandAndTakeWithCost'",
+      "replacement": "document.stock === 'withCost'",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a demand plan can add a separately confirmed stock action on exactly its own lines"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a demand plan can add a separately confirmed stock action on exactly its own lines",
+          "expected": "valued demand must retain the issue and add costing"
+        }
+      ]
+    },
+    {
+      "name": "priced-demand-review",
+      "claim": "Rebuild the same approved method during publication.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "next.costing === 'withCost'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a demand plan can add a separately confirmed stock action on exactly its own lines"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a demand plan can add a separately confirmed stock action on exactly its own lines",
+          "expected": "the chosen valuation cannot be reconstructed"
+        }
+      ]
+    },
+    {
+      "name": "priced-demand-books",
+      "claim": "Explain that posting requires separate company setup for each issue and return action.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "By default, no cost journal is posted. With stock accounting, your company must enable each issue and return action separately.",
+      "replacement": "Confirming any valued slip posts a journal automatically.",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder offers stock only on eligible previews and preserves the explicit choice"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder offers stock only on eligible previews and preserves the explicit choice",
+          "expected": "review must distinguish valuation from posting"
+        }
+      ]
+    },
+    {
+      "name": "priced-demand-offer",
+      "claim": "Only present the option with both planning and costing support.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "stockCostAvailable && plans.includes('demandAndTakeWithCost')",
+      "replacement": "plans.includes('demandAndTakeWithCost')",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder offers stock only on eligible previews and preserves the explicit choice"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder offers stock only on eligible previews and preserves the explicit choice",
+          "expected": "offered a priced plan without stock cost inputs"
+        }
+      ]
+    }
+  ]
+}

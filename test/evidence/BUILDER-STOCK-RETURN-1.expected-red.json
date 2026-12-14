@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "BUILDER-STOCK-RETURN-1",
+  "entries": [
+    {
+      "name": "stock-back-taken",
+      "claim": "Only a confirmed issue is eligible as a return source.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "[original, company, hostId, machines.slip.taken],",
+      "replacement": "[original, company, hostId, machines.slip.ready],",
+      "test": {
+        "files": ["test/postgres/line-stock.test.ts"],
+        "namePattern": "^PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock.test.ts",
+          "name": "a whole return follows the original slip, serializes with the host and restores outstanding quantities",
+          "expected": "an unconfirmed slip is not a return source"
+        }
+      ]
+    },
+    {
+      "name": "stock-back-waiting",
+      "claim": "Only one draft may wait under the host lock.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "if (waiting.length > 0)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/postgres/line-stock.test.ts"],
+        "namePattern": "^PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock.test.ts",
+          "name": "a whole return follows the original slip, serializes with the host and restores outstanding quantities",
+          "expected": "two simultaneous drafts must make one return"
+        }
+      ]
+    },
+    {
+      "name": "stock-back-posted",
+      "claim": "Never return an issue that has already been put back.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "if (posted.rowCount !== 0)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/postgres/line-stock.test.ts"],
+        "namePattern": "^PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock.test.ts",
+          "name": "a whole return follows the original slip, serializes with the host and restores outstanding quantities",
+          "expected": "a returned slip remained available"
+        }
+      ]
+    },
+    {
+      "name": "stock-back-action",
+      "claim": "The panel offers a return only after a confirmed issue.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "compare: state(slipLocal, 'taken'),",
+      "replacement": "compare: state(slipLocal, 'ready'),",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "the optional return panel prepares only a Taken slip and opens its own returns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "the optional return panel prepares only a Taken slip and opens its own returns",
+          "expected": "only a Taken slip can prepare a return"
+        }
+      ]
+    },
+    {
+      "name": "stock-back-source",
+      "claim": "Prepare from the addressed slip, using only its ID.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "steps: [draftStep(ids.putBackOperationId)],",
+      "replacement": "steps: [draftStep(ids.takeOperationId)],",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "the optional return panel prepares only a Taken slip and opens its own returns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "the optional return panel prepares only a Taken slip and opens its own returns",
+          "expected": "the draft must use only the current slip"
+        }
+      ]
+    },
+    {
+      "name": "stock-back-list",
+      "claim": "Show returns for the selected slip only.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "relationId: isReturn ? returnSlip : slipHost,",
+      "replacement": "relationId: isReturn ? returnHost : slipHost,",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "the optional return panel prepares only a Taken slip and opens its own returns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "the optional return panel prepares only a Taken slip and opens its own returns",
+          "expected": "the panel must filter by original slip"
+        }
+      ]
+    },
+    {
+      "name": "stock-back-open",
+      "claim": "Open the selected return for separate confirmation.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "record: { source: 'selected', field: 'recordId' },",
+      "replacement": "record: { source: 'record', field: 'recordId' },",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "the optional return panel prepares only a Taken slip and opens its own returns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "the optional return panel prepares only a Taken slip and opens its own returns",
+          "expected": "open the selected return for confirmation"
+        }
+      ]
+    },
+    {
+      "name": "stock-back-isolation",
+      "claim": "A write with a pre-lock snapshot cannot safely check for waiting slips.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "await requireLineStockIsolation(client);",
+      "replacement": "void client;",
+      "test": {
+        "files": ["test/postgres/line-stock.test.ts"],
+        "namePattern": "^PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock.test.ts",
+          "name": "a whole return follows the original slip, serializes with the host and restores outstanding quantities",
+          "expected": "a stale snapshot was allowed to draft a return"
+        }
+      ]
+    }
+  ]
+}

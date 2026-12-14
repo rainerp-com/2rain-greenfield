@@ -13,9 +13,11 @@ import type { ImportTaskState } from '../../../packages/runtime/src/record-impor
 import type { ReleasedRecordImport } from '../../../packages/canonical-model/src/schemas.js';
 import {
   STAFF_FIELD_TYPES,
+  STAFF_LINE_VALUE_TYPES,
   STAFF_LINE_FORMATS,
-  type StaffFieldType,
+  type StaffLineValueType,
   type StaffLineColumn,
+  type StaffStockPlan,
   type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
@@ -247,17 +249,18 @@ export type SurfaceDataRenderState =
       readonly fieldPreview?: {
         readonly stockAvailable?: true;
         readonly stockCostAvailable?: true;
-        readonly plans?: readonly ('supply' | 'demand')[];
+        readonly plans?: readonly StaffStockPlan[];
         readonly referenceChoices?: readonly StaffLineReference[];
         readonly document?: {
-          readonly stock?: true | 'withCost' | 'supply' | 'demand';
+          readonly stock?: true | 'withCost' | StaffStockPlan;
+          readonly progressLabel?: string;
           readonly headerReference?: StaffLineReference;
           readonly reference?: StaffLineReference;
           readonly linesLabel: string;
           readonly valueLabel: string;
           readonly columns?: readonly StaffLineColumn[];
         };
-        readonly fieldType?: StaffFieldType;
+        readonly fieldType?: StaffLineValueType;
         readonly base: string;
         readonly back: string;
         readonly entityLabel: string;
@@ -1849,9 +1852,10 @@ function listRecordTitle(
     : shortIdentity(record.recordId);
 }
 
-const previewTypeLabels: Record<StaffFieldType, string> = {
+const previewTypeLabels: Record<StaffLineValueType, string> = {
   text: 'Text',
   number: 'Whole number',
+  exactDecimal: 'Decimal (up to 20 whole digits and 9 decimal places)',
   date: 'Date',
   yesNo: 'Yes or no',
 };
@@ -1860,12 +1864,13 @@ const lineFormatLabels: Record<StaffLineColumn['format'], string> = {
   shortCode: 'Case-sensitive code (up to 32 characters)',
   code: 'Case-sensitive code (up to 80 characters)',
   exactDecimal: 'Exact decimal (38 digits, 18 decimal places)',
+  money: 'Money in the record’s currency',
 };
 
 function lineColumnControls(columns: readonly StaffLineColumn[]): string {
   return (
     `<details class="draft-more"${columns.length ? ' open' : ''}><summary>Required fields on each line</summary>` +
-    '<p>Name up to three fields. Leave a name blank to skip that field.</p>' +
+    '<p>Name up to three fields. Leave a name blank to skip that field. Choosing Money adds one required Currency field to the record.</p>' +
     [1, 2, 3]
       .map((slot) => {
         const column = columns[slot - 1];
@@ -1935,6 +1940,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
   const typeName = previewTypeLabels[fieldType].toLowerCase();
+  const requiredValue = fieldType === 'exactDecimal';
   const target = escapeHtml(entityLabel);
   const lines = escapeHtml(document?.linesLabel ?? '');
   const value = escapeHtml(document?.valueLabel ?? '');
@@ -1951,22 +1957,40 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const referenceName = escapeHtml(reference?.label ?? '');
   const referenceType = linkType(reference);
   const stock = document?.stock;
-  const planning = stock === 'supply' || stock === 'demand';
+  const valuedPlan = stock === 'demandAndTakeWithCost';
+  const combined = stock === 'demandAndTake' || valuedPlan;
+  const planning = stock === 'supply' || stock === 'demand' || combined;
   const stockTitle =
     stock === 'supply'
       ? 'Plan incoming stock'
       : stock === 'demand'
         ? 'Plan outgoing stock'
-        : 'Take from stock';
+        : combined
+          ? 'Plan outgoing stock and take from stock'
+          : 'Take from stock';
+  const costReview =
+    'Review moving average cost and any uncovered quantity before confirming. Confirmation freezes known inventory costs. Uncovered quantities remain unpriced. ' +
+    'By default, no cost journal is posted. With stock accounting, your company must enable each issue and return action separately. Missing costs block posting. The confirmation screen shows the effect on inventory and cost of sales. ' +
+    'A full return reverses the original cost without changing customer credits or payments. The cost method is fixed after publication.';
+  const combinedEffect = valuedPlan
+    ? costReview
+    : 'It changes quantities only. No journal entry is created.';
   const stockTerms = planning
-    ? `Each <strong>${referenceName}</strong> line counts its full <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. Close or cancel the record to remove its full quantity. This changes planning only. It does not reserve or move stock.`
+    ? `Each <strong>${referenceName}</strong> line counts its ${combined ? 'remaining' : 'full'} <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. ` +
+      (combined
+        ? `Confirm a separate slip to take stock from <strong>${target}</strong>. The slip can be prepared in any state. ${combinedEffect} A confirmed issue reduces the commitment. A confirmed full return restores demand only while the record is Open. Neither action changes the record’s status. Close or cancel the record to remove any remaining demand.`
+        : 'Close or cancel the record to remove its full quantity. This changes planning only. It does not reserve or move stock.')
     : `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
-      'Confirm each slip to take from stock. Saving the record never moves stock automatically. ' +
+      'Confirm each slip to take from stock. Saving the record never moves stock automatically. You can prepare a full return from a confirmed slip. Stock comes back only after a separate confirmation. ' +
       (stock === 'withCost'
-        ? 'Review moving average cost and any uncovered quantity before confirming. The cost method is fixed after publication.'
+        ? costReview
         : 'This changes quantities only. No journal entry is created.');
+  const progressName = escapeHtml(document?.progressLabel ?? '');
+  const progressTerms = progressName
+    ? `<p>Add a required Unit code to each plan line. Create <strong>${progressName}</strong> with a name and entries for Origin, Quantity and Unit. Confirm counts each entry against the linked line’s ${value} in the same unit. Reopen restores that quantity. This tracks progress separately from the plan status. It does not reduce the stock projection or post stock or money.</p>`
+    : '';
   const stockSummary = stock
-    ? `<p><strong>${stockTitle}.</strong> ${stockTerms}</p>`
+    ? `<p><strong>${stockTitle}.</strong> ${stockTerms}</p>` + progressTerms
     : '';
   const requiredFields = columns
     .filter((column) => column.label.trim())
@@ -1975,6 +1999,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       format,
       description: lineFormatLabels[format],
     }));
+  const money = requiredFields.some((column) => column.format === 'money');
   switch (context.slot.slot) {
     case 'modeSwitch':
       return (
@@ -1998,6 +2023,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         return (
           `<section class="panel"><h2>${name}</h2><dl class="record-fields">` +
           '<div><dt>Name</dt><dd>Required text</dd></div>' +
+          (money
+            ? '<div><dt>Currency</dt><dd>Required for all money fields</dd></div>'
+            : '') +
           `<div><dt>${target}</dt><dd>Required link</dd></div>` +
           (headerReference
             ? `<div><dt>${headerName}</dt><dd>Required link to ${headerType}</dd></div>`
@@ -2006,7 +2034,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           `<h3>${lines}</h3><dl class="record-fields">` +
           '<div><dt>Line number</dt><dd>Whole number</dd></div>' +
           '<div><dt>Description</dt><dd>Required text</dd></div>' +
-          `<div><dt>${value}</dt><dd>Optional ${typeName}</dd></div>` +
+          `<div><dt>${value}</dt><dd>${requiredValue ? 'Required' : 'Optional'} ${typeName}</dd></div>` +
           (reference
             ? `<div><dt>${referenceName}</dt><dd>Required link to ${referenceType}</dd></div>`
             : '') +
@@ -2017,7 +2045,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             )
             .join('') +
           '</dl>' +
-          (stock ? `<h3>${stockTitle}</h3><p>${stockTerms}</p>` : '') +
+          (stock
+            ? `<h3>${stockTitle}</h3><p>${stockTerms}</p>` + progressTerms
+            : '') +
           '</section>'
         );
       return (
@@ -2040,16 +2070,19 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         '</dl></section>'
       );
     case 'properties': {
-      const options = STAFF_FIELD_TYPES.map(
-        (type) =>
-          `<option value="${type}"${type === fieldType ? ' selected' : ''}>${previewTypeLabels[type]}</option>`,
-      ).join('');
+      const options = (types: readonly StaffLineValueType[]) =>
+        types
+          .map(
+            (type) =>
+              `<option value="${type}"${type === fieldType ? ' selected' : ''}>${previewTypeLabels[type]}</option>`,
+          )
+          .join('');
       const previewBase = `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">`;
       const fieldForm =
         '<h2>New field</h2>' +
         `<form method="post">${previewBase}` +
         `<label>Field name<input name="previewLabel" maxlength="80" required value="${name}"></label>` +
-        `<label>Field type<select name="previewType">${options}</select></label>` +
+        `<label>Field type<select name="previewType">${options(STAFF_FIELD_TYPES)}</select></label>` +
         '<button type="submit">Preview</button></form>';
       const documentForm =
         `<p>Create a record type for your company. Each record needs a name and a link to ${target}. Each line needs a description.</p>` +
@@ -2057,8 +2090,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         `<label>Record type name<input name="previewLabel" maxlength="80" required value="${document ? name : ''}"></label>` +
         referenceControls('header', referenceChoices, headerReference) +
         `<label>Line table name<input name="previewLines" maxlength="80" required value="${lines}"></label>` +
-        `<label>Optional line field<input name="previewValue" maxlength="80" required value="${value}"></label>` +
-        `<label>Line field type<select name="previewType">${options}</select></label>` +
+        `<label>Line field name<input name="previewValue" maxlength="80" required value="${value}"></label>` +
+        `<label>Line field type<select name="previewType">${options(STAFF_LINE_VALUE_TYPES)}</select></label><p>A decimal is required on each line. Other line field types here are optional.</p>` +
         lineColumnControls(columns) +
         referenceControls('line', referenceChoices, reference) +
         (stockAvailable && reference && !invalid
@@ -2073,15 +2106,27 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 (plans.includes('demand')
                   ? `<option value="demand"${stock === 'demand' ? ' selected' : ''}>Plan outgoing stock · Committed</option>`
                   : '') +
+                (plans.includes('demandAndTake')
+                  ? `<option value="demandAndTake"${stock === 'demandAndTake' ? ' selected' : ''}>Plan outgoing stock · Take on confirmation</option>`
+                  : '') +
+                (stockCostAvailable && plans.includes('demandAndTakeWithCost')
+                  ? `<option value="demandAndTakeWithCost"${valuedPlan ? ' selected' : ''}>Plan outgoing stock · Take at moving average cost</option>`
+                  : '') +
                 '</select></label>'
               : `<label><input type="checkbox" name="previewStock" value="take"${stock ? ' checked' : ''}> Take from stock</label>`) +
             (stock ? `<p>${stockTerms}</p>` : '') +
+            (planning && !combined && requiredValue
+              ? `<label>Progress record name (optional)<input name="previewProgress" maxlength="80" value="${progressName}"></label><p>To track partial quantities, name a second record type. This adds a required Unit code to the plan lines.</p>`
+              : '') +
             '<p>Preview again after changing this choice.</p>'
           : referenceChoices.length
             ? '<p>Preview the record to see whether its lines can take from stock.</p>'
             : '') +
         '<button type="submit">Preview record</button></form>';
       const reviewedType =
+        (progressName
+          ? `<input type="hidden" name="previewProgress" value="${progressName}">`
+          : '') +
         (planning
           ? `<input type="hidden" name="previewStock" value="${stock}">`
           : stock === 'withCost'
@@ -2110,7 +2155,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           (headerReference
             ? ` and a required ${headerName} link to ${headerType} on each record`
             : '') +
-          ` with ${lines} and ${value} (${typeName})` +
+          (money
+            ? ' and a required Currency field for all money amounts'
+            : '') +
+          ` with ${lines} and ${requiredValue ? 'required ' : ''}${value} (${typeName})` +
           (requiredFields.length
             ? ' plus required fields ' +
               requiredFields.map((column) => column.name).join(', ')
@@ -2146,7 +2194,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     case 'publishDiff':
       if (document)
         return label && !invalid
-          ? `<section class="panel"><h2>Proposed change</h2><p>Create ${name} with a required name and a required link to ${target}. Add the ${lines} table with a line number, required description and optional ${value} (${typeName}) on each line.</p>` +
+          ? `<section class="panel"><h2>Proposed change</h2><p>Create ${name} with a required name and a required link to ${target}. Add the ${lines} table with a line number, required description and ${requiredValue ? 'required' : 'optional'} ${value} (${typeName}) on each line.</p>` +
+              (money
+                ? '<p>Each record requires one Currency. All money amounts on its lines use that currency.</p>'
+                : '') +
               (headerReference
                 ? `<p>Each record also requires a <strong>${headerName}</strong> link to ${headerType}.</p>`
                 : '') +

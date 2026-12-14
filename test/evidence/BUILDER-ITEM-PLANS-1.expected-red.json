@@ -6,7 +6,7 @@
       "name": "plans-direction",
       "claim": "Incoming adds supply and outgoing adds demand.",
       "file": "packages/customization/src/linked-document-draft.ts",
-      "original": "direction: document.stock,",
+      "original": "direction: combined ? 'demand' : document.stock,",
       "replacement": "direction: 'demand',",
       "test": {
         "files": ["test/unit/customization.test.ts"],
