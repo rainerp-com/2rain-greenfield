@@ -30,7 +30,7 @@ export async function receivePricedStock(
   assert.equal(role.outcome, 'succeeded', JSON.stringify(role));
 
   const quantity = '10';
-  const unitCost = '2.50';
+  const unitCost = '2.5';
   const order = await purchaseOrder(
     world,
     supplier,
