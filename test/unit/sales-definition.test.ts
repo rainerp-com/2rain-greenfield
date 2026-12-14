@@ -2242,7 +2242,7 @@ test('released receipt cost pins one nullable decimal and refuses crossed roles'
 });
 
 import { costReads } from '../../packages/compiler/src/document-stock-dependencies.js';
-import costInputs from '../../packages/canonical-model/src/stock-cost-inputs.json' with { type: 'json' };
+import costInputs from '../../packages/canonical-model/src/stock-cost-inputs.json';
 import { stockCostColumns } from '../../packages/postgres-provider/src/document-stock-cost-inputs.js';
 import { hasStockCostInputs } from '../../packages/customization/src/line-stock.js';
 import { orderStockFieldId } from '../../packages/canonical-model/src/order-action.js';
