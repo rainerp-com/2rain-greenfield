@@ -1,6 +1,6 @@
 # BUILDER-VALUED-DEMAND-1 — Choose moving average cost on outgoing plans
 
-Status: Local checks passed. Hosted checks pending.
+Status: Merged in [PR #297](https://github.com/rainerp-com/2rain-greenfield/pull/297) at `748a65b89`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49206429309).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49202511923
 
 ## Claims
