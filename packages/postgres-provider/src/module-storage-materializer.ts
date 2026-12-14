@@ -6773,8 +6773,9 @@ async function rebuildSearchKey(
  * LIST-SEARCH-TYPO T1: the log triggers, generated next to the key for the
  * same segments (the v1 vocabulary ones). Arguments: the table, the company
  * column ('' for the nil company; the master's own id), then (column, tag)
- * pairs. Row triggers; the update one is UPDATE OF the segment columns, so
- * an update that does not set them (an archive, a move, a status or an amount
+ * pairs. Insert: per statement with a transition table, so a bulk load logs
+ * each new word once. Update: per row, UPDATE OF the segment columns, so an
+ * update that does not set them (an archive, a move, a status or an amount
  * change) never calls the function.
  */
 function searchVocabularyTriggers(
@@ -6801,7 +6802,10 @@ function searchVocabularyTriggers(
     .map((column) => quoted(column))
     .join(', ');
   return (['insert', 'update'] as const).map((event) => ({
-    definition: `CREATE TRIGGER ${SEARCH_VOCABULARY_TRIGGER_PREFIX}${event} AFTER ${event === 'update' ? `UPDATE OF ${columns}` : 'INSERT'} ON north_star_module.${quoted(entity.physicalTableName)} FOR EACH ROW EXECUTE FUNCTION north_star_internal.search_vocab_log(${argumentsSql})`,
+    definition:
+      event === 'insert'
+        ? `CREATE TRIGGER ${SEARCH_VOCABULARY_TRIGGER_PREFIX}insert AFTER INSERT ON north_star_module.${quoted(entity.physicalTableName)} REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log(${argumentsSql})`
+        : `CREATE TRIGGER ${SEARCH_VOCABULARY_TRIGGER_PREFIX}update AFTER UPDATE OF ${columns} ON north_star_module.${quoted(entity.physicalTableName)} FOR EACH ROW EXECUTE FUNCTION north_star_internal.search_vocab_log(${argumentsSql})`,
     name: `${SEARCH_VOCABULARY_TRIGGER_PREFIX}${event}`,
     tableName: entity.physicalTableName,
   }));

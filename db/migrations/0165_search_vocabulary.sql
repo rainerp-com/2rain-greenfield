@@ -110,28 +110,50 @@ $search_deletes_v1$;
 REVOKE ALL ON FUNCTION north_star_internal.search_words_v1(text),
   north_star_internal.search_deletes_v1(text) FROM PUBLIC;
 
--- The log trigger: AFTER INSERT and AFTER UPDATE OF the segment columns, per
--- row, so an update that does not set them (an archive, a move, a status or an
--- amount change) never calls it.
--- Arguments, fixed by the materializer: the table, the company column ('' for
--- the nil company), then (column, segment tag) pairs of the v1 vocabulary
--- segments. Appends only the (word, tag) pairs the committed vocabulary does not
--- hold (an MVCC read, no lock) and, on update, that the row's old value did not
--- already hold, under the written row's own tenant, which its table's row-level
--- security already admitted. Static statements only: plpgsql keeps their plans
--- per table. Definer rights: no application role holds a grant on the log.
+-- The log trigger. AFTER INSERT per statement, with the new rows as a
+-- transition table, so a bulk load logs each new word once. AFTER UPDATE OF the
+-- segment columns per row, so an update that does not set them (an archive, a
+-- move, a status or an amount change) never calls it, and one that does logs
+-- only words the row's old value did not hold. Arguments, fixed by the
+-- materializer: the table, the company column ('' for the nil company), then
+-- (column, segment tag) pairs of the v1 vocabulary segments. Appends only the
+-- (word, tag) pairs the committed vocabulary does not hold (an MVCC read, no
+-- lock), under the written rows' own tenant, which their table's row-level
+-- security already admitted. Definer rights: no application role holds a grant
+-- on the log.
 CREATE FUNCTION north_star_internal.search_vocab_log()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS $search_vocab_log$ DECLARE
-  doc jsonb; prior jsonb; company uuid; tags text[] := '{}'; vals text[] := '{}';
-  olds text[] := '{}'; i integer; new_tags text[]; new_words text[]; BEGIN
+  company text; parts text[] := '{}'; doc jsonb; prior jsonb; row_company uuid;
+  tags text[] := '{}'; vals text[] := '{}'; olds text[] := '{}'; i integer;
+  new_tags text[]; new_words text[]; BEGIN
   IF TG_NARGS < 4 OR TG_NARGS % 2 <> 0 OR TG_ARGV[0] IS DISTINCT FROM TG_TABLE_NAME
-     OR TG_TABLE_SCHEMA <> 'north_star_module' OR TG_LEVEL <> 'ROW' THEN
+     OR TG_TABLE_SCHEMA <> 'north_star_module'
+     OR (TG_OP, TG_LEVEL) NOT IN (('INSERT', 'STATEMENT'), ('UPDATE', 'ROW')) THEN
     RAISE EXCEPTION 'SEARCH_VOCAB_TRIGGER_ARGUMENTS' USING ERRCODE = 'P0001'; END IF;
-  doc := to_jsonb(NEW);
-  IF TG_OP = 'UPDATE' THEN prior := to_jsonb(OLD); END IF;
-  company := CASE WHEN TG_ARGV[1] = '' THEN '00000000-0000-0000-0000-000000000000'::uuid
-                  ELSE (doc ->> TG_ARGV[1])::uuid END;
+  IF TG_OP = 'INSERT' THEN
+    company := CASE WHEN TG_ARGV[1] = '' THEN '''00000000-0000-0000-0000-000000000000''::uuid'
+                    ELSE format('r.%I', TG_ARGV[1]) END;
+    FOR i IN 1 .. TG_NARGS / 2 - 1 LOOP
+      parts := parts || format(
+        'SELECT r.tenant_id, r.environment_id, %s AS company_id, %L::text COLLATE "C" AS tag, w.word
+           FROM new_rows AS r
+           CROSS JOIN LATERAL north_star_internal.search_words_v1(left(r.%I::text, 500)) AS w(word)',
+        company, TG_ARGV[2 * i + 1], TG_ARGV[2 * i]); END LOOP;
+    EXECUTE format(
+      'INSERT INTO north_star_internal.search_vocab_pending (tenant_id, environment_id, entity, company_id, tag, word)
+       SELECT DISTINCT c.tenant_id, c.environment_id, %L, c.company_id, c.tag, c.word
+         FROM (%s) AS c
+        WHERE (SELECT true FROM north_star_internal.search_vocab AS v
+               WHERE v.tenant_id = c.tenant_id AND v.environment_id = c.environment_id
+                 AND v.entity = %L AND v.company_id = c.company_id
+                 AND v.del = c.word AND v.tag = c.tag AND v.word = c.word LIMIT 1) IS NULL',
+      TG_ARGV[0], array_to_string(parts, ' UNION ALL '), TG_ARGV[0]);
+    RETURN NULL; END IF;
+  -- One updated row: static statements, so plpgsql keeps their plans per table.
+  doc := to_jsonb(NEW); prior := to_jsonb(OLD);
+  row_company := CASE WHEN TG_ARGV[1] = '' THEN '00000000-0000-0000-0000-000000000000'::uuid
+                     ELSE (doc ->> TG_ARGV[1])::uuid END;
   FOR i IN 1 .. TG_NARGS / 2 - 1 LOOP
     tags := tags || TG_ARGV[2 * i + 1];
     vals := vals || (doc ->> TG_ARGV[2 * i]);
@@ -140,15 +162,15 @@ SET search_path = pg_catalog, pg_temp AS $search_vocab_log$ DECLARE
     FROM (SELECT DISTINCT s.tag COLLATE "C" AS tag, w.word
             FROM unnest(tags, vals, olds) AS s(tag, val, old)
             CROSS JOIN LATERAL north_star_internal.search_words_v1(left(s.val, 500)) AS w(word)
-           WHERE (s.old IS NULL OR w.word NOT IN (
-                   SELECT o.word FROM north_star_internal.search_words_v1(left(s.old, 500)) AS o(word)))) AS c
+           WHERE s.old IS NULL OR w.word NOT IN (
+                   SELECT o.word FROM north_star_internal.search_words_v1(left(s.old, 500)) AS o(word))) AS c
    WHERE (SELECT true FROM north_star_internal.search_vocab AS v
            WHERE v.tenant_id = NEW.tenant_id AND v.environment_id = NEW.environment_id
-             AND v.entity = TG_ARGV[0] AND v.company_id = company
+             AND v.entity = TG_ARGV[0] AND v.company_id = row_company
              AND v.del = c.word AND v.tag = c.tag AND v.word = c.word LIMIT 1) IS NULL;
   IF new_words IS NOT NULL THEN
     INSERT INTO north_star_internal.search_vocab_pending (tenant_id, environment_id, entity, company_id, tag, word)
-    SELECT NEW.tenant_id, NEW.environment_id, TG_ARGV[0], company, f.tag, f.word
+    SELECT NEW.tenant_id, NEW.environment_id, TG_ARGV[0], row_company, f.tag, f.word
       FROM unnest(new_tags, new_words) AS f(tag, word); END IF;
   RETURN NULL; END
 $search_vocab_log$;

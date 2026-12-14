@@ -132,7 +132,7 @@ await withEphemeralPostgres(
       for (const event of ['INSERT', 'UPDATE'])
         await pool.query(
           `CREATE TRIGGER nsm_search_vocab_${event.toLowerCase()} AFTER ${event === 'UPDATE' ? 'UPDATE OF perf_city, perf_name, perf_street' : event}
-             ON north_star_module.${TABLE} FOR EACH ROW EXECUTE FUNCTION north_star_internal.search_vocab_log(
+             ON north_star_module.${TABLE} ${event === 'UPDATE' ? 'FOR EACH ROW' : 'REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT'} EXECUTE FUNCTION north_star_internal.search_vocab_log(
                '${TABLE}', 'legal_entity_id', 'perf_city', '${TAGS.city}',
                'perf_name', '${TAGS.name}', 'perf_street', '${TAGS.street}')`,
         );
