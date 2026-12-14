@@ -2459,6 +2459,15 @@ function lineStockSentences(
       to.entities.find((entity) => entity.entityId === hostId)?.label ?? hostId,
     );
     const takeLabel = String(take.label);
+    const limit = ((take.lineStock as Json).host as Json).limitPerSlip;
+    if (limit) {
+      const label = String(
+        to.fields?.find((f) => f.fieldId === limit)?.label ?? limit,
+      );
+      out.push(
+        `Each slip takes up to "${label}" from each line of "${host}", never more than the quantity remaining. Enter a positive limit. Returning a slip puts back its full quantity.`,
+      );
+    }
     const guarded = (to.stateMachines ?? []).some(
       (machine) => (machine.entity as Json).targetId === hostId,
     );

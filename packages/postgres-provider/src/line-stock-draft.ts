@@ -28,6 +28,7 @@ import {
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
   lineStockPosition,
+  limitedSlipQuantity,
   type LineStockBinding,
   type LineStockHostLine,
   type LineStockSlipLine,
@@ -356,12 +357,16 @@ async function draftTake(
   const unit = binding.host.unit
     ? `l.${storage.column(line, binding.host.unit)}::text`
     : 'NULL::text';
+  const limit = binding.host.limitPerSlip
+    ? `trim_scale(l.${storage.column(line, binding.host.limitPerSlip)})::text`
+    : 'NULL::text';
   const lines = await client.query<{
     id: string;
     number: string;
     item: string | null;
     stocked: boolean;
     quantity: string | null;
+    limit_per_slip: string | null;
     location: string | null;
     unit: string | null;
     base_unit: string | null;
@@ -372,6 +377,7 @@ async function draftTake(
             l.${storage.relation(line, binding.host.item)}::text AS item,
             COALESCE(i.${itemColumn(names.itemPolicy)} = $2, false) AS stocked,
             trim_scale(l.${storage.column(line, binding.host.quantity)})::text AS quantity,
+            ${limit} AS limit_per_slip,
             ${lineLocation} AS location,
             ${unit} AS unit,
             i.${itemColumn(names.itemBaseUnit)}::text AS base_unit,
@@ -435,7 +441,12 @@ async function draftTake(
   const toTake = position.lines.flatMap((p) => {
     if (p.status.kind !== 'toTake') return [];
     const row = lines.rows.find((r) => r.id === p.lineId)!;
-    return [{ ...row, outstanding: p.status.quantity }];
+    const quantity = binding.host.limitPerSlip
+      ? limitedSlipQuantity(p.status.quantity, row.limit_per_slip)
+      : p.status.quantity;
+    if (quantity === null)
+      return refuse(`Line ${row.number} needs a positive quantity per slip.`);
+    return [{ ...row, outstanding: quantity }];
   });
   if (toTake.length === 0)
     refuse(`Nothing on this record is left to take from stock.`);

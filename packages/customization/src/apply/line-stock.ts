@@ -73,6 +73,8 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
   lines: 'Choose a lines table of this record type.',
   item: 'Choose a link on these lines to an Item.',
   quantity: 'Choose a number field on these lines for how many are used.',
+  limitPerSlip:
+    'Choose a separate required decimal on these lines for the maximum per slip. It must fit the quantity precision.',
   location:
     'Choose a link to a Location on the lines or on the record, for where stock comes from.',
   unit: 'Choose a text or choice field on these lines for the unit.',
@@ -169,6 +171,19 @@ export function declareLineStock(
     quantityType.kind === 'exactDecimalFieldType'
       ? Number(quantityType.scale)
       : 0;
+  if (patch.limitPerSlip !== undefined) {
+    const limit = fields.find((f) => f.fieldId === patch.limitPerSlip);
+    const type = limit?.fieldType as Json | undefined;
+    if (
+      patch.limitPerSlip === patch.quantity ||
+      !active(limit) ||
+      limit.presence !== 'required' ||
+      targetOf(limit.entity) !== lineEntityId ||
+      type?.kind !== 'exactDecimalFieldType' ||
+      !(Number(type.scale) <= scale)
+    )
+      return invalid(LINE_STOCK_SENTENCES.limitPerSlip);
+  }
   // ---- L5
   if (
     !link(
@@ -682,6 +697,9 @@ function mint(
         lines: patch.lines,
         item: patch.item,
         quantity: patch.quantity,
+        ...(patch.limitPerSlip !== undefined && {
+          limitPerSlip: patch.limitPerSlip,
+        }),
         ...(patch.unit === undefined ? {} : { unit: patch.unit }),
         location: { on: patch.location.on, relation: patch.location.link },
         reopenMoves: reopenMoves(work, patch.recordType),

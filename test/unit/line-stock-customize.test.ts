@@ -32,6 +32,8 @@ import {
 import { LINE_STOCK_SENTENCES } from '../../packages/customization/src/apply/line-stock.js';
 import {
   LINE_STOCK_OPERATION_READER,
+  hasLineStockLimit,
+  limitedSlipQuantity,
   lineStockDeclarationProblem,
   lineStockPosition,
 } from '../../packages/canonical-model/src/line-stock.js';
@@ -537,6 +539,96 @@ const slipLine = (
   hostLineId,
   itemId: over.itemId ?? 'hose',
   quantity,
+});
+
+test('a slip takes at most the stored limit and only the exact remainder', () => {
+  assert.equal(
+    limitedSlipQuantity('10000000000.000000002', '10000000000.000000001'),
+    '10000000000.000000001',
+    'the slip exceeded its exact line limit',
+  );
+  const remaining = lineStockPosition(
+    [hostLine('a', '6.000000001')],
+    [slipLine('a', '4')],
+  );
+  assert.equal(
+    limitedSlipQuantity(remaining.lines[0]!.outstanding, '4'),
+    '2.000000001',
+    'the slip exceeded the exact remaining demand',
+  );
+  for (const limit of [null, '0', '-1', '0.0000000001', 'NaN', '1e3', '']) {
+    assert.equal(
+      limitedSlipQuantity('5', limit),
+      null,
+      'a missing or invalid limit admitted a stock issue',
+    );
+  }
+});
+
+test('a slip limit must be a distinct required decimal on the source line and fit the slip', () => {
+  const a = repairOrder();
+  const guardable = guardableMachineIds(a as never);
+  const { takeOperationId } = deriveLineStockIds(ent('repair_order_lines'));
+  const stock = operation(a, takeOperationId)!.lineStock as { host: Row };
+  const fields = rows(a, 'fields');
+  const limit = structuredClone(
+    fields.find((f) => f.fieldId === stock.host.quantity)!,
+  );
+  limit.fieldId = fld('repair_order_lines_batch');
+  limit.presence = 'required';
+  fields.push(limit);
+  assert.equal(hasLineStockLimit(a), false);
+  assert.ok(
+    !postingOperationReaderFloors(a).includes(120),
+    'a prior stock release changed reader floors',
+  );
+  stock.host.limitPerSlip = limit.fieldId;
+  assert.ok(
+    postingOperationReaderFloors(a).includes(120),
+    'a reader that takes all stock could ignore a slip limit',
+  );
+  assert.equal(
+    hasLineStockLimit(a),
+    true,
+    'a limited operation must request the new reader',
+  );
+  const check = () => lineStockDeclarationProblem(a, guardable)?.reason;
+  assert.equal(check(), undefined);
+  const reason = 'lineStock.limitPerSlip';
+  limit.presence = 'optional';
+  assert.equal(check(), reason, 'optional slip limit admitted');
+  limit.presence = 'required';
+  const decimal = limit.fieldType as Row;
+  limit.fieldType = { kind: 'integerFieldType' };
+  assert.equal(check(), reason, 'nondecimal slip limit admitted');
+  limit.fieldType = decimal;
+  decimal.scale = 3;
+  assert.equal(
+    check(),
+    reason,
+    'slip limit admitted finer precision than requested quantity',
+  );
+  decimal.scale = 2;
+  limit.lifecycle = 'retired';
+  assert.equal(check(), reason, 'retired slip limit admitted');
+  limit.lifecycle = 'active';
+  const source = limit.entity;
+  limit.entity = { targetId: SLIP_LINES };
+  assert.equal(check(), reason, 'slip limit from another line admitted');
+  limit.entity = source;
+  const request = fields.find((f) => f.fieldId === stock.host.quantity)!;
+  request.presence = 'required';
+  stock.host.limitPerSlip = stock.host.quantity;
+  assert.equal(check(), reason, 'the requested quantity doubled as its limit');
+  stock.host.limitPerSlip = limit.fieldId;
+  assert.equal(check(), undefined);
+  const slip = fields.find((f) => f.fieldId === EXPECTED_ISSUE.roles.quantity)!;
+  (slip.fieldType as Row).scale = 1;
+  assert.equal(
+    check(),
+    reason,
+    'the slip could round up the remaining request',
+  );
 });
 
 test('§4.3: outstanding is the line quantity less what Taken slips hold, returns subtracted (C2)', () => {

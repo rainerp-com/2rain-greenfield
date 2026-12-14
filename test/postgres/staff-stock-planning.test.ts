@@ -612,48 +612,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
         '6.125',
         'product',
       );
-      const check = async (onOrder: number, committed: number, onHand = 0) => {
-        const page = await visit(
-          '/?' +
-            new URLSearchParams({
-              surface: ns + 'surface.item_stock_list',
-              [ns + 'parameter.item_stock_list_legal_entity_scope']: f.company,
-            }),
-        );
-        assert.equal(page.status, 200, 'stock list unavailable');
-        const row = [
-          ...page.html.matchAll(
-            /<tr data-compact-card="true" data-record-id="([^"]+)">([\s\S]*?)<\/tr>/gu,
-          ),
-        ].find((m) => m[1] === item);
-        assert.ok(row, 'the stock list omitted the chosen item');
-        const cells = Object.fromEntries(
-          [
-            ...row[2]!.matchAll(
-              /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
-            ),
-          ].map((m) => [m[1]!, m[2]!.replace(/<[^>]+>/gu, '').trim()]),
-        );
-        for (const [column, value] of Object.entries({
-          'On order': onOrder,
-          Committed: committed,
-          Projected: onHand + onOrder - committed,
-        })) {
-          const cell = cells[column];
-          assert.ok(
-            cell && /^-?[\d,]+(?:\.\d+)?$/u.test(cell),
-            'missing numeric stock column ' +
-              column +
-              ' ' +
-              JSON.stringify(cells).slice(0, 540),
-          );
-          assert.equal(
-            Number(cell.replaceAll(',', '')),
-            value,
-            'wrong ' + column + ' on the signed-in stock list',
-          );
-        }
-      };
+      const check = stockList(f, visit, item);
       await check(0, 0);
       await invoke(incoming + '_action_open', {
         recordId: supply.recordId,
@@ -927,6 +886,56 @@ test('an owner publishes independent supply and demand plans through signed-in d
   );
 });
 
+function stockList(
+  f: BrowserStaffFixture,
+  visit: ReturnType<typeof transport>,
+  item: string,
+) {
+  const ns = 'northstar.app:';
+  return async (onOrder: number, committed: number, onHand = 0) => {
+    const page = await visit(
+      '/?' +
+        new URLSearchParams({
+          surface: ns + 'surface.item_stock_list',
+          [ns + 'parameter.item_stock_list_legal_entity_scope']: f.company,
+        }),
+    );
+    assert.equal(page.status, 200, 'stock list unavailable');
+    const row = [
+      ...page.html.matchAll(
+        /<tr data-compact-card="true" data-record-id="([^"]+)">([\s\S]*?)<\/tr>/gu,
+      ),
+    ].find((m) => m[1] === item);
+    assert.ok(row, 'the stock list omitted the chosen item');
+    const cells = Object.fromEntries(
+      [
+        ...row[2]!.matchAll(
+          /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
+        ),
+      ].map((m) => [m[1]!, m[2]!.replace(/<[^>]+>/gu, '').trim()]),
+    );
+    for (const [column, value] of Object.entries({
+      'On order': onOrder,
+      Committed: committed,
+      Projected: onHand + onOrder - committed,
+    })) {
+      const cell = cells[column];
+      assert.ok(
+        cell && /^-?[\d,]+(?:\.\d+)?$/u.test(cell),
+        'missing numeric stock column ' +
+          column +
+          ' ' +
+          JSON.stringify(cells).slice(0, 540),
+      );
+      assert.equal(
+        Number(cell.replaceAll(',', '')),
+        value,
+        'wrong ' + column + ' on the signed-in stock list',
+      );
+    }
+  };
+}
+
 async function planningSession(f: BrowserStaffFixture) {
   const { pool, review, realm } = f;
   assert.ok(review);
@@ -1061,15 +1070,27 @@ test('a signed-in owner publishes a demand plan that posts and reverses its conf
         previewValue: 'Requested',
         previewType: 'exactDecimal',
         previewStock: 'demandAndTakeWithCost',
+        previewStockLimit: 'Batch size',
       });
       const proposal = await visit(builder, form);
       assert.equal(proposal.status, 200, 'expected a priced issue proposal');
       form.set('previewSave', field(proposal.html, 'previewSave'));
+      const changedLimit = async () => {
+        const changed = new URLSearchParams(form);
+        changed.set('previewStockLimit', 'Other limit');
+        assert.equal(
+          (await visit(builder, changed)).status,
+          409,
+          'the signed proposal accepted a changed stock limit',
+        );
+      };
+      await changedLimit();
       const saved = await visit(builder, form);
       assert.equal(saved.status, 200, 'expected a saved plan');
       form.delete('previewSave');
       const token = field(saved.html, 'previewReview');
       form.set('previewReview', token);
+      await changedLimit();
       const sent = await visit(builder, form);
       assert.equal(sent.status, 200);
       assert.match(sent.html, /Sent for review/u);
@@ -1109,6 +1130,7 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
         'lines_read',
         'lines_create',
         'action_open',
+        'action_close',
       ]) {
         await grant(ns + 'permission.' + local + '_' + suffix);
       }
@@ -1130,18 +1152,49 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
         number: 'C-01',
         name: 'Customer A',
       });
-      const recordId = await create(
-        local,
-        { name: 'Order 1' },
-        { location: f.locationId, customer },
+      const check = stockList(f, visit, item);
+      const open = async (name: string, batch: string) => {
+        const recordId = await create(
+          local,
+          { name },
+          { location: f.locationId, customer },
+        );
+        const lineId = await create(
+          local + '_lines',
+          {
+            description: 'Six pieces',
+            line_number: '1',
+            requested: '6',
+            batch_size: batch,
+          },
+          { parent: recordId, product: item },
+        );
+        await invoke(local + '_action_open', { recordId, expectedRevision: 1 });
+        await check(0, 6, 10);
+        return { recordId, lineId };
+      };
+      const complete = await open('Order 1', '8');
+      await staffBookedIssue(f, handle, item, complete.recordId, stock, books);
+      await check(0, 6, 10);
+      await invoke(local + '_action_close', {
+        recordId: complete.recordId,
+        expectedRevision: 2,
+      });
+      await check(0, 0, 10);
+
+      // Same product and plan. The second line has its own smaller maximum.
+      const split = await open('Order 2', '4');
+      const links = model.relations.filter(
+        (r) =>
+          r.sourceEntity.targetId === stock.slipLineEntityId &&
+          r.targetEntity.targetId === ns + 'entity.' + local + '_lines',
       );
-      await create(
-        local + '_lines',
-        { description: 'Six pieces', line_number: '1', requested: '6' },
-        { parent: recordId, product: item },
-      );
-      await invoke(local + '_action_open', { recordId, expectedRevision: 1 });
-      await staffBookedIssue(f, handle, item, recordId, stock, books);
+      assert.equal(links.length, 1);
+      await staffBookedIssue(f, handle, item, split.recordId, stock, books, {
+        lineId: split.lineId,
+        sourceLink: links[0]!.relationId,
+        check,
+      });
     },
     { drafts: true, initial },
   );

@@ -5179,3 +5179,97 @@ test('the Builder carries a progress record through both decisions with its unit
     }
   });
 });
+
+test('the Builder keeps the per-line slip limit through both demand decisions', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const target = 'northstar.app:entity.item';
+    const document = {
+      linesLabel: 'Entries',
+      valueLabel: 'Requested',
+      reference: { target, label: 'Material' },
+    };
+    const base = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      label: 'Plan',
+      fieldType: 'exactDecimal' as const,
+      stockAvailable: true as const,
+      stockCostAvailable: true as const,
+      referenceChoices: [{ target, label: 'Item' }],
+    };
+    const offer = { label: base.label, token: 'b'.repeat(64) };
+    for (const stock of ['demand', 'supply', true, 'withCost'] as const) {
+      assert.doesNotMatch(
+        render('properties', { ...base, document: { ...document, stock } }),
+        /previewStockLimit/u,
+        'offered a slip limit outside a combined plan',
+      );
+    }
+    for (const stock of ['demandAndTake', 'demandAndTakeWithCost'] as const) {
+      const plain = {
+        ...base,
+        plans: [stock],
+        document: { ...document, stock },
+      };
+      assert.doesNotMatch(
+        render('properties', { ...plain, fieldType: 'number' }),
+        /previewStockLimit/u,
+      );
+      const [editPlain, savePlain] = render('properties', {
+        ...plain,
+        offer,
+      }).match(/<form method="post">.*?<\/form>/gu)!;
+      assert.match(
+        editPlain!,
+        /name="previewStockLimit" maxlength="80" value=""/u,
+      );
+      assert.doesNotMatch(savePlain!, /previewStockLimit|positive decimal/u);
+      const choice = {
+        ...plain,
+        document: { ...plain.document, stockLimitLabel: 'Limit & <per slip>' },
+      };
+      const terms = (html: string) => {
+        assert.ok(
+          html.includes(
+            'positive decimal in <strong>Limit &amp; &lt;per slip&gt;</strong>',
+          ) &&
+            html.includes(
+              'from each line, capped at the quantity still needed',
+            ) &&
+            html.includes('return puts back the entire selected slip'),
+          'the review must explain the line limit and full slip return',
+        );
+      };
+      const selection = render('selection', choice);
+      assert.match(
+        selection,
+        /<dt>Limit &amp; &lt;per slip&gt;<\/dt><dd>Required positive decimal<\/dd>/u,
+      );
+      terms(selection);
+      terms(render('publishDiff', choice));
+      for (const action of [
+        { offer },
+        { reviewOffer: offer, outcome: 'saved' as const },
+      ]) {
+        const [edit, submit] = render('properties', {
+          ...choice,
+          ...action,
+        }).match(/<form method="post">.*?<\/form>/gu)!;
+        assert.match(
+          edit!,
+          /name="previewStockLimit" maxlength="80" value="Limit &amp; &lt;per slip&gt;"/u,
+        );
+        assert.ok(
+          submit!.includes(
+            'type="hidden" name="previewStockLimit" value="Limit &amp; &lt;per slip&gt;"',
+          ),
+          'the decision lost the slip limit field',
+        );
+        terms(submit!);
+      }
+    }
+  });
+});

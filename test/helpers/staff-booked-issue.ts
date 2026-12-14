@@ -17,6 +17,15 @@ export async function staffBookedIssue(
   recordId: string,
   stock: ReturnType<typeof deriveLineStockIds>,
   books: Awaited<ReturnType<typeof enrolBuilderBooks>>,
+  split?: {
+    lineId: string;
+    sourceLink: string;
+    check: (
+      onOrder: number,
+      committed: number,
+      onHand: number,
+    ) => Promise<void>;
+  },
 ): Promise<void> {
   const { entry, operationGateway, operationMediation } =
     await staffDocumentGateway(f, handle);
@@ -67,18 +76,58 @@ export async function staffBookedIssue(
   };
 
   // Put back names the confirmed slip, never a caller-provided quantity.
-  let source = recordId;
-  for (const stage of ['issue', 'return'] as const) {
-    const issue = stage === 'issue';
-    const draft = await invoke({
+  const take = () =>
+    ({
       schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-      operationId: issue ? stock.takeOperationId : stock.putBackOperationId,
-      input: { recordId: source },
+      operationId: stock.takeOperationId,
+      input: { recordId },
       confirmationGrant: null,
       idempotencyKey: randomUUID(),
-    });
+    }) as const;
+  const post = async (
+    quantity: number,
+    onHandBefore: number,
+    original?: { slip: string; movement: string },
+  ) => {
+    const issue = !original;
+    const stage = issue ? 'issue' : 'return';
+    const draftRequest = original
+      ? {
+          ...take(),
+          operationId: stock.putBackOperationId,
+          input: { recordId: original.slip },
+        }
+      : take();
+    const draft = await invoke(draftRequest);
     const slip = draft.readBack?.recordId;
     assert.ok(slip, 'the signed-in user could not open the prepared ' + stage);
+    if (split && issue) {
+      assert.equal(
+        (await invoke(draftRequest)).readBack?.recordId,
+        slip,
+        'retry prepared a different batch',
+      );
+      await assert.rejects(invoke(take()), {
+        code: 'LINE_STOCK_DRAFT_REFUSED',
+        message: /is waiting/u,
+      });
+      const lines = physicalNameFor('table', stock.slipLineEntityId);
+      const link = (name: string) =>
+        physicalNameFor('column', name + '/target-record-id');
+      const parent = link(
+        stock.slipLineEntityId.replace(':entity.', ':relation.') + '_parent',
+      );
+      const origin = await f.pool.query(
+        `SELECT ${link(split.sourceLink)} AS original FROM north_star_module.${lines}
+         WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND ${parent}=$4`,
+        [...scope.slice(0, 3), slip],
+      );
+      assert.deepEqual(
+        origin.rows,
+        [{ original: split.lineId }],
+        'the batch must refer to its own order line',
+      );
+    }
     const operationId = issue
       ? stock.issueOperationId
       : stock.returnOperationId;
@@ -91,24 +140,35 @@ export async function staffBookedIssue(
           f.company,
         ),
       );
-    await assert.rejects(
-      prepare,
-      { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
-      'publication alone enabled a journal',
-    );
-    await books.enable(operationId);
+    if (!split) {
+      await assert.rejects(
+        prepare,
+        { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
+        'publication alone enabled a journal',
+      );
+      await books.enable(operationId);
+    }
     const { review, grant } = await prepare();
+    if (split && issue)
+      assert.equal(
+        review.rows[0]?.[2],
+        String(quantity),
+        quantity === 4
+          ? 'the first issue must stop at the configured batch size'
+          : 'the second issue must take only the outstanding quantity',
+      );
+    const cents = quantity * 250;
     assert.deepEqual(
       review.rows,
       [
         [
           item,
           f.locationId,
-          '6',
+          String(quantity),
           'EA',
           recordId,
           'complete',
-          issue ? 'CAD -15.00' : 'CAD 15.00',
+          'CAD ' + (issue ? '-' : '') + (cents / 100).toFixed(2),
           '0/1',
         ],
       ],
@@ -121,7 +181,8 @@ export async function staffBookedIssue(
         : /Restore inventory and reverse the original cost of sales/u,
       'the signed-in review omitted the journal direction',
     );
-    await onHand(issue ? '10' : '4');
+    await onHand(String(onHandBefore));
+    await split?.check(0, onHandBefore - 4, onHandBefore);
     const request = {
       schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
       operationId,
@@ -136,19 +197,53 @@ export async function staffBookedIssue(
       posted.trust,
       'retry created a second stock transaction',
     );
-    await onHand(issue ? '4' : '10');
+    const delta = issue ? -quantity : quantity;
+    const after = onHandBefore + delta;
+    await onHand(String(after));
+    await split?.check(0, after - 4, after);
     const movement = await f.pool.query<{ movement_id: string }>(
       `SELECT movement_id FROM platform.inventory_movement_facts
        WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3 AND item_id=$4 AND location_id=$5
          AND source_record_id=$6 AND cost_object_record_id=$7 AND operation_id=$8 AND quantity_delta=$9`,
-      [...scope, slip, recordId, operationId, issue ? '-6' : '6'],
+      [...scope, slip, recordId, operationId, String(delta)],
     );
     assert.equal(
       movement.rowCount,
       1,
       'expected one movement linked to the published plan',
     );
-    await books.check(stage, movement.rows[0]!.movement_id);
-    source = slip;
+    const id = movement.rows[0]!.movement_id;
+    await books.check(
+      stage,
+      id,
+      split
+        ? {
+            amount: String(cents),
+            balance: String(after * 250),
+            ...(original ? { reverses: original.movement } : {}),
+          }
+        : undefined,
+    );
+    return { slip, movement: id };
+  };
+  if (!split) {
+    const full = await post(6, 10);
+    await post(6, 4, full);
+    return;
   }
+  const first = await post(4, 10);
+  const second = await post(2, 6);
+  assert.notEqual(first.slip, second.slip);
+  await assert.rejects(
+    invoke(take()),
+    {
+      code: 'LINE_STOCK_DRAFT_REFUSED',
+      message: 'Nothing on this record is left to take from stock.',
+    },
+    'a third batch would over-issue this order',
+  );
+  await onHand('4');
+  // Reverse the earlier issue first so a mirror cannot simply choose the latest.
+  await post(4, 4, first);
+  await post(2, 8, second);
 }

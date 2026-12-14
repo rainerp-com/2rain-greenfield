@@ -17,7 +17,12 @@ import {
   ISSUE_APPLY_OPERATION_READER,
   openItemPostingReaderFloors,
 } from './open-item.js';
-import { hasLineStock, LINE_STOCK_OPERATION_READER } from './line-stock.js';
+import {
+  hasLineStock,
+  hasLineStockLimit,
+  LINE_STOCK_LIMIT_OPERATION_READER,
+  LINE_STOCK_OPERATION_READER,
+} from './line-stock.js';
 import {
   declaresOrderActions,
   declaresOrderStockLines,
@@ -121,6 +126,8 @@ export function postingOperationReaderFloors(
     declared.push(STOCK_ACCOUNTING_OPERATION_READER);
   // PARTS-FROM-STOCK: a runtime below rung 92 would skip "nothing waiting".
   if (hasLineStock(revision)) declared.push(LINE_STOCK_OPERATION_READER);
+  if (hasLineStockLimit(revision))
+    declared.push(LINE_STOCK_LIMIT_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.

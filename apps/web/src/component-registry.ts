@@ -254,6 +254,7 @@ export type SurfaceDataRenderState =
         readonly document?: {
           readonly stock?: true | 'withCost' | StaffStockPlan;
           readonly progressLabel?: string;
+          readonly stockLimitLabel?: string;
           readonly headerReference?: StaffLineReference;
           readonly reference?: StaffLineReference;
           readonly linesLabel: string;
@@ -1985,12 +1986,18 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       (stock === 'withCost'
         ? costReview
         : 'This changes quantities only. No journal entry is created.');
+  const stockLimitName = escapeHtml(document?.stockLimitLabel ?? '');
+  const stockLimitTerms = stockLimitName
+    ? `<p>Each line requires a positive decimal in <strong>${stockLimitName}</strong>. Each slip takes up to that amount from each line, capped at the quantity still needed. Prepare another slip for the remainder. A return puts back the entire selected slip.</p>`
+    : '';
   const progressName = escapeHtml(document?.progressLabel ?? '');
   const progressTerms = progressName
     ? `<p>Add a required Unit code to each plan line. Create <strong>${progressName}</strong> with a name and entries for Origin, Quantity and Unit. Confirm counts each entry against the linked line’s ${value} in the same unit. Reopen restores that quantity. This tracks progress separately from the plan status. It does not reduce the stock projection or post stock or money.</p>`
     : '';
   const stockSummary = stock
-    ? `<p><strong>${stockTitle}.</strong> ${stockTerms}</p>` + progressTerms
+    ? `<p><strong>${stockTitle}.</strong> ${stockTerms}</p>` +
+      stockLimitTerms +
+      progressTerms
     : '';
   const requiredFields = columns
     .filter((column) => column.label.trim())
@@ -2038,6 +2045,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           (reference
             ? `<div><dt>${referenceName}</dt><dd>Required link to ${referenceType}</dd></div>`
             : '') +
+          (stockLimitName
+            ? `<div><dt>${stockLimitName}</dt><dd>Required positive decimal</dd></div>`
+            : '') +
           requiredFields
             .map(
               (column) =>
@@ -2046,7 +2056,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             .join('') +
           '</dl>' +
           (stock
-            ? `<h3>${stockTitle}</h3><p>${stockTerms}</p>` + progressTerms
+            ? `<h3>${stockTitle}</h3><p>${stockTerms}</p>` +
+              stockLimitTerms +
+              progressTerms
             : '') +
           '</section>'
         );
@@ -2115,6 +2127,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 '</select></label>'
               : `<label><input type="checkbox" name="previewStock" value="take"${stock ? ' checked' : ''}> Take from stock</label>`) +
             (stock ? `<p>${stockTerms}</p>` : '') +
+            (combined && requiredValue
+              ? `<label>Limit per slip (optional field name)<input name="previewStockLimit" maxlength="80" value="${stockLimitName}"></label><p>Name a field to set a maximum quantity per line on each slip. Leave blank to take the full remaining quantity.</p>`
+              : '') +
             (planning && !combined && requiredValue
               ? `<label>Progress record name (optional)<input name="previewProgress" maxlength="80" value="${progressName}"></label><p>To track partial quantities, name a second record type. This adds a required Unit code to the plan lines.</p>`
               : '') +
@@ -2124,6 +2139,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             : '') +
         '<button type="submit">Preview record</button></form>';
       const reviewedType =
+        (stockLimitName
+          ? `<input type="hidden" name="previewStockLimit" value="${stockLimitName}">`
+          : '') +
         (progressName
           ? `<input type="hidden" name="previewProgress" value="${progressName}">`
           : '') +

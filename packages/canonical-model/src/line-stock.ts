@@ -25,6 +25,8 @@ export const LINE_STOCK_BINDING_VERSION = 'lineStock/v1' as const;
  * release declaring one is refused below it.
  */
 export const LINE_STOCK_OPERATION_READER = 92;
+/** Older drafters take the entire outstanding quantity. */
+export const LINE_STOCK_LIMIT_OPERATION_READER = 120;
 
 /** The capability the Take and Put back draft operations run on (§5.1). */
 export const LINE_STOCK_DRAFT_CAPABILITY: string = route.capabilityId;
@@ -51,6 +53,8 @@ export const LineStockBinding = z.strictObject({
     item: id,
     /** The line's quantity field. */
     quantity: id,
+    /** Optional maximum from this particular line on each new slip. */
+    limitPerSlip: id.optional(),
     unit: id.optional(),
     location: z.strictObject({
       on: z.enum(['line', 'header']),
@@ -121,6 +125,15 @@ export function lineStockMintedEntities(value: unknown): ReadonlySet<string> {
 export function hasLineStock(value: unknown): boolean {
   return rows(value, 'operations').some((operation) =>
     Object.hasOwn(operation, 'lineStock'),
+  );
+}
+
+export function hasLineStockLimit(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock }) =>
+      record(lineStock) &&
+      record(lineStock.host) &&
+      Object.hasOwn(lineStock.host, 'limitPerSlip'),
   );
 }
 
@@ -287,6 +300,33 @@ export function lineStockDeclarationProblem(
       )
     )
       return fail('lineStock.catalog');
+    if (b.host.limitPerSlip !== undefined) {
+      // Both the limit and the outstanding quantity must survive a write
+      // to the slip without rounding, including the final partial issue.
+      const limit = field(b.host.limitPerSlip);
+      const limitType = limit?.fieldType;
+      const scale =
+        quantityType.kind === 'integerFieldType'
+          ? 0
+          : Number(quantityType.scale);
+      const slipType = fields.find(
+        (f) =>
+          f.fieldId === issueRoles.quantity &&
+          f.lifecycle !== 'retired' &&
+          target(f.entity) === target(slipLines.sourceEntity),
+      )?.fieldType;
+      if (
+        b.host.limitPerSlip === b.host.quantity ||
+        limit?.presence !== 'required' ||
+        !record(limitType) ||
+        limitType.kind !== 'exactDecimalFieldType' ||
+        !(Number(limitType.scale) <= scale) ||
+        !record(slipType) ||
+        slipType.kind !== 'exactDecimalFieldType' ||
+        !(Number(slipType.scale) >= scale)
+      )
+        return fail('lineStock.limitPerSlip');
+    }
     const back = operations.find(
       (o) => o.operationId === b.return.returnOperation,
     );
@@ -387,6 +427,25 @@ export function unitsDecimal(units: bigint): string {
     .padStart(SCALE, '0')
     .replace(/0+$/u, '');
   return `${negative ? '-' : ''}${whole.toString()}${fraction ? `.${fraction}` : ''}`;
+}
+
+/** Apply the line's limit only to the next draft. Its unissued balance
+ * always comes from the entire request and its confirmed movements. */
+export function limitedSlipQuantity(
+  outstanding: string,
+  limit: string | null,
+): string | null {
+  if (limit === null) return null;
+  let cap: bigint;
+  try {
+    cap = decimalUnits(limit);
+  } catch (error) {
+    if (error instanceof RangeError) return null;
+    throw error;
+  }
+  if (cap <= 0n) return null;
+  const left = decimalUnits(outstanding);
+  return unitsDecimal(cap < left ? cap : left);
 }
 
 export interface LineStockHostLine {
