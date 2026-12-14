@@ -29,10 +29,14 @@ CAD 33.06 customer payment. The confirmed return restored the cost and quantity.
 also balanced inventory and cost of sales in an enrolled company after administrator setup.
 Keep the quantity-only choice.
 
-**From a signed-in design to a balanced return.** A [newly published plan](packets/BUILDER-STAFF-BOOKS-1.md)
+**From a signed-in design to a balanced return.** Merged in [PR #299](https://github.com/rainerp-com/2rain-greenfield/pull/299) at `c399ca84a`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49221682381). A [newly published plan](packets/BUILDER-STAFF-BOOKS-1.md)
 issued six units worth CAD 15.00 and reversed the journal on a full return. Setup still supplied
-the purchasing route, permissions and accounts. Next, prove partial issues and carry the owner
-selection into purchasing and billing. Keep payment on the same published design as an open check.
+the purchasing route, permissions and accounts.
+
+**Partial issues on a published plan.** A [per-line limit](packets/BUILDER-SLIP-LIMIT-1.md)
+split six units into four and two. Each return reversed its own costs. Each slip is still
+returned in full. Next, carry the owner selection into purchasing and billing. Keep payment
+on the same published design as an open check.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
 and amounts. A progress undo goes to Draft. Bill voiding must retain the Void state. Keep both
