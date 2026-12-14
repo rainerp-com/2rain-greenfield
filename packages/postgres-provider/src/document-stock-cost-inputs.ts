@@ -1,3 +1,4 @@
+import { orderStockFieldId } from '../../canonical-model/src/order-action.js';
 import type { RecordFactReader } from './module-runtime-interpreter.js';
 import type { SemanticRecordDto } from '../../runtime/src/semantic-query-gateway.js';
 import { createHash } from 'node:crypto';
@@ -46,7 +47,8 @@ export async function readStockCosts(
   proposed: CostMovement[],
   releaseId: string,
 ) {
-  const ns = b.header.entityId.split(':')[0] + ':';
+  const namespace = b.header.entityId.split(':')[0]!;
+  const ns = namespace + ':';
   const parts = Object.entries(inputs.sources).map(([name, source]) => {
     const entityId = ns + 'entity.' + source.family;
     const entity = storage.entities.find((e) => e.entityId === entityId);
@@ -61,10 +63,13 @@ export async function readStockCosts(
       quote(column) + '::text AS ' + quote(role);
     const columns = ['record_id::text AS id', 'revision::text'];
     for (const [role, field] of Object.entries(source.fields)) {
-      const col = entity.columns.find(
-        (c) =>
-          c.canonicalFieldId === ns + 'field.' + source.family + '_' + field,
+      const id = orderStockFieldId(
+        storage.orderStockLines,
+        namespace,
+        source.family,
+        field,
       );
+      const col = entity.columns.find((c) => c.canonicalFieldId === id);
       columns.push(project(role, col?.physicalName ?? unavailable()));
     }
     for (const [role, link] of Object.entries(

@@ -1,3 +1,7 @@
+import {
+  orderStockFieldId,
+  orderStockLines,
+} from '../../canonical-model/src/order-action.js';
 import inputs from '../../canonical-model/src/stock-cost-inputs.json' with { type: 'json' };
 import { stockDocumentMembers } from '../../canonical-model/src/inventory-document-posting.js';
 import {
@@ -57,6 +61,7 @@ export const DOCUMENT_VALUED_DEPENDENCY_ROOT = canonicalizeAndHash({
 }).contentHash;
 
 export function costReads(revision: VersionedNormalizedApplicationPackage) {
+  const lines = orderStockLines(revision);
   const model = revision.queries.find(
     (q) =>
       q.lifecycle === 'active' &&
@@ -65,8 +70,8 @@ export function costReads(revision: VersionedNormalizedApplicationPackage) {
   );
   return Object.values(inputs.sources).map(({ family, fields }) => {
     const entityId = revision.package.namespace + ':entity.' + family;
-    const operands = Object.values(fields).map(
-      (field) => revision.package.namespace + ':field.' + family + '_' + field,
+    const operands = Object.values(fields).map((field) =>
+      orderStockFieldId(lines, revision.package.namespace, family, field),
     );
     const ref =
       model && 'readModel' in model
