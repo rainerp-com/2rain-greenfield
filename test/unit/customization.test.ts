@@ -6453,8 +6453,8 @@ test('a signed priced supply receipt uses its own unit cost and currency without
       const approval = alternative.steps.at(-1)!.rendered.text;
       assert.ok(
         approval.includes(
-          'Each line uses its Estimate and the document Currency for stock valuation',
-        ) && !approval.includes('Each line uses its Unit cost'),
+          'Each line uses its “Estimate” and the document “Currency” for stock valuation',
+        ) && !approval.includes('Each line uses its “Unit cost”'),
         'approval hid the configured cost column',
       );
     }
@@ -6582,9 +6582,58 @@ test('a signed priced supply receipt uses its own unit cost and currency without
   }
   assert.ok(
     step.rendered.text.includes(
-      'Each line uses its Unit cost and the document Currency for stock valuation, without creating a supplier bill or journal entry.',
+      'Each line uses its “Unit cost” and the document “Currency” for stock valuation, without creating a supplier bill or journal entry.',
     ),
     'review omitted the cost inputs or the limit on supplier bills and journals',
   );
   assert.doesNotMatch(step.rendered.text, /without a cost or journal entry/iu);
+  // A separator may be part of either field name. Keep the same fields
+  // and switch only the two roles in a declarative receipt.
+  const alternateTerms = async (longPrice: boolean) => {
+    const other = structuredClone(receipt);
+    const header = other.patches.find((p) => p.kind === 'addRecordType');
+    const lines = other.patches.find((p) => p.kind === 'addLineTable');
+    const lifecycle = other.patches.at(-2);
+    const amount = lines?.fields.find((f) => f.label === 'Estimate');
+    assert.ok(
+      header?.fields &&
+        amount &&
+        lifecycle?.kind === 'declareLifecycle' &&
+        lifecycle.receiveStock,
+    );
+    amount.label = 'Unit cost and the document FX';
+    header.fields.push({
+      label: 'FX and the document Currency',
+      type: 'currency',
+      required: true,
+    });
+    if (longPrice)
+      lifecycle.receiveStock.unitCost =
+        'northstar.app:field.custom_arrivals_lines_unit_cost_and_the_document_fx';
+    else
+      lifecycle.receiveStock.currency =
+        'northstar.app:field.custom_arrivals_fx_and_the_document_currency';
+    const alternate = await compileInSandbox(
+      sandboxRequest([source, patch(other)]),
+    );
+    assert.ok(alternate.status === 'compiled');
+    return alternate.steps.at(-1)!.rendered.text;
+  };
+  const short = await alternateTerms(false);
+  const long = await alternateTerms(true);
+  assert.notEqual(
+    short,
+    long,
+    'different valuation bindings produced identical approval terms',
+  );
+  assert.ok(
+    short.includes(
+      '“Unit cost” and the document “FX and the document Currency”',
+    ),
+  );
+  assert.ok(
+    long.includes(
+      '“Unit cost and the document FX” and the document “Currency”',
+    ),
+  );
 });

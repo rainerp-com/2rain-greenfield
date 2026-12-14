@@ -168,8 +168,8 @@
       "name": "builder-valued-bound-label",
       "claim": "Name the actual cost input for an alternate declarative binding.",
       "file": "packages/customization/src/render.ts",
-      "original": "Each line uses its ${roleLabel('unitCost')}",
-      "replacement": "Each line uses its Unit cost",
+      "original": "Each line uses its ${quoteProgress(roleLabel('unitCost'))}",
+      "replacement": "Each line uses its “Unit cost”",
       "test": {
         "files": ["test/unit/customization.test.ts"],
         "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
@@ -179,6 +179,24 @@
           "file": "test/unit/customization.test.ts",
           "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
           "expected": "approval hid the configured cost column"
+        }
+      ]
+    },
+    {
+      "name": "builder-valued-delimiters",
+      "claim": "Separate cost and currency labels even when the separator appears in a label.",
+      "file": "packages/customization/src/render.ts",
+      "original": "Each line uses its ${quoteProgress(roleLabel('unitCost'))} and the document ${quoteProgress(roleLabel('currency'))}",
+      "replacement": "Each line uses its ${quoteProgress(roleLabel('unitCost').split(' and the document ')[0]!)} and the document ${quoteProgress(roleLabel('currency').split(' and the document ').at(-1)!)}",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts",
+          "expected": "different valuation bindings produced identical approval terms"
         }
       ]
     }

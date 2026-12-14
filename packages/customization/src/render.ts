@@ -557,8 +557,6 @@ export function renderReleaseDiff(input: {
   // Describe the compiled quantities and dependencies, never the draft.
   // An owner label can itself contain “ plus ” or “ minus ”. Double the
   // delimiters so one name cannot read as several contributing records.
-  const quoteProgress = (label: string) =>
-    '“' + label.replace(/[“”]/gu, '$&$&') + '”';
   const progressLinks = to.progressLinks ?? [];
   const progressLabel = progressLinks.length ? relationLabels(to) : String;
   const transitionLabel = (id: unknown) =>
@@ -2440,6 +2438,9 @@ function itemFlowSentences(from: DiffDefinition, to: DiffDefinition): string[] {
     });
 }
 
+const quoteProgress = (label: string) =>
+  '“' + label.replace(/[“”]/gu, '$&$&') + '”';
+
 function lineStockSentences(
   from: DiffDefinition,
   to: DiffDefinition,
@@ -2466,7 +2467,7 @@ function lineStockSentences(
       };
       out.push(
         block.bindingVersion === 'documentStock/v5'
-          ? `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location. Each line uses its ${roleLabel('unitCost')} and the document ${roleLabel('currency')} for stock valuation, without creating a supplier bill or journal entry.`
+          ? `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location. Each line uses its ${quoteProgress(roleLabel('unitCost'))} and the document ${quoteProgress(roleLabel('currency'))} for stock valuation, without creating a supplier bill or journal entry.`
           : `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location without a cost or journal entry.`,
       );
       continue;
