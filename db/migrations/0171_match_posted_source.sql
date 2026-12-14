@@ -64,7 +64,12 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
       AND m.base_unit_id=a.unit_id AND m.quantity_delta=a.quantity
       AND north_star_internal.stock_receipt_line_matches(g,m)
       AND north_star_internal.inventory_cost_matches(g,m)
-      AND line->>'unitCost' IS NOT NULL AND line->>'currency'=k.currency
+      AND line->>'currency'=k.currency
+      -- The percentage check uses the reviewed decimal. Compare it to
+      -- the frozen rational without division or rounding.
+      AND CASE WHEN line->>'unitCost' ~ '^[0-9]{1,24}([.][0-9]{1,18})?$'
+        THEN (k.unit_cost->>'n')::numeric=(line->>'unitCost')::numeric*(k.unit_cost->>'d')::numeric
+        ELSE false END
       AND (r.source_entity_id,r.source_record_id,r.source_line_id,r.item_id,r.base_unit_id,r.quantity)=
           (m.source_entity_id,m.source_record_id,m.source_line_id,m.item_id,m.base_unit_id,m.quantity_delta)
       AND r.amount_minor=k.minor_delta AND r.currency_code=k.currency

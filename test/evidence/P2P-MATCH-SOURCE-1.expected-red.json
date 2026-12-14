@@ -415,6 +415,24 @@
           "expected": "posted source exposed to north_star_module_runtime"
         }
       ]
+    },
+    {
+      "name": "posted-source-price",
+      "claim": "Use the reviewed unit cost only if it still equals the frozen rational price.",
+      "file": "db/migrations/0171_match_posted_source.sql",
+      "original": "      AND CASE WHEN line->>'unitCost' ~ '^[0-9]{1,24}([.][0-9]{1,18})?$'\n        THEN (k.unit_cost->>'n')::numeric=(line->>'unitCost')::numeric*(k.unit_cost->>'d')::numeric\n        ELSE false END",
+      "replacement": "      AND line->>'unitCost' IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "posted source accepted a different reviewed price"
+        }
+      ]
     }
   ]
 }

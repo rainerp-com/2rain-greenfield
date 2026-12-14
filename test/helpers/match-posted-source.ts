@@ -253,6 +253,13 @@ export async function checkPostedSource(
       "UPDATE platform.inventory_movement_facts SET basis_digest=repeat('f',64) WHERE movement_id=$1",
       movementId,
     );
+    await probe(
+      'a different reviewed price',
+      `UPDATE platform.inventory_document_grants
+       SET reviewed=jsonb_set(reviewed,'{lines,0,unitCost}',to_jsonb('5'::text))
+       WHERE source_record_id=$1 AND consumed_at IS NOT NULL`,
+      ids.delivery,
+    );
     // Probe only the retirement marker, even before its journal is available.
     // Reuse the source keys as a synthetic mirror inside this rollback.
     const retired = await db.query(
