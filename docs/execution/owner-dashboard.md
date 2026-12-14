@@ -14,7 +14,9 @@
 
 ## Recent results
 
-**[Receiving now uses a configurable cost field in a database test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49251291814).** The order said CAD 3 per unit. The receipt recorded CAD 3.25 in a renamed field. Receiving seven units posted **CAD 22.75** to inventory and clearing. A retry did not duplicate the posting. Shipment, return and receipt reversal reconciled. All six tests passed. The test used a developer-configured release. Owners still need a way to publish this binding themselves. Valuation and purchasing reports still need to follow the renamed fields.
+**[Staff saw the actual receipt cost in both reports](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49257828904/job/151544033000).** On a test branch, the inventory view showed seven units worth CAD 22.75 at CAD 3.25 each, with zero unvalued units. The supplier bill comparison showed CAD 3.25 received against CAD 3 agreed. A developer still set up the receipt fields. This check did not approve a price difference or post a stock bill.
+
+**[Receiving now uses a configurable cost field in a database test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49251291814).** The order said CAD 3 per unit. The receipt recorded CAD 3.25 in a renamed field. Receiving seven units posted **CAD 22.75** to inventory and clearing. A retry did not duplicate the posting. Shipment, return and receipt reversal reconciled. All six tests passed. The test used a developer-configured release. Owners still need a way to publish this binding themselves.
 
 **[A signed-in owner added a rate to partial deliveries](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49238288201/job/151478468836).** In a branch test, the order rate was CAD 3.25. Staff recorded CAD 3.375000000000000001 against the original line and confirmed 2.000000001 units. Confirmation locked the rate. Reopening released the quantity and allowed the correction to CAD 3.50. This records a price difference. Comparing it with the order, receiving stock and posting its value are still open.
 
