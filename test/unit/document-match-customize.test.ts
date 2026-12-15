@@ -1328,3 +1328,192 @@ test('a charge draft requires both source headers and reconstructs all five memb
     'charge changed price precision',
   );
 });
+
+test('editable charge terms follow the selected request and never stand in for issue', () => {
+  const { authored } = pricedChargeSetup();
+  const ns = 'northstar.app:';
+  const entityId = ns + 'entity.custom_cost_review';
+  const rate = ns + 'field.custom_incoming_requests_lines_unit_rate';
+  const choice = { entityId, orderUnitPriceFieldId: rate };
+  const proposed = customization.draftChargeRecord(authored, 'Cost review', {
+    account: ns + 'entity.party',
+    target: ns + 'entity.custom_intake_lines',
+  });
+  assert.ok(proposed);
+  const applied = customization.applyCustomizationPatches(
+    authored,
+    [
+      customization.preparePatchForRecording(
+        customization.CustomizationPatchSchema.parse(proposed),
+      ),
+    ],
+    undefined,
+    true,
+  );
+  assert.ok(applied.status === 'applied');
+  const model = normalizeApplicationPackage(applied.authored);
+  assert.ok(model.languageVersion === 'v6');
+  const inspect = (revision: typeof model) =>
+    customization.editableChargeTerms(revision, choice);
+  const terms = inspect(model);
+  assert.ok(terms, 'the editable charge could not be checked');
+  assert.equal(
+    terms.source.deliveryLineEntityId,
+    ns + 'entity.custom_intake_lines',
+  );
+  assert.equal(
+    terms.source.orderLineEntityId,
+    ns + 'entity.custom_incoming_requests_lines',
+  );
+  assert.equal(terms.rule.order.unitPriceFieldId, rate);
+  assert.equal(
+    terms.rule.toleranceSettingId,
+    ns + 'setting.custom_cost_review_match_tolerance',
+    'charge used a different type’s tolerance',
+  );
+  assert.equal(
+    terms.rule.priceBasis,
+    'deliveryCostElseOrder',
+    'charge ignored the posted cost',
+  );
+  assert.equal(
+    terms.rule.line.unitPriceFieldId,
+    ns + 'field.custom_cost_review_lines_price',
+  );
+  assert.equal(
+    terms.amountFieldId,
+    ns + 'field.custom_cost_review_lines_amount',
+  );
+  assert.equal('issueOperationId' in terms, false);
+  assert.equal('deciderPermissionId' in terms.rule, false);
+  assert.equal('applyTransition' in terms.link, false);
+  const refuse = (revision: unknown, reason: string) =>
+    assert.equal(
+      inspect(revision as typeof model),
+      null,
+      'editable charge accepted ' + reason,
+    );
+  const first = model.stateMachines[0]!;
+  const item = model.openItems![0]!;
+  assert.ok(first && item);
+  for (const id of [entityId, entityId + '_lines']) {
+    refuse(
+      {
+        ...model,
+        stateMachines: [
+          ...model.stateMachines,
+          { ...first, entity: { ...first.entity, targetId: id } },
+        ],
+      },
+      'an existing lifecycle',
+    );
+    refuse(
+      { ...model, openItems: [...model.openItems!, { ...item, entityId: id }] },
+      'an existing issuing role',
+    );
+    refuse(
+      {
+        ...model,
+        entities: model.entities.map((e) =>
+          e.entityId === id ? { ...e, companyOwnership: 'tenantShared' } : e,
+        ),
+      },
+      'a shared record',
+    );
+  }
+  const replaced = (relationId: string, patch: object) => ({
+    ...model,
+    relations: model.relations.map((r) =>
+      r.relationId === relationId ? { ...r, ...patch } : r,
+    ),
+  });
+  for (const id of [
+    terms.link.lineParentRelation,
+    terms.link.sourceRelation,
+    terms.rule.order.relationId,
+    ns + 'relation.custom_cost_review_account',
+  ]) {
+    refuse(replaced(id, { required: false }), 'an optional link');
+  }
+  refuse(
+    replaced(terms.rule.order.relationId, {
+      targetEntity: { targetId: terms.source.deliveryLineEntityId },
+    }),
+    'a different order line type',
+  );
+  refuse(
+    replaced(terms.link.sourceRelation, {
+      targetEntity: { targetId: terms.source.orderLineEntityId },
+    }),
+    'an order as the posted receipt',
+  );
+  const field = (id: string, patch: object) => ({
+    ...model,
+    fields: model.fields.map((f) =>
+      f.fieldId === id ? { ...f, ...patch } : f,
+    ),
+  });
+  refuse(field(rate, { presence: 'optional' }), 'an optional order price');
+  refuse(
+    field(terms.link.quantityField, { lifecycle: 'retired' }),
+    'a retired quantity',
+  );
+  refuse(
+    { ...model, derivedDecimals: [{ fieldId: rate }] },
+    'a computed order price',
+  );
+  refuse(
+    {
+      ...model,
+      logicalFields: model.logicalFields?.filter(
+        (f) => f.fieldId !== terms.currencyFieldId,
+      ),
+    },
+    'a currency without a declaration',
+  );
+  const changedMoney = (currency: object) => ({
+    ...model,
+    entities: model.entities.map((e) =>
+      e.entityId === entityId + '_lines'
+        ? {
+            ...e,
+            reportSource: {
+              amounts: [
+                {
+                  fieldId: terms.amountFieldId,
+                  currency: {
+                    kind: 'stored',
+                    fieldId: terms.currencyFieldId,
+                    via: [terms.link.lineParentRelation],
+                    ...currency,
+                  },
+                },
+              ],
+            },
+          }
+        : e,
+    ),
+  });
+  refuse(
+    changedMoney({ fieldId: terms.rule.order.currencyFieldId }),
+    'another currency',
+  );
+  refuse(
+    changedMoney({ via: [terms.link.sourceRelation] }),
+    'a different currency path',
+  );
+  refuse(
+    changedMoney({
+      via: [terms.link.lineParentRelation, terms.link.sourceRelation],
+    }),
+    'an extra currency hop',
+  );
+  assert.equal(
+    customization.editableChargeTerms(model, {
+      ...choice,
+      orderUnitPriceFieldId: terms.rule.line.unitPriceFieldId,
+    }),
+    null,
+    'editable charge borrowed a price from another type',
+  );
+});
