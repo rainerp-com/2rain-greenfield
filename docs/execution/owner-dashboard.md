@@ -6,7 +6,7 @@
 
 | Cycle | Merged | Verified on a branch | Still to prove |
 |---|---|---|---|
-| Purchase | A signed-in owner published a supply plan, receipt and supplier bill. Five units added CAD 20 to stock and the ledger. The owner picked the supplier link and price field. Staff can compare a saved bill with the order and receipt. A change in the remaining balance invalidates the comparison even at the same price. | [An internal check proposed both sides of the CAD 20 bill](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49624175409/job/152827493088). Staff cannot yet post it. | Issue the stock bill, clear the receipt exactly once, pay the supplier and reverse the entries. |
+| Purchase | A signed-in owner published a supply plan, receipt and supplier bill. Five units added CAD 20 to stock and the ledger. The owner picked the supplier link and price field. Staff can compare a saved bill with the order and receipt. A change in the remaining balance invalidates the comparison even at the same price. | [The database checked CAD 8 and CAD 12 separately](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49633018725/job/152859150488). [An internal check proposed both sides of the CAD 20 bill](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49624175409/job/152827493088). Staff cannot yet post it. | Issue the stock bill, clear the receipt exactly once, pay the supplier and reverse the entries. |
 | Sale | Staff shipped in two parts, invoiced the sale and applied CAD 33.06. Both open balances reached zero. Owner-designed receipts supply the sale. A separate correction reversed the payment and invoice after stock came back. | No additional sale result yet. | Reserve stock and refund a customer. Verify setup and the whole sequence through the browser. |
 
 | Business | Working today | Next end-to-end check |
@@ -30,6 +30,8 @@ The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 r
 | Documents and reports | Change the rental signature wording, configure a template or define a report. |
 
 ## Recent results
+
+**[Two bill lines matched the same receipt](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49633018725/job/152859150488).** In a signed-in branch test, staff saved one line for two units and another for three. The internal review traced CAD 8 and CAD 12 back to the same receipt. Swapping the amounts kept the total at CAD 20 but failed the database check. No bill was issued and no money moved.
 
 **[The system calculated both sides of a CAD 20 supplier bill](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49624175409/job/152827493088).** In a signed-in branch test, an owner linked a bill to a receipt in Customize. An internal check proposed clearing CAD 20 from the original receipt account and recording CAD 20 owed to the supplier. Changing the supplier account invalidated that proposal. The test supplied permissions and accounts. Staff cannot yet confirm the proposal. The check left the ledger unchanged and the demo still runs an earlier build.
 
