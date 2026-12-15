@@ -74,6 +74,27 @@ export function previewPostedCharge(
   )
     return null;
 
+  // A proposed match must use the posted bill's own stock columns. The
+  // stored preview then reads the product from that exact link on every line.
+  const stock = revision.openItemPostings?.find(
+    (posting) => posting.openItemEntityId === item.entityId,
+  )?.counterRole.stockLines;
+  if (stock) {
+    const product = relation(stock.itemFieldId);
+    const received = revision.relations.find(
+      (r) => r.relationId === source.deliveryItemRelationId,
+    );
+    if (
+      item.direction !== 'payable' ||
+      item.side !== 'debit' ||
+      stock.receiptLink !== deliveryRelationId ||
+      stock.quantityFieldId !== rule.line.quantityFieldId ||
+      !product ||
+      product.targetEntity.targetId !== received?.targetEntity.targetId
+    )
+      return null;
+  }
+
   // A second independent ceiling on a delivery would admit double charging.
   const measures = revision.progressMeasures ?? [];
   const links = revision.progressLinks ?? [];
@@ -127,6 +148,7 @@ export function previewPostedCharge(
   });
   if (matches.status !== 'bound') return null;
   return {
+    ...(stock && { productRelationId: stock.itemFieldId }),
     issueOperationId: item.issue.operationId,
     voidOperationId: item.void.operationId,
     amountFieldId: item.lines.amountFieldId,

@@ -2123,3 +2123,57 @@ test('a payable posting can bind the product, receipt and stored quantity withou
     },
   });
 });
+
+test('the receipt check follows the payable posting columns', () => {
+  const { rule, post, stockLines, create, attempt } = stockBillSetup();
+  const saved = attempt(create({ ...post, stockLines }));
+  assert.ok(saved.status === 'applied');
+  const model = normalizeApplicationPackage(
+    saved.authored as V6AuthoredApplicationPackage,
+  );
+  assert.ok(model.languageVersion === 'v6');
+  const postings = model.openItemPostings!;
+  const selected = postings.find((p) => p.openItemEntityId === post.entity)
+    ?.counterRole.stockLines;
+  assert.ok(selected);
+  const check = (edit: Partial<typeof selected> = {}) =>
+    previewPostedCharge(
+      {
+        ...model,
+        openItemPostings: postings.map((p) =>
+          p.openItemEntityId === post.entity
+            ? {
+                ...p,
+                counterRole: {
+                  ...p.counterRole,
+                  stockLines: { ...selected, ...edit },
+                },
+              }
+            : p,
+        ),
+      },
+      rule,
+      stockLines.receiptLink,
+      'northstar.app:measure.custom_supplier_bill',
+    );
+  assert.equal(
+    check()?.productRelationId,
+    stockLines.itemFieldId,
+    'missing the product from the payable posting',
+  );
+  assert.equal(
+    check({ quantityFieldId: rule.line.unitPriceFieldId }),
+    null,
+    'ignored the quantity binding',
+  );
+  assert.equal(
+    check({ receiptLink: rule.order.relationId }),
+    null,
+    'ignored the receipt binding',
+  );
+  assert.equal(
+    check({ itemFieldId: rule.order.relationId }),
+    null,
+    'accepted an order link as the product',
+  );
+});

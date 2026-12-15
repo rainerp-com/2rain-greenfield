@@ -237,7 +237,7 @@ export function pricedChargeSetup(flow: 'incoming' | 'staff' = 'incoming') {
 
 // Author the same posting in the compiler test and the signed-in storage test.
 export function stockBillSetup(flow: 'incoming' | 'staff' = 'incoming') {
-  const { receiptSource, billDraft, revision } = pricedChargeSetup(flow);
+  const { receiptSource, billDraft, revision, rule } = pricedChargeSetup(flow);
   assert.ok(billDraft.kind === 'changeSet');
   const post = billDraft.patches.find(
     (m) => m.kind === 'declareOpenItemPosting',
@@ -266,7 +266,16 @@ export function stockBillSetup(flow: 'incoming' | 'staff' = 'incoming') {
     );
   const attempt = (patch: ReturnType<typeof create>) =>
     applyCustomizationPatches(receiptSource, [patch], undefined, true);
-  return { receiptSource, revision, post, stockLines, goods, create, attempt };
+  return {
+    receiptSource,
+    revision,
+    rule,
+    post,
+    stockLines,
+    goods,
+    create,
+    attempt,
+  };
 }
 
 function pricedCharge(authored: Record<string, unknown>, path: ReceiptPath) {
