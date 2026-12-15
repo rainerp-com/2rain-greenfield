@@ -402,19 +402,27 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         const access = await db.query(
           `WITH live AS (
             SELECT o AS op, north_star_internal.ledger_release_projection(
+              $1,'northstar.compiler:projection-family.operation-catalog')->'operations' AS ops,
+              north_star_internal.ledger_release_projection(
               $1,'northstar.compiler:projection-family.query-catalog') AS catalog
             FROM jsonb_array_elements(north_star_internal.ledger_release_projection(
               $1,'northstar.compiler:projection-family.operation-catalog')->'operations') o
             WHERE o->>'operationId'=$2
           )
           SELECT
-            north_star_internal.bill_cost_authorized($3,op,catalog,$4) AS allowed,
-            north_star_internal.bill_cost_authorized($3,op || '{"excludedRoleKeys":["staff-owner"]}'::jsonb,catalog,$4) AS excluded,
-            north_star_internal.bill_cost_authorized($3,op || '{"readBackQueryId":"other"}'::jsonb,catalog,$4) AS other,
+            north_star_internal.bill_cost_authorized($3,op,catalog,$4,ops) AS allowed,
+            north_star_internal.bill_cost_authorized($3,op || '{"excludedRoleKeys":["staff-owner"]}'::jsonb,catalog,$4,ops) AS excluded,
+            north_star_internal.bill_cost_authorized($3,op || '{"readBackQueryId":"other"}'::jsonb,catalog,$4,ops) AS other,
             north_star_internal.bill_cost_authorized($3,op,
               jsonb_build_object('queries',(SELECT jsonb_agg(CASE WHEN q->>'sourceEntityId'=$4
                 THEN jsonb_set(q,'{filter,value}','false'::jsonb) ELSE q END)
-                FROM jsonb_array_elements(catalog->'queries') q)), $4) AS disabled
+                FROM jsonb_array_elements(catalog->'queries') q)), $4,ops) AS disabled,
+            north_star_internal.bill_cost_authorized($3,op,catalog,$4,
+              ops || (SELECT jsonb_agg(op || jsonb_build_object(
+                'operationId','another','permissionId',q->>'permissionId',
+                'excludedRoleKeys',jsonb_build_array('another-role')))
+                FROM jsonb_array_elements(catalog->'queries') q
+                WHERE q->>'sourceEntityId'=$4 AND q->>'queryType'='get')) AS shared
           FROM live`,
           [
             published.generation.releaseId,
@@ -443,6 +451,11 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           access.rows[0].disabled,
           false,
           'accepted a disabled receipt line read',
+        );
+        assert.equal(
+          access.rows[0].shared,
+          false,
+          'accepted a receipt read restricted to an operation',
         );
         assert.equal(
           await summary(parent, 1, published.generation.fence + 1),

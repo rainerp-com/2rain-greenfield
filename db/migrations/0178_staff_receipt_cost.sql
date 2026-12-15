@@ -2,11 +2,13 @@
 -- The command permission can be narrowed by the release. A disabled read
 -- cannot establish access, even if a different get on that type is executable.
 CREATE FUNCTION north_star_internal.bill_cost_authorized(
-  company uuid, op jsonb, catalog jsonb, source_type text)
+  company uuid, op jsonb, catalog jsonb, source_type text, operations jsonb)
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE
   item jsonb:=op#>'{openItem,item}';
   required_type text; BEGIN
+  IF jsonb_typeof(operations) IS DISTINCT FROM 'array' OR jsonb_array_length(operations)=0
+    THEN RETURN false; END IF;
   IF north_star_internal.time_holds(
     north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
     nullif(current_setting('north_star.principal_id',true),'')::uuid,company,
@@ -18,10 +20,14 @@ DECLARE
         AND q->>'queryType'='get' AND q->>'tier'='q0' AND NOT (q ? 'readModel')
         AND q#>>'{filter,kind}'='booleanPredicate' AND q#>'{filter,value}'='true'::jsonb
         AND (required_type<>item->>'entityId' OR q->>'queryId'=op->>'readBackQueryId')
+        -- A get has no operation identity. Current policy denies it when
+        -- any operation narrows its permission, even for an allowed role.
+        AND NOT EXISTS (SELECT FROM jsonb_array_elements(operations) restricted
+          WHERE restricted->>'permissionId'=q->>'permissionId' AND restricted ? 'excludedRoleKeys')
         AND north_star_internal.ledger_may(company,q->>'permissionId',required_type))
       THEN RETURN false; END IF; END LOOP;
   RETURN true; END $$;
-REVOKE ALL ON FUNCTION north_star_internal.bill_cost_authorized(uuid,jsonb,jsonb,text)
+REVOKE ALL ON FUNCTION north_star_internal.bill_cost_authorized(uuid,jsonb,jsonb,text,jsonb)
   FROM PUBLIC,north_star_runtime,north_star_module_runtime;
 
 -- An issue refusal may explain the cost covered by the saved receipt links.
@@ -35,7 +41,7 @@ DECLARE
   t uuid:=north_star_internal.trusted_tenant_id();
   e uuid:=north_star_internal.trusted_environment_id();
   actor uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid;
-  op jsonb; item jsonb; storage jsonb; catalog jsonb; header text;
+  operations jsonb; op jsonb; item jsonb; storage jsonb; catalog jsonb; header text;
   source_type text; facts jsonb; minor smallint;
   revision_seen bigint; total numeric; lines integer; BEGIN
   IF actor IS NULL OR company IS NULL OR expected_revision IS NULL THEN RETURN NULL; END IF;
@@ -50,8 +56,9 @@ DECLARE
      OR north_star_internal.ledger_may(company,'northstar.runtime:permission.legal-entity-read-scope',
        'northstar.runtime:scope.legal-entity') IS NOT TRUE THEN RETURN NULL; END IF;
 
-  SELECT o INTO op FROM jsonb_array_elements(north_star_internal.ledger_release_projection(
-    released,'northstar.compiler:projection-family.operation-catalog')->'operations') o
+  operations:=north_star_internal.ledger_release_projection(
+    released,'northstar.compiler:projection-family.operation-catalog')->'operations';
+  SELECT o INTO op FROM jsonb_array_elements(operations) o
     WHERE o->>'operationId'=operation AND o->>'lifecycle'='active'
       AND o#>>'{effect,capability,targetId}'='northstar.openitem:capability.open_item_issue'
       AND o->>'confirmation'='humanRequired' AND o#>>'{openItem,bindingVersion}'='openItem.issue/v2'
@@ -65,7 +72,7 @@ DECLARE
   SELECT r->>'targetEntityId' INTO STRICT source_type FROM jsonb_array_elements(storage->'relations') r
     WHERE r->>'relationId'=item#>>'{posting,counterRole,stockLines,receiptLink}'
       AND r->>'sourceEntityId'=item#>>'{lines,entityId}';
-  IF north_star_internal.bill_cost_authorized(company,op,catalog,source_type) IS NOT TRUE
+  IF north_star_internal.bill_cost_authorized(company,op,catalog,source_type,operations) IS NOT TRUE
     THEN RETURN NULL; END IF;
 
   -- The parent lock excludes line writers. The next statement sees a writer

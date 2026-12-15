@@ -6,7 +6,7 @@
       "name": "staff-cost-issue",
       "file": "db/migrations/0178_staff_receipt_cost.sql",
       "claim": "Require permission to issue the saved bill.",
-      "original": "north_star_internal.bill_cost_authorized(company,op,catalog,source_type)",
+      "original": "north_star_internal.bill_cost_authorized(company,op,catalog,source_type,operations)",
       "replacement": "true",
       "test": {
         "files": ["test/postgres/staff-receipt-payable.test.ts"],
@@ -269,6 +269,24 @@
           "file": "test/postgres/staff-receipt-payable.test.ts",
           "name": "a signed-in owner publishes a payable against an existing priced receipt",
           "expected": "exposed a cost under live line filtering"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-shared",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Withhold the total when a line read permission is restricted to an operation.",
+      "original": "AND restricted ? 'excludedRoleKeys'",
+      "replacement": "AND false",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "accepted a receipt read restricted to an operation"
         }
       ]
     }
