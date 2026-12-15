@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "packet": "BUILDER-CHARGE-DRAFT-1",
+  "entries": [
+    {
+      "name": "builder-charge-access",
+      "claim": "Check both line sets before exposing a receipt choice.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "if (visible)\n          chargeChoices.push({",
+      "replacement": "if (true)\n          chargeChoices.push({",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "Builder exposed unreadable receipt lines"
+        }
+      ]
+    },
+    {
+      "name": "builder-charge-delivery",
+      "claim": "Retain the displayed delivery through save and submit.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "type=\"hidden\" name=\"chargeTarget\" value=\"${escapeHtml(charge.target)}\"",
+      "replacement": "type=\"hidden\" name=\"chargeTarget\" value=\"\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "charge drafts disclose and retain the priced receipt and account through both decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "charge drafts disclose and retain the priced receipt and account through both decisions",
+          "expected": "charge decision lost the priced receipt"
+        }
+      ]
+    },
+    {
+      "name": "builder-charge-account",
+      "claim": "Retain the displayed account through save and submit.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "type=\"hidden\" name=\"chargeAccount\" value=\"${escapeHtml(charge.account)}\"",
+      "replacement": "type=\"hidden\" name=\"chargeAccount\" value=\"\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "charge drafts disclose and retain the priced receipt and account through both decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "charge drafts disclose and retain the priced receipt and account through both decisions",
+          "expected": "charge decision lost the account"
+        }
+      ]
+    },
+    {
+      "name": "builder-charge-exclusive",
+      "claim": "Do not combine a charge with another design.",
+      "file": "apps/web/src/app-server.ts",
+      "original": "[charge, chain, receipt, payable].filter(Boolean).length > 1",
+      "replacement": "[chain, receipt, payable].filter(Boolean).length > 1",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "signed-in Builder admits receipts and payables only as separate complete proposals"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "signed-in Builder admits receipts and payables only as separate complete proposals",
+          "expected": "mixed or incomplete charge proposal accepted"
+        }
+      ]
+    },
+    {
+      "name": "builder-charge-approval",
+      "claim": "Reconstruct the whole proposal before approval.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "isDeepStrictEqual(preparePatchForRecording(chargeRecord.patch), patch)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a charge draft requires both source headers and reconstructs all five members"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a charge draft requires both source headers and reconstructs all five members",
+          "expected": "charge approval accepted a substituted source"
+        }
+      ]
+    },
+    {
+      "name": "builder-charge-quantity",
+      "claim": "Keep stock quantity precision.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "requiredQuantity('Billed')",
+      "replacement": "requiredColumn({label:'Billed',format:'exactDecimal'})",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a charge draft requires both source headers and reconstructs all five members"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a charge draft requires both source headers and reconstructs all five members",
+          "expected": "charge changed stock quantity precision"
+        }
+      ]
+    },
+    {
+      "name": "builder-charge-price",
+      "claim": "Keep exact unit price precision.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "requiredColumn({ label: 'Price', format: 'exactDecimal' })",
+      "replacement": "requiredQuantity('Price')",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a charge draft requires both source headers and reconstructs all five members"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a charge draft requires both source headers and reconstructs all five members",
+          "expected": "charge changed price precision"
+        }
+      ]
+    },
+    {
+      "name": "builder-charge-amount",
+      "claim": "Require an entered money amount.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "requiredColumn({ label: 'Amount', format: 'money' })",
+      "replacement": "{...requiredColumn({label:'Amount',format:'money'}),required:false}",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a charge draft requires both source headers and reconstructs all five members"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a charge draft requires both source headers and reconstructs all five members",
+          "expected": "charge amount must be supplied"
+        }
+      ]
+    },
+    {
+      "name": "builder-charge-line-queries",
+      "claim": "Check both order line and receipt line get and list queries.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "for (const type of [path.orderLineEntityId, path.deliveryLineEntityId])",
+      "replacement": "for (const type of [path.deliveryLineEntityId])",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a charge draft requires both source headers and reconstructs all five members"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a charge draft requires both source headers and reconstructs all five members",
+          "expected": "missing source line access check"
+        }
+      ]
+    }
+  ]
+}
