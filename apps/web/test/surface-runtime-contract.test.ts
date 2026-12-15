@@ -5122,6 +5122,106 @@ test('the Builder offers stock only on eligible previews and preserves the expli
   });
 });
 
+test('the Builder keeps an unpriced receipt distinct from a plan or issue through both decisions', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const target = 'northstar.app:entity.item';
+    const document = {
+      linesLabel: 'Entries',
+      valueLabel: 'Amount <net>',
+      headerReference: {
+        target: 'northstar.app:entity.custom_source',
+        label: 'Job & project',
+      },
+      reference: { target, label: 'Part & kit' },
+    };
+    const initial = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      label: 'Arrivals',
+      fieldType: 'exactDecimal' as const,
+      stockAvailable: true as const,
+      headerReferenceAvailable: true as const,
+      referenceChoices: [
+        { target, label: 'Item' },
+        { target: document.headerReference.target, label: 'Job' },
+      ],
+      document,
+    };
+    const available = { ...initial, plans: ['receive' as const] };
+    assert.doesNotMatch(
+      render('properties', { ...initial, plans: ['supply'] }),
+      /value="receive"/u,
+      'offered receiving without an eligible receipt',
+    );
+    assert.doesNotMatch(
+      render('properties', { ...available, fieldType: 'number' }),
+      /value="receive"/u,
+      'offered receiving on an optional quantity',
+    );
+    assert.match(
+      render('properties', available),
+      /<option value="receive">Receive stock · Quantity only/u,
+      'missing the unpriced receipt choice',
+    );
+    const choice = {
+      ...available,
+      document: { ...document, stock: 'receive' as const },
+    };
+    const terms = (html: string) => {
+      assert.ok(
+        html.includes('Mark ready') &&
+          html.includes('locks') &&
+          html.includes('Confirm Receive stock') &&
+          html.includes('Received at') &&
+          html.includes('Stock location') &&
+          html.includes('Unit'),
+        'the receipt omitted its inputs or confirmation',
+      );
+      assert.ok(
+        html.includes('Part &amp; kit') &&
+          html.includes('Amount &lt;net&gt;') &&
+          html.includes('Job &amp; project') &&
+          html.includes('adds') &&
+          html.includes('without a cost') &&
+          html.includes('No journal entry'),
+        'the receipt hid the stock direction or absent cost',
+      );
+      assert.doesNotMatch(
+        html,
+        /On order|Committed|Confirm each slip|full return|previewProgress|previewStockLimit|previewInvoice/u,
+      );
+    };
+    const selection = render('selection', choice);
+    assert.match(selection, /<dt>Received at<\/dt>/u);
+    assert.match(selection, /<dt>Unit<\/dt>/u);
+    assert.match(selection, /<dt>Stock location<\/dt>/u);
+    terms(selection);
+    terms(render('publishDiff', choice));
+    const offer = { label: choice.label, token: 'b'.repeat(64) };
+    for (const action of [
+      { offer },
+      { reviewOffer: offer, outcome: 'saved' as const },
+    ]) {
+      const html = render('properties', { ...choice, ...action });
+      const [edit, submit] = html.match(/<form method="post">.*?<\/form>/gu)!;
+      assert.match(edit!, /<option value="receive" selected>/u);
+      assert.doesNotMatch(
+        edit!,
+        /previewProgress|previewStockLimit|previewInvoice/u,
+      );
+      assert.ok(
+        submit!.includes('type="hidden" name="previewStock" value="receive"') &&
+          submit!.split('name="previewStock"').length === 2,
+        'the signed decision lost the receive choice',
+      );
+      terms(submit!);
+    }
+  });
+});
+
 test('the Builder carries a progress record through both decisions with its unit and limits', async () => {
   await demoEntry().run({}, (view) => {
     const render = previewRenderer(view);
@@ -5635,6 +5735,16 @@ test('signed-in Builder rejects incompatible invoice and progress rate choices b
       previewProgressRate: 'Unit rate',
     };
     for (const invalid of [
+      { previewStock: 'receive', previewType: 'number' },
+      {
+        previewStock: 'receive',
+        previewHeaderLink: '',
+        previewHeaderLinkLabel: '',
+      },
+      { previewStock: 'receive', previewLink: '', previewLinkLabel: '' },
+      { previewStock: 'receive', previewStockLimit: 'Maximum' },
+      { ...progress, previewStock: 'receive' },
+      { ...invoice, previewStock: 'receive' },
       { previewStock: 'supply', previewProgressBaseUnit: 'yes' },
       {
         previewStock: 'supply',
@@ -5673,6 +5783,8 @@ test('signed-in Builder rejects incompatible invoice and progress rate choices b
       {},
       blank,
       invoice,
+      { previewStock: 'receive' },
+      { previewStock: 'receive', ...save },
       { ...invoice, ...save },
       progress,
       { ...progress, previewProgressBaseUnit: 'yes' },

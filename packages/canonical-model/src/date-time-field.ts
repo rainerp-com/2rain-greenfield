@@ -535,6 +535,14 @@ export function dateTimeConsumerRefusal(
       if (!ids.has(value)) return;
       const path = keys.join('.');
       if (ADMITTED.has(path) || path.startsWith('surfaces.layouts.')) return;
+      // Fresh receipts read the stored UTC instant of the confirmed
+      // header. No other stock role or older operation gains a consumer.
+      if (
+        path === 'operations.documentPosting.roles.effectiveAt' &&
+        ancestors.at(-2)?.bindingVersion === 'documentStock/v4' &&
+        ancestors.at(-2)?.effect === 'receive'
+      )
+        return;
       if (
         path === 'surfaces.calendar.body.sources.fieldId' &&
         ancestors.at(-1)?.kind === 'typedPoint'

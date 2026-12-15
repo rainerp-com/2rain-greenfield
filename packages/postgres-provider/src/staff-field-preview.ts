@@ -234,6 +234,13 @@ export function staffFieldPreview(
         target.fieldType === undefined ? 'text' : target.fieldType;
       const reference = target.document?.reference;
       const headerReference = target.document?.headerReference;
+      // The generated line picker needs its own live list and get grants.
+      // Seeing one location in the contextual builder is insufficient.
+      const locationReadable = referenceChoices.some(
+        (choice) => choice.target === entity.entityId,
+      );
+      if (target.document?.stock === 'receive' && !locationReadable)
+        return { status: 'invalid' as const, entityLabel, ...choices };
       if (
         !isStaffLineValueType(fieldType) ||
         (target.chain !== undefined &&
@@ -345,6 +352,7 @@ export function staffFieldPreview(
       const plans =
         stockAvailable && target.document
           ? STAFF_STOCK_PLANS.filter((plan) => {
+              if (plan === 'receive' && !locationReadable) return false;
               if (plan === 'demandAndTakeWithCost' && !canValue) return false;
               if (target.document?.stock === plan) return true;
               const candidate = parseCustomizationPatch(

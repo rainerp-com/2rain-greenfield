@@ -113,6 +113,18 @@ const addChoice = z.strictObject({
 
 const declareLifecycle = z.strictObject({
   kind: z.literal('declareLifecycle'),
+  // The engine alone can make the terminal stock move.
+  receiveStock: z
+    .strictObject({
+      lines: canonicalId,
+      effectiveAt: canonicalId,
+      quantity: canonicalId,
+      unit: canonicalId,
+      item: canonicalId,
+      location: canonicalId,
+      costObject: canonicalId,
+    })
+    .optional(),
   // One counted line table per header, selected by its required source link.
   // A cap refers to the record types that count the same source line.
   progress: z
