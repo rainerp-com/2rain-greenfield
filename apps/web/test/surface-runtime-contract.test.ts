@@ -66,6 +66,7 @@ import {
   REGISTERED_SURFACE_COMPONENT_IDS,
   SURFACE_SLOT_RESOLUTION_STATES,
   type SurfaceDataRenderState,
+  renderChargeSources,
   renderRegisteredSurfaceComponent,
   surfaceHasUnsupportedComponent,
   surfaceSupportsRuntimeIntent,
@@ -6881,4 +6882,43 @@ test('the Builder preserves supplier bill and payment choices through both decis
       );
     }
   });
+});
+
+test('the saved price comparison keeps each linked quantity, unit and currency separate', () => {
+  assert.equal(renderChargeSources(), '');
+  const html = renderChargeSources({
+    order: { quantity: '9.0000', unit: '<case>' },
+    receipt: {
+      quantity: '7.00000',
+      unit: 'bag',
+      currency: 'USD',
+      price: '9007199254740993.000000000000000019',
+    },
+    charge: {
+      quantity: '2.5500',
+      unit: 'ea',
+      currency: 'CAD',
+      price: '30.5000',
+    },
+  });
+  assert.match(
+    html,
+    /9 &lt;case&gt;/u,
+    'raw request text appeared in the comparison',
+  );
+  assert.match(
+    html,
+    /Receipt<\/th><td>7 bag<\/td><td>USD 9007199254740993\.000000000000000019<\/td>/u,
+    'comparison lost receipt precision or currency',
+  );
+  assert.match(
+    html,
+    /Charge<\/th><td>2\.55 ea<\/td><td>CAD 30\.5<\/td>/u,
+    'comparison changed charge terms',
+  );
+  assert.match(
+    html,
+    /do not confirm posting, remaining quantity or approval/u,
+    'comparison omitted the limits of the saved prices',
+  );
 });

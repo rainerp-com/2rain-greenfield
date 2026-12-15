@@ -1494,6 +1494,45 @@ test('editable charge terms follow the selected request and never stand in for i
     customization.editableChargeTerms(revision, choice);
   const terms = inspect(model);
   assert.ok(terms, 'the editable charge could not be checked');
+  const sourceView = customization.chargeSourceView(model, entityId);
+  assert.deepEqual(
+    sourceView,
+    terms,
+    'saved price view did not follow the only source',
+  );
+  const selectedRate = model.fields.find((f) => f.fieldId === rate)!;
+  const selectedReference = model.relations.find(
+    (r) => r.relationId === supplier,
+  )!;
+  assert.equal(
+    customization.chargeSourceView(
+      {
+        ...model,
+        fields: [
+          ...model.fields,
+          { ...selectedRate, fieldId: rate + '_other' },
+        ],
+      },
+      entityId,
+    ),
+    null,
+    'saved price view guessed between different rates',
+  );
+  assert.equal(
+    customization.chargeSourceView(
+      {
+        ...model,
+        relations: [
+          ...model.relations,
+          { ...selectedReference, relationId: supplier + '_other' },
+        ],
+      },
+      entityId,
+    ),
+    null,
+    'saved price view guessed between different accounts',
+  );
+
   assert.equal(
     terms.source.deliveryLineEntityId,
     ns + 'entity.custom_intake_lines',

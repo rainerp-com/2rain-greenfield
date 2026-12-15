@@ -1509,6 +1509,9 @@ async function renderSurfaceRuntimeWithDataInContext(
             (child) =>
               child.status === 'ready' &&
               child.definition.parent?.ownership === 'parentScopedChild' &&
+              child.definition.parent.value.source === 'record' &&
+              child.definition.columns.filter((column) => column.reference)
+                .length >= 2 &&
               child.rows[0]?.record.entityId ===
                 page.record.entityId + '_lines',
           );

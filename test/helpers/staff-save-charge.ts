@@ -84,12 +84,18 @@ export async function saveLinkedCharge(
     'publishing or saving a charge draft changed the journal',
   );
 
-  const detail = (id: string) =>
+  const dataset = 'northstar.app:dataset.' + line;
+  const detail = (id: string, selected?: string) =>
     session.visit(
       '/?' +
         new URLSearchParams({
           surface: 'northstar.app:surface.' + charge + '_detail',
           record: id,
+          ...(selected && {
+            dataset,
+            selected,
+            ['select:' + dataset]: selected,
+          }),
           ['northstar.app:parameter.' + charge + '_get_legal_entity_scope']:
             f.company,
         }),
@@ -304,7 +310,7 @@ export async function saveLinkedCharge(
     'owner charge lost the correction history',
   );
 
-  await create(
+  const additional = await create(
     line,
     {
       line_number: '2',
@@ -315,6 +321,20 @@ export async function saveLinkedCharge(
       amount: '4',
     },
     { parent, request: ids.orderLine, delivery: ids.deliveryLine },
+  );
+  const undecided = await detail(parent);
+  assert.equal(undecided.status, 200);
+  assert.doesNotMatch(
+    undecided.html,
+    /Compare saved prices/u,
+    'comparison guessed a line on a multi-line charge',
+  );
+  const selectedPage = await detail(parent, additional);
+  assert.equal(selectedPage.status, 200);
+  assert.match(
+    selectedPage.html,
+    /Charge<\/th><td>1 EA<\/td><td>CAD 4<\/td>/u,
+    'comparison ignored the selected line',
   );
   const excess = await evaluate();
   assert.equal(
