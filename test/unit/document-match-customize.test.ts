@@ -1270,6 +1270,26 @@ test('a charge draft requires both source headers and reconstructs all five memb
     false,
     'charge reconstruction accepted a visually ambiguous account',
   );
+  const existing = readable.find((r) => r.target === account)!.label;
+  for (const visible of [existing, 'Intake', 'Incoming requests']) {
+    const name = visible.slice(0, 1) + '\u200B' + visible.slice(1);
+    assert.equal(
+      customization.draftChargeRecord(authored, name, { account, target }),
+      null,
+      'charge name obscured an existing account or source',
+    );
+  }
+  const renamed = {
+    ...catalog,
+    entities: catalog.entities.map((e) =>
+      e.entityId === hidden ? { ...e, label: 'Fre\u200Bight check' } : e,
+    ),
+  };
+  assert.equal(
+    customization.matchesLinkedDocument(renamed, saved),
+    false,
+    'review rebuilt a charge that obscured an existing type',
+  );
   const [header, lines, party, request, receipt] = proposed.patches;
   assert.equal(proposed.patches.length, 5);
   assert.deepEqual(
