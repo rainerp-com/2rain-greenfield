@@ -1495,6 +1495,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             gateways,
           ),
         };
+        console.log('CR-0 composition',!!reads,!!gateways.chargeSources,!!compositionScope,data.status,data.composition?.children.map(c=>[c.status,c.rows.length]),selection.selected.surfaceRole);
         if (
           reads &&
           gateways.chargeSources &&
@@ -1516,10 +1517,11 @@ async function renderSurfaceRuntimeWithDataInContext(
             lines &&
             (page.selections[lines.definition.datasetId] ??
               (lines.rows.length === 1 ? lines.rows[0]!.record : undefined));
-          if (row) {
+          console.log('CR-1 selected',!!row);if (row) {
             const sources = await gateways
               .chargeSources(view, compositionScope, page.record, row)
-              .catch(() => null);
+              .catch((e)=>{console.log('CR-2 error',e.name,e.code??'unknown');return null;});
+            console.log('CR-3 returned',!!sources);
             if (sources) data = { ...data, chargeSources: sources };
           }
         }

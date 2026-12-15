@@ -16,7 +16,7 @@ import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
 import { servingPointersSql } from './verified-release-generation.js';
 
 function value(row: SemanticRecordDto, id: string) {
-  const cell = row.values[id];
+  const cell = row.values[id]; console.log('CR-H cell',typeof cell);
   if (
     typeof cell !== 'string' ||
     !cell.trim() ||
@@ -44,7 +44,7 @@ export function staffChargeSources(
     header: SemanticRecordDto,
     selected: SemanticRecordDto,
   ): Promise<ChargeSourceValues | null> => {
-    const context = trustedContextForRequestRuntimeView(view);
+    console.log('CR-A ingress'); const context = trustedContextForRequestRuntimeView(view);
     if (
       !isStaffRequest(context) ||
       !company ||
@@ -54,11 +54,11 @@ export function staffChargeSources(
       selected.entityId !== header.entityId + '_lines'
     )
       return null;
-    const definition = await withTrustedRequestRead(
+    console.log('CR-B staff'); const definition = await withTrustedRequestRead(
       pool,
       context,
       async (client, snapshot) => {
-        if (!snapshot || snapshot.policyVersion !== view.entryPolicyVersion)
+        console.log('CR-C snapshot',!!snapshot,snapshot?.policyVersion===view.entryPolicyVersion); if (!snapshot || snapshot.policyVersion !== view.entryPolicyVersion)
           return null;
         const found = await client.query<{ desired_state: Buffer }>(
           `SELECT v.desired_state
@@ -85,12 +85,12 @@ export function staffChargeSources(
         return found.rowCount === 1 ? found.rows[0]!.desired_state : null;
       },
     );
-    if (!definition) return null;
+    console.log('CR-D catalog',!!definition); if (!definition) return null;
     const terms = chargeSourceView(
       parseNormalizedApplicationPackageJson(definition),
       header.entityId,
     );
-    if (!terms) return null;
+    console.log('CR-E bound',!!terms); if (!terms) return null;
     const { link, source, rule, account } = terms;
     const get = async (
       entityId: string,
@@ -98,7 +98,7 @@ export function staffChargeSources(
       relations: string[] = [],
     ) => {
       const queryId = entityId.replace(':entity.', ':query.') + '_get';
-      const q = registeredSemanticQueryFromPinnedView(view, queryId);
+      console.log('CR-F role',entityId.split('.').at(-1)); const q = registeredSemanticQueryFromPinnedView(view, queryId);
       if (
         !q ||
         q.queryType !== 'get' ||
@@ -115,7 +115,7 @@ export function staffChargeSources(
           ...(relations.length && { relationTargets: relations }),
         },
       });
-      const row = result.records[0];
+      const row = result.records[0]; console.log('CR-G exact',result.outcome,!!row,Object.keys(row?.relationLabels??{}).length);
       if (
         result.outcome !== 'exact' ||
         result.records.length !== 1 ||
@@ -170,7 +170,7 @@ export function staffChargeSources(
     );
     if (reference(order, account.order) !== reference(charge, account.charge))
       return null;
-    const delivery = await get(
+    console.log('CR-I delivery'); const delivery = await get(
       source.deliveryEntityId,
       reference(receipt, source.deliveryParentRelationId),
     );

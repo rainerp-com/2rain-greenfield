@@ -2990,24 +2990,24 @@ function renderCostObjectProfitAndLoss(
   );
 }
 
-function renderChargeSources(sources?: ChargeSourceValues): string {
-  if (!sources) return '';
+export function renderChargeSources(sources?: ChargeSourceValues): string {
+  console.log('CR-4 render',!!sources);if (!sources) return '';
   const row = (label: string, item: ChargeSourceValues['receipt']) =>
     '<tr><th scope="row">' +
     label +
     '</th><td>' +
-    escapeHtml(item.quantity) +
+    escapeHtml(canonicalStoredDecimal(item.quantity)) +
     ' ' +
     escapeHtml(item.unit) +
     '</td><td>' +
     escapeHtml(item.currency) +
     ' ' +
-    escapeHtml(item.price) +
+    escapeHtml(canonicalStoredDecimal(item.price)) +
     '</td></tr>';
   return (
     '<section class="panel"><h2>Compare saved prices</h2>' +
     '<p>Requested quantity for this line is ' +
-    escapeHtml(sources.order.quantity) +
+    escapeHtml(canonicalStoredDecimal(sources.order.quantity)) +
     ' ' +
     escapeHtml(sources.order.unit) +
     '.</p>' +
