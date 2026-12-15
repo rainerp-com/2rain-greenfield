@@ -826,3 +826,248 @@ test(
       'receive',
     ),
 );
+
+test(
+  'a fresh priced receipt freezes its reviewed cost and funds the next moving average issue',
+  { timeout: 600_000 },
+  async () =>
+    withStockDocuments(
+      false,
+      async ({
+        f,
+        world,
+        pool,
+        ns,
+        scope,
+        item,
+        location,
+        field,
+        review,
+        post,
+      }) => {
+        const draft = async (
+          { name, block }: Pick<typeof f, 'name' | 'block'>,
+          quantity: string,
+        ) => {
+          const id = randomUUID();
+          const line = randomUUID();
+          const now = new Date().toISOString();
+          const create = await world.invoke(name + '_create', {
+            recordId: id,
+            legalEntityId: COMPANY,
+            relations: {},
+            values: {
+              [field(name + '_kind')]: ns + 'option.' + name + '_kind_manual',
+              [field(name + '_currency')]: 'CAD',
+              [field(name + '_date')]: now.slice(0, 10),
+              [block.roles.effectiveAt]: now,
+            },
+          });
+          assert.equal(create.outcome, 'succeeded');
+          const add = await world.invoke(name + '_line_create', {
+            recordId: line,
+            legalEntityId: COMPANY,
+            values: {
+              [field(name + '_line_number')]: '1',
+              [field(name + '_line_side')]:
+                ns + 'option.' + name + '_line_side_debit',
+              [block.roles.quantity]: quantity,
+              [block.roles.unit]: 'EA',
+              ...(block.roles.unitCost && { [block.roles.unitCost]: '4' }),
+            },
+            relations: {
+              [block.lines.relation]: id,
+              [block.roles.item]: item,
+              [block.roles.location]: location,
+              [block.roles.costObject]: id,
+            },
+          });
+          assert.equal(add.outcome, 'succeeded');
+          const ready = await world.invoke(name + '_ready', {
+            recordId: id,
+            expectedRevision: 1,
+          });
+          assert.equal(ready.outcome, 'succeeded');
+          return { id, line };
+        };
+        const source = await draft(f, '5');
+        const ready = await review(source.id);
+        assert.match(
+          ready.review.summary,
+          /^Receive stock at actual cost effective /u,
+          'the priced receipt did not disclose its cost basis',
+        );
+        assert.deepEqual(ready.review.columns.slice(-4), [
+          'Unit cost',
+          'Coverage',
+          'Frozen value',
+          'Uncovered quantity',
+        ]);
+        assert.deepEqual(
+          ready.review.rows,
+          [
+            [
+              item,
+              location,
+              '5',
+              'EA',
+              source.id,
+              'CAD 4',
+              'complete',
+              'CAD 20.00',
+              '0/1',
+            ],
+          ],
+          'receipt review omitted the actual price or frozen value',
+        );
+        const key = randomUUID();
+        await assert.rejects(post(ready, key, null), /confirmation grant/i);
+        assert.equal(await postedQuantity(world, item, location), 0);
+        const first = await post(ready, key);
+        assert.equal(
+          first.outcome,
+          'succeeded',
+          'the confirmed priced receipt did not post',
+        );
+        assert.ok(first.trust?.invocationId);
+        assert.equal(
+          first.readBack?.values[f.block.state.field],
+          f.block.state.to,
+        );
+        for (const retry of [key, randomUUID()]) {
+          const replay = await post(ready, retry);
+          assert.equal(replay.outcome, 'succeeded');
+          assert.deepEqual(
+            replay.trust,
+            first.trust,
+            'receipt replay consumed a second approval',
+          );
+        }
+        assert.equal(
+          await postedQuantity(world, item, location),
+          5,
+          'priced stock was not received exactly once',
+        );
+        const facts = await pool.query(
+          `SELECT m.effect,m.disposition,m.source_record_id,m.source_line_id,m.item_id,m.location_id,m.base_unit_id,
+              trim_scale(m.quantity_delta)::text AS delta, m.unvalued_quantity_delta AS uncovered,
+              m.basis_digest=g.reviewed->>'costDigest' AS confirmed,
+              g.reviewed#>>'{lines,0,unitCost}' AS reviewed_cost,
+              g.reviewed#>>'{lines,0,currency}' AS reviewed_currency,
+              c.currency,c.minor_scale,c.minor_delta::text,c.unit_cost,c.covered_quantity_delta,c.value_delta
+            FROM platform.inventory_movement_facts m
+            JOIN platform.inventory_document_grants g USING(tenant_id,environment_id,company_id,transaction_id)
+            LEFT JOIN platform.inventory_cost_components c USING(tenant_id,environment_id,company_id,movement_id)
+            WHERE (m.tenant_id,m.environment_id,m.company_id)=($1,$2,$3)`,
+          [scope.t, scope.e, COMPANY],
+        );
+        assert.deepEqual(
+          facts.rows,
+          [
+            {
+              effect: 'receive',
+              disposition: 'complete',
+              source_record_id: source.id,
+              source_line_id: source.line,
+              item_id: item,
+              location_id: location,
+              base_unit_id: 'EA',
+              delta: '5',
+              uncovered: { n: '0', d: '1' },
+              confirmed: true,
+              reviewed_cost: '4',
+              reviewed_currency: 'CAD',
+              currency: 'CAD',
+              minor_scale: 2,
+              minor_delta: '2000',
+              unit_cost: { n: '4', d: '1' },
+              covered_quantity_delta: { n: '5', d: '1' },
+              value_delta: { n: '20', d: '1' },
+            },
+          ],
+          'the stored receipt did not freeze the reviewed quantity and actual cost',
+        );
+        const read = await world.read(f.name, source.id);
+        assert.ok(
+          read.postingFacts && read.postingFacts.length === 1,
+          'priced receipt did not expose its confirmed value',
+        );
+        assert.deepEqual(read.postingFacts, first.readBack?.postingFacts);
+
+        // Recheck the consumed grant without changing the immutable evidence.
+        // Each change keeps the same reviewed figures and physical movement.
+        const checked = await pool.query(
+          `SELECT north_star_internal.inventory_reviewed_movements(g,g.transaction_id,x.facts) AS original,
+             north_star_internal.inventory_reviewed_movements(
+               jsonb_populate_record(g,jsonb_build_object('reviewed',jsonb_set(g.reviewed,'{lines,0,unitCost}','"7"'))),
+               g.transaction_id,x.facts) AS wrong_cost,
+             north_star_internal.inventory_reviewed_movements(
+               jsonb_populate_record(g,jsonb_build_object('reviewed',jsonb_set(g.reviewed,'{lines,0,currency}','"USD"'))),
+               g.transaction_id,x.facts) AS wrong_currency
+           FROM platform.inventory_document_grants g
+           JOIN platform.inventory_movement_facts m USING(tenant_id,environment_id,company_id,transaction_id)
+           CROSS JOIN LATERAL (SELECT jsonb_build_array(to_jsonb(m)||jsonb_build_object('cost_plan',g.book_plan)) AS facts) x
+           WHERE g.invocation_id=$1`,
+          [first.trust.invocationId],
+        );
+        assert.equal(checked.rowCount, 1);
+        assert.equal(
+          checked.rows[0].original,
+          true,
+          'stored priced receipt evidence did not verify',
+        );
+        assert.equal(
+          checked.rows[0].wrong_cost,
+          false,
+          'the grant accepted another unit cost',
+        );
+        assert.equal(
+          checked.rows[0].wrong_currency,
+          false,
+          'the grant accepted another currency',
+        );
+
+        // No legacy purchase, opening balance or price list seeded this item.
+        const issue = f.take!;
+        const use = await draft(issue, '2');
+        const op = issue.operation.operationId;
+        const reviewed = await review(use.id, op);
+        assert.deepEqual(
+          reviewed.review.rows[0]?.slice(-3),
+          ['complete', 'CAD -8.00', '0/1'],
+          'the next issue lost the confirmed receipt basis',
+        );
+        const result = await post(reviewed, randomUUID(), reviewed.grant, op);
+        assert.equal(result.outcome, 'succeeded');
+        assert.equal(await postedQuantity(world, item, location), 3);
+        const net = await pool.query(
+          `SELECT m.effect,trim_scale(m.quantity_delta)::text AS delta,c.currency,c.minor_delta::text
+          FROM platform.inventory_movement_facts m
+          LEFT JOIN platform.inventory_cost_components c USING(tenant_id,environment_id,company_id,movement_id)
+          WHERE (m.tenant_id,m.environment_id,m.company_id,m.item_id)=($1,$2,$3,$4) ORDER BY m.effect`,
+          [scope.t, scope.e, COMPANY, item],
+        );
+        assert.deepEqual(
+          net.rows,
+          [
+            {
+              effect: 'issue',
+              delta: '-2',
+              currency: 'CAD',
+              minor_delta: '-800',
+            },
+            {
+              effect: 'receive',
+              delta: '5',
+              currency: 'CAD',
+              minor_delta: '2000',
+            },
+          ],
+          'the remaining three units must carry exactly CAD 12',
+        );
+      },
+      true,
+      false,
+      'receive',
+    ),
+);

@@ -1,6 +1,7 @@
 import {
   DocumentPostingBinding,
   STOCK_RECEIVE_BINDING_VERSION,
+  STOCK_PRICED_RECEIVE_BINDING_VERSION,
 } from './document-posting-schema.js';
 import {
   ProgressLink,
@@ -165,7 +166,8 @@ function receiptSettlementRead(
   const parsed = DocumentPostingBinding.safeParse(posting);
   if (
     !parsed.success ||
-    parsed.data.bindingVersion !== STOCK_RECEIVE_BINDING_VERSION
+    (parsed.data.bindingVersion !== STOCK_RECEIVE_BINDING_VERSION &&
+      parsed.data.bindingVersion !== STOCK_PRICED_RECEIVE_BINDING_VERSION)
   )
     return null;
   const receipt = parsed.data;

@@ -539,7 +539,8 @@ export function dateTimeConsumerRefusal(
       // header. No other stock role or older operation gains a consumer.
       if (
         path === 'operations.documentPosting.roles.effectiveAt' &&
-        ancestors.at(-2)?.bindingVersion === 'documentStock/v4' &&
+        (ancestors.at(-2)?.bindingVersion === 'documentStock/v4' ||
+          ancestors.at(-2)?.bindingVersion === 'documentStock/v5') &&
         ancestors.at(-2)?.effect === 'receive'
       )
         return;
