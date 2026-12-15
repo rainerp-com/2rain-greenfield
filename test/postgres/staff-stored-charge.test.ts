@@ -313,6 +313,63 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
           goods: ids.item,
         },
       );
+      const column = (name: string) =>
+        physicalNameFor('column', ns + 'field.' + bill + '_' + name);
+      const stored = async () => ({
+        headers: (
+          await pool.query(
+            `SELECT revision::int, ${column('number')} AS number,${column('total')} AS total FROM ${table(bill)} WHERE ${live} AND record_id=$4`,
+            [...scope, recordId],
+          )
+        ).rows,
+        lines: (
+          await pool.query(
+            `SELECT record_id, ${link(lines + '_goods')} AS product, ${link(lines + '_delivery')} AS receipt,
+        trim_scale(${column('lines_billed')})::text AS quantity FROM ${table(lines)} WHERE ${live} AND ${link(lines + '_parent')}=$4`,
+            [...scope, recordId],
+          )
+        ).rows,
+        movements: (
+          await pool.query(
+            'SELECT movement_id FROM platform.inventory_movement_facts WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3',
+            scope,
+          )
+        ).rows,
+      });
+      const before = await stored();
+      assert.deepEqual(before.headers, [
+        { revision: 1, number: null, total: null },
+      ]);
+      assert.deepEqual(before.lines, [
+        {
+          record_id: lineId,
+          product: ids.item,
+          receipt: ids.deliveryLine,
+          quantity: '5',
+        },
+      ]);
+      assert.equal(before.movements.length, 1);
+      await assert.rejects(
+        entry.run({}, (view) =>
+          operationGateway.prepareIssueConfirmation(
+            view,
+            operationId,
+            recordId,
+            f.company,
+          ),
+        ),
+        /openItemPost\.stockLineExpense: northstar\.ledger:role\.expense/u,
+        'the configured receipt could be reviewed as an ordinary expense',
+      );
+      assert.deepEqual(
+        await stored(),
+        before,
+        'refusal changed the bill or stock',
+      );
+      assert.deepEqual(await ledger(), books, 'the receipt was expensed twice');
+
+      // Exercise matching only after the independent expense refusal.
+      // Dropping the posting binding must still fail at issue review.
       const { definition, generation } = await active();
       const path = postedDeliveryPath(
         definition,
@@ -380,60 +437,16 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
         [{ record_id: recordId }],
         'a rejected payable left a price decision',
       );
-      const column = (name: string) =>
-        physicalNameFor('column', ns + 'field.' + bill + '_' + name);
-      const stored = async () => ({
-        headers: (
-          await pool.query(
-            `SELECT revision::int, ${column('number')} AS number,${column('total')} AS total FROM ${table(bill)} WHERE ${live} AND record_id=$4`,
-            [...scope, recordId],
-          )
-        ).rows,
-        lines: (
-          await pool.query(
-            `SELECT record_id, ${link(lines + '_goods')} AS product, ${link(lines + '_delivery')} AS receipt,
-        trim_scale(${column('lines_billed')})::text AS quantity FROM ${table(lines)} WHERE ${live} AND ${link(lines + '_parent')}=$4`,
-            [...scope, recordId],
-          )
-        ).rows,
-        movements: (
-          await pool.query(
-            'SELECT movement_id FROM platform.inventory_movement_facts WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3',
-            scope,
-          )
-        ).rows,
-      });
-      const before = await stored();
-      assert.deepEqual(before.headers, [
-        { revision: 1, number: null, total: null },
-      ]);
-      assert.deepEqual(before.lines, [
-        {
-          record_id: lineId,
-          product: ids.item,
-          receipt: ids.deliveryLine,
-          quantity: '5',
-        },
-      ]);
-      assert.equal(before.movements.length, 1);
-      await assert.rejects(
-        entry.run({}, (view) =>
-          operationGateway.prepareIssueConfirmation(
-            view,
-            operationId,
-            recordId,
-            f.company,
-          ),
-        ),
-        /openItemPost\.stockLineExpense: northstar\.ledger:role\.expense/u,
-        'the configured receipt could be reviewed as an ordinary expense',
-      );
       assert.deepEqual(
         await stored(),
         before,
-        'refusal changed the bill or stock',
+        'price checks changed the first bill or stock',
       );
-      assert.deepEqual(await ledger(), books, 'the receipt was expensed twice');
+      assert.deepEqual(
+        await ledger(),
+        books,
+        'price checks changed the journal',
+      );
     },
     { drafts: true, initial: stockBillInitial() },
   );
