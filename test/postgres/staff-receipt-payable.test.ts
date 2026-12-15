@@ -585,6 +585,185 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         });
         assert.equal(splitReview.lines.length, 2);
         assert.equal(splitReview.legs[0].amountMinor, '2000');
+        // Exercise the private issue step inside a rollback boundary. The
+        // test grants no writer authority and the database must refuse commit.
+        await db.query('SAVEPOINT before_staging');
+        const claim = randomUUID();
+        await db.query(
+          `INSERT INTO platform.bill_clearing_claims
+            (tenant_id,environment_id,company_id,claim_id,entity_id,record_id,
+             reason_code,grant_id,release_id,inputs_digest)
+           VALUES ($1,$2,$3,$4,$5,$6,'openItem.issue',gen_random_uuid(),$7,$8)`,
+          [
+            tenantId,
+            environmentId,
+            f.company,
+            claim,
+            target.entityId,
+            parts.bill,
+            target.releaseId,
+            splitReview.reviewDigest,
+          ],
+        );
+        const stage = (candidate: unknown) =>
+          db.query(
+            'SELECT north_star_internal.bill_stage_issue_splits($1,$2,$3) AS staged',
+            [f.company, claim, candidate],
+          );
+        const rejectStage = async (
+          candidate: unknown,
+          reason: RegExp,
+          message: string,
+        ) => {
+          await db.query('SAVEPOINT invalid_stage');
+          try {
+            await assert.rejects(stage(candidate), reason, message);
+          } finally {
+            await db.query('ROLLBACK TO SAVEPOINT invalid_stage');
+          }
+        };
+        const settlementRows = async () =>
+          (
+            await db.query(
+              `SELECT bill_line_id,movement_id,quantity::text,clearing_minor,line_cost_minor,
+              price_variance_minor,tax_variance_minor,currency_code
+             FROM platform.bill_clearing_settlements
+             WHERE (tenant_id,environment_id,company_id,claim_id)=($1,$2,$3,$4)
+             ORDER BY quantity`,
+              [tenantId, environmentId, f.company, claim],
+            )
+          ).rows;
+        assert.deepEqual(
+          (
+            await db.query(
+              `SELECT rolname FROM pg_roles WHERE rolname IN ('north_star_runtime','north_star_module_runtime')
+             AND has_function_privilege(oid,'north_star_internal.bill_stage_issue_splits(uuid,uuid,jsonb)','EXECUTE')`,
+            )
+          ).rows,
+          [],
+          'runtime gained access to private settlement staging',
+        );
+        const [debit, credit] = splitReview.legs;
+        const [first, secondLine] = splitReview.lines;
+        assert.ok(first && secondLine);
+        await rejectStage(
+          { ...splitReview, recordId: parent },
+          /billClaim\.issueIdentityChanged/u,
+          'staged a different bill',
+        );
+        await rejectStage(
+          { ...splitReview, expectedRevision: 2 },
+          /billClaim\.draftChanged/u,
+          'staged a stale revision',
+        );
+        await rejectStage(
+          {
+            ...splitReview,
+            lines: [
+              { ...first, amountMinor: secondLine.amountMinor },
+              { ...secondLine, amountMinor: first.amountMinor },
+            ],
+          },
+          /billClaim\.reviewLineChanged/u,
+          'staged a swapped allocation',
+        );
+        await rejectStage(
+          { ...splitReview, lines: [first, { ...secondLine, quantity: '4' }] },
+          /billClaim\.reviewLineChanged/u,
+          'staged a different reviewed quantity',
+        );
+        await rejectStage(
+          {
+            ...splitReview,
+            lines: [first, { ...secondLine, movementId: randomUUID() }],
+          },
+          /billClaim\.reviewLineChanged/u,
+          'staged a different reviewed movement',
+        );
+        await rejectStage(
+          {
+            ...splitReview,
+            lines: [first, { ...secondLine, originalEntryId: randomUUID() }],
+          },
+          /billClaim\.reviewLineChanged/u,
+          'staged a different original journal',
+        );
+        await rejectStage(
+          { ...splitReview, lines: [first, secondLine, first] },
+          /billClaim\.reviewCountChanged/u,
+          'staged an extra reviewed line',
+        );
+        await rejectStage(
+          {
+            ...splitReview,
+            legs: [{ ...debit, accountId: credit.accountId }, credit],
+          },
+          /billClaim\.debitAccountChanged/u,
+          'staged a different clearing account',
+        );
+        await rejectStage(
+          { ...splitReview, legs: [{ ...debit, side: 'C' }, credit] },
+          /billClaim\.debitChanged/u,
+          'staged a credit as receipt relief',
+        );
+        await rejectStage(
+          { ...splitReview, legs: [{ ...debit, amountMinor: '1999' }, credit] },
+          /billClaim\.debitChanged/u,
+          'staged less than the receipt relief',
+        );
+        await rejectStage(
+          { ...splitReview, currency: 'USD' },
+          /billClaim\.entitlementUnavailable/u,
+          'staged another currency',
+        );
+        assert.deepEqual(await settlementRows(), []);
+        assert.deepEqual((await stage(splitReview)).rows, [{ staged: 2 }]);
+        const movement = first.movementId;
+        assert.deepEqual(
+          await settlementRows(),
+          ['800', '1200'].map((cost, i) => ({
+            bill_line_id: parts.idsForLines[i],
+            movement_id: movement,
+            quantity: String(i + 2),
+            clearing_minor: cost,
+            line_cost_minor: cost,
+            price_variance_minor: '0',
+            tax_variance_minor: '0',
+            currency_code: 'CAD',
+          })),
+          'the saved settlements differ from the two reviewed shares',
+        );
+        assert.deepEqual(
+          (
+            await db.query(
+              "SELECT open_quantity=0 AS empty,open_minor FROM north_star_internal.bill_lock_receipts($1,'CAD',$2::uuid[])",
+              [f.company, [movement]],
+            )
+          ).rows,
+          [{ empty: true, open_minor: '0' }],
+          'the staged bill did not consume the exact receipt',
+        );
+        await rejectStage(
+          splitReview,
+          /billClaim\.freshIssueRequired/u,
+          'reused an existing issue claim',
+        );
+        await assert.rejects(
+          db.query('SET CONSTRAINTS platform.bill_claim_posted IMMEDIATE'),
+          /billClaim\.postingRequired/u,
+          'committed a claim without a journal',
+        );
+        await db.query('ROLLBACK TO SAVEPOINT before_staging');
+        assert.deepEqual(
+          await settlementRows(),
+          [],
+          'a rolled-back issue left a split',
+        );
+        assert.deepEqual(
+          (await readSplits(parts.bill)).rows,
+          splitRows,
+          'rollback lost the original receipt credit',
+        );
         const prior = await db.query(
           'SELECT entry_id FROM platform.ledger_entries WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3',
           [tenantId, environmentId, f.company],

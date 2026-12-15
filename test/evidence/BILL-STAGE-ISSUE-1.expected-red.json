@@ -1,0 +1,240 @@
+{
+  "version": 1,
+  "packet": "BILL-STAGE-ISSUE-1",
+  "entries": [
+    {
+      "name": "stage-issue-private",
+      "file": "db/migrations/0179_bill_stage_issue_splits.sql",
+      "claim": "Keep settlement staging private.",
+      "original": "FROM PUBLIC,north_star_runtime,north_star_module_runtime;",
+      "replacement": "FROM PUBLIC,north_star_runtime,north_star_module_runtime;\nGRANT EXECUTE ON FUNCTION north_star_internal.bill_stage_issue_splits(uuid,uuid,jsonb) TO north_star_runtime;",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "runtime gained access to private settlement staging"
+        }
+      ]
+    },
+    {
+      "name": "stage-issue-claim",
+      "file": "db/migrations/0179_bill_stage_issue_splits.sql",
+      "claim": "Refuse a populated claim.",
+      "original": "RAISE EXCEPTION 'billClaim.freshIssueRequired'",
+      "replacement": "RETURN 0",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "reused an existing issue claim"
+        }
+      ]
+    },
+    {
+      "name": "stage-issue-draft",
+      "file": "db/migrations/0179_bill_stage_issue_splits.sql",
+      "claim": "Compare the claim with the reviewed bill.",
+      "original": ",'recordId',h.record_id",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "staged a different bill"
+        }
+      ]
+    },
+    {
+      "name": "stage-issue-revision",
+      "file": "db/migrations/0179_bill_stage_issue_splits.sql",
+      "claim": "Require the reviewed revision.",
+      "original": "(review->>'expectedRevision')::bigint",
+      "replacement": "1",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "staged a stale revision"
+        }
+      ]
+    },
+    {
+      "name": "stage-issue-share",
+      "file": "db/migrations/0179_bill_stage_issue_splits.sql",
+      "claim": "Require the exact reviewed amount for each line.",
+      "original": ",'amountMinor',split.clearing_minor::text",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "staged a swapped allocation"
+        }
+      ]
+    },
+    {
+      "name": "stage-issue-quantity",
+      "file": "db/migrations/0179_bill_stage_issue_splits.sql",
+      "claim": "Compare each quantity with the locked bill.",
+      "original": "'quantity',split.quantity,",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "staged a different reviewed quantity"
+        }
+      ]
+    },
+    {
+      "name": "stage-issue-movement",
+      "file": "db/migrations/0179_bill_stage_issue_splits.sql",
+      "claim": "Compare each movement with the reviewed credit.",
+      "original": ",'movementId',split.movement_id",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "staged a different reviewed movement"
+        }
+      ]
+    },
+    {
+      "name": "stage-issue-entry",
+      "file": "db/migrations/0179_bill_stage_issue_splits.sql",
+      "claim": "Compare original entry identity.",
+      "original": "'originalEntryId',split.original_entry_id,",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "staged a different original journal"
+        }
+      ]
+    },
+    {
+      "name": "stage-issue-count",
+      "file": "db/migrations/0179_bill_stage_issue_splits.sql",
+      "claim": "Refuse extra lines in the review.",
+      "original": "count_lines IS DISTINCT FROM jsonb_array_length(review->'lines')",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "staged an extra reviewed line"
+        }
+      ]
+    },
+    {
+      "name": "stage-issue-account",
+      "file": "db/migrations/0179_bill_stage_issue_splits.sql",
+      "claim": "Require the actual debit to clear the credited account.",
+      "original": "debit->>'accountId' IS DISTINCT FROM split.clearing_account_id::text",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "staged a different clearing account"
+        }
+      ]
+    },
+    {
+      "name": "stage-issue-direction",
+      "file": "db/migrations/0179_bill_stage_issue_splits.sql",
+      "claim": "Settle only against a debit.",
+      "original": "debit->>'side' IS DISTINCT FROM 'D'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "staged a credit as receipt relief"
+        }
+      ]
+    },
+    {
+      "name": "stage-issue-total",
+      "file": "db/migrations/0179_bill_stage_issue_splits.sql",
+      "claim": "Reconcile the clearing debit against the sum of exact shares.",
+      "original": "debit->>'amountMinor' IS DISTINCT FROM cleared::text",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "staged less than the receipt relief"
+        }
+      ]
+    },
+    {
+      "name": "stage-issue-write",
+      "file": "db/migrations/0179_bill_stage_issue_splits.sql",
+      "claim": "Store the exact quantity of each relief.",
+      "original": "split.quantity::numeric,split.clearing_minor",
+      "replacement": "1,split.clearing_minor",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the saved settlements differ from the two reviewed shares"
+        }
+      ]
+    }
+  ]
+}
