@@ -40,8 +40,7 @@ REVOKE ALL ON platform.document_match_evaluations FROM PUBLIC, north_star_runtim
 
 CREATE FUNCTION north_star_internal.document_match_evaluation_immutable() RETURNS trigger
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
-  RAISE EXCEPTION 'DOCUMENT_MATCH_EVALUATION_IMMUTABLE' USING ERRCODE='55000';
-END $$;
+  RAISE EXCEPTION 'DOCUMENT_MATCH_EVALUATION_IMMUTABLE' USING ERRCODE='55000'; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.document_match_evaluation_immutable() FROM PUBLIC;
 CREATE TRIGGER document_match_evaluation_immutable BEFORE UPDATE OR DELETE OR TRUNCATE
   ON platform.document_match_evaluations FOR EACH STATEMENT

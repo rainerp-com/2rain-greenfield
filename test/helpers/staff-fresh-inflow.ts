@@ -9,6 +9,7 @@ import {
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { proposeReceiptCharge } from './builder-incoming-match.js';
 import { actualReceiptBooks } from './actual-receipt-books.js';
+import { checkMatchEvaluation } from './match-evaluation.js';
 import { checkPostedSource } from './match-posted-source.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffDocumentGateway } from './staff-document-stock.js';
@@ -659,7 +660,7 @@ export async function staffFreshInflow(
   if (books) {
     await checkJournal();
     assert.ok(sourceLine);
-    const { definition } = await active();
+    const { definition, release } = await active();
     const path = postedDeliveryPath(definition, ns + 'entity.' + line);
     assert.ok(path, 'the published receipt lost its order path');
     assert.equal(path.operationId, operationId);
@@ -708,21 +709,19 @@ export async function staffFreshInflow(
       5,
       'lost stored order quantity',
     );
-    await checkPostedSource(
-      pool,
-      path,
-      {
-        tenant: tenantId,
-        environment: environmentId,
-        company: f.company,
-        order: origin,
-        orderLine: sourceLine,
-        delivery: recordId,
-        deliveryLine: lineId,
-        item,
-      },
-      { preview, order, orderLine },
-    );
+    const ids = {
+      tenant: tenantId,
+      environment: environmentId,
+      company: f.company,
+      order: origin,
+      orderLine: sourceLine,
+      delivery: recordId,
+      deliveryLine: lineId,
+      item,
+    };
+    const proposal = { preview, order, orderLine };
+    await checkPostedSource(pool, path, ids, proposal);
+    await checkMatchEvaluation(pool, ids, proposal, actor.principalId, release);
   }
   await assert.rejects(
     edit(2, '6'),
