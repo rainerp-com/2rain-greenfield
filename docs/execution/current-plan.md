@@ -152,7 +152,13 @@ with the payable. This permits a locked comparison without passing those choices
 again. The comparison still cannot issue a bill or consume receipt value.
 The [locked review](packets/BILL-REVIEW-IDENTITY-1.md) can detect a changed
 receipt balance even at the same price. Issue confirmation must bind that
-review to the journal before a stock bill can consume the receipt.
+review to the journal before a stock bill can consume the receipt. Merged in [PR #322](https://github.com/rainerp-com/2rain-greenfield/pull/322) at `fe2d9131d`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49627764444).
+The [internal issue proposal](packets/BILL-ISSUE-REVIEW-1.md) checks both accounts
+and each line on an exact untaxed bill. Staff still need to see and confirm it.
+Issue must recheck it and record the journal and receipt claims together.
+The [database split check](packets/BILL-DRAFT-SPLITS-1.md) reads quantities
+from stored lines and requires each share to match the original credit.
+A staff review still needs a scoped database entry point.
 The [database allocation](packets/BILL-CLEARING-RELIEF-1.md) agrees with the
 TypeScript engine on 41,165 partial splits including balances after simulated
 voids. The caller still supplies the open balance.
