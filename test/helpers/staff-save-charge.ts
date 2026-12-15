@@ -285,6 +285,41 @@ export async function saveLinkedCharge(
   assert.equal(held.expectedTotalMinor, 2000n);
   assert.equal(held.totalVarianceMinor, 500n);
   assert.deepEqual(held.lines[0]!.held, ['pricePercent']);
+  // Read the original credit independently from the posted journal.
+  const posted = await pool.query(
+    `SELECT l.account_id, l.entry_id, l.line_number, m.movement_id
+       FROM platform.ledger_lines l
+       JOIN platform.stock_accounting_outcomes o USING (tenant_id,environment_id,company_id,entry_id)
+       JOIN platform.inventory_movement_facts m USING (tenant_id,environment_id,company_id,transaction_id)
+      WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.company_id=$3
+        AND m.source_line_id=$4 AND l.side='C' AND l.amount=2000 AND l.currency_code='CAD'`,
+    [...scope, ids.deliveryLine],
+  );
+  assert.equal(posted.rowCount, 1, 'missing original clearing credit');
+  const credit = posted.rows[0]!;
+  const base = {
+    currency: 'CAD',
+    minorScale: 2,
+    clearingDebits: [{ accountId: credit.account_id, amountMinor: 2000n }],
+  };
+  const share = {
+    lineId: row,
+    movementId: credit.movement_id,
+    entryId: credit.entry_id,
+    lineNumber: credit.line_number,
+    clearingAccountId: credit.account_id,
+    clearingMinor: 2000n,
+  };
+  assert.deepEqual(
+    held.baseDistribution,
+    {
+      ...base,
+      shares: [{ ...share, priceVarianceMinor: 500n }],
+      priceVariance: { side: 'D', amountMinor: 500n },
+      baseMinor: 2500n,
+    },
+    'held base lost the original receipt credit or difference',
+  );
   const evidence = (
     result: typeof held,
     price: string,
@@ -338,6 +373,16 @@ export async function saveLinkedCharge(
     within.varianceDigest,
     held.varianceDigest,
     'owner charge reused the stale evaluation',
+  );
+  assert.deepEqual(
+    within.baseDistribution,
+    {
+      ...base,
+      shares: [{ ...share, priceVarianceMinor: 0n }],
+      priceVariance: null,
+      baseMinor: 2000n,
+    },
+    'corrected base kept a variance or changed the clearing debit',
   );
   const corrected = evidence(within, '4', '2000', '0');
   assert.deepEqual(

@@ -5,9 +5,9 @@ import {
 } from './write-fence.js';
 import {
   matchPostedCharge,
-  type MatchResult,
   type PostedChargeTerms as Preview,
 } from '@north-star/canonical-model';
+import { chargeBaseDistribution } from './charge-base-distribution.js';
 import { readDocumentTolerance } from './document-tolerance-settings.js';
 
 type Cells = Parameters<typeof matchPostedCharge>[1];
@@ -30,6 +30,9 @@ interface PreviewRequest
 interface PostedRow {
   order_id: string;
   movement_id: string;
+  clearing_account_id: string;
+  original_entry_id: string;
+  original_line_number: number;
   order_line_id: string;
   delivery_line_id: string;
   unit_id: string;
@@ -58,13 +61,18 @@ async function postedSources(
     throw new Error('MATCH_DELIVERY_SET_INVALID');
 
   const { rows } = await client.query<PostedRow>(
-    `SELECT d."orderId" AS order_id, posted.*
+    `SELECT d."orderId" AS order_id, posted.*,
+            credit.clearing_account_id, credit.original_entry_id, credit.original_line_number
      FROM jsonb_to_recordset($1::jsonb) AS d(
        "deliveryId" uuid, "deliveryLineId" uuid, "orderId" uuid,
        "orderLineId" uuid, "itemId" uuid)
      CROSS JOIN LATERAL north_star_internal.match_posted_source(
        $2, $3, $4, d."deliveryId", d."deliveryLineId", $5, $6, $7,
-       d."orderId", d."orderLineId", d."itemId") AS posted`,
+       d."orderId", d."orderLineId", d."itemId") AS posted
+     JOIN platform.stock_clearing_entitlements credit
+       ON (credit.tenant_id,credit.environment_id,credit.company_id,credit.movement_id)=
+         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
+          $2,posted.movement_id)`,
     [
       JSON.stringify(deliveries),
       companyId,
@@ -84,6 +92,9 @@ async function postedSources(
     unitCost: row.unit_cost,
     minorScale: row.minor_scale,
     movementId: row.movement_id,
+    clearingAccountId: row.clearing_account_id,
+    entryId: row.original_entry_id,
+    lineNumber: row.original_line_number,
     orderLineId: row.order_line_id,
     deliveryLineId: row.delivery_line_id,
     unit: row.unit_id,
@@ -109,7 +120,7 @@ export async function recordMatchPreview(
   client: PoolClient,
   preview: Preview,
   request: PreviewRequest,
-): Promise<MatchResult> {
+) {
   const { companyId, releaseId, recordRevision, charge, lines } = request;
   const { rule, link } = preview;
   if (!Number.isSafeInteger(recordRevision) || recordRevision < 1)
@@ -142,6 +153,11 @@ export async function recordMatchPreview(
     toleranceSettingId: tolerance.settingId,
   });
   if (!result.ok) return result;
+  const baseDistribution = {
+    currency: sources[0]!.currency,
+    minorScale: moneyScale,
+    ...chargeBaseDistribution(result, sources),
+  };
 
   // Matching sorts by line identity for residual cents. Preserve the original
   // references by identity even when the supplied rows are in a different order.
@@ -187,5 +203,5 @@ export async function recordMatchPreview(
       JSON.stringify(result.documentHeld),
     ],
   );
-  return result;
+  return { ...result, baseDistribution };
 }
