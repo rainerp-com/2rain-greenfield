@@ -16,7 +16,7 @@ DECLARE
   stock jsonb:=binding#>'{item,posting,counterRole,stockLines}';
   child jsonb; receipt_type text; quantity_column text; parent_column text;
   facts jsonb; quantities jsonb; allocations jsonb; movements uuid[];
-  cur text; scale smallint; share record; BEGIN
+  cur text; scale smallint; share record; emitted integer:=0; BEGIN
   IF binding->>'bindingVersion' IS DISTINCT FROM 'openItem.issue/v2'
      OR binding#>>'{item,direction}' IS DISTINCT FROM 'payable'
      OR binding#>>'{item,side}' IS DISTINCT FROM 'debit'
@@ -44,7 +44,7 @@ DECLARE
 
   -- Resolve every line exactly once, including when two bill lines draw
   -- from a single receipt. A scalar subquery refuses multiple live credits.
-  WITH saved AS (
+  WITH saved AS MATERIALIZED (
     SELECT l->>'lineId' AS id,quantities->>(l->>'lineId') AS units,
       north_star_internal.ledger_minor_units((l->>'base')::numeric,scale) AS cents,
       (SELECT r.movement_id FROM platform.stock_clearing_entitlements r
@@ -59,7 +59,7 @@ DECLARE
       ) AS movement
     FROM jsonb_array_elements(facts->'lines') l
   )
-  SELECT jsonb_agg(jsonb_build_object('id',s.id,'quantity',s.units,'cents',s.cents,'movement',s.movement)),
+  SELECT jsonb_object_agg(s.id,jsonb_build_object('id',s.id,'quantity',s.units,'cents',s.cents,'movement',s.movement)),
          array_agg(DISTINCT s.movement) INTO allocations,movements FROM saved s;
   IF allocations IS NULL OR array_position(movements,NULL) IS NOT NULL THEN
     RAISE EXCEPTION 'billClaim.entitlementUnavailable'; END IF;
@@ -69,27 +69,29 @@ DECLARE
       SELECT * FROM north_star_internal.bill_lock_receipts(company,cur,movements)
     ), grouped AS (
       SELECT a.movement,jsonb_agg(a.line) AS lines FROM (
-        SELECT (l->>'movement')::uuid AS movement,l AS line FROM jsonb_array_elements(allocations) l
+        SELECT (a0.value->>'movement')::uuid AS movement,a0.value AS line FROM jsonb_each(allocations) a0
       ) a GROUP BY a.movement
     )
     SELECT split.bill_line_id,b.movement_id,split.clearing_minor,b.clearing_account_id,
-           r.original_entry_id,r.original_line_number,s.quantity,s.cents
+           r.original_entry_id,r.original_line_number,
+           (allocations->(split.bill_line_id::text)->>'cents')::bigint AS cents
     FROM locked b JOIN grouped g ON g.movement=b.movement_id
     JOIN platform.stock_clearing_entitlements r
       ON (r.tenant_id,r.environment_id,r.company_id,r.movement_id)=(t,e,company,b.movement_id)
     CROSS JOIN LATERAL north_star_internal.bill_clearing_relief(b.open_quantity,b.open_minor,g.lines) split
-    JOIN LATERAL jsonb_to_recordset(g.lines) s(id uuid,quantity text,cents bigint) ON s.id=split.bill_line_id
     ORDER BY split.bill_line_id LOOP
     IF share.clearing_minor IS DISTINCT FROM share.cents OR share.clearing_minor<=0 THEN
       RAISE EXCEPTION 'billClaim.exactCostRequired'; END IF;
     bill_line_id:=share.bill_line_id;
     movement_id:=share.movement_id;
-    quantity:=share.quantity;
+    quantity:=quantities->>(share.bill_line_id::text);
     clearing_minor:=share.clearing_minor;
     clearing_account_id:=share.clearing_account_id;
     original_entry_id:=share.original_entry_id;
     original_line_number:=share.original_line_number;
-    RETURN NEXT;
-  END LOOP; END $$;
+    emitted:=emitted+1;
+    RETURN NEXT; END LOOP;
+  IF emitted<>jsonb_array_length(facts->'lines') THEN
+    RAISE EXCEPTION 'billClaim.linesChanged'; END IF; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.bill_draft_splits(uuid,text,uuid,uuid,bigint)
   FROM PUBLIC,north_star_runtime,north_star_module_runtime;
