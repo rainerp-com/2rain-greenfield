@@ -1,23 +1,66 @@
-// postgres-suite: postgres-91 (estimate 170 s)
+// postgres-suite: postgres-91 (estimate 340 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
 import { recordStoredChargePreview } from '../../packages/postgres-provider/src/stored-charge-preview.js';
+import { previewReceiptCharge } from '../helpers/builder-incoming-match.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
 import { planningSession } from '../helpers/staff-planning-session.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 import {
   storedChargeInitial,
+  stockBillInitial,
   storeChargeDraft,
 } from '../helpers/staff-stored-charge.js';
 import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
 
+function storedEvaluation(
+  {
+    pool,
+    tenantId,
+    environmentId,
+    actor,
+  }: Awaited<ReturnType<typeof planningSession>>,
+  request: Parameters<typeof recordStoredChargePreview>[1],
+) {
+  return async (
+    change: Partial<Parameters<typeof recordStoredChargePreview>[1]> = {},
+    principal: string = actor.principalId,
+    environment: string = environmentId,
+  ) => {
+    const db = await pool.connect();
+    try {
+      await db.query('BEGIN');
+      await db.query(
+        `SELECT set_config('north_star.tenant_id',$1,true),
+        set_config('north_star.environment_id',$2,true),
+        set_config('north_star.principal_id',$3,true)`,
+        [tenantId, environment, principal],
+      );
+      const result = await recordStoredChargePreview(db, {
+        ...request,
+        ...change,
+      });
+      await db.query('COMMIT');
+      return result;
+    } catch (error) {
+      await db.query('ROLLBACK');
+      throw error;
+    } finally {
+      db.release();
+    }
+  };
+}
+
 test('a stored draft evaluates all its linked lines against posted receipts', async () => {
   await withStaffBrowser(
     async (f) => {
-      const { handle, active, pool, tenantId, environmentId, actor } =
-        await planningSession(f);
+      const session = await planningSession(f);
+      const { handle, active, pool, tenantId, environmentId, actor } = session;
       const ids = await storePostedReceipt(f, handle);
       const path = postedDeliveryPath(
         (await active()).definition,
@@ -35,33 +78,7 @@ test('a stored draft evaluates all its linked lines against posted receipts', as
         deliveryRelationId: preview.link.sourceRelation,
         measureId: preview.measure.id,
       };
-      const evaluate = async (
-        change: Partial<Parameters<typeof recordStoredChargePreview>[1]> = {},
-        principal: string = actor.principalId,
-        environment: string = environmentId,
-      ) => {
-        const db = await pool.connect();
-        try {
-          await db.query('BEGIN');
-          await db.query(
-            `SELECT set_config('north_star.tenant_id',$1,true),
-        set_config('north_star.environment_id',$2,true),
-        set_config('north_star.principal_id',$3,true)`,
-            [tenantId, environment, principal],
-          );
-          const result = await recordStoredChargePreview(db, {
-            ...request,
-            ...change,
-          });
-          await db.query('COMMIT');
-          return result;
-        } catch (error) {
-          await db.query('ROLLBACK');
-          throw error;
-        } finally {
-          db.release();
-        }
-      };
+      const evaluate = storedEvaluation(session, request);
       const journal = async () =>
         (
           await pool.query(
@@ -233,5 +250,239 @@ test('a stored draft evaluates all its linked lines against posted receipts', as
       assert.deepEqual(await journal(), before);
     },
     { drafts: true, initial: storedChargeInitial() },
+  );
+});
+
+test('a configured payable cannot expense a linked receipt during signed-in issue review', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      const session = await planningSession(f);
+      const { handle, pool, active } = session;
+      const { create, invoke } = await staffStockCommands(f, handle);
+      const account = await create('party', {
+        number: 'S-03',
+        name: 'Supplier C',
+      });
+      const ids = await storePostedReceipt(f, handle, account);
+      const { entry, operationGateway, ledger, scope, table, link, live } =
+        await staffBillingCommands(f, handle);
+      const bill = 'custom_supplier_bill';
+      const lines = bill + '_lines';
+      const ns = 'northstar.app:';
+      const operationId = ns + 'operation.' + bill + '_action_issue';
+      // Both ordinary posting roles have accounts. The only journal so far is
+      // the five-unit receipt, including the credit for the unbilled amount.
+      for (const [code, role] of [
+        ['2000', 'payable'],
+        ['5000', 'expense'],
+      ] as const)
+        await pool.query(
+          'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
+          [...scope, code, 'northstar.ledger:role.' + role],
+        );
+      const books = await ledger();
+      assert.equal(books.length, 2);
+      assert.ok(
+        books.some(
+          (row) =>
+            row.role_id === 'northstar.ledger:role.accrued_liability' &&
+            row.side === 'C' &&
+            row.amount === '2000',
+        ),
+      );
+      const today = await pool.query<{ day: string }>(
+        'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
+        [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
+      );
+      const recordId = await create(
+        bill,
+        {
+          name: 'Receipt charge',
+          currency: 'CAD',
+          document_date: today.rows[0]!.day,
+        },
+        { account },
+      );
+      const lineId = await create(
+        lines,
+        { line_number: '1', billed: '5', unit: 'EA', price: '4', amount: '20' },
+        {
+          parent: recordId,
+          request: ids.orderLine,
+          delivery: ids.deliveryLine,
+          goods: ids.item,
+        },
+      );
+      const column = (name: string) =>
+        physicalNameFor('column', ns + 'field.' + bill + '_' + name);
+      const stored = async () => ({
+        headers: (
+          await pool.query(
+            `SELECT revision::int, ${column('number')} AS number,${column('total')} AS total FROM ${table(bill)} WHERE ${live} AND record_id=$4`,
+            [...scope, recordId],
+          )
+        ).rows,
+        lines: (
+          await pool.query(
+            `SELECT record_id, ${link(lines + '_goods')} AS product, ${link(lines + '_delivery')} AS receipt,
+        trim_scale(${column('lines_billed')})::text AS quantity FROM ${table(lines)} WHERE ${live} AND ${link(lines + '_parent')}=$4`,
+            [...scope, recordId],
+          )
+        ).rows,
+        movements: (
+          await pool.query(
+            'SELECT movement_id FROM platform.inventory_movement_facts WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3',
+            scope,
+          )
+        ).rows,
+      });
+      const before = await stored();
+      assert.deepEqual(before.headers, [
+        { revision: 1, number: null, total: null },
+      ]);
+      assert.deepEqual(before.lines, [
+        {
+          record_id: lineId,
+          product: ids.item,
+          receipt: ids.deliveryLine,
+          quantity: '5',
+        },
+      ]);
+      assert.equal(before.movements.length, 1);
+      await assert.rejects(
+        entry.run({}, (view) =>
+          operationGateway.prepareIssueConfirmation(
+            view,
+            operationId,
+            recordId,
+            f.company,
+          ),
+        ),
+        /openItemPost\.stockLineExpense: northstar\.ledger:role\.expense/u,
+        'the configured receipt could be reviewed as an ordinary expense',
+      );
+      assert.deepEqual(
+        await stored(),
+        before,
+        'refusal changed the bill or stock',
+      );
+      assert.deepEqual(await ledger(), books, 'the receipt was expensed twice');
+
+      // Exercise matching only after the independent expense refusal.
+      // Dropping the posting binding must still fail at issue review.
+      const { definition, generation } = await active();
+      const path = postedDeliveryPath(
+        definition,
+        ns + 'entity.custom_arrivals_lines',
+      );
+      assert.ok(path);
+      const orderAccountRelationId =
+        ns + 'relation.custom_source_requests_supplier';
+      const preview = previewReceiptCharge(
+        definition,
+        path,
+        orderAccountRelationId,
+      );
+      const evaluate = storedEvaluation(session, {
+        companyId: f.company,
+        ...generation,
+        recordId,
+        expectedRevision: 1,
+        rule: preview.rule,
+        deliveryRelationId: preview.link.sourceRelation,
+        measureId: preview.measure.id,
+        orderAccountRelationId,
+      });
+      const checked = await evaluate();
+      assert.ok(
+        checked.ok && checked.outcome === 'within',
+        'the linked product did not match its receipt',
+      );
+      assert.equal(checked.expectedTotalMinor, 2000n);
+      const anotherItem = randomUUID();
+      await invoke('item_create', {
+        recordId: anotherItem,
+        values: {
+          [ns + 'field.item_sku']: 'PART-AX20',
+          [ns + 'field.item_name']: 'Second kit',
+          [ns + 'field.item_base_unit']: 'EA',
+          [ns + 'field.item_inventory_policy']:
+            ns + 'option.item_inventory_policy_stocked',
+        },
+        relations: {},
+      });
+      const other = await create(
+        bill,
+        {
+          name: 'Wrong product',
+          currency: 'CAD',
+          document_date: today.rows[0]!.day,
+        },
+        { account },
+      );
+      await create(
+        lines,
+        { line_number: '1', billed: '5', unit: 'EA', price: '4', amount: '20' },
+        {
+          parent: other,
+          request: ids.orderLine,
+          delivery: ids.deliveryLine,
+          goods: anotherItem,
+        },
+      );
+      await assert.rejects(
+        evaluate({ recordId: other }),
+        /MATCH_PRODUCT_MISMATCH/u,
+        'accepted a different product on the configured payable',
+      );
+      const wrongSupplier = await create('party', {
+        number: 'S-04',
+        name: 'Supplier D',
+      });
+      const wrongBill = await create(
+        bill,
+        {
+          name: 'Different account',
+          currency: 'CAD',
+          document_date: today.rows[0]!.day,
+        },
+        { account: wrongSupplier },
+      );
+      await create(
+        lines,
+        { line_number: '1', billed: '5', unit: 'EA', price: '4', amount: '20' },
+        {
+          parent: wrongBill,
+          request: ids.orderLine,
+          delivery: ids.deliveryLine,
+          goods: ids.item,
+        },
+      );
+      await assert.rejects(
+        evaluate({ recordId: wrongBill }),
+        /MATCH_ACCOUNT_MISMATCH/u,
+        'accepted a different supplier on a configured stock bill',
+      );
+      const decisions = await pool.query(
+        'SELECT record_id FROM platform.document_match_evaluations WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3',
+        scope,
+      );
+      assert.deepEqual(
+        decisions.rows,
+        [{ record_id: recordId }],
+        'a rejected payable left a price decision',
+      );
+      assert.deepEqual(
+        await stored(),
+        before,
+        'price checks changed the first bill or stock',
+      );
+      assert.deepEqual(
+        await ledger(),
+        books,
+        'price checks changed the journal',
+      );
+    },
+    { drafts: true, initial: stockBillInitial() },
   );
 });

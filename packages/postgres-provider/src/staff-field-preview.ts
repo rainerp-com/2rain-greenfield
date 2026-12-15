@@ -206,6 +206,7 @@ export function staffFieldPreview(
         customerLabel,
       }));
       const chargeChoices: {
+        product?: string;
         target: string;
         label: string;
         orderLabel: string;
@@ -222,6 +223,7 @@ export function staffFieldPreview(
         }
         if (visible)
           chargeChoices.push({
+            ...(pick.product && { product: pick.product }),
             target: pick.target,
             label: pick.label,
             orderLabel: pick.orderLabel,
@@ -306,7 +308,12 @@ export function staffFieldPreview(
             target.receipt !== undefined ||
             target.payable !== undefined ||
             fieldType !== 'text' ||
-            !chargeChoices.some((c) => c.target === target.charge?.target) ||
+            !chargeChoices.some(
+              (c) =>
+                c.target === target.charge?.target &&
+                (target.charge.product === undefined ||
+                  c.product === target.charge.product),
+            ) ||
             !distinctStaffReferences(referenceChoices).some(
               (c) => c.target === target.charge?.account,
             ))) ||

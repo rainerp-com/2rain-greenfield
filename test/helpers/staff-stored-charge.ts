@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
+import {
+  normalizeApplicationPackage,
+  type V6AuthoredApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
 import type { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
-import { customPermissionBindings } from '../../packages/customization/src/index.js';
+import {
+  customPermissionBindings,
+  pinCompiledPostings,
+} from '../../packages/customization/src/index.js';
 import {
   pricedChargeSetup,
+  stockBillSetup,
   previewReceiptCharge,
 } from './builder-incoming-match.js';
 import { rentalApplication } from './line-totals-fixture.js';
@@ -23,6 +31,27 @@ export function storedChargeInitial() {
     authored,
     compiled: rentalApplication(authored, customPermissionBindings(authored)),
     excludePermissions,
+  };
+}
+
+// Install a separate fixture with the normal issue permission so a policy
+// denial cannot stand in for the ledger's stock expense refusal.
+export function stockBillInitial() {
+  const { post, stockLines, create, attempt } = stockBillSetup('staff');
+  const proposal = create({ ...post, stockLines });
+  const applied = attempt(proposal);
+  assert.ok(applied.status === 'applied');
+  const candidate = normalizeApplicationPackage(
+    applied.authored as V6AuthoredApplicationPackage,
+  );
+  const pinned = pinCompiledPostings(proposal, candidate);
+  assert.ok(pinned);
+  const replay = attempt(pinned);
+  assert.ok(replay.status === 'applied');
+  const { authored } = replay;
+  return {
+    authored,
+    compiled: rentalApplication(authored, customPermissionBindings(authored)),
   };
 }
 

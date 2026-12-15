@@ -127,8 +127,20 @@ The [account check](packets/BUILDER-CHARGE-ACCOUNT-1.md) refused the right price
 against the wrong supplier. Staff can [compare saved prices](packets/BUILDER-CHARGE-SOURCES-1.md)
 on the selected line. The [saved comparison](packets/BUILDER-CHARGE-DIFFERENCES-1.md)
 shows unit price differences and flags excess quantities across visible lines for the same receipt.
+The [saved amount warning](packets/BUILDER-CHARGE-AMOUNT-1.md) compares the visible
+amount with quantity times price after one rounding.
 The [internal check](packets/BUILDER-CHARGE-BASE-1.md)
 ties the draft base to original clearing credits and separates price differences.
+A [required product link](packets/BUILDER-CHARGE-PRODUCT-1.md) lets the owner
+require the same product on the charge, receipt and original request before comparing.
+The [stock posting choice](packets/BUILDER-STOCK-BILL-1.md) now accepts the three
+line columns in structured authoring. [A signed-in issue review](packets/BUILDER-STOCK-BILL-REVIEW-1.md)
+refused to expense the receipt on an installed payable. Connect the signed-in design
+choice and retain the refusal until claims can be enforced.
+[The configured payable](packets/BUILDER-STOCK-BILL-MATCH-1.md) now compares
+its stored product, receipt and quantity against the original source.
+The [payable account comparison](packets/BUILDER-STOCK-BILL-ACCOUNT-1.md)
+checks each original order against the supplier recorded on the bill.
 Deduct prior settlements and require a fresh check at issue. Retain the stock posting refusal until the live claim and its
 reversal can be recorded.
 
@@ -137,7 +149,7 @@ reversal can be recorded.
 left the CAD 33.06 collection intact. Releasing the allocation and voiding both
 documents separately restored the original accounts.
 
-**[One company from supply to sale](packets/BUILDER-STOCK-CYCLE-1.md).** The owner published
+**[One company from supply to sale](packets/BUILDER-STOCK-CYCLE-1.md).** Merged in [PR #317](https://github.com/rainerp-com/2rain-greenfield/pull/317) at `909f5ce0f`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49507737655). The owner published
 dispatch first and added receipts to the same release. Ten units cost CAD 25 on arrival.
 Six units shipped and came back. The books kept the CAD 33.06 payment applied until a
 separate correction. Supplier billing against the receipt, reservations, refunds and signed-in

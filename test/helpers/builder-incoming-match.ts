@@ -153,8 +153,10 @@ const chargeFields = () => ({
 // A real priced receipt supplies the earlier delivery-to-order allocation.
 // The proposed charge stays separate until the issue and void operations
 // can own the second allocation. No progress is installed on the bill.
-export function pricedChargeSetup(flow: 'incoming' | 'staff' = 'incoming') {
-  const staff = flow === 'staff';
+export function pricedChargeSetup(
+  flow: 'incoming' | 'staff' | 'staffWithSupplier' = 'incoming',
+) {
+  const staff = flow !== 'incoming';
   const location = ns + 'entity.location';
   const reference = {
     label: staff ? 'Product' : 'Material',
@@ -174,7 +176,7 @@ export function pricedChargeSetup(flow: 'incoming' | 'staff' = 'incoming') {
           { label: 'Unit rate', format: 'exactDecimal' },
           { label: 'Amount', format: 'money' },
         ],
-        ...(!staff && {
+        ...(flow !== 'staff' && {
           headerReference: { label: 'Supplier', target: ns + 'entity.party' },
         }),
         reference,
@@ -226,10 +228,57 @@ export function pricedChargeSetup(flow: 'incoming' | 'staff' = 'incoming') {
   assert.ok(path);
   const { authored, revision } = pricedCharge(routed.authored, path);
   return {
+    receiptSource: routed.authored,
+    billDraft: supplierBill('linkOnly', path),
     authored,
     revision,
     rule: chargeRule(revision, path),
     deliveryRelationId,
+  };
+}
+
+// Author the same posting in the compiler test and the signed-in storage test.
+export function stockBillSetup(flow: 'incoming' | 'staff' = 'incoming') {
+  const { receiptSource, billDraft, revision, rule } = pricedChargeSetup(
+    flow === 'staff' ? 'staffWithSupplier' : flow,
+  );
+  assert.ok(billDraft.kind === 'changeSet');
+  const post = billDraft.patches.find(
+    (m) => m.kind === 'declareOpenItemPosting',
+  );
+  assert.ok(post);
+  const line = ns + 'entity.custom_supplier_bill_lines';
+  const product = ns + 'relation.custom_supplier_bill_lines_goods';
+  const stockLines = {
+    itemFieldId: product,
+    receiptLink: ns + 'relation.custom_supplier_bill_lines_delivery',
+    quantityFieldId: ns + 'field.custom_supplier_bill_lines_billed',
+  };
+  const goods = {
+    kind: 'addLink',
+    entity: line,
+    label: 'Goods',
+    target: ns + 'entity.item',
+    required: true,
+  };
+  const create = (role: unknown, link = goods) =>
+    preparePatchForRecording(
+      CustomizationPatchSchema.parse({
+        kind: 'changeSet',
+        patches: [...billDraft.patches.filter((m) => m !== post), link, role],
+      }),
+    );
+  const attempt = (patch: ReturnType<typeof create>) =>
+    applyCustomizationPatches(receiptSource, [patch], undefined, true);
+  return {
+    receiptSource,
+    revision,
+    rule,
+    post,
+    stockLines,
+    goods,
+    create,
+    attempt,
   };
 }
 
@@ -318,12 +367,14 @@ export function proposeReceiptCharge(
 export function previewReceiptCharge(
   revision: VersionedNormalizedApplicationPackage,
   path: ReceiptPath,
+  orderAccountRelationId?: string,
 ) {
   const preview = previewPostedCharge(
     revision,
     chargeRule(revision, path),
     deliveryRelationId,
     ns + 'measure.custom_supplier_bill',
+    orderAccountRelationId,
   );
   assert.ok(
     preview,

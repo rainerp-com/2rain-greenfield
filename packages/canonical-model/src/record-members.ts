@@ -371,6 +371,8 @@ export interface ChargeSourceValues {
     readonly quantity: string;
     readonly unit: string;
     readonly currency: string;
+    // Only when the selected line's stored two-place amount is visible.
+    readonly amount?: string;
     readonly price: string;
   };
 }

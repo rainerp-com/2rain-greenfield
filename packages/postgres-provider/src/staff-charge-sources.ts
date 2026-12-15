@@ -32,6 +32,22 @@ function reference(row: SemanticRecordDto, id: string) {
   return recordId;
 }
 
+// Only compare an amount visible in both the selection and the authorized
+// record read. A hidden field must not reappear in a derived warning.
+export function visibleChargeAmount(
+  fieldId: string,
+  line: Pick<SemanticRecordDto, 'values' | 'withheldFieldIds'>,
+  selected: Pick<SemanticRecordDto, 'values' | 'withheldFieldIds'>,
+) {
+  const amount = line.values[fieldId];
+  return typeof amount === 'string' &&
+    amount === selected.values[fieldId] &&
+    !line.withheldFieldIds?.includes(fieldId) &&
+    !selected.withheldFieldIds?.includes(fieldId)
+    ? { amount }
+    : {};
+}
+
 // The page snapshot pins the definition and every governed record read.
 // No user cells come from the catalog query. Never call the privileged
 // stored evaluation or write its history while rendering a page.
@@ -139,6 +155,7 @@ export function staffChargeSources(
       link.lineParentRelation,
       link.sourceRelation,
       rule.order.relationId,
+      ...(terms.productRelationId ? [terms.productRelationId] : []),
     ]);
     if (
       line.revision !== selected.revision ||
@@ -170,6 +187,12 @@ export function staffChargeSources(
       reference(receipt, source.deliveryItemRelationId)
     )
       return null;
+    if (
+      terms.productRelationId &&
+      reference(line, terms.productRelationId) !==
+        reference(receipt, source.deliveryItemRelationId)
+    )
+      return null;
     const order = await get(
       source.orderEntityId,
       reference(request, source.orderParentRelationId),
@@ -199,6 +222,9 @@ export function staffChargeSources(
           receipt.recordId ||
         sibling.relationLabels?.[rule.order.relationId]?.recordId !==
           request.recordId ||
+        (terms.productRelationId &&
+          sibling.relationLabels?.[terms.productRelationId]?.recordId !==
+            reference(receipt, source.deliveryItemRelationId)) ||
         sibling.withheldFieldIds?.includes(link.quantityField) ||
         sibling.withheldFieldIds?.includes(link.unitField) ||
         sibling.values[link.unitField] !== value(line, link.unitField)
@@ -222,6 +248,7 @@ export function staffChargeSources(
         price: value(receipt, source.deliveryUnitCostFieldId),
       },
       charge: {
+        ...visibleChargeAmount(terms.amountFieldId, line, selected),
         quantity: value(line, link.quantityField),
         unit: value(line, link.unitField),
         currency: value(charge, terms.currencyFieldId),

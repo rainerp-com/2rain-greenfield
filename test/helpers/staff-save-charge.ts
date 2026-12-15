@@ -12,6 +12,8 @@ export async function saveLinkedCharge(
   session: Awaited<ReturnType<typeof planningSession>>,
   revoke: (permission: string, block: boolean) => Promise<void>,
   ids: {
+    item: string;
+    anotherItem: string;
     account: string;
     orderLine: string;
     deliveryLine: string;
@@ -39,13 +41,18 @@ export async function saveLinkedCharge(
     line,
     {
       line_number: '1',
-      item: 'First batch',
+      description: 'First batch',
       billed: '5',
       unit: 'EA',
       price: '5',
       amount: '25',
     },
-    { parent, request: ids.orderLine, delivery: ids.deliveryLine },
+    {
+      parent,
+      product: ids.item,
+      request: ids.orderLine,
+      delivery: ids.deliveryLine,
+    },
   );
   const field = (name: string) => 'northstar.app:field.' + charge + '_' + name;
   const column = (name: string) => physicalNameFor('column', field(name));
@@ -61,7 +68,7 @@ export async function saveLinkedCharge(
   );
   const lines = await pool.query(
     `SELECT record_id AS id, ${link(line + '_parent')} AS parent,
-           ${link(line + '_request')} AS request, ${link(line + '_delivery')} AS delivery,
+           ${link(line + '_product')} AS product, ${link(line + '_request')} AS request, ${link(line + '_delivery')} AS delivery,
            trim_scale(${column('lines_billed')})::text AS billed, ${column('lines_unit')} AS unit,
            trim_scale(${column('lines_price')})::text AS price, trim_scale(${column('lines_amount')})::text AS amount
          FROM ${table(line)} WHERE ${live}`,
@@ -73,6 +80,7 @@ export async function saveLinkedCharge(
       {
         id: row,
         parent,
+        product: ids.item,
         request: ids.orderLine,
         delivery: ids.deliveryLine,
         billed: '5',
@@ -233,13 +241,18 @@ export async function saveLinkedCharge(
     line,
     {
       line_number: '1',
-      item: 'First batch',
+      description: 'First batch',
       billed: '1',
       unit: 'EA',
       price: '4',
       amount: '4',
     },
-    { parent: conflict, request: ids.orderLine, delivery: ids.differentHeader },
+    {
+      parent: conflict,
+      product: ids.item,
+      request: ids.orderLine,
+      delivery: ids.differentHeader,
+    },
   );
   const conflictPage = await detail(conflict);
   assert.equal(conflictPage.status, 200);
@@ -247,6 +260,45 @@ export async function saveLinkedCharge(
     conflictPage.html,
     /Compare saved prices/u,
     'comparison used a receipt belonging to another request',
+  );
+  const wrongProduct = await create(
+    charge,
+    { name: 'Another product', currency: 'CAD' },
+    { account },
+  );
+  await create(
+    line,
+    {
+      line_number: '1',
+      description: 'First batch',
+      billed: '5',
+      unit: 'EA',
+      price: '4',
+      amount: '20',
+    },
+    {
+      parent: wrongProduct,
+      product: ids.anotherItem,
+      request: ids.orderLine,
+      delivery: ids.deliveryLine,
+    },
+  );
+  const productPage = await detail(wrongProduct);
+  assert.equal(productPage.status, 200);
+  assert.doesNotMatch(
+    productPage.html,
+    /Compare saved prices/u,
+    'compared the right receipt with a different billed product',
+  );
+  await assert.rejects(
+    evaluate(orderRate, 1, wrongProduct),
+    /MATCH_PRODUCT_MISMATCH/u,
+    'accepted the same amount against a different billed product',
+  );
+  assert.deepEqual(
+    await history(wrongProduct),
+    [],
+    'the rejected product left a price decision',
   );
   const other = await create('party', { number: 'S-03', name: 'Supplier C' });
   const wrong = await create(
@@ -258,13 +310,18 @@ export async function saveLinkedCharge(
     line,
     {
       line_number: '1',
-      item: 'First batch',
+      description: 'First batch',
       billed: '5',
       unit: 'EA',
       price: '4',
       amount: '20',
     },
-    { parent: wrong, request: ids.orderLine, delivery: ids.deliveryLine },
+    {
+      parent: wrong,
+      product: ids.item,
+      request: ids.orderLine,
+      delivery: ids.deliveryLine,
+    },
   );
   const otherPage = await detail(wrong);
   assert.equal(otherPage.status, 200);
@@ -369,11 +426,38 @@ export async function saveLinkedCharge(
   await invoke(line + '_update', {
     recordId: row,
     expectedRevision: 1,
-    patch: { [field('lines_price')]: '4', [field('lines_amount')]: '20' },
+    patch: { [field('lines_price')]: '4' },
+  });
+  const inconsistent = await detail(parent);
+  assert.equal(inconsistent.status, 200);
+  assert.match(
+    inconsistent.html,
+    /The saved amount is CAD 25[.] Quantity times unit price gives CAD 20[.]/u,
+    'the signed-in comparison hid a stale line amount',
+  );
+  const mismatch = await evaluate();
+  assert.ok(
+    !mismatch.ok && mismatch.code === 'MATCH_AMOUNT_MISMATCH',
+    'the check accepted a stale line amount',
+  );
+  assert.deepEqual(
+    await history(),
+    [original],
+    'a stale line amount left a price decision',
+  );
+  await invoke(line + '_update', {
+    recordId: row,
+    expectedRevision: 2,
+    patch: { [field('lines_amount')]: '20' },
   });
   const reloaded = await detail(parent);
   assert.equal(reloaded.status, 200);
   assert.match(reloaded.html, /Compare saved prices/u);
+  assert.doesNotMatch(
+    reloaded.html,
+    /The saved amount is/u,
+    'the saved amount warning survived correction',
+  );
   assert.doesNotMatch(
     reloaded.html,
     /per unit than the receipt|above its saved quantity/u,
@@ -413,13 +497,18 @@ export async function saveLinkedCharge(
     line,
     {
       line_number: '2',
-      item: 'Additional',
+      description: 'Additional',
       billed: '1',
       unit: 'EA',
       price: '4',
       amount: '4',
     },
-    { parent, request: ids.orderLine, delivery: ids.deliveryLine },
+    {
+      parent,
+      product: ids.item,
+      request: ids.orderLine,
+      delivery: ids.deliveryLine,
+    },
   );
   const undecided = await detail(parent);
   assert.equal(undecided.status, 200);
@@ -452,21 +541,22 @@ export async function saveLinkedCharge(
     'over-cap owner charge wrote an evaluation',
   );
   // Neither a different receipt nor another unit belongs in the selected sum.
-  for (const [number, unit, delivery] of [
-    ['3', 'EA', ids.differentHeader],
-    ['4', 'BOX', ids.deliveryLine],
+  for (const [number, unit, delivery, product] of [
+    ['3', 'EA', ids.differentHeader, ids.item],
+    ['4', 'BOX', ids.deliveryLine, ids.item],
+    ['5', 'EA', ids.deliveryLine, ids.anotherItem],
   ] as const) {
     await create(
       line,
       {
         line_number: number,
-        item: 'Separate quantity',
+        description: 'Separate quantity',
         billed: '7',
         unit,
         price: '4',
         amount: '28',
       },
-      { parent, request: ids.orderLine, delivery },
+      { parent, product, request: ids.orderLine, delivery },
     );
   }
   const mixed = await detail(parent, row);

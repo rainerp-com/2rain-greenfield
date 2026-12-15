@@ -16,6 +16,7 @@ export const chargeColumns = {
   currency: 'Currency',
   request: 'Request',
   delivery: 'Delivery',
+  product: 'Product',
   account: 'Account',
 } as const;
 
@@ -34,6 +35,7 @@ export function editableChargeTerms(
 ):
   | (PostedChargeTerms & {
       readonly account: { readonly charge: string; readonly order: string };
+      readonly productRelationId?: string;
     })
   | null {
   if (
@@ -93,6 +95,29 @@ export function editableChargeTerms(
     request.targetEntity.targetId !== source.orderLineEntityId ||
     [source.orderEntityId, source.deliveryEntityId].includes(entityId) ||
     [source.orderLineEntityId, source.deliveryLineEntityId].includes(line)
+  )
+    return null;
+
+  // The original five-member charge had an optional Item text field. A
+  // product-linked charge must keep a required reference to the same type
+  // as the receipt. A broken binding cannot fall back to text.
+  const product = relation(line, chargeColumns.product);
+  const productId =
+    line.replace(':entity.', ':relation.') + '_' + slug(chargeColumns.product);
+  if (product) {
+    const receiptItem = model.relations.find(
+      (r) => r.relationId === source.deliveryItemRelationId,
+    );
+    if (product.targetEntity.targetId !== receiptItem?.targetEntity.targetId)
+      return null;
+  } else if (
+    model.relations.some((r) => r.relationId === productId) ||
+    !model.fields.some(
+      (f) =>
+        f.fieldId === line.replace(':entity.', ':field.') + '_item' &&
+        f.entity.targetId === line &&
+        f.fieldType.kind === 'textFieldType',
+    )
   )
     return null;
 
@@ -184,6 +209,7 @@ export function editableChargeTerms(
     currencyFieldId,
     amountFieldId,
     account: { charge: account.relationId, order: orderAccount.relationId },
+    ...(product && { productRelationId: product.relationId }),
     source,
     link: {
       lineParentRelation: parent.relationId,
