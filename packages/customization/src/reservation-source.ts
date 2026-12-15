@@ -196,6 +196,7 @@ export function reservationSourceProblem(
   const slipLine = targetOf(slipLines?.sourceEntity);
   if (
     !settled ||
+    settled.direction !== 'demand' ||
     settled.slipHostRelationId !== binding.slip.host ||
     !live(slipLines) ||
     slipLines.ownership !== 'parentScopedChild' ||
