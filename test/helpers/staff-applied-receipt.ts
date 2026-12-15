@@ -273,8 +273,8 @@ export async function staffAppliedReceipt(
       [{ id, source: payment, target: invoice, amount: '33.06' }],
       'the original allocation was not retained',
     );
-    const reopenedReceipt = { ...received[0], revision: paymentRevision + 1 };
-    const reopenedBill = { ...billed[0], revision: billRevision + 1 };
+    const reopenedReceipt = { ...received[0]!, revision: paymentRevision + 1 };
+    const reopenedBill = { ...billed[0]!, revision: billRevision + 1 };
     assert.deepEqual(
       await headers(receipt),
       [reopenedReceipt],
