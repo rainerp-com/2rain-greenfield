@@ -1,4 +1,4 @@
-// postgres-suite: postgres-86 (estimate 90 s)
+// postgres-suite: postgres-91 (estimate 170 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -24,13 +24,8 @@ test('a stored draft evaluates all its linked lines against posted receipts', as
         'northstar.app:entity.custom_arrivals_lines',
       );
       assert.ok(path);
-      const { recordId, lineId, releaseId, preview } = await storeChargeDraft(
-        f,
-        handle,
-        path,
-        ids,
-        active,
-      );
+      const { recordId, lineId, releaseId, preview, account } =
+        await storeChargeDraft(f, handle, path, ids, active);
       const request = {
         companyId: f.company,
         releaseId,
@@ -76,6 +71,45 @@ test('a stored draft evaluates all its linked lines against posted receipts', as
         ).rows;
       const before = await journal();
       assert.ok(before.length);
+      const { create, invoke } = await staffStockCommands(f, handle);
+      const line = 'custom_supplier_bill_lines';
+
+      // A second draft refers to the same receipt but a different order.
+      // It must neither leak into this draft nor pass a check of its own.
+      const otherOrder = await create(
+        'custom_source_requests',
+        { name: 'Other', currency: 'CAD' },
+        { location: f.locationId },
+      );
+      const otherLine = await create(
+        'custom_source_requests_lines',
+        {
+          description: 'Other order',
+          line_number: '1',
+          requested: '5',
+          unit: 'EA',
+          unit_rate: '7',
+          amount: '35',
+        },
+        { parent: otherOrder, product: ids.item },
+      );
+      const other = await create(
+        'custom_supplier_bill',
+        { name: 'Other bill', currency: 'CAD' },
+        { account },
+      );
+      await create(
+        line,
+        {
+          line_number: '1',
+          item: 'Other batch',
+          billed: '5',
+          unit: 'EA',
+          price: '5',
+          amount: '25',
+        },
+        { parent: other, request: otherLine, delivery: ids.deliveryLine },
+      );
       const held = await evaluate();
       assert.ok(
         held.ok && held.outcome === 'held',
@@ -115,6 +149,11 @@ test('a stored draft evaluates all its linked lines against posted receipts', as
         ],
       });
       await assert.rejects(
+        evaluate({ recordId: other }),
+        /MATCH_RECEIPT_SOURCE_MISMATCH/,
+        'accepted a receipt from a different order',
+      );
+      await assert.rejects(
         evaluate({ releaseId: randomUUID() }),
         /MATCH_DEFINITION_UNAVAILABLE/,
         'accepted a stale release',
@@ -149,8 +188,6 @@ test('a stored draft evaluates all its linked lines against posted receipts', as
         /MATCH_DRAFT_STALE/,
         'accepted a stale draft',
       );
-      const { create, invoke } = await staffStockCommands(f, handle);
-      const line = 'custom_supplier_bill_lines';
       await invoke(line + '_update', {
         recordId: lineId,
         expectedRevision: 1,
