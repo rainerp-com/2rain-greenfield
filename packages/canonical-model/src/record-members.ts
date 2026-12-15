@@ -72,6 +72,34 @@ export const STAFF_LINE_FORMATS = [
   'exactDecimal',
   'money',
 ] as const;
+// The picker and both decisions show labels, not internal IDs. A live
+// choice must therefore be unique by ID and by its visible terms.
+export function distinctStaffReferences<T extends StaffLineReference>(
+  choices: readonly T[],
+  display: (choice: T) => string = (choice) => choice.label,
+) {
+  const key = (choice: T) =>
+    display(choice).normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+  const targets = new Set<string>();
+  const labels = new Set<string>();
+  const duplicateTargets = new Set<string>();
+  const duplicateLabels = new Set<string>();
+  for (const choice of choices) {
+    const label = key(choice);
+    if (targets.has(choice.target)) duplicateTargets.add(choice.target);
+    if (labels.has(label)) duplicateLabels.add(label);
+    targets.add(choice.target);
+    labels.add(label);
+  }
+  return choices.filter(
+    (c) =>
+      c.target &&
+      c.label.trim() &&
+      !duplicateTargets.has(c.target) &&
+      !duplicateLabels.has(key(c)),
+  );
+}
+
 export interface StaffLineReference {
   readonly target: string;
   readonly label: string;

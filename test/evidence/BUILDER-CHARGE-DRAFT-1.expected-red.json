@@ -163,6 +163,24 @@
           "expected": "missing source line access check"
         }
       ]
+    },
+    {
+      "name": "builder-charge-label",
+      "claim": "Exclude two distinct account types with the same displayed name.",
+      "file": "packages/canonical-model/src/record-members.ts",
+      "original": "!duplicateLabels.has(key(c))",
+      "replacement": "true",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "charge drafts disclose and retain the priced receipt and account through both decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "charge drafts disclose and retain the priced receipt and account through both decisions",
+          "expected": "charge picker offered indistinguishable accounts"
+        }
+      ]
     }
   ]
 }

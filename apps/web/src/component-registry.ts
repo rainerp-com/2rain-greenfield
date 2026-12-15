@@ -18,6 +18,7 @@ import {
   type StaffLineValueType,
   type StaffLineColumn,
   type StaffStockPlan,
+  distinctStaffReferences,
   type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
@@ -250,22 +251,12 @@ export function staffChargeOptions(
   deliveries: readonly StaffChargeTarget[] = [],
   accounts: readonly StaffLineReference[] = [],
 ) {
-  function distinct<T extends StaffLineReference>(choices: readonly T[]) {
-    const seen = new Set<string>();
-    const unique = new Map<string, T>();
-    for (const choice of choices) {
-      if (seen.has(choice.target)) unique.delete(choice.target);
-      else if (choice.target && choice.label.trim())
-        unique.set(choice.target, choice);
-      seen.add(choice.target);
-    }
-    return [...unique.values()];
-  }
   return {
-    deliveries: distinct(deliveries).filter((choice) =>
-      choice.orderLabel.trim(),
-    ),
-    accounts: deliveries.length ? distinct(accounts) : [],
+    deliveries: distinctStaffReferences(
+      deliveries,
+      (choice) => choice.label + ' · ' + choice.orderLabel,
+    ).filter((choice) => choice.orderLabel.trim()),
+    accounts: deliveries.length ? distinctStaffReferences(accounts) : [],
   };
 }
 

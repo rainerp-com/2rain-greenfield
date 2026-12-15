@@ -6344,6 +6344,18 @@ test('charge drafts disclose and retain the priced receipt and account through b
       /Arrivals &amp; &lt;parts&gt; · Requests &quot;A&quot;/u,
     );
     assert.match(edit, /Vendor &amp; Co/u);
+    const otherAccount = {
+      target: 'northstar.app:entity.custom_vendor',
+      label: 'VENDOR   & co',
+    };
+    assert.doesNotMatch(
+      render('properties', {
+        ...base,
+        referenceChoices: [account, otherAccount],
+      }),
+      /name="chargeAccount"/u,
+      'charge picker offered indistinguishable accounts',
+    );
     for (const missing of [
       { chargeChoices: [] },
       { referenceChoices: [] },
@@ -6414,6 +6426,7 @@ test('charge drafts disclose and retain the priced receipt and account through b
         { referenceChoices: base.referenceChoices.slice(0, 1) },
         { chargeChoices: [...base.chargeChoices, delivery] },
         { referenceChoices: [...base.referenceChoices, account] },
+        { referenceChoices: [...base.referenceChoices, otherAccount] },
       ]) {
         const data = { ...choice, ...decision, ...stale };
         assert.doesNotMatch(

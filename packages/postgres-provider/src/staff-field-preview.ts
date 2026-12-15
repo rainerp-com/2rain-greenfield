@@ -5,6 +5,7 @@ import {
   type StaffLineValueType,
   type StaffLineColumn,
   type StaffStockPlan,
+  distinctStaffReferences,
   type StaffLineReference,
 } from '../../canonical-model/src/record-members.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
@@ -306,7 +307,7 @@ export function staffFieldPreview(
             target.payable !== undefined ||
             fieldType !== 'text' ||
             !chargeChoices.some((c) => c.target === target.charge?.target) ||
-            !referenceChoices.some(
+            !distinctStaffReferences(referenceChoices).some(
               (c) => c.target === target.charge?.account,
             ))) ||
         (target.chain !== undefined &&

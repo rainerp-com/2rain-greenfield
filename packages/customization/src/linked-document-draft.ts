@@ -16,6 +16,7 @@ import {
   STAFF_LINE_FORMATS,
   type StaffLineColumn,
   type StaffStockPlan,
+  distinctStaffReferences,
   type StaffLineReference,
 } from '../../canonical-model/src/record-members.js';
 import {
@@ -1393,15 +1394,9 @@ export function staffChargeTargets(
       },
     ];
   });
-  const key = (value: string) =>
-    value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
-  return candidates.filter(
-    (c) =>
-      candidates.filter(
-        (other) =>
-          key(other.label) === key(c.label) &&
-          key(other.orderLabel) === key(c.orderLabel),
-      ).length === 1,
+  return distinctStaffReferences(
+    candidates,
+    (choice) => choice.label + ' · ' + choice.orderLabel,
   );
 }
 
