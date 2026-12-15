@@ -31,6 +31,8 @@ The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 r
 
 ## Recent results
 
+**[A bill line worth zero cents blocked a receipt reversal](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49521017993/job/152461856137).** The line used 0.001 units. The stock service returned a message to void the linked bills first. The failed reversal left stock and the ledger unchanged. Retrying without the staged line brought both balances to zero. A [separate test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49521017993/job/152461856398) allowed the reversal record only after the last line was voided. Both tests used temporary bill data. Issuing and voiding a real supplier bill are still open.
+
 **[A second charge for the same five units failed the receipt check](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49513821550/job/152435292189).** A signed-in test booked a CAD 20 receipt and staged earlier bill lines. Even a line worth zero cents used some of the available quantity. Reversing those lines restored exactly five units and CAD 20. The test rolled back the staged history. Staff still cannot issue or void a supplier bill against the receipt.
 
 **[Partial bill calculations agree to the cent](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49508606860/job/152417339238).** A database test split CAD 100 across three equal lines as CAD 33.33, CAD 33.34 and CAD 33.33. It matched the calculation used in previews on 41,165 examples, including remaining balances after simulated voids. The test supplied those balances. Reading them from posted bills and restoring them when staff void a bill are still open.
