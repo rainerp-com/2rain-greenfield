@@ -39,13 +39,15 @@
       "field": "inventory_movement_posting_role",
       "transfer": "inventory_posting_role_transfer",
       "issue": "inventory_posting_role_issue",
-      "return": "inventory_posting_role_return"
+      "return": "inventory_posting_role_return",
+      "receive": "inventory_posting_role_receive"
     },
     "transaction": {
       "field": "inventory_transaction_type",
       "transfer": "inventory_transaction_type_transfer",
       "issue": "inventory_transaction_type_issue",
-      "return": "inventory_transaction_type_return"
+      "return": "inventory_transaction_type_return",
+      "receive": "inventory_transaction_type_receive"
     }
   }
 }

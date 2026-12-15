@@ -1,6 +1,6 @@
 # BUILDER-PROGRESS-CHAIN-1 — Count returns and subsequent quantities against confirmed progress
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #309](https://github.com/rainerp-com/2rain-greenfield/pull/309) at `af5cc71de`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49403384792).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49306342823
 
 ## Claims

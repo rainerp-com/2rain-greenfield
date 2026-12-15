@@ -368,15 +368,62 @@ export function documentPostingReleaseProblem(
   });
   if (problem) return problem;
   const expected = documentStockDependencies(revision);
-  if (
-    expected?.operations.some(
-      (o) =>
-        o.block.costing === 'movingAverage' &&
-        o.reads.some((r) => !r.queryId || !r.permissionId || !r.resourceId),
-    )
-  )
-    return { operationId: revision.package.packageId, reason: 'dependencies' };
+  // The confirmation uses the compiled get before the posting transaction
+  // checks storage. Reject any ambiguous or substituted get at release.
+  const gets = rows(queries, 'queries');
+  for (const o of expected?.operations ?? []) {
+    const receive = o.block.effect === 'receive';
+    if (!receive && o.block.costing !== 'movingAverage') continue;
+    for (const r of o.reads) {
+      if (!r.queryId || !r.permissionId || !r.resourceId)
+        return {
+          operationId: revision.package.packageId,
+          reason: 'dependencies',
+        };
+      if (!receive) continue;
+      const declaredGet = revision.queries.find((q) => q.queryId === r.queryId);
+      const matches = gets.filter((q) => q.queryId === r.queryId);
+      const get = matches[0];
+      if (
+        matches.length !== 1 ||
+        get?.lifecycle !== 'active' ||
+        get.queryType !== 'get' ||
+        get.tier !== 'q0' ||
+        get.sourceEntityId !== r.entityId ||
+        get.permissionId !== r.permissionId ||
+        !declaredGet ||
+        canonicalize(get.filter ?? null) !== canonicalize(declaredGet.filter)
+      )
+        return {
+          operationId: revision.package.packageId,
+          reason: 'dependencies',
+        };
+    }
+  }
   if (storage === undefined) return undefined;
+  if (expected?.version === 8) {
+    // The new movement and its companion must use their own enum members.
+    // Check the concrete fields as well as the copy in the dependency set.
+    for (const member of [
+      expected.members.movement,
+      expected.members.transaction,
+    ]) {
+      const columns = rows(storage, 'entities')
+        .flatMap((entity) => rows(entity, 'columns'))
+        .filter((c) => c.canonicalFieldId === member.field);
+      const contract = columns[0]?.fieldContract;
+      const ids = record(contract) ? contract.enumOptionIds : undefined;
+      if (
+        columns.length !== 1 ||
+        !Array.isArray(ids) ||
+        ids.filter((id) => id === member.receive).length !== 1
+      )
+        return {
+          operationId: revision.package.packageId,
+          reason: 'dependencies',
+        };
+    }
+  }
   if (
     canonicalize(expected ?? null) !==
     canonicalize((record(storage) && storage.documentStock) || null)

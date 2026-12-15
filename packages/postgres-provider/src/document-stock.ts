@@ -77,8 +77,10 @@ export function documentStockBinding(
           (d) => d.operationId === block.issueOperation,
         )?.block
       : undefined;
-  const issue = block.effect === 'issue' ? block : original;
-  if (!issue || issue.effect !== 'issue') return unavailable();
+  if (block.effect === 'return' && original?.effect !== 'issue')
+    return unavailable();
+  const issue = block.effect === 'return' ? original : block;
+  if (!issue || issue.effect === 'return') return unavailable();
   const parent = relation(issue.lines.relation);
   const header = entity(block.header.entity),
     line = entity(parent.sourceEntityId);
@@ -125,7 +127,10 @@ export interface DocumentStockBinding {
   dependencies: NonNullable<
     StorageTargetPayloadV1['documentStock']
   >['operations'][number];
-  block: Extract<DocumentPostingBinding, { effect: 'issue' | 'return' }>;
+  block: Extract<
+    DocumentPostingBinding,
+    { effect: 'issue' | 'return' | 'receive' }
+  >;
   original?: { link: BoundLink; state: string; posted: string } | undefined;
   header: Entity;
   line: Entity;
@@ -328,6 +333,7 @@ export async function readDocumentStock(
         company,
         record,
         effectiveAt,
+        ...(b.block.effect === 'receive' && { effect: b.block.effect }),
         ...(source
           ? {
               originalRecord: source.record,

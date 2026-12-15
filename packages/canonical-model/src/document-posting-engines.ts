@@ -9,6 +9,7 @@ import {
   STOCK_ISSUE_BINDING_VERSION,
   STOCK_RETURN_BINDING_VERSION,
   STOCK_VALUED_BINDING_VERSION,
+  STOCK_RECEIVE_BINDING_VERSION,
 } from './document-posting-schema.js';
 import {
   CARRY_IN_OPERATION_READER,
@@ -71,6 +72,7 @@ import {
   STOCK_ISSUE_OPERATION_READER,
   STOCK_RETURN_OPERATION_READER,
   STOCK_VALUED_OPERATION_READER,
+  STOCK_RECEIVE_OPERATION_READER,
   INVENTORY_DOCUMENT_V2_ENGINE,
 } from './inventory-document-posting.js';
 import {
@@ -103,6 +105,10 @@ export const DOCUMENT_POSTING_ENGINES: readonly DocumentPostingEngine[] =
       ...INVENTORY_DOCUMENT_V2_ENGINE,
       bindingVersion: STOCK_VALUED_BINDING_VERSION,
     },
+    {
+      ...INVENTORY_DOCUMENT_POSTING_ENGINE,
+      bindingVersion: STOCK_RECEIVE_BINDING_VERSION,
+    },
   ]);
 
 /** Preserve historical open-item floors unless another declaration raises the catalog. */
@@ -117,13 +123,15 @@ export function postingOperationReaderFloors(
         ? [COST_OBJECT_OPERATION_READER]
         : block.bindingVersion === LEDGER_DIMENSION_BINDING_VERSION
           ? [LEDGER_DIMENSION_OPERATION_READER]
-          : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
-            ? [STOCK_VALUED_OPERATION_READER]
-            : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
-              ? [STOCK_RETURN_OPERATION_READER]
-              : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
-                ? [STOCK_ISSUE_OPERATION_READER]
-                : []
+          : block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION
+            ? [STOCK_RECEIVE_OPERATION_READER]
+            : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
+              ? [STOCK_VALUED_OPERATION_READER]
+              : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
+                ? [STOCK_RETURN_OPERATION_READER]
+                : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
+                  ? [STOCK_ISSUE_OPERATION_READER]
+                  : []
       : [],
   );
   if (hasStockAccounting(revision))
@@ -181,8 +189,8 @@ export function postingOperationReaderFloors(
 }
 
 /** All three admission points use the same rule. Older quantity-entry
- * catalogs permitted several concurrent floors. They predate order actions,
- * which require their exact reader even on a measured order. */
+ * catalogs permitted several concurrent floors. They predate order actions
+ * and fresh receives, both of which require the exact reader. */
 export function postingReaderMatches(
   revision: unknown,
   concurrentFloor: number,
@@ -192,7 +200,8 @@ export function postingReaderMatches(
   if (!floors.length) return undefined;
   if (
     concurrentFloor === QUANTITY_ENTRY_OPERATION_READER &&
-    !declaresOrderActions(revision)
+    !declaresOrderActions(revision) &&
+    floors.every((floor) => floor < STOCK_RECEIVE_OPERATION_READER)
   )
     return operationFloor >= QUANTITY_ENTRY_OPERATION_READER;
   return floors.includes(operationFloor);

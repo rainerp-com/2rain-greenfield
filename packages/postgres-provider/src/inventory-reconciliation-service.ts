@@ -1,4 +1,4 @@
-import { stockDocumentMembers } from '../../canonical-model/src/inventory-document-posting.js';
+import { stockReceiveMembers } from '../../canonical-model/src/inventory-document-posting.js';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   assertTrustedRequestContext,
@@ -2414,7 +2414,7 @@ function resolveReconciliationStorage(
     transactionEntity,
     'inventory_transaction_type',
   );
-  const pins = stockDocumentMembers(movementEntity.entityId.split(':')[0]!);
+  const pins = stockReceiveMembers(movementEntity.entityId.split(':')[0]!);
   const documentTypes = new Map<string, { role: string; negative: boolean }>();
   for (const { block } of target.documentStock?.operations ?? []) {
     const role = pins.movement[block.effect],

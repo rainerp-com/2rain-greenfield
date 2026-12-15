@@ -1,6 +1,8 @@
 // postgres-suite: postgres-34 (estimate 75 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import test from 'node:test';
 import { escapeIdentifier } from 'pg';
 import {
@@ -9,7 +11,19 @@ import {
 } from '../../packages/postgres-provider/src/document-stock.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
+import {
+  canonical,
+  q,
+  salesOrder,
+  ship,
+  purchaseOrder,
+  onHand as postedQuantity,
+} from '../agent/arrange.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 
 test(
@@ -472,5 +486,343 @@ test(
           },
         );
       },
+    ),
+);
+
+test(
+  'a declared unpriced receive adds five units once without a prior issue',
+  { timeout: 600_000 },
+  async () =>
+    withStockDocuments(
+      false,
+      async ({
+        f,
+        runtime,
+        manager,
+        world,
+        ns,
+        scope,
+        pool,
+        item,
+        location,
+        cost,
+        draft,
+        review,
+        post,
+        table,
+        link,
+      }) => {
+        const source = await draft('5');
+        const ready = await review(source.id);
+        assert.match(
+          ready.review.summary,
+          /^Receive stock without a cost effective /u,
+          'the review did not describe a fresh unpriced receipt',
+        );
+        assert.deepEqual(ready.review.rows, [
+          [item, location, '5', 'EA', cost],
+        ]);
+        const movement = f.storage.entities.find((e) => e.factStorage)!;
+        const columns = movement.factStorage!.fieldColumns;
+        const qi = escapeIdentifier;
+        const movements = () =>
+          pool.query(
+            `SELECT record_id, ${qi(columns.sourceType)} AS source,
+             ${qi(columns.postingRole)} AS role,
+             trim_scale(${qi(columns.quantityDelta!)})::text AS delta,
+             ${link(ns + 'relation.inventory_movement_transaction_line')} AS companion_line
+           FROM ${table(movement.entityId)}
+           WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3`,
+            [scope.t, scope.e, COMPANY],
+          );
+        const key = randomUUID();
+        await assert.rejects(
+          post(ready, key, null),
+          /confirmation grant/i,
+          'a receipt posted without a human decision',
+        );
+        assert.equal((await movements()).rowCount, 0);
+        const first = await post(ready, key).catch((cause: unknown) => {
+          throw new Error(
+            'the declared receipt did not post five unpriced units',
+            { cause },
+          );
+        });
+        assert.equal(
+          first.outcome,
+          'succeeded',
+          'the declared receipt did not post five unpriced units',
+        );
+        assert.equal(
+          first.readBack?.values[f.block.state.field],
+          f.block.state.to,
+        );
+        assert.ok(first.trust?.invocationId);
+        for (const retry of [key, randomUUID()]) {
+          const again = await post(ready, retry);
+          assert.equal(again.outcome, 'succeeded');
+          assert.deepEqual(
+            again.trust,
+            first.trust,
+            'replay consumed a second grant',
+          );
+        }
+        const ledger = await movements();
+        assert.deepEqual(
+          ledger.rows.map(({ source, role, delta }) => [source, role, delta]),
+          [
+            [
+              'documentStock',
+              ns + 'option.inventory_posting_role_receive',
+              '5',
+            ],
+          ],
+          'the declared receipt did not increase stock exactly once',
+        );
+        const { record_id: movementId, companion_line: companionLine } =
+          ledger.rows[0]!;
+        const facts = await pool.query(
+          `SELECT movement_id, effect, disposition, source_entity_id, source_record_id, source_line_entity_id, source_line_id,
+             cost_object_record_id, item_id, location_id, base_unit_id, trim_scale(quantity_delta)::text AS delta,
+             reversal_of_movement_id, basis_digest
+           FROM platform.inventory_movement_facts
+           WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3`,
+          [scope.t, scope.e, COMPANY],
+        );
+        assert.deepEqual(
+          facts.rows,
+          [
+            {
+              movement_id: movementId,
+              effect: 'receive',
+              disposition: 'quantityOnly',
+              source_entity_id: f.block.header.entity,
+              source_record_id: source.id,
+              source_line_entity_id: f.block.header.entity + '_line',
+              source_line_id: source.line,
+              cost_object_record_id: cost,
+              item_id: item,
+              location_id: location,
+              base_unit_id: 'EA',
+              delta: '5',
+              reversal_of_movement_id: null,
+              basis_digest: null,
+            },
+          ],
+          'a fresh receipt lost its typed origin or asserted a reversal or cost',
+        );
+        assert.equal(
+          (
+            await pool.query(
+              'SELECT 1 FROM platform.inventory_cost_components WHERE movement_id=$1',
+              [movementId],
+            )
+          ).rowCount,
+          0,
+        );
+        assert.deepEqual(
+          (
+            await pool.query(
+              'SELECT invocation_id FROM platform.inventory_document_grants WHERE consumed_at IS NOT NULL',
+            )
+          ).rows,
+          [{ invocation_id: first.trust.invocationId }],
+        );
+        // Recheck the recorded proof without mutating historical facts. Removing
+        // just the direction or adding a cost to the same facts must fail.
+        const checked = await pool.query(
+          `SELECT north_star_internal.inventory_reviewed_movements(g,g.transaction_id,jsonb_build_array(to_jsonb(m))) AS original,
+            north_star_internal.inventory_reviewed_movements(
+              jsonb_populate_record(g,jsonb_build_object('reviewed',g.reviewed-'effect')),
+              g.transaction_id,jsonb_build_array(to_jsonb(m))) AS missing_direction,
+            north_star_internal.inventory_reviewed_movements(g,g.transaction_id,
+              jsonb_build_array(to_jsonb(m)||'{"cost_plan":{}}'::jsonb)) AS invented_cost
+            FROM platform.inventory_document_grants g
+            JOIN platform.inventory_movement_facts m USING (tenant_id,environment_id,company_id,transaction_id)
+            WHERE m.movement_id=$1`,
+          [movementId],
+        );
+        assert.equal(checked.rowCount, 1);
+        assert.equal(checked.rows[0].original, true);
+        assert.equal(
+          checked.rows[0].missing_direction,
+          false,
+          'a fresh receipt did not require a reviewed direction',
+        );
+        assert.equal(
+          checked.rows[0].invented_cost,
+          false,
+          'a fresh unpriced receipt admitted a cost plan',
+        );
+        await assert.rejects(
+          pool.query(
+            'UPDATE platform.inventory_movement_facts SET quantity_delta=6 WHERE movement_id=$1',
+            [movementId],
+          ),
+          /inventory.documentImmutable/u,
+        );
+        // The scoped aggregate is also the reconciliation anchor.
+        const checkQuantity = async (expected: string) => {
+          const horizon = new Date().toISOString();
+          const onHand = await runtime.entry.run(manager, (view) =>
+            runtime.queryGateway.invokeAggregate(view, {
+              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+              queryId: q('inventory_movement_on_hand'),
+              arguments: {
+                [ns + 'parameter.on_hand_at_time']: horizon,
+                [ns + 'parameter.on_hand_recorded_at_horizon']: horizon,
+                [ns + 'parameter.on_hand_legal_entity_id']: COMPANY,
+                [ns + 'parameter.on_hand_item_id']: item,
+                [ns + 'parameter.on_hand_location_id']: location,
+              },
+            }),
+          );
+          assert.equal(canonical(String(onHand.value.value)), expected);
+        };
+        await checkQuantity('5');
+        const value = await runtime.entry.run(manager, async (view) => {
+          const query = registeredSemanticQueryFromPinnedView(
+            view,
+            q('inventory_value_get'),
+          )!;
+          return runtime.queryGateway.invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: query.queryId,
+            arguments: {
+              recordId: item,
+              includeArchived: false,
+              [query.legalEntityScope!.operand.parameterId]: COMPANY,
+            },
+          });
+        });
+        const figures = value.records[0]!.values;
+        assert.equal(figures[ns + 'metric.on_hand'], '5');
+        assert.equal(
+          figures[ns + 'metric.unvalued_quantity'],
+          '5',
+          'fresh stock acquired an invented value',
+        );
+        assert.equal(figures[ns + 'metric.average_cost'], null);
+        // Exercise the ordinary reservation, shipment and purchase arms too.
+        // With no opening stock this shipment can only use the declared inflow.
+        const party = randomUUID();
+        assert.equal(
+          (
+            await world.invoke('party_create', {
+              recordId: party,
+              values: {
+                [ns + 'field.party_number']: 'P-X9',
+                [ns + 'field.party_name']: 'Trading partner',
+              },
+              relations: {},
+            })
+          ).outcome,
+          'succeeded',
+        );
+        for (const kind of ['customer', 'supplier']) {
+          assert.equal(
+            (
+              await world.invoke('party_role_create', {
+                recordId: randomUUID(),
+                values: {
+                  [ns + 'field.party_role_kind']: ns + 'option.' + kind,
+                  [ns + 'field.party_role_status']: ns + 'option.active',
+                },
+                relations: { [ns + 'relation.party_role_party']: party },
+              })
+            ).outcome,
+            'succeeded',
+          );
+        }
+        const sale = await salesOrder(world, party, [
+          { item, quantity: '3', price: '10' },
+        ]);
+        await ship(world, sale, item, '3', location);
+        assert.equal(
+          await postedQuantity(world, item, location),
+          2,
+          'shipment did not use the declared inflow',
+        );
+        const po = await purchaseOrder(
+          world,
+          party,
+          [{ item, quantity: '1', price: '3' }],
+          true,
+          location,
+        );
+        const receipt = await world.create(
+          'goods_receipt',
+          {
+            state: ns + 'option.goods_receipt_state_draft',
+            kind: ns + 'option.goods_receipt_kind_initial',
+            effective_at: new Date().toISOString(),
+            location_id: location,
+            reason_code: 'RECEIVE',
+            reason_narrative: 'Separate order received in full',
+          },
+          { order: po.recordId },
+        );
+        await world.create(
+          'goods_receipt_line',
+          {
+            line_number: '1',
+            item_id: item,
+            quantity: '1',
+            unit_id: 'EA',
+            cost_status: ns + 'option.goods_receipt_line_cost_status_absent',
+            unit_cost: null,
+            currency: null,
+          },
+          { receipt: receipt.recordId, order_line: po.lines[0]! },
+        );
+        const current = await world.read('goods_receipt', receipt.recordId);
+        assert.equal(
+          (
+            await world.invoke('goods_receipt_post', {
+              recordId: receipt.recordId,
+              expectedRevision: current.revision,
+            })
+          ).outcome,
+          'succeeded',
+        );
+        assert.equal(await postedQuantity(world, item, location), 3);
+        // Each posting supersedes the previous aggregate generation.
+        await checkQuantity('3');
+        // Require the reconciler to have examined this very companion line.
+        const url = new URL(world.databaseUrl);
+        url.username = 'north_star_runtime';
+        const { stdout } = await promisify(execFile)(
+          process.execPath,
+          [
+            '--import',
+            'tsx',
+            'scripts/reconcile-inventory.ts',
+            scope.t,
+            scope.e,
+            runtime.identity.principalId,
+            COMPANY,
+          ],
+          { env: { ...process.env, DATABASE_URL: url.href } },
+        );
+        const report = JSON.parse(stdout.trim().split('\n').at(-1)!) as {
+          outcome: string;
+          arms: { armId: string; subjectIds: string[] }[];
+          balances: { consistentSubjectIds: string[] };
+          integrity: { consistentSubjectIds: string[] };
+        };
+        assert.equal(report.outcome, 'consistent');
+        assert.ok(
+          report.arms
+            .find((a) => a.armId === 'sourceDocuments')
+            ?.subjectIds.includes(companionLine),
+        );
+        assert.ok(report.balances.consistentSubjectIds.includes(companionLine));
+        assert.ok(
+          report.integrity.consistentSubjectIds.includes(companionLine),
+        );
+      },
+      false,
+      false,
+      'receive',
     ),
 );
