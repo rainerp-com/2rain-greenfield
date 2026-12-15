@@ -1,5 +1,9 @@
 import type { PoolClient } from 'pg';
 import {
+  holdBusinessWriteFence,
+  type AdmittingGeneration,
+} from './write-fence.js';
+import {
   matchPostedCharge,
   type MatchResult,
   type previewPostedCharge,
@@ -9,12 +13,11 @@ import { readDocumentTolerance } from './document-tolerance-settings.js';
 type Preview = NonNullable<ReturnType<typeof previewPostedCharge>>;
 type Cells = Parameters<typeof matchPostedCharge>[1];
 
-interface PreviewRequest extends Pick<
-  Cells,
-  'charge' | 'lines' | 'orders' | 'orderLines'
-> {
+interface PreviewRequest
+  extends
+    AdmittingGeneration,
+    Pick<Cells, 'charge' | 'lines' | 'orders' | 'orderLines'> {
   readonly companyId: string;
-  readonly releaseId: string;
   readonly recordRevision: number;
   readonly deliveries: readonly {
     readonly deliveryId: string;
@@ -114,14 +117,8 @@ export async function recordMatchPreview(
     throw new Error('MATCH_REVISION_INVALID');
   // Pin the installed source definitions. Use the tolerance writer's lock,
   // including when no setting exists yet, before reading its latest revision.
-  const active = await client.query(
-    `SELECT release_id FROM platform.active_release_pointers
-      WHERE tenant_id=north_star_internal.trusted_tenant_id()
-        AND environment_id=north_star_internal.trusted_environment_id()
-        AND release_id=$1 FOR SHARE`,
-    [releaseId],
-  );
-  if (active.rowCount !== 1) throw new Error('MATCH_RELEASE_STALE');
+  if (!(await holdBusinessWriteFence(client, request)))
+    throw new Error('MATCH_RELEASE_STALE');
   await client.query(
     `SELECT pg_advisory_xact_lock(hashtextextended(
       'north_star.document_tolerance:' || north_star_internal.trusted_tenant_id()

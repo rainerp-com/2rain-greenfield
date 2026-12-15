@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
+import type { AdmittingGeneration } from '../../packages/postgres-provider/src/write-fence.js';
 import { recordMatchPreview } from '../../packages/postgres-provider/src/match-evaluation.js';
 import type { checkPostedSource } from './match-posted-source.js';
 
@@ -55,8 +56,9 @@ export async function checkMatchEvaluation(
   ids: Parameters<typeof checkPostedSource>[2],
   { preview, order, orderLine }: Parameters<typeof checkPostedSource>[3],
   principalId: string,
-  releaseId: string,
+  generation: AdmittingGeneration,
 ) {
+  const { releaseId } = generation;
   const { rule, link } = preview;
   const recordId = randomUUID();
   const lineId = randomUUID();
@@ -74,7 +76,7 @@ export async function checkMatchEvaluation(
     amount: string,
   ) => ({
     companyId: ids.company,
-    releaseId,
+    ...generation,
     recordRevision,
     charge: {
       recordId,
@@ -154,6 +156,16 @@ export async function checkMatchEvaluation(
     await refused(
       'an inactive release',
       { releaseId: randomUUID() },
+      /MATCH_RELEASE_STALE/u,
+    );
+    await refused(
+      'a stale fence',
+      { fence: generation.fence + 1 },
+      /MATCH_RELEASE_STALE/u,
+    );
+    await refused(
+      'a different pointer',
+      { pointerId: randomUUID() },
       /MATCH_RELEASE_STALE/u,
     );
     await refused(

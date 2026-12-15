@@ -35,6 +35,11 @@ export async function planningSession(f: BrowserStaffFixture) {
     assert.equal(revision.rowCount, 1);
     return {
       release: serving.releaseId,
+      generation: {
+        releaseId: serving.releaseId,
+        pointerId: serving.pointerId,
+        fence: serving.fence,
+      },
       definition: revision.rows[0]
         .definition as VersionedNormalizedApplicationPackage,
       permissions: revision.rows[0].definition.permissions,
