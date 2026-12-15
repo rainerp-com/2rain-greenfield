@@ -1496,7 +1496,7 @@ test('editable charge terms follow the selected request and never stand in for i
   assert.ok(terms, 'the editable charge could not be checked');
   const sourceView = customization.chargeSourceView(model, entityId);
   assert.deepEqual(
-    sourceView,
+    sourceView?.terms,
     terms,
     'saved price view did not follow the only source',
   );

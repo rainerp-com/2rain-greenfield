@@ -249,9 +249,14 @@ export function chargeSourceView(
       f.fieldId !== path.orderQuantityFieldId,
   );
   if (accounts.length !== 1 || rates.length !== 1) return null;
-  return editableChargeTerms(model, {
+  const requestRelationId = model.progressLinks?.find(
+    (link) => link.id === path.linkId,
+  )?.referenceMatch?.headerRelation;
+  if (!requestRelationId) return null;
+  const terms = editableChargeTerms(model, {
     entityId,
     orderUnitPriceFieldId: rates[0]!.fieldId,
     orderAccountRelationId: accounts[0]!.relationId,
   });
+  return terms && { terms, requestRelationId };
 }

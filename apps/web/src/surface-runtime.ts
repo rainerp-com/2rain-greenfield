@@ -1515,10 +1515,16 @@ async function renderSurfaceRuntimeWithDataInContext(
               child.rows[0]?.record.entityId ===
                 page.record.entityId + '_lines',
           );
+          const choices = lines
+            ? url.searchParams.getAll('select:' + lines.definition.datasetId)
+            : [];
           const row =
             lines &&
-            (page.selections[lines.definition.datasetId] ??
-              (lines.rows.length === 1 ? lines.rows[0]!.record : undefined));
+            (choices.length === 1
+              ? page.selections[lines.definition.datasetId]
+              : choices.length === 0 && lines.rows.length === 1
+                ? lines.rows[0]!.record
+                : undefined);
           if (row) {
             const sources = await gateways
               .chargeSources(view, compositionScope, page.record, row)

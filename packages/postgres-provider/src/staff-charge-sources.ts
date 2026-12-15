@@ -91,11 +91,12 @@ export function staffChargeSources(
       },
     );
     if (!definition) return null;
-    const terms = chargeSourceView(
+    const binding = chargeSourceView(
       parseNormalizedApplicationPackageJson(definition),
       header.entityId,
     );
-    if (!terms) return null;
+    if (!binding) return null;
+    const { terms, requestRelationId } = binding;
     const { link, source, rule, account } = terms;
     const get = async (
       entityId: string,
@@ -178,7 +179,11 @@ export function staffChargeSources(
     const delivery = await get(
       source.deliveryEntityId,
       reference(receipt, source.deliveryParentRelationId),
+      [requestRelationId],
     );
+    // A saved draft can still name different requests on its header
+    // and line. Do not wait for stock confirmation to check this join.
+    if (reference(delivery, requestRelationId) !== order.recordId) return null;
     return {
       order: {
         quantity: value(request, source.orderQuantityFieldId),

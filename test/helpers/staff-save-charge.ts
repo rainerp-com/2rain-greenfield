@@ -11,7 +11,12 @@ export async function saveLinkedCharge(
   f: BrowserStaffFixture,
   session: Awaited<ReturnType<typeof planningSession>>,
   revoke: (permission: string, block: boolean) => Promise<void>,
-  ids: { account: string; orderLine: string; deliveryLine: string },
+  ids: {
+    account: string;
+    orderLine: string;
+    deliveryLine: string;
+    differentHeader: string;
+  },
 ) {
   const { handle, pool } = session;
   const { ledger, table, link, scope, live } = await staffBillingCommands(
@@ -122,6 +127,13 @@ export async function saveLinkedCharge(
     /Charge<\/th><td>5(?:\.0+)? EA<\/td><td>CAD 5(?:\.0+)?<\/td>/u,
     'wrong billed price on the saved charge',
   );
+  const stale = await detail(parent, ids.deliveryLine);
+  assert.equal(stale.status, 200);
+  assert.doesNotMatch(
+    stale.html,
+    /Compare saved prices/u,
+    'comparison replaced a stale selection with the only visible line',
+  );
   const permission = 'northstar.app:permission.custom_arrivals_read';
   await revoke(permission, true);
   try {
@@ -202,6 +214,30 @@ export async function saveLinkedCharge(
     'refused preview recorded an evaluation',
   );
 
+  const conflict = await create(
+    charge,
+    { name: 'Conflicting header', currency: 'CAD' },
+    { account },
+  );
+  await create(
+    line,
+    {
+      line_number: '1',
+      item: 'First batch',
+      billed: '1',
+      unit: 'EA',
+      price: '4',
+      amount: '4',
+    },
+    { parent: conflict, request: ids.orderLine, delivery: ids.differentHeader },
+  );
+  const conflictPage = await detail(conflict);
+  assert.equal(conflictPage.status, 200);
+  assert.doesNotMatch(
+    conflictPage.html,
+    /Compare saved prices/u,
+    'comparison used a receipt belonging to another request',
+  );
   const other = await create('party', { number: 'S-03', name: 'Supplier C' });
   const wrong = await create(
     charge,

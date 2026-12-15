@@ -114,8 +114,8 @@
       "name": "builder-source-access",
       "file": "packages/postgres-provider/src/staff-charge-sources.ts",
       "claim": "A receipt line grant cannot replace the receipt header grant.",
-      "original": "const delivery = await get(\n      source.deliveryEntityId,\n      reference(receipt, source.deliveryParentRelationId),\n    );",
-      "replacement": "const delivery = {...charge,values:{[source.deliveryCurrencyFieldId]:value(charge,terms.currencyFieldId)}};",
+      "original": "const delivery = await get(\n      source.deliveryEntityId,\n      reference(receipt, source.deliveryParentRelationId),\n      [requestRelationId],\n    );",
+      "replacement": "const delivery = {...charge,relationLabels:{[requestRelationId]:{recordId:order.recordId,label:null}},values:{[source.deliveryCurrencyFieldId]:value(charge,terms.currencyFieldId)}};",
       "test": {
         "files": ["test/postgres/staff-booked-inflow.test.ts"],
         "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
@@ -150,8 +150,8 @@
       "name": "builder-source-selection",
       "file": "apps/web/src/surface-runtime.ts",
       "claim": "Never choose the first of several charge lines automatically.",
-      "original": "lines.rows.length === 1 ? lines.rows[0]!.record : undefined",
-      "replacement": "lines.rows[0]!.record",
+      "original": "choices.length === 0 && lines.rows.length === 1",
+      "replacement": "choices.length === 0",
       "test": {
         "files": ["test/postgres/staff-booked-inflow.test.ts"],
         "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
@@ -161,6 +161,42 @@
           "file": "test/postgres/staff-booked-inflow.test.ts",
           "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
           "expected": "comparison guessed a line on a multi-line charge"
+        }
+      ]
+    },
+    {
+      "name": "builder-source-parent",
+      "file": "packages/postgres-provider/src/staff-charge-sources.ts",
+      "claim": "Check both request references on an unconfirmed receipt.",
+      "original": "reference(delivery, requestRelationId) !== order.recordId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "comparison used a receipt belonging to another request"
+        }
+      ]
+    },
+    {
+      "name": "builder-source-stale",
+      "file": "apps/web/src/surface-runtime.ts",
+      "claim": "Withhold a stale explicit line selection.",
+      "original": "? page.selections[lines.definition.datasetId]",
+      "replacement": "? page.selections[lines.definition.datasetId] ?? lines.rows[0]!.record",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "comparison replaced a stale selection with the only visible line"
         }
       ]
     }

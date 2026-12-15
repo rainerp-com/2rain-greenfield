@@ -380,6 +380,7 @@ export async function staffFreshInflow(
         [tenantId, environmentId, f.company, ns + 'measure.' + receipt],
       )
     ).rows;
+  let differentHeader: string | undefined;
   if (sourceLine) {
     const other = await create(
       source,
@@ -400,8 +401,10 @@ export async function staffFreshInflow(
     });
     // Each draft differs on only one reference. The linked line is valid
     // in this company, has the same unit and still has room for five.
+    const conflict = await draft(other, item, '1');
+    differentHeader = conflict.lineId;
     await assert.rejects(
-      ready((await draft(other, item, '1')).recordId),
+      ready(conflict.recordId),
       { code: 'PROGRESS_ENDPOINT_UNAVAILABLE' },
       'a receipt counted against another source header',
     );
@@ -871,8 +874,9 @@ export async function staffFreshInflow(
   );
   if (booked) {
     assert.ok(sourceLine);
-    assert.ok(supplier);
+    assert.ok(supplier && differentHeader);
     await saveLinkedCharge(f, session, revoke, {
+      differentHeader,
       account: supplier,
       orderLine: sourceLine,
       deliveryLine: lineId,
