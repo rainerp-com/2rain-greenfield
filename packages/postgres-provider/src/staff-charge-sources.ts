@@ -44,6 +44,7 @@ export function staffChargeSources(
     company: string,
     header: SemanticRecordDto,
     selected: SemanticRecordDto,
+    visibleLines: readonly SemanticRecordDto[],
   ): Promise<ChargeSourceValues | null> => {
     const context = trustedContextForRequestRuntimeView(view);
     if (
@@ -184,7 +185,32 @@ export function staffChargeSources(
     // A saved draft can still name different requests on its header
     // and line. Do not wait for stock confirmation to check this join.
     if (reference(delivery, requestRelationId) !== order.recordId) return null;
+    // The record composition supplied a parent-scoped list read under this
+    // same snapshot. Sum only visible quantities with both exact joins. The
+    // selected record comes from its checked get and counts exactly once.
+    const otherQuantities: string[] = [];
+    const seen = new Set([line.recordId]);
+    for (const sibling of visibleLines) {
+      if (
+        sibling.archived ||
+        sibling.entityId !== line.entityId ||
+        seen.has(sibling.recordId) ||
+        sibling.relationLabels?.[link.sourceRelation]?.recordId !==
+          receipt.recordId ||
+        sibling.relationLabels?.[rule.order.relationId]?.recordId !==
+          request.recordId ||
+        sibling.withheldFieldIds?.includes(link.quantityField) ||
+        sibling.withheldFieldIds?.includes(link.unitField) ||
+        sibling.values[link.unitField] !== value(line, link.unitField)
+      )
+        continue;
+      const quantity = sibling.values[link.quantityField];
+      if (typeof quantity !== 'string') continue;
+      seen.add(sibling.recordId);
+      otherQuantities.push(quantity);
+    }
     return {
+      otherQuantities,
       order: {
         quantity: value(request, source.orderQuantityFieldId),
         unit: value(request, source.orderUnitFieldId),
