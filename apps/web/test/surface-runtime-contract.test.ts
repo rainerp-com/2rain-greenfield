@@ -6244,10 +6244,24 @@ test('the Builder explains supplier payments and customer receipts by target', a
       assert.match(html, /Repair &lt;bill&gt;/u);
       assert.doesNotMatch(html, /undeposited funds|<vendor>|<bill>/u);
     }
-    const edit = render('properties', {
+    const paymentOffer = { token: 'b'.repeat(64), label: selected.label };
+    const edit = render('properties', { ...selected, offer: paymentOffer });
+    const review = render('properties', {
       ...selected,
-      offer: { token: 'b'.repeat(64), label: selected.label },
+      reviewOffer: paymentOffer,
+      outcome: 'saved',
     });
+    for (const decision of [edit, review]) {
+      assert.match(
+        decision,
+        /the supplier payment <strong>Pay &lt;vendor&gt;<\/strong>/u,
+      );
+      assert.doesNotMatch(decision, /the receipt <strong>Pay/u);
+    }
+    assert.match(
+      render('properties', { ...selected, invalid: true }),
+      /Check that the document type is available/u,
+    );
     assert.match(
       edit,
       /name="previewReceiptTarget" value="northstar.app:entity.custom_bill"/u,

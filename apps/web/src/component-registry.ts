@@ -2627,7 +2627,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           : payable
             ? `the expense bill <strong>${name}</strong> and payment <strong>${paymentName}</strong>`
             : receipt
-              ? `the receipt <strong>${name}</strong>`
+              ? `the ${payingSupplier ? 'supplier payment' : 'receipt'} <strong>${name}</strong>`
               : document
                 ? `<strong>${name}</strong> linked to ${target}` +
                   (headerReference
@@ -2657,7 +2657,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : payable
                 ? '<p role="alert">Check the supplier type. Choose three distinct, unused record names and different bill and payment prefixes.</p>'
                 : receipt
-                  ? '<p role="alert">Check that the invoice type is available and choose two distinct, unused record names.</p>'
+                  ? '<p role="alert">Check that the document type is available and choose two distinct, unused record names.</p>'
                   : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
           : '') +
         (invalid && document
