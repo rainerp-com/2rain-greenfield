@@ -183,6 +183,14 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
           version: z.int().positive().max(2147483647),
           openItemEntityId: canonicalId,
           counterRole: postingCounterRole(canonicalId),
+          // Optional comparison inputs in the verified definition only.
+          // These roles never authorize issue or change journal routing.
+          receiptComparison: z
+            .strictObject({
+              orderAccountRelationId: canonicalId,
+              orderUnitPriceFieldId: canonicalId,
+            })
+            .optional(),
         }),
       )
       .min(1)

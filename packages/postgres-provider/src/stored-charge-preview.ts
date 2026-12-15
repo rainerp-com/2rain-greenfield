@@ -26,7 +26,9 @@ type DraftIdentity = AdmittingGeneration & {
   readonly recordId: string;
   readonly expectedRevision: number;
 };
-type ReceiptPayable = DraftIdentity & { readonly payable: ChargeSourceChoice };
+type ReceiptPayable = DraftIdentity & {
+  readonly payable: ChargeSourceChoice | { readonly entityId: string };
+};
 type DraftTarget = DraftIdentity &
   (
     | { readonly editable: EditableChargeChoice }

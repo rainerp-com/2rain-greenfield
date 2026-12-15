@@ -16,6 +16,7 @@ import {
   DOCUMENT_TOLERANCE_STORED_DEFAULT,
   matchPostedCharge,
   matchVariance,
+  bindOpenItems,
   normalizeApplicationPackage,
   previewPostedCharge,
   type DocumentMatchDeclaration,
@@ -2293,6 +2294,108 @@ test('a receipt payable draft composes priced lines and the guarded payable with
       ns + 'field.custom_incoming_requests_lines_unit_rate',
     orderAccountRelationId: ns + 'relation.custom_incoming_requests_supplier',
   };
+  const comparison = {
+    orderAccountRelationId: source.orderAccountRelationId,
+    orderUnitPriceFieldId: source.orderUnitPriceFieldId,
+  };
+  const withComparison = (options = comparison) =>
+    customization.draftReceiptPayable(receiptSource, 'Stock costs', {
+      ...choice,
+      comparison: options,
+    });
+  assert.equal(
+    withComparison({
+      ...comparison,
+      orderAccountRelationId: ns + 'relation.custom_stock_costs_supplier',
+    }),
+    null,
+    'accepted the bill link as an order input',
+  );
+  assert.equal(
+    withComparison({
+      ...comparison,
+      orderUnitPriceFieldId:
+        ns + 'field.custom_incoming_requests_lines_quantity',
+    }),
+    null,
+    'accepted quantity as the request rate',
+  );
+  assert.equal(
+    customization.receiptPayableTerms(model, { entityId: bill }),
+    null,
+    'inferred an unset source',
+  );
+  const configured = withComparison();
+  assert.ok(configured?.kind === 'changeSet', 'missing the configured bill');
+  const proposal = customization.preparePatchForRecording(configured);
+  const bound = apply(proposal);
+  assert.ok(
+    bound.status === 'applied',
+    JSON.stringify(bound.status === 'applied' ? [] : bound),
+  );
+  const installed = normalizeApplicationPackage(
+    bound.authored as V6AuthoredApplicationPackage,
+  );
+  assert.ok(installed.languageVersion === 'v6');
+  assert.deepEqual(
+    installed.openItemPostings?.find((p) => p.openItemEntityId === bill)
+      ?.receiptComparison,
+    comparison,
+    'missing the approved order inputs',
+  );
+  const approval = customization.renderReleaseDiff({
+    diff: { changes: [] } as never,
+    storage: [],
+    from: normalizeApplicationPackage(
+      receiptSource,
+    ) as unknown as customization.DiffDefinition,
+    to: installed as unknown as customization.DiffDefinition,
+  }).text;
+  assert.match(
+    approval,
+    /supplier link "Supplier" and unit price "Unit rate"/iu,
+    'approval omitted the selected request roles',
+  );
+  assert.equal(bindOpenItems(installed).status, 'bound');
+  for (const bad of [
+    {
+      ...comparison,
+      orderAccountRelationId: ns + 'relation.custom_stock_costs_supplier',
+    },
+    {
+      ...comparison,
+      orderUnitPriceFieldId: ns + 'field.custom_stock_costs_lines_price',
+    },
+  ]) {
+    assert.notEqual(
+      bindOpenItems({
+        ...installed,
+        openItemPostings: (installed.openItemPostings ?? []).map((o) =>
+          o.openItemEntityId === bill ? { ...o, receiptComparison: bad } : o,
+        ),
+      }).status,
+      'bound',
+      'bound inputs from another record',
+    );
+  }
+  const verified = customization.pinCompiledPostings(proposal, installed);
+  assert.ok(verified?.kind === 'changeSet');
+  assert.ok(
+    customization.matchesLinkedDocument(receiptSource, verified),
+    'review refused the configured bill',
+  );
+  assert.equal(
+    customization.matchesLinkedDocument(receiptSource, {
+      ...verified,
+      patches: verified.patches.map((m) =>
+        m.kind === 'declareOpenItemPosting'
+          ? { ...m, receiptComparison: undefined }
+          : m,
+      ),
+    }),
+    false,
+    'removed the source from a pinned bill',
+  );
   const terms = customization.receiptPayableTerms(model, source);
   assert.ok(terms, 'the published payable lacked a comparison');
   assert.equal(
@@ -2369,6 +2472,30 @@ test('a receipt payable draft composes priced lines and the guarded payable with
     ),
   };
   const ambiguous = { ...model, fields: [...model.fields, extra] };
+  const twoRates = {
+    ...installed,
+    fields: [...installed.fields, { ...extra, label: 'Other rate' }],
+  };
+  assert.equal(
+    customization.chargeSourceView(twoRates, bill)?.terms.rule.order
+      .unitPriceFieldId,
+    source.orderUnitPriceFieldId,
+    'the saved selection was lost on display',
+  );
+  assert.equal(
+    customization.receiptPayableTerms(twoRates, { entityId: bill })?.rule.order
+      .unitPriceFieldId,
+    source.orderUnitPriceFieldId,
+    'the saved selection was lost on recheck',
+  );
+  assert.equal(
+    customization.receiptPayableTerms(twoRates, {
+      ...source,
+      orderUnitPriceFieldId: extra.fieldId,
+    }),
+    null,
+    'overrode the released request rate',
+  );
   assert.equal(
     customization.chargeSourceView(ambiguous, bill),
     null,

@@ -79,3 +79,42 @@ export function postedDeliveryPath(
     originRelationId: path.lineOriginRelationId,
   });
 }
+
+// Eligible order inputs for a priced receipt. A raw rate is stored at unit
+// price precision, not a money amount, a computed column or a quantity.
+export function receiptOrderFields(
+  model: VersionedNormalizedApplicationPackage,
+  path: NonNullable<ReturnType<typeof postedDeliveryPath>>,
+) {
+  if (model.languageVersion !== 'v6') return { accounts: [], rates: [] };
+  const accounts = model.relations.filter(
+    (r) =>
+      r.sourceEntity.targetId === path.orderEntityId &&
+      r.targetEntity.targetId !==
+        model.package.namespace + ':entity.location' &&
+      r.lifecycle === 'active' &&
+      r.required &&
+      r.ownership === 'reference' &&
+      r.cardinality === 'manyToOne',
+  );
+  const rates = model.fields.filter(
+    (f) =>
+      f.entity.targetId === path.orderLineEntityId &&
+      f.lifecycle === 'active' &&
+      f.presence === 'required' &&
+      f.fieldType.kind === 'exactDecimalFieldType' &&
+      f.fieldType.precision === 38 &&
+      f.fieldType.scale === 18 &&
+      f.fieldId !== path.orderQuantityFieldId &&
+      !model.derivedDecimals?.some((d) => d.fieldId === f.fieldId) &&
+      !model.derivedTotals?.some((d) => d.fieldId === f.fieldId) &&
+      !model.rollups?.some((d) => d.fieldId === f.fieldId) &&
+      !model.logicalFields?.some(
+        (d) => d.fieldId === f.fieldId && d.logicalType !== 'decimal',
+      ) &&
+      !model.entities.some((e) =>
+        e.reportSource?.amounts?.some((a) => a.fieldId === f.fieldId),
+      ),
+  );
+  return { accounts, rates };
+}

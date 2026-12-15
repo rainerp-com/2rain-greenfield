@@ -257,13 +257,31 @@ function chargeInputs(
 
 // This is a proposed comparison only. Resolve all bill-side columns, issue
 // permission, delivery cost, currency and tolerance identity from the active
-// design. The caller selects only the original account link and rate.
+// design. Older designs require both explicit inputs. A released selection
+// cannot be overridden, even by another eligible input on the same order.
 export function receiptPayableTerms(
   model: VersionedNormalizedApplicationPackage,
-  choice: ChargeSourceChoice,
+  choice: ChargeSourceChoice | { readonly entityId: string },
 ) {
-  const inputs = chargeInputs(model, choice, 'payable');
-  if (!inputs?.productRelationId || model.languageVersion !== 'v6') return null;
+  if (model.languageVersion !== 'v6') return null;
+  const selected = model.openItemPostings?.find(
+    (entry) => entry.openItemEntityId === choice.entityId,
+  )?.receiptComparison;
+  const hasAccount = 'orderAccountRelationId' in choice;
+  const hasPrice = 'orderUnitPriceFieldId' in choice;
+  if (hasAccount !== hasPrice) return null;
+  const roles = hasAccount && hasPrice ? choice : selected;
+  if (!roles) return null;
+  const inputs = chargeInputs(
+    model,
+    {
+      entityId: choice.entityId,
+      orderAccountRelationId: roles.orderAccountRelationId,
+      orderUnitPriceFieldId: roles.orderUnitPriceFieldId,
+    },
+    'payable',
+  );
+  if (!inputs?.productRelationId) return null;
   const { rule, source, link, account } = inputs;
   const item = model.openItems?.find((i) => i.entityId === rule.entityId);
   if (
@@ -347,16 +365,25 @@ export function chargeSourceView(
       f.fieldType.scale === 18 &&
       f.fieldId !== path.orderQuantityFieldId,
   );
-  if (accounts.length !== 1 || rates.length !== 1) return null;
+  const selected =
+    payable &&
+    model.openItemPostings?.some(
+      (entry) => entry.openItemEntityId === entityId && entry.receiptComparison,
+    );
+  if (!selected) {
+    if (accounts.length !== 1 || rates.length !== 1) return null;
+  }
   const requestRelationId = model.progressLinks?.find(
     (link) => link.id === path.linkId,
   )?.referenceMatch?.headerRelation;
   if (!requestRelationId) return null;
   const resolve = payable ? receiptPayableTerms : editableChargeTerms;
-  const terms = resolve(model, {
-    entityId,
-    orderUnitPriceFieldId: rates[0]!.fieldId,
-    orderAccountRelationId: accounts[0]!.relationId,
-  });
+  const terms = selected
+    ? receiptPayableTerms(model, { entityId })
+    : resolve(model, {
+        entityId,
+        orderUnitPriceFieldId: rates[0]!.fieldId,
+        orderAccountRelationId: accounts[0]!.relationId,
+      });
   return terms && { terms, requestRelationId };
 }

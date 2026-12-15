@@ -82,6 +82,9 @@ export function postingRuleId(choice: {
   defaultRoleId: string;
   allowedRoleIds: readonly string[];
   lineChoosesAccount?: boolean | undefined;
+  receiptComparison?:
+    | { orderAccountRelationId: string; orderUnitPriceFieldId: string }
+    | undefined;
   stockLines?:
     | { itemFieldId: string; quantityFieldId: string; receiptLink: string }
     | undefined;
@@ -99,6 +102,12 @@ export function postingRuleId(choice: {
               choice.stockLines.itemFieldId,
               choice.stockLines.quantityFieldId,
               choice.stockLines.receiptLink,
+            ]
+          : []),
+        ...(choice.receiptComparison
+          ? [
+              choice.receiptComparison.orderAccountRelationId,
+              choice.receiptComparison.orderUnitPriceFieldId,
             ]
           : []),
       ]),

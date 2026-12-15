@@ -118,6 +118,10 @@ export function declareOpenItemPosting(
     return reject(
       'Use only the default role unless lines choose among at least two roles.',
     );
+  if (patch.receiptComparison && !patch.stockLines)
+    return reject(
+      'A comparison requires stock lines linked to a priced receipt.',
+    );
   if (patch.stockLines) {
     if (
       shape.direction !== 'payable' ||
@@ -195,6 +199,9 @@ export function declareOpenItemPosting(
       id,
       version: 1,
       openItemEntityId: entity,
+      ...(patch.receiptComparison && {
+        receiptComparison: { ...patch.receiptComparison },
+      }),
       counterRole: {
         defaultRoleId,
         allowedRoleIds: [...allowedRoleIds].sort(),

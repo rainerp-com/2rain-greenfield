@@ -77,9 +77,17 @@ export function previewPostedCharge(
 
   // A proposed match must use the posted bill's own stock columns. The
   // stored preview then reads the product from that exact link on every line.
-  const stock = revision.openItemPostings?.find(
-    (posting) => posting.openItemEntityId === item.entityId,
-  )?.counterRole.stockLines;
+  const posting = revision.openItemPostings?.find(
+    (entry) => entry.openItemEntityId === item.entityId,
+  );
+  const stock = posting?.counterRole.stockLines;
+  const selected = posting?.receiptComparison;
+  if (
+    selected &&
+    (orderAccountRelationId !== selected.orderAccountRelationId ||
+      rule.order.unitPriceFieldId !== selected.orderUnitPriceFieldId)
+  )
+    return null;
   let account: { charge: string; order: string } | undefined;
   if (stock) {
     const product = relation(stock.itemFieldId);

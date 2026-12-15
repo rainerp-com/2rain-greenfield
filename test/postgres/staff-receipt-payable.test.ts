@@ -17,6 +17,12 @@ import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
 test('a signed-in owner publishes a payable against an existing priced receipt', async () => {
   const ns = 'northstar.app:';
   const name = 'custom_supplier_bill';
+  const comparison = {
+    orderAccountRelationId: ns + 'relation.custom_source_requests_supplier',
+    orderUnitPriceFieldId: ns + 'field.custom_source_requests_lines_unit_rate',
+  };
+  const selection =
+    comparison.orderAccountRelationId + '|' + comparison.orderUnitPriceFieldId;
   const account = ns + 'entity.party';
   const product = ns + 'entity.item';
   await withStaffBrowser(
@@ -68,6 +74,10 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         /name="chargePrefix"/u,
         'no signed-in receipt bill choice',
       );
+      assert.ok(
+        opened.html.includes('value="' + selection + '"'),
+        'missing the request source option',
+      );
       const form = new URLSearchParams({
         _csrf: csrf(handle),
         previewBase: field(opened.html, 'previewBase'),
@@ -76,6 +86,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         chargeAccount: account,
         chargeProduct: product,
         chargePrefix: 'SB',
+        chargeComparison: selection,
       });
       const altered = (key: string, value: string) => {
         const other = new URLSearchParams(form);
@@ -88,13 +99,36 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         422,
         'accepted an unrelated supplier type',
       );
+      assert.equal(
+        (
+          await altered(
+            'chargeComparison',
+            comparison.orderAccountRelationId +
+              '|' +
+              ns +
+              'field.custom_arrivals_lines_unit_cost',
+          )
+        ).status,
+        422,
+        'offered a price from another document',
+      );
       const preview = await visit(builder, form);
       assert.equal(preview.status, 200, 'receipt bill preview refused');
       assert.match(
         preview.html,
         /Companies using stock accounting cannot post these lines to Expense/u,
       );
+      assert.equal(
+        field(preview.html, 'chargeComparison'),
+        selection,
+        'lost sources after preview',
+      );
       form.set('previewSave', field(preview.html, 'previewSave'));
+      assert.equal(
+        (await altered('chargeComparison', '')).status,
+        409,
+        'removed sources after preview',
+      );
       assert.equal(
         (await altered('chargePrefix', 'AB')).status,
         409,
@@ -106,7 +140,20 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       form.delete('previewSave');
       form.set('previewReview', token);
       assert.equal(
-        (await altered('chargePrefix', '')).status,
+        field(saved.html, 'chargeComparison'),
+        selection,
+        'lost sources after save',
+      );
+      assert.equal(
+        (await altered('chargeComparison', '')).status,
+        409,
+        'removed sources after save',
+      );
+      const ordinary = new URLSearchParams(form);
+      ordinary.delete('chargePrefix');
+      ordinary.delete('chargeComparison');
+      assert.equal(
+        (await visit(builder, ordinary)).status,
         409,
         'changed payable into an editable charge',
       );
@@ -136,6 +183,11 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         terms.diff,
         /uses "Product" for the product, "Delivery" for the receipt and "Billed" for the quantity/u,
       );
+      assert.match(
+        terms.diff,
+        /supplier link "Supplier" and unit price "Unit rate"/iu,
+        'approval lost the selected comparison',
+      );
       const decision = await review.approve(
         terms.preparation,
         actor.principalId,
@@ -152,6 +204,13 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           ?.direction,
         'payable',
         'published a plain draft instead of a payable',
+      );
+      assert.deepEqual(
+        definition.openItemPostings?.find(
+          (o) => o.openItemEntityId === ns + 'entity.' + name,
+        )?.receiptComparison,
+        comparison,
+        'released different sources',
       );
       const grant = planGrant(f, published.permissions);
       for (const suffix of ['read', 'create', 'lines_read', 'lines_create'])
@@ -209,10 +268,6 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           expectedRevision: 1,
           payable: {
             entityId: ns + 'entity.' + name,
-            orderUnitPriceFieldId:
-              ns + 'field.custom_source_requests_lines_unit_rate',
-            orderAccountRelationId:
-              ns + 'relation.custom_source_requests_supplier',
           },
         });
         assert.ok(
