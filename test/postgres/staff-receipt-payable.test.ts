@@ -404,31 +404,42 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
             SELECT o AS op, north_star_internal.ledger_release_projection(
               $1,'northstar.compiler:projection-family.operation-catalog')->'operations' AS ops,
               north_star_internal.ledger_release_projection(
-              $1,'northstar.compiler:projection-family.query-catalog') AS catalog
+              $1,'northstar.compiler:projection-family.query-catalog') AS catalog,
+              north_star_internal.inventory_stock_plan(
+                north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),$1) AS plan
             FROM jsonb_array_elements(north_star_internal.ledger_release_projection(
               $1,'northstar.compiler:projection-family.operation-catalog')->'operations') o
             WHERE o->>'operationId'=$2
           )
           SELECT
-            north_star_internal.bill_cost_authorized($3,op,catalog,$4,ops) AS allowed,
-            north_star_internal.bill_cost_authorized($3,op || '{"excludedRoleKeys":["staff-owner"]}'::jsonb,catalog,$4,ops) AS excluded,
-            north_star_internal.bill_cost_authorized($3,op || '{"readBackQueryId":"other"}'::jsonb,catalog,$4,ops) AS other,
+            north_star_internal.bill_cost_authorized($3,op,catalog,$4,ops,plan) AS allowed,
+            north_star_internal.bill_cost_authorized($3,op || '{"excludedRoleKeys":["staff-owner"]}'::jsonb,catalog,$4,ops,plan) AS excluded,
+            north_star_internal.bill_cost_authorized($3,op || '{"readBackQueryId":"other"}'::jsonb,catalog,$4,ops,plan) AS other,
             north_star_internal.bill_cost_authorized($3,op,
               jsonb_build_object('queries',(SELECT jsonb_agg(CASE WHEN q->>'sourceEntityId'=$4
                 THEN jsonb_set(q,'{filter,value}','false'::jsonb) ELSE q END)
-                FROM jsonb_array_elements(catalog->'queries') q)), $4,ops) AS disabled,
+                FROM jsonb_array_elements(catalog->'queries') q)), $4,ops,plan) AS disabled,
             north_star_internal.bill_cost_authorized($3,op,catalog,$4,
               ops || (SELECT jsonb_agg(op || jsonb_build_object(
                 'operationId','another','permissionId',q->>'permissionId',
                 'excludedRoleKeys',jsonb_build_array('another-role')))
                 FROM jsonb_array_elements(catalog->'queries') q
-                WHERE q->>'sourceEntityId'=$4 AND q->>'queryType'='get')) AS shared
+                WHERE q->>'sourceEntityId'=$4 AND q->>'queryType'='get'),plan) AS shared,
+            north_star_internal.bill_cost_authorized($3,op,catalog,$4,ops,'{}') AS unpriced,
+            (SELECT jsonb_object_agg(removed,north_star_internal.bill_cost_authorized($3,op,
+              jsonb_build_object('queries',(SELECT jsonb_agg(jsonb_set(q,'{selections}',
+                coalesce((SELECT jsonb_agg(s) FROM jsonb_array_elements(q->'selections') s
+                 WHERE s->>'fieldId'<>removed),'[]'::jsonb))) FROM jsonb_array_elements(catalog->'queries') q)),
+              $4,ops,plan))
+             FROM unnest(ARRAY[op#>>'{openItem,item,lines,amountFieldId}',
+               op#>>'{openItem,item,posting,counterRole,stockLines,quantityFieldId}',$5::text]) removed) AS hidden
           FROM live`,
           [
             published.generation.releaseId,
             operationId,
             f.company,
             ns + 'entity.custom_arrivals_lines',
+            ns + 'field.custom_arrivals_lines_unit_cost',
           ],
         );
         assert.equal(access.rowCount, 1);
@@ -456,6 +467,22 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           access.rows[0].shared,
           false,
           'accepted a receipt read restricted to an operation',
+        );
+        assert.equal(
+          access.rows[0].unpriced,
+          false,
+          'accepted a missing actual cost route',
+        );
+        const hidden = access.rows[0].hidden;
+        assert.equal(Object.keys(hidden).length, 3);
+        assert.equal(
+          hidden[ns + 'field.custom_arrivals_lines_unit_cost'],
+          false,
+          'revealed a receipt price hidden by selections',
+        );
+        assert.ok(
+          Object.values(hidden).every((x) => x === false),
+          'revealed a bill field hidden by selections',
         );
         assert.equal(
           await summary(parent, 1, published.generation.fence + 1),
@@ -585,6 +612,42 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         });
         assert.equal(splitReview.lines.length, 2);
         assert.equal(splitReview.legs[0].amountMinor, '2000');
+        // The stock receipt predates the bill release. Preserve its binding
+        // across publication, then substitute a different price in memory.
+        const origin = await db.query(
+          `WITH live AS (
+            SELECT north_star_internal.inventory_stock_plan($1,$2,$3) AS plan
+          ), swapped AS (
+            SELECT plan,jsonb_set(plan,'{documentStock,operations}',(
+              SELECT jsonb_agg(CASE WHEN r#>>'{block,effect}'='receive'
+                THEN jsonb_set(r,'{block,roles,unitCost}',to_jsonb('other.price'::text))
+                ELSE r END)
+              FROM jsonb_array_elements(plan#>'{documentStock,operations}') r)) AS changed
+            FROM live
+          )
+          SELECT a.release_id<>$3 AS earlier,
+            north_star_internal.bill_cost_origin_matches($4,$5,$6,plan) AS unchanged,
+            north_star_internal.bill_cost_origin_matches($4,$5,$6,changed) AS repriced,
+            north_star_internal.bill_cost_origin_matches($4,$5,$6,'{}') AS missing
+          FROM platform.inventory_movement_facts m
+          JOIN platform.inventory_document_grants a USING(tenant_id,environment_id,company_id,transaction_id)
+          CROSS JOIN swapped
+          WHERE (m.tenant_id,m.environment_id,m.company_id,m.movement_id)=($1,$2,$4,$5)
+            AND a.consumed_at IS NOT NULL`,
+          [
+            tenantId,
+            environmentId,
+            target.releaseId,
+            f.company,
+            splitReview.lines[0]!.movementId,
+            ns + 'entity.custom_arrivals_lines',
+          ],
+        );
+        assert.deepEqual(
+          origin.rows,
+          [{ earlier: true, unchanged: true, repriced: false, missing: false }],
+          'accepted a different receipt price field across releases',
+        );
         // Exercise the private issue step inside a rollback boundary. The
         // test grants no writer authority and the database must refuse commit.
         await db.query('SAVEPOINT before_staging');
