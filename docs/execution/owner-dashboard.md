@@ -1,12 +1,12 @@
 # Can an owner build the ERP from reusable blocks?
 
-**15 December 2026 · Engineering snapshot** · [Main at 45dbec3bc](https://github.com/rainerp-com/2rain-greenfield/tree/45dbec3bcf1cc6a1d7152efb6c28e4d3572c6d9e) · [Supplier bills](https://github.com/rainerp-com/2rain-greenfield/pull/321) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49604542942)
+**15 December 2026 · Engineering snapshot** · [Main at fe2d9131d](https://github.com/rainerp-com/2rain-greenfield/tree/fe2d9131d2b385faaa9effa12350e2435a5c5c8a) · [Saved bill checks](https://github.com/rainerp-com/2rain-greenfield/pull/322) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49627764444)
 
 **0 of 2 commercial cycles complete from blank.** A signed-in owner has now [designed both sides in one company](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49478627827/job/152316891705). In that test, staff received ten units at CAD 2.50 each, shipped six, collected CAD 33.06 and reversed the sale after both returns. The test supplied permissions, accounts and a second approver.
 
 | Cycle | Merged | Verified on a branch | Still to prove |
 |---|---|---|---|
-| Purchase | A signed-in owner published a supply plan, receipt and supplier bill. Five units added CAD 20 to inventory and the ledger. Staff can [compare quantities and prices](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49481535621/job/152326059882). The internal check verifies the supplier and product, accounts for earlier charges and detects a reversed receipt. Issue review prevents posting received stock twice as an expense. | [An internal check proposed both sides of the CAD 20 bill](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49624175409/job/152827493088). Staff cannot yet post it. | Issue the stock bill, clear the receipt exactly once, pay the supplier and reverse the entries. |
+| Purchase | A signed-in owner published a supply plan, receipt and supplier bill. Five units added CAD 20 to stock and the ledger. The owner picked the supplier link and price field. Staff can compare a saved bill with the order and receipt. A change in the remaining balance invalidates the comparison even at the same price. | [An internal check proposed both sides of the CAD 20 bill](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49624175409/job/152827493088). Staff cannot yet post it. | Issue the stock bill, clear the receipt exactly once, pay the supplier and reverse the entries. |
 | Sale | Staff shipped in two parts, invoiced the sale and applied CAD 33.06. Both open balances reached zero. Owner-designed receipts supply the sale. A separate correction reversed the payment and invoice after stock came back. | No additional sale result yet. | Reserve stock and refund a customer. Verify setup and the whole sequence through the browser. |
 
 | Business | Working today | Next end-to-end check |
