@@ -1422,16 +1422,26 @@ export function draftChargeRecord(
   // the decision must remain distinct in the proposed catalog too.
   const entity = recordTypeEntityId(ns, label.trim());
   const candidate = { target: entity, label: label.trim() };
-  const distinct = distinctStaffReferences([...readable, candidate]);
-  if (
-    !distinct.includes(candidate) ||
-    !distinct.some((c) => c.target === charge.account)
-  )
-    return null;
-  const pick = staffChargeTargets(
-    authored,
-    distinct.filter((c) => c !== candidate),
-  ).find((c) => c.target === charge.target);
+  if (!readable.length) return null;
+  // Even headers the picker cannot link to may appear in the reviewer's
+  // workspace. Include them in the name check, never in the options.
+  const base = authored as V6AuthoredApplicationPackage;
+  const source = base as unknown as Parameters<typeof linkTarget>[0];
+  const headers = base.entities.flatMap((e) =>
+    e.label &&
+    (e.lifecycle ?? 'active') === 'active' &&
+    !isLineEntity(source, e.entityId)
+      ? [{ target: e.entityId, label: e.label }]
+      : [],
+  );
+  const catalog = distinctStaffReferences([...headers, candidate]);
+  if (!catalog.includes(candidate)) return null;
+  const allowed = new Set(catalog.map((c) => c.target));
+  const distinct = readable.filter((c) => allowed.has(c.target));
+  if (!distinct.some((c) => c.target === charge.account)) return null;
+  const pick = staffChargeTargets(authored, distinct).find(
+    (c) => c.target === charge.target,
+  );
   if (!pick) return null;
   const line = lineTableEntityId(entity);
   return {
