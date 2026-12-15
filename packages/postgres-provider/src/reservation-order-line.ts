@@ -131,6 +131,7 @@ export function resolveReservationOrderLine(
           other !== entity &&
           other.physicalTableName === entity.physicalTableName,
       ) ||
+      entity.recordIdentity.column !== 'record_id' ||
       entity.recordIdentity.postgresqlType !== 'uuid'
     )
       invalid(`${entityId} is not stored in its own table`);

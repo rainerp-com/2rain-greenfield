@@ -592,6 +592,15 @@ test('each conflicting, unscoped or mistyped fact refuses in its own words', asy
       /dispatch_order_lines_ship_from is not a link/u,
     ],
     [
+      'line identity renamed to the product link column',
+      (s) =>
+        (entityOf(s, LINE).recordIdentity.column = relationOf(
+          s,
+          rel('dispatch_order_lines_product'),
+        ).relationColumn.physicalName),
+      /dispatch_order_lines is not stored in its own table/u,
+    ],
+    [
       'location made company scoped',
       (s) =>
         ((

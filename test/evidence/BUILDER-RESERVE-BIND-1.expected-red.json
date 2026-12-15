@@ -253,6 +253,24 @@
           "expected": "item key renamed"
         }
       ]
+    },
+    {
+      "name": "reserve-bind-identity",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "Each resolved table keeps the compiled record identity column.",
+      "original": "entity.recordIdentity.column !== 'record_id' ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "line identity renamed to the product link column"
+        }
+      ]
     }
   ]
 }
