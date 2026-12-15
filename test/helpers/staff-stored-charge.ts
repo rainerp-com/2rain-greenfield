@@ -33,7 +33,7 @@ export async function storeChargeDraft(
   ids: { orderLine: string; deliveryLine: string },
   active: Awaited<ReturnType<typeof planningSession>>['active'],
 ) {
-  const { definition, release } = await active();
+  const { definition, generation } = await active();
   const preview = previewReceiptCharge(definition, path);
   const actionPermissions = [
     preview.issueOperationId,
@@ -70,5 +70,5 @@ export async function storeChargeDraft(
     },
     { parent: recordId, request: ids.orderLine, delivery: ids.deliveryLine },
   );
-  return { recordId, lineId, releaseId: release, preview, account };
+  return { recordId, lineId, generation, preview, account };
 }

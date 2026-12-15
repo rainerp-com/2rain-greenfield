@@ -78,7 +78,7 @@
       "name": "match-eval-release",
       "claim": "Refuse a release that does not supply the active definitions.",
       "file": "packages/postgres-provider/src/match-evaluation.ts",
-      "original": "if (active.rowCount !== 1)",
+      "original": "if (!(await holdBusinessWriteFence(client, request)))",
       "replacement": "if (false)",
       "test": {
         "files": ["test/postgres/staff-booked-inflow.test.ts"],

@@ -24,8 +24,8 @@
       "name": "match-draft-release",
       "claim": "Resolve only the requested active release.",
       "file": "packages/postgres-provider/src/stored-charge-preview.ts",
-      "original": "AND p.release_id=$1",
-      "replacement": "AND $1::uuid IS NOT NULL",
+      "original": "if (!(await holdBusinessWriteFence(client, target)))",
+      "replacement": "if (false)",
       "test": {
         "files": ["test/postgres/staff-stored-charge.test.ts"],
         "namePattern": "a stored draft evaluates all its linked lines against posted receipts"
@@ -34,7 +34,7 @@
         {
           "file": "test/postgres/staff-stored-charge.test.ts",
           "name": "a stored draft evaluates all its linked lines against posted receipts",
-          "expected": "accepted a stale release"
+          "expected": "read a draft at a stale generation"
         }
       ]
     },

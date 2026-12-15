@@ -1,5 +1,9 @@
 import type { PoolClient } from 'pg';
 import {
+  holdBusinessWriteFence,
+  type AdmittingGeneration,
+} from './write-fence.js';
+import {
   previewPostedCharge,
   type DocumentMatchDeclaration,
   type VersionedNormalizedApplicationPackage,
@@ -8,9 +12,8 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import { OpenItemStorage } from './open-item-capability-executor.js';
 import { recordMatchPreview } from './match-evaluation.js';
 
-interface DraftTarget {
+interface DraftTarget extends AdmittingGeneration {
   readonly companyId: string;
-  readonly releaseId: string;
   readonly recordId: string;
   readonly expectedRevision: number;
   readonly rule: DocumentMatchDeclaration;
@@ -42,21 +45,21 @@ export async function recordStoredChargePreview(
   target: DraftTarget,
 ) {
   const { companyId, releaseId, recordId, expectedRevision } = target;
+  if (!(await holdBusinessWriteFence(client, target)))
+    throw new Error('MATCH_DEFINITION_UNAVAILABLE');
   const active = await client.query<{
     definition: VersionedNormalizedApplicationPackage;
     storage: StorageTargetPayloadV1;
   }>(
     `SELECT convert_from(v.desired_state,'UTF8')::jsonb AS definition,
-       north_star_internal.ledger_release_projection(p.release_id,
+       north_star_internal.ledger_release_projection(r.release_id,
          'northstar.compiler:projection-family.storage-target') AS storage
-     FROM platform.active_release_pointers p
-     JOIN platform.tenant_releases r USING (tenant_id,environment_id,release_id)
+     FROM platform.tenant_releases r
      JOIN platform.app_package_revisions v ON
        (v.tenant_id,v.revision_id)=(r.tenant_id,r.app_package_revision_id)
-     WHERE p.tenant_id=north_star_internal.trusted_tenant_id()
-       AND p.environment_id=north_star_internal.trusted_environment_id()
-       AND p.release_id=$1 AND north_star_internal.document_tolerance_member($2,false)
-     FOR SHARE OF p`,
+     WHERE r.tenant_id=north_star_internal.trusted_tenant_id()
+       AND r.environment_id=north_star_internal.trusted_environment_id()
+       AND r.release_id=$1 AND north_star_internal.document_tolerance_member($2,false)`,
     [releaseId, companyId],
   );
   const installed = active.rows[0];
@@ -188,6 +191,8 @@ export async function recordStoredChargePreview(
   return recordMatchPreview(client, preview, {
     companyId,
     releaseId,
+    pointerId: target.pointerId,
+    fence: target.fence,
     recordRevision: charge.revision,
     charge,
     lines,
