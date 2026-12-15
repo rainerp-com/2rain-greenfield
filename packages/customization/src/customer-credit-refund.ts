@@ -34,18 +34,17 @@ import { parseCustomizationPatch, preparePatchForRecording } from './patch.js';
  * revenue counter (that is an invoice). This file touches neither void
  * operation and accepts only a cash counter.
  *
- * What works today: the eligible-credit catalog, the refund change itself,
- * and the binding check over a compiled definition (the binder and the
- * poster already accept a cash counter on a receivable debit). What does
- * not yet: Customize's posting gate (`postingRoles` in
- * `open-item-posting.ts`) offers a line-less receivable debit only income
- * roles, so `declareOpenItemPosting` refuses the cash counter. The draft
- * therefore fails closed with `postingUnavailable` and never returns a
- * refund that would issue without posting (that would consume a booked
- * credit with no cash leaving the books). Remaining connection: admit
- * `northstar.ledger:role.cash` for a line-less receivable debit in that
- * table, then register this draft in the Customize form, the AI drafter
- * and staged-change approval (`matchesLinkedDocument`).
+ * Posting: Customize's posting gate offers a receivable debit income roles
+ * only, except a line-less, untaxed receivable debit asking for cash alone
+ * that an already declared application ties to posted receivable credits
+ * of the same customer type (`creditRefund` in `apply/open-item-posting.ts`).
+ * So this change declares its posting last, after the application. The
+ * draft still fails closed (`postingUnavailable`) if that gate refuses, and
+ * never returns a refund that would issue without posting.
+ * Remaining connection: register this draft in the Customize form, the AI
+ * drafter and staged-change approval (`matchesLinkedDocument`), and keep
+ * the refund out of `staffSettlementTargets`, which would otherwise offer
+ * it as an invoice to settle with a new receipt.
  */
 
 const CASH = 'northstar.ledger:role.cash';
@@ -248,12 +247,6 @@ function refundDocument(
       void: id('transition', 'void'),
       numbering: { prefix },
     },
-    {
-      kind: 'declareOpenItemPosting',
-      entity,
-      defaultRoleId: CASH,
-      allowedRoleIds: [CASH],
-    },
   ];
 }
 
@@ -309,6 +302,14 @@ export function customerCreditRefundPatches(
         'Credit',
         'Refund',
       ),
+      // Last: Customize admits the cash counter only once an application
+      // ties the refund to a posted customer credit.
+      {
+        kind: 'declareOpenItemPosting',
+        entity: refund,
+        defaultRoleId: CASH,
+        allowedRoleIds: [CASH],
+      },
     ],
   };
 }

@@ -180,15 +180,69 @@ test('customer credit refund offers only posted receivable credits with a readab
   );
 });
 
-test('customer credit refund draft fails closed while Customize cannot author its cash counter', () => {
+test('customer credit refund draft posts Dr receivable / Cr cash and applies the credit to it', () => {
   const drafted = draftCustomerCreditRefund(base, 'Customer refund', choice);
-  assert.equal(
-    drafted.status,
-    'postingUnavailable',
-    'refund draft returned a change that cannot post',
+  assert.ok(
+    drafted.status === 'drafted',
+    'refund draft did not apply: ' + JSON.stringify(drafted),
   );
-  assert.ok(drafted.status === 'postingUnavailable');
-  assert.match(drafted.reason, /northstar\.ledger:role\.cash/u);
+  assert.equal(
+    (drafted.change.patches.at(-1) as Json).kind,
+    'declareOpenItemPosting',
+  );
+  const next = apply(base, drafted.change);
+  assert.deepEqual(checkCustomerCreditRefund(next, refund), {
+    status: 'ready',
+    refund,
+    credits: [receipt],
+    customer: party,
+  });
+  const result = bindOpenItems(normalizeApplicationPackage(next));
+  assert.ok(result.status === 'bound');
+  const ops = [...result.binding.operations.values()];
+  const issue = ops.find(
+    (op) =>
+      op.bindingVersion === 'openItem.issue/v2' && op.item.entityId === refund,
+  );
+  assert.ok(issue?.bindingVersion === 'openItem.issue/v2');
+  // The poster books the control on the item's side and every counter on
+  // the other (open_item_post_plan): a receivable debit is Dr receivable,
+  // so its only counter, cash, is credited. Cash leaves; the customer's
+  // receivable is restored.
+  assert.deepEqual(
+    [
+      issue.item.direction,
+      issue.item.side,
+      issue.item.lines,
+      issue.item.posting?.counterRole.allowedRoleIds,
+    ],
+    ['receivable', 'debit', undefined, [CASH]],
+  );
+  const move = ops.find(
+    (op) =>
+      op.bindingVersion === 'openItem.apply/v1' &&
+      op.target.entityId === refund,
+  );
+  assert.ok(move?.bindingVersion === 'openItem.apply/v1');
+  assert.deepEqual(
+    [
+      move.source.entityId,
+      move.source.side,
+      move.source.direction,
+      move.target.entityId,
+    ],
+    [receipt, 'credit', 'receivable', refund],
+  );
+  // The credit keeps its own posting and void, untouched.
+  for (const key of ['openItems', 'openItemPostings'] as const)
+    assert.deepEqual(
+      (next[key] as Json[]).find(
+        (i) => i.entityId === receipt || i.openItemEntityId === receipt,
+      ),
+      (base[key] as Json[]).find(
+        (i) => i.entityId === receipt || i.openItemEntityId === receipt,
+      ),
+    );
   for (const invalid of [
     { ...choice, prefix: 'rf' },
     { ...choice, applicationLabel: '' },
@@ -315,5 +369,130 @@ test('customer credit refund check refuses every counter but cash', () => {
       reason: 'A refund is a receivable debit: it pays the customer.',
     },
     'refund check accepted a customer credit as a refund',
+  );
+});
+
+// The refund patches with the posting moved or the structure changed.
+function refundPatches(definition: Json = base): Json[] {
+  const drafted = customerCreditRefundPatches(
+    definition,
+    'Customer refund',
+    choice,
+  );
+  assert.ok(drafted);
+  return drafted.patches as Json[];
+}
+function refusal(definition: Json, patches: readonly Json[]) {
+  const result = applyCustomizationPatches(
+    definition,
+    [patch({ kind: 'changeSet', patches })],
+    undefined,
+    true,
+  );
+  return result.status === 'applied'
+    ? 'applied'
+    : (result as { code?: string }).code;
+}
+const isPosting = (p: Json) => p.kind === 'declareOpenItemPosting';
+
+test('customer credit refund cash counter needs the application to a posted credit of the same customer', () => {
+  const patches = refundPatches();
+  const posting = patches.find(isPosting)!;
+  const document = patches.slice(0, 4);
+  assert.equal(
+    refusal(base, [...document, posting]),
+    'CUSTOMIZE_POSTING_CONFLICT',
+    'cash counter admitted without an application to a credit',
+  );
+  assert.equal(
+    refusal(base, [
+      ...document,
+      posting,
+      ...patches.slice(4).filter((p) => !isPosting(p)),
+    ]),
+    'CUSTOMIZE_POSTING_CONFLICT',
+    'cash counter admitted before its application was declared',
+  );
+  assert.equal(
+    refusal(
+      base,
+      patches.map((p) =>
+        isPosting(p)
+          ? { ...p, allowedRoleIds: [CASH, 'northstar.ledger:role.revenue'] }
+          : p,
+      ),
+    ),
+    'CUSTOMIZE_POSTING_CONFLICT',
+    'cash counter admitted beside an income role',
+  );
+  const unposted = structuredClone(base) as Json & { openItemPostings: Json[] };
+  unposted.openItemPostings = unposted.openItemPostings.filter(
+    (rule) => rule.openItemEntityId !== receipt,
+  );
+  assert.equal(
+    refusal(unposted, patches),
+    'CUSTOMIZE_POSTING_CONFLICT',
+    'cash counter admitted against a credit that never posted',
+  );
+  assert.equal(
+    refusal(
+      base,
+      patches.map((p) =>
+        p.kind === 'addLink' && p.entity === refund
+          ? { ...p, target: 'northstar.app:entity.item' }
+          : p,
+      ),
+    ),
+    'CUSTOMIZE_POSTING_CONFLICT',
+    'cash counter admitted for a refund naming another customer type',
+  );
+  // An ordinary line-less receivable charge keeps its income roles.
+  assert.equal(
+    refusal(
+      base,
+      patches.map((p) =>
+        isPosting(p)
+          ? {
+              ...p,
+              defaultRoleId: 'northstar.ledger:role.revenue',
+              allowedRoleIds: ['northstar.ledger:role.revenue'],
+            }
+          : p,
+      ),
+    ),
+    'applied',
+  );
+});
+
+test('customer credit refund cash counter stays closed to a payable debit', () => {
+  const supplier = apply(
+    base,
+    draftSupplierSettlement(base, 'Supplier bill', {
+      target: party,
+      prefix: 'SB',
+      paymentLabel: 'Supplier payment',
+      paymentPrefix: 'SP',
+      applicationLabel: 'Supplier allocation',
+    }),
+  );
+  const payment = 'northstar.app:entity.custom_supplier_payment';
+  const patches = refundPatches(supplier).map((p) =>
+    p.kind === 'declareOpenItem'
+      ? { ...p, direction: 'payable' }
+      : p.kind === 'addLink' && p.target === receipt
+        ? { ...p, target: payment }
+        : p,
+  );
+  assert.equal(
+    refusal(
+      supplier,
+      patches.filter((p) => !isPosting(p)),
+    ),
+    'applied',
+  );
+  assert.equal(
+    refusal(supplier, patches),
+    'CUSTOMIZE_POSTING_CONFLICT',
+    'cash counter admitted on a payable debit',
   );
 });

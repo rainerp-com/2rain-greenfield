@@ -111,24 +111,6 @@
       ]
     },
     {
-      "name": "refund-fails-closed",
-      "file": "packages/customization/src/customer-credit-refund.ts",
-      "claim": "Report the unavailable cash counter instead of a generic refusal.",
-      "original": "refusal.code === 'CUSTOMIZE_POSTING_CONFLICT'",
-      "replacement": "false",
-      "test": {
-        "files": ["test/unit/customer-credit-refund.test.ts"],
-        "namePattern": "customer credit refund draft fails closed while Customize cannot author its cash counter"
-      },
-      "kills": [
-        {
-          "file": "test/unit/customer-credit-refund.test.ts",
-          "name": "customer credit refund draft fails closed while Customize cannot author its cash counter",
-          "expected": "refund draft returned a change that cannot post"
-        }
-      ]
-    },
-    {
       "name": "refund-debit-side",
       "file": "packages/customization/src/customer-credit-refund.ts",
       "claim": "Refuse a credit-side type as the refund.",
@@ -143,6 +125,78 @@
           "file": "test/unit/customer-credit-refund.test.ts",
           "name": "customer credit refund check refuses every counter but cash",
           "expected": "refund check accepted a customer credit as a refund"
+        }
+      ]
+    },
+    {
+      "name": "refund-gate-admits-cash",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "The tied refund, and only it, gains the cash counter.",
+      "original": "? [...postingRoles(shape), CASH]",
+      "replacement": "? postingRoles(shape)",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund draft posts Dr receivable / Cr cash and applies the credit to it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund draft posts Dr receivable / Cr cash and applies the credit to it",
+          "expected": "refund draft did not apply"
+        }
+      ]
+    },
+    {
+      "name": "refund-gate-application",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "Refuse cash on a receivable debit no application ties to a credit.",
+      "original": "applications.length > 0 &&",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund cash counter needs the application to a posted credit of the same customer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund cash counter needs the application to a posted credit of the same customer",
+          "expected": "cash counter admitted without an application to a credit"
+        }
+      ]
+    },
+    {
+      "name": "refund-gate-credit-posted",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "Refuse cash when the tied credit never posted.",
+      "original": "posted(credit.entityId) &&",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund cash counter needs the application to a posted credit of the same customer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund cash counter needs the application to a posted credit of the same customer",
+          "expected": "cash counter admitted against a credit that never posted"
+        }
+      ]
+    },
+    {
+      "name": "refund-gate-same-customer",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "Refuse cash when the refund names another customer type.",
+      "original": "party(credit) === customer",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund cash counter needs the application to a posted credit of the same customer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund cash counter needs the application to a posted credit of the same customer",
+          "expected": "cash counter admitted for a refund naming another customer type"
         }
       ]
     }
