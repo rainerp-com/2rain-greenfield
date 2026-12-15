@@ -34,9 +34,13 @@ export async function staffAppliedReceipt(
     physicalNameFor('column', ns + 'field.' + name);
   const headers = async (entity: string) => {
     const column = (name: string) => field(entity + '_' + name);
+    const state = physicalNameFor(
+      'column',
+      ns + 'derived_state_field.machine.' + entity,
+    );
     return (
       await f.pool.query(
-        `SELECT record_id AS id, revision::int, ${link(entity + '_customer')} AS customer,
+        `SELECT record_id AS id, revision::int, ${state} AS state, ${link(entity + '_customer')} AS customer,
           ${column('number')} AS number, ${column('currency')} AS currency,
           trim_scale(${column('total')})::text AS total,
           trim_scale(${column('applied')})::text AS applied,
@@ -70,6 +74,7 @@ export async function staffAppliedReceipt(
   assert.deepEqual(billed, [
     {
       id: invoice,
+      state: ns + 'state.' + bill + '_open',
       revision: billed[0].revision,
       number: billed[0].number,
       ...open,
@@ -126,6 +131,7 @@ export async function staffAppliedReceipt(
   assert.deepEqual(received, [
     {
       id: payment,
+      state: ns + 'state.' + receipt + '_open',
       revision: posted.readBack!.revision,
       number: received[0].number,
       ...open,
@@ -196,6 +202,7 @@ export async function staffAppliedReceipt(
           {
             ...prior,
             revision: prior.revision + 1,
+            state: ns + 'state.' + entity + '_settled',
             applied: '33.06',
             balance: '0',
           },
@@ -227,6 +234,7 @@ export async function staffAppliedReceipt(
       commercial(books),
       'a stock return reversed money without a separate decision',
     );
+    await settled(returned);
     const withdraw = (
       entity: string,
       recordId: string,
@@ -330,17 +338,25 @@ export async function staffAppliedReceipt(
           })),
         'the correction did not mirror the original accounts and amounts exactly once',
       );
-      assert.deepEqual(
-        await headers(entity),
-        [{ ...prior, revision: prior.revision + 1, balance: '0' }],
-        'void lost the number or left an outstanding balance',
-      );
-      if (entity === receipt)
+      for (const [type, original] of [
+        [receipt, reopenedReceipt],
+        [bill, reopenedBill],
+      ] as const) {
+        const expectedHeader = voided.has(original.id)
+          ? {
+              ...original,
+              revision: original.revision + 1,
+              balance: '0',
+              state: ns + 'state.' + type + '_void',
+            }
+          : original;
         assert.deepEqual(
-          await headers(bill),
-          [reopenedBill],
-          'voiding the receipt also changed the invoice',
+          await headers(type),
+          [expectedHeader],
+          'correction changed the wrong document or failed to retain its state and number: ' +
+            type,
         );
+      }
       assert.deepEqual(
         stock(await ledger()),
         stock(returned),
