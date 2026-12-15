@@ -1569,15 +1569,15 @@ export function matchesLinkedDocument(
   const [header, link, lines, ...rest] = parsed.patch.patches;
   if (header?.kind === 'addRecordType' && link?.kind === 'addLineTable') {
     if (lines?.kind === 'addLink' && rest[1]?.kind === 'addLink') {
-      const rebuilt = parseCustomizationPatch(
+      const chargeRecord = parseCustomizationPatch(
         draftChargeRecord(authored, header.label, {
           account: lines.target,
           target: rest[1].target,
         }),
       );
       return (
-        rebuilt.status === 'parsed' &&
-        isDeepStrictEqual(preparePatchForRecording(rebuilt.patch), patch)
+        chargeRecord.status === 'parsed' &&
+        isDeepStrictEqual(preparePatchForRecording(chargeRecord.patch), patch)
       );
     }
     const [first, next] = rest;

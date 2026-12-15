@@ -14,6 +14,8 @@ import { checkPostedSource } from './match-posted-source.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffDocumentGateway } from './staff-document-stock.js';
 import { planningSession, planGrant } from './staff-planning-session.js';
+import { authorizeChargeSource } from './staff-charge-design.js';
+import { saveLinkedCharge } from './staff-save-charge.js';
 import { createMaterial, field } from './staff-preview-client.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
 
@@ -37,6 +39,7 @@ export async function staffFreshInflow(
     : againstLines
       ? 'receiveAgainstSupply'
       : 'receive';
+  const session = await planningSession(f);
   const {
     active,
     visit,
@@ -47,7 +50,7 @@ export async function staffFreshInflow(
     pool,
     tenantId,
     environmentId,
-  } = await planningSession(f);
+  } = session;
   const proposal = async (label: string, quantity: string) =>
     new URLSearchParams({
       _csrf: csrf(handle),
@@ -246,11 +249,12 @@ export async function staffFreshInflow(
     receipt + '_read',
     receipt + '_action_mark_ready',
     line + '_create',
-    line + '_read',
+    ...(!booked ? [line + '_read'] : []),
     line + '_update',
   ])
     await grant(ns + 'permission.' + permission);
 
+  if (booked) await authorizeChargeSource(f, session);
   const item = await createMaterial(f, handle);
   const { create, invoke } = await staffStockCommands(f, handle);
   const origin = await create(
@@ -854,4 +858,11 @@ export async function staffFreshInflow(
     ],
     'expected exactly one physical receipt linked to the chosen source',
   );
+  if (booked) {
+    assert.ok(sourceLine);
+    await saveLinkedCharge(f, session, {
+      orderLine: sourceLine,
+      deliveryLine: lineId,
+    });
+  }
 }

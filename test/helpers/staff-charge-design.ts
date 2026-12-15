@@ -8,7 +8,7 @@ const ns = 'northstar.app:';
 const charge = ns + 'entity.custom_cost_check';
 const target = ns + 'entity.custom_arrivals_lines';
 const account = ns + 'entity.party';
-export const receiptLineRead = ns + 'permission.custom_arrivals_lines_read';
+const receiptLineRead = ns + 'permission.custom_arrivals_lines_read';
 type Session = Awaited<ReturnType<typeof planningSession>>;
 
 function proposal(handle: string, html: string) {
@@ -166,9 +166,10 @@ export async function publishChargeDesign(
     ],
     ['lines_delivery', line, target, 'reference'],
   ] as const) {
-    const relation = definition.relations.find(
-      (r) => r.relationId === ns + 'relation.custom_cost_check_' + suffix,
-    );
+    const relation: (typeof definition.relations)[number] | undefined =
+      definition.relations.find(
+        (r) => r.relationId === ns + 'relation.custom_cost_check_' + suffix,
+      );
     assert.deepEqual(
       relation && [
         relation.sourceEntity.targetId,

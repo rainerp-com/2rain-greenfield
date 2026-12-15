@@ -1174,3 +1174,137 @@ test('a proposed charge reads the stored cells of the selected order and bill', 
     'MATCH_QUANTITY_OVER_CAP',
   );
 });
+
+test('a charge draft requires both source headers and reconstructs all five members', () => {
+  const { authored } = pricedChargeSetup();
+  const ns = 'northstar.app:entity.';
+  const account = ns + 'party';
+  const order = ns + 'custom_incoming_requests';
+  const delivery = ns + 'custom_intake';
+  const target = delivery + '_lines';
+  const readable = customization.staffLineReferenceTargets(authored);
+  const choices = customization.staffChargeTargets(authored, readable);
+  assert.deepEqual(
+    choices.map((c) => [c.target, c.orderLine]),
+    [[target, order + '_lines']],
+    'charge source did not follow the installed receipt',
+  );
+  assert.deepEqual(
+    choices[0]!.queries,
+    [order, delivery].flatMap((header) =>
+      ['get', 'list'].map(
+        (kind) => header.replace(':entity.', ':query.') + '_lines_' + kind,
+      ),
+    ),
+    'missing source line access check',
+  );
+  for (const denied of [order, delivery]) {
+    assert.deepEqual(
+      customization.staffChargeTargets(
+        authored,
+        readable.filter((c) => c.target !== denied),
+      ),
+      [],
+      'charge draft disclosed an unreadable source',
+    );
+  }
+  const draft = (source: string, party: string) =>
+    customization.draftChargeRecord(authored, 'Freight check', {
+      account: party,
+      target: source,
+    });
+  assert.equal(
+    draft(order + '_lines', account),
+    null,
+    'charge treated an order as a delivery',
+  );
+  assert.equal(
+    draft(target, order + '_lines'),
+    null,
+    'charge treated a child line as an account',
+  );
+  const proposed = draft(target, account);
+  assert.ok(proposed);
+  const parse = (value: unknown) =>
+    customization.preparePatchForRecording(
+      customization.CustomizationPatchSchema.parse(value),
+    );
+  const saved = parse(proposed);
+  assert.ok(
+    customization.matchesLinkedDocument(authored, saved),
+    'charge design was not reproducible',
+  );
+  const [header, lines, party, request, receipt] = proposed.patches;
+  assert.equal(proposed.patches.length, 5);
+  assert.deepEqual(
+    proposed.patches.map((m) => m.kind),
+    ['addRecordType', 'addLineTable', 'addLink', 'addLink', 'addLink'],
+  );
+  const edited = (members: unknown[]) =>
+    customization.matchesLinkedDocument(
+      authored,
+      parse({ ...proposed, patches: members }),
+    );
+  assert.equal(
+    edited([header, lines, party, { ...request, target }, receipt]),
+    false,
+    'charge approval accepted a substituted source',
+  );
+  assert.equal(
+    edited([header, lines, party, request, { ...receipt, required: false }]),
+    false,
+    'charge approval accepted an optional receipt',
+  );
+  assert.equal(
+    edited([
+      ...proposed.patches,
+      {
+        kind: 'addLink',
+        entity: ns + 'custom_freight_check',
+        label: 'Extra',
+        target: account,
+        required: true,
+      },
+    ]),
+    false,
+    'charge approval accepted an extra change',
+  );
+  const applied = customization.applyCustomizationPatches(
+    authored,
+    [saved],
+    undefined,
+    true,
+  );
+  assert.equal(applied.status, 'applied');
+  if (applied.status !== 'applied') return;
+  const model = normalizeApplicationPackage(applied.authored);
+  const fields = model.fields.filter(
+    (f) => f.entity.targetId === ns + 'custom_freight_check_lines',
+  );
+  const id = (key: string) =>
+    'northstar.app:field.custom_freight_check_lines_' + key;
+  const field = (key: string) => fields.find((f) => f.fieldId === id(key));
+  assert.equal(field('billed')?.presence, 'required');
+  assert.equal(field('price')?.presence, 'required');
+  assert.equal(
+    field('amount')?.presence,
+    'required',
+    'charge amount must be supplied',
+  );
+  const decimal = (key: string) => {
+    const type = field(key)?.fieldType;
+    return type?.kind === 'exactDecimalFieldType'
+      ? [type.precision, type.scale]
+      : null;
+  };
+  assert.deepEqual(
+    decimal('billed'),
+    [29, 9],
+    'charge changed stock quantity precision',
+  );
+  assert.deepEqual(
+    decimal('price'),
+    [38, 18],
+    'charge changed price precision',
+  );
+});
