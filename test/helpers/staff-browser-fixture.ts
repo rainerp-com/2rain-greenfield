@@ -127,7 +127,11 @@ export async function withStaffBrowser<T>(
   options: {
     drafts?: boolean;
     beforeSwap?: () => void;
-    initial?: { authored: Record<string, unknown>; compiled: unknown };
+    initial?: {
+      authored: Record<string, unknown>;
+      compiled: unknown;
+      excludePermissions?: readonly string[];
+    };
   } = {},
 ) {
   return withEphemeralPostgres(
@@ -275,13 +279,18 @@ export async function withStaffBrowser<T>(
               .normalizedDefinitionBytes,
           ).permissions,
         );
-        for (const binding of [...CURRENT_POLICY_RUNTIME_BINDINGS, ...policy])
+        for (const binding of [...CURRENT_POLICY_RUNTIME_BINDINGS, ...policy]) {
+          if (
+            options.initial?.excludePermissions?.includes(binding.permissionId)
+          )
+            continue;
           await pool.query(
             `INSERT INTO platform.current_policy_permission_grants
         (tenant_id,environment_id,role_id,permission_id,resource_id) SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
         WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' ON CONFLICT DO NOTHING`,
             [tenantId, environmentId, binding.permissionId, binding.resourceId],
           );
+        }
         const idPool = new pg.Pool({
           ...connection,
           user: 'north_star_identity',

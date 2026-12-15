@@ -12,13 +12,20 @@ import test from 'node:test';
 
 import {
   bindDocumentMatches,
+  CanonicalIdSchema,
+  DOCUMENT_TOLERANCE_STORED_DEFAULT,
+  matchPostedCharge,
   matchVariance,
   normalizeApplicationPackage,
+  previewPostedCharge,
+  type DocumentMatchDeclaration,
+  type V6AuthoredApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import {
   attemptDeliveryMatch,
   incomingMatch,
+  pricedChargeSetup,
 } from '../helpers/builder-incoming-match.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import { compileOpenItems } from '../helpers/open-item-fixture.js';
@@ -709,5 +716,1147 @@ test('a progress reversal cannot yet use the payable’s Issue and Void transiti
   assert.equal(
     result.message,
     'Choose an action from the initial state and the action that takes it back.',
+  );
+});
+
+test('a posted charge previews issue and void against the delivery allocation', () => {
+  const fixture = pricedChargeSetup();
+  const before = JSON.stringify(fixture);
+  const { revision, rule, deliveryRelationId } = fixture;
+  const ns = 'northstar.app:';
+  const measureId = ns + 'measure.custom_supplier_bill';
+  const preview = (candidate: DocumentMatchDeclaration) =>
+    previewPostedCharge(revision, candidate, deliveryRelationId, measureId);
+  const result = preview(rule);
+  assert.ok(result, 'missing charge preview');
+  const { link, measure, source } = result;
+  assert.equal(
+    result.issueOperationId,
+    ns + 'operation.custom_supplier_bill_action_issue',
+    'wrong issue operation',
+  );
+  assert.equal(
+    result.voidOperationId,
+    ns + 'operation.custom_supplier_bill_action_void',
+    'wrong void operation',
+  );
+  assert.equal(
+    link.applyTransition,
+    ns + 'transition.custom_supplier_bill_issue',
+    'wrong issue transition',
+  );
+  assert.equal(
+    link.undoTransition,
+    ns + 'transition.custom_supplier_bill_void',
+    'wrong void transition',
+  );
+  assert.equal(
+    link.quantityField,
+    ns + 'field.custom_supplier_bill_lines_billed',
+    'wrong charge quantity',
+  );
+  assert.equal(
+    link.unitField,
+    ns + 'field.custom_supplier_bill_lines_unit',
+    'wrong charge unit',
+  );
+  assert.equal(link.id, ns + 'link.custom_supplier_bill', 'wrong charge link');
+  assert.equal(source.linkId, ns + 'link.custom_intake', 'wrong source link');
+  assert.equal(
+    link.sourceRelation,
+    deliveryRelationId,
+    'wrong delivery relation',
+  );
+  assert.equal(link.measureId, measureId, 'wrong charge measure');
+  assert.equal(measure.id, measureId, 'wrong measure identity');
+  assert.equal(
+    measure.sourceLineType,
+    ns + 'entity.custom_intake_lines',
+    'wrong delivery lines',
+  );
+  assert.equal(
+    measure.sourceParentRelation,
+    ns + 'relation.custom_intake_lines_parent',
+    'wrong delivery parent',
+  );
+  assert.equal(
+    measure.unitField,
+    ns + 'field.custom_intake_lines_unit',
+    'wrong delivery unit',
+  );
+  assert.deepEqual(
+    measure.cap,
+    { kind: 'storedField', fieldId: ns + 'field.custom_intake_lines_quantity' },
+    'wrong delivery cap',
+  );
+  assert.equal(
+    result.rule.order.unitPriceFieldId,
+    ns + 'field.custom_incoming_requests_lines_unit_rate',
+    'wrong order rate',
+  );
+  assert.equal(
+    result.rule.delivery?.unitCostFieldId,
+    ns + 'field.custom_intake_lines_unit_cost',
+    'wrong delivery price',
+  );
+  assert.equal(
+    result.amountFieldId,
+    ns + 'field.custom_supplier_bill_lines_amount',
+    'wrong charge amount',
+  );
+  assert.deepEqual(result.rule, rule, 'changed charge rule');
+
+  assert.equal(
+    preview({
+      ...rule,
+      order: {
+        ...rule.order,
+        quantityFieldId: rule.order.unitPriceFieldId,
+        unitPriceFieldId: rule.order.quantityFieldId,
+      },
+    }),
+    null,
+    'accepted swapped order quantity',
+  );
+  assert.equal(
+    preview({
+      ...rule,
+      line: { ...rule.line, unitFieldId: undefined },
+      order: { ...rule.order, unitFieldId: undefined },
+    }),
+    null,
+    'accepted missing units',
+  );
+  assert.equal(
+    preview({
+      ...rule,
+      delivery: {
+        ...rule.delivery,
+        unitCostFieldId: source.deliveryQuantityFieldId,
+      },
+    }),
+    null,
+    'accepted delivery quantity as cost',
+  );
+  assert.equal(
+    preview({
+      ...rule,
+      delivery: {
+        ...rule.delivery,
+        currencyFieldId: ns + 'field.custom_intake_name',
+      },
+    }),
+    null,
+    'accepted wrong delivery currency',
+  );
+  assert.equal(
+    previewPostedCharge(revision, rule, rule.order.relationId, measureId),
+    null,
+    'accepted order as delivery',
+  );
+  assert.equal(
+    previewPostedCharge(revision, rule, deliveryRelationId, source.measureId),
+    null,
+    'accepted existing measure',
+  );
+  assert.equal(
+    preview({
+      ...rule,
+      delivery: { ...rule.delivery, progressLinkId: source.linkId },
+    }),
+    null,
+    'accepted existing link',
+  );
+  assert.equal(
+    previewPostedCharge(revision, rule, deliveryRelationId, link.id),
+    null,
+    'accepted the same measure and link identity',
+  );
+  assert.equal(
+    previewPostedCharge(revision, rule, deliveryRelationId, source.linkId),
+    null,
+    'accepted an existing link as a measure',
+  );
+  assert.equal(
+    preview({
+      ...rule,
+      delivery: { ...rule.delivery, progressLinkId: source.measureId },
+    }),
+    null,
+    'accepted an existing measure as a link',
+  );
+  const withoutVoid = {
+    ...revision,
+    openItems: revision.openItems!.map((item) =>
+      item.entityId === rule.entityId ? { ...item, void: undefined } : item,
+    ),
+  };
+  assert.equal(
+    previewPostedCharge(withoutVoid, rule, deliveryRelationId, measureId),
+    null,
+    'accepted missing void',
+  );
+  assert.equal(
+    preview({
+      ...rule,
+      line: {
+        ...rule.line,
+        classFieldId: ns + 'field.custom_supplier_bill_lines_item',
+      },
+      twoWayClasses: ['Service'],
+    }),
+    null,
+    'accepted two-way classes',
+  );
+  assert.equal(
+    preview({ ...rule, delivery: undefined, priceBasis: 'order' }),
+    null,
+    'accepted order-only rule',
+  );
+  assert.ok(JSON.stringify(fixture) === before, 'preview changed inputs');
+});
+
+test('a proposed charge reads the stored cells of the selected order and bill', () => {
+  const { revision, rule, deliveryRelationId } = pricedChargeSetup();
+  const ns = 'northstar.app:';
+  const preview = previewPostedCharge(
+    revision,
+    rule,
+    deliveryRelationId,
+    ns + 'measure.custom_supplier_bill',
+  );
+  assert.ok(preview, 'missing charge preview');
+  const { link, source, amountFieldId, currencyFieldId } = preview;
+  assert.equal(
+    currencyFieldId,
+    ns + 'field.custom_supplier_bill_currency',
+    'wrong charge currency',
+  );
+  const charge = {
+    recordId: 'bill',
+    entityId: rule.entityId,
+    values: { [currencyFieldId]: 'CAD' },
+  };
+  const order = {
+    recordId: 'request',
+    entityId: source.orderEntityId,
+    values: { [rule.order.currencyFieldId]: 'CAD' },
+  };
+  const orderLine = {
+    recordId: 'entry',
+    entityId: source.orderLineEntityId,
+    values: {
+      [rule.order.parentRelationId]: order.recordId,
+      [rule.order.unitFieldId]: 'EA',
+      [rule.order.quantityFieldId]: '10',
+      [rule.order.unitPriceFieldId]: '7',
+    },
+  };
+  const receipt = {
+    linkId: source.linkId,
+    measureId: source.measureId,
+    orderId: order.recordId,
+    orderLineId: orderLine.recordId,
+    deliveryLineId: 'intake-line',
+    movementId: 'movement',
+    currency: 'CAD',
+    minorScale: 2,
+    unit: 'EA',
+    unitCost: '4',
+    entitlement: { quantity: '5', amountMinor: 2000n },
+    settlements: [],
+  };
+  const line = (
+    changes: Record<string, string> = {},
+    recordId = 'bill-line',
+  ) => ({
+    recordId,
+    entityId: link.targetLineType,
+    values: {
+      [link.lineParentRelation]: charge.recordId,
+      [rule.order.relationId]: orderLine.recordId,
+      [deliveryRelationId]: receipt.deliveryLineId,
+      [rule.line.unitFieldId]: 'EA',
+      [rule.line.quantityFieldId]: '5',
+      [rule.line.unitPriceFieldId]: '4',
+      [amountFieldId]: '20.00',
+      ...changes,
+    },
+  });
+  const read = {
+    charge,
+    lines: [line()],
+    orders: [order],
+    orderLines: [orderLine],
+    sources: [receipt],
+    tolerance: { ...DOCUMENT_TOLERANCE_STORED_DEFAULT, revision: 0 },
+    toleranceSettingId: rule.toleranceSettingId,
+    moneyScale: 2,
+  };
+  type Read = Parameters<typeof matchPostedCharge>[1];
+  const match = (changes: Partial<Read> = {}) =>
+    matchPostedCharge(preview, { ...read, ...changes });
+  const exact = match();
+  assert.ok(
+    exact.ok && exact.outcome === 'within',
+    'held the exact posted cost',
+  );
+  assert.equal(exact.expectedTotalMinor, 2000n, 'ignored posted clearing');
+  assert.equal(exact.chargedTotalMinor, 2000n, 'wrong stored charge in cents');
+  assert.equal(
+    exact.lines[0]?.expectedUnit,
+    '4',
+    'used order rate instead of receipt cost',
+  );
+  assert.equal(
+    exact.lines[0]?.clearingMovementId,
+    receipt.movementId,
+    'lost the posted movement',
+  );
+  assert.deepEqual(
+    match({ lines: [line({ [amountFieldId]: '20.0000' })] }),
+    exact,
+    'trailing zeroes changed the match',
+  );
+  const higher = match({
+    lines: [
+      line({ [rule.line.unitPriceFieldId]: '5', [amountFieldId]: '25.00' }),
+    ],
+  });
+  assert.ok(
+    higher.ok && higher.outcome === 'held',
+    'admitted a higher bill price',
+  );
+  assert.equal(higher.totalVarianceMinor, 500n, 'wrong stored bill variance');
+
+  const refuse = (message: string, changes: Partial<Read>, code?: string) => {
+    const result = match(changes);
+    assert.ok(!result.ok, message);
+    if (code) assert.equal(result.code, code, message);
+  };
+  refuse(
+    'accepted a stale stored amount',
+    { lines: [line({ [amountFieldId]: '20.01' })] },
+    'MATCH_AMOUNT_MISMATCH',
+  );
+  refuse('rounded a fractional cent', {
+    lines: [line({ [amountFieldId]: '20.001' })],
+  });
+  for (const key of ['charge', 'lines', 'orders', 'orderLines'] as const) {
+    const row = key === 'charge' ? read.charge : read[key][0]!;
+    for (const id of Object.keys(row.values)) {
+      const values = { ...row.values };
+      delete values[id];
+      const missing = { ...row, values };
+      refuse(
+        'accepted missing ' + id,
+        key === 'charge' ? { charge: missing } : { [key]: [missing] },
+      );
+    }
+  }
+  refuse('accepted another bill parent', {
+    lines: [line({ [link.lineParentRelation]: 'other' })],
+  });
+  refuse('accepted another order line', {
+    lines: [line({ [rule.order.relationId]: 'other' })],
+  });
+  refuse('accepted another receipt line', {
+    lines: [line({ [deliveryRelationId]: 'other' })],
+  });
+  refuse('accepted another order parent', {
+    sources: [{ ...receipt, orderId: 'other' }],
+  });
+  refuse('accepted another allocation link', {
+    sources: [{ ...receipt, linkId: link.id }],
+  });
+  refuse('accepted another allocation measure', {
+    sources: [{ ...receipt, measureId: link.measureId }],
+  });
+  refuse('accepted another tolerance setting', {
+    toleranceSettingId: ns + 'setting.other',
+  });
+  refuse('accepted another receipt scale', {
+    sources: [{ ...receipt, minorScale: 3 }],
+  });
+  refuse('accepted duplicate posted sources', { sources: [receipt, receipt] });
+  refuse('accepted duplicate order lines', {
+    orderLines: [orderLine, orderLine],
+  });
+  refuse('accepted another charge type', {
+    charge: { ...charge, entityId: order.entityId },
+  });
+  refuse('accepted another line type', {
+    lines: [{ ...line(), entityId: orderLine.entityId }],
+  });
+  refuse('accepted another source type', {
+    orders: [{ ...order, entityId: charge.entityId }],
+  });
+  refuse('accepted an unpriced movement', {
+    sources: [{ ...receipt, unitCost: '' }],
+  });
+  refuse(
+    'accepted another order currency',
+    {
+      orders: [{ ...order, values: { [rule.order.currencyFieldId]: 'USD' } }],
+    },
+    'MATCH_CURRENCY_MISMATCH',
+  );
+  refuse(
+    'accepted another order unit',
+    {
+      orderLines: [
+        {
+          ...orderLine,
+          values: { ...orderLine.values, [source.orderUnitFieldId]: 'BOX' },
+        },
+      ],
+    },
+    'MATCH_UNIT_MISMATCH',
+  );
+  refuse(
+    'accepted another charge unit',
+    {
+      lines: [line({ [link.unitField]: 'BOX' })],
+    },
+    'MATCH_UNIT_MISMATCH',
+  );
+  refuse('accepted another posted order line', {
+    sources: [{ ...receipt, orderLineId: 'other' }],
+  });
+  refuse('accepted an unrelated order header', {
+    orders: [{ ...order, recordId: 'other' }],
+  });
+  const changedCost = match({
+    sources: [{ ...receipt, unitCost: '4.0001' }],
+  });
+  assert.ok(
+    changedCost.ok &&
+      changedCost.outcome === 'held' &&
+      changedCost.lines[0]?.expectedUnit === '4.0001',
+    'ignored the posted unit cost when comparing prices',
+  );
+  const partial = match({
+    lines: [line({ [rule.line.quantityFieldId]: '1.5', [amountFieldId]: '6' })],
+  });
+  assert.ok(
+    partial.ok &&
+      partial.chargedTotalMinor === 600n &&
+      partial.expectedTotalMinor === 600n,
+    'lost a partial quantity',
+  );
+
+  const two = line(
+    { [rule.line.quantityFieldId]: '2', [amountFieldId]: '8.00' },
+    'second',
+  );
+  const three = line({
+    [rule.line.quantityFieldId]: '3',
+    [amountFieldId]: '12.00',
+  });
+  const split = match({ lines: [three, two] });
+  assert.ok(
+    split.ok && split.expectedTotalMinor === 2000n,
+    'refused a split within the receipt cap',
+  );
+  refuse(
+    'gave each bill line a separate receipt cap',
+    { lines: [three, { ...three, recordId: 'second' }] },
+    'MATCH_QUANTITY_OVER_CAP',
+  );
+  refuse(
+    'reused a settled receipt quantity',
+    {
+      sources: [
+        {
+          ...receipt,
+          settlements: [{ quantity: '1', clearingMinor: 400n, live: true }],
+        },
+      ],
+    },
+    'MATCH_QUANTITY_OVER_CAP',
+  );
+});
+
+test('a charge draft requires both source headers and reconstructs all five members', () => {
+  const { authored } = pricedChargeSetup();
+  const ns = 'northstar.app:entity.';
+  const account = ns + 'party';
+  const order = ns + 'custom_incoming_requests';
+  const delivery = ns + 'custom_intake';
+  const target = delivery + '_lines';
+  const readable = customization.staffLineReferenceTargets(authored);
+  const choices = customization.staffChargeTargets(authored, readable);
+  assert.deepEqual(
+    choices.map((c) => [c.target, c.orderLine]),
+    [[target, order + '_lines']],
+    'charge source did not follow the installed receipt',
+  );
+  assert.deepEqual(
+    choices[0]!.queries,
+    [order, delivery].flatMap((header) =>
+      ['get', 'list'].map(
+        (kind) => header.replace(':entity.', ':query.') + '_lines_' + kind,
+      ),
+    ),
+    'missing source line access check',
+  );
+  for (const denied of [order, delivery]) {
+    assert.deepEqual(
+      customization.staffChargeTargets(
+        authored,
+        readable.filter((c) => c.target !== denied),
+      ),
+      [],
+      'charge draft disclosed an unreadable source',
+    );
+  }
+  const draft = (source: string, party: string) =>
+    customization.draftChargeRecord(authored, 'Freight check', {
+      account: party,
+      target: source,
+    });
+  assert.equal(
+    draft(order + '_lines', account),
+    null,
+    'charge treated an order as a delivery',
+  );
+  assert.equal(
+    draft(target, order + '_lines'),
+    null,
+    'charge treated a child line as an account',
+  );
+  const proposed = draft(target, account);
+  assert.ok(proposed);
+  const parse = (value: unknown) =>
+    customization.preparePatchForRecording(
+      customization.CustomizationPatchSchema.parse(value),
+    );
+  const saved = parse(proposed);
+  assert.ok(
+    customization.matchesLinkedDocument(authored, saved),
+    'charge design was not reproducible',
+  );
+  // Only the selected account is readable to the author. An approver
+  // can also see the second type with the same visible name.
+  const catalog = authored as V6AuthoredApplicationPackage;
+  const hidden = ns + 'item';
+  const ambiguous = {
+    ...catalog,
+    entities: catalog.entities.map((e) =>
+      e.entityId === account
+        ? { ...e, label: 'Ven\u200Bdor' }
+        : e.entityId === hidden
+          ? { ...e, label: 'Vendor' }
+          : e,
+    ),
+  };
+  const both = customization
+    .staffLineReferenceTargets(ambiguous)
+    .filter((r) => r.target === account || r.target === hidden);
+  assert.equal(both.length, 2);
+  assert.deepEqual(
+    both.filter((r) => r.target !== hidden).map((r) => r.target),
+    [account],
+  );
+  assert.equal(
+    customization.draftChargeRecord(ambiguous, 'Freight check', {
+      account,
+      target,
+    }),
+    null,
+    'charge accepted a visually ambiguous account outside the author grants',
+  );
+  assert.equal(
+    customization.matchesLinkedDocument(ambiguous, saved),
+    false,
+    'charge reconstruction accepted a visually ambiguous account',
+  );
+  const existing = readable.find((r) => r.target === account)!.label;
+  for (const visible of [existing, 'Intake', 'Incoming requests']) {
+    const name = visible.slice(0, 1) + '\u200B' + visible.slice(1);
+    assert.equal(
+      customization.draftChargeRecord(authored, name, { account, target }),
+      null,
+      'charge name obscured an existing account or source',
+    );
+  }
+  const renamed = {
+    ...catalog,
+    entities: catalog.entities.map((e) =>
+      e.entityId === hidden ? { ...e, label: 'Fre\u200Bight check' } : e,
+    ),
+  };
+  assert.equal(
+    customization.matchesLinkedDocument(renamed, saved),
+    false,
+    'review rebuilt a charge that obscured an existing type',
+  );
+  const reserved = 'Vendor bill';
+  assert.ok(catalog.entities.some((e) => e.label === reserved));
+  assert.equal(
+    readable.some((r) => r.label === reserved),
+    false,
+  );
+  assert.equal(
+    customization.draftChargeRecord(authored, reserved, { account, target }),
+    null,
+    'charge copied the name of a non-selectable header',
+  );
+  const shadowed = {
+    ...catalog,
+    entities: catalog.entities.map((e) =>
+      e.entityId === account ? { ...e, label: 'Vendor\u200B bill' } : e,
+    ),
+  };
+  assert.equal(
+    customization.matchesLinkedDocument(shadowed, saved),
+    false,
+    'review confused the account with a non-selectable header',
+  );
+  const override = '\u202ErodneV\u202C';
+  assert.equal(
+    customization.draftChargeRecord(authored, override, { account, target }),
+    null,
+    'charge allowed explicit direction changes in the proposed name',
+  );
+  for (const id of [account, order, delivery]) {
+    const reordered = {
+      ...catalog,
+      entities: catalog.entities.map((e) =>
+        e.entityId === id ? { ...e, label: override } : e,
+      ),
+    };
+    assert.equal(
+      customization.matchesLinkedDocument(reordered, saved),
+      false,
+      'review accepted a direction override on an account or source',
+    );
+  }
+  assert.ok(
+    customization.draftChargeRecord(authored, 'مراجعة التكاليف', {
+      account,
+      target,
+    }),
+    'ordinary right-to-left text remains usable',
+  );
+  const legacy = {
+    ...catalog,
+    entities: catalog.entities.map((e) =>
+      e.entityId === hidden ? { ...e, label: override } : e,
+    ),
+  };
+  assert.equal(
+    customization.draftChargeRecord(legacy, 'Vendor', { account, target }),
+    null,
+    'charge shadowed a legacy name with reordered text',
+  );
+  assert.ok(
+    customization.matchesLinkedDocument(legacy, saved),
+    'an unrelated legacy name blocked a distinct charge',
+  );
+  const ambiguousLegacy = {
+    ...legacy,
+    entities: legacy.entities.map((e) =>
+      e.entityId === account ? { ...e, label: 'Vendor' } : e,
+    ),
+  };
+  assert.equal(
+    customization.matchesLinkedDocument(ambiguousLegacy, saved),
+    false,
+    'a legacy override disguised the selected account',
+  );
+  const [header, lines, party, request, receipt] = proposed.patches;
+  assert.equal(proposed.patches.length, 5);
+  assert.deepEqual(
+    proposed.patches.map((m) => m.kind),
+    ['addRecordType', 'addLineTable', 'addLink', 'addLink', 'addLink'],
+  );
+  const edited = (members: unknown[]) =>
+    customization.matchesLinkedDocument(
+      authored,
+      parse({ ...proposed, patches: members }),
+    );
+  assert.equal(
+    edited([header, lines, party, { ...request, target }, receipt]),
+    false,
+    'charge approval accepted a substituted source',
+  );
+  assert.equal(
+    edited([header, lines, party, request, { ...receipt, required: false }]),
+    false,
+    'charge approval accepted an optional receipt',
+  );
+  assert.equal(
+    edited([
+      ...proposed.patches,
+      {
+        kind: 'addLink',
+        entity: ns + 'custom_freight_check',
+        label: 'Extra',
+        target: account,
+        required: true,
+      },
+    ]),
+    false,
+    'charge approval accepted an extra change',
+  );
+  const applied = customization.applyCustomizationPatches(
+    authored,
+    [saved],
+    undefined,
+    true,
+  );
+  assert.equal(applied.status, 'applied');
+  if (applied.status !== 'applied') return;
+  const model = normalizeApplicationPackage(applied.authored);
+  const terms = customization.renderReleaseDiff({
+    diff: { changes: [] } as never,
+    storage: [],
+    from: normalizeApplicationPackage(
+      authored,
+    ) as unknown as customization.DiffDefinition,
+    to: model as unknown as customization.DiffDefinition,
+  }).text;
+  assert.ok(
+    terms.includes(
+      'New required link "Request" from Freight check lines to Incoming requests lines.',
+    ),
+    'approval omitted the source request',
+  );
+  assert.ok(
+    terms.includes(
+      'New required link "Delivery" from Freight check lines to Intake lines.',
+    ),
+    'approval omitted the selected receipt',
+  );
+  const fields = model.fields.filter(
+    (f) => f.entity.targetId === ns + 'custom_freight_check_lines',
+  );
+  const id = (key: string) =>
+    'northstar.app:field.custom_freight_check_lines_' + key;
+  const field = (key: string) => fields.find((f) => f.fieldId === id(key));
+  assert.equal(field('billed')?.presence, 'required');
+  assert.equal(field('price')?.presence, 'required');
+  assert.equal(
+    field('amount')?.presence,
+    'required',
+    'charge amount must be supplied',
+  );
+  const decimal = (key: string) => {
+    const type = field(key)?.fieldType;
+    return type?.kind === 'exactDecimalFieldType'
+      ? [type.precision, type.scale]
+      : null;
+  };
+  assert.deepEqual(
+    decimal('billed'),
+    [29, 9],
+    'charge changed stock quantity precision',
+  );
+  assert.deepEqual(
+    decimal('price'),
+    [38, 18],
+    'charge changed price precision',
+  );
+});
+
+test('editable charge terms follow the selected request and never stand in for issue', () => {
+  const { authored } = pricedChargeSetup();
+  const ns = 'northstar.app:';
+  const entityId = ns + 'entity.custom_cost_review';
+  const rate = ns + 'field.custom_incoming_requests_lines_unit_rate';
+  const supplier = ns + 'relation.custom_incoming_requests_supplier';
+  const choice = {
+    entityId,
+    orderUnitPriceFieldId: rate,
+    orderAccountRelationId: supplier,
+  };
+  const proposed = customization.draftChargeRecord(authored, 'Cost review', {
+    account: ns + 'entity.party',
+    target: ns + 'entity.custom_intake_lines',
+  });
+  assert.ok(proposed);
+  const applied = customization.applyCustomizationPatches(
+    authored,
+    [
+      customization.preparePatchForRecording(
+        customization.CustomizationPatchSchema.parse(proposed),
+      ),
+    ],
+    undefined,
+    true,
+  );
+  assert.ok(applied.status === 'applied');
+  const model = normalizeApplicationPackage(
+    applied.authored as V6AuthoredApplicationPackage,
+  );
+  assert.ok(model.languageVersion === 'v6');
+  const inspect = (revision: typeof model) =>
+    customization.editableChargeTerms(revision, choice);
+  const terms = inspect(model);
+  assert.ok(terms, 'the editable charge could not be checked');
+  const sourceView = customization.chargeSourceView(model, entityId);
+  assert.deepEqual(
+    sourceView?.terms,
+    terms,
+    'saved price view did not follow the only source',
+  );
+  const selectedRate = model.fields.find((f) => f.fieldId === rate)!;
+  const selectedReference = model.relations.find(
+    (r) => r.relationId === supplier,
+  )!;
+  assert.equal(
+    customization.chargeSourceView(
+      {
+        ...model,
+        fields: [
+          ...model.fields,
+          {
+            ...selectedRate,
+            fieldId: CanonicalIdSchema.parse(rate + '_other'),
+          },
+        ],
+      },
+      entityId,
+    ),
+    null,
+    'saved price view guessed between different rates',
+  );
+  assert.equal(
+    customization.chargeSourceView(
+      {
+        ...model,
+        relations: [
+          ...model.relations,
+          {
+            ...selectedReference,
+            relationId: CanonicalIdSchema.parse(supplier + '_other'),
+          },
+        ],
+      },
+      entityId,
+    ),
+    null,
+    'saved price view guessed between different accounts',
+  );
+
+  assert.equal(
+    terms.source.deliveryLineEntityId,
+    ns + 'entity.custom_intake_lines',
+  );
+  assert.equal(
+    terms.source.orderLineEntityId,
+    ns + 'entity.custom_incoming_requests_lines',
+  );
+  assert.equal(terms.rule.order.unitPriceFieldId, rate);
+  assert.equal(
+    terms.rule.toleranceSettingId,
+    ns + 'setting.custom_cost_review_match_tolerance',
+    'charge used a different type’s tolerance',
+  );
+  assert.equal(
+    terms.rule.priceBasis,
+    'deliveryCostElseOrder',
+    'charge ignored the posted cost',
+  );
+  assert.equal(
+    terms.rule.line.unitPriceFieldId,
+    ns + 'field.custom_cost_review_lines_price',
+  );
+  assert.equal(
+    terms.amountFieldId,
+    ns + 'field.custom_cost_review_lines_amount',
+  );
+  assert.equal('issueOperationId' in terms, false);
+  assert.equal('deciderPermissionId' in terms.rule, false);
+  assert.equal('applyTransition' in terms.link, false);
+  const refuse = (revision: unknown, reason: string) =>
+    assert.equal(
+      inspect(revision as typeof model),
+      null,
+      'editable charge accepted ' + reason,
+    );
+  const first = model.stateMachines[0]!;
+  const item = model.openItems![0]!;
+  assert.ok(first && item);
+  for (const id of [entityId, entityId + '_lines']) {
+    refuse(
+      {
+        ...model,
+        stateMachines: [
+          ...model.stateMachines,
+          { ...first, entity: { ...first.entity, targetId: id } },
+        ],
+      },
+      'an existing lifecycle',
+    );
+    refuse(
+      { ...model, openItems: [...model.openItems!, { ...item, entityId: id }] },
+      'an existing issuing role',
+    );
+    refuse(
+      {
+        ...model,
+        entities: model.entities.map((e) =>
+          e.entityId === id ? { ...e, companyOwnership: 'tenantShared' } : e,
+        ),
+      },
+      'a shared record',
+    );
+  }
+  const replaced = (relationId: string, patch: object) => ({
+    ...model,
+    relations: model.relations.map((r) =>
+      r.relationId === relationId ? { ...r, ...patch } : r,
+    ),
+  });
+  const chargeAccount = ns + 'relation.custom_cost_review_account';
+  assert.deepEqual(terms.account, { charge: chargeAccount, order: supplier });
+  for (const id of [chargeAccount, ns + 'relation.missing']) {
+    assert.equal(
+      customization.editableChargeTerms(model, {
+        ...choice,
+        orderAccountRelationId: id,
+      }),
+      null,
+      'editable charge accepted an unrelated account link',
+    );
+  }
+  refuse(
+    replaced(supplier, { lifecycle: 'retired' }),
+    'a retired order account',
+  );
+  refuse(replaced(supplier, { required: false }), 'an optional order account');
+  refuse(
+    replaced(supplier, { ownership: 'parentScopedChild' }),
+    'an owned order account',
+  );
+  refuse(
+    replaced(supplier, { cardinality: 'oneToMany' }),
+    'a plural order account',
+  );
+  refuse(
+    replaced(chargeAccount, { targetEntity: { targetId: ns + 'entity.item' } }),
+    'different account types',
+  );
+  const location = ns + 'relation.custom_incoming_requests_location';
+  assert.ok(model.relations.some((r) => r.relationId === location));
+  assert.equal(
+    customization.editableChargeTerms(
+      replaced(chargeAccount, {
+        targetEntity: { targetId: ns + 'entity.location' },
+      }),
+      { ...choice, orderAccountRelationId: location },
+    ),
+    null,
+    'editable charge accepted the stock location as its account',
+  );
+  for (const id of [
+    terms.link.lineParentRelation,
+    terms.link.sourceRelation,
+    terms.rule.order.relationId,
+    ns + 'relation.custom_cost_review_account',
+  ]) {
+    refuse(replaced(id, { required: false }), 'an optional link');
+  }
+  refuse(
+    replaced(terms.rule.order.relationId, {
+      targetEntity: { targetId: terms.source.deliveryLineEntityId },
+    }),
+    'a different order line type',
+  );
+  refuse(
+    replaced(terms.link.sourceRelation, {
+      targetEntity: { targetId: terms.source.orderLineEntityId },
+    }),
+    'an order as the posted receipt',
+  );
+  const field = (id: string, patch: object) => ({
+    ...model,
+    fields: model.fields.map((f) =>
+      f.fieldId === id ? { ...f, ...patch } : f,
+    ),
+  });
+  refuse(field(rate, { presence: 'optional' }), 'an optional order price');
+  refuse(
+    field(terms.link.quantityField, { lifecycle: 'retired' }),
+    'a retired quantity',
+  );
+  // A subsequent design can keep the same decimal shape but change
+  // its meaning. Neither money declaration can supply a quantity.
+  const original = applied.authored as V6AuthoredApplicationPackage;
+  const billed = terms.link.quantityField;
+  const logical = [
+    ...(original.logicalFields ?? []),
+    {
+      schemaVersion: 'v6' as const,
+      entityId: entityId + '_lines',
+      fieldId: billed,
+      logicalType: 'money' as const,
+    },
+  ];
+  const monetary = original.entities.map((e) => {
+    if (e.entityId !== entityId + '_lines') return e;
+    const amounts = e.reportSource?.amounts ?? [];
+    const amount = amounts.find((a) => a.fieldId === terms.amountFieldId);
+    assert.ok(amount);
+    return {
+      ...e,
+      reportSource: {
+        ...e.reportSource,
+        amounts: [...amounts, { ...amount, fieldId: billed }],
+      },
+    };
+  });
+  const revised = normalizeApplicationPackage({
+    ...original,
+    logicalFields: logical,
+    entities: monetary,
+  } as V6AuthoredApplicationPackage);
+  assert.ok(revised.languageVersion === 'v6');
+  refuse(revised, 'a monetary billed quantity');
+  refuse(
+    { ...model, logicalFields: revised.logicalFields },
+    'a logical money quantity',
+  );
+  refuse({ ...model, entities: revised.entities }, 'a reported money quantity');
+  for (const [id, owner, role] of [
+    [terms.rule.line.unitPriceFieldId, entityId + '_lines', 'charge rate'],
+    [rate, terms.source.orderLineEntityId, 'order rate'],
+  ] as const) {
+    refuse(
+      {
+        ...model,
+        logicalFields: [
+          ...(model.logicalFields ?? []),
+          {
+            fieldId: id,
+            entityId: owner,
+            schemaVersion: 'v6',
+            logicalType: 'money',
+          },
+        ],
+      },
+      'a monetary ' + role,
+    );
+    refuse(
+      {
+        ...model,
+        entities: model.entities.map((e) => {
+          if (e.entityId !== owner) return e;
+          const amounts = e.reportSource?.amounts ?? [];
+          assert.ok(amounts[0]);
+          return {
+            ...e,
+            reportSource: {
+              ...e.reportSource,
+              amounts: [...amounts, { ...amounts[0], fieldId: id }],
+            },
+          };
+        }),
+      },
+      'a reported ' + role,
+    );
+  }
+  refuse(
+    {
+      ...model,
+      logicalFields: [
+        ...(model.logicalFields ?? []),
+        {
+          fieldId: billed,
+          entityId: entityId + '_lines',
+          schemaVersion: 'v6',
+          logicalType: 'quantity',
+          unitLabel: 'kg',
+        },
+      ],
+    },
+    'a second unit on the billed quantity',
+  );
+  const pricedAsMoney = {
+    ...original,
+    logicalFields: logical.map((f) =>
+      f.fieldId === billed
+        ? { ...f, fieldId: terms.rule.line.unitPriceFieldId }
+        : f,
+    ),
+    entities: monetary.map((e) =>
+      e.entityId !== entityId + '_lines'
+        ? e
+        : {
+            ...e,
+            reportSource: {
+              ...e.reportSource,
+              amounts: e.reportSource!.amounts!.map((a) =>
+                a.fieldId === billed
+                  ? { ...a, fieldId: terms.rule.line.unitPriceFieldId }
+                  : a,
+              ),
+            },
+          },
+    ),
+  };
+  refuse(
+    normalizeApplicationPackage(pricedAsMoney as V6AuthoredApplicationPackage),
+    'a price with a separate currency declaration',
+  );
+  refuse(
+    { ...model, derivedDecimals: [{ fieldId: rate }] },
+    'a computed order price',
+  );
+  refuse(
+    {
+      ...model,
+      logicalFields: model.logicalFields?.filter(
+        (f) => f.fieldId !== terms.currencyFieldId,
+      ),
+    },
+    'a currency without a declaration',
+  );
+  const changedMoney = (currency: object) => ({
+    ...model,
+    entities: model.entities.map((e) =>
+      e.entityId === entityId + '_lines'
+        ? {
+            ...e,
+            reportSource: {
+              amounts: [
+                {
+                  fieldId: terms.amountFieldId,
+                  currency: {
+                    kind: 'stored',
+                    fieldId: terms.currencyFieldId,
+                    via: [terms.link.lineParentRelation],
+                    ...currency,
+                  },
+                },
+              ],
+            },
+          }
+        : e,
+    ),
+  });
+  refuse(
+    changedMoney({ fieldId: terms.rule.order.currencyFieldId }),
+    'another currency',
+  );
+  refuse(
+    changedMoney({ via: [terms.link.sourceRelation] }),
+    'a different currency path',
+  );
+  refuse(
+    changedMoney({
+      via: [terms.link.lineParentRelation, terms.link.sourceRelation],
+    }),
+    'an extra currency hop',
+  );
+  assert.equal(
+    customization.editableChargeTerms(model, {
+      ...choice,
+      orderUnitPriceFieldId: terms.rule.line.unitPriceFieldId,
+    }),
+    null,
+    'editable charge borrowed a price from another type',
   );
 });

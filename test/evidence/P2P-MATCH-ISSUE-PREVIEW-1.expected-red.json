@@ -1,0 +1,312 @@
+{
+  "version": 1,
+  "packet": "P2P-MATCH-ISSUE-PREVIEW-1",
+  "entries": [
+    {
+      "name": "charge-preview-issue",
+      "claim": "Use the issue operation for charging.",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "issueOperationId: item.issue.operationId,",
+      "replacement": "issueOperationId: item.void.operationId,",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "wrong issue operation"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-void",
+      "claim": "Use the void operation for reversal.",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "voidOperationId: item.void.operationId,",
+      "replacement": "voidOperationId: item.issue.operationId,",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "wrong void operation"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-apply",
+      "claim": "Apply only on issue.",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "applyTransition: item.issue.transitionId,",
+      "replacement": "applyTransition: item.void.transitionId,",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "wrong issue transition"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-reverse",
+      "claim": "Reverse only on void.",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "undoTransition: item.void.transitionId,",
+      "replacement": "undoTransition: item.issue.transitionId,",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "wrong void transition"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-unit",
+      "claim": "The charge carries its own unit.",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "unitField: rule.line.unitFieldId,",
+      "replacement": "unitField: source.deliveryUnitFieldId,",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "wrong charge unit"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-relation",
+      "claim": "Consume the linked receipt rather than the order.",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "sourceRelation: deliveryRelationId,",
+      "replacement": "sourceRelation: source.deliveryParentRelationId,",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "wrong delivery relation"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-cap",
+      "claim": "The posted quantity limits consumption.",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "fieldId: source.deliveryQuantityFieldId",
+      "replacement": "fieldId: source.orderQuantityFieldId",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "wrong delivery cap"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-receipt-unit",
+      "claim": "Use the receipt unit for the cap.",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "unitField: source.deliveryUnitFieldId,",
+      "replacement": "unitField: source.orderUnitFieldId,",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "wrong delivery unit"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-amount",
+      "claim": "Use the booked amount for the charge.",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "amountFieldId: item.lines.amountFieldId,",
+      "replacement": "amountFieldId: rule.line.quantityFieldId,",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "wrong charge amount"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-order",
+      "claim": "Refuse rate and quantity swaps.",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "rule.order.quantityFieldId !== source.orderQuantityFieldId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "accepted swapped order quantity"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-cost",
+      "claim": "Refuse the delivery quantity as a price.",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "rule.delivery.unitCostFieldId !== source.deliveryUnitCostFieldId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "accepted delivery quantity as cost"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-currency",
+      "claim": "Keep the price denominated in the delivery currency.",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "rule.delivery.currencyFieldId !== source.deliveryCurrencyFieldId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "accepted wrong delivery currency"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-plan",
+      "claim": "Follow the declared planning quantity when a price is present.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "(!againstSupply || f.fieldId === planned[0]!.quantityFieldId)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "priced intake requires one supply plan"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-grant",
+      "claim": "Resolve line grants even on a priced plan.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "receiptLineSource(authored, headerReference.target, true)",
+      "replacement": "null",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "the line grant did not enable receiveAgainstSupply"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-same-id",
+      "claim": "Reject a progress identity collision before publication (same-id).",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "measureId === linkId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "accepted the same measure and link identity"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-link-id",
+      "claim": "Reject a progress identity collision before publication (link-id).",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "m.id === linkId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "accepted an existing measure as a link"
+        }
+      ]
+    },
+    {
+      "name": "charge-preview-measure-id",
+      "claim": "Reject a progress identity collision before publication (measure-id).",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "original": "l.id === measureId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a posted charge previews issue and void against the delivery allocation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a posted charge previews issue and void against the delivery allocation",
+          "expected": "accepted an existing link as a measure"
+        }
+      ]
+    }
+  ]
+}

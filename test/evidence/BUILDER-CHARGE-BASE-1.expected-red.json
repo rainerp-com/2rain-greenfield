@@ -1,0 +1,258 @@
+{
+  "version": 1,
+  "packet": "BUILDER-CHARGE-BASE-1",
+  "entries": [
+    {
+      "name": "charge-base-origin",
+      "file": "packages/postgres-provider/src/charge-base-distribution.ts",
+      "claim": "Link each share by movement identity even when receipts are out of order.",
+      "original": "byMovement.get(line.clearingMovementId)",
+      "replacement": "receipts[0]",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "base distribution follows original receipt credits and nets only the price difference"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "base distribution follows original receipt credits and nets only the price difference",
+          "expected": "base shares lost original credits or residual cents"
+        }
+      ]
+    },
+    {
+      "name": "charge-base-relief",
+      "file": "packages/postgres-provider/src/charge-base-distribution.ts",
+      "claim": "Allocate the actual clearing shares, including residual cents.",
+      "original": "const relief = line.expectedMinor;",
+      "replacement": "const relief = line.chargedMinor;",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "base distribution follows original receipt credits and nets only the price difference"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "base distribution follows original receipt credits and nets only the price difference",
+          "expected": "base shares lost original credits or residual cents"
+        }
+      ]
+    },
+    {
+      "name": "charge-base-shares",
+      "file": "packages/postgres-provider/src/charge-base-distribution.ts",
+      "claim": "Retain signed differences by line even when the total nets to zero.",
+      "original": "priceVarianceMinor: line.varianceMinor,",
+      "replacement": "priceVarianceMinor: match.totalVarianceMinor,",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "base distribution follows original receipt credits and nets only the price difference"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "base distribution follows original receipt credits and nets only the price difference",
+          "expected": "base shares lost original credits or residual cents"
+        }
+      ]
+    },
+    {
+      "name": "charge-base-sum",
+      "file": "packages/postgres-provider/src/charge-base-distribution.ts",
+      "claim": "Combine every share belonging to the original account.",
+      "original": "(totals.get(clearingAccountId) ?? 0n) + relief",
+      "replacement": "relief",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "base distribution follows original receipt credits and nets only the price difference"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "base distribution follows original receipt credits and nets only the price difference",
+          "expected": "clearing debits mixed accounts or dropped a share"
+        }
+      ]
+    },
+    {
+      "name": "charge-base-distinct",
+      "file": "packages/postgres-provider/src/charge-base-distribution.ts",
+      "claim": "Keep the original clearing accounts separate.",
+      "original": "const { clearingAccountId } = receipt;",
+      "replacement": "const clearingAccountId = receipts[0]!.clearingAccountId;",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "base distribution follows original receipt credits and nets only the price difference"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "base distribution follows original receipt credits and nets only the price difference",
+          "expected": "base shares lost original credits or residual cents"
+        }
+      ]
+    },
+    {
+      "name": "charge-base-zero",
+      "file": "packages/postgres-provider/src/charge-base-distribution.ts",
+      "claim": "Omit zero relief from the clearing debits.",
+      "original": "if (relief > 0n)",
+      "replacement": "if (relief >= 0n)",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "base distribution follows original receipt credits and nets only the price difference"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "base distribution follows original receipt credits and nets only the price difference",
+          "expected": "zero relief created a clearing debit"
+        }
+      ]
+    },
+    {
+      "name": "charge-base-net",
+      "file": "packages/postgres-provider/src/charge-base-distribution.ts",
+      "claim": "Do not display a variance leg when favourable and unfavourable amounts cancel.",
+      "original": "net === 0n",
+      "replacement": "net === 9999999n",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "base distribution follows original receipt credits and nets only the price difference"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "base distribution follows original receipt credits and nets only the price difference",
+          "expected": "zero net difference kept a variance leg"
+        }
+      ]
+    },
+    {
+      "name": "charge-base-credit",
+      "file": "packages/postgres-provider/src/charge-base-distribution.ts",
+      "claim": "Favourable prices credit the net difference.",
+      "original": "('C' as const)",
+      "replacement": "('D' as const)",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "base distribution follows original receipt credits and nets only the price difference"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "base distribution follows original receipt credits and nets only the price difference",
+          "expected": "favourable variance lost the credit or its magnitude"
+        }
+      ]
+    },
+    {
+      "name": "charge-base-debit",
+      "file": "packages/postgres-provider/src/charge-base-distribution.ts",
+      "claim": "Unfavourable prices debit the net difference.",
+      "original": "('D' as const)",
+      "replacement": "('C' as const)",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "base distribution follows original receipt credits and nets only the price difference"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "base distribution follows original receipt credits and nets only the price difference",
+          "expected": "positive difference failed to debit variance"
+        }
+      ]
+    },
+    {
+      "name": "charge-base-amount",
+      "file": "packages/postgres-provider/src/charge-base-distribution.ts",
+      "claim": "Base follows the charge even when it is below the receipt.",
+      "original": "baseMinor: match.chargedTotalMinor",
+      "replacement": "baseMinor: match.expectedTotalMinor",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "base distribution follows original receipt credits and nets only the price difference"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "base distribution follows original receipt credits and nets only the price difference",
+          "expected": "base replaced by receipt cost"
+        }
+      ]
+    },
+    {
+      "name": "charge-base-missing",
+      "file": "packages/postgres-provider/src/charge-base-distribution.ts",
+      "claim": "Do not substitute an unrelated original credit for a missing one.",
+      "original": "byMovement.get(line.clearingMovementId);",
+      "replacement": "(byMovement.get(line.clearingMovementId) ?? receipts[0]);",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "base distribution follows original receipt credits and nets only the price difference"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "base distribution follows original receipt credits and nets only the price difference",
+          "expected": "missing original credit silently dropped a line"
+        }
+      ]
+    },
+    {
+      "name": "charge-base-account",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "claim": "Use the clearing account from the checked entitlement.",
+      "original": "clearingAccountId: row.clearing_account_id,",
+      "replacement": "clearingAccountId: row.movement_id,",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "held base lost the original receipt credit or difference"
+        }
+      ]
+    },
+    {
+      "name": "charge-base-entry",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "claim": "Tie the base to the original ledger entry and line.",
+      "original": "entryId: row.original_entry_id,",
+      "replacement": "entryId: row.movement_id,",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "held base lost the original receipt credit or difference"
+        }
+      ]
+    },
+    {
+      "name": "charge-base-line",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "claim": "Never substitute the inventory debit for the clearing credit.",
+      "original": "lineNumber: row.original_line_number,",
+      "replacement": "lineNumber: row.original_line_number - 1,",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "held base lost the original receipt credit or difference"
+        }
+      ]
+    }
+  ]
+}

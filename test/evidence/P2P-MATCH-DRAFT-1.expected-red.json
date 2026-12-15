@@ -1,0 +1,240 @@
+{
+  "version": 1,
+  "packet": "P2P-MATCH-DRAFT-1",
+  "entries": [
+    {
+      "name": "match-draft-revision",
+      "claim": "Refuse a stale draft revision.",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "original": "charge.revision !== expectedRevision",
+      "replacement": "charge.revision < expectedRevision - 1",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a stored draft evaluates all its linked lines against posted receipts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a stored draft evaluates all its linked lines against posted receipts",
+          "expected": "accepted a stale draft"
+        }
+      ]
+    },
+    {
+      "name": "match-draft-release",
+      "claim": "Resolve only the requested active release.",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "original": "if (!(await holdBusinessWriteFence(client, target)))",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a stored draft evaluates all its linked lines against posted receipts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a stored draft evaluates all its linked lines against posted receipts",
+          "expected": "read a draft at a stale generation"
+        }
+      ]
+    },
+    {
+      "name": "match-draft-member",
+      "claim": "Require company membership before reading charge data.",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "original": "AND north_star_internal.document_tolerance_member($2,false)",
+      "replacement": "AND $2::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a stored draft evaluates all its linked lines against posted receipts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a stored draft evaluates all its linked lines against posted receipts",
+          "expected": "accepted an unknown principal"
+        }
+      ]
+    },
+    {
+      "name": "match-draft-company",
+      "claim": "Even a company-wide role cannot mix a record and another company.",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "original": "rows.some((row) => row.company !== companyId)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a stored draft evaluates all its linked lines against posted receipts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a stored draft evaluates all its linked lines against posted receipts",
+          "expected": "accepted a different company"
+        }
+      ]
+    },
+    {
+      "name": "match-draft-rule",
+      "claim": "Reject an unrelated delivery role instead of guessing by name.",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "original": "    target.deliveryRelationId,",
+      "replacement": "    definition.relations.find((r) => r.relationId.endsWith(\"_lines_delivery\"))!.relationId,",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a stored draft evaluates all its linked lines against posted receipts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a stored draft evaluates all its linked lines against posted receipts",
+          "expected": "accepted a different delivery role"
+        }
+      ]
+    },
+    {
+      "name": "match-draft-price",
+      "claim": "Read the declared unit price even when quantity equals price.",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "original": "      rule.line.unitPriceFieldId,",
+      "replacement": "      link.quantityField,",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a stored draft evaluates all its linked lines against posted receipts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a stored draft evaluates all its linked lines against posted receipts",
+          "expected": "stored charge missed the price hold"
+        }
+      ]
+    },
+    {
+      "name": "match-draft-amount",
+      "claim": "Load the stored charge amount separately from its price.",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "original": "      preview.amountFieldId,",
+      "replacement": "      rule.line.unitPriceFieldId,",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a stored draft evaluates all its linked lines against posted receipts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a stored draft evaluates all its linked lines against posted receipts",
+          "expected": "stored charge missed the price hold"
+        }
+      ]
+    },
+    {
+      "name": "match-draft-order-rate",
+      "claim": "Read the declared order rate along with the posted cost.",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "original": "      rule.order.unitPriceFieldId,",
+      "replacement": "      source.orderQuantityFieldId,",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a stored draft evaluates all its linked lines against posted receipts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a stored draft evaluates all its linked lines against posted receipts",
+          "expected": "stored charge missed the price hold"
+        }
+      ]
+    },
+    {
+      "name": "match-draft-origin",
+      "claim": "Follow the original receipt link, never the selected draft order alone.",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "original": "const orderLineId = ref(row, source.originRelationId);",
+      "replacement": "const orderLineId = orderLines[0]!.recordId;",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a stored draft evaluates all its linked lines against posted receipts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a stored draft evaluates all its linked lines against posted receipts",
+          "expected": "accepted a receipt from a different order"
+        }
+      ]
+    },
+    {
+      "name": "match-draft-complete",
+      "claim": "Include every active line against the same receipt.",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "original": "    lines,\n    orderLines,",
+      "replacement": "    lines:lines.slice(0,1),\n    orderLines,",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a stored draft evaluates all its linked lines against posted receipts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a stored draft evaluates all its linked lines against posted receipts",
+          "expected": "did not count the complete draft against the receipt"
+        }
+      ]
+    },
+    {
+      "name": "match-draft-reload",
+      "claim": "A changed line price must be read on the next evaluation even without a header edit.",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "original": "      values: Object.fromEntries(keys.map((key, i) => [key, row.data[i]!]))",
+      "replacement": "      values: Object.fromEntries(keys.map((key, i) => [key, key === rule.line.unitPriceFieldId ? \"5\" : row.data[i]!]))",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a stored draft evaluates all its linked lines against posted receipts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a stored draft evaluates all its linked lines against posted receipts",
+          "expected": "did not reload the edited draft"
+        }
+      ]
+    },
+    {
+      "name": "match-draft-subject",
+      "claim": "Reject a missing charge record before loading lines.",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "original": "      !rows.length ||\n      (!parent && rows.length !== new Set(ids).size) ||",
+      "replacement": "      (entityId !== rule.entityId && (!rows.length || (!parent && rows.length !== new Set(ids).size))) ||",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a stored draft evaluates all its linked lines against posted receipts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a stored draft evaluates all its linked lines against posted receipts",
+          "expected": "accepted a different subject"
+        }
+      ]
+    },
+    {
+      "name": "match-draft-parent",
+      "claim": "Do not pull another draft's lines into the evaluation.",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "original": "AND ${selector}=ANY($1::uuid[]) AND archived_at IS NULL",
+      "replacement": "AND (${selector}=ANY($1::uuid[]) OR ${parent ? 'true' : 'false'}) AND archived_at IS NULL",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a stored draft evaluates all its linked lines against posted receipts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a stored draft evaluates all its linked lines against posted receipts",
+          "expected": "stored charge missed the price hold"
+        }
+      ]
+    }
+  ]
+}

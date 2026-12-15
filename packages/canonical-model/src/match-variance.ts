@@ -1,6 +1,15 @@
 import { createHash } from 'node:crypto';
 
 import { canonicalize } from './canonicalize.js';
+import {
+  ClearingReliefRefusal,
+  remainingOf,
+  splitBillLine,
+  type ClearingEntitlement,
+  type ClearingRemaining,
+  type StoredSettlement,
+} from './clearing-relief.js';
+import { DOCUMENT_TOLERANCE_STORED_DEFAULT } from './document-tolerance.js';
 import type { DocumentMatchPriceBasis } from './document-match-schema.js';
 
 /**
@@ -144,6 +153,8 @@ export interface MatchLineResult {
   readonly expectedUnit: string;
   readonly expectedDiscountPercent: string;
   readonly expectedFrom: 'delivery' | 'order';
+  /** Present only when the expected amount comes from posted clearing. */
+  readonly clearingMovementId?: string;
   readonly chargedMinor: bigint;
   readonly expectedMinor: bigint;
   readonly varianceMinor: bigint;
@@ -264,6 +275,98 @@ const refuse = (
 const abs = (value: bigint) => (value < 0n ? -value : value);
 
 export function matchVariance(input: MatchInput): MatchResult {
+  return evaluateMatch(input);
+}
+
+/**
+ * Posted facts for one delivery line, supplied by the reader within a
+ * single company. No client-provided "expected amount" enters a match.
+ * The reader owns scope, posted/unretired status and the movement join.
+ */
+export interface MatchClearingSource {
+  readonly deliveryLineId: string;
+  readonly orderLineId: string;
+  readonly movementId: string;
+  readonly currency: string;
+  readonly unit: string;
+  readonly entitlement: ClearingEntitlement;
+  readonly settlements: readonly StoredSettlement[];
+}
+
+interface OpenMovement {
+  readonly source: MatchClearingSource;
+  remaining: ClearingRemaining;
+}
+
+/**
+ * BILL-CLAIM D9, design read 15. Match against posted clearing in ascending
+ * line ID order. Percentage tests still compare declared unit prices, but
+ * absolute limits, totals and the digest see the actual share of the open
+ * amount. A mixed document can include order-only charges.
+ */
+export function matchClearingVariance(
+  input: MatchInput,
+  sources: readonly MatchClearingSource[],
+): MatchResult {
+  if (!input.deliveryDeclared)
+    return refuse(
+      'MATCH_SOURCE_REQUIRED',
+      null,
+      'Clearing requires a delivery rule.',
+    );
+  const byDelivery = new Map<string, OpenMovement>();
+  const movements = new Set<string>();
+  for (const source of sources) {
+    if (
+      !source.movementId ||
+      !source.deliveryLineId ||
+      !source.orderLineId ||
+      movements.has(source.movementId) ||
+      byDelivery.has(source.deliveryLineId)
+    )
+      return refuse(
+        'MATCH_INPUT_INVALID',
+        null,
+        'Each delivery line and its posted movement must be identified once.',
+      );
+    movements.add(source.movementId);
+    try {
+      byDelivery.set(source.deliveryLineId, {
+        source,
+        remaining: remainingOf(source.entitlement, source.settlements),
+      });
+    } catch (error) {
+      if (!(error instanceof ClearingReliefRefusal)) throw error;
+      return refuse(
+        'MATCH_INPUT_INVALID',
+        null,
+        'The delivery has inconsistent clearing balances.',
+      );
+    }
+  }
+  return evaluateMatch(input, byDelivery);
+}
+
+function isUneditedTolerance(t: MatchTolerance): boolean {
+  const defaults = DOCUMENT_TOLERANCE_STORED_DEFAULT;
+  return (
+    t.revision === 0 &&
+    t.pricePercent === defaults.pricePercent &&
+    t.lineAbsoluteMinor === defaults.lineAbsoluteMinor &&
+    t.documentAbsoluteMinor === defaults.documentAbsoluteMinor &&
+    t.absoluteCurrency === defaults.absoluteCurrency &&
+    t.holdFavourable === defaults.holdFavourable
+  );
+}
+
+function byLineId(a: { lineId: string }, b: { lineId: string }): number {
+  return a.lineId < b.lineId ? -1 : a.lineId > b.lineId ? 1 : 0;
+}
+
+function evaluateMatch(
+  input: MatchInput,
+  clearing?: ReadonlyMap<string, OpenMovement>,
+): MatchResult {
   const tolerance = input.tolerance;
   if (
     !Number.isInteger(input.moneyScale) ||
@@ -280,8 +383,8 @@ export function matchVariance(input: MatchInput): MatchResult {
   if (
     !Number.isSafeInteger(input.version) ||
     input.version < 1 ||
-    !Number.isSafeInteger(tolerance.revision) ||
-    tolerance.revision < 1
+    (!(clearing && isUneditedTolerance(tolerance)) &&
+      (!Number.isSafeInteger(tolerance.revision) || tolerance.revision < 1))
   )
     return refuse(
       'MATCH_INPUT_INVALID',
@@ -310,7 +413,8 @@ export function matchVariance(input: MatchInput): MatchResult {
     string,
     { readonly remaining: Exact | null; taken: Exact }
   >();
-  for (const line of input.lines) {
+  const ordered = clearing ? [...input.lines].sort(byLineId) : input.lines;
+  for (const line of ordered) {
     const quantity = exact(line.quantity);
     const unitPrice = exact(line.unitPrice);
     const discount = percent(line.discountPercent);
@@ -423,12 +527,69 @@ export function matchVariance(input: MatchInput): MatchResult {
         line.lineId,
         `This line's amount is ${String(chargedMinor)} minor units, but its quantity, unit price and discount make ${String(ownMinor)}.`,
       );
-    const expectedMinor = lineMinor(
-      quantity,
-      expectedUnit,
-      expectedDiscount,
-      input.moneyScale,
-    );
+    let expectedMinor: bigint;
+    let clearingMovementId: string | undefined;
+    if (clearing && orderOnly && line.delivery)
+      return refuse(
+        'MATCH_INPUT_INVALID',
+        line.lineId,
+        'An order-only charge cannot also clear a delivery.',
+      );
+    if (clearing && delivery) {
+      const open = clearing.get(delivery.lineId);
+      if (!open || open.source.orderLineId !== line.order.lineId)
+        return refuse(
+          'MATCH_SOURCE_REQUIRED',
+          line.lineId,
+          'Choose a posted delivery for this order line.',
+        );
+      if (open.source.currency !== input.currency)
+        return refuse(
+          'MATCH_CURRENCY_MISMATCH',
+          line.lineId,
+          'The posted amount is in another currency.',
+        );
+      if (!open.source.unit || open.source.unit !== line.unit)
+        return refuse(
+          'MATCH_UNIT_MISMATCH',
+          line.lineId,
+          'Use the posted delivery unit.',
+        );
+      if (quantity.coefficient === 0n)
+        return refuse(
+          'MATCH_INPUT_INVALID',
+          line.lineId,
+          'A clearing quantity must be positive.',
+        );
+      const available = exact(open.remaining.quantity);
+      if (!available)
+        return refuse(
+          'MATCH_INPUT_INVALID',
+          line.lineId,
+          'The open quantity exceeds the supported precision.',
+        );
+      if (compare(quantity, available) > 0)
+        return refuse(
+          'MATCH_QUANTITY_OVER_CAP',
+          line.lineId,
+          'This line exceeds the open delivery quantity.',
+        );
+      const split = splitBillLine(open.remaining, {
+        quantity: spell(quantity),
+        baseMinor: chargedMinor,
+        nonRecoverableTaxMinor: 0n,
+      });
+      open.remaining = split.after;
+      expectedMinor = split.clearingMinor;
+      clearingMovementId = open.source.movementId;
+    } else {
+      expectedMinor = lineMinor(
+        quantity,
+        expectedUnit,
+        expectedDiscount,
+        input.moneyScale,
+      );
+    }
     const varianceMinor = chargedMinor - expectedMinor;
     const charged = netUnit(unitPrice, discount);
     const expected = netUnit(expectedUnit, expectedDiscount);
@@ -462,15 +623,14 @@ export function matchVariance(input: MatchInput): MatchResult {
       expectedUnit: spell(expectedUnit),
       expectedDiscountPercent: spell(expectedDiscount),
       expectedFrom: cost === undefined ? 'order' : 'delivery',
+      ...(clearingMovementId === undefined ? {} : { clearingMovementId }),
       chargedMinor,
       expectedMinor,
       varianceMinor,
       held,
     });
   }
-  lines.sort((a, b) =>
-    a.lineId < b.lineId ? -1 : a.lineId > b.lineId ? 1 : 0,
-  );
+  if (!clearing) lines.sort(byLineId);
   let chargedTotalMinor = 0n;
   let expectedTotalMinor = 0n;
   for (const line of lines) {
@@ -495,6 +655,7 @@ export function matchVariance(input: MatchInput): MatchResult {
     documentHeld.length > 0 || lines.some((line) => line.held.length > 0)
       ? 'held'
       : 'within';
+  const digest = matchVarianceDigest(input, lines, totalVarianceMinor);
   return {
     ok: true,
     lines,
@@ -503,8 +664,33 @@ export function matchVariance(input: MatchInput): MatchResult {
     totalVarianceMinor,
     documentHeld,
     outcome,
-    varianceDigest: matchVarianceDigest(input, lines, totalVarianceMinor),
+    varianceDigest: clearing ? clearingDigest(digest, ordered, lines) : digest,
   };
+}
+
+// Keep the original digest recipe byte-identical on ordinary documents.
+// A different order, delivery or movement invalidates a clearing decision
+// even when quantities and prices happen to agree.
+function clearingDigest(
+  base: string,
+  ordered: readonly MatchLineInput[],
+  results: readonly MatchLineResult[],
+): string {
+  return createHash('sha256')
+    .update(
+      canonicalize({
+        digestVersion: 'documentMatchClearing/v1',
+        base,
+        sources: ordered.map((line, i) => [
+          line.lineId,
+          line.order!.lineId,
+          line.delivery?.lineId ?? null,
+          results[i]!.clearingMovementId ?? null,
+          String(results[i]!.expectedMinor),
+        ]),
+      }),
+    )
+    .digest('hex');
 }
 
 /**

@@ -1548,13 +1548,43 @@ export function renderReleaseDiff(input: {
         .map((column) => [column.field, String(column.label)] as const),
     ),
   );
+  // A reference between line tables lives on the child dataset. Both
+  // tables may be called Lines, so name each owning record in the decision.
+  const lineReferences = new Map<unknown, string>();
+  for (const surface of to.surfaces) {
+    const composition = surface.composition as Json | undefined;
+    for (const child of (composition?.children ?? []) as Json[]) {
+      for (const column of (child.columns ?? []) as Json[]) {
+        if (column.reference && column.label)
+          lineReferences.set(column.field, String(column.label));
+      }
+    }
+  }
   const originalRelations = new Set(
     (from.relations ?? []).map((relation) => relation.relationId),
   );
   for (const relation of to.relations ?? []) {
-    const label = fieldsByRelation.get(relation.relationId);
-    if (!label || originalRelations.has(relation.relationId)) continue;
+    if (originalRelations.has(relation.relationId)) continue;
     const sourceId = String((relation.sourceEntity as Json).targetId);
+    const sourceParent = parentByChild.get(sourceId);
+    const targetParent = parentByChild.get(
+      String((relation.targetEntity as Json).targetId),
+    );
+    const lineLabel = lineReferences.get(relation.relationId);
+    if (
+      sourceParent &&
+      targetParent &&
+      lineLabel &&
+      relation.ownership === 'reference'
+    ) {
+      const requirement = relation.required ? 'required' : 'optional';
+      lines.push(
+        `New ${requirement} link "${lineLabel}" from ${entityLabel(to, sourceParent)} lines to ${entityLabel(to, targetParent)} lines.`,
+      );
+      continue;
+    }
+    const label = fieldsByRelation.get(relation.relationId);
+    if (!label) continue;
     const source = entityLabel(to, sourceId);
     const target = entityLabel(
       to,

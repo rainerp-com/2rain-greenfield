@@ -1,3 +1,8 @@
+export {
+  editableChargeTerms,
+  chargeSourceView,
+  type EditableChargeChoice,
+} from './editable-charge.js';
 export * from './linked-document-draft.js';
 export * from './upgrade-diagnostics.js';
 export * from './signature-consent.js';

@@ -1,4 +1,5 @@
 import type { PostgresCustomizationService } from '@north-star/postgres-provider/customization-service';
+import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
 import { staffFieldPreview } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import pg from 'pg';
 import { stagedScannerClient } from './staged-scanner-client.js';
@@ -140,6 +141,7 @@ export async function createPilotApplication(options: {
       entry,
       {
         companyCivilDays,
+        chargeSources: staffChargeSources(pool, queryGateway),
         fieldPreview: staffFieldPreview(
           pool,
           queryGateway,

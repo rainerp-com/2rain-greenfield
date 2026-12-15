@@ -198,6 +198,7 @@ export const reachabilityProducers = [
     'test/unit/item-flow-customize.test.ts',
     'test/unit/fab-gaps-3-s1.test.ts',
     'test/unit/time-totals.test.ts',
+    'test/unit/match-clearing.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
@@ -322,6 +323,7 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-88', 'postgres', 'test:postgres:88'),
   postgresSuiteProducer('postgres-89', 'postgres', 'test:postgres:89'),
   postgresSuiteProducer('postgres-90', 'postgres', 'test:postgres:90'),
+  postgresSuiteProducer('postgres-91', 'postgres', 'test:postgres:91'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

@@ -72,6 +72,49 @@ export const STAFF_LINE_FORMATS = [
   'exactDecimal',
   'money',
 ] as const;
+// The picker and both decisions show labels, not internal IDs. A live
+// choice must therefore be unique by ID and by its visible terms.
+export function distinctStaffReferences<T extends StaffLineReference>(
+  choices: readonly T[],
+  display: (choice: T) => string = (choice) => choice.label,
+) {
+  const key = (choice: T) =>
+    display(choice)
+      .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+      .normalize('NFC')
+      .trim()
+      .replace(/\s+/gu, ' ')
+      .toLowerCase();
+  // A legacy name with explicit direction controls can reorder the same
+  // characters as an otherwise safe choice. Exclude possible permutations
+  // only for those names. Ordinary names such as Stop and Post stay distinct.
+  const reordered = new Set<string>();
+  const characters = (label: string) =>
+    Array.from(label.normalize('NFD').replace(/\s/gu, '')).sort().join('');
+  const targets = new Set<string>();
+  const labels = new Set<string>();
+  const duplicateTargets = new Set<string>();
+  const duplicateLabels = new Set<string>();
+  for (const choice of choices) {
+    const label = key(choice);
+    if (/\p{Bidi_Control}/u.test(display(choice)))
+      reordered.add(characters(label));
+    if (targets.has(choice.target)) duplicateTargets.add(choice.target);
+    if (labels.has(label)) duplicateLabels.add(label);
+    targets.add(choice.target);
+    labels.add(label);
+  }
+  return choices.filter(
+    (c) =>
+      c.target &&
+      c.label.trim() &&
+      key(c) &&
+      (!reordered.size || !reordered.has(characters(key(c)))) &&
+      !duplicateTargets.has(c.target) &&
+      !duplicateLabels.has(key(c)),
+  );
+}
+
 export interface StaffLineReference {
   readonly target: string;
   readonly label: string;
@@ -310,3 +353,21 @@ export const addLink = z.strictObject({
 export type RecordTypeMember = z.infer<typeof addRecordType>;
 export type FieldMember = z.infer<typeof addField>;
 export type LinkMember = z.infer<typeof addLink>;
+
+// A side-by-side read of saved values on one selected line. Neither
+// stock availability nor a match decision can be inferred from these.
+export interface ChargeSourceValues {
+  readonly order: { readonly quantity: string; readonly unit: string };
+  readonly receipt: {
+    readonly quantity: string;
+    readonly unit: string;
+    readonly currency: string;
+    readonly price: string;
+  };
+  readonly charge: {
+    readonly quantity: string;
+    readonly unit: string;
+    readonly currency: string;
+    readonly price: string;
+  };
+}

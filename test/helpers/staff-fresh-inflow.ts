@@ -1,15 +1,21 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { proposeReceiptCharge } from './builder-incoming-match.js';
 import { actualReceiptBooks } from './actual-receipt-books.js';
+import { checkMatchEvaluation } from './match-evaluation.js';
+import { checkPostedSource } from './match-posted-source.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffDocumentGateway } from './staff-document-stock.js';
 import { planningSession, planGrant } from './staff-planning-session.js';
+import { authorizeChargeSource } from './staff-charge-design.js';
+import { saveLinkedCharge } from './staff-save-charge.js';
 import { createMaterial, field } from './staff-preview-client.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
 
@@ -33,6 +39,7 @@ export async function staffFreshInflow(
     : againstLines
       ? 'receiveAgainstSupply'
       : 'receive';
+  const session = await planningSession(f);
   const {
     active,
     visit,
@@ -43,7 +50,7 @@ export async function staffFreshInflow(
     pool,
     tenantId,
     environmentId,
-  } = await planningSession(f);
+  } = session;
   const proposal = async (label: string, quantity: string) =>
     new URLSearchParams({
       _csrf: csrf(handle),
@@ -77,7 +84,7 @@ export async function staffFreshInflow(
         else plain.delete('previewStock');
         assert.equal(
           (await visit(builder, plain)).status,
-          409,
+          booked && alternative === 'receiveAgainstLines' ? 403 : 409,
           'signed proposal lost its stock action',
         );
       }
@@ -151,6 +158,14 @@ export async function staffFreshInflow(
     requests.set('previewStock', 'supply');
     requests.set('previewColumn1', 'Unit');
     requests.set('previewFormat1', 'shortCode');
+    if (booked) {
+      requests.set('previewHeaderLink', ns + 'entity.party');
+      requests.set('previewHeaderLinkLabel', 'Supplier');
+      requests.set('previewColumn2', 'Unit rate');
+      requests.set('previewFormat2', 'exactDecimal');
+      requests.set('previewColumn3', 'Amount');
+      requests.set('previewFormat3', 'money');
+    }
   }
   const authorize = await publish(requests);
   const arrival = await proposal('Arrivals', 'Arrived');
@@ -176,7 +191,7 @@ export async function staffFreshInflow(
   );
   if (againstLines) {
     const matching = [
-      'receiveAgainstLines',
+      ...(booked ? [] : ['receiveAgainstLines']),
       'receiveAgainstSupply',
       ...(priced ? [mode] : []),
     ];
@@ -199,6 +214,11 @@ export async function staffFreshInflow(
       field((await visit(builder)).html, 'previewBase'),
     );
     const readable = await visit(builder, arrival);
+    if (booked)
+      assert.ok(
+        !readable.html.includes('value="receiveAgainstLines"'),
+        'an ordinary receipt guessed a quantity among several decimals',
+      );
     for (const choice of matching)
       assert.ok(
         readable.html.includes('value="' + choice + '"'),
@@ -231,17 +251,21 @@ export async function staffFreshInflow(
     receipt + '_read',
     receipt + '_action_mark_ready',
     line + '_create',
-    line + '_read',
+    ...(!booked ? [line + '_read'] : []),
     line + '_update',
   ])
     await grant(ns + 'permission.' + permission);
 
+  if (booked) await authorizeChargeSource(f, session);
   const item = await createMaterial(f, handle);
   const { create, invoke } = await staffStockCommands(f, handle);
+  const supplier = booked
+    ? await create('party', { number: 'S-02', name: 'Supplier B' })
+    : undefined;
   const origin = await create(
     source,
-    { name: 'Request 1' },
-    { location: f.locationId },
+    { name: 'Request 1', ...(booked && { currency: 'CAD' }) },
+    { location: f.locationId, ...(supplier && { supplier }) },
   );
   const sourceLine = againstLines
     ? await create(
@@ -250,6 +274,7 @@ export async function staffFreshInflow(
           description: 'First request line',
           line_number: '1',
           requested: '5',
+          ...(booked && { unit_rate: '7', amount: '35' }),
           unit: 'EA',
         },
         { parent: origin, product: item },
@@ -355,11 +380,12 @@ export async function staffFreshInflow(
         [tenantId, environmentId, f.company, ns + 'measure.' + receipt],
       )
     ).rows;
+  let differentHeader: string | undefined;
   if (sourceLine) {
     const other = await create(
       source,
-      { name: 'Request 2' },
-      { location: f.locationId },
+      { name: 'Request 2', ...(booked && { currency: 'CAD' }) },
+      { location: f.locationId, ...(supplier && { supplier }) },
     );
     const anotherItem = randomUUID();
     await invoke('item_create', {
@@ -375,8 +401,10 @@ export async function staffFreshInflow(
     });
     // Each draft differs on only one reference. The linked line is valid
     // in this company, has the same unit and still has room for five.
+    const conflict = await draft(other, item, '1');
+    differentHeader = conflict.lineId;
     await assert.rejects(
-      ready((await draft(other, item, '1')).recordId),
+      ready(conflict.recordId),
       { code: 'PROGRESS_ENDPOINT_UNAVAILABLE' },
       'a receipt counted against another source header',
     );
@@ -641,7 +669,78 @@ export async function staffFreshInflow(
     first.trust,
     'retry created another stock transaction',
   );
-  if (books) await checkJournal();
+  if (books) {
+    await checkJournal();
+    assert.ok(sourceLine);
+    const { definition, generation } = await active();
+    const path = postedDeliveryPath(definition, ns + 'entity.' + line);
+    assert.ok(path, 'the published receipt lost its order path');
+    assert.equal(path.operationId, operationId);
+    const preview = proposeReceiptCharge(definition, path);
+    const read = async (local: string, id: string, parent?: string) => {
+      const result = await entry.run({}, (view) =>
+        queryGateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: ns + 'query.' + local + '_get',
+          arguments: {
+            recordId: id,
+            [ns + 'parameter.' + local + '_get_legal_entity_scope']: f.company,
+            ...(parent && { relationTargets: [parent] }),
+          },
+        }),
+      );
+      const saved = result.records[0];
+      assert.ok(saved && saved.recordId === id, 'missing published ' + local);
+      return {
+        entityId: ns + 'entity.' + local,
+        recordId: id,
+        values: {
+          ...saved.values,
+          ...(parent && { [parent]: saved.relationLabels?.[parent]?.recordId }),
+        },
+      };
+    };
+    const order = await read(source, origin);
+    const orderLine = await read(
+      source + '_lines',
+      sourceLine,
+      path.orderParentRelationId,
+    );
+    assert.equal(
+      orderLine.values[path.orderParentRelationId],
+      origin,
+      'lost stored order parent',
+    );
+    assert.equal(
+      Number(orderLine.values[preview.rule.order.unitPriceFieldId]),
+      7,
+      'lost stored order rate',
+    );
+    assert.equal(
+      Number(orderLine.values[path.orderQuantityFieldId]),
+      5,
+      'lost stored order quantity',
+    );
+    const ids = {
+      tenant: tenantId,
+      environment: environmentId,
+      company: f.company,
+      order: origin,
+      orderLine: sourceLine,
+      delivery: recordId,
+      deliveryLine: lineId,
+      item,
+    };
+    const proposal = { preview, order, orderLine };
+    await checkPostedSource(pool, path, ids, proposal);
+    await checkMatchEvaluation(
+      pool,
+      ids,
+      proposal,
+      actor.principalId,
+      generation,
+    );
+  }
   await assert.rejects(
     edit(2, '6'),
     { code: 'MODULE_OPERATION_PRECONDITION_REFUSED' },
@@ -773,4 +872,14 @@ export async function staffFreshInflow(
     ],
     'expected exactly one physical receipt linked to the chosen source',
   );
+  if (booked) {
+    assert.ok(sourceLine);
+    assert.ok(supplier && differentHeader);
+    await saveLinkedCharge(f, session, revoke, {
+      differentHeader,
+      account: supplier,
+      orderLine: sourceLine,
+      deliveryLine: lineId,
+    });
+  }
 }

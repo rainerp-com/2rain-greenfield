@@ -1,6 +1,6 @@
 # BUILDER-PRICED-SUPPLY-1 — Choose actual cost on signed receipts against supply
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #315](https://github.com/rainerp-com/2rain-greenfield/pull/315) at `f9efe63e4`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49478221234).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49390416651
 
 ## Claims

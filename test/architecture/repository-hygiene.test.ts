@@ -141,6 +141,7 @@ const suiteDefinitions = [
       'test/unit/logical-field.test.ts',
       'test/unit/logistics-discovery.test.ts',
       'test/unit/map-imagery.test.ts',
+      'test/unit/match-clearing.test.ts',
       'test/unit/match-variance.test.ts',
       'test/unit/merge-queue.test.ts',
       'test/unit/module-provider-error-mappings.test.ts',
