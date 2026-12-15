@@ -1,14 +1,18 @@
-// postgres-suite: postgres-91 (estimate 170 s)
+// postgres-suite: postgres-91 (estimate 340 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
 import { recordStoredChargePreview } from '../../packages/postgres-provider/src/stored-charge-preview.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
 import { planningSession } from '../helpers/staff-planning-session.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 import {
   storedChargeInitial,
+  stockBillInitial,
   storeChargeDraft,
 } from '../helpers/staff-stored-charge.js';
 import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
@@ -233,5 +237,123 @@ test('a stored draft evaluates all its linked lines against posted receipts', as
       assert.deepEqual(await journal(), before);
     },
     { drafts: true, initial: storedChargeInitial() },
+  );
+});
+
+test('a configured payable cannot expense a linked receipt during signed-in issue review', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      const { handle, pool } = await planningSession(f);
+      const ids = await storePostedReceipt(f, handle);
+      const { entry, operationGateway, ledger, scope, table, link, live } =
+        await staffBillingCommands(f, handle);
+      const bill = 'custom_supplier_bill';
+      const lines = bill + '_lines';
+      const ns = 'northstar.app:';
+      const operationId = ns + 'operation.' + bill + '_action_issue';
+      // Both ordinary posting roles have accounts. The only journal so far is
+      // the five-unit receipt, including the credit for the unbilled amount.
+      for (const [code, role] of [
+        ['2000', 'payable'],
+        ['5000', 'expense'],
+      ] as const)
+        await pool.query(
+          'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
+          [...scope, code, 'northstar.ledger:role.' + role],
+        );
+      const books = await ledger();
+      assert.equal(books.length, 2);
+      assert.ok(
+        books.some(
+          (row) =>
+            row.role_id === 'northstar.ledger:role.accrued_liability' &&
+            row.side === 'C' &&
+            row.amount === '2000',
+        ),
+      );
+      const { create } = await staffStockCommands(f, handle);
+      const account = await create('party', {
+        number: 'S-03',
+        name: 'Supplier C',
+      });
+      const today = await pool.query<{ day: string }>(
+        'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
+        [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
+      );
+      const recordId = await create(
+        bill,
+        {
+          name: 'Receipt charge',
+          currency: 'CAD',
+          document_date: today.rows[0]!.day,
+        },
+        { account },
+      );
+      const lineId = await create(
+        lines,
+        { line_number: '1', billed: '5', unit: 'EA', price: '4', amount: '20' },
+        {
+          parent: recordId,
+          request: ids.orderLine,
+          delivery: ids.deliveryLine,
+          goods: ids.item,
+        },
+      );
+      const column = (name: string) =>
+        physicalNameFor('column', ns + 'field.' + bill + '_' + name);
+      const stored = async () => ({
+        headers: (
+          await pool.query(
+            `SELECT revision::int, ${column('number')} AS number,${column('total')} AS total FROM ${table(bill)} WHERE ${live} AND record_id=$4`,
+            [...scope, recordId],
+          )
+        ).rows,
+        lines: (
+          await pool.query(
+            `SELECT record_id, ${link(lines + '_goods')} AS product, ${link(lines + '_delivery')} AS receipt,
+        trim_scale(${column('lines_billed')})::text AS quantity FROM ${table(lines)} WHERE ${live} AND ${link(lines + '_parent')}=$4`,
+            [...scope, recordId],
+          )
+        ).rows,
+        movements: (
+          await pool.query(
+            'SELECT movement_id FROM platform.inventory_movement_facts WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3',
+            scope,
+          )
+        ).rows,
+      });
+      const before = await stored();
+      assert.deepEqual(before.headers, [
+        { revision: 1, number: null, total: null },
+      ]);
+      assert.deepEqual(before.lines, [
+        {
+          record_id: lineId,
+          product: ids.item,
+          receipt: ids.deliveryLine,
+          quantity: '5',
+        },
+      ]);
+      assert.equal(before.movements.length, 1);
+      await assert.rejects(
+        entry.run({}, (view) =>
+          operationGateway.prepareIssueConfirmation(
+            view,
+            operationId,
+            recordId,
+            f.company,
+          ),
+        ),
+        /openItemPost\.stockLineExpense: northstar\.ledger:role\.expense/u,
+        'the configured receipt could be reviewed as an ordinary expense',
+      );
+      assert.deepEqual(
+        await stored(),
+        before,
+        'refusal changed the bill or stock',
+      );
+      assert.deepEqual(await ledger(), books, 'the receipt was expensed twice');
+    },
+    { drafts: true, initial: stockBillInitial() },
   );
 });

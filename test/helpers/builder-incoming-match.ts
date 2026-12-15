@@ -235,6 +235,40 @@ export function pricedChargeSetup(flow: 'incoming' | 'staff' = 'incoming') {
   };
 }
 
+// Author the same posting in the compiler test and the signed-in storage test.
+export function stockBillSetup(flow: 'incoming' | 'staff' = 'incoming') {
+  const { receiptSource, billDraft, revision } = pricedChargeSetup(flow);
+  assert.ok(billDraft.kind === 'changeSet');
+  const post = billDraft.patches.find(
+    (m) => m.kind === 'declareOpenItemPosting',
+  );
+  assert.ok(post);
+  const line = ns + 'entity.custom_supplier_bill_lines';
+  const product = ns + 'relation.custom_supplier_bill_lines_goods';
+  const stockLines = {
+    itemFieldId: product,
+    receiptLink: ns + 'relation.custom_supplier_bill_lines_delivery',
+    quantityFieldId: ns + 'field.custom_supplier_bill_lines_billed',
+  };
+  const goods = {
+    kind: 'addLink',
+    entity: line,
+    label: 'Goods',
+    target: ns + 'entity.item',
+    required: true,
+  };
+  const create = (role: unknown, link = goods) =>
+    preparePatchForRecording(
+      CustomizationPatchSchema.parse({
+        kind: 'changeSet',
+        patches: [...billDraft.patches.filter((m) => m !== post), link, role],
+      }),
+    );
+  const attempt = (patch: ReturnType<typeof create>) =>
+    applyCustomizationPatches(receiptSource, [patch], undefined, true);
+  return { receiptSource, revision, post, stockLines, goods, create, attempt };
+}
+
 function pricedCharge(authored: Record<string, unknown>, path: ReceiptPath) {
   const built = applyCustomizationPatches(
     authored,

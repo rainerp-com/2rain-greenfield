@@ -26,6 +26,7 @@ import {
   attemptDeliveryMatch,
   incomingMatch,
   pricedChargeSetup,
+  stockBillSetup,
 } from '../helpers/builder-incoming-match.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import { compileOpenItems } from '../helpers/open-item-fixture.js';
@@ -1975,40 +1976,8 @@ test('charge product references follow the priced receipt and remain required on
 
 test('a payable posting can bind the product, receipt and stored quantity without authorizing issue', () => {
   const ns = 'northstar.app:';
-  const { receiptSource, billDraft, revision } = pricedChargeSetup();
-  assert.ok(billDraft.kind === 'changeSet');
-  const post = billDraft.patches.find(
-    (m) => m.kind === 'declareOpenItemPosting',
-  );
-  assert.ok(post);
-  const line = ns + 'entity.custom_supplier_bill_lines';
-  const product = ns + 'relation.custom_supplier_bill_lines_goods';
-  const stockLines = {
-    itemFieldId: product,
-    receiptLink: ns + 'relation.custom_supplier_bill_lines_delivery',
-    quantityFieldId: ns + 'field.custom_supplier_bill_lines_billed',
-  };
-  const goods = {
-    kind: 'addLink',
-    entity: line,
-    label: 'Goods',
-    target: ns + 'entity.item',
-    required: true,
-  };
-  const create = (role: unknown, link = goods) =>
-    customization.preparePatchForRecording(
-      customization.CustomizationPatchSchema.parse({
-        kind: 'changeSet',
-        patches: [...billDraft.patches.filter((m) => m !== post), link, role],
-      }),
-    );
-  const attempt = (patch: ReturnType<typeof create>) =>
-    customization.applyCustomizationPatches(
-      receiptSource,
-      [patch],
-      undefined,
-      true,
-    );
+  const { receiptSource, revision, post, stockLines, goods, create, attempt } =
+    stockBillSetup();
   assert.equal(
     customization.OpenItemPostingChoiceSchema.safeParse({ ...post, stockLines })
       .success,
