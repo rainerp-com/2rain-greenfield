@@ -1,8 +1,8 @@
 import {
-  DocumentPostingBinding,
   LINE_STOCK_DRAFT_CAPABILITY,
   LineStockBinding,
   itemFlowsOf,
+  stockSettlementRead,
 } from '@north-star/canonical-model';
 import { isTenantId } from './apply/shared.js';
 
@@ -84,7 +84,8 @@ export const RESERVATION_SOURCE_SENTENCES = Object.freeze({
   quantity: 'The quantity must be a number field on the lines.',
   unit: 'The unit must be a text or choice field on the lines.',
   location: 'Stock must come from a Location on the lines or the record.',
-  issue: 'The released stock button must take stock from these lines.',
+  issue:
+    'The released stock button must take and return stock for this order and its lines.',
   readable: 'People need read access to the record and its lines.',
   demand:
     'Plan these lines as outgoing demand, less what the stock button has taken.',
@@ -140,16 +141,18 @@ export function reservationSourceProblem(
     targetOf(parent.targetEntity) !== host.entity
   )
     return S.lines;
-  const link = (relationId: string, source: string, family: string) => {
+  const points = (relationId: string, source: string, targetId: string) => {
     const edge = unique(relations, 'relationId', relationId);
     return (
       live(edge) &&
       edge.ownership === 'reference' &&
       edge.cardinality === 'manyToOne' &&
       targetOf(edge.sourceEntity) === source &&
-      targetOf(edge.targetEntity) === `${ns}:entity.${family}`
+      targetOf(edge.targetEntity) === targetId
     );
   };
+  const link = (relationId: string, source: string, family: string) =>
+    points(relationId, source, `${ns}:entity.${family}`);
   if (!link(host.item, host.lineEntity, 'item')) return S.item;
   const lineField = (fieldId: string, keep: (type: Row) => boolean) => {
     const field = unique(fields, 'fieldId', fieldId);
@@ -184,13 +187,23 @@ export function reservationSourceProblem(
     )
   )
     return S.location;
-  const issue = unique(operations, 'operationId', binding.slip.issueOperation);
-  const posting = DocumentPostingBinding.safeParse(issue?.documentPosting);
+  // The issue and return the draft settles against (the reader the demand
+  // flow's settlement uses), and their links back to this order and its lines.
+  const settled = stockSettlementRead(release, operationId);
+  const slipLines = settled
+    ? unique(relations, 'relationId', settled.lineParentRelationId)
+    : undefined;
+  const slipLine = targetOf(slipLines?.sourceEntity);
   if (
-    !live(issue) ||
-    !posting.success ||
-    !('effect' in posting.data) ||
-    posting.data.effect !== 'issue'
+    !settled ||
+    settled.slipHostRelationId !== binding.slip.host ||
+    !live(slipLines) ||
+    slipLines.ownership !== 'parentScopedChild' ||
+    targetOf(slipLines.targetEntity) !== settled.slipEntityId ||
+    slipLine === undefined ||
+    !points(binding.slip.host, settled.slipEntityId, host.entity) ||
+    !points(binding.slip.hostLine, slipLine, host.lineEntity) ||
+    !points(binding.return.host, settled.returnEntityId, host.entity)
   )
     return S.issue;
   if (!readable(release, host.entity) || !readable(release, host.lineEntity))

@@ -13,6 +13,7 @@ import {
   resolveReservationSource,
 } from '../../packages/customization/src/reservation-source.js';
 import { lineStockTargets } from '../../packages/customization/src/line-stock-draft.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { itemFlowMember, state } from '../helpers/item-flow-fixture.js';
 import {
   NS,
@@ -92,6 +93,10 @@ test('a released order that plans and takes its lines resolves as one source', (
       ],
     },
   });
+  // The normalized release resolves the same source.
+  assert.deepEqual(reservationSources(normalizeApplicationPackage(a)), [
+    source,
+  ]);
   // An omitted field keeps the released one; a matching one is accepted.
   assert.deepEqual(resolveReservationSource(a, { lines: LINES }), source);
   assert.deepEqual(
@@ -227,6 +232,23 @@ test('each broken released fact refuses the source in its own words', () => {
         ).lifecycle = 'retired'),
       S.issue,
     ],
+    ...(
+      [
+        ['slip line points at another record', 'slip_lines_repair_order_line'],
+        ['slip points at another record', 'slip_repair_order'],
+        ['return points at another record', 'return_repair_order'],
+      ] as const
+    ).map(([name, local]): [string, (a: Authored) => void, string] => [
+      name,
+      (a) =>
+        (find(
+          a,
+          'relations',
+          'relationId',
+          rel(`repair_order_lines_stock_${local}`),
+        ).targetEntity = ref(`${NS}:entity.item`)),
+      S.issue,
+    ]),
     [
       'record read retired',
       (a) =>

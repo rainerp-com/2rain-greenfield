@@ -42,7 +42,7 @@
       "name": "reserve-source-item",
       "file": "packages/customization/src/reservation-source.ts",
       "claim": "The line link must point to an Item.",
-      "original": "targetOf(edge.targetEntity) === `${ns}:entity.${family}`",
+      "original": "targetOf(edge.targetEntity) === targetId",
       "replacement": "true",
       "test": {
         "files": ["test/unit/reservation-source.test.ts"],
@@ -125,6 +125,24 @@
           "file": "test/unit/reservation-source.test.ts",
           "name": "a choice that differs from the released binding is refused, never replaced",
           "expected": "accepted a changed quantity"
+        }
+      ]
+    },
+    {
+      "name": "reserve-source-identity",
+      "file": "packages/customization/src/reservation-source.ts",
+      "claim": "The slip line must point back to a line of this order.",
+      "original": "!points(binding.slip.hostLine, slipLine, host.lineEntity) ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-source.test.ts"],
+        "namePattern": "each broken released fact refuses the source in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-source.test.ts",
+          "name": "each broken released fact refuses the source in its own words",
+          "expected": "slip line points at another record: offered an ineligible source"
         }
       ]
     }
