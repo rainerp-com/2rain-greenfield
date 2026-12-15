@@ -21,6 +21,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
   const { receiptSource: authored, path } =
     pricedReceiptSetup('staffWithSupplier');
   const ns = 'northstar.app:';
+  let refusal = '';
   const name = 'custom_supplier_bill';
   const account = ns + 'entity.party';
   const product = ns + 'entity.item';
@@ -82,7 +83,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         'changed prefix after preview',
       );
       const saved = await visit(builder, form);
-      assert.equal(saved.status, 200, 'receipt bill save refused');
+      assert.equal(saved.status, 200, 'receipt bill save refused ' + refusal);
       const token = field(saved.html, 'previewReview');
       form.delete('previewSave');
       form.set('previewReview', token);
@@ -165,6 +166,9 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
     },
     {
       drafts: true,
+      onDraftRefusal(result) {
+        refusal = JSON.stringify(result).slice(0, 900);
+      },
       initial: {
         authored,
         compiled: rentalApplication(

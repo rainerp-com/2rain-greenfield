@@ -2334,11 +2334,13 @@ test('a receipt payable draft composes priced lines and the guarded payable with
   );
   assert.ok(pinned.kind === 'changeSet');
   for (const index of [3, 4, 5, 6, 8]) {
-    const patches = pinned.patches.filter((_, i) => i !== index);
+    const remaining: typeof pinned.patches = pinned.patches.filter(
+      (_, i) => i !== index,
+    );
     assert.equal(
       customization.matchesLinkedDocument(receiptSource, {
         ...pinned,
-        patches,
+        patches: remaining,
       }),
       false,
       'review omitted a required payable member',

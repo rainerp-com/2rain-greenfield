@@ -127,6 +127,9 @@ export async function withStaffBrowser<T>(
   options: {
     drafts?: boolean;
     beforeSwap?: () => void;
+    onDraftRefusal?: (
+      outcome: Exclude<DraftOutcome, { status: 'drafted' }>,
+    ) => void;
     initial?: {
       authored: Record<string, unknown>;
       compiled: unknown;
@@ -343,6 +346,7 @@ export async function withStaffBrowser<T>(
             await review?.beforeWriter?.('save');
             const result = await writer.service.draftStaffPreview(...args);
             if (result.status === 'drafted') saved ??= result;
+            else options.onDraftRefusal?.(result);
             return result;
           };
           const runtime = new pg.Pool({
