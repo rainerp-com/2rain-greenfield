@@ -143,7 +143,9 @@ The [payable account comparison](packets/BUILDER-STOCK-BILL-ACCOUNT-1.md)
 checks each original order against the supplier recorded on the bill. Merged in [PR #318](https://github.com/rainerp-com/2rain-greenfield/pull/318) at `e3ba15bca`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49520189350).
 The [structured payable draft](packets/BUILDER-RECEIPT-PAYABLE-1.md) reuses
 the charge lines and payable header in one replayable proposal. The signed-in
-test installs it as a fixture. Owner publication remains open.
+test installed it as a fixture. The [signed-in proposal](packets/BUILDER-BILL-PUBLISH-1.md)
+now publishes the bill over a newly published supply plan and receipt. The
+saved draft matched the original CAD 20 credit with a test-supplied rule.
 The [database allocation](packets/BILL-CLEARING-RELIEF-1.md) agrees with the
 TypeScript engine on 41,165 partial splits including balances after simulated
 voids. The caller still supplies the open balance.
@@ -152,8 +154,10 @@ internal preview in the same statement as the receipt. The test staged earlier
 bill splits and voids inside a transaction that could not commit. [Receipt reversal](packets/BILL-RECEIPT-RETIREMENT-1.md) now refuses while any
 bill line still consumes the receipt. The stock test used a temporary bill line. Merged in [PR #319](https://github.com/rainerp-com/2rain-greenfield/pull/319) at `432d6bca4`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49543051595).
 The [bill balance check](packets/BILL-RECEIPT-BALANCE-1.md) locks the receipts
-in stock order and reads their balances after waiting. Use it on the matched
-lines at issue and reconcile the exact journal and its mirror. Retain the stock posting refusal until the live claim and its
+in stock order and reads their balances after waiting. Merged in [PR #320](https://github.com/rainerp-com/2rain-greenfield/pull/320) at `b4643dd7a`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49574528677). The [payable recheck](packets/BILL-PAYABLE-RECHECK-1.md)
+reads the saved lines under lock and verifies each allocation against the database.
+Publish the match binding, apply approvals at issue and reconcile the journal
+and its mirror. Retain the stock posting refusal until the live claim and its
 reversal can be recorded.
 
 

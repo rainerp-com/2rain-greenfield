@@ -14,7 +14,10 @@ import {
 } from '@north-star/canonical-model';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import { OpenItemStorage } from './open-item-capability-executor.js';
-import { recordMatchPreview } from './match-evaluation.js';
+import {
+  recordMatchPreview,
+  recheckMatchedPayable,
+} from './match-evaluation.js';
 
 type DraftTarget = AdmittingGeneration & {
   readonly companyId: string;
@@ -52,6 +55,25 @@ function ref(row: Row, key: string) {
 export async function recordStoredChargePreview(
   client: PoolClient,
   target: DraftTarget,
+) {
+  return evaluateStoredCharge(client, target, 'preview');
+}
+
+/** Private pre-tax comparison for a draft payable, within the caller's scoped
+ * READ COMMITTED transaction. The caller supplies the proposed match binding.
+ * A held comparison stays held. This writes no evaluation, claim or journal
+ * and authorizes neither issue nor payment. */
+export async function recheckStoredPayable(
+  client: PoolClient,
+  target: Extract<DraftTarget, { readonly rule: DocumentMatchDeclaration }>,
+) {
+  return evaluateStoredCharge(client, target, 'recheck');
+}
+
+async function evaluateStoredCharge(
+  client: PoolClient,
+  target: DraftTarget,
+  mode: 'preview' | 'recheck',
 ) {
   const { companyId, releaseId, recordId, expectedRevision } = target;
   if (!(await holdBusinessWriteFence(client, target)))
@@ -94,6 +116,8 @@ export async function recordStoredChargePreview(
   const account = 'account' in preview ? preview.account : undefined;
   const product =
     'productRelationId' in preview ? preview.productRelationId : undefined;
+  if (mode === 'recheck' && ('editable' in target || !account || !product))
+    throw new Error('MATCH_PAYABLE_BINDING_REQUIRED');
   const item = definition.openItems?.find((i) => i.entityId === rule.entityId);
   if (!item && !('editable' in target)) throw new Error('MATCH_RULE_INVALID');
   const state =
@@ -224,7 +248,9 @@ export async function recordStoredChargePreview(
       if (ref(line, product) !== products.get(ref(line, link.sourceRelation)))
         throw new Error('MATCH_PRODUCT_MISMATCH');
   }
-  return recordMatchPreview(client, preview, {
+  const compare =
+    mode === 'recheck' ? recheckMatchedPayable : recordMatchPreview;
+  return compare(client, preview, {
     companyId,
     releaseId,
     pointerId: target.pointerId,

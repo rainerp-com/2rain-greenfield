@@ -2328,8 +2328,24 @@ test('a receipt payable draft composes priced lines and the guarded payable with
   assert.ok(replay.status === 'applied');
   assert.deepEqual(replay.authored, applied.authored);
   assert.equal(
-    customization.matchesLinkedDocument(receiptSource, pinned),
+    customization.matchesLinkedDocument(receiptSource, prepared),
     false,
-    'unpublished stock posting became a signed-in charge shortcut',
+    'review accepted a payable without the compiled posting pin',
+  );
+  assert.ok(pinned.kind === 'changeSet');
+  for (const index of [3, 4, 5, 6, 8]) {
+    assert.equal(
+      customization.matchesLinkedDocument(receiptSource, {
+        ...pinned,
+        patches: pinned.patches.filter((_, i) => i !== index),
+      }),
+      false,
+      'review omitted a required payable member',
+    );
+  }
+  assert.equal(
+    customization.matchesLinkedDocument(receiptSource, pinned),
+    true,
+    'signed-in review refused the pinned payable',
   );
 });

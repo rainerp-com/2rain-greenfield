@@ -6412,6 +6412,35 @@ test('charge drafts disclose and retain the priced receipt and account through b
         chargeChoices: [{ ...delivery, product }],
         charge: { ...choice.charge, product },
       };
+      const payable = {
+        ...linked,
+        charge: { ...linked.charge, prefix: 'SB' },
+        chargeChoices: [{ ...delivery, product, suppliers: [account.target] }],
+      };
+      const [billEdit, billDecision] = forms(render('properties', payable));
+      assert.match(
+        billEdit!,
+        /name="chargePrefix"[^>]*value="SB"/u,
+        'bill prefix lost on edit',
+      );
+      assert.match(
+        billDecision!,
+        /type="hidden" name="chargePrefix" value="SB"/u,
+        'bill prefix lost on confirmation',
+      );
+      assert.match(
+        billDecision!,
+        /Companies using stock accounting cannot post these lines to Expense/u,
+        'receipt bill omitted posting limit',
+      );
+      assert.doesNotMatch(billDecision!, /Staff can save drafts only/u);
+      assert.doesNotMatch(
+        render('properties', {
+          ...payable,
+          chargeChoices: linked.chargeChoices,
+        }),
+        /name="preview(Save|Review)"|name="chargePrefix"/u,
+      );
       const [linkedEdit, linkedDecision] = forms(render('properties', linked));
       assert.match(
         linkedEdit!,
@@ -6723,6 +6752,14 @@ test('signed-in Builder admits receipts and payables only as separate complete p
       chargeAccount: 'northstar.app:entity.party',
     };
     for (const invalid of [
+      { chargePrefix: 'REQ' },
+      { ...charge, chargePrefix: 'REQ' },
+      {
+        ...charge,
+        chargeProduct: 'northstar.app:entity.item',
+        chargePrefix: 'bad!',
+      },
+      { ...charge, chargePrefix: '', previewSave: 'd'.repeat(64) },
       { chargeProduct: 'northstar.app:entity.item' },
       { ...charge, chargeProduct: 'northstar.app:field.item' },
       { chargeTarget: charge.chargeTarget },
@@ -6753,6 +6790,12 @@ test('signed-in Builder admits receipts and payables only as separate complete p
     assert.equal(reads, 0, 'an invalid settlement reached the proposal read');
     for (const [index, accepted] of [
       charge,
+      { ...charge, chargePrefix: '' },
+      {
+        ...charge,
+        chargeProduct: 'northstar.app:entity.item',
+        chargePrefix: 'REQ',
+      },
       { ...charge, chargeProduct: 'northstar.app:entity.item' },
       { ...charge, previewType: 'text', previewSave: 'e'.repeat(64) },
       {
