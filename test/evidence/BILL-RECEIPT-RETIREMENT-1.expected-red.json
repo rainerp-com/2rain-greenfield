@@ -96,8 +96,8 @@
       "name": "retirement-other",
       "claim": "A void on the same movement cannot release another bill.",
       "file": "db/migrations/0175_bill_receipt_retirement.sql",
-      "original": "undo.company_id,undo.reversal_of)=",
-      "replacement": "undo.company_id,s.settlement_id)=",
+      "original": "undo.company_id,undo.reversal_of)=\n              (s.tenant_id,s.environment_id,s.company_id,s.settlement_id))",
+      "replacement": "undo.company_id,undo.movement_id)=\n              (s.tenant_id,s.environment_id,s.company_id,s.movement_id) AND undo.reversal_of IS NOT NULL)",
       "test": {
         "files": ["test/postgres/staff-stored-charge.test.ts"],
         "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
