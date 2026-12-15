@@ -10,7 +10,11 @@ import {
   compareCodeUnits,
   diagnostic,
 } from './diagnostics.js';
-import { stockSettlementRead } from './item-flow.js';
+import {
+  ITEM_FLOW_LISTS,
+  itemFlowFigureIds,
+  stockSettlementRead,
+} from './item-flow.js';
 import { searchChildProblem } from './picker-eligibility.js';
 import {
   CONTEXT_OPERAND_IDS,
@@ -940,10 +944,42 @@ export function validateSurfaceLists(
               id,
               'a stock remainder follows its own lines, parent, item and quantity',
             );
+          // An incoming movement can only settle a supply sum. A hand
+          // edited definition must not subtract the receipt from demand.
+          if (pick.direction === 'supply') {
+            const listId = ITEM_FLOW_LISTS.find((name) =>
+              id.endsWith(':surface.' + name),
+            );
+            if (!listId)
+              return fail(id, 'a receipt settles a stock planning list');
+            const ids = itemFlowFigureIds(id.split(':')[0]!, listId);
+            const inTotal = (totalId: string, side: 'plus' | 'minus') =>
+              figures.totals
+                ?.find((total) => total.figureId === totalId)
+                ?.[side].filter(
+                  (operand) =>
+                    'figure' in operand && operand.figure === sum.figureId,
+                ).length ?? 0;
+            if (
+              inTotal(ids.onOrder, 'plus') !== 1 ||
+              inTotal(ids.onOrder, 'minus') !== 0 ||
+              inTotal(ids.committed, 'plus') !== 0 ||
+              inTotal(ids.committed, 'minus') !== 0
+            )
+              return fail(id, 'a receipt can only reduce On order');
+          }
           for (const [queryId, entityId, fieldId] of [
             [pick.lineQueryId, pick.lineEntityId, pick.lineQuantityFieldId],
             [pick.slipQueryId, pick.slipEntityId, pick.slipStateFieldId],
-            [pick.returnQueryId, pick.returnEntityId, pick.returnStateFieldId],
+            ...(pick.direction === 'demand'
+              ? [
+                  [
+                    pick.returnQueryId,
+                    pick.returnEntityId,
+                    pick.returnStateFieldId,
+                  ] as const,
+                ]
+              : []),
           ] as const) {
             const source = read(queryId);
             if (

@@ -1,3 +1,13 @@
+import {
+  DocumentPostingBinding,
+  STOCK_RECEIVE_BINDING_VERSION,
+  STOCK_PRICED_RECEIVE_BINDING_VERSION,
+} from './document-posting-schema.js';
+import {
+  ProgressLink,
+  ProgressMeasure,
+  ProgressOperation,
+} from './progress-schema.js';
 import { LineStockBinding } from './line-stock.js';
 /**
  * BOM-5 ITEM-FLOW (`docs/design-notes/BOM-PLANNING.md` §5, amendments 13, 14,
@@ -138,6 +148,104 @@ export function itemFlowsOf(application: unknown): readonly ItemFlowRead[] {
 // Surface readers below this rung cannot deduct a confirmed movement.
 export const SETTLED_STOCK_SURFACE_READER = 113;
 
+// An older reader can only follow an issue with a possible return.
+export const RECEIVED_STOCK_SURFACE_READER = 114;
+
+const listQuery = (entity: string) =>
+  entity.replace(':entity.', ':query.') + '_list';
+
+// Authored and normalized releases keep progress on the definition. In
+// the operation catalog the same pair travels on the apply action. Never
+// infer a receipt from a field label, the ready state or a submitted ID.
+function receiptSettlementRead(
+  catalog: unknown,
+  ops: Row[],
+  operationId: string,
+  posting: unknown,
+) {
+  const parsed = DocumentPostingBinding.safeParse(posting);
+  if (
+    !parsed.success ||
+    (parsed.data.bindingVersion !== STOCK_RECEIVE_BINDING_VERSION &&
+      parsed.data.bindingVersion !== STOCK_PRICED_RECEIVE_BINDING_VERSION)
+  )
+    return null;
+  const receipt = parsed.data;
+  const slipEntityId = receipt.header.entity;
+  const matches = new Map<
+    string,
+    {
+      link: typeof ProgressLink._output;
+      measure: typeof ProgressMeasure._output;
+    }
+  >();
+  if (record(catalog) && Object.hasOwn(catalog, 'progressLinks')) {
+    for (const row of rows(catalog, 'progressLinks')) {
+      if (row.targetHeaderType !== slipEntityId) continue;
+      const link = ProgressLink.safeParse(row);
+      const measures = rows(catalog, 'progressMeasures').filter(
+        (m) => m.id === row.measureId,
+      );
+      const measure = ProgressMeasure.safeParse(measures[0]);
+      if (
+        !link.success ||
+        measures.length !== 1 ||
+        !measure.success ||
+        matches.has(link.data.id)
+      )
+        return null;
+      matches.set(link.data.id, { link: link.data, measure: measure.data });
+    }
+  } else {
+    for (const op of ops) {
+      if (!record(op.progress) || op.progress.action !== 'apply') continue;
+      const progress = ProgressOperation.safeParse(op.progress);
+      if (!progress.success || progress.data.action !== 'apply') return null;
+      for (const pair of progress.data.links) {
+        if (pair.link.targetHeaderType === slipEntityId)
+          matches.set(pair.link.id, pair);
+      }
+    }
+  }
+  const [pair] = matches.values();
+  if (matches.size !== 1 || !pair) return null;
+  const { link, measure } = pair;
+  const match = link.referenceMatch;
+  if (
+    !match ||
+    link.kind === 'reduce' ||
+    measure.cap.kind !== 'storedField' ||
+    measure.id !== link.measureId ||
+    !measure.sourceLineType.endsWith('_lines') ||
+    link.lineParentRelation !== receipt.lines.relation ||
+    link.quantityField !== receipt.roles.quantity ||
+    link.unitField !== receipt.roles.unit ||
+    match.headerRelation !== receipt.roles.costObject ||
+    match.targetReference !== receipt.roles.item
+  )
+    return null;
+  return Object.freeze({
+    direction: 'supply' as const,
+    operationId,
+    hostEntityId: measure.sourceLineType.slice(0, -'_lines'.length),
+    hostLineEntityId: measure.sourceLineType,
+    hostParentRelationId: measure.sourceParentRelation,
+    hostItemRelationId: match.sourceReference,
+    hostQuantityFieldId: measure.cap.fieldId,
+    lineQueryId: listQuery(link.targetLineType),
+    lineEntityId: link.targetLineType,
+    lineParentRelationId: link.lineParentRelation,
+    lineOriginRelationId: link.sourceRelation,
+    lineItemRelationId: match.targetReference,
+    lineQuantityFieldId: link.quantityField,
+    slipQueryId: listQuery(slipEntityId),
+    slipEntityId,
+    slipHostRelationId: match.headerRelation,
+    slipStateFieldId: receipt.state.field,
+    takenState: receipt.state.to,
+  });
+}
+
 /** Resolve all stock reads from the released action, never from list input.
  * The generated slip has a single child table. Each list query and each
  * relation is checked against its actual entity again at the read boundary.
@@ -151,6 +259,13 @@ export function stockSettlementRead(catalog: unknown, operationId: string) {
     return found.length === 1 ? found[0] : undefined;
   };
   const take = activeOp(operationId);
+  if (take?.documentPosting !== undefined)
+    return receiptSettlementRead(
+      catalog,
+      ops,
+      operationId,
+      take.documentPosting,
+    );
   const parsed = LineStockBinding.safeParse(take?.lineStock);
   if (!parsed.success) return null;
   const { host, slip, return: back } = parsed.data;
@@ -194,27 +309,26 @@ export function stockSettlementRead(catalog: unknown, operationId: string) {
   )
     return null;
   const lineEntityId = slipEntityId + '_lines';
-  const query = (entity: string) =>
-    entity.replace(':entity.', ':query.') + '_list';
   return Object.freeze({
+    direction: 'demand' as const,
     operationId,
     hostEntityId: host.entity,
     hostLineEntityId: host.lineEntity,
     hostParentRelationId: host.lines,
     hostItemRelationId: host.item,
     hostQuantityFieldId: host.quantity,
-    lineQueryId: query(lineEntityId),
+    lineQueryId: listQuery(lineEntityId),
     lineEntityId,
     lineParentRelationId,
     lineOriginRelationId: slip.hostLine,
     lineItemRelationId,
     lineQuantityFieldId,
-    slipQueryId: query(slipEntityId),
+    slipQueryId: listQuery(slipEntityId),
     slipEntityId,
     slipHostRelationId: slip.host,
     slipStateFieldId,
     takenState,
-    returnQueryId: query(returnEntityId),
+    returnQueryId: listQuery(returnEntityId),
     returnEntityId,
     returnSlipRelationId,
     returnHostRelationId: back.host,

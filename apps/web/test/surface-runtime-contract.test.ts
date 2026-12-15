@@ -5326,6 +5326,103 @@ test('the Builder carries a receipt against source lines through both signed dec
   });
 });
 
+test('the Builder keeps reducing On order distinct from a quantity hold through both signed decisions', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const fields = { linesLabel: 'Entries', valueLabel: 'Delivered' };
+    const headerReference = {
+      target: 'northstar.app:entity.custom_request',
+      label: 'Request',
+    };
+    const reference = { target: 'northstar.app:entity.item', label: 'Product' };
+    const document = { ...fields, headerReference, reference };
+    const initial = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      label: 'Arrivals',
+      fieldType: 'exactDecimal' as const,
+      stockAvailable: true as const,
+      headerReferenceAvailable: true as const,
+      referenceChoices: [reference, headerReference],
+      document,
+      plans: [
+        'receive',
+        'receiveAgainstLines',
+        'receiveAgainstSupply',
+      ] as const,
+    };
+    for (const unavailable of [
+      { ...initial, plans: ['receiveAgainstLines' as const] },
+      { ...initial, fieldType: 'number' as const },
+      { ...initial, document: { ...fields, reference } },
+      { ...initial, document: { ...fields, headerReference } },
+    ]) {
+      assert.doesNotMatch(
+        render('properties', unavailable),
+        /value="receiveAgainstSupply"/u,
+        'offered to reduce On order without an eligible supply plan',
+      );
+    }
+    assert.match(
+      render('properties', initial),
+      /<option value="receiveAgainstSupply">Receive stock and reduce On order · Quantity only/u,
+      'missing the receipt choice that reduces On order',
+    );
+    const choice = {
+      ...initial,
+      document: { ...document, stock: 'receiveAgainstSupply' as const },
+    };
+    const terms = (html: string) => {
+      assert.ok(
+        html.includes('Choose an Origin') &&
+          html.includes('Mark ready locks') &&
+          html.includes('Reopen releases the hold') &&
+          html.includes('The hold leaves On order unchanged') &&
+          html.includes('Only a confirmed receipt reduces On order') &&
+          html.includes('without a cost') &&
+          html.includes('No journal entry'),
+        'the supply receipt omitted when On order changes or how the hold works',
+      );
+    };
+    const selection = render('selection', choice);
+    assert.match(
+      selection,
+      /<dt>Origin<\/dt><dd>Required link to the source line/u,
+    );
+    terms(selection);
+    terms(render('publishDiff', choice));
+    assert.doesNotMatch(
+      render('selection', {
+        ...initial,
+        document: { ...document, stock: 'receiveAgainstLines' },
+      }),
+      /reduces On order/u,
+    );
+    const offer = { label: choice.label, token: 'b'.repeat(64) };
+    for (const action of [
+      { offer },
+      { reviewOffer: offer, outcome: 'saved' as const },
+    ]) {
+      const html = render('properties', { ...choice, ...action });
+      const [edit, submit] = html.match(/<form method="post">.*?<\/form>/gu)!;
+      assert.match(edit!, /<option value="receiveAgainstSupply" selected>/u);
+      assert.doesNotMatch(
+        edit!,
+        /<option value="receive(?:AgainstLines)?" selected>|previewProgress|previewStockLimit|previewInvoice/u,
+      );
+      assert.ok(
+        submit!.includes(
+          'type="hidden" name="previewStock" value="receiveAgainstSupply"',
+        ) && submit!.split('name="previewStock"').length === 2,
+        'the signed decision lost the supply receipt choice',
+      );
+      terms(submit!);
+    }
+  });
+});
+
 test('the Builder carries a progress record through both decisions with its unit and limits', async () => {
   await demoEntry().run({}, (view) => {
     const render = previewRenderer(view);
@@ -5839,6 +5936,20 @@ test('signed-in Builder rejects incompatible invoice and progress rate choices b
       previewProgressRate: 'Unit rate',
     };
     for (const invalid of [
+      { previewStock: 'receiveAgainstSupply', previewType: 'number' },
+      {
+        previewStock: 'receiveAgainstSupply',
+        previewHeaderLink: '',
+        previewHeaderLinkLabel: '',
+      },
+      {
+        previewStock: 'receiveAgainstSupply',
+        previewLink: '',
+        previewLinkLabel: '',
+      },
+      { previewStock: 'receiveAgainstSupply', previewStockLimit: 'Maximum' },
+      { ...progress, previewStock: 'receiveAgainstSupply' },
+      { ...invoice, previewStock: 'receiveAgainstSupply' },
       { previewStock: 'receiveAgainstLines', previewType: 'number' },
       {
         previewStock: 'receiveAgainstLines',
@@ -5905,6 +6016,8 @@ test('signed-in Builder rejects incompatible invoice and progress rate choices b
       { previewStock: 'receive', ...save },
       { previewStock: 'receiveAgainstLines' },
       { previewStock: 'receiveAgainstLines', ...save },
+      { previewStock: 'receiveAgainstSupply' },
+      { previewStock: 'receiveAgainstSupply', ...save },
       { ...invoice, ...save },
       progress,
       { ...progress, previewProgressBaseUnit: 'yes' },

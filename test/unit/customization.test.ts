@@ -6161,3 +6161,202 @@ test('signed stock holds match the selected source line before posting', async (
     'a held line was offered as confirmed progress',
   );
 });
+
+test('a signed supply receipt changes only its published open supply after confirmation', async () => {
+  const { itemFlowsOf, stockSettlementRead, RECEIVED_STOCK_SURFACE_READER } =
+    await import('../../packages/canonical-model/src/item-flow.js');
+  const location = 'northstar.app:entity.location';
+  const reference = { target: 'northstar.app:entity.item', label: 'Product' };
+  const source = patch(
+    draftLinkedDocument(authored, location, 'Source requests', 'exactDecimal', {
+      linesLabel: 'Entries',
+      valueLabel: 'Requested',
+      reference,
+      columns: [{ label: 'Unit', format: 'shortCode' }],
+      stock: 'supply',
+    }),
+  );
+  assert.ok(source.kind === 'changeSet');
+  const plan = source.patches.at(-1);
+  assert.ok(plan?.kind === 'declareItemFlow');
+  const apply = (
+    base: Record<string, unknown>,
+    proposal: CustomizationPatch,
+  ) => {
+    const result = applyCustomizationPatches(base, [proposal], undefined, true);
+    assert.ok(
+      result.status === 'applied',
+      JSON.stringify(result.status === 'applied' ? null : result).slice(
+        0,
+        1200,
+      ),
+    );
+    return result.authored;
+  };
+  const setup = apply(authored, source);
+  const make = (
+    base: unknown,
+    stock:
+      'receiveAgainstSupply' | 'receiveAgainstLines' = 'receiveAgainstSupply',
+  ) =>
+    draftLinkedDocument(base, location, 'Arrivals', 'exactDecimal', {
+      linesLabel: 'Entries',
+      valueLabel: 'Arrived',
+      reference,
+      headerReference: { target: plan.recordType, label: 'Source' },
+      stock,
+    });
+  const replacePlan = (change: Record<string, unknown>) =>
+    apply(
+      authored,
+      patch({
+        ...source,
+        patches: [...source.patches.slice(0, -1), { ...plan, ...change }],
+      }),
+    );
+  assert.equal(
+    make(replacePlan({ direction: 'demand' })),
+    null,
+    'a demand plan offered to settle incoming stock',
+  );
+  const alreadySettled = replacePlan({
+    settled: {
+      kind: 'field',
+      field: 'northstar.app:field.custom_source_requests_lines_line_number',
+    },
+  });
+  assert.equal(
+    make(alreadySettled),
+    null,
+    'the receipt replaced an existing settlement field',
+  );
+  const [before] = itemFlowsOf(setup);
+  assert.ok(before);
+  const plain = patch(make(setup, 'receiveAgainstLines'));
+  assert.ok(matchesLinkedDocument(setup, plain));
+  assert.deepEqual(
+    itemFlowsOf(apply(setup, plain)),
+    [before],
+    'a quantity hold silently changed supply',
+  );
+  const receipt = preparePatchForRecording(patch(make(setup)));
+  assert.ok(receipt.kind === 'changeSet');
+  assert.ok(
+    matchesLinkedDocument(setup, receipt),
+    'a supply receipt did not replay',
+  );
+  const flow = receipt.patches.at(-1);
+  assert.ok(
+    flow?.kind === 'declareItemFlow',
+    'missing the confirmed receipt deduction',
+  );
+  assert.deepEqual(
+    flow,
+    { ...plan, settled: { kind: 'lineStock' } },
+    'a receipt redefined the source plan',
+  );
+  const altered = structuredClone(receipt);
+  Object.assign(altered.patches.at(-1)!, { settled: { kind: 'none' } });
+  assert.equal(
+    matchesLinkedDocument(setup, altered),
+    false,
+    'approval accepted a missing receipt deduction',
+  );
+  assert.equal(
+    applyCustomizationPatches(alreadySettled, [receipt], undefined, true)
+      .status,
+    'refused',
+    'a saved receipt replaced another settlement rule',
+  );
+  const applied = apply(setup, receipt);
+  const action = 'northstar.app:operation.custom_arrivals_action_receive_stock';
+  assert.deepEqual(
+    itemFlowsOf(applied),
+    [{ ...before, settledStockOperationId: action }],
+    'the receipt did not update the original supply figure exactly once',
+  );
+  const read = stockSettlementRead(applied, action);
+  assert.ok(read, 'the original source was missing from the receipt');
+  assert.equal(read.hostQuantityFieldId, plan.quantity);
+  assert.equal(read.hostItemRelationId, plan.item);
+  assert.equal(
+    read.takenState,
+    'northstar.app:state.custom_arrivals_received',
+    'supply counted a receipt before confirmation',
+  );
+  const built = await compileInSandbox(sandboxRequest([source, receipt]));
+  assert.ok(
+    built.status === 'compiled',
+    JSON.stringify(built.status === 'compiled' ? null : built).slice(0, 1500),
+  );
+  const { projectionPayload } = await import('../compiler/helpers.js');
+  const { compiled } = parseSerializedRelease(built.steps.at(-1)!.release);
+  const catalog = projectionPayload(
+    compiled,
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  assert.deepEqual(
+    stockSettlementRead(catalog, action),
+    read,
+    'compiled receipt lost its source and confirmation binding',
+  );
+  const { validateSurfaceLists } =
+    await import('../../packages/canonical-model/src/surface-list.js');
+  const model = parseNormalizedApplicationPackageJson(
+    parseSerializedRelease(built.steps.at(-1)!.release)
+      .normalizedDefinitionBytes,
+  );
+  assert.ok(model.languageVersion === 'v6');
+  validateSurfaceLists(model);
+  for (const [total, side] of [
+    ['on_order', 'plus'],
+    ['on_order', 'minus'],
+    ['committed', 'plus'],
+    ['committed', 'minus'],
+  ] as const) {
+    const changed: V6NormalizedApplicationPackage = structuredClone(model);
+    const stock = changed.surfaces.find(
+      (s) => s.surfaceId === 'northstar.app:surface.item_stock_list',
+    );
+    assert.ok(stock && 'list' in stock && stock.list?.figures);
+    const figures = stock.list.figures;
+    const sum = figures.sums.find((entry) => entry.settledStock === action);
+    const target = figures.totals?.find(
+      (entry) =>
+        entry.figureId === 'northstar.app:list_figure.item_stock_list_' + total,
+    );
+    assert.ok(sum && target);
+    target[side].push({ figure: sum.figureId });
+    assert.throws(
+      () => validateSurfaceLists(changed),
+      (error: unknown) =>
+        error instanceof Error &&
+        error.name === 'CanonicalModelError' &&
+        'diagnostics' in error &&
+        JSON.stringify(error.diagnostics).includes(
+          'a receipt can only reduce On order',
+        ),
+      'a confirmed receipt changed ' + total + ' ' + side,
+    );
+  }
+  const surfaceFloor = (candidate: typeof compiled) =>
+    candidate.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!.requiredRuntimeCapability.minimumVersion;
+  assert.equal(RECEIVED_STOCK_SURFACE_READER, 114);
+  assert.ok(
+    surfaceFloor(parseSerializedRelease(built.steps[0]!.release).compiled) <
+      RECEIVED_STOCK_SURFACE_READER,
+    'plain supply raised the receipt reader',
+  );
+  assert.equal(
+    surfaceFloor(compiled),
+    RECEIVED_STOCK_SURFACE_READER,
+    'an older reader could double count a confirmed receipt',
+  );
+  assert.match(
+    built.steps.at(-1)!.rendered.text,
+    /less confirmed receipts on each line/u,
+    'approval omitted the receipt deduction',
+  );
+});

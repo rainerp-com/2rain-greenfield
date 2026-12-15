@@ -76,13 +76,23 @@ export interface StaffLineReference {
   readonly target: string;
   readonly label: string;
 }
+const stockReceipts = [
+  'receive',
+  'receiveAgainstLines',
+  'receiveAgainstSupply',
+] as const;
+export function isStaffStockReceipt(
+  value: unknown,
+): value is (typeof stockReceipts)[number] {
+  return stockReceipts.some((choice) => choice === value);
+}
+
 export const STAFF_STOCK_PLANS = [
   'supply',
   'demand',
   'demandAndTake',
   'demandAndTakeWithCost',
-  'receive',
-  'receiveAgainstLines',
+  ...stockReceipts,
 ] as const;
 export type StaffStockPlan = (typeof STAFF_STOCK_PLANS)[number];
 export function isStaffStockPlan(value: unknown): value is StaffStockPlan {

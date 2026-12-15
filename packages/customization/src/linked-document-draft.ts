@@ -253,6 +253,51 @@ export function receiptLineSource(authored: unknown, header: string) {
   return { line, quantity, unit, item: items[0]!.relationId, queries };
 }
 
+// Reuse one published supply plan. Its original figure IDs and counted
+// states survive the change. Plain matched receipts leave that plan alone.
+function supplyReceiptFlow(
+  base: V6AuthoredApplicationPackage,
+  header: string,
+  origin: NonNullable<ReturnType<typeof receiptLineSource>>,
+) {
+  const supplies = itemFlowsOf(base).filter(
+    (flow) =>
+      flow.direction === 'supply' && origin.queries.includes(flow.lineQueryId),
+  );
+  const [supply] = supplies;
+  const label = base.entities.find((e) => e.entityId === header)?.label;
+  if (
+    !label ||
+    supplies.length !== 1 ||
+    !supply ||
+    supply.itemRelationId !== origin.item ||
+    supply.quantityFieldId !== origin.quantity ||
+    supply.settledFieldId !== undefined ||
+    supply.settledStockOperationId !== undefined ||
+    !base.relations.some(
+      (relation) =>
+        relation.relationId === supply.parentRelationId &&
+        relation.sourceEntity.targetId === origin.line &&
+        relation.targetEntity.targetId === header &&
+        relation.ownership === 'parentScopedChild' &&
+        relation.lifecycle !== 'retired',
+    )
+  )
+    return null;
+  return {
+    kind: 'declareItemFlow',
+    schemaVersion: 'v6',
+    label,
+    direction: 'supply',
+    recordType: header,
+    lines: supply.parentRelationId,
+    item: supply.itemRelationId,
+    quantity: supply.quantityFieldId,
+    settled: { kind: 'lineStock' },
+    states: [...supply.states],
+  };
+}
+
 /** Build the entire change from owner-facing choices. Derive new IDs here. */
 export function draftLinkedDocument(
   authored: unknown,
@@ -376,7 +421,8 @@ export function draftLinkedDocument(
   }
   const reference = document.reference;
   const entity = recordTypeEntityId(base.package.namespace, label.trim());
-  const matched = document.stock === 'receiveAgainstLines';
+  const againstSupply = document.stock === 'receiveAgainstSupply';
+  const matched = againstSupply || document.stock === 'receiveAgainstLines';
   const change = {
     kind: 'changeSet',
     patches: [
@@ -465,6 +511,11 @@ export function draftLinkedDocument(
       ? receiptLineSource(base, headerReference.target)
       : null;
     if (matched && !origin) return null;
+    const supply =
+      againstSupply && origin
+        ? supplyReceiptFlow(base, headerReference.target, origin)
+        : null;
+    if (againstSupply && !supply) return null;
     const effectiveAt = entity.replace(':entity.', ':field.') + '_received_at';
     const relation = (owner: string, label: string) =>
       owner.replace(':entity.', ':relation.') + '_' + slug(label);
@@ -549,6 +600,7 @@ export function draftLinkedDocument(
             costObject: relation(entity, headerReference.label.trim()),
           },
         },
+        ...(supply ? [supply] : []),
       ],
     };
   }
@@ -1439,12 +1491,15 @@ export function matchesLinkedDocument(
   if (!value || !isStaffLineValueType(value.type)) return false;
   const columns: StaffLineColumn[] = [];
   const tail = parsed.patch.patches.at(-1);
+  const againstSupply =
+    tail?.kind === 'declareItemFlow' && tail.direction === 'supply';
+  const receipt = againstSupply ? parsed.patch.patches.at(-2) : tail;
   const againstLines =
     stock?.kind === 'addLink' &&
     next?.kind === 'addLink' &&
     following?.kind === 'addDateTimeField' &&
-    tail?.kind === 'declareLifecycle' &&
-    !!tail.progress?.referenceMatch;
+    receipt?.kind === 'declareLifecycle' &&
+    !!receipt.progress?.referenceMatch;
   const receive =
     againstLines ||
     (stock?.kind === 'addLink' &&
@@ -1535,7 +1590,9 @@ export function matchesLinkedDocument(
       ...(stock && {
         stock: receive
           ? againstLines
-            ? ('receiveAgainstLines' as const)
+            ? againstSupply
+              ? ('receiveAgainstSupply' as const)
+              : ('receiveAgainstLines' as const)
             : ('receive' as const)
           : stock.kind === 'declareLifecycle' &&
               flow?.kind === 'declareItemFlow'

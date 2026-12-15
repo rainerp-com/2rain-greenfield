@@ -14,6 +14,7 @@ import {
 import {
   DocumentPostingBinding,
   STOCK_RECEIVE_BINDING_VERSION,
+  STOCK_PRICED_RECEIVE_BINDING_VERSION,
 } from '../../canonical-model/src/document-posting-schema.js';
 
 const access = {
@@ -74,6 +75,15 @@ const receiveAccess = {
 } as const;
 export const DOCUMENT_RECEIVE_DEPENDENCY_ROOT =
   canonicalizeAndHash(receiveAccess).contentHash;
+
+const pricedReceiveAccess = {
+  extends: DOCUMENT_RECEIVE_DEPENDENCY_ROOT,
+  version: 9,
+  read: [...receiveAccess.read, 'actualUnitCost', 'receiptCurrency'],
+  write: [...receiveAccess.write, 'pricedInflow'],
+} as const;
+export const DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT =
+  canonicalizeAndHash(pricedReceiveAccess).contentHash;
 
 export function costReads(revision: VersionedNormalizedApplicationPackage) {
   const lines = orderStockLines(revision);
@@ -198,10 +208,11 @@ export function documentStockDependencies(
         resourceId: permission?.resource.targetId ?? null,
       };
     });
-    if (b.costing === 'movingAverage') {
+    let projectFacts = false;
+    if (b.costing === 'movingAverage' || b.costing === 'actual') {
       // Record gets with a row predicate keep their own operand-level policy.
       // Only unconditional reference reads can project all frozen references.
-      const projectFacts = reads.every((r) =>
+      projectFacts = reads.every((r) =>
         revision.queries.some(
           (q) =>
             q.queryId === r.queryId &&
@@ -210,20 +221,23 @@ export function documentStockDependencies(
         ),
       );
       reads.push(...costReads(revision));
-      return [
-        {
-          operationId: operation.operationId,
-          block: b,
-          reads,
-          ...(projectFacts
-            ? { factReadQueryId: operation.readBack.targetId }
-            : {}),
-        },
-      ];
     }
-    return [{ operationId: operation.operationId, block: b, reads }];
+    return [
+      {
+        operationId: operation.operationId,
+        block: b,
+        reads,
+        ...(projectFacts
+          ? { factReadQueryId: operation.readBack.targetId }
+          : {}),
+      },
+    ];
   });
+  const priced = operations.some(
+    (o) => o.block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION,
+  );
   if (
+    priced ||
     operations.some(
       (o) => o.block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION,
     )
@@ -231,8 +245,15 @@ export function documentStockDependencies(
     const ns = revision.package.namespace;
     const m = inputs.sources.movements;
     return {
-      ...receiveAccess,
-      dependencySetRoot: DOCUMENT_RECEIVE_DEPENDENCY_ROOT,
+      ...(priced
+        ? {
+            ...pricedReceiveAccess,
+            dependencySetRoot: DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT,
+          }
+        : {
+            ...receiveAccess,
+            dependencySetRoot: DOCUMENT_RECEIVE_DEPENDENCY_ROOT,
+          }),
       members: {
         ...stockReceiveMembers(ns),
         reversalField: ns + ':field.' + m.family + '_' + m.fields.reversal,

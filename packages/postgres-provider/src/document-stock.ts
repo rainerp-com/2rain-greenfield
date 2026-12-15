@@ -117,6 +117,12 @@ export function documentStockBinding(
     effective: column(header, block.roles.effectiveAt),
     quantity: column(line, issue.roles.quantity),
     unit: column(line, issue.roles.unit),
+    ...(block.costing === 'actual' && {
+      price: {
+        unitCost: column(line, block.roles.unitCost),
+        currency: column(header, block.roles.currency),
+      },
+    }),
   };
 }
 interface BoundLink {
@@ -142,6 +148,7 @@ export interface DocumentStockBinding {
   effective: string;
   quantity: string;
   unit: string;
+  price?: { unitCost: string; currency: string };
 }
 export interface DocumentStockLine {
   id: string;
@@ -152,6 +159,8 @@ export interface DocumentStockLine {
   unitId: string;
   quantity: string;
   originalMovementId?: string;
+  unitCost?: string;
+  currency?: string;
 }
 export interface DocumentStockImage {
   costDigest?: string;
@@ -235,6 +244,7 @@ export async function readDocumentStock(
     client.query<DocumentStockLine & { witnesses: string }>(
       `SELECT l.record_id AS id,l.revision::text,i.record_id AS "itemId",p.record_id AS "locationId",c.record_id AS "costId",
        l.${q(b.unit)} AS "unitId",trim_scale(l.${q(b.quantity)})::text AS quantity,
+       ${b.price ? 'trim_scale(l.' + q(b.price.unitCost) + ')::text AS "unitCost",h.' + q(b.price.currency) + ' AS currency,' : ''}
        jsonb_build_array(i.revision,p.revision,c.revision)::text AS witnesses
      FROM ${table(b.header)} h JOIN ${table(b.line)} l ON
        (l.tenant_id,l.environment_id,l.legal_entity_id,l.${q(b.parent.relationColumn.physicalName)})=
@@ -315,8 +325,16 @@ export async function readDocumentStock(
       costId,
       unitId,
       quantity,
+      unitCost,
+      currency,
       originalMovementId,
     }) => ({
+      ...(b.price
+        ? {
+            unitCost: unitCost ?? unavailable(),
+            currency: currency ?? unavailable(),
+          }
+        : {}),
       ...(originalMovementId ? { originalMovementId } : {}),
       id,
       revision,

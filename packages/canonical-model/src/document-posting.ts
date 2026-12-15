@@ -33,6 +33,7 @@ export const DOCUMENT_POSTING_OPERATION_READER = 11;
 /** The value a role accepts, independent of any one engine. */
 export type DocumentPostingValueClass =
   | 'exactNumber'
+  | 'currencyCode'
   | 'calendarDate'
   | 'text'
   | 'integer'
@@ -143,6 +144,12 @@ function fieldMatches(field: Field, role: DocumentPostingRole) {
       );
     case 'link':
       return false;
+    case 'currencyCode':
+      return (
+        type.kind === 'textFieldType' &&
+        type.maximumLength === 3 &&
+        field.collation === 'binary'
+      );
     case 'calendarDate':
       return type.kind === 'dateFieldType';
     case 'text':
@@ -452,6 +459,13 @@ export function documentPostingDeclarationProblem(
         !field ||
         field.entity.targetId !== owner ||
         !fieldMatches(field, role) ||
+        (role.valueClass === 'currencyCode' &&
+          !pkg.logicalFields?.some(
+            (d) =>
+              d.logicalType === 'currencyCode' &&
+              d.entityId === owner &&
+              d.fieldId === field.fieldId,
+          )) ||
         (role.required && field.presence !== 'required') ||
         boundSources.has(field.fieldId) ||
         field.fieldId === b.state.field

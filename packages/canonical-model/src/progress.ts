@@ -1,7 +1,10 @@
 import { canonicalize } from './canonicalize.js';
 import { guardRefusesState } from './document-posting.js';
 import { headerReadingFieldIds } from './header-reads.js';
-import { STOCK_RECEIVE_BINDING_VERSION } from './document-posting-schema.js';
+import {
+  STOCK_RECEIVE_BINDING_VERSION,
+  STOCK_PRICED_RECEIVE_BINDING_VERSION,
+} from './document-posting-schema.js';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from './inventory-document-posting.js';
 import { type ProgressOperation } from './progress-schema.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
@@ -340,7 +343,8 @@ export function bindProgress(
         const block = op.documentPosting!;
         if (
           receipts.length !== 1 ||
-          block.bindingVersion !== STOCK_RECEIVE_BINDING_VERSION ||
+          (block.bindingVersion !== STOCK_RECEIVE_BINDING_VERSION &&
+            block.bindingVersion !== STOCK_PRICED_RECEIVE_BINDING_VERSION) ||
           block.engine !== INVENTORY_DOCUMENT_POSTING_ENGINE.capabilityId ||
           op.effect.kind !== 'registeredCapabilityEffect' ||
           op.effect.capability.targetId !== block.engine ||

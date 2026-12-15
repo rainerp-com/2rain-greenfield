@@ -3,6 +3,7 @@ import {
   STOCK_RETURN_BINDING_VERSION,
   STOCK_VALUED_BINDING_VERSION,
   STOCK_RECEIVE_BINDING_VERSION,
+  STOCK_PRICED_RECEIVE_BINDING_VERSION,
 } from './document-posting-schema.js';
 import type {
   DocumentPostingEngine,
@@ -81,6 +82,7 @@ export const STOCK_RETURN_OPERATION_READER = 27;
 export const STOCK_VALUED_OPERATION_READER = 28;
 
 export const STOCK_RECEIVE_OPERATION_READER = 123;
+export const STOCK_PRICED_RECEIVE_OPERATION_READER = 125;
 
 export function declaresDocumentStock(operation: object): boolean {
   if (!('documentPosting' in operation)) return false;
@@ -92,7 +94,8 @@ export function declaresDocumentStock(operation: object): boolean {
     (block.bindingVersion === STOCK_ISSUE_BINDING_VERSION ||
       block.bindingVersion === STOCK_RETURN_BINDING_VERSION ||
       block.bindingVersion === STOCK_VALUED_BINDING_VERSION ||
-      block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION)
+      block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION ||
+      block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION)
   );
 }
 

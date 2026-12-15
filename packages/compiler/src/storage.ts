@@ -724,7 +724,7 @@ export function lowerStorageTargetV1(
         );
         if (!peer) return field;
         const effects: ('issue' | 'return' | 'receive')[] =
-          stockIssue.version === 8
+          stockIssue.version === 8 || stockIssue.version === 9
             ? ['issue', 'return', 'receive']
             : 'members' in stockIssue
               ? ['issue', 'return']

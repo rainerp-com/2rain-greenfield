@@ -71,9 +71,16 @@ put five units into empty stock and left them unvalued.
 **Publish an unpriced receipt.** Merged in [PR #311](https://github.com/rainerp-com/2rain-greenfield/pull/311) at `a58fb3df2`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49439645080). A [signed-in owner](packets/BUILDER-RECEIVE-1.md)
 created the source and receipt types. Staff added five units to empty stock.
 
-**Match the source line.** An [owner-created receipt](packets/BUILDER-RECEIVE-ORIGIN-1.md)
-held and received the original five units. Next, reduce the open supply figure when
-staff confirm receipt. Keep the entire outstanding quantity visible while the receipt is only ready.
+**Match the source line.** Merged in [PR #312](https://github.com/rainerp-com/2rain-greenfield/pull/312) at `60380a830`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49448139465). An [owner-created receipt](packets/BUILDER-RECEIVE-ORIGIN-1.md)
+held and received the original five units.
+
+**Reduce open supply on confirmation.** Merged in [PR #313](https://github.com/rainerp-com/2rain-greenfield/pull/313) at `fa655e728`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49458187526). [The new choice](packets/BUILDER-SUPPLY-REMAINDER-1.md)
+moved five from On order to On hand without changing projected stock or closing
+the source.
+
+**Use the actual price of incoming stock.** [A declared receipt](packets/X9-RECEIVE-COST-1.md)
+put five units at CAD 4 into stock. Issuing two left CAD 12. Next, make that price
+and currency a choice in signed-in Customize and reconcile a real supplier bill.
 The accounting setup, permissions and reversal of customer payments still need owner verification.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
