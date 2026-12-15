@@ -19,7 +19,7 @@
 
 ## What can I customize today?
 
-The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 rehearsal with six published changes. It has its own data. New branch features do not appear automatically.
+The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 rehearsal with six published changes. On December 15 the local database container disappeared. I restored the December 13 backup and verified the original repair and parts slip. Changes after that backup may be missing. New branch features do not appear automatically.
 
 | In Customize | An example to try |
 |---|---|
