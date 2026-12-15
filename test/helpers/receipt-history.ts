@@ -127,6 +127,19 @@ export async function checkReceiptHistory(
         [company, currency, ids],
       );
     const absent = /billClaim[.]entitlementUnavailable/u;
+    for (const setting of ['tenant_id', 'environment_id']) {
+      await refuse(
+        async () => {
+          await client.query('SELECT set_config($1,$2,true)', [
+            'north_star.' + setting,
+            randomUUID(),
+          ]);
+          return locked();
+        },
+        absent,
+        'the bill crossed ' + setting,
+      );
+    }
     await refuse(
       () => locked(randomUUID()),
       absent,

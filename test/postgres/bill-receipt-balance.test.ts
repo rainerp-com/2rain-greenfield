@@ -47,6 +47,17 @@ test('a locked bill read waits for the earlier receipt reversal and sees its ret
       const db = await pool.connect();
       const bill = await pool.connect();
       try {
+        assert.deepEqual(
+          (
+            await db.query(
+              `SELECT rolname FROM pg_roles
+           WHERE rolname IN ('north_star_runtime','north_star_module_runtime')
+             AND has_function_privilege(oid,'north_star_internal.bill_lock_receipts(uuid,text,uuid[])','EXECUTE')`,
+            )
+          ).rows,
+          [],
+          'a runtime role could call the private credit lock',
+        );
         const credits = (
           await db.query<{
             movement_id: string;
