@@ -1,6 +1,6 @@
 # BUILDER-RECEIVE-ORIGIN-1 — Hold a receipt against a matching source line
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #312](https://github.com/rainerp-com/2rain-greenfield/pull/312) at `60380a830`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49448139465).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49352860204
 
 ## Claims

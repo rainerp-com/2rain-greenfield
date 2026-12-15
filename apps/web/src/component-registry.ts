@@ -2044,22 +2044,25 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const referenceName = escapeHtml(reference?.label ?? '');
   const referenceType = linkType(reference);
   const stock = document?.stock;
-  const againstLines = stock === 'receiveAgainstLines';
+  const againstSupply = stock === 'receiveAgainstSupply';
+  const againstLines = stock === 'receiveAgainstLines' || againstSupply;
   const receiving = stock === 'receive' || againstLines;
   const valuedPlan = stock === 'demandAndTakeWithCost';
   const combined = stock === 'demandAndTake' || valuedPlan;
   const planning = stock === 'supply' || stock === 'demand' || combined;
-  const stockTitle = againstLines
-    ? 'Receive stock against source lines'
-    : receiving
-      ? 'Receive stock'
-      : stock === 'supply'
-        ? 'Plan incoming stock'
-        : stock === 'demand'
-          ? 'Plan outgoing stock'
-          : combined
-            ? 'Plan outgoing stock and take from stock'
-            : 'Take from stock';
+  const stockTitle = againstSupply
+    ? 'Receive stock and reduce On order'
+    : againstLines
+      ? 'Receive stock against source lines'
+      : receiving
+        ? 'Receive stock'
+        : stock === 'supply'
+          ? 'Plan incoming stock'
+          : stock === 'demand'
+            ? 'Plan outgoing stock'
+            : combined
+              ? 'Plan outgoing stock and take from stock'
+              : 'Take from stock';
   const costReview =
     'Review moving average cost and any uncovered quantity before confirming. Confirmation freezes known inventory costs. Uncovered quantities remain unpriced. ' +
     'By default, no cost journal is posted. With stock accounting, your company must enable each issue and return action separately. Missing costs block posting. The confirmation screen shows the effect on inventory and cost of sales. ' +
@@ -2072,6 +2075,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       (againstLines
         ? 'Choose an Origin on each line. Mark ready locks the draft and holds the quantity on the source line. The source record, item and unit must match. You can hold up to the remaining quantity. Reopen releases the hold before posting. Posted receipts are final. '
         : 'Mark ready locks the draft. ') +
+      (againstSupply
+        ? 'The hold leaves On order unchanged. Only a confirmed receipt reduces On order by the quantity received on each open source line. '
+        : '') +
       'Confirm Receive stock to set the status to Received. This adds each quantity at its line’s Stock location without a cost. No journal entry is created. Companies using stock accounting cannot post this receipt.'
     : planning
       ? `Each <strong>${referenceName}</strong> line counts its ${combined ? 'remaining' : 'full'} <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. ` +
@@ -2295,7 +2301,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 (plans.includes('receiveAgainstLines') &&
                 requiredValue &&
                 headerReference
-                  ? `<option value="receiveAgainstLines"${againstLines ? ' selected' : ''}>Receive stock against source lines · Quantity only</option>`
+                  ? `<option value="receiveAgainstLines"${stock === 'receiveAgainstLines' ? ' selected' : ''}>Receive stock against source lines · Quantity only</option>`
+                  : '') +
+                (plans.includes('receiveAgainstSupply') &&
+                requiredValue &&
+                headerReference
+                  ? `<option value="receiveAgainstSupply"${againstSupply ? ' selected' : ''}>Receive stock and reduce On order · Quantity only</option>`
                   : '') +
                 (plans.includes('supply')
                   ? `<option value="supply"${stock === 'supply' ? ' selected' : ''}>Plan incoming stock · On order</option>`

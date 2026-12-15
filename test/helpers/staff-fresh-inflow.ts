@@ -24,7 +24,7 @@ export async function staffFreshInflow(
   f: BrowserStaffFixture,
   againstLines = false,
 ) {
-  const mode = againstLines ? 'receiveAgainstLines' : 'receive';
+  const mode = againstLines ? 'receiveAgainstSupply' : 'receive';
   const {
     active,
     visit,
@@ -57,14 +57,18 @@ export async function staffFreshInflow(
     );
     const switched = async () => {
       if (form.get('previewStock') !== mode) return;
-      const plain = new URLSearchParams(form);
-      if (againstLines) plain.set('previewStock', 'receive');
-      else plain.delete('previewStock');
-      assert.equal(
-        (await visit(builder, plain)).status,
-        409,
-        'signed proposal lost its stock action',
-      );
+      for (const alternative of againstLines
+        ? ['receiveAgainstLines', 'receive']
+        : [null]) {
+        const plain = new URLSearchParams(form);
+        if (alternative) plain.set('previewStock', alternative);
+        else plain.delete('previewStock');
+        assert.equal(
+          (await visit(builder, plain)).status,
+          409,
+          'signed proposal lost its stock action',
+        );
+      }
     };
     form.set('previewSave', field(preview.html, 'previewSave'));
     await switched();
@@ -101,12 +105,38 @@ export async function staffFreshInflow(
     const model = await active();
     assert.equal(model.release, terms.candidate);
     assert.notEqual(model.release, before.release);
-    assert.deepEqual(model.flows, before.flows, 'a receipt added a stock plan');
+    if (form.get('previewStock') === 'supply') {
+      const flow = model.flows.find(
+        (flow) =>
+          flow.quantityFieldId === ns + 'field.' + source + '_lines_requested',
+      );
+      assert.ok(flow && flow.direction === 'supply');
+      assert.deepEqual(flow.states, [ns + 'state.' + source + '_open']);
+      assert.equal(flow.settledStockOperationId, undefined);
+      assert.deepEqual(model.flows, [...before.flows, flow]);
+    } else if (againstLines) {
+      assert.deepEqual(
+        model.flows,
+        before.flows.map((flow) =>
+          flow.quantityFieldId === ns + 'field.' + source + '_lines_requested'
+            ? { ...flow, settledStockOperationId: ns + 'operation.' + action }
+            : flow,
+        ),
+        'the receipt did not update the original supply plan in place',
+      );
+    } else {
+      assert.deepEqual(
+        model.flows,
+        before.flows,
+        'a receipt added a stock plan',
+      );
+    }
     return planGrant(f, model.permissions);
   };
 
   const requests = await proposal('Source requests', 'Requested');
   if (againstLines) {
+    requests.set('previewStock', 'supply');
     requests.set('previewColumn1', 'Unit');
     requests.set('previewFormat1', 'shortCode');
   }
@@ -133,34 +163,42 @@ export async function staffFreshInflow(
     'signed-in owner could not choose to receive stock',
   );
   if (againstLines) {
-    const option = 'value="receiveAgainstLines"';
-    assert.ok(
-      !available.html.includes(option),
-      'owner could bind a receipt without the source line grant',
-    );
-    const forced = new URLSearchParams(arrival);
-    forced.set('previewStock', mode);
-    assert.equal(
-      (await visit(builder, forced)).status,
-      422,
-      'owner bypassed the source line grant on submit',
-    );
+    const matching = ['receiveAgainstLines', mode];
+    for (const choice of matching) {
+      assert.ok(
+        !available.html.includes('value="' + choice + '"'),
+        'owner could bind a receipt without the source line grant',
+      );
+      const forced = new URLSearchParams(arrival);
+      forced.set('previewStock', choice);
+      assert.equal(
+        (await visit(builder, forced)).status,
+        422,
+        'owner bypassed the source line grant on submit',
+      );
+    }
     await authorize(ns + 'permission.' + source + '_lines_read');
     arrival.set(
       'previewBase',
       field((await visit(builder)).html, 'previewBase'),
     );
-    assert.ok(
-      (await visit(builder, arrival)).html.includes(option),
-      'the line grant did not enable matched receipts',
-    );
+    const readable = await visit(builder, arrival);
+    for (const choice of matching)
+      assert.ok(
+        readable.html.includes('value="' + choice + '"'),
+        'the line grant did not enable ' + choice,
+      );
   }
   arrival.set('previewStock', mode);
   const grant = await publish(arrival);
   for (const permission of [
     source + '_create',
     ...(againstLines
-      ? [source + '_lines_create', receipt + '_action_reopen']
+      ? [
+          source + '_lines_create',
+          source + '_action_open',
+          receipt + '_action_reopen',
+        ]
       : []),
     receipt + '_create',
     receipt + '_read',
@@ -190,6 +228,53 @@ export async function staffFreshInflow(
         { parent: origin, product: item },
       )
     : undefined;
+  const stockList = () =>
+    visit(
+      '/?' +
+        new URLSearchParams({
+          surface: ns + 'surface.item_stock_list',
+          [ns + 'parameter.item_stock_list_legal_entity_scope']: f.company,
+        }),
+    );
+  // Read the same item and company on the signed-in stock list. Distinguish
+  // a reservation from an actual receipt while the source remains Open.
+  const checkStock = async (stage: string, onOrder: number, onHand: number) => {
+    const page = await stockList();
+    assert.equal(page.status, 200, 'stock list unavailable at ' + stage);
+    const row = [
+      ...page.html.matchAll(
+        /<tr data-compact-card="true" data-record-id="([^"]+)">([\s\S]*?)<\/tr>/gu,
+      ),
+    ].find((m) => m[1] === item);
+    assert.ok(row, 'stock list omitted the item at ' + stage);
+    const cells = Object.fromEntries(
+      [
+        ...row[2]!.matchAll(
+          /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
+        ),
+      ].map((m) => [m[1]!, m[2]!.replace(/<[^>]+>/gu, '').trim()]),
+    );
+    for (const [label, value] of Object.entries({
+      'On order': onOrder,
+      'On hand': onHand,
+      Projected: onOrder + onHand,
+    })) {
+      const cell = cells[label];
+      assert.ok(
+        cell && /^\d+(?:\.\d+)?$/u.test(cell),
+        'missing stock figure ' + label + ' at ' + stage,
+      );
+      assert.equal(Number(cell), value, 'wrong ' + label + ' at ' + stage);
+    }
+  };
+  if (sourceLine) {
+    await checkStock('draft source', 0, 0);
+    await invoke(source + '_action_open', {
+      recordId: origin,
+      expectedRevision: 1,
+    });
+    await checkStock('open source', 5, 0);
+  }
   // Prior UTC day at noon stays inside the posting window and avoids
   // any gap or fold in the company's Edmonton business calendar.
   const day = new Date();
@@ -313,6 +398,7 @@ export async function staffFreshInflow(
   );
   // Use the same editor with a current revision after posting.
   await edit(1, '5');
+  if (sourceLine) await checkStock('draft receipt', 5, 0);
   await ready(recordId);
   const reopen = (expectedRevision: number) =>
     invoke(receipt + '_action_reopen', { recordId, expectedRevision });
@@ -328,7 +414,9 @@ export async function staffFreshInflow(
       { code: 'PROGRESS_QUANTITY_EXCEEDED' },
       'two ready receipts could spend the same quantity',
     );
+    await checkStock('held receipt', 5, 0);
     await reopen(2);
+    await checkStock('reopened receipt', 5, 0);
     assert.deepEqual(
       await allocated(),
       holds.slice(0, 2),
@@ -407,6 +495,7 @@ export async function staffFreshInflow(
     );
   };
   await onHand(0);
+  if (sourceLine) await checkStock('awaiting confirmation', 5, 0);
   const first = await post(decision.grant);
   assert.equal(
     first.outcome,
@@ -414,6 +503,7 @@ export async function staffFreshInflow(
     'the signed-in receipt failed to post',
   );
   assert.ok(first.trust?.invocationId);
+  if (sourceLine) await checkStock('confirmed receipt', 0, 5);
   assert.equal(
     first.readBack?.values[ns + 'derived_state_field.machine.' + receipt],
     ns + 'state.' + receipt + '_received',
@@ -429,6 +519,62 @@ export async function staffFreshInflow(
     'a received line remained editable',
   );
   if (sourceLine) {
+    await checkStock('retried receipt', 0, 5);
+    // A zero balance from silently closing the request would also project
+    // five. Verify that the original plan still participates in the list.
+    const request = await entry.run({}, (view) =>
+      queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: ns + 'query.' + source + '_get',
+        arguments: {
+          recordId: origin,
+          [ns + 'parameter.' + source + '_get_legal_entity_scope']: f.company,
+        },
+      }),
+    );
+    assert.equal(request.records[0]?.recordId, origin);
+    assert.equal(
+      request.records[0]?.values[ns + 'derived_state_field.machine.' + source],
+      ns + 'state.' + source + '_open',
+      'the receipt closed the source to remove it from On order',
+    );
+    // Removing either read must withhold the entire figure, even if the
+    // source and the physical inventory are otherwise visible.
+    for (const dependency of [receipt, line]) {
+      const permission = ns + 'permission.' + dependency + '_read';
+      const revoke = async (block: boolean) => {
+        const changed = await pool.query(
+          `UPDATE platform.current_policy_permission_grants g
+            SET revoked_at=CASE WHEN $4::boolean THEN now() ELSE NULL END
+            FROM platform.current_policy_roles r
+            WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+              AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+              AND g.permission_id=$3`,
+          [tenantId, environmentId, permission, block],
+        );
+        assert.equal(changed.rowCount, 1);
+      };
+      await revoke(true);
+      try {
+        const denied = await stockList();
+        assert.match(
+          denied.html,
+          /data-diagnostic-code="QUERY_PERMISSION_DENIED"/u,
+          'supply planning without ' + permission,
+        );
+        assert.ok(
+          !denied.html.includes('data-record-id="' + item + '"'),
+          'denied stock list exposed the item',
+        );
+        assert.doesNotMatch(
+          denied.html,
+          /data-column-label="(?:On order|Projected)"/u,
+        );
+      } finally {
+        await revoke(false);
+      }
+    }
+    await checkStock('restored receipt access', 0, 5);
     assert.ok(first.readBack);
     await assert.rejects(
       reopen(first.readBack.revision),

@@ -10579,10 +10579,9 @@ interface FigureRelatedPlan {
   readonly quantityColumn: string;
 }
 
-interface FigureStockPlan {
+type FigureStockPlan = {
   readonly line: StorageEntity;
   readonly slip: StorageEntity;
-  readonly back: StorageEntity;
   readonly item: string;
   readonly origin: string;
   readonly parent: string;
@@ -10590,11 +10589,17 @@ interface FigureStockPlan {
   readonly slipHost: string;
   readonly slipState: string;
   readonly taken: string;
-  readonly backHost: string;
-  readonly backSlip: string;
-  readonly backState: string;
-  readonly returned: string;
-}
+} & (
+  | { readonly direction: 'supply' }
+  | {
+      readonly direction: 'demand';
+      readonly back: StorageEntity;
+      readonly backHost: string;
+      readonly backSlip: string;
+      readonly backState: string;
+      readonly returned: string;
+    }
+);
 
 /** One sum's parts: rows, their parent, related rows and what it adds. */
 interface FigureSumPlan {
@@ -10866,7 +10871,7 @@ function figurePartsPlanner(
     const invalid = (subject: string) =>
       refuse(
         subject,
-        'stock settlement must match the authorized line, issue and return bindings',
+        'stock settlement must match the authorized source line and stock actions',
       );
     if (
       !read ||
@@ -10887,12 +10892,10 @@ function figurePartsPlanner(
       return invalid(sum.rows.queryId);
     const line = entityOf(read.lineQueryId);
     const slip = entityOf(read.slipQueryId);
-    const back = entityOf(read.returnQueryId);
     if (
       line.entityId !== read.lineEntityId ||
       slip.entityId !== read.slipEntityId ||
-      back.entityId !== read.returnEntityId ||
-      ![rows.entity, within.parent, line, slip, back].every(
+      ![rows.entity, within.parent, line, slip].every(
         legalEntityReadScopeRequirement,
       )
     )
@@ -10931,10 +10934,9 @@ function figurePartsPlanner(
       within.parent.entityId,
       'parentScopedChild',
     );
-    return Object.freeze({
+    const movement = {
       line,
       slip,
-      back,
       item: link(read.lineItemRelationId, line, listedEntityId),
       origin: link(read.lineOriginRelationId, line, rows.entity.entityId),
       parent: link(
@@ -10952,6 +10954,19 @@ function figurePartsPlanner(
       slipHost: link(read.slipHostRelationId, slip, within.parent.entityId),
       slipState: state(slip, read.slipStateFieldId, read.takenState),
       taken: read.takenState,
+    };
+    if (read.direction === 'supply')
+      return Object.freeze({ ...movement, direction: read.direction });
+    const back = entityOf(read.returnQueryId);
+    if (
+      back.entityId !== read.returnEntityId ||
+      !legalEntityReadScopeRequirement(back)
+    )
+      return invalid(read.operationId);
+    return Object.freeze({
+      ...movement,
+      direction: read.direction,
+      back,
       backHost: link(read.returnHostRelationId, back, within.parent.entityId),
       backSlip: link(read.returnSlipRelationId, back, slip.entityId),
       backState: state(back, read.returnStateFieldId, read.returnedState),
@@ -11265,9 +11280,8 @@ function figureRelatedTotalSql(
 }
 
 /**
- * Match lineStockPosition: an issue counts for its original line only while
- * the item is unchanged. A confirmed full return cancels that particular
- * slip. A waiting or discarded document on either side contributes nothing.
+ * A posted receipt or issue counts against its own source line and item.
+ * A full return cancels that issue. A hold has no effect on either total.
  */
 function figureStockTotalSql(
   stock: FigureStockPlan,
@@ -11287,7 +11301,7 @@ function figureStockTotalSql(
        AND ${qualified(alias, entity.archive.archivedAtColumn)} IS NULL${sameCompanySql(alias, entity, rowsAlias, rows.entity)}${legalEntityReadScopeJoinConjunction(entity, readScope, values, alias)}`;
   const host = qualified(parentAlias, within.parent.recordIdentity.column);
   const issue = qualified(slip, stock.slip.recordIdentity.column);
-  return `(SELECT coalesce(sum(${qualified(line, stock.quantity)}),0)
+  const total = `(SELECT coalesce(sum(${qualified(line, stock.quantity)}),0)
       FROM north_star_module.${quoted(stock.line.physicalTableName)} AS ${quoted(line)}
       JOIN north_star_module.${quoted(stock.slip.physicalTableName)} AS ${quoted(slip)}
         ON ${issue} = ${qualified(line, stock.parent)}
@@ -11296,7 +11310,9 @@ function figureStockTotalSql(
        AND ${qualified(line, stock.origin)} = ${qualified(rowsAlias, rows.entity.recordIdentity.column)}
        AND ${qualified(line, stock.item)} = ${qualified(rowsAlias, rows.matchColumn)}
        AND ${qualified(slip, stock.slipHost)} = ${host}
-       AND ${qualified(slip, stock.slipState)} = ${parameter(values, stock.taken)}::text
+       AND ${qualified(slip, stock.slipState)} = ${parameter(values, stock.taken)}::text`;
+  if (stock.direction === 'supply') return total + ')';
+  return `${total}
        AND NOT EXISTS (
          SELECT 1 FROM north_star_module.${quoted(stock.back.physicalTableName)} AS ${quoted(back)}
           WHERE ${scoped(back, stock.back)}

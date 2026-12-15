@@ -20,6 +20,7 @@ import {
 } from '../../canonical-model/src/work-log.js';
 import {
   ITEM_FLOW_SURFACE_READER,
+  RECEIVED_STOCK_SURFACE_READER,
   SETTLED_STOCK_SURFACE_READER,
 } from '../../canonical-model/src/item-flow.js';
 import { coupledScenarios } from './coupled-record-witness.js';
@@ -2097,6 +2098,25 @@ function surfaceManifestPayload(
       )?.figures?.sums.some((sum) => sum.settledStock !== undefined),
     )
       ? SETTLED_STOCK_SURFACE_READER
+      : 0,
+    original.surfaces.some((surface) =>
+      (
+        ('list' in surface ? surface.list : undefined) as
+          SurfaceList | undefined
+      )?.figures?.sums.some(
+        (sum) =>
+          sum.settledStock !== undefined &&
+          original.operations.some(
+            (op) =>
+              op.operationId === sum.settledStock &&
+              'documentPosting' in op &&
+              op.documentPosting &&
+              'effect' in op.documentPosting &&
+              op.documentPosting.effect === 'receive',
+          ),
+      ),
+    )
+      ? RECEIVED_STOCK_SURFACE_READER
       : 0,
     // BOM-5: a List figure matching its rows through a link, or subtracting
     // a settled number of the row's own (item flows on the stock Lists).

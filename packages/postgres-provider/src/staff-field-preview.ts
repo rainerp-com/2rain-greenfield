@@ -259,6 +259,8 @@ export function staffFieldPreview(
         }
       if (target.document?.stock === 'receiveAgainstLines' && !originReadable)
         return { status: 'invalid' as const, entityLabel, ...choices };
+      if (target.document?.stock === 'receiveAgainstSupply' && !originReadable)
+        return { status: 'invalid' as const, entityLabel, ...choices };
       if (target.document?.stock === 'receive' && !locationReadable)
         return { status: 'invalid' as const, entityLabel, ...choices };
       if (
@@ -374,6 +376,8 @@ export function staffFieldPreview(
           ? STAFF_STOCK_PLANS.filter((plan) => {
               if (plan === 'receive' && !locationReadable) return false;
               if (plan === 'receiveAgainstLines' && !originReadable)
+                return false;
+              if (plan === 'receiveAgainstSupply' && !originReadable)
                 return false;
               if (plan === 'demandAndTakeWithCost' && !canValue) return false;
               if (target.document?.stock === plan) return true;

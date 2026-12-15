@@ -2429,7 +2429,14 @@ function itemFlowSentences(from: DiffDefinition, to: DiffDefinition): string[] {
         .map((state) => `“${String(state.label)}”`)
         .join(', ');
       const now = before.has(flow.figureId) ? 'now count' : 'count';
-      return `${lines} of "${record}" ${now} toward stock planning as ${flow.direction === 'demand' ? 'demand (Committed)' : 'supply (On order)'} on Stock by item and the Buying worklist while the ${record.toLowerCase()} is ${states}${flow.settledStockOperationId ? ', less confirmed issues on each line until they are returned' : flow.settledFieldId ? ', less what each line records as done' : ''}.`;
+      const deduction = flow.settledStockOperationId
+        ? flow.direction === 'supply'
+          ? ', less confirmed receipts on each line. Marking a receipt ready keeps the full outstanding quantity on order'
+          : ', less confirmed issues on each line until they are returned'
+        : flow.settledFieldId
+          ? ', less what each line records as done'
+          : '';
+      return `${lines} of "${record}" ${now} toward stock planning as ${flow.direction === 'demand' ? 'demand (Committed)' : 'supply (On order)'} on Stock by item and the Buying worklist while the ${record.toLowerCase()} is ${states}${deduction}.`;
     });
 }
 
