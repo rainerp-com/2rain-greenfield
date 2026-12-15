@@ -1,6 +1,6 @@
 # BUILDER-STOCK-BILL-MATCH-1 — Check a payable against its own stock columns
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #318](https://github.com/rainerp-com/2rain-greenfield/pull/318) at `e3ba15bca`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49520189350).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49497263655
 
 ## Claims
