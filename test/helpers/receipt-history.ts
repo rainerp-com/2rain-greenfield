@@ -178,8 +178,40 @@ export async function checkReceiptHistory(
       absent,
       'the bill accepted duplicate movements',
     );
-    const recheck = (recordId = request.recordId) =>
-      recheckStoredPayable(client, { ...request, recordId });
+    assert.ok(request.orderAccountRelationId);
+    const payable = {
+      entityId: request.rule.entityId,
+      orderUnitPriceFieldId: request.rule.order.unitPriceFieldId,
+      orderAccountRelationId: request.orderAccountRelationId,
+    };
+    const recheck = (
+      recordId = request.recordId,
+      expectedRevision = request.expectedRevision,
+      expectedComparisonDigest?: string,
+    ) =>
+      recheckStoredPayable(client, {
+        ...(expectedComparisonDigest !== undefined && {
+          expectedComparisonDigest,
+        }),
+        companyId: request.companyId,
+        releaseId: request.releaseId,
+        pointerId: request.pointerId,
+        fence: request.fence,
+        expectedRevision,
+        payable,
+        recordId,
+      });
+    await assert.rejects(
+      recheckStoredPayable(client, {
+        ...request,
+        payable: {
+          ...payable,
+          orderUnitPriceFieldId: request.rule.order.quantityFieldId,
+        },
+      }),
+      /MATCH_RULE_INVALID/u,
+      'the recheck trusted a supplied rule over an invalid source choice',
+    );
     const history = async () =>
       (
         await client.query(
@@ -199,7 +231,7 @@ export async function checkReceiptHistory(
       'the recheck accepted another supplier',
     );
     await assert.rejects(
-      recheckStoredPayable(client, { ...request, expectedRevision: 2 }),
+      recheck(request.recordId, 2),
       /MATCH_DRAFT_STALE/u,
       'the recheck allowed an old revision',
     );
@@ -213,22 +245,41 @@ export async function checkReceiptHistory(
       1,
       'the credit was already locked',
     );
-    const beforeSplit = await recheck(drafts.split);
+    // Verify the actual lock and absence of writes even if the result
+    // refuses a missing lock witness. A refusal alone proves neither.
+    const beforeSplit = await recheck(drafts.split).finally(async () => {
+      await assert.rejects(
+        probeLock(),
+        { code: '55P03' },
+        'the saved payable did not lock its receipt',
+      );
+      assert.deepEqual(
+        await history(),
+        beforeRecheck,
+        'the recheck recorded a new preview',
+      );
+    });
+
     assert.ok(
       beforeSplit.ok &&
         beforeSplit.outcome === 'held' &&
         beforeSplit.expectedTotalMinor === 1599n,
       'the bill check lost the price hold or the original balance',
     );
-    await assert.rejects(
-      probeLock(),
-      { code: '55P03' },
-      'the saved payable did not lock its receipt',
+    assert.match(
+      beforeSplit.comparisonDigest,
+      /^[a-f0-9]{64}$/u,
+      'missing locked comparison identity',
     );
     assert.deepEqual(
-      await history(),
-      beforeRecheck,
-      'the recheck recorded a new preview',
+      await recheck(drafts.split, undefined, beforeSplit.comparisonDigest),
+      beforeSplit,
+      'an unchanged review lost its hold',
+    );
+    await assert.rejects(
+      recheck(drafts.split, undefined, ''),
+      /MATCH_COMPARISON_STALE/u,
+      'accepted an empty comparison identity',
     );
     const first = randomUUID();
     const original = await claim(first);
@@ -254,6 +305,25 @@ export async function checkReceiptHistory(
       'rounded an unrepresentable settlement',
     );
     const prior = await settle(original, line, '1', 400);
+    // This settlement changes the balance from 5 / 2000 to 4 / 1600.
+    // The 3.998-unit bill still costs 1599 cents on the same movement.
+    const reduced = await recheck(drafts.split);
+    assert.ok(reduced.ok);
+    assert.equal(
+      reduced.varianceDigest,
+      beforeSplit.varianceDigest,
+      'the unchanged price comparison moved',
+    );
+    assert.notEqual(
+      reduced.comparisonDigest,
+      beforeSplit.comparisonDigest,
+      'ignored a changed receipt balance at the same price',
+    );
+    await assert.rejects(
+      recheck(drafts.split, undefined, beforeSplit.comparisonDigest),
+      /MATCH_COMPARISON_STALE/u,
+      'reused a review after the open balance changed',
+    );
     await refuse(
       () => settle(original, line, '0.1', 40),
       /unique constraint/u,
@@ -297,6 +367,11 @@ export async function checkReceiptHistory(
       partial.ok && partial.expectedTotalMinor === 1600n,
       'lost the stored receipt cents across earlier splits',
     );
+    await assert.rejects(
+      recheck(drafts.split, undefined, beforeSplit.comparisonDigest),
+      /MATCH_COMPARISON_STALE/u,
+      'accepted a superseded receipt review',
+    );
     const spent = await recheck();
     assert.ok(
       !spent.ok && spent.code === 'MATCH_QUANTITY_OVER_CAP',
@@ -306,6 +381,11 @@ export async function checkReceiptHistory(
     assert.ok(
       held.ok && held.outcome === 'held',
       'the fresh check cleared a held bill',
+    );
+    assert.notEqual(
+      held.comparisonDigest,
+      beforeSplit.comparisonDigest,
+      'ignored changed clearing shares',
     );
     assert.equal(held.chargedTotalMinor, 1749n);
     assert.equal(
@@ -407,7 +487,7 @@ export async function checkReceiptHistory(
       );
     }
     assert.deepEqual(
-      await recheck(drafts.split),
+      await recheck(drafts.split, undefined, beforeSplit.comparisonDigest),
       beforeSplit,
       'exact void did not restore the saved bill check',
     );

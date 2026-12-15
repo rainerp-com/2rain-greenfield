@@ -5,7 +5,6 @@ import { recheckStoredPayable } from '../../packages/postgres-provider/src/store
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
 import { publishInflowDesign } from '../helpers/staff-fresh-inflow.js';
-import { previewReceiptCharge } from '../helpers/builder-incoming-match.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   planGrant,
@@ -18,6 +17,12 @@ import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
 test('a signed-in owner publishes a payable against an existing priced receipt', async () => {
   const ns = 'northstar.app:';
   const name = 'custom_supplier_bill';
+  const comparison = {
+    orderAccountRelationId: ns + 'relation.custom_source_requests_supplier',
+    orderUnitPriceFieldId: ns + 'field.custom_source_requests_lines_unit_rate',
+  };
+  const selection =
+    comparison.orderAccountRelationId + '|' + comparison.orderUnitPriceFieldId;
   const account = ns + 'entity.party';
   const product = ns + 'entity.item';
   await withStaffBrowser(
@@ -69,6 +74,10 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         /name="chargePrefix"/u,
         'no signed-in receipt bill choice',
       );
+      assert.ok(
+        opened.html.includes('value="' + selection + '"'),
+        'missing the request source option',
+      );
       const form = new URLSearchParams({
         _csrf: csrf(handle),
         previewBase: field(opened.html, 'previewBase'),
@@ -77,6 +86,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         chargeAccount: account,
         chargeProduct: product,
         chargePrefix: 'SB',
+        chargeComparison: selection,
       });
       const altered = (key: string, value: string) => {
         const other = new URLSearchParams(form);
@@ -89,13 +99,36 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         422,
         'accepted an unrelated supplier type',
       );
+      assert.equal(
+        (
+          await altered(
+            'chargeComparison',
+            comparison.orderAccountRelationId +
+              '|' +
+              ns +
+              'field.custom_arrivals_lines_unit_cost',
+          )
+        ).status,
+        422,
+        'offered a price from another document',
+      );
       const preview = await visit(builder, form);
       assert.equal(preview.status, 200, 'receipt bill preview refused');
       assert.match(
         preview.html,
         /Companies using stock accounting cannot post these lines to Expense/u,
       );
+      assert.equal(
+        field(preview.html, 'chargeComparison'),
+        selection,
+        'lost sources after preview',
+      );
       form.set('previewSave', field(preview.html, 'previewSave'));
+      assert.equal(
+        (await altered('chargeComparison', '')).status,
+        409,
+        'removed sources after preview',
+      );
       assert.equal(
         (await altered('chargePrefix', 'AB')).status,
         409,
@@ -107,7 +140,20 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       form.delete('previewSave');
       form.set('previewReview', token);
       assert.equal(
-        (await altered('chargePrefix', '')).status,
+        field(saved.html, 'chargeComparison'),
+        selection,
+        'lost sources after save',
+      );
+      assert.equal(
+        (await altered('chargeComparison', '')).status,
+        409,
+        'removed sources after save',
+      );
+      const ordinary = new URLSearchParams(form);
+      ordinary.delete('chargePrefix');
+      ordinary.delete('chargeComparison');
+      assert.equal(
+        (await visit(builder, ordinary)).status,
         409,
         'changed payable into an editable charge',
       );
@@ -137,6 +183,11 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         terms.diff,
         /uses "Product" for the product, "Delivery" for the receipt and "Billed" for the quantity/u,
       );
+      assert.match(
+        terms.diff,
+        /supplier link "Supplier" and unit price "Unit rate"/iu,
+        'approval lost the selected comparison',
+      );
       const decision = await review.approve(
         terms.preparation,
         actor.principalId,
@@ -154,14 +205,12 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         'payable',
         'published a plain draft instead of a payable',
       );
-      const match = previewReceiptCharge(
-        definition,
-        path,
-        ns + 'relation.custom_source_requests_supplier',
-      );
-      assert.equal(
-        match.account?.charge,
-        ns + 'relation.custom_supplier_bill_supplier',
+      assert.deepEqual(
+        definition.openItemPostings?.find(
+          (o) => o.openItemEntityId === ns + 'entity.' + name,
+        )?.receiptComparison,
+        comparison,
+        'released different sources',
       );
       const grant = planGrant(f, published.permissions);
       for (const suffix of ['read', 'create', 'lines_read', 'lines_create'])
@@ -182,8 +231,27 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           product: ids.item,
         },
       );
-      // Re-read the persisted draft across the release change. The match
-      // rule is still supplied by the test, not installed by the owner.
+      const page = await visit(
+        '/?' +
+          new URLSearchParams({
+            surface: ns + 'surface.' + name + '_detail',
+            record: parent,
+            [ns + 'parameter.' + name + '_get_legal_entity_scope']: f.company,
+          }),
+      );
+      assert.equal(page.status, 200, 'could not open the saved bill');
+      assert.match(
+        page.html,
+        /Compare saved prices/u,
+        'the saved payable omitted the source comparison',
+      );
+      assert.match(
+        page.html,
+        /Receipt<\/th><td>5(?:\.0+)? EA<\/td><td>CAD 4(?:\.0+)?<\/td>/u,
+        'wrong receipt price on the saved payable',
+      );
+      // The internal recheck requires explicit source roles, independent
+      // of the read-only page. No test fixture builds the match rule.
       const db = await pool.connect();
       try {
         await db.query('BEGIN');
@@ -198,11 +266,9 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           companyId: f.company,
           recordId: parent,
           expectedRevision: 1,
-          rule: match.rule,
-          deliveryRelationId: match.link.sourceRelation,
-          measureId: match.measure.id,
-          orderAccountRelationId:
-            ns + 'relation.custom_source_requests_supplier',
+          payable: {
+            entityId: ns + 'entity.' + name,
+          },
         });
         assert.ok(
           checked.ok && checked.outcome === 'within',

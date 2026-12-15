@@ -1,5 +1,7 @@
 export {
   editableChargeTerms,
+  receiptPayableTerms,
+  type ChargeSourceChoice,
   chargeSourceView,
   type EditableChargeChoice,
 } from './editable-charge.js';

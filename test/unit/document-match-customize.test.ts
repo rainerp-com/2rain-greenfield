@@ -16,6 +16,7 @@ import {
   DOCUMENT_TOLERANCE_STORED_DEFAULT,
   matchPostedCharge,
   matchVariance,
+  bindOpenItems,
   normalizeApplicationPackage,
   previewPostedCharge,
   type DocumentMatchDeclaration,
@@ -2287,6 +2288,263 @@ test('a receipt payable draft composes priced lines and the guarded payable with
   );
   assert.ok(model.languageVersion === 'v6');
   const bill = ns + 'entity.custom_stock_costs';
+  const source = {
+    entityId: bill,
+    orderUnitPriceFieldId:
+      ns + 'field.custom_incoming_requests_lines_unit_rate',
+    orderAccountRelationId: ns + 'relation.custom_incoming_requests_supplier',
+  };
+  const comparison = {
+    orderAccountRelationId: source.orderAccountRelationId,
+    orderUnitPriceFieldId: source.orderUnitPriceFieldId,
+  };
+  const rateOnly = pricedReceiptSetup('incoming', false).receiptSource;
+  const plain = customization.draftReceiptPayable(
+    rateOnly,
+    'Stock costs',
+    choice,
+  );
+  assert.ok(plain, 'blocked the unset bill for an unpriced order');
+  const offered = customization
+    .staffChargeTargets(
+      rateOnly,
+      customization.staffLineReferenceTargets(rateOnly),
+    )
+    .find((o) => o.target === choice.target);
+  assert.ok(offered);
+  assert.equal(
+    offered.comparisons.length,
+    0,
+    'offered a rate without a request currency',
+  );
+  assert.equal(
+    customization.draftReceiptPayable(rateOnly, 'Stock costs', {
+      ...choice,
+      comparison,
+    }),
+    null,
+    'used the receipt currency for the order',
+  );
+  const withComparison = (options = comparison) =>
+    customization.draftReceiptPayable(receiptSource, 'Stock costs', {
+      ...choice,
+      comparison: options,
+    });
+  assert.equal(
+    withComparison({
+      ...comparison,
+      orderAccountRelationId: ns + 'relation.custom_stock_costs_supplier',
+    }),
+    null,
+    'accepted the bill link as an order input',
+  );
+  assert.equal(
+    withComparison({
+      ...comparison,
+      orderUnitPriceFieldId:
+        ns + 'field.custom_incoming_requests_lines_quantity',
+    }),
+    null,
+    'accepted quantity as the request rate',
+  );
+  assert.equal(
+    customization.receiptPayableTerms(model, { entityId: bill }),
+    null,
+    'inferred an unset source',
+  );
+  const configured = withComparison();
+  assert.ok(configured?.kind === 'changeSet', 'missing the configured bill');
+  const proposal = customization.preparePatchForRecording(configured);
+  const bound = apply(proposal);
+  assert.ok(
+    bound.status === 'applied',
+    JSON.stringify(bound.status === 'applied' ? [] : bound),
+  );
+  const installed = normalizeApplicationPackage(
+    bound.authored as V6AuthoredApplicationPackage,
+  );
+  assert.ok(installed.languageVersion === 'v6');
+  assert.deepEqual(
+    installed.openItemPostings?.find((p) => p.openItemEntityId === bill)
+      ?.receiptComparison,
+    comparison,
+    'missing the approved order inputs',
+  );
+  const approval = customization.renderReleaseDiff({
+    diff: { changes: [] } as never,
+    storage: [],
+    from: normalizeApplicationPackage(
+      receiptSource,
+    ) as unknown as customization.DiffDefinition,
+    to: installed as unknown as customization.DiffDefinition,
+  }).text;
+  assert.match(
+    approval,
+    /supplier link "Supplier" and unit price "Unit rate"/iu,
+    'approval omitted the selected request roles',
+  );
+  assert.equal(bindOpenItems(installed).status, 'bound');
+  for (const bad of [
+    {
+      ...comparison,
+      orderAccountRelationId: ns + 'relation.custom_stock_costs_supplier',
+    },
+    {
+      ...comparison,
+      orderUnitPriceFieldId: ns + 'field.custom_stock_costs_lines_price',
+    },
+  ]) {
+    assert.notEqual(
+      bindOpenItems({
+        ...installed,
+        openItemPostings: (installed.openItemPostings ?? []).map((o) =>
+          o.openItemEntityId === bill ? { ...o, receiptComparison: bad } : o,
+        ),
+      }).status,
+      'bound',
+      'bound inputs from another record',
+    );
+  }
+  const verified = customization.pinCompiledPostings(proposal, installed);
+  assert.ok(verified?.kind === 'changeSet');
+  assert.ok(
+    customization.matchesLinkedDocument(receiptSource, verified),
+    'review refused the configured bill',
+  );
+  assert.equal(
+    customization.matchesLinkedDocument(receiptSource, {
+      ...verified,
+      patches: verified.patches.map((m) =>
+        m.kind === 'declareOpenItemPosting'
+          ? { ...m, receiptComparison: undefined }
+          : m,
+      ),
+    }),
+    false,
+    'removed the source from a pinned bill',
+  );
+  const terms = customization.receiptPayableTerms(model, source);
+  assert.ok(terms, 'the published payable lacked a comparison');
+  assert.equal(
+    terms.rule.matchId,
+    ns + 'match.custom_stock_costs',
+    'the comparison used a different identity',
+  );
+  assert.equal(
+    terms.rule.toleranceSettingId,
+    ns + 'setting.custom_stock_costs_match_tolerance',
+    'the wrong tolerance setting was selected',
+  );
+  assert.equal(
+    terms.rule.deciderPermissionId,
+    ns + 'permission.custom_stock_costs_action_issue',
+    'the comparison used a different decision permission',
+  );
+  assert.equal(
+    terms.account.charge,
+    ns + 'relation.custom_stock_costs_supplier',
+  );
+  assert.equal(terms.account.order, source.orderAccountRelationId);
+  assert.equal(
+    terms.productRelationId,
+    ns + 'relation.custom_stock_costs_lines_product',
+  );
+  assert.equal(terms.rule.order.unitPriceFieldId, source.orderUnitPriceFieldId);
+  assert.equal(
+    terms.rule.line.unitPriceFieldId,
+    ns + 'field.custom_stock_costs_lines_price',
+  );
+  assert.equal(
+    customization.editableChargeTerms(model, source),
+    null,
+    'the payable became a plain charge',
+  );
+  assert.equal(
+    customization.receiptPayableTerms(model, {
+      ...source,
+      orderAccountRelationId: terms.account.charge,
+    }),
+    null,
+    'accepted a bill reference as the order supplier',
+  );
+  assert.equal(
+    customization.receiptPayableTerms(model, {
+      ...source,
+      orderUnitPriceFieldId: terms.rule.order.quantityFieldId,
+    }),
+    null,
+    'accepted ordered quantity as the rate',
+  );
+  assert.equal(
+    customization.receiptPayableTerms(model, {
+      ...source,
+      orderUnitPriceFieldId: ns + 'field.custom_incoming_requests_lines_amount',
+    }),
+    null,
+    'accepted the amount as the rate',
+  );
+  assert.equal(
+    customization.chargeSourceView(model, bill)?.terms.account.order,
+    source.orderAccountRelationId,
+    'the unambiguous payable lacked its saved price comparison',
+  );
+  const rate = model.fields.find(
+    (f) => f.fieldId === source.orderUnitPriceFieldId,
+  );
+  assert.ok(rate);
+  const extra = {
+    ...rate,
+    fieldId: CanonicalIdSchema.parse(
+      ns + 'field.custom_incoming_requests_lines_other_rate',
+    ),
+  };
+  const ambiguous = { ...model, fields: [...model.fields, extra] };
+  const twoRates = {
+    ...installed,
+    fields: [...installed.fields, { ...extra, label: 'Other rate' }],
+  };
+  assert.equal(
+    customization.chargeSourceView(twoRates, bill)?.terms.rule.order
+      .unitPriceFieldId,
+    source.orderUnitPriceFieldId,
+    'the saved selection was lost on display',
+  );
+  assert.equal(
+    customization.receiptPayableTerms(twoRates, { entityId: bill })?.rule.order
+      .unitPriceFieldId,
+    source.orderUnitPriceFieldId,
+    'the saved selection was lost on recheck',
+  );
+  assert.equal(
+    customization.receiptPayableTerms(twoRates, {
+      ...source,
+      orderUnitPriceFieldId: extra.fieldId,
+    }),
+    null,
+    'overrode the released request rate',
+  );
+  assert.equal(
+    customization.chargeSourceView(ambiguous, bill),
+    null,
+    'a payable guessed between two rates',
+  );
+  assert.equal(
+    customization.receiptPayableTerms(ambiguous, {
+      ...source,
+      orderUnitPriceFieldId: extra.fieldId,
+    })?.rule.order.unitPriceFieldId,
+    extra.fieldId,
+    'the explicitly selected rate was ignored',
+  );
+  assert.equal(
+    customization.receiptPayableTerms(
+      { ...model, openItemPostings: [] },
+      source,
+    ),
+    null,
+    'accepted a bill without the stock binding',
+  );
+
   const posting = model.openItemPostings?.find(
     (p) => p.openItemEntityId === bill,
   );

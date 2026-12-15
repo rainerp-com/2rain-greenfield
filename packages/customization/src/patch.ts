@@ -536,6 +536,12 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
         receiptLink: canonicalId,
       })
       .optional(),
+    receiptComparison: z
+      .strictObject({
+        orderAccountRelationId: canonicalId,
+        orderUnitPriceFieldId: canonicalId,
+      })
+      .optional(),
     shape: postingShape
       .extend({ ruleId: canonicalId, lineRoleFieldId: canonicalId.nullable() })
       .optional(),

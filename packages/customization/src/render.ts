@@ -136,6 +136,9 @@ export interface DiffDefinition extends LayoutDefinition {
     | readonly {
         id: string;
         openItemEntityId: string;
+        receiptComparison?:
+          | { orderAccountRelationId: string; orderUnitPriceFieldId: string }
+          | undefined;
         counterRole: {
           defaultRoleId: string;
           allowedRoleIds: readonly string[];
@@ -645,6 +648,16 @@ export function renderReleaseDiff(input: {
     ) {
       const label = relationLabels(to);
       const stock = roles.stockLines;
+      if (rule.receiptComparison) {
+        const comparison = rule.receiptComparison;
+        lines.push(
+          'Compare the original request using supplier link "' +
+            label(comparison.orderAccountRelationId) +
+            '" and unit price "' +
+            fieldLabel(to, comparison.orderUnitPriceFieldId) +
+            '". This comparison does not approve a match.',
+        );
+      }
       lines.push(
         `${entityLabel(to, rule.openItemEntityId)} uses "${label(stock.itemFieldId)}" for the product, "${label(stock.receiptLink)}" for the receipt and "${fieldLabel(to, stock.quantityFieldId)}" for the quantity.`,
         'The default account is Expense. Companies using stock accounting cannot post stock lines to Expense.',

@@ -155,6 +155,7 @@ const chargeFields = () => ({
 // can own the second allocation. No progress is installed on the bill.
 export function pricedReceiptSetup(
   flow: 'incoming' | 'staff' | 'staffWithSupplier' = 'incoming',
+  requestAmount = true,
 ) {
   const staff = flow !== 'incoming';
   const location = ns + 'entity.location';
@@ -174,7 +175,9 @@ export function pricedReceiptSetup(
         columns: [
           { label: 'Unit', format: 'shortCode' },
           { label: 'Unit rate', format: 'exactDecimal' },
-          { label: 'Amount', format: 'money' },
+          ...(requestAmount
+            ? [{ label: 'Amount', format: 'money' as const }]
+            : []),
         ],
         ...(flow !== 'staff' && {
           headerReference: { label: 'Supplier', target: ns + 'entity.party' },
