@@ -325,7 +325,21 @@ async function evaluateStoredCharge(
     credits: lockedCredits,
     shares: checked.baseDistribution.shares,
   });
-  return { ...checked, comparisonDigest };
+  if (!account || !product || !('issueOperationId' in preview))
+    throw new Error('MATCH_PAYABLE_BINDING_REQUIRED');
+  return {
+    ...checked,
+    comparisonDigest,
+    issueOperationId: preview.issueOperationId,
+    supplierId: ref(charge, account.charge),
+    sourceLines: lines.map((line) => ({
+      lineId: line.recordId,
+      revision: line.revision,
+      productId: ref(line, product),
+      orderLineId: ref(line, rule.order.relationId),
+      receiptLineId: ref(line, link.sourceRelation),
+    })),
+  };
 }
 
 interface Comparison extends AdmittingGeneration {
