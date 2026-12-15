@@ -1628,6 +1628,87 @@ test('editable charge terms follow the selected request and never stand in for i
     'a logical money quantity',
   );
   refuse({ ...model, entities: revised.entities }, 'a reported money quantity');
+  for (const [id, owner, role] of [
+    [terms.rule.line.unitPriceFieldId, entityId + '_lines', 'charge rate'],
+    [rate, terms.source.orderLineEntityId, 'order rate'],
+  ] as const) {
+    refuse(
+      {
+        ...model,
+        logicalFields: [
+          ...(model.logicalFields ?? []),
+          {
+            fieldId: id,
+            entityId: owner,
+            schemaVersion: 'v6',
+            logicalType: 'money',
+          },
+        ],
+      },
+      'a monetary ' + role,
+    );
+    refuse(
+      {
+        ...model,
+        entities: model.entities.map((e) => {
+          if (e.entityId !== owner) return e;
+          const amounts = e.reportSource?.amounts ?? [];
+          assert.ok(amounts[0]);
+          return {
+            ...e,
+            reportSource: {
+              ...e.reportSource,
+              amounts: [...amounts, { ...amounts[0], fieldId: id }],
+            },
+          };
+        }),
+      },
+      'a reported ' + role,
+    );
+  }
+  refuse(
+    {
+      ...model,
+      logicalFields: [
+        ...(model.logicalFields ?? []),
+        {
+          fieldId: billed,
+          entityId: entityId + '_lines',
+          schemaVersion: 'v6',
+          logicalType: 'quantity',
+          unitLabel: 'kg',
+        },
+      ],
+    },
+    'a second unit on the billed quantity',
+  );
+  const pricedAsMoney = {
+    ...original,
+    logicalFields: logical.map((f) =>
+      f.fieldId === billed
+        ? { ...f, fieldId: terms.rule.line.unitPriceFieldId }
+        : f,
+    ),
+    entities: monetary.map((e) =>
+      e.entityId !== entityId + '_lines'
+        ? e
+        : {
+            ...e,
+            reportSource: {
+              ...e.reportSource,
+              amounts: e.reportSource!.amounts!.map((a) =>
+                a.fieldId === billed
+                  ? { ...a, fieldId: terms.rule.line.unitPriceFieldId }
+                  : a,
+              ),
+            },
+          },
+    ),
+  };
+  refuse(
+    normalizeApplicationPackage(pricedAsMoney as V6AuthoredApplicationPackage),
+    'a price with a separate currency declaration',
+  );
   refuse(
     { ...model, derivedDecimals: [{ fieldId: rate }] },
     'a computed order price',

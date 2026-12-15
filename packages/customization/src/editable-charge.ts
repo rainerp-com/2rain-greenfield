@@ -129,6 +129,15 @@ export function editableChargeTerms(
     model.logicalFields?.some(
       (f) => f.fieldId === id && f.logicalType === 'currencyCode',
     );
+  // The form supplies the unit and currencies separately. None of the
+  // raw inputs may carry its own currency or a fixed unit instead.
+  const plain = (id: string) =>
+    !model.logicalFields?.some(
+      (f) => f.fieldId === id && f.logicalType !== 'decimal',
+    ) &&
+    !model.entities.some((e) =>
+      e.reportSource?.amounts?.some((a) => a.fieldId === id),
+    );
   const orderCurrency = field(source.orderEntityId, 'Currency');
   if (
     !currency(entityId, currencyFieldId) ||
@@ -139,12 +148,9 @@ export function editableChargeTerms(
     money.via[0] !== parent.relationId ||
     stored(line, unitFieldId)?.kind !== 'textFieldType' ||
     !decimal(line, quantityFieldId, 29, 9) ||
-    model.logicalFields?.some(
-      (f) => f.fieldId === quantityFieldId && f.logicalType === 'money',
-    ) ||
-    model.entities.some((e) =>
-      e.reportSource?.amounts?.some((a) => a.fieldId === quantityFieldId),
-    ) ||
+    !plain(quantityFieldId) ||
+    !plain(unitPriceFieldId) ||
+    !plain(orderUnitPriceFieldId) ||
     !decimal(line, amountFieldId, 18, 2) ||
     !decimal(line, unitPriceFieldId, 38, 18) ||
     orderUnitPriceFieldId === source.orderQuantityFieldId ||
