@@ -261,6 +261,11 @@ export function staffFieldPreview(
         return { status: 'invalid' as const, entityLabel, ...choices };
       if (target.document?.stock === 'receiveAgainstSupply' && !originReadable)
         return { status: 'invalid' as const, entityLabel, ...choices };
+      if (
+        target.document?.stock === 'receiveAgainstSupplyWithCost' &&
+        !originReadable
+      )
+        return { status: 'invalid' as const, entityLabel, ...choices };
       if (target.document?.stock === 'receive' && !locationReadable)
         return { status: 'invalid' as const, entityLabel, ...choices };
       if (
@@ -378,6 +383,11 @@ export function staffFieldPreview(
               if (plan === 'receiveAgainstLines' && !originReadable)
                 return false;
               if (plan === 'receiveAgainstSupply' && !originReadable)
+                return false;
+              if (
+                plan === 'receiveAgainstSupplyWithCost' &&
+                (!originReadable || !canValue)
+              )
                 return false;
               if (plan === 'demandAndTakeWithCost' && !canValue) return false;
               if (target.document?.stock === plan) return true;

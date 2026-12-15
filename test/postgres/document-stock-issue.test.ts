@@ -1,4 +1,4 @@
-// postgres-suite: postgres-34 (estimate 75 s)
+// postgres-suite: postgres-34 (estimate 105 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -24,6 +24,7 @@ import {
   purchaseOrder,
   onHand as postedQuantity,
 } from '../agent/arrange.js';
+import { actualReceiptBooks } from '../helpers/actual-receipt-books.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 
 test(
@@ -827,10 +828,8 @@ test(
     ),
 );
 
-test(
-  'a fresh priced receipt freezes its reviewed cost and funds the next moving average issue',
-  { timeout: 600_000 },
-  async () =>
+function actualReceiptScenario(enrolled: boolean) {
+  return async () =>
     withStockDocuments(
       false,
       async ({
@@ -848,6 +847,7 @@ test(
         const draft = async (
           { name, block }: Pick<typeof f, 'name' | 'block'>,
           quantity: string,
+          unitCost = '4',
         ) => {
           const id = randomUUID();
           const line = randomUUID();
@@ -873,7 +873,7 @@ test(
                 ns + 'option.' + name + '_line_side_debit',
               [block.roles.quantity]: quantity,
               [block.roles.unit]: 'EA',
-              ...(block.roles.unitCost && { [block.roles.unitCost]: '4' }),
+              ...(block.roles.unitCost && { [block.roles.unitCost]: unitCost }),
             },
             relations: {
               [block.lines.relation]: id,
@@ -891,7 +891,31 @@ test(
           return { id, line };
         };
         const source = await draft(f, '5');
+        const books = enrolled
+          ? await actualReceiptBooks(pool, scope)
+          : undefined;
+        if (books) {
+          await assert.rejects(
+            review(source.id),
+            { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
+            'receipt review bypassed route setup',
+          );
+          await books.enable(f.operation.operationId);
+        }
         const ready = await review(source.id);
+        if (books) {
+          assert.match(
+            ready.review.summary,
+            /Debit inventory and credit the accrued liability for goods received but not yet billed\. This creates no supplier bill\. Closed books or inactive accounts hold the journal\./u,
+            'receipt review omitted the inventory debit and clearing credit',
+          );
+          assert.doesNotMatch(ready.review.summary, /cost of sales/iu);
+        } else {
+          assert.doesNotMatch(
+            ready.review.summary,
+            /Debit inventory|accrued liability/u,
+          );
+        }
         assert.match(
           ready.review.summary,
           /^Receive stock at actual cost effective /u,
@@ -1031,6 +1055,10 @@ test(
         const issue = f.take!;
         const use = await draft(issue, '2');
         const op = issue.operation.operationId;
+        if (books) {
+          await books.check(source, item, f.block.header.entity);
+          await books.enableIssue(op);
+        }
         const reviewed = await review(use.id, op);
         assert.deepEqual(
           reviewed.review.rows[0]?.slice(-3),
@@ -1065,9 +1093,43 @@ test(
           ],
           'the remaining three units must carry exactly CAD 12',
         );
+
+        if (books) {
+          await books.check(source, item, f.block.header.entity, use);
+          const free = await draft(f, '1', '0');
+          const noValue = await review(free.id);
+          assert.match(
+            noValue.review.summary,
+            /The rounded value is zero\. Record stock without a journal entry or supplier bill\./u,
+            'a free receipt promised a journal',
+          );
+          assert.equal((await post(noValue)).outcome, 'succeeded');
+          await books.checkUnposted(free, true);
+          assert.equal(await postedQuantity(world, item, location), 4);
+          await books.check(source, item, f.block.header.entity, use);
+          await books.close();
+          const held = await draft(f, '1');
+          const pending = await review(held.id);
+          assert.equal((await post(pending)).outcome, 'succeeded');
+          await books.checkUnposted(held, false);
+          assert.equal(await postedQuantity(world, item, location), 5);
+          await books.check(source, item, f.block.header.entity, use, true);
+        }
       },
       true,
-      false,
+      enrolled ? 'enrol' : false,
       'receive',
-    ),
+    );
+}
+
+test(
+  'a fresh priced receipt freezes its reviewed cost and funds the next moving average issue',
+  { timeout: 600_000 },
+  actualReceiptScenario(false),
+);
+
+test(
+  'an enabled priced receipt books one clearing credit and funds a reconciled issue',
+  { timeout: 600_000 },
+  actualReceiptScenario(true),
 );

@@ -557,8 +557,6 @@ export function renderReleaseDiff(input: {
   // Describe the compiled quantities and dependencies, never the draft.
   // An owner label can itself contain “ plus ” or “ minus ”. Double the
   // delimiters so one name cannot read as several contributing records.
-  const quoteProgress = (label: string) =>
-    '“' + label.replace(/[“”]/gu, '$&$&') + '”';
   const progressLinks = to.progressLinks ?? [];
   const progressLabel = progressLinks.length ? relationLabels(to) : String;
   const transitionLabel = (id: unknown) =>
@@ -2440,6 +2438,9 @@ function itemFlowSentences(from: DiffDefinition, to: DiffDefinition): string[] {
     });
 }
 
+const quoteProgress = (label: string) =>
+  '“' + label.replace(/[“”]/gu, '$&$&') + '”';
+
 function lineStockSentences(
   from: DiffDefinition,
   to: DiffDefinition,
@@ -2448,7 +2449,8 @@ function lineStockSentences(
   for (const operation of to.operations ?? []) {
     const block = operation.documentPosting as Json | undefined;
     if (
-      block?.bindingVersion === 'documentStock/v4' &&
+      (block?.bindingVersion === 'documentStock/v4' ||
+        block?.bindingVersion === 'documentStock/v5') &&
       block.effect === 'receive' &&
       !(from.operations ?? []).some(
         (o) => o.operationId === operation.operationId,
@@ -2457,8 +2459,16 @@ function lineStockSentences(
       const header = (block.header as Json).entity;
       const label =
         to.entities.find((e) => e.entityId === header)?.label ?? header;
+      const roleLabel = (role: 'unitCost' | 'currency') => {
+        const id = (block.roles as Json)[role];
+        return String(
+          to.fields.find((field) => field.fieldId === id)?.label ?? id,
+        );
+      };
       out.push(
-        `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location without a cost or journal entry.`,
+        block.bindingVersion === 'documentStock/v5'
+          ? `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location. Each line uses its ${quoteProgress(roleLabel('unitCost'))} and the document ${quoteProgress(roleLabel('currency'))} for stock valuation. By default, confirmation records stock without creating a supplier bill or journal entry. With stock accounting, an administrator must enable this action for the published version. Confirmation debits inventory and credits the accrued liability for unbilled goods in one supported currency. Lines with zero booked value have no journal entries. Closed books or inactive accounts hold the journal. No supplier bill is created.`
+          : `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location without a cost or journal entry.`,
       );
       continue;
     }

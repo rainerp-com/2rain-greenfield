@@ -321,8 +321,9 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-87', 'postgres', 'test:postgres:87'),
   postgresSuiteProducer('postgres-88', 'postgres', 'test:postgres:88'),
   postgresSuiteProducer('postgres-89', 'postgres', 'test:postgres:89'),
-  // LIST-SEARCH-TYPO-T1: shard 90.
   postgresSuiteProducer('postgres-90', 'postgres', 'test:postgres:90'),
+  // LIST-SEARCH-TYPO-T1: shard 91.
+  postgresSuiteProducer('postgres-91', 'postgres', 'test:postgres:91'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

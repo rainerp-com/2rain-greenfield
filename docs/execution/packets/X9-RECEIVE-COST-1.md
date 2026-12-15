@@ -1,6 +1,6 @@
 # X9-RECEIVE-COST-1 — Use actual cost on an incoming stock document
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #314](https://github.com/rainerp-com/2rain-greenfield/pull/314) at `37262d8c1`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49469266756).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49366896581
 
 ## Claims

@@ -6,6 +6,7 @@ import {
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { actualReceiptBooks } from './actual-receipt-books.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffDocumentGateway } from './staff-document-stock.js';
 import { planningSession, planGrant } from './staff-planning-session.js';
@@ -22,9 +23,16 @@ const action = receipt + '_action_receive_stock';
 // owner-defined company record for the second document's cost object.
 export async function staffFreshInflow(
   f: BrowserStaffFixture,
-  againstLines = false,
+  supply: boolean | 'priced' | 'booked' = false,
 ) {
-  const mode = againstLines ? 'receiveAgainstSupply' : 'receive';
+  const againstLines = Boolean(supply);
+  const booked = supply === 'booked';
+  const priced = booked || supply === 'priced';
+  const mode = priced
+    ? 'receiveAgainstSupplyWithCost'
+    : againstLines
+      ? 'receiveAgainstSupply'
+      : 'receive';
   const {
     active,
     visit,
@@ -58,7 +66,11 @@ export async function staffFreshInflow(
     const switched = async () => {
       if (form.get('previewStock') !== mode) return;
       for (const alternative of againstLines
-        ? ['receiveAgainstLines', 'receive']
+        ? [
+            ...(priced ? ['receiveAgainstSupply'] : []),
+            'receiveAgainstLines',
+            'receive',
+          ]
         : [null]) {
         const plain = new URLSearchParams(form);
         if (alternative) plain.set('previewStock', alternative);
@@ -163,7 +175,11 @@ export async function staffFreshInflow(
     'signed-in owner could not choose to receive stock',
   );
   if (againstLines) {
-    const matching = ['receiveAgainstLines', mode];
+    const matching = [
+      'receiveAgainstLines',
+      'receiveAgainstSupply',
+      ...(priced ? [mode] : []),
+    ];
     for (const choice of matching) {
       assert.ok(
         !available.html.includes('value="' + choice + '"'),
@@ -190,7 +206,18 @@ export async function staffFreshInflow(
       );
   }
   arrival.set('previewStock', mode);
+  const setupBooks = () =>
+    actualReceiptBooks(pool, { t: tenantId, e: environmentId });
+  // The company has only the supply plan. An ordinary plan cannot by
+  // itself make the company eligible for inventory accounting.
+  if (booked)
+    await assert.rejects(
+      setupBooks,
+      /stockAccounting\.unavailable/u,
+      'an unpriced plan enabled inventory accounting',
+    );
   const grant = await publish(arrival);
+  const books = booked ? await setupBooks() : undefined;
   for (const permission of [
     source + '_create',
     ...(againstLines
@@ -286,6 +313,7 @@ export async function staffFreshInflow(
       legalEntityId: f.company,
       values: {
         [ns + 'field.' + receipt + '_name']: 'First delivery',
+        ...(priced && { [ns + 'field.' + receipt + '_currency']: 'CAD' }),
         [ns + 'field.' + receipt + '_received_at']: {
           schemaVersion: 'northstar.date-time-value/v1',
           civil: day.toISOString().slice(0, 10) + 'T12:00',
@@ -302,6 +330,7 @@ export async function staffFreshInflow(
         description: 'First batch',
         line_number: '1',
         arrived: quantity,
+        ...(priced && { unit_cost: '4' }),
         unit: 'EA',
       },
       {
@@ -447,16 +476,106 @@ export async function staffFreshInflow(
     'publishing granted permission to post',
   );
   await grant(ns + 'permission.' + action);
+  if (books) {
+    await assert.rejects(
+      prepare,
+      { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
+      'publication enabled receipt accounting without designation',
+    );
+    await books.enable(operationId);
+  }
+  const revoke = async (permission: string, block: boolean) => {
+    const changed = await pool.query(
+      `UPDATE platform.current_policy_permission_grants g
+            SET revoked_at=CASE WHEN $4::boolean THEN now() ELSE NULL END
+            FROM platform.current_policy_roles r
+            WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+              AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+              AND g.permission_id=$3`,
+      [tenantId, environmentId, permission, block],
+    );
+    assert.equal(changed.rowCount, 1);
+  };
+  if (priced) {
+    const permission = ns + 'permission.goods_receipt_line_read';
+    await revoke(permission, true);
+    try {
+      await assert.rejects(
+        prepare,
+        { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
+        'a staff member without cost access could review actual cost',
+      );
+    } finally {
+      await revoke(permission, false);
+    }
+  }
   const decision = await prepare();
+  if (books)
+    assert.match(
+      decision.review.summary,
+      /Debit inventory and credit the accrued liability for goods received but not yet billed\. This creates no supplier bill\./u,
+      'staff review omitted the inventory and clearing entries',
+    );
   assert.match(
     decision.review.summary,
-    /^Receive stock without a cost effective /u,
+    priced
+      ? /^Receive stock at actual cost effective /u
+      : /^Receive stock without a cost effective /u,
   );
   assert.deepEqual(
     decision.review.rows,
-    [[item, f.locationId, '5', 'EA', origin]],
+    [
+      [
+        item,
+        f.locationId,
+        '5',
+        'EA',
+        origin,
+        ...(priced ? ['CAD 4', 'complete', 'CAD 20.00', '0/1'] : []),
+      ],
+    ],
     'the review lost the source, item, location or quantity',
   );
+  if (priced)
+    assert.deepEqual(decision.review.columns.slice(-4), [
+      'Unit cost',
+      'Coverage',
+      'Frozen value',
+      'Uncovered quantity',
+    ]);
+  const checkCost = async (posted: boolean) => {
+    const frozen = await pool.query(
+      `SELECT m.source_line_id, m.basis_digest=g.reviewed->>'costDigest' AS confirmed,
+              g.reviewed#>>'{lines,0,unitCost}' AS reviewed_cost,
+              g.reviewed#>>'{lines,0,currency}' AS reviewed_currency,
+              c.currency,c.minor_scale,c.minor_delta::text,c.unit_cost,c.covered_quantity_delta,c.value_delta
+         FROM platform.inventory_movement_facts m
+         LEFT JOIN platform.inventory_document_grants g USING(tenant_id,environment_id,company_id,transaction_id)
+         LEFT JOIN platform.inventory_cost_components c USING(tenant_id,environment_id,company_id,movement_id)
+         WHERE (m.tenant_id,m.environment_id,m.company_id,m.source_record_id)=($1,$2,$3,$4)`,
+      [tenantId, environmentId, f.company, recordId],
+    );
+    assert.deepEqual(
+      frozen.rows,
+      posted
+        ? [
+            {
+              source_line_id: lineId,
+              confirmed: true,
+              reviewed_cost: '4',
+              reviewed_currency: 'CAD',
+              currency: 'CAD',
+              minor_scale: 2,
+              minor_delta: '2000',
+              unit_cost: { n: '4', d: '1' },
+              covered_quantity_delta: { n: '5', d: '1' },
+              value_delta: { n: '20', d: '1' },
+            },
+          ]
+        : [],
+      'the receipt must freeze exactly the confirmed CAD 20 once',
+    );
+  };
   const key = randomUUID();
   const post = (confirmationGrant: string | null) =>
     entry.run({}, (view) =>
@@ -495,6 +614,7 @@ export async function staffFreshInflow(
     );
   };
   await onHand(0);
+  if (priced) await checkCost(false);
   if (sourceLine) await checkStock('awaiting confirmation', 5, 0);
   const first = await post(decision.grant);
   assert.equal(
@@ -503,6 +623,14 @@ export async function staffFreshInflow(
     'the signed-in receipt failed to post',
   );
   assert.ok(first.trust?.invocationId);
+  if (priced) await checkCost(true);
+  const checkJournal = () =>
+    books?.check(
+      { id: recordId, line: lineId },
+      item,
+      ns + 'entity.' + receipt,
+    );
+  if (books) await checkJournal();
   if (sourceLine) await checkStock('confirmed receipt', 0, 5);
   assert.equal(
     first.readBack?.values[ns + 'derived_state_field.machine.' + receipt],
@@ -513,11 +641,24 @@ export async function staffFreshInflow(
     first.trust,
     'retry created another stock transaction',
   );
+  if (books) await checkJournal();
   await assert.rejects(
     edit(2, '6'),
     { code: 'MODULE_OPERATION_PRECONDITION_REFUSED' },
     'a received line remained editable',
   );
+  if (priced) {
+    await assert.rejects(
+      invoke(line + '_update', {
+        recordId: lineId,
+        expectedRevision: 2,
+        patch: { [ns + 'field.' + line + '_unit_cost']: '7' },
+      }),
+      { code: 'MODULE_OPERATION_PRECONDITION_REFUSED' },
+      'a received line could be repriced',
+    );
+    await checkCost(true);
+  }
   if (sourceLine) {
     await checkStock('retried receipt', 0, 5);
     // A zero balance from silently closing the request would also project
@@ -542,19 +683,7 @@ export async function staffFreshInflow(
     // source and the physical inventory are otherwise visible.
     for (const dependency of [receipt, line]) {
       const permission = ns + 'permission.' + dependency + '_read';
-      const revoke = async (block: boolean) => {
-        const changed = await pool.query(
-          `UPDATE platform.current_policy_permission_grants g
-            SET revoked_at=CASE WHEN $4::boolean THEN now() ELSE NULL END
-            FROM platform.current_policy_roles r
-            WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
-              AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
-              AND g.permission_id=$3`,
-          [tenantId, environmentId, permission, block],
-        );
-        assert.equal(changed.rowCount, 1);
-      };
-      await revoke(true);
+      await revoke(permission, true);
       try {
         const denied = await stockList();
         assert.match(
@@ -571,7 +700,7 @@ export async function staffFreshInflow(
           /data-column-label="(?:On order|Projected)"/u,
         );
       } finally {
-        await revoke(false);
+        await revoke(permission, false);
       }
     }
     await checkStock('restored receipt access', 0, 5);
@@ -610,12 +739,14 @@ export async function staffFreshInflow(
   });
   const figures = values.records[0]!.values;
   assert.equal(figures[ns + 'metric.on_hand'], '5');
-  assert.equal(
-    figures[ns + 'metric.unvalued_quantity'],
-    '5',
-    'fresh stock acquired a value without a price',
-  );
-  assert.equal(figures[ns + 'metric.average_cost'], null);
+  if (!priced) {
+    assert.equal(
+      figures[ns + 'metric.unvalued_quantity'],
+      '5',
+      'fresh stock acquired a value without a price',
+    );
+    assert.equal(figures[ns + 'metric.average_cost'], null);
+  }
   const facts = await pool.query(
     `SELECT operation_id, source_entity_id, source_record_id, source_line_id,
       cost_object_entity_id, cost_object_record_id, effect, disposition, trim_scale(quantity_delta)::text AS quantity,
@@ -635,7 +766,7 @@ export async function staffFreshInflow(
         cost_object_entity_id: ns + 'entity.' + source,
         cost_object_record_id: origin,
         effect: 'receive',
-        disposition: 'quantityOnly',
+        disposition: priced ? 'complete' : 'quantityOnly',
         quantity: '5',
         reversal_of_movement_id: null,
       },

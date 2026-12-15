@@ -78,9 +78,19 @@ held and received the original five units.
 moved five from On order to On hand without changing projected stock or closing
 the source.
 
-**Use the actual price of incoming stock.** [A declared receipt](packets/X9-RECEIVE-COST-1.md)
-put five units at CAD 4 into stock. Issuing two left CAD 12. Next, make that price
-and currency a choice in signed-in Customize and reconcile a real supplier bill.
+**Use the actual price of incoming stock.** Merged in [PR #314](https://github.com/rainerp-com/2rain-greenfield/pull/314) at `37262d8c1`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49469266756). [A declared receipt](packets/X9-RECEIVE-COST-1.md)
+put five units at CAD 4 into stock. Issuing two left CAD 12.
+
+**Choose actual cost in Customize.** [The signed receipt](packets/BUILDER-PRICED-SUPPLY-1.md)
+received five units for CAD 20 once.
+
+**Balance an actual receipt and issue.** The [stock engine](packets/X9-RECEIVE-BOOKS-1.md)
+booked CAD 20 at receipt and CAD 8 of cost on issue.
+
+**Publish the first accounting receipt.** A [signed-in owner](packets/BUILDER-RECEIPT-BOOKS-1.md)
+built the matched receipt. Five units and CAD 20 cleared the supply plan and
+reconciled with the journal once. Next, match the supplier bill to that receipt
+and settle the liability.
 The accounting setup, permissions and reversal of customer payments still need owner verification.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
