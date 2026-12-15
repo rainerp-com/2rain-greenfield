@@ -132,8 +132,8 @@
       "name": "builder-check-active",
       "file": "packages/customization/src/editable-charge.ts",
       "claim": "A retired field no longer supplies a quantity.",
-      "original": "f.lifecycle === 'active'",
-      "replacement": "true",
+      "original": "f.entity.targetId === type &&\n        f.lifecycle === 'active'",
+      "replacement": "f.entity.targetId === type &&\n        true",
       "test": {
         "files": ["test/unit/document-match-customize.test.ts"],
         "namePattern": "editable charge terms follow the selected request and never stand in for issue"
