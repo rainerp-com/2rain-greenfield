@@ -1419,17 +1419,21 @@ export function draftChargeRecord(
   )
     return null;
   const readable = staffLineReferenceTargets(authored);
-  // A reviewer may see more account types than the author. Check the
-  // complete catalog before recording a label-only decision.
+  // A reviewer may see more types than the author. All names shown in
+  // the decision must remain distinct in the proposed catalog too.
+  const entity = recordTypeEntityId(ns, label.trim());
+  const candidate = { target: entity, label: label.trim() };
+  const distinct = distinctStaffReferences([...readable, candidate]);
   if (
-    !distinctStaffReferences(readable).some((c) => c.target === charge.account)
+    !distinct.includes(candidate) ||
+    !distinct.some((c) => c.target === charge.account)
   )
     return null;
-  const pick = staffChargeTargets(authored, readable).find(
-    (c) => c.target === charge.target,
-  );
+  const pick = staffChargeTargets(
+    authored,
+    distinct.filter((c) => c !== candidate),
+  ).find((c) => c.target === charge.target);
   if (!pick) return null;
-  const entity = recordTypeEntityId(ns, label.trim());
   const line = lineTableEntityId(entity);
   return {
     kind: 'changeSet',
