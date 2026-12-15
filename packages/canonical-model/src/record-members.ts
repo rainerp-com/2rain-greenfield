@@ -85,12 +85,20 @@ export function distinctStaffReferences<T extends StaffLineReference>(
       .trim()
       .replace(/\s+/gu, ' ')
       .toLowerCase();
+  // A legacy name with explicit direction controls can reorder the same
+  // characters as an otherwise safe choice. Exclude possible permutations
+  // only for those names. Ordinary names such as Stop and Post stay distinct.
+  const reordered = new Set<string>();
+  const characters = (label: string) =>
+    Array.from(label.normalize('NFD').replace(/\s/gu, '')).sort().join('');
   const targets = new Set<string>();
   const labels = new Set<string>();
   const duplicateTargets = new Set<string>();
   const duplicateLabels = new Set<string>();
   for (const choice of choices) {
     const label = key(choice);
+    if (/\p{Bidi_Control}/u.test(display(choice)))
+      reordered.add(characters(label));
     if (targets.has(choice.target)) duplicateTargets.add(choice.target);
     if (labels.has(label)) duplicateLabels.add(label);
     targets.add(choice.target);
@@ -100,10 +108,8 @@ export function distinctStaffReferences<T extends StaffLineReference>(
     (c) =>
       c.target &&
       c.label.trim() &&
-      // The browser honors explicit direction changes even though the
-      // comparison above removes invisible characters. Keep natural RTL.
-      !/\p{Bidi_Control}/u.test(display(c)) &&
       key(c) &&
+      (!reordered.size || !reordered.has(characters(key(c)))) &&
       !duplicateTargets.has(c.target) &&
       !duplicateLabels.has(key(c)),
   );

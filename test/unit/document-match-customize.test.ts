@@ -1338,6 +1338,32 @@ test('a charge draft requires both source headers and reconstructs all five memb
     }),
     'ordinary right-to-left text remains usable',
   );
+  const legacy = {
+    ...catalog,
+    entities: catalog.entities.map((e) =>
+      e.entityId === hidden ? { ...e, label: override } : e,
+    ),
+  };
+  assert.equal(
+    customization.draftChargeRecord(legacy, 'Vendor', { account, target }),
+    null,
+    'charge shadowed a legacy name with reordered text',
+  );
+  assert.ok(
+    customization.matchesLinkedDocument(legacy, saved),
+    'an unrelated legacy name blocked a distinct charge',
+  );
+  const ambiguousLegacy = {
+    ...legacy,
+    entities: legacy.entities.map((e) =>
+      e.entityId === account ? { ...e, label: 'Vendor' } : e,
+    ),
+  };
+  assert.equal(
+    customization.matchesLinkedDocument(ambiguousLegacy, saved),
+    false,
+    'a legacy override disguised the selected account',
+  );
   const [header, lines, party, request, receipt] = proposed.patches;
   assert.equal(proposed.patches.length, 5);
   assert.deepEqual(
