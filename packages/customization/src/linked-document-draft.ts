@@ -1329,7 +1329,7 @@ export function draftSettlement(
   };
 }
 
-function applicationDocument(
+export function applicationDocument(
   application: string,
   label: string,
   credit: string,

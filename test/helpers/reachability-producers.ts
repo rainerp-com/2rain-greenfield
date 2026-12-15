@@ -199,6 +199,7 @@ export const reachabilityProducers = [
     'test/unit/fab-gaps-3-s1.test.ts',
     'test/unit/time-totals.test.ts',
     'test/unit/match-clearing.test.ts',
+    'test/unit/customer-credit-refund.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

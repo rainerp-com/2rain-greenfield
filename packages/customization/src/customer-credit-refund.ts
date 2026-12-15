@@ -1,0 +1,450 @@
+import {
+  bindOpenItems,
+  COMPANY_ACCESS_INDEX,
+  type OpenItemOperationBinding,
+  type V6AuthoredApplicationPackage,
+} from '@north-star/canonical-model';
+
+import type { StaffLineReference } from '../../canonical-model/src/record-members.js';
+import { applyCustomizationPatches } from './apply.js';
+import { isTenantId, recordTypeEntityId, slug } from './apply/shared.js';
+import { catalogDefinition } from './document-generation-draft.js';
+import {
+  applicationDocument,
+  staffLineReferenceTargets,
+} from './linked-document-draft.js';
+import { parseCustomizationPatch, preparePatchForRecording } from './patch.js';
+
+/**
+ * BUILDER-CUSTOMER-REFUND-1: paying a customer back the credit they hold,
+ * built from the open-item core's existing actions. No new schema, binding
+ * or posting path.
+ *
+ * A customer credit is an issued, posted, receivable, credit-side open item
+ * (a receipt, an overpayment, a credit note). A refund is a NEW receivable,
+ * debit-side, line-less open item for the same customer: issuing it books
+ * Dr receivable control / Cr cash (the poster signs a receivable debit's
+ * counter leg credit, `open_item_post_plan`), and applying the credit to it
+ * through an application type (credit = source, refund = target) moves the
+ * amount with the core's own apply, which refuses at run time a different
+ * company, counterparty, currency or direction. Unapply returns the amount.
+ *
+ * What a refund is NOT: voiding the original payment (void withdraws an
+ * item nothing is applied to; it never pays anyone) and a debit with a
+ * revenue counter (that is an invoice). This file touches neither void
+ * operation and accepts only a cash counter.
+ *
+ * What works today: the eligible-credit catalog, the refund change itself,
+ * and the binding check over a compiled definition (the binder and the
+ * poster already accept a cash counter on a receivable debit). What does
+ * not yet: Customize's posting gate (`postingRoles` in
+ * `open-item-posting.ts`) offers a line-less receivable debit only income
+ * roles, so `declareOpenItemPosting` refuses the cash counter. The draft
+ * therefore fails closed with `postingUnavailable` and never returns a
+ * refund that would issue without posting (that would consume a booked
+ * credit with no cash leaving the books). Remaining connection: admit
+ * `northstar.ledger:role.cash` for a line-less receivable debit in that
+ * table, then register this draft in the Customize form, the AI drafter
+ * and staged-change approval (`matchesLinkedDocument`).
+ */
+
+const CASH = 'northstar.ledger:role.cash';
+const PREFIX = /^[A-Z][A-Z0-9]{0,7}$/u;
+
+type ItemBinding = Extract<
+  OpenItemOperationBinding,
+  { bindingVersion: 'openItem.apply/v1' }
+>['source'];
+type ApplyBinding = Extract<
+  OpenItemOperationBinding,
+  { bindingVersion: 'openItem.apply/v1' }
+>;
+
+export interface CustomerCreditChoice {
+  /** The customer credit record type (a credit-side receivable). */
+  readonly credit: string;
+  readonly label: string;
+  /** The record type both the credit and the refund name as customer. */
+  readonly customer: string;
+  readonly customerLabel: string;
+}
+
+export interface CustomerCreditRefundChoice {
+  /** A `credit` offered by `customerCreditRefundTargets`. */
+  readonly credit: string;
+  /** The application type's label (credit applied to refund). */
+  readonly applicationLabel: string;
+  /** The refund's number series prefix. */
+  readonly prefix: string;
+}
+
+export type CustomerCreditRefundDraft =
+  | {
+      readonly status: 'drafted';
+      readonly change: {
+        readonly kind: 'changeSet';
+        readonly patches: unknown[];
+      };
+      readonly refund: string;
+      readonly application: string;
+    }
+  | {
+      readonly status: 'invalidChoice' | 'creditNotEligible' | 'refused';
+      readonly reason: string;
+    }
+  | {
+      /** The engine supports it; Customize's posting gate does not yet. */
+      readonly status: 'postingUnavailable';
+      readonly reason: string;
+    };
+
+export type CustomerCreditRefundCheck =
+  | {
+      readonly status: 'ready';
+      readonly refund: string;
+      /** Each credit type an application moves into this refund. */
+      readonly credits: readonly string[];
+      readonly customer: string;
+    }
+  | { readonly status: 'refused'; readonly reason: string };
+
+function bound(authored: unknown) {
+  let model;
+  try {
+    model = catalogDefinition(authored);
+  } catch {
+    return undefined;
+  }
+  if (model.languageVersion !== 'v6') return undefined;
+  const result = bindOpenItems(model);
+  return result.status === 'bound'
+    ? { model, binding: result.binding }
+    : undefined;
+}
+
+function counterpartyEntity(
+  model: NonNullable<ReturnType<typeof bound>>['model'],
+  item: ItemBinding,
+): string | undefined {
+  return model.relations.find(
+    (r) =>
+      r.relationId === item.counterpartyRelationId && r.lifecycle === 'active',
+  )?.targetEntity.targetId;
+}
+
+/**
+ * Customer credits a refund can draw on: issued receivable credit-side types
+ * you built that post (their issue already credited the receivable control),
+ * at money scale, whose record type and customer type the author can read.
+ */
+export function customerCreditRefundTargets(
+  authored: unknown,
+  readable: readonly StaffLineReference[],
+): CustomerCreditChoice[] {
+  const found = bound(authored);
+  if (!found) return [];
+  const { model, binding } = found;
+  const choices: CustomerCreditChoice[] = [];
+  for (const op of binding.operations.values()) {
+    if (
+      op.bindingVersion !== 'openItem.issue/v1' &&
+      op.bindingVersion !== 'openItem.issue/v2'
+    )
+      continue;
+    const item = op.item;
+    if (item.direction !== 'receivable') continue;
+    if (item.side !== 'credit') continue;
+    if (!item.posting) continue;
+    if (!isTenantId(item.entityId) || item.scale !== 2) continue;
+    const credit = readable.find((r) => r.target === item.entityId);
+    const customer = counterpartyEntity(model, item);
+    const party = readable.find((r) => r.target === customer);
+    if (!credit || !party) continue;
+    choices.push({
+      credit: credit.target,
+      label: credit.label,
+      customer: party.target,
+      customerLabel: party.label,
+    });
+  }
+  const key = (label: string) =>
+    label.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+  return choices.filter(
+    (c) => choices.filter((o) => key(o.label) === key(c.label)).length === 1,
+  );
+}
+
+/** A line-less receivable debit for one customer, posting Dr receivable / Cr cash. */
+function refundDocument(
+  entity: string,
+  label: string,
+  customer: string,
+  prefix: string,
+) {
+  const id = (kind: string, local: string) =>
+    entity.replace(':entity.', ':' + kind + '.') + '_' + local;
+  const field = (local: string) => id('field', local);
+  const currency = { kind: 'stored', fieldLabel: 'Currency' };
+  return [
+    {
+      kind: 'addRecordType',
+      label,
+      companyOwnership: 'entityOwned',
+      companyAccessIndex: COMPANY_ACCESS_INDEX,
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Currency', type: 'currency', required: true },
+        { label: 'Number', type: 'text' },
+        { label: 'Document date', type: 'date' },
+        { label: 'Amount', type: 'money', currency },
+        ...['Subtotal', 'Total', 'Applied', 'Balance'].map((label) => ({
+          label,
+          type: 'money',
+          currency,
+        })),
+      ],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity,
+      initial: 'Draft',
+      states: ['Draft', 'Open', 'Partially settled', 'Settled', 'Void'].map(
+        (label) => ({ label }),
+      ),
+      transitions: [
+        { label: 'Issue', from: 'Draft', to: 'Open' },
+        { label: 'Void', from: 'Open', to: 'Void' },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity,
+      label: 'Customer',
+      target: customer,
+      required: true,
+    },
+    {
+      kind: 'declareOpenItem',
+      entity,
+      direction: 'receivable',
+      side: 'debit',
+      counterparty: id('relation', slug('Customer')),
+      currencyField: field('currency'),
+      numberField: field('number'),
+      documentDateField: field('document_date'),
+      subtotalField: field('subtotal'),
+      totalField: field('total'),
+      appliedField: field('applied'),
+      balanceField: field('balance'),
+      amountField: field('amount'),
+      states: {
+        draft: id('state', 'draft'),
+        open: id('state', 'open'),
+        partiallySettled: id('state', 'partially_settled'),
+        settled: id('state', 'settled'),
+        void: id('state', 'void'),
+      },
+      issue: id('transition', 'issue'),
+      void: id('transition', 'void'),
+      numbering: { prefix },
+    },
+    {
+      kind: 'declareOpenItemPosting',
+      entity,
+      defaultRoleId: CASH,
+      allowedRoleIds: [CASH],
+    },
+  ];
+}
+
+/**
+ * The refund change for one listed customer credit: the refund type and an
+ * application type from the credit (source) to the refund (target). Null
+ * when the choice is not one the catalog offers or a label is unusable.
+ */
+export function customerCreditRefundPatches(
+  authored: unknown,
+  label: string,
+  choice: CustomerCreditRefundChoice,
+): { refund: string; application: string; patches: unknown[] } | null {
+  const base = authored as V6AuthoredApplicationPackage | null;
+  if (
+    !base?.package?.namespace ||
+    !choice ||
+    typeof choice.prefix !== 'string' ||
+    !PREFIX.test(choice.prefix) ||
+    ![label, choice.applicationLabel].every(
+      (name) => typeof name === 'string' && name.trim() && name.length <= 80,
+    )
+  )
+    return null;
+  const target = customerCreditRefundTargets(
+    authored,
+    staffLineReferenceTargets(authored),
+  ).find((t) => t.credit === choice.credit);
+  if (!target) return null;
+  const namespace = base.package.namespace;
+  const refund = recordTypeEntityId(namespace, label.trim());
+  const application = recordTypeEntityId(
+    namespace,
+    choice.applicationLabel.trim(),
+  );
+  if (
+    refund === application ||
+    base.entities.some(
+      (e) => e.entityId === refund || e.entityId === application,
+    )
+  )
+    return null;
+  return {
+    refund,
+    application,
+    patches: [
+      ...refundDocument(refund, label.trim(), target.customer, choice.prefix),
+      ...applicationDocument(
+        application,
+        choice.applicationLabel.trim(),
+        target.credit,
+        refund,
+        'Credit',
+        'Refund',
+      ),
+    ],
+  };
+}
+
+/**
+ * Checks a compiled definition's refund type against the engine's own
+ * bindings: a line-less receivable debit whose only counter is cash, and at
+ * least one application type moving a posted customer credit of the same
+ * customer type and scale into it. Read from `bindOpenItems`, never from
+ * patch text.
+ */
+export function checkCustomerCreditRefund(
+  authored: unknown,
+  refund: string,
+): CustomerCreditRefundCheck {
+  const refuse = (reason: string) => ({ status: 'refused' as const, reason });
+  const found = bound(authored);
+  if (!found) return refuse('The definition does not bind its open items.');
+  const { model, binding } = found;
+  const ops = [...binding.operations.values()];
+  const issue = ops.find(
+    (op) =>
+      (op.bindingVersion === 'openItem.issue/v1' ||
+        op.bindingVersion === 'openItem.issue/v2') &&
+      op.item.entityId === refund,
+  );
+  if (!issue || !('item' in issue))
+    return refuse('The refund is not an issued open-item type.');
+  const item = issue.item;
+  if (item.direction !== 'receivable' || item.side !== 'debit')
+    return refuse('A refund is a receivable debit: it pays the customer.');
+  if (item.lines || !item.amountFieldId)
+    return refuse('A refund carries one entered amount, not invoice lines.');
+  const role = item.posting?.counterRole;
+  if (!role) return refuse('A refund must post: its issue pays cash out.');
+  // The binder keeps the default among the allowed roles, so these two
+  // together admit exactly [cash].
+  if (role.defaultRoleId !== CASH)
+    return refuse(
+      'A refund credits cash; any other counter makes it a charge.',
+    );
+  if (role.allowedRoleIds.length !== 1)
+    return refuse('A refund offers no counter but cash.');
+  if (role.lineRoleFieldId || role.stockLineFieldId || role.stockLines)
+    return refuse('A refund has no line roles or stock lines.');
+  const customer = counterpartyEntity(model, item);
+  if (!customer) return refuse('The refund names no active customer link.');
+  const applies = ops.filter(
+    (op): op is ApplyBinding =>
+      op.bindingVersion === 'openItem.apply/v1' &&
+      op.target.entityId === refund,
+  );
+  if (applies.length === 0)
+    return refuse('No application moves a customer credit into the refund.');
+  for (const apply of applies) {
+    const source = apply.source;
+    if (source.direction !== 'receivable' || source.side !== 'credit')
+      return refuse('Only a receivable credit can be refunded.');
+    if (!source.posting)
+      return refuse('The credit never posted, so there is nothing to refund.');
+    if (counterpartyEntity(model, source) !== customer)
+      return refuse('The credit and the refund name different customer types.');
+    if (source.scale !== item.scale)
+      return refuse('The credit and the refund keep different scales.');
+  }
+  return {
+    status: 'ready',
+    refund,
+    credits: [...new Set(applies.map((a) => a.source.entityId))].sort(),
+    customer,
+  };
+}
+
+/**
+ * Drafts the refund for one listed customer credit, applies it to the
+ * current definition and checks the result against the engine's bindings.
+ * Fails closed: a refund that could not post is never returned.
+ */
+export function draftCustomerCreditRefund(
+  authored: unknown,
+  label: string,
+  choice: CustomerCreditRefundChoice,
+): CustomerCreditRefundDraft {
+  if (
+    typeof choice?.credit !== 'string' ||
+    !customerCreditRefundTargets(
+      authored,
+      staffLineReferenceTargets(authored),
+    ).some((t) => t.credit === choice.credit)
+  )
+    return {
+      status: 'creditNotEligible',
+      reason:
+        'Choose a posted customer credit (receivable, credit side) whose customer you can read.',
+    };
+  const drafted = customerCreditRefundPatches(authored, label, choice);
+  if (!drafted)
+    return {
+      status: 'invalidChoice',
+      reason:
+        'Name a new refund type and a new application type, and a number prefix of capital letters and digits.',
+    };
+  const change = { kind: 'changeSet' as const, patches: drafted.patches };
+  const parsed = parseCustomizationPatch(change);
+  if (parsed.status !== 'parsed')
+    return { status: 'refused', reason: 'The refund change does not parse.' };
+  const result = applyCustomizationPatches(
+    authored as Record<string, unknown>,
+    [preparePatchForRecording(parsed.patch)],
+    undefined,
+    true,
+  );
+  if (result.status !== 'applied') {
+    const refusal = result as { code?: string; message?: string };
+    if (
+      refusal.code === 'CUSTOMIZE_POSTING_CONFLICT' &&
+      refusal.message?.startsWith(drafted.refund + ' — ')
+    )
+      return {
+        status: 'postingUnavailable',
+        reason:
+          'Customize cannot yet give a refund its cash counter, and a refund that does not post is never drafted: ' +
+          refusal.message,
+      };
+    return { status: 'refused', reason: refusal.message ?? 'Refused.' };
+  }
+  const check = checkCustomerCreditRefund(result.authored, drafted.refund);
+  if (check.status !== 'ready' || !check.credits.includes(choice.credit))
+    return {
+      status: 'refused',
+      reason: check.status === 'refused' ? check.reason : 'Unbound credit.',
+    };
+  return {
+    status: 'drafted',
+    change,
+    refund: drafted.refund,
+    application: drafted.application,
+  };
+}

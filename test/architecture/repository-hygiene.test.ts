@@ -65,6 +65,7 @@ const suiteDefinitions = [
       'test/unit/connector-transport.test.ts',
       'test/unit/contract-signing-http.test.ts',
       'test/unit/custody.test.ts',
+      'test/unit/customer-credit-refund.test.ts',
       'test/unit/customer-decision-admission.test.ts',
       'test/unit/customer-link-protocol.test.ts',
       'test/unit/customization-ai-draft-gates.test.ts',

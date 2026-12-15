@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "BUILDER-CUSTOMER-REFUND-1",
+  "entries": [
+    {
+      "name": "refund-credit-side",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Offer only credit-side items as customer credits.",
+      "original": "item.side !== 'credit'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund offers only posted receivable credits with a readable customer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund offers only posted receivable credits with a readable customer",
+          "expected": "refund offered a debit-side invoice as a customer credit"
+        }
+      ]
+    },
+    {
+      "name": "refund-credit-posted",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Offer only credits whose issue posted.",
+      "original": "!item.posting",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund offers only posted receivable credits with a readable customer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund offers only posted receivable credits with a readable customer",
+          "expected": "refund offered a credit that never posted"
+        }
+      ]
+    },
+    {
+      "name": "refund-cash-default",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Refuse a refund whose counter is not cash.",
+      "original": "role.defaultRoleId !== CASH",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund check refuses every counter but cash"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund check refuses every counter but cash",
+          "expected": "refund check accepted a revenue counter"
+        }
+      ]
+    },
+    {
+      "name": "refund-cash-only",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Refuse a refund that offers a second counter.",
+      "original": "role.allowedRoleIds.length !== 1",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund check refuses every counter but cash"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund check refuses every counter but cash",
+          "expected": "refund check accepted a second counter"
+        }
+      ]
+    },
+    {
+      "name": "refund-source-posted",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Refuse an application from a credit that never posted.",
+      "original": "!source.posting",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund check refuses every counter but cash"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund check refuses every counter but cash",
+          "expected": "refund check accepted a credit that never posted"
+        }
+      ]
+    },
+    {
+      "name": "refund-fails-closed",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Report the unavailable cash counter instead of a generic refusal.",
+      "original": "refusal.code === 'CUSTOMIZE_POSTING_CONFLICT'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund draft fails closed while Customize cannot author its cash counter"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund draft fails closed while Customize cannot author its cash counter",
+          "expected": "refund draft returned a change that cannot post"
+        }
+      ]
+    }
+  ]
+}
