@@ -287,10 +287,28 @@ export async function staffAppliedReceipt(
       });
     const undo = await release(paymentRevision);
     const undone = await invoke(undo);
-    assert.deepEqual((await invoke(undo)).trust, undone.trust);
+    assert.deepEqual(
+      (await invoke(undo)).trust,
+      undone.trust,
+      'retry did not recover the original release',
+    );
+    await assert.rejects(
+      async () => invoke(await release(paymentRevision)),
+      /openItem\.recordMissing/u,
+      'a new key treated an archived allocation as live',
+    );
+    await assert.rejects(
+      async () =>
+        invoke({
+          ...(await release(paymentRevision + 1)),
+          idempotencyKey: undo.idempotencyKey,
+        }),
+      /openItem\.recordMissing/u,
+      'changed inputs reused the accepted release',
+    );
     await assert.rejects(
       async () => invoke(await release(paymentRevision + 1)),
-      /openItem\.alreadyUnapplied/u,
+      /openItem\.recordMissing/u,
       'released an allocation twice',
     );
     const checkReleased = async () => {

@@ -509,7 +509,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       request.context,
       async (client) => {
         await client.query('SET TRANSACTION READ ONLY');
-        return withModuleRuntimeRole(client, async () => {
+        const resolved = await withModuleRuntimeRole(client, async () => {
           const stored = async (item: ItemStorage, ids: readonly string[]) =>
             (
               await client.query<{ company: string }>(
@@ -543,7 +543,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               )
             ).rows;
             if (rows.length !== unapplied.length)
-              return refused('openItem.recordMissing');
+              return { sourceCompany: owner[0]! };
             if (rows.some((row) => row.source !== recordId))
               return refused('openItem.applicationMismatch');
             const targets = [...new Set(rows.map((row) => row.target))];
@@ -578,6 +578,34 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           }
           return owner[0]!;
         });
+        if (typeof resolved === 'string') return resolved;
+        // Unapply archives its own lines. After a lost response the same
+        // request must still reach current policy and the idempotency lock.
+        // Recover only the company of this person's exact accepted request.
+        // A new request must still see every live line and both live ends.
+        const replay = await client.query<{ company: string | null }>(
+          `SELECT i.metadata->'legalEntityId'->>'value' AS company
+             FROM platform.semantic_operation_receipts r
+             JOIN platform.trust_action_invocations i USING (tenant_id,environment_id,invocation_id)
+            WHERE (r.tenant_id,r.environment_id,r.action_id,r.idempotency_key,r.principal_id,r.input_digest)
+                  = ($1,$2,$3,$4,$5,$6)
+              AND r.mutation_result->>'recordId'=$7
+              AND i.metadata->'unapplied'->'value'=to_jsonb($8::text[])`,
+          [
+            request.context.tenantId,
+            request.context.environmentId,
+            request.definition.operationId,
+            request.idempotencyKey,
+            request.context.principalId,
+            request.inputDigest,
+            recordId,
+            unapplied,
+          ],
+        );
+        const original = replay.rows[0]?.company;
+        if (!original || original !== resolved.sourceCompany)
+          return refused('openItem.recordMissing');
+        return original;
       },
     );
     const readBackRecordId =
