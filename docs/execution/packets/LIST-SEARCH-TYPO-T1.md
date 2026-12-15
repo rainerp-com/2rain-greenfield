@@ -1,7 +1,7 @@
 # LIST-SEARCH-TYPO-T1 — lists find records despite typos: the query-correction vocabulary (slice T1)
 
 Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49448044100
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49456855051
 
 LIGHT mode · Critical paths touched: `module-storage-materializer.ts` (log triggers next to the key, their catalog expectation), `db/migrations/0168_search_vocabulary.sql` · base `origin/main` `1875077f`, merged with `aae9fe1a` (#230) and `f7375bdf` (#270, TRAIN-2; migration renumbered 0138 → 0140, CLASSIFIED 691) and `c42d0f10` (#272, TRAIN-3; renumbered 0140 → 0141, CLASSIFIED 696; main's security config now lists INT-1b's synthetic fixtures) and later main merges (latest at `60380a830`: renumbered to 0168, CLASSIFIED 1068, manifest 282, shard 90 after main's 89) · stops: none · design `docs/design-notes/LIST-SEARCH-TYPO.md` on `packet/LIST-SEARCH-TYPO-DESIGN` (amended, approved), slice T1.
 
