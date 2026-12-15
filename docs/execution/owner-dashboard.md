@@ -26,6 +26,8 @@ The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 r
 
 ## Recent results
 
+**[The price check read the saved order and posted receipt](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49419645220/job/152116504613).** The branch test read five units at CAD 7 from the signed-in owner's order and CAD 4 per unit from the stock receipt. It then tried three example bills using the proposed fields. CAD 20 matched, CAD 25 triggered a CAD 5 hold and six units exceeded the receipt. The test did not issue a bill or record a payment.
+
 **[An owner added a rate and amount to a supply plan in Customize](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49414342954/job/152097929893).** In a signed-in branch test the owner requested **5 units at CAD 7** for an order total of **CAD 35**. Staff received the five at CAD 4 each. The system booked CAD 20 once and rejected a sixth unit. The plan identified which number was the quantity. An ordinary receipt without that guidance stayed unavailable. Issuing a bill against this receipt still needs work.
 
 **[The published receipt now identifies its own order and cost fields](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49402930946/job/152057531574).** In a branch test, the signed-in owner's published setup supplied the order type, receipt type and link used to look up the CAD 20. The calculation again held a CAD 25 charge and refused a sixth unit. [Ten checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49403299510) cover which records and fields qualify. A quantity-only receipt cannot supply a posted price. This is still an internal test with example charges. The owner cannot yet issue a matched bill from that screen.
