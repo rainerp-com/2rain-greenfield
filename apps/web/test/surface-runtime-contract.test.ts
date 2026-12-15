@@ -6922,3 +6922,62 @@ test('the saved price comparison keeps each linked quantity, unit and currency s
     'comparison omitted the limits of the saved prices',
   );
 });
+
+test('saved differences compare compatible prices and visible receipt quantities exactly', () => {
+  const receipt = {
+    quantity: '5',
+    unit: 'EA',
+    currency: 'CAD',
+    price: '9007199254740993.000000000000000019',
+  };
+  const compare = (
+    patch: Partial<typeof receipt>,
+    otherQuantities: string[] = [],
+  ) =>
+    renderChargeSources({
+      order: receipt,
+      receipt,
+      charge: { ...receipt, ...patch },
+      otherQuantities,
+    });
+  assert.match(
+    compare({ price: '9007199254740993.000000000000000018' }),
+    /CAD 0\.000000000000000001 lower per unit/u,
+    'lost a one-place price difference',
+  );
+  assert.match(
+    compare({ price: '9007199254740994.000000000000000019' }),
+    /CAD 1 higher per unit/u,
+    'reversed the price difference',
+  );
+  assert.doesNotMatch(
+    compare({}),
+    /per unit than the receipt|above its saved quantity/u,
+    'reported a difference on equal lines',
+  );
+  assert.match(
+    compare({ quantity: '0.000000001' }, ['2.5', '2.5']),
+    /5\.000000001 EA for this receipt line, 0\.000000001 EA above its saved quantity/u,
+    'rounded away the excess quantity',
+  );
+  assert.doesNotMatch(
+    compare({ unit: 'BOX', quantity: '8', price: '3' }),
+    /per unit than the receipt|above its saved quantity/u,
+    'compared incompatible units',
+  );
+  const foreign = compare({ currency: 'USD', quantity: '8', price: '3' });
+  assert.doesNotMatch(
+    foreign,
+    /per unit than the receipt/u,
+    'compared different currencies',
+  );
+  assert.match(
+    foreign,
+    /3 EA above its saved quantity/u,
+    'hid an excess quantity when only the currencies differed',
+  );
+  assert.doesNotMatch(
+    compare({ price: 'invalid' }, ['bad']),
+    /per unit than the receipt|above its saved quantity/u,
+  );
+});

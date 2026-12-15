@@ -38,6 +38,8 @@ import {
 import {
   compileApplicationRelease,
   lowerStorageTargetV1,
+  type StorageTransitionEnvelope,
+  type StorageTargetPayloadV1,
   resolveStockLineColumns,
   expectedActiveReleaseFrom,
   DEFAULT_COMPILER_LIMITS,
@@ -6359,6 +6361,91 @@ test('a signed supply receipt changes only its published open supply after confi
     /less confirmed receipts on each line/u,
     'approval omitted the receipt deduction',
   );
+});
+
+test('a receipt widens both existing stock domains after dispatch is published', async () => {
+  const { projectionPayload } = await import('../compiler/helpers.js');
+  const { stockReceiveMembers } =
+    await import('../../packages/canonical-model/src/inventory-document-posting.js');
+  const location = 'northstar.app:entity.location';
+  const common = {
+    linesLabel: 'Entries',
+    valueLabel: 'Requested',
+    reference: { target: 'northstar.app:entity.item', label: 'Product' },
+  };
+  const chain: CustomizationPatch[] = [];
+  let current = authored;
+  const publish = (
+    label: string,
+    options: Parameters<typeof draftLinkedDocument>[4],
+  ) => {
+    const change = preparePatchForRecording(
+      patch(
+        draftLinkedDocument(current, location, label, 'exactDecimal', options),
+      ),
+    );
+    const next = applyCustomizationPatches(current, [change], undefined, true);
+    assert.ok(next.status === 'applied');
+    current = next.authored;
+    chain.push(change);
+  };
+  publish('Dispatch orders', { ...common, stock: 'demandAndTakeWithCost' });
+  publish('Source requests', {
+    ...common,
+    stock: 'supply',
+    columns: [{ label: 'Unit', format: 'shortCode' }],
+  });
+  publish('Arrivals', {
+    ...common,
+    valueLabel: 'Arrived',
+    stock: 'receiveAgainstSupplyWithCost',
+    headerReference: {
+      target: 'northstar.app:entity.custom_source_requests',
+      label: 'Source',
+    },
+  });
+  const built = await compileInSandbox(sandboxRequest(chain));
+  assert.ok(
+    built.status === 'compiled',
+    'adding a receipt after dispatch was refused as a retype',
+  );
+  const projections = built.steps.map(
+    (step) => parseSerializedRelease(step.release).compiled,
+  );
+  const transition = projectionPayload<StorageTransitionEnvelope>(
+    projections[2]!,
+    PROJECTION_FAMILY_IDS.storageTransition,
+  );
+  const { movement, transaction } = stockReceiveMembers('northstar.app');
+  assert.deepEqual(
+    transition.elements
+      .filter((e) => e.kind === 'widenEnumDomain')
+      .map((e) => e.fieldId)
+      .sort(),
+    [movement.field, transaction.field].sort(),
+    'the receipt did not widen both stock constraints',
+  );
+  for (const member of [movement, transaction]) {
+    const options = (i: number) =>
+      projectionPayload<StorageTargetPayloadV1>(
+        projections[i]!,
+        PROJECTION_FAMILY_IDS.storageTarget,
+      )
+        .entities.flatMap((e) => e.columns)
+        .find((c) => c.canonicalFieldId === member.field)!.fieldContract
+        .enumOptionIds;
+    const before = options(1);
+    assert.ok(
+      before.includes(member.issue) &&
+        before.includes(member.return) &&
+        !before.includes(member.receive),
+    );
+    assert.deepEqual(
+      options(2),
+      [...before, member.receive].sort(),
+      'the receipt changed an existing stock option',
+    );
+  }
 });
 
 test('a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts', async () => {

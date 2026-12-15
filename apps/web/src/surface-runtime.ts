@@ -362,6 +362,7 @@ export interface SurfaceRuntimeGateways {
     company: string,
     header: SemanticRecordDto,
     line: SemanticRecordDto,
+    visibleLines: readonly SemanticRecordDto[],
   ) => Promise<ChargeSourceValues | null>;
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -1525,9 +1526,15 @@ async function renderSurfaceRuntimeWithDataInContext(
               : choices.length === 0 && lines.rows.length === 1
                 ? lines.rows[0]!.record
                 : undefined);
-          if (row) {
+          if (row && lines) {
             const sources = await gateways
-              .chargeSources(view, compositionScope, page.record, row)
+              .chargeSources(
+                view,
+                compositionScope,
+                page.record,
+                row,
+                lines.rows.map(({ record }) => record),
+              )
               .catch(() => null);
             if (sources) data = { ...data, chargeSources: sources };
           }
