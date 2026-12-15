@@ -1,3 +1,29 @@
+-- The caller holds the policy epoch and supplies only live release projections.
+-- The command permission can be narrowed by the release. A disabled read
+-- cannot establish access, even if a different get on that type is executable.
+CREATE FUNCTION north_star_internal.bill_cost_authorized(
+  company uuid, op jsonb, catalog jsonb, source_type text)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE
+  item jsonb:=op#>'{openItem,item}';
+  required_type text; BEGIN
+  IF north_star_internal.time_holds(
+    north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
+    nullif(current_setting('north_star.principal_id',true),'')::uuid,company,
+    op->>'permissionId',item->>'entityId',op->'excludedRoleKeys') IS NOT TRUE
+    THEN RETURN false; END IF;
+  FOR required_type IN SELECT unnest(ARRAY[item->>'entityId',item#>>'{lines,entityId}',source_type]) LOOP
+    IF NOT EXISTS (SELECT FROM jsonb_array_elements(catalog->'queries') q
+      WHERE q->>'sourceEntityId'=required_type AND q->>'lifecycle'='active'
+        AND q->>'queryType'='get' AND q->>'tier'='q0' AND NOT (q ? 'readModel')
+        AND q#>>'{filter,kind}'='booleanPredicate' AND q#>'{filter,value}'='true'::jsonb
+        AND (required_type<>item->>'entityId' OR q->>'queryId'=op->>'readBackQueryId')
+        AND north_star_internal.ledger_may(company,q->>'permissionId',required_type))
+      THEN RETURN false; END IF; END LOOP;
+  RETURN true; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.bill_cost_authorized(uuid,jsonb,jsonb,text)
+  FROM PUBLIC,north_star_runtime,north_star_module_runtime;
+
 -- An issue refusal may explain the cost covered by the saved receipt links.
 -- No account, source identifier, unused balance or approval leaves this read.
 CREATE FUNCTION platform.open_item_receipt_cost(
@@ -10,7 +36,7 @@ DECLARE
   e uuid:=north_star_internal.trusted_environment_id();
   actor uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid;
   op jsonb; item jsonb; storage jsonb; catalog jsonb; header text;
-  source_type text; required_type text; facts jsonb; minor smallint;
+  source_type text; facts jsonb; minor smallint;
   revision_seen bigint; total numeric; lines integer; BEGIN
   IF actor IS NULL OR company IS NULL OR expected_revision IS NULL THEN RETURN NULL; END IF;
   IF platform.hold_business_write_fence(pointer_key,released,generation) IS NOT TRUE THEN RETURN NULL; END IF;
@@ -33,19 +59,14 @@ DECLARE
       AND o#>'{openItem,item,posting,counterRole,stockLines}' IS NOT NULL
       AND NOT ((o->'openItem') ? 'tax');
   item:=op#>'{openItem,item}';
-  IF item IS NULL OR north_star_internal.ledger_may(company,op->>'permissionId',item->>'entityId')
-     IS NOT TRUE THEN RETURN NULL; END IF;
+  IF item IS NULL THEN RETURN NULL; END IF;
   storage:=north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.storage-target');
   catalog:=north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.query-catalog');
   SELECT r->>'targetEntityId' INTO STRICT source_type FROM jsonb_array_elements(storage->'relations') r
     WHERE r->>'relationId'=item#>>'{posting,counterRole,stockLines,receiptLink}'
       AND r->>'sourceEntityId'=item#>>'{lines,entityId}';
-  FOR required_type IN SELECT unnest(ARRAY[item->>'entityId',item#>>'{lines,entityId}',source_type]) LOOP
-    IF NOT EXISTS (SELECT FROM jsonb_array_elements(catalog->'queries') q
-      WHERE q->>'sourceEntityId'=required_type AND q->>'lifecycle'='active'
-        AND q->>'queryType'='get' AND q->>'tier'='q0' AND NOT (q ? 'readModel')
-        AND north_star_internal.ledger_may(company,q->>'permissionId',required_type))
-      THEN RETURN NULL; END IF; END LOOP;
+  IF north_star_internal.bill_cost_authorized(company,op,catalog,source_type) IS NOT TRUE
+    THEN RETURN NULL; END IF;
 
   -- The parent lock excludes line writers. The next statement sees a writer
   -- that finished while this transaction was waiting for the parent.
