@@ -394,6 +394,53 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         );
         await db.query('ROLLBACK TO SAVEPOINT before_issue_permission');
         await grant(ns + 'permission.' + name + '_action_issue');
+        // Exercise the same private access predicate with the released
+        // catalog and isolated authorization changes, without editing a release.
+        const access = await db.query(
+          `WITH live AS (
+            SELECT o AS op, north_star_internal.ledger_release_projection(
+              $1,'northstar.compiler:projection-family.query-catalog') AS catalog
+            FROM jsonb_array_elements(north_star_internal.ledger_release_projection(
+              $1,'northstar.compiler:projection-family.operation-catalog')->'operations') o
+            WHERE o->>'operationId'=$2
+          )
+          SELECT
+            north_star_internal.bill_cost_authorized($3,op,catalog,$4) AS allowed,
+            north_star_internal.bill_cost_authorized($3,op || '{"excludedRoleKeys":["staff-owner"]}'::jsonb,catalog,$4) AS excluded,
+            north_star_internal.bill_cost_authorized($3,op || '{"readBackQueryId":"other"}'::jsonb,catalog,$4) AS other,
+            north_star_internal.bill_cost_authorized($3,op,
+              jsonb_build_object('queries',(SELECT jsonb_agg(CASE WHEN q->>'sourceEntityId'=$4
+                THEN jsonb_set(q,'{filter,value}','false'::jsonb) ELSE q END)
+                FROM jsonb_array_elements(catalog->'queries') q)), $4) AS disabled
+          FROM live`,
+          [
+            published.generation.releaseId,
+            operationId,
+            f.company,
+            ns + 'entity.custom_arrivals_lines',
+          ],
+        );
+        assert.equal(access.rowCount, 1);
+        assert.equal(
+          access.rows[0].allowed,
+          true,
+          'denied the authorized cost predicate',
+        );
+        assert.equal(
+          access.rows[0].excluded,
+          false,
+          'allowed a role excluded from the issue',
+        );
+        assert.equal(
+          access.rows[0].other,
+          false,
+          'accepted a different header readback',
+        );
+        assert.equal(
+          access.rows[0].disabled,
+          false,
+          'accepted a disabled receipt line read',
+        );
         assert.equal(
           await summary(parent, 1, published.generation.fence + 1),
           null,
