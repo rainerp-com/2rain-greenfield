@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "BUILDER-STOCK-BILL-MATCH-1",
+  "entries": [
+    {
+      "name": "builder-payable-match-receipt",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "claim": "Use the receipt reference named by the posting.",
+      "original": "stock.receiptLink !== deliveryRelationId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "the receipt check follows the payable posting columns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the receipt check follows the payable posting columns",
+          "expected": "ignored the receipt binding"
+        }
+      ]
+    },
+    {
+      "name": "builder-payable-match-quantity",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "claim": "Match the chosen posting quantity.",
+      "original": "stock.quantityFieldId !== rule.line.quantityFieldId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "the receipt check follows the payable posting columns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the receipt check follows the payable posting columns",
+          "expected": "ignored the quantity binding"
+        }
+      ]
+    },
+    {
+      "name": "builder-payable-match-type",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "claim": "Check the selected product type against the receipt.",
+      "original": "product.targetEntity.targetId !== received?.targetEntity.targetId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "the receipt check follows the payable posting columns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the receipt check follows the payable posting columns",
+          "expected": "accepted an order link as the product"
+        }
+      ]
+    },
+    {
+      "name": "builder-payable-match-link",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "claim": "Keep the product link in the check.",
+      "original": "...(stock && { productRelationId: stock.itemFieldId }),",
+      "replacement": "...{},",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "the receipt check follows the payable posting columns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the receipt check follows the payable posting columns",
+          "expected": "missing the product from the payable posting"
+        }
+      ]
+    },
+    {
+      "name": "builder-payable-match-stored",
+      "file": "packages/canonical-model/src/posted-charge.ts",
+      "claim": "Never accept a different product on the saved payable.",
+      "original": "...(stock && { productRelationId: stock.itemFieldId }),",
+      "replacement": "...{},",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "accepted a different product on the configured payable"
+        }
+      ]
+    }
+  ]
+}

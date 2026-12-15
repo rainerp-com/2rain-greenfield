@@ -500,7 +500,7 @@ async function handleRequest(
           (form.previewProgressBaseUnit === undefined ? 0 : 1) +
           (form.previewStockLimit === undefined ? 0 : 1) +
           extra.invoiceFields +
-          (charge ? 2 : 0) +
+          (charge ? (charge.product ? 3 : 2) : 0) +
           (chain ? 2 : 0) +
           (receipt ? 3 : 0) +
           (payable ? payableControls.length : 0) +
@@ -1365,6 +1365,7 @@ const lineControlNames = [
   ...payableControls,
   'chargeTarget',
   'chargeAccount',
+  'chargeProduct',
   'previewChainTarget',
   'previewChainNext',
   ...lineColumnSlots.flatMap((i) => ['previewColumn' + i, 'previewFormat' + i]),
@@ -1387,7 +1388,15 @@ const lineControlNames = [
 function previewCharge(form: Readonly<Record<string, string>>) {
   const target = form.chargeTarget;
   const account = form.chargeAccount;
-  if (target === undefined && account === undefined) return undefined;
+  const product = form.chargeProduct;
+  if (target === undefined && account === undefined && product === undefined)
+    return undefined;
+  if (
+    product !== undefined &&
+    (!product.includes(':entity.') ||
+      !CanonicalIdSchema.safeParse(product).success)
+  )
+    return null;
   if (
     !target ||
     !CanonicalIdSchema.safeParse(target).success ||
@@ -1397,7 +1406,7 @@ function previewCharge(form: Readonly<Record<string, string>>) {
     !account.includes(':entity.')
   )
     return null;
-  return { target, account };
+  return { target, account, ...(product && { product }) };
 }
 
 function previewChain(form: Readonly<Record<string, string>>) {

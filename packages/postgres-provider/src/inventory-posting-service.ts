@@ -10863,6 +10863,8 @@ function baseUnitImmutableDetails(
 
 /** INV-BOOKS-RECEIVE refusals: nothing commits, and the person reads why. */
 const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
+  'billClaim.liveSettlement':
+    'Void the bills linked to this receipt before reversing it.',
   'stockAccounting.beforeFunding':
     'Choose a stock posting date on or after the release of the earlier stock journal.',
   'stockAccounting.receiptInUse':

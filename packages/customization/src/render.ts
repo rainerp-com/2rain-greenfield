@@ -140,6 +140,13 @@ export interface DiffDefinition extends LayoutDefinition {
           defaultRoleId: string;
           allowedRoleIds: readonly string[];
           lineRoleFieldId?: string | undefined;
+          stockLines?:
+            | {
+                itemFieldId: string;
+                quantityFieldId: string;
+                receiptLink: string;
+              }
+            | undefined;
         };
       }[]
     | undefined;
@@ -631,6 +638,19 @@ export function renderReleaseDiff(input: {
   for (const rule of to.openItemPostings ?? []) {
     if (from.openItemPostings?.some((old) => old.id === rule.id)) continue;
     const roles = rule.counterRole;
+    if (
+      roles.stockLines &&
+      roles.defaultRoleId === 'northstar.ledger:role.expense' &&
+      !roles.lineRoleFieldId
+    ) {
+      const label = relationLabels(to);
+      const stock = roles.stockLines;
+      lines.push(
+        `${entityLabel(to, rule.openItemEntityId)} uses "${label(stock.itemFieldId)}" for the product, "${label(stock.receiptLink)}" for the receipt and "${fieldLabel(to, stock.quantityFieldId)}" for the quantity.`,
+        'The default account is Expense. Companies using stock accounting cannot post stock lines to Expense.',
+      );
+      continue;
+    }
     const other = roles.allowedRoleIds
       .filter((r) => r !== roles.defaultRoleId)
       .map(postingRoleLabel);
@@ -1548,8 +1568,8 @@ export function renderReleaseDiff(input: {
         .map((column) => [column.field, String(column.label)] as const),
     ),
   );
-  // A reference between line tables lives on the child dataset. Both
-  // tables may be called Lines, so name each owning record in the decision.
+  // Line references live on the child dataset. Name each owning record
+  // for links between lines, or the target record itself for a direct link.
   const lineReferences = new Map<unknown, string>();
   for (const surface of to.surfaces) {
     const composition = surface.composition as Json | undefined;
@@ -1567,29 +1587,23 @@ export function renderReleaseDiff(input: {
     if (originalRelations.has(relation.relationId)) continue;
     const sourceId = String((relation.sourceEntity as Json).targetId);
     const sourceParent = parentByChild.get(sourceId);
-    const targetParent = parentByChild.get(
-      String((relation.targetEntity as Json).targetId),
-    );
+    const targetId = String((relation.targetEntity as Json).targetId);
+    const targetParent = parentByChild.get(targetId);
     const lineLabel = lineReferences.get(relation.relationId);
-    if (
-      sourceParent &&
-      targetParent &&
-      lineLabel &&
-      relation.ownership === 'reference'
-    ) {
+    if (sourceParent && lineLabel && relation.ownership === 'reference') {
       const requirement = relation.required ? 'required' : 'optional';
+      const destination = targetParent
+        ? `${entityLabel(to, targetParent)} lines`
+        : entityLabel(to, targetId);
       lines.push(
-        `New ${requirement} link "${lineLabel}" from ${entityLabel(to, sourceParent)} lines to ${entityLabel(to, targetParent)} lines.`,
+        `New ${requirement} link "${lineLabel}" from ${entityLabel(to, sourceParent)} lines to ${destination}.`,
       );
       continue;
     }
     const label = fieldsByRelation.get(relation.relationId);
     if (!label) continue;
     const source = entityLabel(to, sourceId);
-    const target = entityLabel(
-      to,
-      String((relation.targetEntity as Json).targetId),
-    );
+    const target = entityLabel(to, targetId);
     // A link added to a record type that already existed: its earlier
     // records keep the link empty and cannot be given it yet.
     const earlier = from.entities.some((entity) => entity.entityId === sourceId)

@@ -527,6 +527,15 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   DeclareDocumentTaxSchema,
   DeclareDocumentMatchSchema,
   OpenItemPostingChoiceSchema.extend({
+    // Available to structured authoring only. The assistant's role chooser
+    // has no catalogue of eligible receipt lines.
+    stockLines: z
+      .strictObject({
+        itemFieldId: canonicalId,
+        quantityFieldId: canonicalId,
+        receiptLink: canonicalId,
+      })
+      .optional(),
     shape: postingShape
       .extend({ ruleId: canonicalId, lineRoleFieldId: canonicalId.nullable() })
       .optional(),

@@ -241,10 +241,12 @@ export interface DeclaredListRenderData {
 }
 
 export interface StaffChargeChoice {
+  readonly product?: string;
   readonly target: string;
   readonly account: string;
 }
 export interface StaffChargeTarget extends StaffLineReference {
+  readonly product?: string;
   readonly orderLabel: string;
 }
 
@@ -2058,12 +2060,20 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     (choice) => choice.target === charge?.target,
   );
   const account = accounts.find((choice) => choice.target === charge?.account);
+  const product = accounts.find(
+    (option) =>
+      deliveries.length && deliveries.every((d) => d.product === option.target),
+  );
   const chargeLimit =
     '<p>Staff can save drafts only. This design does not issue charges, record payments, post entries or decide whether lines match.</p>';
   const chargeTerms =
-    charge && delivery && account && !invalid
+    charge &&
+    delivery &&
+    account &&
+    (!charge.product || charge.product === product?.target) &&
+    !invalid
       ? `<p>Each <strong>${name}</strong> needs a Name, a Currency and an Account linked to <strong>${escapeHtml(account.label)}</strong>.</p>` +
-        `<p>On each line, link Request to a <strong>${escapeHtml(delivery.orderLabel)}</strong> line and Delivery to a <strong>${escapeHtml(delivery.label)}</strong> line. Enter Amount, Billed quantity, Unit and Price. Item is optional.</p>` +
+        `<p>On each line, link Request to a <strong>${escapeHtml(delivery.orderLabel)}</strong> line and Delivery to a <strong>${escapeHtml(delivery.label)}</strong> line. Enter Amount, Billed quantity, Unit and Price. ${charge.product && product ? `Link Product to the same <strong>${escapeHtml(product.label)}</strong> as the receipt. Description is optional.` : 'Item is optional.'}</p>` +
         chargeLimit
       : '';
   const standalone = charge || chain || payable || receipt;
@@ -2302,6 +2312,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               )
               .join('') +
             '</select></label>' +
+            (product
+              ? `<label><input type="checkbox" name="chargeProduct" value="${escapeHtml(product.target)}"${charge?.product === product.target ? ' checked' : ''}> Require a Product link to ${escapeHtml(product.label)} on each line</label>`
+              : '') +
             chargeLimit +
             '<button type="submit">Preview charge draft</button></form>'
           : '';
@@ -2443,7 +2456,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         '<button type="submit">Preview record</button></form>';
       const reviewedType =
         (charge
-          ? `<input type="hidden" name="chargeTarget" value="${escapeHtml(charge.target)}"><input type="hidden" name="chargeAccount" value="${escapeHtml(charge.account)}">`
+          ? `<input type="hidden" name="chargeTarget" value="${escapeHtml(charge.target)}"><input type="hidden" name="chargeAccount" value="${escapeHtml(charge.account)}">` +
+            (charge.product
+              ? `<input type="hidden" name="chargeProduct" value="${escapeHtml(charge.product)}">`
+              : '')
           : '') +
         (chain
           ? `<input type="hidden" name="previewChainTarget" value="${escapeHtml(chain.target)}"><input type="hidden" name="previewChainNext" value="${nextName}">`

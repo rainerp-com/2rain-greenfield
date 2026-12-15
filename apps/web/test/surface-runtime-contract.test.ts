@@ -6405,6 +6405,34 @@ test('charge drafts disclose and retain the priced receipt and account through b
       { offer },
       { reviewOffer: offer, outcome: 'saved' as const },
     ]) {
+      const product = 'northstar.app:entity.item';
+      const linked = {
+        ...choice,
+        ...decision,
+        chargeChoices: [{ ...delivery, product }],
+        charge: { ...choice.charge, product },
+      };
+      const [linkedEdit, linkedDecision] = forms(render('properties', linked));
+      assert.match(
+        linkedEdit!,
+        /name="chargeProduct" value="northstar.app:entity.item" checked/u,
+        'product choice lost on edit',
+      );
+      assert.match(
+        linkedDecision!,
+        /type="hidden" name="chargeProduct" value="northstar.app:entity.item"/u,
+        'product choice lost on confirmation',
+      );
+      assert.match(
+        linkedDecision!,
+        /Link Product to the same <strong>Other account<\/strong> as the receipt/u,
+        'review did not identify the product type',
+      );
+      assert.doesNotMatch(
+        render('properties', { ...linked, referenceChoices: [account] }),
+        /name="preview(Save|Review)"|name="chargeProduct"/u,
+        'confirmed an unreadable product',
+      );
       const [adjust, submit] = forms(
         render('properties', { ...choice, ...decision }),
       );
@@ -6695,6 +6723,8 @@ test('signed-in Builder admits receipts and payables only as separate complete p
       chargeAccount: 'northstar.app:entity.party',
     };
     for (const invalid of [
+      { chargeProduct: 'northstar.app:entity.item' },
+      { ...charge, chargeProduct: 'northstar.app:field.item' },
       { chargeTarget: charge.chargeTarget },
       { chargeAccount: charge.chargeAccount },
       { ...charge, chargeTarget: 'northstar.app:field.custom_arrivals_lines' },
@@ -6723,6 +6753,7 @@ test('signed-in Builder admits receipts and payables only as separate complete p
     assert.equal(reads, 0, 'an invalid settlement reached the proposal read');
     for (const [index, accepted] of [
       charge,
+      { ...charge, chargeProduct: 'northstar.app:entity.item' },
       { ...charge, previewType: 'text', previewSave: 'e'.repeat(64) },
       {
         ...charge,
@@ -6979,5 +7010,77 @@ test('saved differences compare compatible prices and visible receipt quantities
   assert.doesNotMatch(
     compare({ price: 'invalid' }, ['bad']),
     /per unit than the receipt|above its saved quantity/u,
+  );
+});
+
+test('saved charge amounts show exact differences from quantity times unit price', () => {
+  const receipt = { quantity: '5', unit: 'EA', currency: 'CAD', price: '4' };
+  const show = (
+    amount: string | undefined,
+    quantity = '5',
+    price = '4',
+    unit = 'EA',
+    currency = 'CAD',
+  ) =>
+    renderChargeSources({
+      order: receipt,
+      receipt,
+      charge: {
+        quantity,
+        unit,
+        price,
+        currency,
+        ...(amount !== undefined && { amount }),
+      },
+    });
+  assert.match(
+    show('25.00'),
+    /The saved amount is CAD 25[.] Quantity times unit price gives CAD 20[.]/u,
+    'missed an incorrect saved amount',
+  );
+  assert.doesNotMatch(
+    show('20'),
+    /The saved amount/u,
+    'warned on a correct amount',
+  );
+  assert.doesNotMatch(
+    show(undefined),
+    /The saved amount/u,
+    'invented a withheld amount',
+  );
+  assert.doesNotMatch(
+    show('bad'),
+    /The saved amount/u,
+    'invented an invalid amount',
+  );
+  assert.doesNotMatch(
+    show('1.005'),
+    /The saved amount/u,
+    'rounded a stored amount before comparison',
+  );
+  assert.match(
+    show('0', '1', '0.005'),
+    /gives CAD 0[.]01[.]/u,
+    'lost the half cent',
+  );
+  assert.doesNotMatch(
+    show('0', '1', '0.004999999999999999'),
+    /The saved amount/u,
+    'rounded the unit price too early',
+  );
+  assert.doesNotMatch(
+    show('0.01', '3', '0.004'),
+    /The saved amount/u,
+    'rounded before multiplication',
+  );
+  assert.match(
+    show('9007199254740992.99', '1', '9007199254740993'),
+    /CAD 9007199254740992[.]99[.] Quantity times unit price gives CAD 9007199254740993[.]/u,
+    'lost a cent on a large amount',
+  );
+  assert.match(
+    show('25', '5', '4', 'BX', '<other>'),
+    /gives &lt;other&gt; 20[.]/u,
+    'the local amount depends on receipt terms',
   );
 });

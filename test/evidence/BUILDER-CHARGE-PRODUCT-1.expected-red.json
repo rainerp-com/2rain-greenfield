@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "packet": "BUILDER-CHARGE-PRODUCT-1",
+  "entries": [
+    {
+      "name": "builder-product-offer",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "Require a readable product type.",
+      "original": "distinctStaffReferences(readable).find(\n      (r) => r.target === item,",
+      "replacement": "distinctStaffReferences(staffLineReferenceTargets(authored)).find(\n      (r) => r.target === item,",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "charge product references follow the priced receipt and remain required on replay"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "charge product references follow the priced receipt and remain required on replay",
+          "expected": "offered a hidden product type"
+        }
+      ]
+    },
+    {
+      "name": "builder-product-type",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "Only the product type on the receipt may be linked.",
+      "original": "charge.product !== undefined && charge.product !== pick.product",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "charge product references follow the priced receipt and remain required on replay"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "charge product references follow the priced receipt and remain required on replay",
+          "expected": "the account type was substituted for the product"
+        }
+      ]
+    },
+    {
+      "name": "builder-product-approval",
+      "file": "packages/customization/src/render.ts",
+      "claim": "Approval identifies the required product and its target record.",
+      "original": "if (sourceParent && lineLabel && relation.ownership === 'reference')",
+      "replacement": "if (sourceParent && targetParent && lineLabel && relation.ownership === 'reference')",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "charge product references follow the priced receipt and remain required on replay"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "charge product references follow the priced receipt and remain required on replay",
+          "expected": "approval omitted the product target"
+        }
+      ]
+    },
+    {
+      "name": "builder-product-binding",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Refuse a product linked to a different type.",
+      "original": "product.targetEntity.targetId !== receiptItem?.targetEntity.targetId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "charge product references follow the priced receipt and remain required on replay"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "charge product references follow the priced receipt and remain required on replay",
+          "expected": "accepted a product link to another type"
+        }
+      ]
+    },
+    {
+      "name": "builder-product-fallback",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "A lost product reference cannot become an original text-only charge.",
+      "original": "f.fieldId === line.replace(':entity.', ':field.') + '_item'",
+      "replacement": "f.fieldId === line.replace(':entity.', ':field.') + '_description'",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "charge product references follow the priced receipt and remain required on replay"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "charge product references follow the priced receipt and remain required on replay",
+          "expected": "silently fell back to a plain charge"
+        }
+      ]
+    },
+    {
+      "name": "builder-product-decision",
+      "file": "apps/web/src/component-registry.ts",
+      "claim": "Keep the product choice through save and submission.",
+      "original": "type=\"hidden\" name=\"chargeProduct\" value=\"${escapeHtml(charge.product)}\"",
+      "replacement": "type=\"hidden\" name=\"chargeProduct\" value=\"\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "charge drafts disclose and retain the priced receipt and account through both decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "charge drafts disclose and retain the priced receipt and account through both decisions",
+          "expected": "product choice lost on confirmation"
+        }
+      ]
+    },
+    {
+      "name": "builder-product-price",
+      "file": "packages/postgres-provider/src/staff-charge-sources.ts",
+      "claim": "Withhold the saved comparison when the selected product differs.",
+      "original": "reference(line, terms.productRelationId) !==",
+      "replacement": "reference(receipt, source.deliveryItemRelationId) !==",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "compared the right receipt with a different billed product"
+        }
+      ]
+    },
+    {
+      "name": "builder-product-other",
+      "file": "packages/postgres-provider/src/staff-charge-sources.ts",
+      "claim": "Ignore a different product in the other visible lines.",
+      "original": "sibling.relationLabels?.[terms.productRelationId]?.recordId !==",
+      "replacement": "reference(receipt, source.deliveryItemRelationId) !==",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "combined different receipt lines or units"
+        }
+      ]
+    },
+    {
+      "name": "builder-product-match",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "claim": "Never match a different billed product to the receipt.",
+      "original": "ref(line, product) !== products.get(ref(line, link.sourceRelation))",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "accepted the same amount against a different billed product"
+        }
+      ]
+    }
+  ]
+}

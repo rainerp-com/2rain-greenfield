@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "BUILDER-CHARGE-AMOUNT-1",
+  "entries": [
+    {
+      "name": "builder-amount-selection",
+      "file": "packages/postgres-provider/src/staff-charge-sources.ts",
+      "claim": "Withhold the amount when the selection withholds it.",
+      "original": "!selected.withheldFieldIds?.includes(fieldId)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "charge amount warnings use only the amount visible in both reads"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "charge amount warnings use only the amount visible in both reads",
+          "expected": "used a withheld selection amount"
+        }
+      ]
+    },
+    {
+      "name": "builder-amount-detail",
+      "file": "packages/postgres-provider/src/staff-charge-sources.ts",
+      "claim": "Withhold the amount when the detail withholds it.",
+      "original": "!line.withheldFieldIds?.includes(fieldId)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "charge amount warnings use only the amount visible in both reads"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "charge amount warnings use only the amount visible in both reads",
+          "expected": "used a withheld record amount"
+        }
+      ]
+    },
+    {
+      "name": "builder-amount-agree",
+      "file": "packages/postgres-provider/src/staff-charge-sources.ts",
+      "claim": "Only use the same saved amount on both reads.",
+      "original": "amount === selected.values[fieldId] &&",
+      "replacement": "true &&",
+      "test": {
+        "files": ["test/unit/match-clearing.test.ts"],
+        "namePattern": "charge amount warnings use only the amount visible in both reads"
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-clearing.test.ts",
+          "name": "charge amount warnings use only the amount visible in both reads",
+          "expected": "used inconsistent amounts"
+        }
+      ]
+    },
+    {
+      "name": "builder-amount-warning",
+      "file": "apps/web/src/saved-charge-differences.ts",
+      "claim": "Flag the difference between the saved and computed amounts.",
+      "original": "if (expected !== amount)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "saved charge amounts show exact differences from quantity times unit price"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "saved charge amounts show exact differences from quantity times unit price",
+          "expected": "missed an incorrect saved amount"
+        }
+      ]
+    },
+    {
+      "name": "builder-amount-round",
+      "file": "apps/web/src/saved-charge-differences.ts",
+      "claim": "Round a half cent away from zero after multiplying.",
+      "original": "coefficient: quantity * price,",
+      "replacement": "coefficient: quantity * price - 1n,",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "saved charge amounts show exact differences from quantity times unit price"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "saved charge amounts show exact differences from quantity times unit price",
+          "expected": "lost the half cent"
+        }
+      ]
+    },
+    {
+      "name": "builder-amount-early",
+      "file": "apps/web/src/saved-charge-differences.ts",
+      "claim": "Do not round the price before multiplication.",
+      "original": "coefficient: quantity * price,",
+      "replacement": "coefficient: quantity * roundHalfAwayFromZero({coefficient:price,scale:18},2) * 10n ** 16n,",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "saved charge amounts show exact differences from quantity times unit price"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "saved charge amounts show exact differences from quantity times unit price",
+          "expected": "rounded before multiplication"
+        }
+      ]
+    },
+    {
+      "name": "builder-amount-stored",
+      "file": "packages/postgres-provider/src/staff-charge-sources.ts",
+      "claim": "The signed-in view must compare the actual saved amount.",
+      "original": "...visibleChargeAmount(terms.amountFieldId, line, selected),",
+      "replacement": "...{},",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "the signed-in comparison hid a stale line amount"
+        }
+      ]
+    }
+  ]
+}

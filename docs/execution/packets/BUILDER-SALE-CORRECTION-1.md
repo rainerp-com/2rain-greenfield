@@ -1,6 +1,6 @@
 # BUILDER-SALE-CORRECTION-1 — Correct a mistaken sale after the shipments return
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #317](https://github.com/rainerp-com/2rain-greenfield/pull/317) at `909f5ce0f`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49507737655).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49475144768
 
 ## Claims

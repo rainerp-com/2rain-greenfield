@@ -76,6 +76,20 @@ export async function publishChargeDesign(
   )?.[1];
   assert.ok(accounts?.includes(account), 'Builder omitted the account choice');
   const form = proposal(handle, opened.html);
+  assert.match(
+    opened.html,
+    /name="chargeProduct" value="northstar.app:entity.item"/u,
+    'the readable product link was not offered',
+  );
+  const product = ns + 'entity.item';
+  form.set('chargeProduct', product);
+  const invalidProduct = new URLSearchParams(form);
+  invalidProduct.set('chargeProduct', account);
+  assert.equal(
+    (await visit(builder, invalidProduct)).status,
+    422,
+    'accepted another type as the receipt product',
+  );
   const alternate = new URLSearchParams(form);
   alternate.set('chargeAccount', ns + 'entity.item');
   assert.equal(
@@ -86,11 +100,22 @@ export async function publishChargeDesign(
   const preview = await visit(builder, form);
   assert.equal(preview.status, 200, 'could not preview the charge draft');
   form.set('previewSave', field(preview.html, 'previewSave'));
+  const noProduct = async () => {
+    const changed = new URLSearchParams(form);
+    changed.delete('chargeProduct');
+    assert.equal(
+      (await visit(builder, changed)).status,
+      409,
+      'the signed charge lost its product link',
+    );
+  };
+  await noProduct();
   const saved = await visit(builder, form);
   assert.equal(saved.status, 200, 'could not save the charge design');
   const token = field(saved.html, 'previewReview');
   form.delete('previewSave');
   form.set('previewReview', token);
+  await noProduct();
   alternate.set('previewReview', token);
   assert.equal(
     (await visit(builder, alternate)).status,
@@ -125,6 +150,11 @@ export async function publishChargeDesign(
       'New required link "Delivery" from Cost check lines to Arrivals lines.',
     ),
     'submitted charge omitted the selected receipt',
+  );
+  assert.match(
+    terms.diff,
+    /New required link "Product" from Cost check lines to /u,
+    'approval omitted the product link',
   );
   const decision = await review.approve(terms.preparation, actor.principalId);
   assert.notEqual(decision.approver, actor.principalId);
@@ -177,6 +207,7 @@ export async function publishChargeDesign(
       'reference',
     ],
     ['lines_delivery', line, target, 'reference'],
+    ['lines_product', line, product, 'reference'],
   ] as const) {
     const relation: (typeof definition.relations)[number] | undefined =
       definition.relations.find(

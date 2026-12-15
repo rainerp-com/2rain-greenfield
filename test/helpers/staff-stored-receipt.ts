@@ -15,6 +15,7 @@ const receipt = 'custom_arrivals';
 export async function storePostedReceipt(
   f: BrowserStaffFixture,
   handle: string,
+  supplier?: string,
 ) {
   const item = await createMaterial(f, handle);
   const books = await actualReceiptBooks(f.pool, {
@@ -25,7 +26,7 @@ export async function storePostedReceipt(
   const order = await create(
     source,
     { name: 'Request 1', currency: 'CAD' },
-    { location: f.locationId },
+    { location: f.locationId, ...(supplier && { supplier }) },
   );
   const orderLine = await create(
     source + '_lines',

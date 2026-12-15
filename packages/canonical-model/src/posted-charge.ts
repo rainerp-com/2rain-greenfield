@@ -25,6 +25,7 @@ export function previewPostedCharge(
   proposed: DocumentMatchDeclaration,
   deliveryRelationId: string,
   measureId: string,
+  orderAccountRelationId?: string,
 ) {
   if (revision.languageVersion !== 'v6') return null;
   const declarations = rules.safeParse([
@@ -73,6 +74,53 @@ export function previewPostedCharge(
     rule.delivery.currencyFieldId !== source.deliveryCurrencyFieldId
   )
     return null;
+
+  // A proposed match must use the posted bill's own stock columns. The
+  // stored preview then reads the product from that exact link on every line.
+  const stock = revision.openItemPostings?.find(
+    (posting) => posting.openItemEntityId === item.entityId,
+  )?.counterRole.stockLines;
+  let account: { charge: string; order: string } | undefined;
+  if (stock) {
+    const product = relation(stock.itemFieldId);
+    const received = revision.relations.find(
+      (r) => r.relationId === source.deliveryItemRelationId,
+    );
+    if (
+      item.direction !== 'payable' ||
+      item.side !== 'debit' ||
+      stock.receiptLink !== deliveryRelationId ||
+      stock.quantityFieldId !== rule.line.quantityFieldId ||
+      !product ||
+      product.targetEntity.targetId !== received?.targetEntity.targetId
+    )
+      return null;
+
+    // A price comparison describes the selected order reference. The
+    // payable already declares its counterparty. Never infer the other
+    // side from a label or from the first reference to the same type.
+    const party = revision.relations.find(
+      (r) => r.relationId === item.counterpartyRelationId,
+    );
+    const orderParty = revision.relations.find(
+      (r) => r.relationId === orderAccountRelationId,
+    );
+    if (
+      !party ||
+      party.ownership !== 'reference' ||
+      party.targetEntity.targetId ===
+        revision.package.namespace + ':entity.location' ||
+      !orderParty ||
+      orderParty.sourceEntity.targetId !== source.orderEntityId ||
+      orderParty.lifecycle !== 'active' ||
+      !orderParty.required ||
+      orderParty.ownership !== 'reference' ||
+      orderParty.cardinality !== 'manyToOne' ||
+      orderParty.targetEntity.targetId !== party.targetEntity.targetId
+    )
+      return null;
+    account = { charge: party.relationId, order: orderParty.relationId };
+  } else if (orderAccountRelationId !== undefined) return null;
 
   // A second independent ceiling on a delivery would admit double charging.
   const measures = revision.progressMeasures ?? [];
@@ -127,6 +175,8 @@ export function previewPostedCharge(
   });
   if (matches.status !== 'bound') return null;
   return {
+    ...(stock && { productRelationId: stock.itemFieldId }),
+    ...(account && { account }),
     issueOperationId: item.issue.operationId,
     voidOperationId: item.void.operationId,
     amountFieldId: item.lines.amountFieldId,

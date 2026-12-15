@@ -400,13 +400,13 @@ export async function staffFreshInflow(
       )
     ).rows;
   let differentHeader: string | undefined;
+  const anotherItem = randomUUID();
   if (sourceLine) {
     const other = await create(
       source,
       { name: 'Request 2', ...(booked && { currency: 'CAD' }) },
       { location: f.locationId, ...(supplier && { supplier }) },
     );
-    const anotherItem = randomUUID();
     await invoke('item_create', {
       recordId: anotherItem,
       values: {
@@ -895,6 +895,8 @@ export async function staffFreshInflow(
     assert.ok(sourceLine);
     assert.ok(supplier && differentHeader);
     await saveLinkedCharge(f, session, revoke, {
+      item,
+      anotherItem,
       differentHeader,
       account: supplier,
       orderLine: sourceLine,

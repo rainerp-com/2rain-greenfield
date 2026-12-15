@@ -1,6 +1,6 @@
 # BUILDER-CHARGE-DIFFERENCES-1 — See unit price differences and excess quantities on a saved charge
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #317](https://github.com/rainerp-com/2rain-greenfield/pull/317) at `909f5ce0f`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49507737655).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49484063313
 
 ## Claims

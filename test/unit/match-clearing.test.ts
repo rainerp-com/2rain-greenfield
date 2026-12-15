@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { visibleChargeAmount } from '../../packages/postgres-provider/src/staff-charge-sources.js';
 import { chargeBaseDistribution } from '../../packages/postgres-provider/src/charge-base-distribution.js';
 
 import {
@@ -428,4 +429,32 @@ test('base distribution follows original receipt credits and nets only the price
     'positive difference failed to debit variance',
   );
   assert.equal(higher.baseMinor, 3333n);
+});
+
+test('charge amount warnings use only the amount visible in both reads', () => {
+  const shown = { values: { amount: '25' } };
+  const withheld = { ...shown, withheldFieldIds: ['amount'] };
+  assert.deepEqual(visibleChargeAmount('amount', shown, shown), {
+    amount: '25',
+  });
+  assert.deepEqual(
+    visibleChargeAmount('amount', shown, withheld),
+    {},
+    'used a withheld selection amount',
+  );
+  assert.deepEqual(
+    visibleChargeAmount('amount', withheld, shown),
+    {},
+    'used a withheld record amount',
+  );
+  assert.deepEqual(
+    visibleChargeAmount('amount', shown, { values: { amount: '20' } }),
+    {},
+    'used inconsistent amounts',
+  );
+  assert.deepEqual(
+    visibleChargeAmount('amount', shown, { values: {} }),
+    {},
+    'used an absent selection amount',
+  );
 });
