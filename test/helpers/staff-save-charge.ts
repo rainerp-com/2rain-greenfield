@@ -127,6 +127,16 @@ export async function saveLinkedCharge(
     /Charge<\/th><td>5(?:\.0+)? EA<\/td><td>CAD 5(?:\.0+)?<\/td>/u,
     'wrong billed price on the saved charge',
   );
+  assert.match(
+    page.html,
+    /The charge is CAD 1 higher per unit than the receipt[.]/u,
+    'price difference missing on the saved charge',
+  );
+  assert.doesNotMatch(
+    page.html,
+    /above its saved quantity/u,
+    'the charge counted the selected line twice',
+  );
   const stale = await detail(parent, ids.deliveryLine);
   assert.equal(stale.status, 200);
   assert.doesNotMatch(
@@ -361,6 +371,14 @@ export async function saveLinkedCharge(
     expectedRevision: 1,
     patch: { [field('lines_price')]: '4', [field('lines_amount')]: '20' },
   });
+  const reloaded = await detail(parent);
+  assert.equal(reloaded.status, 200);
+  assert.match(reloaded.html, /Compare saved prices/u);
+  assert.doesNotMatch(
+    reloaded.html,
+    /per unit than the receipt|above its saved quantity/u,
+    'a saved correction left a stale difference',
+  );
   const within = await evaluate();
   assert.ok(
     within.ok && within.outcome === 'within',
@@ -417,6 +435,11 @@ export async function saveLinkedCharge(
     /Charge<\/th><td>1 EA<\/td><td>CAD 4<\/td>/u,
     'comparison ignored the selected line',
   );
+  assert.match(
+    selectedPage.html,
+    /Visible charge lines total 6 EA for this receipt line, 1 EA above its saved quantity[.]/u,
+    'the comparison missed two lines charging the same receipt',
+  );
   const excess = await evaluate();
   assert.equal(
     !excess.ok && excess.code,
@@ -427,6 +450,36 @@ export async function saveLinkedCharge(
     await history(),
     [original, corrected],
     'over-cap owner charge wrote an evaluation',
+  );
+  // Neither a different receipt nor another unit belongs in the selected sum.
+  for (const [number, unit, delivery] of [
+    ['3', 'EA', ids.differentHeader],
+    ['4', 'BOX', ids.deliveryLine],
+  ] as const) {
+    await create(
+      line,
+      {
+        line_number: number,
+        item: 'Separate quantity',
+        billed: '7',
+        unit,
+        price: '4',
+        amount: '28',
+      },
+      { parent, request: ids.orderLine, delivery },
+    );
+  }
+  const mixed = await detail(parent, row);
+  assert.equal(mixed.status, 200);
+  assert.match(
+    mixed.html,
+    /Visible charge lines total 6 EA for this receipt line, 1 EA above its saved quantity[.]/u,
+    'combined different receipt lines or units',
+  );
+  assert.deepEqual(
+    await history(),
+    [original, corrected],
+    'opening the comparison recorded an evaluation',
   );
   assert.deepEqual(
     await ledger(),

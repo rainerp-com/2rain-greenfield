@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "BUILDER-SALE-CORRECTION-1",
+  "entries": [
+    {
+      "name": "sale-unapply-exact",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "An accepted unapply remains replayable after the application is archived.",
+      "original": "if (!original || original !== resolved.sourceCompany)",
+      "replacement": "if (!original || original === resolved.sourceCompany)",
+      "test": {
+        "files": ["test/postgres/open-items.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-items.test.ts",
+          "name": "unapply recovers only the original accepted request after archiving its lines",
+          "expected": "exact retry lost its accepted release"
+        }
+      ]
+    },
+    {
+      "name": "sale-unapply-key",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "Do not use an earlier release to prepare a new key.",
+      "original": "r.action_id,r.idempotency_key,r.principal_id,r.input_digest)",
+      "replacement": "r.action_id,$4::uuid,r.principal_id,r.input_digest)",
+      "test": {
+        "files": ["test/postgres/open-items.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-items.test.ts",
+          "name": "unapply recovers only the original accepted request after archiving its lines",
+          "expected": "different key reached an archived release"
+        }
+      ]
+    },
+    {
+      "name": "sale-unapply-input",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "The same key with another revision cannot recover the accepted company.",
+      "original": "r.idempotency_key,r.principal_id,r.input_digest)",
+      "replacement": "r.idempotency_key,r.principal_id,$6::text)",
+      "test": {
+        "files": ["test/postgres/open-items.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-items.test.ts",
+          "name": "unapply recovers only the original accepted request after archiving its lines",
+          "expected": "different input reached an archived release"
+        }
+      ]
+    },
+    {
+      "name": "sale-unapply-actor",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "A different staff member cannot reuse the original person's receipt.",
+      "original": "r.action_id,r.idempotency_key,r.principal_id,r.input_digest)",
+      "replacement": "r.action_id,r.idempotency_key,$5::uuid,r.input_digest)",
+      "test": {
+        "files": ["test/postgres/open-items.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-items.test.ts",
+          "name": "unapply recovers only the original accepted request after archiving its lines",
+          "expected": "another principal reached an archived release"
+        }
+      ]
+    }
+  ]
+}

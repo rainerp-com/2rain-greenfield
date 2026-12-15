@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "BUILDER-STOCK-CYCLE-1",
+  "entries": [
+    {
+      "name": "builder-stock-widen-after-issue",
+      "claim": "Recognize the old issue and return options when adding the first receipt after dispatch.",
+      "file": "packages/compiler/src/storage.ts",
+      "original": "fieldsWithStockEffects(packageRevision, candidate.documentStock)",
+      "replacement": "packageRevision.fields",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a receipt widens both existing stock domains after dispatch is published"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a receipt widens both existing stock domains after dispatch is published",
+          "expected": "adding a receipt after dispatch was refused as a retype"
+        }
+      ]
+    }
+  ]
+}

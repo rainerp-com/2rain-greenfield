@@ -665,6 +665,47 @@ export function buildStorageTransitionEnvelopeFromLegacyTargets(
   };
 }
 
+// Both storage lowering and a later enum widening must see the same
+// engine-owned options. They are absent from the authored definition.
+function fieldsWithStockEffects(
+  packageRevision: NormalizedApplicationPackage,
+  stockIssue: StorageTargetPayloadV1['documentStock'],
+) {
+  const pins = stockReceiveMembers(packageRevision.package.namespace);
+  return stockIssue
+    ? packageRevision.fields.map((field) => {
+        if (field.fieldType.kind !== 'enumFieldType') return field;
+        const member = [pins.movement, pins.transaction].find(
+          (p) => p.field === field.fieldId,
+        );
+        if (!member) return field;
+        const peer = field.fieldType.options.find(
+          (o) => o.optionId === member.transfer,
+        );
+        if (!peer) return field;
+        const effects: ('issue' | 'return' | 'receive')[] =
+          stockIssue.version === 8 || stockIssue.version === 9
+            ? ['issue', 'return', 'receive']
+            : 'members' in stockIssue
+              ? ['issue', 'return']
+              : ['issue'];
+        const options = effects.map((effect, index) => ({
+          ...peer,
+          label: effect,
+          orderKey: peer.orderKey + 1000 + index,
+          optionId: CanonicalIdSchema.parse(member[effect]),
+        }));
+        return {
+          ...field,
+          fieldType: {
+            ...field.fieldType,
+            options: [...field.fieldType.options, ...options],
+          },
+        };
+      })
+    : packageRevision.fields;
+}
+
 /**
  * `materializedStateFields` is PASSED, not re-derived. Projection lowering
  * receives `projectionDispatchRevision(...)`, an alias whose `languageVersion`
@@ -711,39 +752,7 @@ export function lowerStorageTargetV1(
   const stockIssue = documentStockDependencies(declaredRevision);
   const origins = orderReceiptOrigins(declaredRevision);
   const lineFields = orderStockLines(declaredRevision);
-  const pins = stockReceiveMembers(packageRevision.package.namespace);
-  const storageFields = stockIssue
-    ? packageRevision.fields.map((field) => {
-        if (field.fieldType.kind !== 'enumFieldType') return field;
-        const member = [pins.movement, pins.transaction].find(
-          (p) => p.field === field.fieldId,
-        );
-        if (!member) return field;
-        const peer = field.fieldType.options.find(
-          (o) => o.optionId === member.transfer,
-        );
-        if (!peer) return field;
-        const effects: ('issue' | 'return' | 'receive')[] =
-          stockIssue.version === 8 || stockIssue.version === 9
-            ? ['issue', 'return', 'receive']
-            : 'members' in stockIssue
-              ? ['issue', 'return']
-              : ['issue'];
-        const options = effects.map((effect, index) => ({
-          ...peer,
-          label: effect,
-          orderKey: peer.orderKey + 1000 + index,
-          optionId: CanonicalIdSchema.parse(member[effect]),
-        }));
-        return {
-          ...field,
-          fieldType: {
-            ...field.fieldType,
-            options: [...field.fieldType.options, ...options],
-          },
-        };
-      })
-    : packageRevision.fields;
+  const storageFields = fieldsWithStockEffects(packageRevision, stockIssue);
   const fieldsByEntity = groupBy(
     storageFields,
     (field) => field.entity.targetId,
@@ -2355,7 +2364,7 @@ export function buildStorageTransitionEnvelope(
     );
   }
   const sourceFields = new Map<string, Field>(
-    packageRevision.fields
+    fieldsWithStockEffects(packageRevision, candidate.documentStock)
       .flatMap((field) => storageFieldsWith(field, dateTimeDeclarations))
       .map((field) => [field.fieldId, field]),
   );

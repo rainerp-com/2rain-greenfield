@@ -357,6 +357,9 @@ export type LinkMember = z.infer<typeof addLink>;
 // A side-by-side read of saved values on one selected line. Neither
 // stock availability nor a match decision can be inferred from these.
 export interface ChargeSourceValues {
+  // Other visible lines on this charge for the same receipt line and unit.
+  // Neither previous bills nor a claim on the receipt are included.
+  readonly otherQuantities?: readonly string[];
   readonly order: { readonly quantity: string; readonly unit: string };
   readonly receipt: {
     readonly quantity: string;

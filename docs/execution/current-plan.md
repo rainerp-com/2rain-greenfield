@@ -121,15 +121,27 @@ the amount and get a new result. The fixture still supplies the linked bill desi
 **Design the linked charge while signed in.** The [charge form](packets/BUILDER-CHARGE-DRAFT-1.md)
 lets staff save a draft against the order and receipt.
 
-**Check a saved owner-built charge.** The [internal check](packets/BUILDER-CHARGE-CHECK-1.md)
+**Check a saved owner-built charge.** Merged in [PR #316](https://github.com/rainerp-com/2rain-greenfield/pull/316) at `ce334a968`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49487672378). The [internal check](packets/BUILDER-CHARGE-CHECK-1.md)
 reads the same draft that staff saved. The posted cost determines the expected amount.
 The [account check](packets/BUILDER-CHARGE-ACCOUNT-1.md) refused the right price
 against the wrong supplier. Staff can [compare saved prices](packets/BUILDER-CHARGE-SOURCES-1.md)
-on the selected line. The [internal check](packets/BUILDER-CHARGE-BASE-1.md)
+on the selected line. The [saved comparison](packets/BUILDER-CHARGE-DIFFERENCES-1.md)
+shows unit price differences and flags excess quantities across visible lines for the same receipt.
+The [internal check](packets/BUILDER-CHARGE-BASE-1.md)
 ties the draft base to original clearing credits and separates price differences.
 Deduct prior settlements and require a fresh check at issue. Retain the stock posting refusal until the live claim and its
 reversal can be recorded.
-The accounting setup, permissions and reversal of customer payments still need owner verification.
+
+
+**[Correct a mistaken sale](packets/BUILDER-SALE-CORRECTION-1.md).** Returning the two shipments
+left the CAD 33.06 collection intact. Releasing the allocation and voiding both
+documents separately restored the original accounts.
+
+**[One company from supply to sale](packets/BUILDER-STOCK-CYCLE-1.md).** The owner published
+dispatch first and added receipts to the same release. Ten units cost CAD 25 on arrival.
+Six units shipped and came back. The books kept the CAD 33.06 payment applied until a
+separate correction. Supplier billing against the receipt, reservations, refunds and signed-in
+setup of permissions and accounts remain open.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
 and amounts. A progress undo goes to Draft. Bill voiding must retain the Void state. Keep both

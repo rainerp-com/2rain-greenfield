@@ -22,6 +22,7 @@ import {
   type ChargeSourceValues,
   type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
+import { savedChargeDifferences } from './saved-charge-differences.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
 import {
   effectiveMeasures,
@@ -3014,7 +3015,11 @@ export function renderChargeSources(sources?: ChargeSourceValues): string {
     '<table><caption>Linked lines</caption><thead><tr><th>Source</th><th>Quantity</th><th>Unit price</th></tr></thead><tbody>' +
     row('Receipt', sources.receipt) +
     row('Charge', sources.charge) +
-    '</tbody></table><p>These saved values do not confirm posting, remaining quantity or approval.</p></section>'
+    '</tbody></table>' +
+    savedChargeDifferences(sources)
+      .map((message) => '<p>' + escapeHtml(message) + '</p>')
+      .join('') +
+    '<p>These saved values do not confirm posting, remaining quantity or approval.</p></section>'
   );
 }
 
