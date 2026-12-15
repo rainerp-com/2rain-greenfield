@@ -31,7 +31,7 @@ The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 r
 
 ## Recent results
 
-**[The same configured payable passed the price check and stayed blocked for expense posting](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49495659732/job/152374160888).** In a branch test, five units at CAD 4 matched the CAD 20 receipt despite a CAD 7 order estimate. A different product at the same price failed without a decision. The earlier issue review refused to expense the stock. The fixture supplied the payable design. Posting against the original receipt and paying the supplier remain open.
+**[The bill must match both the supplier and the product](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49497671226/job/152381589901).** A branch test matched five units at CAD 4 against the CAD 20 receipt, despite the CAD 7 order estimate. Changing just the supplier or just the product failed the check. Only the correct bill had a saved decision. The [expense refusal](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49495659732/job/152374160888) still applied. The test installed the payable design. The signed-in owner still needs to configure it, clear the receipt and pay the supplier.
 
 **[Issue review blocked an expense on a configured stock bill](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49492152074/job/152361346387).** In a branch test, a signed-in employee with permission to issue bills entered five units at CAD 4 each against a posted receipt. Review refused the expense and left the CAD 20 receipt journal and stock movement intact. The test installed the bill setup. The owner still needs to be able to configure it while signed in and clear the receipt against the supplier balance.
 
