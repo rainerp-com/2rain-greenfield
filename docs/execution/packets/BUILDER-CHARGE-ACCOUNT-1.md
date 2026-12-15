@@ -1,6 +1,6 @@
 # BUILDER-CHARGE-ACCOUNT-1 — Check the saved account on each linked order
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #316](https://github.com/rainerp-com/2rain-greenfield/pull/316) at `ce334a968`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49487672378).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49463359558
 
 ## Claims

@@ -1,6 +1,6 @@
 # BUILDER-CHARGE-CHECK-1 — Preview the price of a saved owner-designed charge
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #316](https://github.com/rainerp-com/2rain-greenfield/pull/316) at `ce334a968`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49487672378).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49466909971
 
 ## Claims

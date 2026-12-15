@@ -1,6 +1,6 @@
 # P2P-MATCH-EVALUATION-1 — Retain a proposed charge and its company tolerance result
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #316](https://github.com/rainerp-com/2rain-greenfield/pull/316) at `ce334a968`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49487672378).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49450946598
 
 ## Claims

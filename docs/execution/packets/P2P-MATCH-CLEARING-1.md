@@ -1,6 +1,6 @@
 # P2P-MATCH-CLEARING-1 — Compare charges with the open amount on each posted delivery
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #316](https://github.com/rainerp-com/2rain-greenfield/pull/316) at `ce334a968`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49487672378).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49392280527
 
 ## Claims
