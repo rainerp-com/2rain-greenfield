@@ -7,7 +7,7 @@
 | Cycle | Merged | Verified on a branch | Still to prove |
 |---|---|---|---|
 | Purchase | A signed-in owner published a supply plan, receipt and supplier bill. Five units added CAD 20 to stock and the ledger. The owner picked the supplier link and price field. Staff can compare a saved bill with the order and receipt. A change in the remaining balance invalidates the comparison even at the same price. [Two lines matched CAD 8 and CAD 12 on one receipt](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49633018725/job/152859150488). A proposed journal clears CAD 20 and credits payables. | [An owner published a payment type linked to the existing supplier bill](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49647899555/job/152912445881). The bill stayed in draft. | Issue the stock bill, clear the receipt exactly once, pay the supplier and reverse the entries. |
-| Sale | Staff shipped in two parts, invoiced the sale and applied CAD 33.06. Both open balances reached zero. Owner-designed receipts supply the sale. A separate correction reversed the payment and invoice after stock came back. | [The builder can identify eligible order lines](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49664124221/job/152970620564). The check does not hold stock. | Reserve stock and refund a customer. Verify setup and the whole sequence through the browser. |
+| Sale | Staff shipped in two parts, invoiced the sale and applied CAD 33.06. Both open balances reached zero. Owner-designed receipts supply the sale. A separate correction reversed the payment and invoice after stock came back. | [The builder can identify eligible order lines](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49664124221/job/152970620564). [The refund design passed eight tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49667181301/job/152981429708). No stock was held or cash refunded. | Reserve stock and refund a customer. Verify setup and the whole sequence through the browser. |
 
 | Business | Working today | Next end-to-end check |
 |---|---|---|
@@ -30,6 +30,8 @@ The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 r
 | Documents and reports | Change the rental signature wording, configure a template or define a report. |
 
 ## Recent results
+
+**[A customer refund can be configured against a credit](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49667181301/job/152981429708).** Eight tests verified the refund design and its accounting rules. The design requires a link to a customer credit type with posting enabled. A refund cannot be chosen as an invoice for another collection. The signed-in form and a real cash refund still need testing together.
 
 **[Which orders can supply a reservation?](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49664124221/job/152970620564)** Six branch tests checked the order type, lines, product, unit and quantity against published demand. With staff permissions supplied, hiding either the order or its lines removed the choice. The next step is to hold stock and release it on shipment or cancellation.
 
