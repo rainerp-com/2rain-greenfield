@@ -32,6 +32,22 @@ function reference(row: SemanticRecordDto, id: string) {
   return recordId;
 }
 
+// Only compare an amount visible in both the selection and the authorized
+// record read. A hidden field must not reappear in a derived warning.
+export function visibleChargeAmount(
+  fieldId: string,
+  line: Pick<SemanticRecordDto, 'values' | 'withheldFieldIds'>,
+  selected: Pick<SemanticRecordDto, 'values' | 'withheldFieldIds'>,
+) {
+  const amount = line.values[fieldId];
+  return typeof amount === 'string' &&
+    amount === selected.values[fieldId] &&
+    !line.withheldFieldIds?.includes(fieldId) &&
+    !selected.withheldFieldIds?.includes(fieldId)
+    ? { amount }
+    : {};
+}
+
 // The page snapshot pins the definition and every governed record read.
 // No user cells come from the catalog query. Never call the privileged
 // stored evaluation or write its history while rendering a page.
@@ -232,6 +248,7 @@ export function staffChargeSources(
         price: value(receipt, source.deliveryUnitCostFieldId),
       },
       charge: {
+        ...visibleChargeAmount(terms.amountFieldId, line, selected),
         quantity: value(line, link.quantityField),
         unit: value(line, link.unitField),
         currency: value(charge, terms.currencyFieldId),

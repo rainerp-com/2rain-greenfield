@@ -7012,3 +7012,75 @@ test('saved differences compare compatible prices and visible receipt quantities
     /per unit than the receipt|above its saved quantity/u,
   );
 });
+
+test('saved charge amounts show exact differences from quantity times unit price', () => {
+  const receipt = { quantity: '5', unit: 'EA', currency: 'CAD', price: '4' };
+  const show = (
+    amount: string | undefined,
+    quantity = '5',
+    price = '4',
+    unit = 'EA',
+    currency = 'CAD',
+  ) =>
+    renderChargeSources({
+      order: receipt,
+      receipt,
+      charge: {
+        quantity,
+        unit,
+        price,
+        currency,
+        ...(amount !== undefined && { amount }),
+      },
+    });
+  assert.match(
+    show('25.00'),
+    /The saved amount is CAD 25[.] Quantity times unit price gives CAD 20[.]/u,
+    'missed an incorrect saved amount',
+  );
+  assert.doesNotMatch(
+    show('20'),
+    /The saved amount/u,
+    'warned on a correct amount',
+  );
+  assert.doesNotMatch(
+    show(undefined),
+    /The saved amount/u,
+    'invented a withheld amount',
+  );
+  assert.doesNotMatch(
+    show('bad'),
+    /The saved amount/u,
+    'invented an invalid amount',
+  );
+  assert.doesNotMatch(
+    show('1.005'),
+    /The saved amount/u,
+    'rounded a stored amount before comparison',
+  );
+  assert.match(
+    show('0', '1', '0.005'),
+    /gives CAD 0[.]01[.]/u,
+    'lost the half cent',
+  );
+  assert.doesNotMatch(
+    show('0', '1', '0.004999999999999999'),
+    /The saved amount/u,
+    'rounded the unit price too early',
+  );
+  assert.doesNotMatch(
+    show('0.01', '3', '0.004'),
+    /The saved amount/u,
+    'rounded before multiplication',
+  );
+  assert.match(
+    show('9007199254740992.99', '1', '9007199254740993'),
+    /CAD 9007199254740992[.]99[.] Quantity times unit price gives CAD 9007199254740993[.]/u,
+    'lost a cent on a large amount',
+  );
+  assert.match(
+    show('25', '5', '4', 'BX', '<other>'),
+    /gives &lt;other&gt; 20[.]/u,
+    'the local amount depends on receipt terms',
+  );
+});

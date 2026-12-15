@@ -1,3 +1,4 @@
+import { roundHalfAwayFromZero } from '../../../packages/canonical-model/src/line-totals.js';
 import type { ChargeSourceValues } from '../../../packages/canonical-model/src/record-members.js';
 import {
   decimalDisplayCoefficient,
@@ -11,8 +12,6 @@ export function savedChargeDifferences({
   receipt,
   otherQuantities = [],
 }: ChargeSourceValues): string[] {
-  if (charge.unit !== receipt.unit)
-    return ['The units differ. Check both lines before comparing them.'];
   const messages: string[] = [];
   const read = (value: string, scale: number) =>
     decimalDisplayCoefficient(value, {
@@ -21,6 +20,28 @@ export function savedChargeDifferences({
       currency: null,
       unit: null,
     });
+  // These editable lines have a stored amount at scale two, no discount
+  // and no tax. Check their own arithmetic even if receipt units differ.
+  if (charge.amount !== undefined) {
+    const amount = read(charge.amount, 2);
+    const quantity = read(charge.quantity, 9);
+    const price = read(charge.price, 18);
+    if (amount !== null && quantity !== null && price !== null) {
+      const expected = roundHalfAwayFromZero(
+        { coefficient: quantity * price, scale: 9 + 18 },
+        2,
+      );
+      if (expected !== amount)
+        messages.push(
+          `The saved amount is ${charge.currency} ${decimalDisplayText(amount, 2)}. Quantity times unit price gives ${charge.currency} ${decimalDisplayText(expected, 2)}.`,
+        );
+    }
+  }
+  if (charge.unit !== receipt.unit)
+    return [
+      ...messages,
+      'The units differ. Check both lines before comparing them.',
+    ];
   if (charge.currency !== receipt.currency) {
     messages.push(
       'The currencies differ. Check both lines before comparing prices.',

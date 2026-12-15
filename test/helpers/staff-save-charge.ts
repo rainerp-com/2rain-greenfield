@@ -426,11 +426,38 @@ export async function saveLinkedCharge(
   await invoke(line + '_update', {
     recordId: row,
     expectedRevision: 1,
-    patch: { [field('lines_price')]: '4', [field('lines_amount')]: '20' },
+    patch: { [field('lines_price')]: '4' },
+  });
+  const inconsistent = await detail(parent);
+  assert.equal(inconsistent.status, 200);
+  assert.match(
+    inconsistent.html,
+    /The saved amount is CAD 25[.] Quantity times unit price gives CAD 20[.]/u,
+    'the signed-in comparison hid a stale line amount',
+  );
+  const mismatch = await evaluate();
+  assert.ok(
+    !mismatch.ok && mismatch.code === 'MATCH_AMOUNT_MISMATCH',
+    'the check accepted a stale line amount',
+  );
+  assert.deepEqual(
+    await history(),
+    [original],
+    'a stale line amount left a price decision',
+  );
+  await invoke(line + '_update', {
+    recordId: row,
+    expectedRevision: 2,
+    patch: { [field('lines_amount')]: '20' },
   });
   const reloaded = await detail(parent);
   assert.equal(reloaded.status, 200);
   assert.match(reloaded.html, /Compare saved prices/u);
+  assert.doesNotMatch(
+    reloaded.html,
+    /The saved amount is/u,
+    'the saved amount warning survived correction',
+  );
   assert.doesNotMatch(
     reloaded.html,
     /per unit than the receipt|above its saved quantity/u,
