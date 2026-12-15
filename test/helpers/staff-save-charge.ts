@@ -10,7 +10,7 @@ import { staffStockCommands } from './staff-priced-receipt.js';
 export async function saveLinkedCharge(
   f: BrowserStaffFixture,
   session: Awaited<ReturnType<typeof planningSession>>,
-  ids: { orderLine: string; deliveryLine: string },
+  ids: { account: string; orderLine: string; deliveryLine: string },
 ) {
   const { handle, pool } = session;
   const { ledger, table, link, scope, live } = await staffBillingCommands(
@@ -23,10 +23,7 @@ export async function saveLinkedCharge(
   const { create, invoke } = await staffStockCommands(f, handle);
   const charge = 'custom_cost_check';
   const line = charge + '_lines';
-  const account = await create('party', {
-    number: 'S-02',
-    name: 'Supplier B',
-  });
+  const { account } = ids;
   const parent = await create(
     charge,
     { name: 'First delivery', currency: 'CAD' },
@@ -94,6 +91,7 @@ export async function saveLinkedCharge(
   const evaluate = async (
     orderUnitPriceFieldId = orderRate,
     expectedRevision = 1,
+    recordId = parent,
   ) => {
     const db = await pool.connect();
     try {
@@ -107,9 +105,14 @@ export async function saveLinkedCharge(
       const result = await recordStoredChargePreview(db, {
         ...generation,
         companyId: f.company,
-        recordId: parent,
+        recordId,
         expectedRevision,
-        editable: { entityId, orderUnitPriceFieldId },
+        editable: {
+          entityId,
+          orderUnitPriceFieldId,
+          orderAccountRelationId:
+            'northstar.app:relation.custom_source_requests_supplier',
+        },
       });
       await db.query('COMMIT');
       return result;
@@ -120,7 +123,7 @@ export async function saveLinkedCharge(
       db.release();
     }
   };
-  const history = async () =>
+  const history = async (id = parent) =>
     (
       await pool.query(
         `SELECT record_revision, currency, outcome, charged_minor, expected_minor,
@@ -128,7 +131,7 @@ export async function saveLinkedCharge(
            FROM platform.document_match_evaluations
           WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3
             AND entity_id=$4 AND record_id=$5 ORDER BY charged_minor DESC`,
-        [...scope, entityId, parent],
+        [...scope, entityId, id],
       )
     ).rows;
   await assert.rejects(
@@ -145,6 +148,35 @@ export async function saveLinkedCharge(
     await history(),
     [],
     'refused preview recorded an evaluation',
+  );
+
+  const other = await create('party', { number: 'S-03', name: 'Supplier C' });
+  const wrong = await create(
+    charge,
+    { name: 'Different account', currency: 'CAD' },
+    { account: other },
+  );
+  await create(
+    line,
+    {
+      line_number: '1',
+      item: 'First batch',
+      billed: '5',
+      unit: 'EA',
+      price: '4',
+      amount: '20',
+    },
+    { parent: wrong, request: ids.orderLine, delivery: ids.deliveryLine },
+  );
+  await assert.rejects(
+    evaluate(orderRate, 1, wrong),
+    /MATCH_ACCOUNT_MISMATCH/u,
+    'owner charge matched the right amount for the wrong account',
+  );
+  assert.deepEqual(
+    await history(wrong),
+    [],
+    'wrong account wrote an evaluation',
   );
 
   // The order rate was CAD 7. Only the posted receipt cost of CAD 4

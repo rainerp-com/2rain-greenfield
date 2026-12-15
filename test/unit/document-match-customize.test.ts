@@ -1370,7 +1370,12 @@ test('editable charge terms follow the selected request and never stand in for i
   const ns = 'northstar.app:';
   const entityId = ns + 'entity.custom_cost_review';
   const rate = ns + 'field.custom_incoming_requests_lines_unit_rate';
-  const choice = { entityId, orderUnitPriceFieldId: rate };
+  const supplier = ns + 'relation.custom_incoming_requests_supplier';
+  const choice = {
+    entityId,
+    orderUnitPriceFieldId: rate,
+    orderAccountRelationId: supplier,
+  };
   const proposed = customization.draftChargeRecord(authored, 'Cost review', {
     account: ns + 'entity.party',
     target: ns + 'entity.custom_intake_lines',

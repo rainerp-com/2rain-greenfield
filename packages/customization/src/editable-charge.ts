@@ -22,6 +22,7 @@ export const chargeColumns = {
 export interface EditableChargeChoice {
   readonly entityId: string;
   readonly orderUnitPriceFieldId: string;
+  readonly orderAccountRelationId: string;
 }
 
 // Read terms only. An editable form has no issuing role, transition,
@@ -30,7 +31,11 @@ export interface EditableChargeChoice {
 export function editableChargeTerms(
   model: VersionedNormalizedApplicationPackage,
   choice: EditableChargeChoice,
-): PostedChargeTerms | null {
+):
+  | (PostedChargeTerms & {
+      readonly account: { readonly charge: string; readonly order: string };
+    })
+  | null {
   if (
     model.languageVersion !== 'v6' ||
     !choice ||
@@ -70,6 +75,7 @@ export function editableChargeTerms(
         r.ownership === ownership &&
         r.cardinality === 'manyToOne',
     );
+  const account = relation(entityId, chargeColumns.account);
   const parent = relation(line, 'Parent', 'parentScopedChild');
   const request = relation(line, chargeColumns.request);
   const delivery = relation(line, chargeColumns.delivery);
@@ -78,7 +84,7 @@ export function editableChargeTerms(
     parent.targetEntity.targetId !== entityId ||
     !request ||
     !delivery ||
-    !relation(entityId, chargeColumns.account)
+    !account
   )
     return null;
   const source = postedDeliveryPath(model, delivery.targetEntity.targetId);
@@ -90,6 +96,23 @@ export function editableChargeTerms(
   )
     return null;
 
+  // The caller selects a released reference, never a record ID. A
+  // stock location on the supply header is not a counterparty.
+  const orderAccount = model.relations.find(
+    (r) => r.relationId === choice.orderAccountRelationId,
+  );
+  if (
+    !orderAccount ||
+    orderAccount.sourceEntity.targetId !== source.orderEntityId ||
+    orderAccount.lifecycle !== 'active' ||
+    !orderAccount.required ||
+    orderAccount.ownership !== 'reference' ||
+    orderAccount.cardinality !== 'manyToOne' ||
+    orderAccount.targetEntity.targetId !== account.targetEntity.targetId ||
+    account.targetEntity.targetId ===
+      model.package.namespace + ':entity.location'
+  )
+    return null;
   const stored = (type: string, id: string) =>
     model.fields.find(
       (f) =>
@@ -148,6 +171,7 @@ export function editableChargeTerms(
   return {
     currencyFieldId,
     amountFieldId,
+    account: { charge: account.relationId, order: orderAccount.relationId },
     source,
     link: {
       lineParentRelation: parent.relationId,

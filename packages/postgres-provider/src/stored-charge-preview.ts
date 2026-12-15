@@ -89,6 +89,7 @@ export async function recordStoredChargePreview(
         );
   if (!preview) throw new Error('MATCH_RULE_INVALID');
   const { rule, link, source } = preview;
+  const account = 'account' in preview ? preview.account : undefined;
   const item = definition.openItems?.find((i) => i.entityId === rule.entityId);
   if (!item && !('editable' in target)) throw new Error('MATCH_RULE_INVALID');
   const state =
@@ -139,7 +140,11 @@ export async function recordStoredChargePreview(
     }));
   };
   const charge = (
-    await records(rule.entityId, [recordId], [state, preview.currencyFieldId])
+    await records(
+      rule.entityId,
+      [recordId],
+      [state, preview.currencyFieldId, account?.charge],
+    )
   )[0]!;
   if (item && (!state || charge.values[state] !== item.states.draft))
     throw new Error('MATCH_DRAFT_REQUIRED');
@@ -175,8 +180,13 @@ export async function recordStoredChargePreview(
   const orders = await records(
     source.orderEntityId,
     orderLines.map((row) => ref(row, source.orderParentRelationId)),
-    [rule.order.currencyFieldId],
+    [rule.order.currencyFieldId, account?.order],
   );
+  if (account) {
+    const expected = ref(charge, account.charge);
+    if (orders.some((order) => ref(order, account.order) !== expected))
+      throw new Error('MATCH_ACCOUNT_MISMATCH');
+  }
   const receipts = await records(
     source.deliveryLineEntityId,
     lines.map((l) => ref(l, link.sourceRelation)),

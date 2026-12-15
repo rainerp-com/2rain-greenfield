@@ -159,6 +159,8 @@ export async function staffFreshInflow(
     requests.set('previewColumn1', 'Unit');
     requests.set('previewFormat1', 'shortCode');
     if (booked) {
+      requests.set('previewHeaderLink', ns + 'entity.party');
+      requests.set('previewHeaderLinkLabel', 'Supplier');
       requests.set('previewColumn2', 'Unit rate');
       requests.set('previewFormat2', 'exactDecimal');
       requests.set('previewColumn3', 'Amount');
@@ -257,10 +259,13 @@ export async function staffFreshInflow(
   if (booked) await authorizeChargeSource(f, session);
   const item = await createMaterial(f, handle);
   const { create, invoke } = await staffStockCommands(f, handle);
+  const supplier = booked
+    ? await create('party', { number: 'S-02', name: 'Supplier B' })
+    : undefined;
   const origin = await create(
     source,
     { name: 'Request 1', ...(booked && { currency: 'CAD' }) },
-    { location: f.locationId },
+    { location: f.locationId, ...(supplier && { supplier }) },
   );
   const sourceLine = againstLines
     ? await create(
@@ -379,7 +384,7 @@ export async function staffFreshInflow(
     const other = await create(
       source,
       { name: 'Request 2', ...(booked && { currency: 'CAD' }) },
-      { location: f.locationId },
+      { location: f.locationId, ...(supplier && { supplier }) },
     );
     const anotherItem = randomUUID();
     await invoke('item_create', {
@@ -866,7 +871,9 @@ export async function staffFreshInflow(
   );
   if (booked) {
     assert.ok(sourceLine);
+    assert.ok(supplier);
     await saveLinkedCharge(f, session, {
+      account: supplier,
       orderLine: sourceLine,
       deliveryLine: lineId,
     });
