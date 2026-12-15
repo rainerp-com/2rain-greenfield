@@ -612,6 +612,42 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         });
         assert.equal(splitReview.lines.length, 2);
         assert.equal(splitReview.legs[0].amountMinor, '2000');
+        // The stock receipt predates the bill release. Preserve its binding
+        // across publication, then substitute a different price in memory.
+        const origin = await db.query(
+          `WITH live AS (
+            SELECT north_star_internal.inventory_stock_plan($1,$2,$3) AS plan
+          ), swapped AS (
+            SELECT plan,jsonb_set(plan,'{documentStock,operations}',(
+              SELECT jsonb_agg(CASE WHEN r#>>'{block,effect}'='receive'
+                THEN jsonb_set(r,'{block,roles,unitCost}',to_jsonb('other.price'::text))
+                ELSE r END)
+              FROM jsonb_array_elements(plan#>'{documentStock,operations}') r)) AS changed
+            FROM live
+          )
+          SELECT a.release_id<>$3 AS earlier,
+            north_star_internal.bill_cost_origin_matches($4,$5,$6,plan) AS unchanged,
+            north_star_internal.bill_cost_origin_matches($4,$5,$6,changed) AS repriced,
+            north_star_internal.bill_cost_origin_matches($4,$5,$6,'{}') AS missing
+          FROM platform.inventory_movement_facts m
+          JOIN platform.inventory_document_grants a USING(tenant_id,environment_id,company_id,transaction_id)
+          CROSS JOIN swapped
+          WHERE (m.tenant_id,m.environment_id,m.company_id,m.movement_id)=($1,$2,$4,$5)
+            AND a.consumed_at IS NOT NULL`,
+          [
+            tenantId,
+            environmentId,
+            target.releaseId,
+            f.company,
+            splitReview.lines[0]!.movementId,
+            ns + 'entity.custom_arrivals_lines',
+          ],
+        );
+        assert.deepEqual(
+          origin.rows,
+          [{ earlier: true, unchanged: true, repriced: false, missing: false }],
+          'accepted a different receipt price field across releases',
+        );
         const prior = await db.query(
           'SELECT entry_id FROM platform.ledger_entries WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3',
           [tenantId, environmentId, f.company],

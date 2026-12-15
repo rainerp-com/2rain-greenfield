@@ -343,6 +343,42 @@
           "expected": "revealed a bill field hidden by selections"
         }
       ]
+    },
+    {
+      "name": "staff-cost-origin",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Match the current price role to the consumed receipt grant.",
+      "original": "current_route->'block'=prior->'block'",
+      "replacement": "current_route->>'operationId'=prior->>'operationId'",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "accepted a different receipt price field across releases"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-origin-visible",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Withhold the cost unless every split has a readable origin.",
+      "original": "visible IS NOT TRUE OR lines=0",
+      "replacement": "visible IS TRUE OR lines=0",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "staff cost exposed more than the checked total and count"
+        }
+      ]
     }
   ]
 }

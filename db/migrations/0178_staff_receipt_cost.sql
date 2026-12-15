@@ -55,6 +55,36 @@ DECLARE
 REVOKE ALL ON FUNCTION north_star_internal.bill_cost_authorized(uuid,jsonb,jsonb,text,jsonb,jsonb)
   FROM PUBLIC,north_star_runtime,north_star_module_runtime;
 
+-- Every movement must have used the cost fields visible today. A later
+-- release can keep the same operation ID and change the unit price field.
+-- Compare the actual route, not just the operation ID or the release ID.
+CREATE FUNCTION north_star_internal.bill_cost_origin_matches(
+  company uuid, movement uuid, source_type text, plan jsonb)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT count(*)=1
+  FROM platform.inventory_movement_facts m
+  JOIN platform.stock_accounting_obligations b USING(tenant_id,environment_id,company_id,transaction_id)
+  JOIN platform.inventory_document_grants a USING(tenant_id,environment_id,company_id,transaction_id)
+  CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.inventory_stock_plan(
+    a.tenant_id,a.environment_id,a.release_id)#>'{documentStock,operations}') prior
+  JOIN jsonb_array_elements(plan#>'{documentStock,operations}') current_route
+    ON current_route->'block'=prior->'block'
+  JOIN jsonb_array_elements(plan->'relations') parent
+    ON parent->>'relationId'=current_route#>>'{block,lines,relation}'
+   AND parent->>'ownership'='parentScopedChild'
+   AND parent->>'targetEntityId'=current_route#>>'{block,header,entity}'
+  WHERE (m.tenant_id,m.environment_id,m.company_id,m.movement_id)=
+    (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company,movement)
+    AND b.document_grant=a.grant_id AND a.consumed_at IS NOT NULL
+    AND m.operation_id=a.operation_id AND prior->>'operationId'=a.operation_id
+    AND m.effect='receive' AND m.source_line_entity_id=source_type
+    AND parent->>'sourceEntityId'=source_type AND a.source_entity_id=prior#>>'{block,header,entity}'
+    AND prior#>>'{block,bindingVersion}'='documentStock/v5'
+    AND prior#>>'{block,effect}'='receive' AND prior#>>'{block,costing}'='actual'
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.bill_cost_origin_matches(uuid,uuid,text,jsonb)
+  FROM PUBLIC,north_star_runtime,north_star_module_runtime;
+
 -- An issue refusal may explain the cost covered by the saved receipt links.
 -- No account, source identifier, unused balance or approval leaves this read.
 CREATE FUNCTION platform.open_item_receipt_cost(
@@ -68,7 +98,7 @@ DECLARE
   actor uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid;
   operations jsonb; op jsonb; item jsonb; storage jsonb; catalog jsonb; header text;
   source_type text; facts jsonb; minor smallint;
-  revision_seen bigint; total numeric; lines integer; BEGIN
+  revision_seen bigint; total numeric; lines integer; visible boolean; BEGIN
   IF actor IS NULL OR company IS NULL OR expected_revision IS NULL THEN RETURN NULL; END IF;
   IF platform.hold_business_write_fence(pointer_key,released,generation) IS NOT TRUE THEN RETURN NULL; END IF;
   -- Keep all authorization reads valid through any draft and credit waits.
@@ -114,9 +144,12 @@ DECLARE
   SELECT c.minor_unit INTO minor FROM platform.ledger_currencies c WHERE c.currency_code=facts->>'currency';
   IF minor IS NULL OR (item->>'scale')::int>minor THEN RETURN NULL; END IF;
 
-  SELECT count(*),sum(s.clearing_minor) INTO lines,total
+  SELECT count(*),sum(s.clearing_minor),
+      bool_and(north_star_internal.bill_cost_origin_matches(company,s.movement_id,source_type,
+        north_star_internal.inventory_stock_plan(t,e,released)))
+    INTO lines,total,visible
     FROM north_star_internal.bill_draft_splits(released,operation,company,draft_id,expected_revision) s;
-  IF lines=0 OR total IS NULL OR total<=0 OR total>9223372036854775807 THEN RETURN NULL; END IF;
+  IF visible IS NOT TRUE OR lines=0 OR total IS NULL OR total<=0 OR total>9223372036854775807 THEN RETURN NULL; END IF;
   RETURN jsonb_build_object('currency',facts->>'currency','minorUnit',minor,'amount',total::text,'lines',lines);
 EXCEPTION WHEN raise_exception THEN
   -- A missing, exhausted, retired or non-exact source yields no cost detail.
