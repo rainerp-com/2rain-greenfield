@@ -31,6 +31,8 @@ The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 r
 
 ## Recent results
 
+**[Partial bill calculations agree to the cent](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49508606860/job/152417339238).** A database test split CAD 100 across three equal lines as CAD 33.33, CAD 33.34 and CAD 33.33. It matched the calculation used in previews on 41,165 examples, including remaining balances after simulated voids. The test supplied those balances. Reading them from posted bills and restoring them when staff void a bill are still open.
+
 **[The builder combined a payable with priced receipt lines](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49502314525/job/152397009818).** A branch test built the supplier bill from the same charge and payable blocks and replayed the design. Staff matched the correct supplier and product on a CAD 20 receipt. The bill could not expense the stock twice. A test installed the design. Publishing this combination while signed in and settling the receipt are still open.
 
 **[Staff can see when a saved amount is out of date](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49499528709/job/152388961364).** In a signed-in branch test, staff changed the unit price to CAD 4 on five units and left the old CAD 25 amount in place. The page showed both CAD 25 and the calculated CAD 20. The comparison rejected the line without recording a new decision. Correcting the amount cleared the warning.
