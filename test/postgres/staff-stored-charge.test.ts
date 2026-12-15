@@ -16,6 +16,7 @@ import {
   stockBillInitial,
   storeChargeDraft,
 } from '../helpers/staff-stored-charge.js';
+import { checkReceiptHistory } from '../helpers/receipt-history.js';
 import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
 
 function storedEvaluation(
@@ -301,7 +302,7 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
           currency: 'CAD',
           document_date: today.rows[0]!.day,
         },
-        { account },
+        { supplier: account },
       );
       const lineId = await create(
         lines,
@@ -310,7 +311,7 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
           parent: recordId,
           request: ids.orderLine,
           delivery: ids.deliveryLine,
-          goods: ids.item,
+          product: ids.item,
         },
       );
       const column = (name: string) =>
@@ -324,7 +325,7 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
         ).rows,
         lines: (
           await pool.query(
-            `SELECT record_id, ${link(lines + '_goods')} AS product, ${link(lines + '_delivery')} AS receipt,
+            `SELECT record_id, ${link(lines + '_product')} AS product, ${link(lines + '_delivery')} AS receipt,
         trim_scale(${column('lines_billed')})::text AS quantity FROM ${table(lines)} WHERE ${live} AND ${link(lines + '_parent')}=$4`,
             [...scope, recordId],
           )
@@ -383,7 +384,7 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
         path,
         orderAccountRelationId,
       );
-      const evaluate = storedEvaluation(session, {
+      const target = {
         companyId: f.company,
         ...generation,
         recordId,
@@ -392,7 +393,8 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
         deliveryRelationId: preview.link.sourceRelation,
         measureId: preview.measure.id,
         orderAccountRelationId,
-      });
+      };
+      const evaluate = storedEvaluation(session, target);
       const checked = await evaluate();
       assert.ok(
         checked.ok && checked.outcome === 'within',
@@ -418,7 +420,7 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
           currency: 'CAD',
           document_date: today.rows[0]!.day,
         },
-        { account },
+        { supplier: account },
       );
       await create(
         lines,
@@ -427,7 +429,7 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
           parent: other,
           request: ids.orderLine,
           delivery: ids.deliveryLine,
-          goods: anotherItem,
+          product: anotherItem,
         },
       );
       await assert.rejects(
@@ -446,7 +448,7 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
           currency: 'CAD',
           document_date: today.rows[0]!.day,
         },
-        { account: wrongSupplier },
+        { supplier: wrongSupplier },
       );
       await create(
         lines,
@@ -455,13 +457,44 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
           parent: wrongBill,
           request: ids.orderLine,
           delivery: ids.deliveryLine,
-          goods: ids.item,
+          product: ids.item,
         },
       );
       await assert.rejects(
         evaluate({ recordId: wrongBill }),
         /MATCH_ACCOUNT_MISMATCH/u,
         'accepted a different supplier on a configured stock bill',
+      );
+      const partial = await create(
+        bill,
+        {
+          name: 'Partial bill',
+          currency: 'CAD',
+          document_date: today.rows[0]!.day,
+        },
+        { supplier: account },
+      );
+      await create(
+        lines,
+        {
+          line_number: '1',
+          billed: '3.998',
+          unit: 'EA',
+          price: '4',
+          amount: '15.99',
+        },
+        {
+          parent: partial,
+          request: ids.orderLine,
+          delivery: ids.deliveryLine,
+          product: ids.item,
+        },
+      );
+      await checkReceiptHistory(
+        session,
+        target,
+        before.movements[0]!.movement_id,
+        partial,
       );
       const decisions = await pool.query(
         'SELECT record_id FROM platform.document_match_evaluations WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3',

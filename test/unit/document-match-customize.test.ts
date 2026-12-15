@@ -26,6 +26,7 @@ import {
   attemptDeliveryMatch,
   incomingMatch,
   pricedChargeSetup,
+  pricedReceiptSetup,
   stockBillSetup,
 } from '../helpers/builder-incoming-match.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
@@ -2227,5 +2228,108 @@ test('the receipt check follows the payable posting columns', () => {
     check({ itemFieldId: rule.order.relationId }),
     null,
     'accepted an order link as the product',
+  );
+});
+
+test('a receipt payable draft composes priced lines and the guarded payable without a payment', () => {
+  const { receiptSource } = pricedReceiptSetup();
+  const ns = 'northstar.app:';
+  const account = ns + 'entity.party';
+  const choice = {
+    account,
+    target: ns + 'entity.custom_intake_lines',
+    product: ns + 'entity.item',
+    prefix: 'PIN',
+  };
+  const draft = (edit: Partial<typeof choice> = {}) =>
+    customization.draftReceiptPayable(receiptSource, 'Stock costs', {
+      ...choice,
+      ...edit,
+    });
+  assert.equal(
+    draft({ prefix: 'invalid prefix' }),
+    null,
+    'accepted an invalid bill prefix',
+  );
+  assert.equal(
+    draft({ product: account }),
+    null,
+    'allowed an unrelated product',
+  );
+  assert.equal(draft({ product: '' }), null, 'omitted the required product');
+  assert.equal(
+    draft({ account: ns + 'entity.location' }),
+    null,
+    'treated a location as the supplier',
+  );
+  assert.equal(
+    draft({ account: choice.product }),
+    null,
+    'offered an account with no required order link',
+  );
+  const proposed = draft();
+  assert.ok(proposed?.kind === 'changeSet');
+  const prepared = customization.preparePatchForRecording(proposed);
+  const apply = (proposal: typeof prepared) =>
+    customization.applyCustomizationPatches(
+      receiptSource,
+      [proposal],
+      undefined,
+      true,
+    );
+  const applied = apply(prepared);
+  assert.ok(
+    applied.status === 'applied',
+    JSON.stringify(applied.status === 'applied' ? [] : applied),
+  );
+  const model = normalizeApplicationPackage(
+    applied.authored as V6AuthoredApplicationPackage,
+  );
+  assert.ok(model.languageVersion === 'v6');
+  const bill = ns + 'entity.custom_stock_costs';
+  const posting = model.openItemPostings?.find(
+    (p) => p.openItemEntityId === bill,
+  );
+  assert.deepEqual(
+    posting?.counterRole.stockLines,
+    {
+      itemFieldId: ns + 'relation.custom_stock_costs_lines_product',
+      receiptLink: ns + 'relation.custom_stock_costs_lines_delivery',
+      quantityFieldId: ns + 'field.custom_stock_costs_lines_billed',
+    },
+    'the proposal lost its stock binding',
+  );
+  const payable = model.openItems?.find((i) => i.entityId === bill);
+  assert.equal(
+    payable?.direction,
+    'payable',
+    'the proposal lost its payable role',
+  );
+  assert.equal(payable?.side, 'debit');
+  assert.equal(
+    payable?.counterpartyRelationId,
+    ns + 'relation.custom_stock_costs_supplier',
+  );
+  assert.equal(
+    proposed.patches.find((m) => m.kind === 'declareOpenItem')?.numbering
+      .prefix,
+    'PIN',
+    'the bill lost its chosen prefix',
+  );
+  const original = normalizeApplicationPackage(receiptSource);
+  assert.equal(
+    model.entities.length,
+    original.entities.length + 2,
+    'the bill added an extra document',
+  );
+  const pinned = customization.pinCompiledPostings(prepared, model);
+  assert.ok(pinned);
+  const replay = apply(pinned);
+  assert.ok(replay.status === 'applied');
+  assert.deepEqual(replay.authored, applied.authored);
+  assert.equal(
+    customization.matchesLinkedDocument(receiptSource, pinned),
+    false,
+    'unpublished stock posting became a signed-in charge shortcut',
   );
 });

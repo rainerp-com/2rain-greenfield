@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "BILL-RECEIPT-RETIREMENT-1",
+  "entries": [
+    {
+      "name": "retirement-active",
+      "claim": "Reject a retirement with live settlements.",
+      "file": "db/migrations/0175_bill_receipt_retirement.sql",
+      "original": "IF EXISTS (",
+      "replacement": "IF false AND EXISTS (",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "a live settlement allowed retirement"
+        }
+      ]
+    },
+    {
+      "name": "retirement-zero",
+      "claim": "Keep zero-cent allocations in use until voided.",
+      "file": "db/migrations/0175_bill_receipt_retirement.sql",
+      "original": "AND s.reversal_of IS NULL",
+      "replacement": "AND s.reversal_of IS NULL AND s.clearing_minor>0",
+      "test": {
+        "files": ["test/postgres/bill-receipt-retirement.test.ts"],
+        "namePattern": "a receipt reversal refuses a live bill even with zero cents consumed"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-receipt-retirement.test.ts",
+          "name": "a receipt reversal refuses a live bill even with zero cents consumed",
+          "expected": "a zero-cent bill did not stop the reversal with an actionable refusal"
+        }
+      ]
+    },
+    {
+      "name": "retirement-original",
+      "claim": "Check the original receipt, not the new mirror movement.",
+      "file": "db/migrations/0175_bill_receipt_retirement.sql",
+      "original": "NEW.company_id,NEW.movement_id)",
+      "replacement": "NEW.company_id,NEW.reversal_movement_id)",
+      "test": {
+        "files": ["test/postgres/bill-receipt-retirement.test.ts"],
+        "namePattern": "a receipt reversal refuses a live bill even with zero cents consumed"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-receipt-retirement.test.ts",
+          "name": "a receipt reversal refuses a live bill even with zero cents consumed",
+          "expected": "a zero-cent bill did not stop the reversal with an actionable refusal"
+        }
+      ]
+    },
+    {
+      "name": "retirement-message",
+      "claim": "Tell the person to void the linked bills first.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "'billClaim.liveSettlement':",
+      "replacement": "'billClaim.other':",
+      "test": {
+        "files": ["test/postgres/bill-receipt-retirement.test.ts"],
+        "namePattern": "a receipt reversal refuses a live bill even with zero cents consumed"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-receipt-retirement.test.ts",
+          "name": "a receipt reversal refuses a live bill even with zero cents consumed",
+          "expected": "a zero-cent bill did not stop the reversal with an actionable refusal"
+        }
+      ]
+    },
+    {
+      "name": "retirement-void",
+      "claim": "Release the original movement after the last exact void.",
+      "file": "db/migrations/0175_bill_receipt_retirement.sql",
+      "original": "WHERE (undo.tenant_id",
+      "replacement": "WHERE false AND (undo.tenant_id",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "voided settlements still blocked retirement"
+        }
+      ]
+    },
+    {
+      "name": "retirement-other",
+      "claim": "A void on the same movement cannot release another bill.",
+      "file": "db/migrations/0175_bill_receipt_retirement.sql",
+      "original": "undo.company_id,undo.reversal_of)=\n              (s.tenant_id,s.environment_id,s.company_id,s.settlement_id))",
+      "replacement": "undo.company_id,undo.movement_id)=\n              (s.tenant_id,s.environment_id,s.company_id,s.movement_id) AND undo.reversal_of IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "voiding one bill released another bill"
+        }
+      ]
+    },
+    {
+      "name": "retirement-line",
+      "claim": "Reversing a different line of the bill leaves this allocation live.",
+      "file": "db/migrations/0175_bill_receipt_retirement.sql",
+      "original": "undo.company_id,undo.reversal_of)=\n              (s.tenant_id,s.environment_id,s.company_id,s.settlement_id))",
+      "replacement": "undo.company_id)=\n              (s.tenant_id,s.environment_id,s.company_id) AND EXISTS (SELECT FROM platform.bill_clearing_settlements original WHERE (original.tenant_id,original.environment_id,original.company_id,original.claim_id,original.settlement_id)=(s.tenant_id,s.environment_id,s.company_id,s.claim_id,undo.reversal_of)))",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "voiding one line released a different line"
+        }
+      ]
+    }
+  ]
+}

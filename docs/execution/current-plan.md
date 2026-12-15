@@ -140,8 +140,19 @@ choice and retain the refusal until claims can be enforced.
 [The configured payable](packets/BUILDER-STOCK-BILL-MATCH-1.md) now compares
 its stored product, receipt and quantity against the original source.
 The [payable account comparison](packets/BUILDER-STOCK-BILL-ACCOUNT-1.md)
-checks each original order against the supplier recorded on the bill.
-Deduct prior settlements and require a fresh check at issue. Retain the stock posting refusal until the live claim and its
+checks each original order against the supplier recorded on the bill. Merged in [PR #318](https://github.com/rainerp-com/2rain-greenfield/pull/318) at `e3ba15bca`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49520189350).
+The [structured payable draft](packets/BUILDER-RECEIPT-PAYABLE-1.md) reuses
+the charge lines and payable header in one replayable proposal. The signed-in
+test installs it as a fixture. Owner publication remains open.
+The [database allocation](packets/BILL-CLEARING-RELIEF-1.md) agrees with the
+TypeScript engine on 41,165 partial splits including balances after simulated
+voids. The caller still supplies the open balance.
+The [receipt history](packets/BILL-CLEARING-HISTORY-1.md) now feeds the
+internal preview in the same statement as the receipt. The test staged earlier
+bill splits and voids inside a transaction that could not commit. [Receipt reversal](packets/BILL-RECEIPT-RETIREMENT-1.md) now refuses while any
+bill line still consumes the receipt. The stock test used a temporary bill line.
+Lock the receipts on the bill side, recheck at issue, and reconcile the exact
+journal and its mirror. Retain the stock posting refusal until the live claim and its
 reversal can be recorded.
 
 
