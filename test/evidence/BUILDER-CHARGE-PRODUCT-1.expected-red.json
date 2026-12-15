@@ -39,6 +39,24 @@
       ]
     },
     {
+      "name": "builder-product-approval",
+      "file": "packages/customization/src/render.ts",
+      "claim": "Approval identifies the required product and its target record.",
+      "original": "if (sourceParent && lineLabel && relation.ownership === 'reference')",
+      "replacement": "if (sourceParent && targetParent && lineLabel && relation.ownership === 'reference')",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "charge product references follow the priced receipt and remain required on replay"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "charge product references follow the priced receipt and remain required on replay",
+          "expected": "approval omitted the product target"
+        }
+      ]
+    },
+    {
       "name": "builder-product-binding",
       "file": "packages/customization/src/editable-charge.ts",
       "claim": "Refuse a product linked to a different type.",

@@ -1913,6 +1913,20 @@ test('charge product references follow the priced receipt and remain required on
     applied.authored as V6AuthoredApplicationPackage,
   );
   assert.ok(model.languageVersion === 'v6');
+  const approval = customization.renderReleaseDiff({
+    diff: { changes: [] } as never,
+    storage: [],
+    from: normalizeApplicationPackage(
+      authored,
+    ) as unknown as customization.DiffDefinition,
+    to: model as unknown as customization.DiffDefinition,
+  }).text;
+  assert.ok(
+    approval.includes(
+      'New required link "Product" from Cost review lines to Item.',
+    ),
+    'approval omitted the product target',
+  );
   const terms = (definition: typeof model) =>
     customization.editableChargeTerms(definition, {
       entityId: ns + 'entity.custom_cost_review',
