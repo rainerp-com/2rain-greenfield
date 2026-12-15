@@ -413,6 +413,7 @@ async function handleRequest(
     const previewOnly = save === undefined && review === undefined;
     const fieldType = form.previewType ?? 'text';
     const extra = previewColumns(form, previewOnly);
+    const charge = previewCharge(form);
     const chain = previewChain(form);
     const receipt = previewReceipt(form);
     const payable = previewPayable(form);
@@ -451,16 +452,12 @@ async function handleRequest(
       !isStaffLineValueType(fieldType) ||
       (!document && !isStaffFieldType(fieldType)) ||
       !extra ||
+      charge === null ||
       chain === null ||
-      (chain !== undefined &&
-        (receipt !== undefined ||
-          payable !== undefined ||
-          document ||
-          fieldType !== 'text')) ||
       payable === null ||
       receipt === null ||
-      (receipt !== undefined && payable !== undefined) ||
-      ((receipt !== undefined || payable !== undefined) &&
+      [charge, chain, receipt, payable].filter(Boolean).length > 1 ||
+      ((charge || chain || receipt || payable) &&
         (document || fieldType !== 'text' || !form.previewLabel?.trim())) ||
       ((extra.pairs > 0 || extra.invoiceFields) && !document) ||
       (form.previewStockLimit !== undefined &&
@@ -503,6 +500,7 @@ async function handleRequest(
           (form.previewProgressBaseUnit === undefined ? 0 : 1) +
           (form.previewStockLimit === undefined ? 0 : 1) +
           extra.invoiceFields +
+          (charge ? 2 : 0) +
           (chain ? 2 : 0) +
           (receipt ? 3 : 0) +
           (payable ? payableControls.length : 0) +
@@ -537,6 +535,7 @@ async function handleRequest(
       base: form.previewBase,
       label: form.previewLabel,
       ...(document && { document }),
+      ...(charge && { charge }),
       ...(chain && { chain }),
       ...(receipt && { receipt }),
       ...(payable && { payable }),
@@ -1364,6 +1363,8 @@ const payableControls = [
 ];
 const lineControlNames = [
   ...payableControls,
+  'chargeTarget',
+  'chargeAccount',
   'previewChainTarget',
   'previewChainNext',
   ...lineColumnSlots.flatMap((i) => ['previewColumn' + i, 'previewFormat' + i]),
@@ -1383,6 +1384,22 @@ const lineControlNames = [
   'previewReceiptPrefix',
   'previewApplication',
 ];
+function previewCharge(form: Readonly<Record<string, string>>) {
+  const target = form.chargeTarget;
+  const account = form.chargeAccount;
+  if (target === undefined && account === undefined) return undefined;
+  if (
+    !target ||
+    !CanonicalIdSchema.safeParse(target).success ||
+    !target.includes(':entity.') ||
+    !account ||
+    !CanonicalIdSchema.safeParse(account).success ||
+    !account.includes(':entity.')
+  )
+    return null;
+  return { target, account };
+}
+
 function previewChain(form: Readonly<Record<string, string>>) {
   const target = form.previewChainTarget;
   const next = form.previewChainNext;

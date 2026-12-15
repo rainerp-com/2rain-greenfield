@@ -19,6 +19,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { incomingRequest, supplierDocument } from './builder-payable.js';
 import { firstPartyAuthored } from './customization-fixture.js';
+import { rentalApplication } from './line-totals-fixture.js';
 import { compileOpenItems } from './open-item-fixture.js';
 
 const ns = 'northstar.app:';
@@ -153,7 +154,7 @@ const chargeFields = () => ({
 // A real priced receipt supplies the earlier delivery-to-order allocation.
 // The proposed charge stays separate until the issue and void operations
 // can own the second allocation. No progress is installed on the bill.
-export function pricedChargeSetup(flow: 'incoming' | 'staff' = 'incoming') {
+function pricedSource(flow: 'incoming' | 'staff') {
   const staff = flow === 'staff';
   const location = ns + 'entity.location';
   const reference = {
@@ -224,11 +225,24 @@ export function pricedChargeSetup(flow: 'incoming' | 'staff' = 'incoming') {
     (staff ? ns + 'entity.custom_arrivals' : delivery) + '_lines',
   );
   assert.ok(path);
-  const { authored, revision } = pricedCharge(routed.authored, path);
+  return { authored: routed.authored, path };
+}
+
+export function chargeSourceInitial() {
+  const { authored } = pricedSource('staff');
+  return {
+    authored,
+    compiled: rentalApplication(authored, customPermissionBindings(authored)),
+  };
+}
+
+export function pricedChargeSetup(flow: 'incoming' | 'staff' = 'incoming') {
+  const routed = pricedSource(flow);
+  const { authored, revision } = pricedCharge(routed.authored, routed.path);
   return {
     authored,
     revision,
-    rule: chargeRule(revision, path),
+    rule: chargeRule(revision, routed.path),
     deliveryRelationId,
   };
 }

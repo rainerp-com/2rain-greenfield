@@ -6300,6 +6300,133 @@ test('the Builder carries the chosen invoice and receipt terms through save and 
   });
 });
 
+test('charge drafts disclose and retain the priced receipt and account through both decisions', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const delivery = {
+      target: 'northstar.app:entity.custom_arrivals_lines',
+      label: 'Arrivals & <parts>',
+      orderLabel: 'Requests "A"',
+    };
+    const account = {
+      target: 'northstar.app:entity.party',
+      label: 'Vendor & Co',
+    };
+    const base = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      chargeChoices: [
+        {
+          target: 'northstar.app:entity.custom_other_lines',
+          label: 'Other receipt',
+          orderLabel: 'Other request',
+        },
+        delivery,
+      ],
+      referenceChoices: [
+        { target: 'northstar.app:entity.item', label: 'Other account' },
+        account,
+      ],
+    };
+    const forms = (html: string) =>
+      html.match(/<form method="post">.*?<\/form>/gu)!;
+    const initial = render('properties', base);
+    assert.match(initial, /<summary>New charge draft<\/summary>/u);
+    const [field, document, edit] = forms(initial);
+    assert.ok(field && document && edit);
+    assert.doesNotMatch(field + document, /chargeTarget|chargeAccount/u);
+    assert.match(edit, /name="chargeTarget" required/u);
+    assert.match(edit, /name="chargeAccount" required/u);
+    assert.match(
+      edit,
+      /Arrivals &amp; &lt;parts&gt; · Requests &quot;A&quot;/u,
+    );
+    assert.match(edit, /Vendor &amp; Co/u);
+    for (const missing of [
+      { chargeChoices: [] },
+      { referenceChoices: [] },
+      { chargeChoices: [delivery, delivery] },
+      { referenceChoices: [account, account] },
+    ])
+      assert.doesNotMatch(
+        render('properties', { ...base, ...missing }),
+        /New charge draft|chargeTarget|chargeAccount/u,
+      );
+
+    const choice = {
+      ...base,
+      label: 'Cost <check>',
+      charge: { target: delivery.target, account: account.target },
+    };
+    const terms = (html: string) => {
+      for (const text of [
+        'Cost &lt;check&gt;',
+        'Name, a Currency and an Account linked to <strong>Vendor &amp; Co</strong>',
+        'Request to a <strong>Requests &quot;A&quot;</strong> line',
+        'Delivery to a <strong>Arrivals &amp; &lt;parts&gt;</strong> line',
+        'Amount, Billed quantity, Unit and Price. Item is optional.',
+        'save drafts only',
+        'does not issue charges, record payments, post entries or decide whether lines match',
+      ])
+        assert.ok(html.includes(text), 'charge draft omitted ' + text);
+      assert.doesNotMatch(
+        html,
+        /<check>|<parts>|Other receipt|Other account|as optional text|previewLines|previewReceipt|previewPayable|previewChain/u,
+      );
+    };
+    terms(render('selection', choice));
+    terms(render('publishDiff', choice));
+    const offer = { token: 'd'.repeat(64), label: choice.label };
+    for (const decision of [
+      { offer },
+      { reviewOffer: offer, outcome: 'saved' as const },
+    ]) {
+      const [adjust, submit] = forms(
+        render('properties', { ...choice, ...decision }),
+      );
+      assert.ok(adjust && submit);
+      assert.match(
+        adjust,
+        /value="northstar.app:entity.custom_arrivals_lines" selected/u,
+      );
+      assert.match(adjust, /value="northstar.app:entity.party" selected/u);
+      assert.match(submit, /name="previewLabel" value="Cost &lt;check&gt;"/u);
+      assert.match(
+        submit,
+        /type="hidden" name="chargeTarget" value="northstar.app:entity.custom_arrivals_lines"/u,
+        'charge decision lost the priced receipt',
+      );
+      assert.match(
+        submit,
+        /type="hidden" name="chargeAccount" value="northstar.app:entity.party"/u,
+        'charge decision lost the account',
+      );
+      assert.match(
+        submit,
+        'offer' in decision ? /name="previewSave"/u : /name="previewReview"/u,
+      );
+      terms(submit);
+      for (const stale of [
+        { invalid: true },
+        { chargeChoices: base.chargeChoices.slice(0, 1) },
+        { referenceChoices: base.referenceChoices.slice(0, 1) },
+        { chargeChoices: [...base.chargeChoices, delivery] },
+        { referenceChoices: [...base.referenceChoices, account] },
+      ]) {
+        const data = { ...choice, ...decision, ...stale };
+        assert.doesNotMatch(
+          render('properties', data),
+          /name="preview(Save|Review)"|New field/u,
+          'charge decision accepted an unavailable choice',
+        );
+        assert.doesNotMatch(render('publishDiff', data), /Proposed change/u);
+      }
+    }
+  });
+});
+
 test('follow-up quantities preserve both names and the selected progress through both decisions', async () => {
   await demoEntry().run({}, (view) => {
     const render = previewRenderer(view);
@@ -6539,10 +6666,45 @@ test('signed-in Builder admits receipts and payables only as separate complete p
         'mixed or incomplete follow-up proposal accepted ' +
           JSON.stringify(invalid),
       );
+    const charge = {
+      chargeTarget: 'northstar.app:entity.custom_arrivals_lines',
+      chargeAccount: 'northstar.app:entity.party',
+    };
+    for (const invalid of [
+      { chargeTarget: charge.chargeTarget },
+      { chargeAccount: charge.chargeAccount },
+      { ...charge, chargeTarget: 'northstar.app:field.custom_arrivals_lines' },
+      { ...charge, chargeAccount: 'northstar.app:field.party' },
+      { ...charge, previewLabel: ' ' },
+      { ...charge, previewType: 'number' },
+      {
+        ...charge,
+        previewType: 'text',
+        previewLines: 'Lines',
+        previewValue: 'Count',
+      },
+      { ...charge, previewHeaderLink: '', previewHeaderLinkLabel: '' },
+      { ...charge, ...chain },
+      { ...charge, ...receipt },
+      { ...charge, ...payable },
+    ])
+      assert.equal(
+        await send(invalid),
+        400,
+        'mixed or incomplete charge proposal accepted ' +
+          JSON.stringify(invalid),
+      );
     // The transport refuses unknown controls before proposal validation.
     assert.equal(await send({ ...chain, previewUnexpected: 'x' }), 403);
     assert.equal(reads, 0, 'an invalid settlement reached the proposal read');
     for (const [index, accepted] of [
+      charge,
+      { ...charge, previewType: 'text', previewSave: 'e'.repeat(64) },
+      {
+        ...charge,
+        previewType: 'text',
+        previewReview: '52f31087-fb02-40bc-a2c2-cb6797c37340.' + 'd'.repeat(64),
+      },
       chain,
       { ...chain, previewType: 'text', previewSave: 'd'.repeat(64) },
       {

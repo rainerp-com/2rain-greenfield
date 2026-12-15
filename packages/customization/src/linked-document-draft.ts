@@ -5,6 +5,7 @@ import {
   isOpenItemIssue,
   itemFlowsOf,
   bindOpenItems,
+  postedDeliveryPath,
   normalizeApplicationPackage,
 } from '@north-star/canonical-model';
 import {
@@ -1335,6 +1336,150 @@ function applicationDocument(
   ];
 }
 
+export interface StaffChargeChoice {
+  readonly account: string;
+  readonly target: string;
+}
+
+// An account and both source records must be readable. The staff gateway
+// also checks get and list access to both sets of lines on every request.
+export function staffChargeTargets(
+  authored: unknown,
+  readable: readonly StaffLineReference[],
+) {
+  const base = authored as V6AuthoredApplicationPackage | null;
+  if (!base?.progressLinks?.some((link) => link.referenceMatch)) return [];
+  const model = catalogDefinition(authored);
+  if (model.languageVersion !== 'v6') return [];
+  const candidates = (model.progressLinks ?? []).flatMap((link) => {
+    if (!link.referenceMatch) return [];
+    const path = postedDeliveryPath(model, link.targetLineType);
+    if (
+      !path ||
+      !isTenantId(path.orderEntityId) ||
+      !isTenantId(path.deliveryEntityId) ||
+      path.orderLineEntityId !== lineTableEntityId(path.orderEntityId) ||
+      path.deliveryLineEntityId !== lineTableEntityId(path.deliveryEntityId)
+    )
+      return [];
+    const order = readable.find((r) => r.target === path.orderEntityId);
+    const delivery = readable.find((r) => r.target === path.deliveryEntityId);
+    if (!order || !delivery) return [];
+    const queries: string[] = [];
+    for (const type of [path.orderLineEntityId, path.deliveryLineEntityId]) {
+      for (const kind of ['get', 'list'] as const) {
+        const id = type.replace(':entity.', ':query.') + '_' + kind;
+        if (
+          !model.queries.some(
+            (q) =>
+              q.queryId === id &&
+              q.lifecycle === 'active' &&
+              q.sourceEntity.targetId === type &&
+              q.queryType === kind &&
+              !('readModel' in q),
+          )
+        )
+          return [];
+        queries.push(id);
+      }
+    }
+    return [
+      {
+        target: path.deliveryLineEntityId,
+        label: delivery.label,
+        orderLabel: order.label,
+        orderLine: path.orderLineEntityId,
+        queries,
+      },
+    ];
+  });
+  const key = (value: string) =>
+    value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+  return candidates.filter(
+    (c) =>
+      candidates.filter(
+        (other) =>
+          key(other.label) === key(c.label) &&
+          key(other.orderLabel) === key(c.orderLabel),
+      ).length === 1,
+  );
+}
+
+// Only create editable records. A future settlement proposal can add a
+// lifecycle after the accounting and quantity checks are enforceable.
+export function draftChargeRecord(
+  authored: unknown,
+  label: string,
+  charge: StaffChargeChoice,
+) {
+  const ns = (authored as V6AuthoredApplicationPackage | null)?.package
+    ?.namespace;
+  if (
+    !ns ||
+    !charge ||
+    typeof label !== 'string' ||
+    !label.trim() ||
+    label.length > 80
+  )
+    return null;
+  const readable = staffLineReferenceTargets(authored);
+  if (!readable.some((c) => c.target === charge.account)) return null;
+  const pick = staffChargeTargets(authored, readable).find(
+    (c) => c.target === charge.target,
+  );
+  if (!pick) return null;
+  const entity = recordTypeEntityId(ns, label.trim());
+  const line = lineTableEntityId(entity);
+  return {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: label.trim(),
+        companyOwnership: 'entityOwned',
+        companyAccessIndex: COMPANY_ACCESS_INDEX,
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Currency', type: 'currency', required: true },
+        ],
+      },
+      {
+        kind: 'addLineTable',
+        entity,
+        label: 'Lines',
+        fields: [
+          { label: 'Item', type: 'text' },
+          requiredColumn({ label: 'Amount', format: 'money' }),
+          requiredQuantity('Billed'),
+          requiredColumn({ label: 'Price', format: 'exactDecimal' }),
+          { label: 'Unit', type: 'text', required: true },
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity,
+        label: 'Account',
+        target: charge.account,
+        required: true,
+      },
+      {
+        kind: 'addLink',
+        entity: line,
+        label: 'Request',
+        target: pick.orderLine,
+        required: true,
+      },
+      {
+        kind: 'addLink',
+        entity: line,
+        label: 'Delivery',
+        target: pick.target,
+        required: true,
+      },
+    ],
+  };
+}
+
 export interface StaffPayableChoice {
   readonly target: string;
   readonly prefix: string;
@@ -1423,6 +1568,18 @@ export function matchesLinkedDocument(
     return false;
   const [header, link, lines, ...rest] = parsed.patch.patches;
   if (header?.kind === 'addRecordType' && link?.kind === 'addLineTable') {
+    if (lines?.kind === 'addLink' && rest[1]?.kind === 'addLink') {
+      const rebuilt = parseCustomizationPatch(
+        draftChargeRecord(authored, header.label, {
+          account: lines.target,
+          target: rest[1].target,
+        }),
+      );
+      return (
+        rebuilt.status === 'parsed' &&
+        isDeepStrictEqual(preparePatchForRecording(rebuilt.patch), patch)
+      );
+    }
     const [first, next] = rest;
     if (
       first?.kind !== 'declareLifecycle' ||
