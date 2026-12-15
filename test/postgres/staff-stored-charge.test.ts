@@ -258,7 +258,12 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
     async (f) => {
       const session = await planningSession(f);
       const { handle, pool, active } = session;
-      const ids = await storePostedReceipt(f, handle);
+      const { create, invoke } = await staffStockCommands(f, handle);
+      const account = await create('party', {
+        number: 'S-03',
+        name: 'Supplier C',
+      });
+      const ids = await storePostedReceipt(f, handle, account);
       const { entry, operationGateway, ledger, scope, table, link, live } =
         await staffBillingCommands(f, handle);
       const bill = 'custom_supplier_bill';
@@ -285,11 +290,6 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
             row.amount === '2000',
         ),
       );
-      const { create, invoke } = await staffStockCommands(f, handle);
-      const account = await create('party', {
-        number: 'S-03',
-        name: 'Supplier C',
-      });
       const today = await pool.query<{ day: string }>(
         'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
         [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
@@ -376,7 +376,13 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
         ns + 'entity.custom_arrivals_lines',
       );
       assert.ok(path);
-      const preview = previewReceiptCharge(definition, path);
+      const orderAccountRelationId =
+        ns + 'relation.custom_source_requests_supplier';
+      const preview = previewReceiptCharge(
+        definition,
+        path,
+        orderAccountRelationId,
+      );
       const evaluate = storedEvaluation(session, {
         companyId: f.company,
         ...generation,
@@ -385,6 +391,7 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
         rule: preview.rule,
         deliveryRelationId: preview.link.sourceRelation,
         measureId: preview.measure.id,
+        orderAccountRelationId,
       });
       const checked = await evaluate();
       assert.ok(
@@ -427,6 +434,34 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
         evaluate({ recordId: other }),
         /MATCH_PRODUCT_MISMATCH/u,
         'accepted a different product on the configured payable',
+      );
+      const wrongSupplier = await create('party', {
+        number: 'S-04',
+        name: 'Supplier D',
+      });
+      const wrongBill = await create(
+        bill,
+        {
+          name: 'Different account',
+          currency: 'CAD',
+          document_date: today.rows[0]!.day,
+        },
+        { account: wrongSupplier },
+      );
+      await create(
+        lines,
+        { line_number: '1', billed: '5', unit: 'EA', price: '4', amount: '20' },
+        {
+          parent: wrongBill,
+          request: ids.orderLine,
+          delivery: ids.deliveryLine,
+          goods: ids.item,
+        },
+      );
+      await assert.rejects(
+        evaluate({ recordId: wrongBill }),
+        /MATCH_ACCOUNT_MISMATCH/u,
+        'accepted a different supplier on a configured stock bill',
       );
       const decisions = await pool.query(
         'SELECT record_id FROM platform.document_match_evaluations WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3',

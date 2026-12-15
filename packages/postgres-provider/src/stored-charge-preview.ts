@@ -26,6 +26,7 @@ type DraftTarget = AdmittingGeneration & {
         readonly rule: DocumentMatchDeclaration;
         readonly deliveryRelationId: string;
         readonly measureId: string;
+        readonly orderAccountRelationId?: string;
       }
   );
 
@@ -86,6 +87,7 @@ export async function recordStoredChargePreview(
           target.rule,
           target.deliveryRelationId,
           target.measureId,
+          target.orderAccountRelationId,
         );
   if (!preview) throw new Error('MATCH_RULE_INVALID');
   const { rule, link, source } = preview;

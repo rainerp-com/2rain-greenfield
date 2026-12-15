@@ -2136,6 +2136,57 @@ test('the receipt check follows the payable posting columns', () => {
   const selected = postings.find((p) => p.openItemEntityId === post.entity)
     ?.counterRole.stockLines;
   assert.ok(selected);
+  const supplier = 'northstar.app:relation.custom_incoming_requests_supplier';
+  const measure = 'northstar.app:measure.custom_supplier_bill';
+  const bind = (account?: string, revision: typeof model = model) =>
+    previewPostedCharge(
+      revision,
+      rule,
+      stockLines.receiptLink,
+      measure,
+      account,
+    );
+  assert.equal(
+    bind(),
+    null,
+    'a stock comparison omitted the order account choice',
+  );
+  assert.equal(
+    bind('northstar.app:relation.custom_incoming_requests_location'),
+    null,
+    'used a location for the order account',
+  );
+  const account = model.relations.find((r) => r.relationId === supplier);
+  assert.ok(account);
+  const replace = (edit: Partial<typeof account>) =>
+    bind(supplier, {
+      ...model,
+      relations: model.relations.map((r) =>
+        r === account ? { ...r, ...edit } : r,
+      ),
+    });
+  assert.equal(
+    replace({ required: false }),
+    null,
+    'accepted an optional order account',
+  );
+  assert.equal(
+    replace({
+      sourceEntity: model.relations.find(
+        (r) => r.relationId === stockLines.receiptLink,
+      )!.sourceEntity,
+    }),
+    null,
+    'accepted an account on another type',
+  );
+  assert.deepEqual(
+    bind(supplier)?.account,
+    {
+      charge: 'northstar.app:relation.custom_supplier_bill_account',
+      order: supplier,
+    },
+    'lost the selected order account',
+  );
   const check = (edit: Partial<typeof selected> = {}) =>
     previewPostedCharge(
       {
@@ -2154,7 +2205,8 @@ test('the receipt check follows the payable posting columns', () => {
       },
       rule,
       stockLines.receiptLink,
-      'northstar.app:measure.custom_supplier_bill',
+      measure,
+      supplier,
     );
   assert.equal(
     check()?.productRelationId,
