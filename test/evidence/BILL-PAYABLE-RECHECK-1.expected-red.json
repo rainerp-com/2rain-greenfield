@@ -168,8 +168,8 @@
       "name": "payable-recheck-hold",
       "claim": "An unfavorable comparison stays held under lock.",
       "file": "packages/postgres-provider/src/match-evaluation.ts",
-      "original": "    return { ...result, baseDistribution };",
-      "replacement": "    return { ...result, baseDistribution, outcome: \"within\" };",
+      "original": "    return { ...result, baseDistribution, lockedCredits: credits };",
+      "replacement": "    return { ...result, baseDistribution, lockedCredits: credits, outcome: \"within\" };",
       "test": {
         "files": ["test/postgres/staff-stored-charge.test.ts"],
         "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"

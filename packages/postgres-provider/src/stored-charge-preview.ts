@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   editableChargeTerms,
   receiptPayableTerms,
@@ -5,11 +6,14 @@ import {
   type EditableChargeChoice,
 } from '@north-star/customization';
 import type { PoolClient } from 'pg';
+import type { chargeBaseDistribution } from './charge-base-distribution.js';
+import type { lockMatchedCredits } from './matched-credits.js';
 import {
   holdBusinessWriteFence,
   type AdmittingGeneration,
 } from './write-fence.js';
 import {
+  canonicalize,
   previewPostedCharge,
   type DocumentMatchDeclaration,
   type VersionedNormalizedApplicationPackage,
@@ -27,6 +31,8 @@ type DraftIdentity = AdmittingGeneration & {
   readonly expectedRevision: number;
 };
 type ReceiptPayable = DraftIdentity & {
+  /** A precondition on the locked comparison, never a grant to post. */
+  readonly expectedComparisonDigest?: string;
   readonly payable: ChargeSourceChoice | { readonly entityId: string };
 };
 type DraftTarget = DraftIdentity &
@@ -74,7 +80,15 @@ export async function recheckStoredPayable(
   client: PoolClient,
   target: ReceiptPayable,
 ) {
-  return evaluateStoredCharge(client, target, 'recheck');
+  const result = await evaluateStoredCharge(client, target, 'recheck');
+  if (!result.ok) return result;
+  if (!('comparisonDigest' in result)) throw new Error('MATCH_LOCK_REQUIRED');
+  if (
+    target.expectedComparisonDigest !== undefined &&
+    target.expectedComparisonDigest !== result.comparisonDigest
+  )
+    throw new Error('MATCH_COMPARISON_STALE');
+  return result;
 }
 
 function resolveComparison(
@@ -109,10 +123,13 @@ async function evaluateStoredCharge(
   if (!(await holdBusinessWriteFence(client, target)))
     throw new Error('MATCH_DEFINITION_UNAVAILABLE');
   const active = await client.query<{
+    tenant: string;
+    environment: string;
     definition: VersionedNormalizedApplicationPackage;
     storage: StorageTargetPayloadV1;
   }>(
-    `SELECT convert_from(v.desired_state,'UTF8')::jsonb AS definition,
+    `SELECT r.tenant_id AS tenant, r.environment_id AS environment,
+       convert_from(v.desired_state,'UTF8')::jsonb AS definition,
        north_star_internal.ledger_release_projection(r.release_id,
          'northstar.compiler:projection-family.storage-target') AS storage
      FROM platform.tenant_releases r
@@ -271,7 +288,7 @@ async function evaluateStoredCharge(
   }
   const compare =
     mode === 'recheck' ? recheckMatchedPayable : recordMatchPreview;
-  return compare(client, preview, {
+  const result = await compare(client, preview, {
     companyId,
     releaseId,
     pointerId: target.pointerId,
@@ -283,4 +300,77 @@ async function evaluateStoredCharge(
     orders,
     deliveries,
   });
+  if (!result.ok || !('lockedCredits' in result)) return result;
+  const { lockedCredits, ...checked } = result;
+  // The variance decision covers prices and allocations. A settlement
+  // review must also go stale on a different draft, supplier, product,
+  // original book credit or available balance, even at identical prices.
+  // records() returns each set in record_id order. Lock order is separate.
+  const comparisonDigest = receiptComparisonDigest({
+    tenant: installed.tenant,
+    environment: installed.environment,
+    companyId,
+    releaseId,
+    pointerId: target.pointerId,
+    fence: target.fence,
+    charge,
+    lines,
+    orders,
+    orderLines,
+    receipts,
+    varianceDigest: checked.varianceDigest,
+    outcome: checked.outcome,
+    currency: checked.baseDistribution.currency,
+    minorScale: checked.baseDistribution.minorScale,
+    credits: lockedCredits,
+    shares: checked.baseDistribution.shares,
+  });
+  return { ...checked, comparisonDigest };
+}
+
+interface Comparison extends AdmittingGeneration {
+  tenant: string;
+  environment: string;
+  companyId: string;
+  charge: Row;
+  lines: readonly Row[];
+  orders: readonly Row[];
+  orderLines: readonly Row[];
+  receipts: readonly Row[];
+  varianceDigest: string;
+  outcome: 'held' | 'within';
+  currency: string;
+  minorScale: number;
+  credits: Awaited<ReturnType<typeof lockMatchedCredits>>;
+  shares: ReturnType<typeof chargeBaseDistribution>['shares'];
+}
+
+// The matching engine already orders shares by bill line. The receipt
+// locks can arrive in a different order, independent of the bill order.
+export function receiptComparisonDigest(input: Comparison) {
+  const { credits, shares, ...scope } = input;
+  return createHash('sha256')
+    .update(
+      canonicalize({
+        digestVersion: 'receiptComparison/v1',
+        ...scope,
+        credits: [...credits].sort((a, b) =>
+          a.movement_id < b.movement_id
+            ? -1
+            : a.movement_id > b.movement_id
+              ? 1
+              : 0,
+        ),
+        shares: shares.map((s) => [
+          s.lineId,
+          s.movementId,
+          s.entryId,
+          s.lineNumber,
+          s.clearingAccountId,
+          String(s.clearingMinor),
+          String(s.priceVarianceMinor),
+        ]),
+      }),
+    )
+    .digest('hex');
 }

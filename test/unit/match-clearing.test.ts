@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { receiptComparisonDigest } from '../../packages/postgres-provider/src/stored-charge-preview.js';
 import { visibleChargeAmount } from '../../packages/postgres-provider/src/staff-charge-sources.js';
 import { chargeBaseDistribution } from '../../packages/postgres-provider/src/charge-base-distribution.js';
 
@@ -457,4 +458,105 @@ test('charge amount warnings use only the amount visible in both reads', () => {
     {},
     'used an absent selection amount',
   );
+});
+
+test('a locked receipt comparison identifies the draft, release, source records and original credits', () => {
+  const row = {
+    recordId: 'bill',
+    entityId: 'entity',
+    revision: 1,
+    values: { supplier: 'party' },
+  };
+  const credit = {
+    movement_id: 'm1',
+    clearing_account_id: 'clearing',
+    units: '5',
+    cents: '2000',
+  };
+  const share = {
+    lineId: 'line',
+    movementId: 'm1',
+    entryId: 'journal',
+    lineNumber: 2,
+    clearingAccountId: 'clearing',
+    clearingMinor: 500n,
+    priceVarianceMinor: -1n,
+  };
+  const base: Parameters<typeof receiptComparisonDigest>[0] = {
+    tenant: 'tenant',
+    environment: 'test',
+    companyId: 'company',
+    releaseId: 'release',
+    pointerId: 'pointer',
+    fence: 1,
+    charge: row,
+    lines: [{ ...row, recordId: 'line' }],
+    orders: [{ ...row, recordId: 'order' }],
+    orderLines: [{ ...row, recordId: 'origin' }],
+    receipts: [{ ...row, recordId: 'delivered' }],
+    varianceDigest: 'variance',
+    outcome: 'held',
+    currency: 'CAD',
+    minorScale: 2,
+    credits: [credit, { ...credit, movement_id: 'm2' }],
+    shares: [share, { ...share, lineId: 'next', movementId: 'm2' }],
+  };
+  const digest = receiptComparisonDigest(base);
+  const changed = (delta: Partial<typeof base>) =>
+    receiptComparisonDigest({ ...base, ...delta });
+  assert.match(digest, /^[0-9a-f]{64}$/u);
+  assert.equal(
+    digest,
+    changed({ credits: [...base.credits].reverse() }),
+    'lock order changed the comparison',
+  );
+  for (const key of [
+    'tenant',
+    'environment',
+    'companyId',
+    'releaseId',
+    'pointerId',
+    'varianceDigest',
+    'currency',
+  ] as const)
+    assert.notEqual(digest, changed({ [key]: 'other' }), 'ignored ' + key);
+  for (const key of ['fence', 'minorScale'] as const)
+    assert.notEqual(digest, changed({ [key]: 3 }), 'ignored ' + key);
+  assert.notEqual(digest, changed({ outcome: 'within' }), 'ignored a hold');
+  assert.notEqual(
+    digest,
+    changed({ charge: { ...row, values: { supplier: 'else' } } }),
+    'ignored the supplier',
+  );
+  for (const key of ['lines', 'orders', 'orderLines', 'receipts'] as const)
+    assert.notEqual(
+      digest,
+      changed({ [key]: [{ ...base[key][0], revision: 2 }] }),
+      'ignored ' + key,
+    );
+  for (const key of [
+    'movement_id',
+    'clearing_account_id',
+    'units',
+    'cents',
+  ] as const)
+    assert.notEqual(
+      digest,
+      changed({ credits: [{ ...credit, [key]: 'other' }, base.credits[1]!] }),
+      'ignored balance ' + key,
+    );
+  for (const [key, value] of Object.entries({
+    lineId: 'b',
+    movementId: 'm3',
+    entryId: 'other',
+    lineNumber: 4,
+    clearingAccountId: 'different',
+    clearingMinor: 501n,
+    priceVarianceMinor: 0n,
+  }))
+    assert.notEqual(
+      digest,
+      changed({ shares: [{ ...share, [key]: value }, base.shares[1]!] }),
+      'ignored share ' + key,
+    );
 });

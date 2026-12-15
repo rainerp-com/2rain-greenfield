@@ -214,7 +214,7 @@ async function evaluateMatch(
 
   if (credits) {
     await verifyMatchedCredits(client, credits, sources, result);
-    return { ...result, baseDistribution };
+    return { ...result, baseDistribution, lockedCredits: credits };
   }
 
   // Matching sorts by line identity for residual cents. Preserve the original
