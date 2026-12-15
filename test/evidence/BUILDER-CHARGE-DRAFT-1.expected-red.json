@@ -217,6 +217,24 @@
           "expected": "approval omitted the source request"
         }
       ]
+    },
+    {
+      "name": "builder-charge-catalog",
+      "claim": "Refuse conflicting account names even if the author can only read one.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "distinctStaffReferences(readable).some",
+      "replacement": "readable.some",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a charge draft requires both source headers and reconstructs all five members"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a charge draft requires both source headers and reconstructs all five members",
+          "expected": "charge accepted a visually ambiguous account outside the author grants"
+        }
+      ]
     }
   ]
 }
