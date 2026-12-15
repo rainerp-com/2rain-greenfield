@@ -39,6 +39,8 @@ interface PostedRow {
   currency: string;
   quantity: string;
   amount_minor: string;
+  settled_quantity: string | null;
+  settled_minor: string | null;
   unit_cost: string;
   minor_scale: number;
 }
@@ -62,7 +64,8 @@ async function postedSources(
 
   const { rows } = await client.query<PostedRow>(
     `SELECT d."orderId" AS order_id, posted.*,
-            credit.clearing_account_id, credit.original_entry_id, credit.original_line_number
+            credit.clearing_account_id, credit.original_entry_id, credit.original_line_number,
+            live.settled_quantity, live.settled_minor
      FROM jsonb_to_recordset($1::jsonb) AS d(
        "deliveryId" uuid, "deliveryLineId" uuid, "orderId" uuid,
        "orderLineId" uuid, "itemId" uuid)
@@ -72,7 +75,19 @@ async function postedSources(
      JOIN platform.stock_clearing_entitlements credit
        ON (credit.tenant_id,credit.environment_id,credit.company_id,credit.movement_id)=
          (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
-          $2,posted.movement_id)`,
+          $2,posted.movement_id)
+     CROSS JOIN LATERAL (
+       SELECT trim_scale(sum(s.quantity))::text AS settled_quantity,
+              sum(s.clearing_minor)::text AS settled_minor
+       FROM platform.bill_clearing_settlements s
+       WHERE (s.tenant_id,s.environment_id,s.company_id,s.movement_id)=
+             (credit.tenant_id,credit.environment_id,credit.company_id,credit.movement_id)
+         AND s.reversal_of IS NULL
+         AND NOT EXISTS (
+           SELECT FROM platform.bill_clearing_settlements undo
+           WHERE (undo.tenant_id,undo.environment_id,undo.company_id,undo.reversal_of)=
+                 (s.tenant_id,s.environment_id,s.company_id,s.settlement_id))
+     ) live`,
     [
       JSON.stringify(deliveries),
       companyId,
@@ -103,9 +118,18 @@ async function postedSources(
       quantity: row.quantity,
       amountMinor: BigInt(row.amount_minor),
     },
-    // The posted-source reader currently reports gross entitlements.
-    // Do not use this preview to authorize issue or as an open balance.
-    settlements: [],
+    // The matcher subtracts both totals once. Even zero-cent settlements
+    // take quantity. A void restores the original stored share exactly.
+    settlements:
+      row.settled_quantity === null
+        ? []
+        : [
+            {
+              quantity: row.settled_quantity,
+              clearingMinor: BigInt(row.settled_minor!),
+              live: true,
+            },
+          ],
   }));
 }
 
