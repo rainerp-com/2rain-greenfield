@@ -2298,6 +2298,33 @@ test('a receipt payable draft composes priced lines and the guarded payable with
     orderAccountRelationId: source.orderAccountRelationId,
     orderUnitPriceFieldId: source.orderUnitPriceFieldId,
   };
+  const rateOnly = pricedReceiptSetup('incoming', false).receiptSource;
+  const plain = customization.draftReceiptPayable(
+    rateOnly,
+    'Stock costs',
+    choice,
+  );
+  assert.ok(plain, 'blocked the unset bill for an unpriced order');
+  const offered = customization
+    .staffChargeTargets(
+      rateOnly,
+      customization.staffLineReferenceTargets(rateOnly),
+    )
+    .find((o) => o.target === choice.target);
+  assert.ok(offered);
+  assert.equal(
+    offered.comparisons.length,
+    0,
+    'offered a rate without a request currency',
+  );
+  assert.equal(
+    customization.draftReceiptPayable(rateOnly, 'Stock costs', {
+      ...choice,
+      comparison,
+    }),
+    null,
+    'used the receipt currency for the order',
+  );
   const withComparison = (options = comparison) =>
     customization.draftReceiptPayable(receiptSource, 'Stock costs', {
       ...choice,

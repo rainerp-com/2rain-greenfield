@@ -80,13 +80,43 @@ export function postedDeliveryPath(
   });
 }
 
+// A priced delivery can have currency even when the original request
+// carries only a numeric rate. Never use the delivery currency for both.
+export function receiptOrderCurrency(
+  model: VersionedNormalizedApplicationPackage,
+  entityId: string,
+) {
+  if (model.languageVersion !== 'v6') return null;
+  const id = entityId.replace(':entity.', ':field.') + '_currency';
+  return model.fields.some(
+    (f) =>
+      f.fieldId === id &&
+      f.entity.targetId === entityId &&
+      f.lifecycle === 'active' &&
+      f.presence === 'required' &&
+      f.fieldType.kind === 'textFieldType',
+  ) &&
+    model.logicalFields?.some(
+      (f) => f.fieldId === id && f.logicalType === 'currencyCode',
+    ) &&
+    !model.derivedDecimals?.some((d) => d.fieldId === id) &&
+    !model.derivedTotals?.some((d) => d.fieldId === id) &&
+    !model.rollups?.some((d) => d.fieldId === id)
+    ? id
+    : null;
+}
+
 // Eligible order inputs for a priced receipt. A raw rate is stored at unit
 // price precision, not a money amount, a computed column or a quantity.
 export function receiptOrderFields(
   model: VersionedNormalizedApplicationPackage,
   path: NonNullable<ReturnType<typeof postedDeliveryPath>>,
 ) {
-  if (model.languageVersion !== 'v6') return { accounts: [], rates: [] };
+  if (
+    model.languageVersion !== 'v6' ||
+    !receiptOrderCurrency(model, path.orderEntityId)
+  )
+    return { accounts: [], rates: [] };
   const accounts = model.relations.filter(
     (r) =>
       r.sourceEntity.targetId === path.orderEntityId &&

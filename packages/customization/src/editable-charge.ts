@@ -1,5 +1,6 @@
 import {
   postedDeliveryPath,
+  receiptOrderCurrency,
   previewPostedCharge,
   type PostedChargeTerms,
   type VersionedNormalizedApplicationPackage,
@@ -203,10 +204,10 @@ function chargeInputs(
     !model.entities.some((e) =>
       e.reportSource?.amounts?.some((a) => a.fieldId === id),
     );
-  const orderCurrency = field(source.orderEntityId, 'Currency');
+  const orderCurrency = receiptOrderCurrency(model, source.orderEntityId);
   if (
     !currency(entityId, currencyFieldId) ||
-    !currency(source.orderEntityId, orderCurrency) ||
+    !orderCurrency ||
     money?.kind !== 'stored' ||
     money.fieldId !== currencyFieldId ||
     money.via?.length !== 1 ||

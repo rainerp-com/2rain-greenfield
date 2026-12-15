@@ -145,6 +145,24 @@
           "expected": "published bill could not match its receipt"
         }
       ]
+    },
+    {
+      "name": "bill-sources-currency",
+      "file": "packages/canonical-model/src/posted-delivery.ts",
+      "claim": "Offer a request rate only with a stored request currency.",
+      "original": "!receiptOrderCurrency(model, path.orderEntityId)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "offered a rate without a request currency"
+        }
+      ]
     }
   ]
 }
