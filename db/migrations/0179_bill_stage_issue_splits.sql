@@ -44,8 +44,7 @@ DECLARE
       VALUES (t,e,company,claim_key,split.movement_id,split.bill_line_id,review->>'currency',
         split.quantity::numeric,split.clearing_minor,split.clearing_minor,0,0);
     count_lines:=count_lines+1;
-    cleared:=cleared+split.clearing_minor;
-  END LOOP;
+    cleared:=cleared+split.clearing_minor; END LOOP;
   IF count_lines=0 OR count_lines IS DISTINCT FROM jsonb_array_length(review->'lines')
     THEN RAISE EXCEPTION 'billClaim.reviewCountChanged'; END IF;
   IF debit->>'side' IS DISTINCT FROM 'D' OR debit->>'amountMinor' IS DISTINCT FROM cleared::text
