@@ -113,6 +113,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'an issued open item is a posted balance against its counterparty (open-item-schema.ts)',
   },
+  'openItemPostings[].receiptComparison.orderAccountRelationId': {
+    class: 'never',
+    reason:
+      'the original order supplier identifies the counterparty for a receipt payable (posted-charge.ts)',
+  },
   'openItems[].lines.relationId': {
     class: 'never',
     reason: 'the lines of a posted open item (open-item-schema.ts)',
