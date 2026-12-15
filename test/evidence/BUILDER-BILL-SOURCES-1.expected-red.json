@@ -163,6 +163,24 @@
           "expected": "offered a rate without a request currency"
         }
       ]
+    },
+    {
+      "name": "bill-sources-supplier-set",
+      "file": "packages/canonical-model/src/link-set-dependents.ts",
+      "claim": "Prevent the generic change-link operation from redirecting the supplier named by a receipt payable.",
+      "original": "  'openItemPostings[].receiptComparison.orderAccountRelationId': {\n    class: 'never',",
+      "replacement": "  'openItemPostings[].receiptComparison.orderAccountRelationId': {\n    class: 'emit',",
+      "test": {
+        "files": ["test/unit/link-set-dependents.test.ts"],
+        "namePattern": "each never entry alone keeps its link from being offered"
+      },
+      "kills": [
+        {
+          "file": "test/unit/link-set-dependents.test.ts",
+          "name": "each never entry alone keeps its link from being offered (S2 review G5, R3, W5)",
+          "expected": "receiptComparison[.]orderAccountRelationId may be set"
+        }
+      ]
     }
   ]
 }
