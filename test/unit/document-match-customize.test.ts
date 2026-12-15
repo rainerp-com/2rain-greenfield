@@ -1290,6 +1290,28 @@ test('a charge draft requires both source headers and reconstructs all five memb
     false,
     'review rebuilt a charge that obscured an existing type',
   );
+  const reserved = 'Vendor bill';
+  assert.ok(catalog.entities.some((e) => e.label === reserved));
+  assert.equal(
+    readable.some((r) => r.label === reserved),
+    false,
+  );
+  assert.equal(
+    customization.draftChargeRecord(authored, reserved, { account, target }),
+    null,
+    'charge copied the name of a non-selectable header',
+  );
+  const shadowed = {
+    ...catalog,
+    entities: catalog.entities.map((e) =>
+      e.entityId === account ? { ...e, label: 'Vendor\u200B bill' } : e,
+    ),
+  };
+  assert.equal(
+    customization.matchesLinkedDocument(shadowed, saved),
+    false,
+    'review confused the account with a non-selectable header',
+  );
   const [header, lines, party, request, receipt] = proposed.patches;
   assert.equal(proposed.patches.length, 5);
   assert.deepEqual(

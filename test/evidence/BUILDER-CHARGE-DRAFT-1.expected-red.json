@@ -240,7 +240,7 @@
       "name": "builder-charge-candidate",
       "claim": "The proposed charge may not hide another type under its name.",
       "file": "packages/customization/src/linked-document-draft.ts",
-      "original": "!distinct.includes(candidate)",
+      "original": "!catalog.includes(candidate)",
       "replacement": "false",
       "test": {
         "files": ["test/unit/document-match-customize.test.ts"],
@@ -251,6 +251,24 @@
           "file": "test/unit/document-match-customize.test.ts",
           "name": "a charge draft requires both source headers and reconstructs all five members",
           "expected": "review rebuilt a charge that obscured an existing type"
+        }
+      ]
+    },
+    {
+      "name": "builder-charge-headers",
+      "claim": "Protect visible names even for independent records outside the picker.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "distinctStaffReferences([...headers, candidate])",
+      "replacement": "distinctStaffReferences([...readable, candidate])",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a charge draft requires both source headers and reconstructs all five members"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a charge draft requires both source headers and reconstructs all five members",
+          "expected": "charge copied the name of a non-selectable header"
         }
       ]
     }
