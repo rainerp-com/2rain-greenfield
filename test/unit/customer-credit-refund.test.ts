@@ -21,6 +21,7 @@ import {
   parseCustomizationPatch,
   preparePatchForRecording,
   staffLineReferenceTargets,
+  staffReceiptTargets,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { applicationDocument } from '../../packages/customization/src/linked-document-draft.js';
@@ -561,4 +562,34 @@ test('customer credit refund refuses a later application from an unposted credit
     credits: [note, receipt].sort(),
     customer: party,
   });
+});
+
+test('customer credit refund is never offered as an invoice for a new receipt', () => {
+  const drafted = draftCustomerCreditRefund(base, 'Customer refund', choice);
+  assert.ok(drafted.status === 'drafted');
+  const refunded = apply(base, drafted.change);
+  assert.deepEqual(
+    staffReceiptTargets(refunded, staffLineReferenceTargets(refunded)).map(
+      (t) => t.target,
+    ),
+    [invoice],
+    'a refund was offered as an invoice to settle',
+  );
+  assert.equal(
+    draftCustomerReceipt(refunded, 'Refund receipt', {
+      target: refund,
+      prefix: 'RR',
+      applicationLabel: 'Refund receipt allocation',
+    }),
+    null,
+    'a receipt was drafted against a refund',
+  );
+  // An ordinary posted invoice still takes a second receipt.
+  const receipt2 = draftCustomerReceipt(refunded, 'Second receipt', {
+    target: invoice,
+    prefix: 'SR',
+    applicationLabel: 'Second receipt allocation',
+  });
+  assert.ok(receipt2, 'the invoice lost its receipt');
+  apply(refunded, receipt2);
 });

@@ -217,6 +217,24 @@
           "expected": "refund accepted an unposted credit in the same change"
         }
       ]
+    },
+    {
+      "name": "refund-not-an-invoice",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "Keep a posted receivable cash-out debit out of the invoices a receipt can settle.",
+      "original": "item.posting.counterRole.allowedRoleIds.includes(",
+      "replacement": "false && item.posting.counterRole.allowedRoleIds.includes(",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund is never offered as an invoice for a new receipt"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund is never offered as an invoice for a new receipt",
+          "expected": "a refund was offered as an invoice to settle"
+        }
+      ]
     }
   ]
 }

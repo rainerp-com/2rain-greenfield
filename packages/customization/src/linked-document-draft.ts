@@ -1218,6 +1218,12 @@ export function staffSettlementTargets(
       (item.direction !== 'receivable' && item.direction !== 'payable') ||
       item.side !== 'debit' ||
       !item.posting ||
+      // A receivable debit crediting cash is a refund paid out, not an
+      // invoice: no receipt settles it.
+      (item.direction === 'receivable' &&
+        item.posting.counterRole.allowedRoleIds.includes(
+          'northstar.ledger:role.cash',
+        )) ||
       !isTenantId(item.entityId) ||
       item.scale !== 2
     )
