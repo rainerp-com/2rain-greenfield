@@ -17,6 +17,7 @@ import {
   applyCustomizationPatches,
   draftCustomerReceipt,
   draftLinkedDocument,
+  draftSupplierSettlement,
   parseCustomizationPatch,
   preparePatchForRecording,
   staffLineReferenceTargets,
@@ -150,6 +151,33 @@ test('customer credit refund offers only posted receivable credits with a readab
     }).status,
     'creditNotEligible',
   );
+  // A posted supplier payment is a payable credit of the same party type:
+  // never a customer credit.
+  const supplier = apply(
+    base,
+    draftSupplierSettlement(base, 'Supplier bill', {
+      target: party,
+      prefix: 'SB',
+      paymentLabel: 'Supplier payment',
+      paymentPrefix: 'SP',
+      applicationLabel: 'Supplier allocation',
+    }),
+  );
+  assert.deepEqual(
+    customerCreditRefundTargets(
+      supplier,
+      staffLineReferenceTargets(supplier),
+    ).map((c) => c.credit),
+    [receipt],
+    'refund offered a payable credit as a customer credit',
+  );
+  assert.equal(
+    draftCustomerCreditRefund(supplier, 'Customer refund', {
+      ...choice,
+      credit: 'northstar.app:entity.custom_supplier_payment',
+    }).status,
+    'creditNotEligible',
+  );
 });
 
 test('customer credit refund draft fails closed while Customize cannot author its cash counter', () => {
@@ -279,5 +307,13 @@ test('customer credit refund check refuses every counter but cash', () => {
     checkCustomerCreditRefund(withRefundPosting(next, [CASH]), invoice).status,
     'refused',
     'refund check accepted an invoice as a refund',
+  );
+  assert.deepEqual(
+    checkCustomerCreditRefund(withRefundPosting(next, [CASH]), receipt),
+    {
+      status: 'refused',
+      reason: 'A refund is a receivable debit: it pays the customer.',
+    },
+    'refund check accepted a customer credit as a refund',
   );
 });
