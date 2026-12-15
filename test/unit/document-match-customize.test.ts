@@ -18,6 +18,7 @@ import {
   normalizeApplicationPackage,
   previewPostedCharge,
   type DocumentMatchDeclaration,
+  type V6AuthoredApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import {
