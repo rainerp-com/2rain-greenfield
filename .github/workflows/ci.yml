@@ -772,6 +772,7 @@ jobs:
             90,
             91,
             92,
+            93,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1065,6 +1066,9 @@ jobs:
       - name: Run PostgreSQL shard 92
         if: matrix.shard == 92
         run: corepack pnpm test:postgres:92
+      - name: Run PostgreSQL shard 93
+        if: matrix.shard == 93
+        run: corepack pnpm test:postgres:93
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale
