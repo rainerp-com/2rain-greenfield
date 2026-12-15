@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { canonicalize } from './canonicalize.js';
 import { predicateFieldIds } from './line-totals.js';
+import { postedDeliveryPath, receiptOrderFields } from './posted-delivery.js';
 import { postingCounterRole } from './open-item-schema.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import type { AuthoredBillingPlan } from './billing.js';
@@ -741,6 +742,42 @@ export function bindOpenItems(
       )
         return reject(
           'The stock line flag must be a stored yes/no field of the item’s own lines.',
+        );
+    }
+    if (rule.receiptComparison) {
+      const stock = role.stockLines;
+      const receipt = stock && relations.get(stock.receiptLink);
+      const path =
+        receipt && postedDeliveryPath(revision, receipt.targetEntity.targetId);
+      const party = relations.get(item.counterpartyRelationId);
+      if (
+        !stock ||
+        !receipt?.required ||
+        !path ||
+        !party ||
+        !item.void ||
+        item.direction !== 'payable' ||
+        item.side !== 'debit' ||
+        role.defaultRoleId !== 'northstar.ledger:role.expense' ||
+        role.lineRoleFieldId ||
+        role.allowedRoleIds.length !== 1
+      )
+        return reject(
+          'Choose a payable with a priced receipt for the comparison.',
+        );
+      const { orderAccountRelationId, orderUnitPriceFieldId } =
+        rule.receiptComparison;
+      const { accounts, rates } = receiptOrderFields(revision, path);
+      if (
+        !accounts.some(
+          (r) =>
+            r.relationId === orderAccountRelationId &&
+            r.targetEntity.targetId === party.targetEntity.targetId,
+        ) ||
+        !rates.some((f) => f.fieldId === orderUnitPriceFieldId)
+      )
+        return reject(
+          'Choose the supplier link and stored unit price on the original request.',
         );
     }
     if (role.stockLines) {

@@ -1929,6 +1929,24 @@ async function renderSurfaceRuntimeWithDataInContext(
               result.charge?.account !== charge?.account ||
               result.charge?.product !== charge?.product ||
               result.charge?.prefix !== charge?.prefix ||
+              result.charge?.comparison?.orderAccountRelationId !==
+                charge?.comparison?.orderAccountRelationId ||
+              result.charge?.comparison?.orderUnitPriceFieldId !==
+                charge?.comparison?.orderUnitPriceFieldId ||
+              (charge?.comparison !== undefined &&
+                (!charge.prefix ||
+                  !options?.deliveries.some(
+                    (d) =>
+                      d.target === charge.target &&
+                      d.comparisons?.some(
+                        (o) =>
+                          o.account === charge.account &&
+                          o.target ===
+                            charge.comparison?.orderAccountRelationId +
+                              '|' +
+                              charge.comparison?.orderUnitPriceFieldId,
+                      ),
+                  ))) ||
               (charge?.prefix !== undefined &&
                 (!charge.product ||
                   !/^[A-Z][A-Z0-9]{0,7}$/u.test(charge.prefix) ||

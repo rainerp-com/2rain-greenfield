@@ -6417,6 +6417,53 @@ test('charge drafts disclose and retain the priced receipt and account through b
         charge: { ...linked.charge, prefix: 'SB' },
         chargeChoices: [{ ...delivery, product, suppliers: [account.target] }],
       };
+      const comparison = {
+        orderAccountRelationId: 'northstar.app:relation.request_vendor',
+        orderUnitPriceFieldId: 'northstar.app:field.request_rate',
+      };
+      const target =
+        comparison.orderAccountRelationId +
+        '|' +
+        comparison.orderUnitPriceFieldId;
+      const selected = {
+        ...payable,
+        charge: { ...payable.charge, comparison },
+        chargeChoices: [
+          {
+            ...delivery,
+            product,
+            suppliers: [account.target],
+            comparisons: [
+              { target, account: account.target, label: 'Vendor · Rate <A>' },
+            ],
+          },
+        ],
+      };
+      const [sourceEdit, sourceDecision] = forms(
+        render('properties', selected),
+      );
+      assert.ok(
+        sourceEdit?.includes('value="' + target + '" selected'),
+        'the request source was not selected',
+      );
+      assert.ok(
+        sourceDecision?.includes(
+          'name="chargeComparison" value="' + target + '"',
+        ),
+        'missing source confirmation',
+      );
+      assert.ok(
+        sourceDecision?.includes('Vendor · Rate &lt;A&gt;'),
+        'missing readable request roles',
+      );
+      assert.doesNotMatch(
+        render('properties', {
+          ...selected,
+          chargeChoices: payable.chargeChoices,
+        }),
+        /name="preview(Save|Review)"/u,
+        'confirmed a missing source',
+      );
       const [billEdit, billDecision] = forms(render('properties', payable));
       assert.match(
         billEdit!,

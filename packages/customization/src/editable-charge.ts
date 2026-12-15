@@ -1,5 +1,7 @@
 import {
   postedDeliveryPath,
+  receiptOrderCurrency,
+  previewPostedCharge,
   type PostedChargeTerms,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
@@ -18,13 +20,16 @@ export const chargeColumns = {
   delivery: 'Delivery',
   product: 'Product',
   account: 'Account',
+  supplier: 'Supplier',
 } as const;
 
-export interface EditableChargeChoice {
+export interface ChargeSourceChoice {
   readonly entityId: string;
   readonly orderUnitPriceFieldId: string;
   readonly orderAccountRelationId: string;
 }
+
+export type EditableChargeChoice = ChargeSourceChoice;
 
 // Read terms only. An editable form has no issuing role, transition,
 // decision permission or claim on stock. A lifecycle or open item must
@@ -32,6 +37,14 @@ export interface EditableChargeChoice {
 export function editableChargeTerms(
   model: VersionedNormalizedApplicationPackage,
   choice: EditableChargeChoice,
+) {
+  return chargeInputs(model, choice, 'editable');
+}
+
+function chargeInputs(
+  model: VersionedNormalizedApplicationPackage,
+  choice: ChargeSourceChoice,
+  kind: 'editable' | 'payable',
 ):
   | (PostedChargeTerms & {
       readonly account: { readonly charge: string; readonly order: string };
@@ -46,6 +59,9 @@ export function editableChargeTerms(
     return null;
   const { entityId, orderUnitPriceFieldId } = choice;
   const line = lineTableEntityId(entityId);
+  const hasLifecycle = (id: string) =>
+    model.stateMachines.some((machine) => machine.entity.targetId === id) ||
+    model.openItems?.some((item) => item.entityId === id);
   if (
     !isTenantId(entityId) ||
     [entityId, line].some(
@@ -56,8 +72,7 @@ export function editableChargeTerms(
             e.lifecycle === 'active' &&
             e.companyOwnership === 'entityOwned',
         ) ||
-        model.stateMachines.some((machine) => machine.entity.targetId === id) ||
-        model.openItems?.some((item) => item.entityId === id),
+        ((kind === 'editable' || id !== entityId) && hasLifecycle(id)),
     )
   )
     return null;
@@ -77,7 +92,10 @@ export function editableChargeTerms(
         r.ownership === ownership &&
         r.cardinality === 'manyToOne',
     );
-  const account = relation(entityId, chargeColumns.account);
+  const account = relation(
+    entityId,
+    kind === 'payable' ? chargeColumns.supplier : chargeColumns.account,
+  );
   const parent = relation(line, 'Parent', 'parentScopedChild');
   const request = relation(line, chargeColumns.request);
   const delivery = relation(line, chargeColumns.delivery);
@@ -186,10 +204,10 @@ export function editableChargeTerms(
     !model.entities.some((e) =>
       e.reportSource?.amounts?.some((a) => a.fieldId === id),
     );
-  const orderCurrency = field(source.orderEntityId, 'Currency');
+  const orderCurrency = receiptOrderCurrency(model, source.orderEntityId);
   if (
     !currency(entityId, currencyFieldId) ||
-    !currency(source.orderEntityId, orderCurrency) ||
+    !orderCurrency ||
     money?.kind !== 'stored' ||
     money.fieldId !== currencyFieldId ||
     money.via?.length !== 1 ||
@@ -238,6 +256,76 @@ export function editableChargeTerms(
   };
 }
 
+// This is a proposed comparison only. Resolve all bill-side columns, issue
+// permission, delivery cost, currency and tolerance identity from the active
+// design. Older designs require both explicit inputs. A released selection
+// cannot be overridden, even by another eligible input on the same order.
+export function receiptPayableTerms(
+  model: VersionedNormalizedApplicationPackage,
+  choice: ChargeSourceChoice | { readonly entityId: string },
+) {
+  if (model.languageVersion !== 'v6') return null;
+  const selected = model.openItemPostings?.find(
+    (entry) => entry.openItemEntityId === choice.entityId,
+  )?.receiptComparison;
+  const hasAccount = 'orderAccountRelationId' in choice;
+  const hasPrice = 'orderUnitPriceFieldId' in choice;
+  if (hasAccount !== hasPrice) return null;
+  const roles = hasAccount && hasPrice ? choice : selected;
+  if (!roles) return null;
+  const inputs = chargeInputs(
+    model,
+    {
+      entityId: choice.entityId,
+      orderAccountRelationId: roles.orderAccountRelationId,
+      orderUnitPriceFieldId: roles.orderUnitPriceFieldId,
+    },
+    'payable',
+  );
+  if (!inputs?.productRelationId) return null;
+  const { rule, source, link, account } = inputs;
+  const item = model.openItems?.find((i) => i.entityId === rule.entityId);
+  if (
+    !item?.lines ||
+    item.counterpartyRelationId !== account.charge ||
+    item.lines.relationId !== link.lineParentRelation ||
+    item.lines.amountFieldId !== inputs.amountFieldId ||
+    item.currencyFieldId !== inputs.currencyFieldId
+  )
+    return null;
+  const issue = model.operations.find(
+    (op) =>
+      op.operationId === item.issue.operationId && op.lifecycle === 'active',
+  );
+  if (!issue?.permission) return null;
+  const id = (kind: string) =>
+    rule.entityId.replace(':entity.', ':' + kind + '.');
+  const terms = previewPostedCharge(
+    model,
+    {
+      ...rule,
+      schemaVersion: 'v6',
+      matchId: id('match'),
+      delivery: {
+        progressLinkId: id('link'),
+        currencyFieldId: source.deliveryCurrencyFieldId,
+        unitCostFieldId: source.deliveryUnitCostFieldId,
+      },
+      deciderPermissionId: issue.permission.targetId,
+    },
+    link.sourceRelation,
+    id('measure'),
+    account.order,
+  );
+  if (!terms?.account || terms.productRelationId !== inputs.productRelationId)
+    return null;
+  return {
+    ...terms,
+    account: terms.account,
+    productRelationId: inputs.productRelationId,
+  };
+}
+
 // Only a reading aid. A release with more than one possible account
 // or order rate still needs an explicit choice. Do not infer a role
 // for posting, recording a match or deciding a price hold.
@@ -254,7 +342,11 @@ export function chargeSourceView(
         id.replace(':entity.', ':relation.') + '_' + slug(label),
     )?.targetEntity.targetId;
   const delivery = target(line, chargeColumns.delivery);
-  const account = target(entityId, chargeColumns.account);
+  const payable = model.openItems?.some((item) => item.entityId === entityId);
+  const account = target(
+    entityId,
+    payable ? chargeColumns.supplier : chargeColumns.account,
+  );
   if (!delivery || !account) return null;
   const path = postedDeliveryPath(model, delivery);
   if (!path) return null;
@@ -274,15 +366,25 @@ export function chargeSourceView(
       f.fieldType.scale === 18 &&
       f.fieldId !== path.orderQuantityFieldId,
   );
-  if (accounts.length !== 1 || rates.length !== 1) return null;
+  const selected =
+    payable &&
+    model.openItemPostings?.some(
+      (entry) => entry.openItemEntityId === entityId && entry.receiptComparison,
+    );
+  if (!selected) {
+    if (accounts.length !== 1 || rates.length !== 1) return null;
+  }
   const requestRelationId = model.progressLinks?.find(
     (link) => link.id === path.linkId,
   )?.referenceMatch?.headerRelation;
   if (!requestRelationId) return null;
-  const terms = editableChargeTerms(model, {
-    entityId,
-    orderUnitPriceFieldId: rates[0]!.fieldId,
-    orderAccountRelationId: accounts[0]!.relationId,
-  });
+  const resolve = payable ? receiptPayableTerms : editableChargeTerms;
+  const terms = selected
+    ? receiptPayableTerms(model, { entityId })
+    : resolve(model, {
+        entityId,
+        orderUnitPriceFieldId: rates[0]!.fieldId,
+        orderAccountRelationId: accounts[0]!.relationId,
+      });
   return terms && { terms, requestRelationId };
 }

@@ -1,3 +1,4 @@
+import { relationLabels } from './relation-labels.js';
 import { chargeColumns } from './editable-charge.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -7,6 +8,7 @@ import {
   itemFlowsOf,
   bindOpenItems,
   postedDeliveryPath,
+  receiptOrderFields,
   normalizeApplicationPackage,
 } from '@north-star/canonical-model';
 import {
@@ -1339,6 +1341,10 @@ function applicationDocument(
 }
 
 export interface StaffChargeChoice {
+  readonly comparison?: {
+    readonly orderAccountRelationId: string;
+    readonly orderUnitPriceFieldId: string;
+  };
   readonly prefix?: string;
   readonly product?: string;
   readonly account: string;
@@ -1361,6 +1367,41 @@ function missingOrderAccount(
         r.cardinality === 'manyToOne' &&
         r.ownership === 'reference',
     )
+  );
+}
+
+function comparisonChoices(
+  model: ReturnType<typeof catalogDefinition>,
+  path: NonNullable<ReturnType<typeof postedDeliveryPath>>,
+  readable: readonly StaffLineReference[],
+) {
+  const { accounts, rates } = receiptOrderFields(model, path);
+  const label = relationLabels(model);
+  const visible = distinctStaffReferences(readable);
+  const links = distinctStaffReferences(
+    accounts.flatMap((r) =>
+      visible.some((a) => a.target === r.targetEntity.targetId)
+        ? [
+            {
+              target: r.relationId,
+              label: label(r.relationId),
+              account: r.targetEntity.targetId,
+            },
+          ]
+        : [],
+    ),
+  );
+  const prices = distinctStaffReferences(
+    rates.map((f) => ({ target: f.fieldId, label: f.label })),
+  );
+  return distinctStaffReferences(
+    links.flatMap((link) =>
+      prices.map((price) => ({
+        target: link.target + '|' + price.target,
+        account: link.account,
+        label: link.label + ' · ' + price.label,
+      })),
+    ),
   );
 }
 
@@ -1418,6 +1459,7 @@ export function staffChargeTargets(
         label: delivery.label,
         orderLabel: order.label,
         orderLine: path.orderLineEntityId,
+        comparisons: product ? comparisonChoices(model, path, readable) : [],
         suppliers: product
           ? readable
               .filter(({ target }) => !missingOrderAccount(model, path, target))
@@ -1566,6 +1608,19 @@ export function draftReceiptPayable(
   const model = catalogDefinition(authored);
   const path = postedDeliveryPath(model, choice.target);
   if (!path || missingOrderAccount(model, path, choice.account)) return null;
+  const comparison = choice.comparison;
+  if (
+    comparison &&
+    !comparisonChoices(model, path, staffLineReferenceTargets(authored)).some(
+      (option) =>
+        option.account === choice.account &&
+        option.target ===
+          comparison.orderAccountRelationId +
+            '|' +
+            comparison.orderUnitPriceFieldId,
+    )
+  )
+    return null;
 
   const entity = recordTypeEntityId(model.package.namespace, label.trim());
   const line = lineTableEntityId(entity);
@@ -1591,8 +1646,11 @@ export function draftReceiptPayable(
     'payable',
   ).flatMap<unknown>((member) => {
     if (member.kind === 'addLineTable') return [lines, ...links];
-    if (member.kind === 'declareOpenItemPosting')
+    if (member.kind === 'declareOpenItemPosting') {
+      if (comparison)
+        return [{ ...member, stockLines, receiptComparison: comparison }];
       return [{ ...member, stockLines }];
+    }
     return [member];
   });
   const result = parseCustomizationPatch({ kind: 'changeSet', patches });
@@ -1722,7 +1780,7 @@ export function matchesLinkedDocument(
     if (lines?.kind === 'addLineTable') {
       // Rebuild the entire receipt payable from the named choices. No
       // posting mappings or compiled pins are trusted from the proposal.
-      const [, delivery, product, party, item] = rest;
+      const [, delivery, product, party, item, posting] = rest;
       if (
         delivery?.kind === 'addLink' &&
         product?.kind === 'addLink' &&
@@ -1734,6 +1792,10 @@ export function matchesLinkedDocument(
           target: delivery.target,
           product: product.target,
           prefix: item.numbering.prefix,
+          ...(posting?.kind === 'declareOpenItemPosting' &&
+            posting.receiptComparison && {
+              comparison: posting.receiptComparison,
+            }),
         });
         return (
           !!proposal &&

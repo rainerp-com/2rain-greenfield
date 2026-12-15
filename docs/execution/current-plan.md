@@ -146,6 +146,19 @@ the charge lines and payable header in one replayable proposal. The signed-in
 test installed it as a fixture. The [signed-in proposal](packets/BUILDER-BILL-PUBLISH-1.md)
 now publishes the bill over a newly published supply plan and receipt. The
 saved draft matched the original CAD 20 credit with a test-supplied rule.
+The [saved bill comparison](packets/BUILDER-BILL-TERMS-1.md) now uses its installed
+stock, receipt and payable roles. The owner can now [save the order supplier link and rate](packets/BUILDER-BILL-SOURCES-1.md)
+with the payable. This permits a locked comparison without passing those choices
+again. The comparison still cannot issue a bill or consume receipt value.
+The [locked review](packets/BILL-REVIEW-IDENTITY-1.md) can detect a changed
+receipt balance even at the same price. Issue confirmation must bind that
+review to the journal before a stock bill can consume the receipt. Merged in [PR #322](https://github.com/rainerp-com/2rain-greenfield/pull/322) at `fe2d9131d`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49627764444).
+The [internal issue proposal](packets/BILL-ISSUE-REVIEW-1.md) checks both accounts
+and each line on an exact untaxed bill. Staff still need to see and confirm it.
+Issue must recheck it and record the journal and receipt claims together.
+The [database split check](packets/BILL-DRAFT-SPLITS-1.md) reads quantities
+from stored lines and requires each share to match the original credit.
+A staff review still needs a scoped database entry point.
 The [database allocation](packets/BILL-CLEARING-RELIEF-1.md) agrees with the
 TypeScript engine on 41,165 partial splits including balances after simulated
 voids. The caller still supplies the open balance.
@@ -155,7 +168,7 @@ bill splits and voids inside a transaction that could not commit. [Receipt rever
 bill line still consumes the receipt. The stock test used a temporary bill line. Merged in [PR #319](https://github.com/rainerp-com/2rain-greenfield/pull/319) at `432d6bca4`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49543051595).
 The [bill balance check](packets/BILL-RECEIPT-BALANCE-1.md) locks the receipts
 in stock order and reads their balances after waiting. Merged in [PR #320](https://github.com/rainerp-com/2rain-greenfield/pull/320) at `b4643dd7a`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49574528677). The [payable recheck](packets/BILL-PAYABLE-RECHECK-1.md)
-reads the saved lines under lock and verifies each allocation against the database.
+reads the saved lines under lock and verifies each allocation against the database. Merged in [PR #321](https://github.com/rainerp-com/2rain-greenfield/pull/321) at `45dbec3bc`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49604542942).
 Publish the match binding, apply approvals at issue and reconcile the journal
 and its mirror. Retain the stock posting refusal until the live claim and its
 reversal can be recorded.

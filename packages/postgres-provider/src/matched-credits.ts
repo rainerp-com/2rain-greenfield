@@ -1,7 +1,7 @@
 import type { MatchResult } from '@north-star/canonical-model';
 import type { PoolClient } from 'pg';
 
-interface Credit {
+export interface Credit {
   readonly movement_id: string;
   readonly clearing_account_id: string;
   readonly units: string;

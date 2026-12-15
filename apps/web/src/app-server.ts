@@ -502,6 +502,7 @@ async function handleRequest(
           extra.invoiceFields +
           (charge ? (charge.product ? 3 : 2) : 0) +
           (form.chargePrefix === undefined ? 0 : 1) +
+          (form.chargeComparison === undefined ? 0 : 1) +
           (chain ? 2 : 0) +
           (receipt ? 3 : 0) +
           (payable ? payableControls.length : 0) +
@@ -1368,6 +1369,7 @@ const lineControlNames = [
   'chargeAccount',
   'chargeProduct',
   'chargePrefix',
+  'chargeComparison',
   'previewChainTarget',
   'previewChainNext',
   ...lineColumnSlots.flatMap((i) => ['previewColumn' + i, 'previewFormat' + i]),
@@ -1392,6 +1394,25 @@ function previewCharge(form: Readonly<Record<string, string>>) {
   const account = form.chargeAccount;
   const product = form.chargeProduct;
   const prefix = form.chargePrefix;
+  const selection = form.chargeComparison;
+  if (
+    selection === '' &&
+    (form.previewSave !== undefined ||
+      form.previewReview !== undefined ||
+      prefix === undefined)
+  )
+    return null;
+  const [link, price, extra] = selection?.split('|') ?? [];
+  if (
+    selection &&
+    (!prefix ||
+      extra !== undefined ||
+      !link?.includes(':relation.') ||
+      !price?.includes(':field.') ||
+      !CanonicalIdSchema.safeParse(link).success ||
+      !CanonicalIdSchema.safeParse(price).success)
+  )
+    return null;
   if (
     prefix !== undefined &&
     (prefix === ''
@@ -1426,6 +1447,14 @@ function previewCharge(form: Readonly<Record<string, string>>) {
     account,
     ...(product && { product }),
     ...(prefix && { prefix }),
+    ...(selection &&
+      link &&
+      price && {
+        comparison: {
+          orderAccountRelationId: link,
+          orderUnitPriceFieldId: price,
+        },
+      }),
   };
 }
 

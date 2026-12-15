@@ -1,6 +1,6 @@
 # BILL-PAYABLE-RECHECK-1 — Recheck a saved payable against locked receipt credits
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #321](https://github.com/rainerp-com/2rain-greenfield/pull/321) at `45dbec3bc`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49604542942).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49550478692
 
 ## Claims

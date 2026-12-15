@@ -1,6 +1,6 @@
 # BUILDER-BILL-PUBLISH-1 — Publish an owner-designed supplier bill against priced receipts
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #321](https://github.com/rainerp-com/2rain-greenfield/pull/321) at `45dbec3bc`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49604542942).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49575952383
 
 ## Claims

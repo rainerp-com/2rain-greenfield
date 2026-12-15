@@ -241,12 +241,19 @@ export interface DeclaredListRenderData {
 }
 
 export interface StaffChargeChoice {
+  readonly comparison?: {
+    readonly orderAccountRelationId: string;
+    readonly orderUnitPriceFieldId: string;
+  };
   readonly prefix?: string;
   readonly product?: string;
   readonly target: string;
   readonly account: string;
 }
 export interface StaffChargeTarget extends StaffLineReference {
+  readonly comparisons?: readonly (StaffLineReference & {
+    readonly account: string;
+  })[];
   readonly suppliers?: readonly string[];
   readonly product?: string;
   readonly orderLabel: string;
@@ -2075,11 +2082,61 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     );
   const billTerms =
     '<p>Issue opens a supplier bill. Void reverses it. The default account is Expense. Companies using stock accounting cannot post these lines to Expense. This design does not match or clear receipts or create payments.</p>';
+  const comparisons = distinctStaffReferences([
+    ...new Map(
+      deliveries.flatMap((d) =>
+        (d.comparisons ?? [])
+          .filter(
+            (o) =>
+              d.suppliers?.includes(o.account) &&
+              accounts.some((a) => a.target === o.account),
+          )
+          .map(
+            (o) =>
+              [
+                o.target,
+                { ...o, label: d.orderLabel + ' · ' + o.label },
+              ] as const,
+          ),
+      ),
+    ).values(),
+  ]);
+  const selection = charge?.comparison;
+  const chosen =
+    selection &&
+    comparisons.find(
+      (o) =>
+        o.target ===
+          selection.orderAccountRelationId +
+            '|' +
+            selection.orderUnitPriceFieldId &&
+        o.account === charge?.account &&
+        delivery?.comparisons?.some(
+          (c) => c.target === o.target && c.account === o.account,
+        ),
+    );
+  const comparisonForm = comparisons.length
+    ? '<label>Original request · supplier link · unit price (optional)<select name="chargeComparison"><option value="">Leave comparison unset</option>' +
+      comparisons
+        .map(
+          (o) =>
+            '<option value="' +
+            escapeHtml(o.target) +
+            '"' +
+            (chosen === o ? ' selected' : '') +
+            '>' +
+            escapeHtml(o.label) +
+            '</option>',
+        )
+        .join('') +
+      '</select></label>'
+    : '';
   const chargeTerms =
     charge &&
     delivery &&
     account &&
     (!charge.product || charge.product === product?.target) &&
+    (!selection || (charge.prefix && chosen)) &&
     (charge.prefix === undefined ||
       (charge.product &&
         /^[A-Z][A-Z0-9]{0,7}$/u.test(charge.prefix) &&
@@ -2089,6 +2146,11 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           ? `<p>Each <strong>${name}</strong> uses bill prefix <strong>${escapeHtml(charge.prefix)}</strong>. Enter Name, Currency and Document date. Link Supplier to <strong>${escapeHtml(account.label)}</strong>.</p>`
           : `<p>Each <strong>${name}</strong> needs a Name, a Currency and an Account linked to <strong>${escapeHtml(account.label)}</strong>.</p>`) +
         `<p>On each line, link Request to a <strong>${escapeHtml(delivery.orderLabel)}</strong> line and Delivery to a <strong>${escapeHtml(delivery.label)}</strong> line. Enter Amount, Billed quantity, Unit and Price. ${charge.product && product ? `Link Product to the same <strong>${escapeHtml(product.label)}</strong> as the receipt. Description is optional.` : 'Item is optional.'}</p>` +
+        (chosen
+          ? '<p>Compare the original request using the selected supplier link and unit price. <strong>' +
+            escapeHtml(chosen.label) +
+            '</strong></p>'
+          : '') +
         (charge.prefix ? billTerms : chargeLimit)
       : '';
   const standalone = charge || chain || payable || receipt;
@@ -2333,6 +2395,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             (canDesignBill
               ? '<p>Leave the prefix blank for editable drafts only. For a supplier bill, require Product and choose the supplier type linked to the request.</p>' +
                 `<label>Bill prefix (optional)<input name="chargePrefix" pattern="[A-Z][A-Z0-9]{0,7}" maxlength="8" value="${escapeHtml(charge?.prefix ?? '')}"></label>` +
+                comparisonForm +
                 billTerms
               : chargeLimit) +
             '<button type="submit">Preview charge draft</button></form>'
@@ -2478,6 +2541,11 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           ? `<input type="hidden" name="chargeTarget" value="${escapeHtml(charge.target)}"><input type="hidden" name="chargeAccount" value="${escapeHtml(charge.account)}">` +
             (charge.prefix
               ? `<input type="hidden" name="chargePrefix" value="${escapeHtml(charge.prefix)}">`
+              : '') +
+            (chosen
+              ? '<input type="hidden" name="chargeComparison" value="' +
+                escapeHtml(chosen.target) +
+                '">'
               : '') +
             (charge.product
               ? `<input type="hidden" name="chargeProduct" value="${escapeHtml(charge.product)}">`

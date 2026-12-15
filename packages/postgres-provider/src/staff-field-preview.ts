@@ -207,6 +207,7 @@ export function staffFieldPreview(
         customerLabel,
       }));
       const chargeChoices: {
+        comparisons?: { target: string; label: string; account: string }[];
         suppliers?: string[];
         product?: string;
         target: string;
@@ -227,6 +228,7 @@ export function staffFieldPreview(
           chargeChoices.push({
             ...(pick.product && { product: pick.product }),
             ...(pick.suppliers.length && { suppliers: pick.suppliers }),
+            ...(pick.comparisons.length && { comparisons: pick.comparisons }),
             target: pick.target,
             label: pick.label,
             orderLabel: pick.orderLabel,
@@ -314,6 +316,16 @@ export function staffFieldPreview(
             !chargeChoices.some(
               (c) =>
                 c.target === target.charge?.target &&
+                (target.charge.comparison === undefined ||
+                  (!!target.charge.prefix &&
+                    c.comparisons?.some(
+                      (o) =>
+                        o.account === target.charge?.account &&
+                        o.target ===
+                          target.charge.comparison?.orderAccountRelationId +
+                            '|' +
+                            target.charge.comparison?.orderUnitPriceFieldId,
+                    ))) &&
                 (target.charge.prefix === undefined ||
                   (!!target.charge.product &&
                     c.suppliers?.includes(target.charge.account))) &&
