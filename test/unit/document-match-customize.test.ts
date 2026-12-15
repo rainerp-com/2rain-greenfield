@@ -18,6 +18,7 @@ import {
   normalizeApplicationPackage,
   previewPostedCharge,
   type DocumentMatchDeclaration,
+  type V6AuthoredApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import {
@@ -1351,7 +1352,9 @@ test('editable charge terms follow the selected request and never stand in for i
     true,
   );
   assert.ok(applied.status === 'applied');
-  const model = normalizeApplicationPackage(applied.authored);
+  const model = normalizeApplicationPackage(
+    applied.authored as V6AuthoredApplicationPackage,
+  );
   assert.ok(model.languageVersion === 'v6');
   const inspect = (revision: typeof model) =>
     customization.editableChargeTerms(revision, choice);
