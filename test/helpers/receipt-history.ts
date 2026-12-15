@@ -104,6 +104,18 @@ export async function checkReceiptHistory(
       );
       return id;
     };
+    // Probe just the retirement row boundary inside this rollback. Reuse
+    // the receipt IDs as FK stand-ins. The stock test submits a real mirror.
+    const retire = () =>
+      client.query(
+        `INSERT INTO platform.stock_clearing_retirements
+       (tenant_id,environment_id,company_id,movement_id,reversal_movement_id,transaction_id,currency_code)
+       SELECT tenant_id,environment_id,company_id,movement_id,movement_id,transaction_id,currency_code
+       FROM platform.stock_clearing_entitlements
+       WHERE (tenant_id,environment_id,company_id,movement_id)=($1,$2,$3,$4)
+       RETURNING movement_id`,
+        [...scope, movementId],
+      );
     const first = randomUUID();
     const original = await claim(first);
     const line = randomUUID();
@@ -132,6 +144,11 @@ export async function checkReceiptHistory(
       () => settle(original, line, '0.1', 40),
       /unique constraint/u,
       'one bill line settled twice',
+    );
+    await refuse(
+      retire,
+      /billClaim[.]liveSettlement/u,
+      'a live settlement allowed retirement',
     );
     const short = await evaluate();
     assert.ok(
@@ -176,6 +193,11 @@ export async function checkReceiptHistory(
       'reversed a different line',
     );
     await settle(undo, line, '-1', -400, prior);
+    await refuse(
+      retire,
+      /billClaim[.]liveSettlement/u,
+      'voiding one bill released another bill',
+    );
     const stillShort = await evaluate();
     assert.ok(
       !stillShort.ok && stillShort.code === 'MATCH_QUANTITY_OVER_CAP',
@@ -183,6 +205,11 @@ export async function checkReceiptHistory(
     );
     const release = await claim(second, true);
     await settle(release, zeroA, '-0.001', 0, a);
+    await refuse(
+      retire,
+      /billClaim[.]liveSettlement/u,
+      'voiding one line released a different line',
+    );
     await settle(release, zeroB, '-0.001', 0, b);
     const restored = await evaluate();
     assert.ok(
@@ -194,6 +221,23 @@ export async function checkReceiptHistory(
       recomputed.ok && recomputed.expectedTotalMinor === 1599n,
       'did not recalculate the partial bill after void',
     );
+    await client.query('SAVEPOINT cleared');
+    try {
+      const retirement = await retire().catch((cause: unknown) => {
+        throw new Error('voided settlements still blocked retirement', {
+          cause,
+        });
+      });
+      assert.deepEqual(retirement.rows, [{ movement_id: movementId }]);
+      await assert.rejects(
+        evaluate(),
+        /MATCH_DELIVERY_UNAVAILABLE/u,
+        'retired receipt still available to bill',
+      );
+    } finally {
+      await client.query('ROLLBACK TO cleared');
+      await client.query('RELEASE cleared');
+    }
     await refuse(
       () =>
         client.query('SET CONSTRAINTS platform.bill_claim_posted IMMEDIATE'),

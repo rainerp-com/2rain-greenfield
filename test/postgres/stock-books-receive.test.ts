@@ -9,7 +9,6 @@ import { translateInventoryPostingError } from '../../packages/postgres-provider
 import { COMPANY } from '../agent/agent-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
-import { withStagedBill } from '../helpers/stage-receipt-bill.js';
 import { stockReceipts } from '../helpers/stock-books-fixture.js';
 
 const ASSET = 'northstar.ledger:role.inventory_asset';
@@ -743,68 +742,6 @@ test(
                 ],
                 Array(4).fill(BigInt(source!.known_minor)),
                 'the reversal did not restore the original cents',
-              );
-            },
-          );
-
-          await t.test(
-            'a receipt reversal refuses a live bill even with zero cents consumed',
-            async () => {
-              const received = await books.receive(
-                [{ quantity: '2', unitCost: '4' }],
-                COMPANY,
-              );
-              assert.equal(received.result.outcome, 'succeeded');
-              const [source] = await movements(received.receipt);
-              const mirror = await books.reversal(
-                received,
-                [
-                  {
-                    orderLine: 0,
-                    movement: source!.movement_id,
-                    quantity: '-2',
-                  },
-                ],
-                COMPANY,
-              );
-              const before = await reconcile();
-              const state = async () =>
-                (
-                  await db.query(
-                    `SELECT (SELECT count(*) FROM platform.stock_clearing_retirements WHERE movement_id=$1) AS retired,
-                    (SELECT count(*) FROM platform.bill_clearing_settlements WHERE movement_id=$1) AS billed,
-                    (SELECT count(*) FROM platform.ledger_entries WHERE tenant_id=$2 AND environment_id=$3) AS journals`,
-                    [source!.movement_id, ...keys],
-                  )
-                ).rows;
-              const balances = await state();
-              await withStagedBill(db, () => books.submit(mirror));
-              assert.deepEqual(
-                await movements(mirror.recordId),
-                [],
-                'refusal left a stock movement',
-              );
-              assert.deepEqual(
-                await outcome(mirror.recordId),
-                [],
-                'refusal left a posting outcome',
-              );
-              assert.deepEqual(
-                await state(),
-                balances,
-                'refusal left a retirement, settlement or journal',
-              );
-              assert.deepEqual(
-                await reconcile(),
-                before,
-                'refusal changed the books',
-              );
-              const posted = await books.submit(mirror);
-              assert.equal(posted.outcome, 'succeeded', JSON.stringify(posted));
-              assert.equal(
-                (await state())[0].retired,
-                '1',
-                'the unbilled receipt could not be reversed',
               );
             },
           );

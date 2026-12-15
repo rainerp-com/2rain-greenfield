@@ -45,7 +45,7 @@ export async function withStagedBill(
             'code' in error &&
             error.code === 'INVENTORY_STOCK_ACCOUNTING_REFUSED' &&
             error.message ===
-              'Void the bills linked to this receipt before reversing it.',
+              'INVENTORY_STOCK_ACCOUNTING_REFUSED: Void the bills linked to this receipt before reversing it.',
           'a zero-cent bill did not stop the reversal with an actionable refusal: ' +
             String(error),
         );
