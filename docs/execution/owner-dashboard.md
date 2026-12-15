@@ -2,7 +2,7 @@
 
 **14 December 2026 · Engineering snapshot** · [Main at 82d722b03](https://github.com/rainerp-com/2rain-greenfield/tree/82d722b03dfab3b25d5833a030a6faa6cf50880f) · [Receive from zero](https://github.com/rainerp-com/2rain-greenfield/pull/310) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49430280183)
 
-**0 of 2 commercial cycles complete from blank.** The signed-in design for a sale, invoice, receipt and payment allocation has merged. Staff shipped in two parts and collected **CAD 33.06**. Both balances reached zero. Supplier expense settlement has also merged. On a branch, an owner built a supply plan and a receipt with actual cost. Staff received **5 units worth CAD 20**. The same owner-built receipt now balances with the ledger. The matching calculation now uses the posted CAD 20. A supplier bill must still be issued and paid against it. Reservations and customer refunds need separate proof.
+**0 of 2 commercial cycles complete from blank.** The signed-in design for a sale, invoice, receipt and payment allocation has merged. Staff shipped in two parts and collected **CAD 33.06**. Both balances reached zero. Supplier expense settlement has also merged. On a branch, an owner built a supply plan and a receipt with actual cost. Staff received **5 units worth CAD 20**. The same owner-built receipt now balances with the ledger. An owner also published a linked charge form. A separate price check uses the posted CAD 20. A supplier bill must still be issued and paid against it. Reservations and customer refunds need separate proof.
 
 | Business | Working today | Next end-to-end check |
 |---|---|---|
@@ -25,6 +25,8 @@ The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 r
 | Documents and reports | Change the rental signature wording, configure a template or define a report. |
 
 ## Recent results
+
+**[An owner published a linked charge draft through Customize](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49442282601/job/152194610155).** In one signed-in branch test, an owner designed a supply request, a priced receipt and a charge form. Staff received five units worth CAD 20 and saved a CAD 25 draft linked to the original request and receipt lines. The ledger stayed unchanged when the draft was saved. The form was hidden without receipt line access. An independent test identity approved each design. The price check below still runs separately. This form cannot issue a bill or pay it.
 
 **[The price check now reads a saved supplier bill](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49438031692/job/152180089957).** In a branch test, staff saved a CAD 25 bill against a CAD 20 receipt. The preview flagged the CAD 5 difference. Editing the bill to CAD 20 cleared the warning. Adding a sixth unit exceeded the five received. The database kept both price checks and the ledger stayed unchanged. The test supplied the linked bill design. An owner still needs a way to publish it in Customize, and staff need to be able to resolve a hold, issue and pay the bill.
 
