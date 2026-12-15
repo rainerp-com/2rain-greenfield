@@ -12,6 +12,7 @@ import test from 'node:test';
 
 import {
   bindDocumentMatches,
+  CanonicalIdSchema,
   DOCUMENT_TOLERANCE_STORED_DEFAULT,
   matchPostedCharge,
   matchVariance,
@@ -1510,7 +1511,10 @@ test('editable charge terms follow the selected request and never stand in for i
         ...model,
         fields: [
           ...model.fields,
-          { ...selectedRate, fieldId: rate + '_other' },
+          {
+            ...selectedRate,
+            fieldId: CanonicalIdSchema.parse(rate + '_other'),
+          },
         ],
       },
       entityId,
@@ -1524,7 +1528,10 @@ test('editable charge terms follow the selected request and never stand in for i
         ...model,
         relations: [
           ...model.relations,
-          { ...selectedReference, relationId: supplier + '_other' },
+          {
+            ...selectedReference,
+            relationId: CanonicalIdSchema.parse(supplier + '_other'),
+          },
         ],
       },
       entityId,
