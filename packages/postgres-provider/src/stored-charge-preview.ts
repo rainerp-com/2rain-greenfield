@@ -1,3 +1,7 @@
+import {
+  editableChargeTerms,
+  type EditableChargeChoice,
+} from '@north-star/customization';
 import type { PoolClient } from 'pg';
 import {
   holdBusinessWriteFence,
@@ -12,14 +16,18 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import { OpenItemStorage } from './open-item-capability-executor.js';
 import { recordMatchPreview } from './match-evaluation.js';
 
-interface DraftTarget extends AdmittingGeneration {
+type DraftTarget = AdmittingGeneration & {
   readonly companyId: string;
   readonly recordId: string;
   readonly expectedRevision: number;
-  readonly rule: DocumentMatchDeclaration;
-  readonly deliveryRelationId: string;
-  readonly measureId: string;
-}
+} & (
+    | { readonly editable: EditableChargeChoice }
+    | {
+        readonly rule: DocumentMatchDeclaration;
+        readonly deliveryRelationId: string;
+        readonly measureId: string;
+      }
+  );
 
 interface Row {
   recordId: string;
@@ -70,18 +78,23 @@ export async function recordStoredChargePreview(
   )
     throw new Error('MATCH_DEFINITION_UNAVAILABLE');
   const { definition } = installed;
-  const preview = previewPostedCharge(
-    definition,
-    target.rule,
-    target.deliveryRelationId,
-    target.measureId,
-  );
+  const preview =
+    'editable' in target
+      ? editableChargeTerms(definition, target.editable)
+      : previewPostedCharge(
+          definition,
+          target.rule,
+          target.deliveryRelationId,
+          target.measureId,
+        );
   if (!preview) throw new Error('MATCH_RULE_INVALID');
   const { rule, link, source } = preview;
-  const item = definition.openItems!.find((i) => i.entityId === rule.entityId)!;
-  const state = definition.stateMachines.find(
-    (m) => m.machineId === item.states.machineId,
-  )!.stateField.fieldId;
+  const item = definition.openItems?.find((i) => i.entityId === rule.entityId);
+  if (!item && !('editable' in target)) throw new Error('MATCH_RULE_INVALID');
+  const state =
+    item &&
+    definition.stateMachines.find((m) => m.machineId === item.states.machineId)!
+      .stateField.fieldId;
   const storage = new OpenItemStorage(installed.storage);
   // The header lock conflicts with the share lock taken by line writers.
   // Lock the complete child set before following its source references.
@@ -128,7 +141,7 @@ export async function recordStoredChargePreview(
   const charge = (
     await records(rule.entityId, [recordId], [state, preview.currencyFieldId])
   )[0]!;
-  if (charge.values[state] !== item.states.draft)
+  if (item && (!state || charge.values[state] !== item.states.draft))
     throw new Error('MATCH_DRAFT_REQUIRED');
   if (charge.revision !== expectedRevision)
     throw new Error('MATCH_DRAFT_STALE');

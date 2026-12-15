@@ -194,6 +194,12 @@ export async function publishChargeDesign(
     );
   }
   const grant = planGrant(f, published.permissions);
-  for (const suffix of ['create', 'read', 'lines_create', 'lines_read'])
+  for (const suffix of [
+    'create',
+    'read',
+    'lines_create',
+    'lines_read',
+    'lines_update',
+  ])
     await grant(ns + 'permission.custom_cost_check_' + suffix);
 }

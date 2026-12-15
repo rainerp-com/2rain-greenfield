@@ -7,6 +7,34 @@ import {
 } from './match-variance.js';
 import type { previewPostedCharge } from './posted-charge.js';
 
+type BoundCharge = NonNullable<ReturnType<typeof previewPostedCharge>>;
+
+// Only the read roles are shared. A price check on an editable document
+// must not invent a posted issue, permission or progress transition.
+export type PostedChargeTerms = Pick<
+  BoundCharge,
+  'currencyFieldId' | 'amountFieldId' | 'source'
+> & {
+  readonly rule: Pick<
+    BoundCharge['rule'],
+    | 'entityId'
+    | 'matchId'
+    | 'version'
+    | 'priceBasis'
+    | 'toleranceSettingId'
+    | 'line'
+    | 'order'
+  >;
+  readonly link: Pick<
+    BoundCharge['link'],
+    | 'sourceRelation'
+    | 'lineParentRelation'
+    | 'targetLineType'
+    | 'quantityField'
+    | 'unitField'
+  >;
+};
+
 interface StoredRow {
   readonly entityId: string;
   readonly recordId: string;
@@ -77,7 +105,7 @@ function invalid(lineId: string | null = null): MatchResult {
  * This calculation neither reserves a quantity nor posts a charge.
  */
 export function matchPostedCharge(
-  preview: NonNullable<ReturnType<typeof previewPostedCharge>>,
+  preview: PostedChargeTerms,
   read: PostedChargeRead,
 ): MatchResult {
   const { rule, link, source } = preview;

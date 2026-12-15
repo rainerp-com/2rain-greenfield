@@ -6,11 +6,10 @@ import {
 import {
   matchPostedCharge,
   type MatchResult,
-  type previewPostedCharge,
+  type PostedChargeTerms as Preview,
 } from '@north-star/canonical-model';
 import { readDocumentTolerance } from './document-tolerance-settings.js';
 
-type Preview = NonNullable<ReturnType<typeof previewPostedCharge>>;
 type Cells = Parameters<typeof matchPostedCharge>[1];
 
 interface PreviewRequest

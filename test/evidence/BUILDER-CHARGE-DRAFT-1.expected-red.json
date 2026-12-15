@@ -96,8 +96,8 @@
       "name": "builder-charge-quantity",
       "claim": "Keep stock quantity precision.",
       "file": "packages/customization/src/linked-document-draft.ts",
-      "original": "requiredQuantity('Billed')",
-      "replacement": "requiredColumn({label:'Billed',format:'exactDecimal'})",
+      "original": "requiredQuantity(chargeColumns.quantity)",
+      "replacement": "requiredColumn({label:chargeColumns.quantity,format:'exactDecimal'})",
       "test": {
         "files": ["test/unit/document-match-customize.test.ts"],
         "namePattern": "a charge draft requires both source headers and reconstructs all five members"
@@ -114,8 +114,8 @@
       "name": "builder-charge-price",
       "claim": "Keep exact unit price precision.",
       "file": "packages/customization/src/linked-document-draft.ts",
-      "original": "requiredColumn({ label: 'Price', format: 'exactDecimal' })",
-      "replacement": "requiredQuantity('Price')",
+      "original": "requiredColumn({\n            label: chargeColumns.price,\n            format: 'exactDecimal',\n          })",
+      "replacement": "requiredQuantity(chargeColumns.price)",
       "test": {
         "files": ["test/unit/document-match-customize.test.ts"],
         "namePattern": "a charge draft requires both source headers and reconstructs all five members"
@@ -132,8 +132,8 @@
       "name": "builder-charge-amount",
       "claim": "Require an entered money amount.",
       "file": "packages/customization/src/linked-document-draft.ts",
-      "original": "requiredColumn({ label: 'Amount', format: 'money' })",
-      "replacement": "{...requiredColumn({label:'Amount',format:'money'}),required:false}",
+      "original": "requiredColumn({ label: chargeColumns.amount, format: 'money' })",
+      "replacement": "{...requiredColumn({label:chargeColumns.amount,format:'money'}),required:false}",
       "test": {
         "files": ["test/unit/document-match-customize.test.ts"],
         "namePattern": "a charge draft requires both source headers and reconstructs all five members"

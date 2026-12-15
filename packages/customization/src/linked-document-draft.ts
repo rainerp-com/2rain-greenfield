@@ -1,3 +1,4 @@
+import { chargeColumns } from './editable-charge.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   type V6AuthoredApplicationPackage,
@@ -1435,7 +1436,7 @@ export function draftChargeRecord(
         companyAccessIndex: COMPANY_ACCESS_INDEX,
         fields: [
           { label: 'Name', type: 'text', required: true },
-          { label: 'Currency', type: 'currency', required: true },
+          { label: chargeColumns.currency, type: 'currency', required: true },
         ],
       },
       {
@@ -1444,30 +1445,33 @@ export function draftChargeRecord(
         label: 'Lines',
         fields: [
           { label: 'Item', type: 'text' },
-          requiredColumn({ label: 'Amount', format: 'money' }),
-          requiredQuantity('Billed'),
-          requiredColumn({ label: 'Price', format: 'exactDecimal' }),
-          { label: 'Unit', type: 'text', required: true },
+          requiredColumn({ label: chargeColumns.amount, format: 'money' }),
+          requiredQuantity(chargeColumns.quantity),
+          requiredColumn({
+            label: chargeColumns.price,
+            format: 'exactDecimal',
+          }),
+          { label: chargeColumns.unit, type: 'text', required: true },
         ],
       },
       {
         kind: 'addLink',
         entity,
-        label: 'Account',
+        label: chargeColumns.account,
         target: charge.account,
         required: true,
       },
       {
         kind: 'addLink',
         entity: line,
-        label: 'Request',
+        label: chargeColumns.request,
         target: pick.orderLine,
         required: true,
       },
       {
         kind: 'addLink',
         entity: line,
-        label: 'Delivery',
+        label: chargeColumns.delivery,
         target: pick.target,
         required: true,
       },

@@ -3,6 +3,7 @@ import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import type { planningSession } from './staff-planning-session.js';
 import { publishChargeDesign } from './staff-charge-design.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { recordStoredChargePreview } from '../../packages/postgres-provider/src/stored-charge-preview.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
 
@@ -19,7 +20,7 @@ export async function saveLinkedCharge(
   const before = await ledger();
   assert.ok(before.length, 'missing posted receipt journal');
   await publishChargeDesign(f, session);
-  const { create } = await staffStockCommands(f, handle);
+  const { create, invoke } = await staffStockCommands(f, handle);
   const charge = 'custom_cost_check';
   const line = charge + '_lines';
   const account = await create('party', {
@@ -43,8 +44,8 @@ export async function saveLinkedCharge(
     },
     { parent, request: ids.orderLine, delivery: ids.deliveryLine },
   );
-  const column = (name: string) =>
-    physicalNameFor('column', 'northstar.app:field.' + charge + '_' + name);
+  const field = (name: string) => 'northstar.app:field.' + charge + '_' + name;
+  const column = (name: string) => physicalNameFor('column', field(name));
   const headers = await pool.query(
     `SELECT record_id AS id, ${link(charge + '_account')} AS account, ${column('currency')} AS currency
            FROM ${table(charge)} WHERE ${live}`,
@@ -83,5 +84,167 @@ export async function saveLinkedCharge(
     await ledger(),
     before,
     'publishing or saving a charge draft changed the journal',
+  );
+
+  const { tenantId, environmentId, actor } = session;
+  const generation = (await session.active()).generation;
+  const entityId = 'northstar.app:entity.' + charge;
+  const orderRate =
+    'northstar.app:field.custom_source_requests_lines_unit_rate';
+  const evaluate = async (
+    orderUnitPriceFieldId = orderRate,
+    expectedRevision = 1,
+  ) => {
+    const db = await pool.connect();
+    try {
+      await db.query('BEGIN');
+      await db.query(
+        `SELECT set_config('north_star.tenant_id',$1,true),
+          set_config('north_star.environment_id',$2,true),
+          set_config('north_star.principal_id',$3,true)`,
+        [tenantId, environmentId, actor.principalId],
+      );
+      const result = await recordStoredChargePreview(db, {
+        ...generation,
+        companyId: f.company,
+        recordId: parent,
+        expectedRevision,
+        editable: { entityId, orderUnitPriceFieldId },
+      });
+      await db.query('COMMIT');
+      return result;
+    } catch (error) {
+      await db.query('ROLLBACK');
+      throw error;
+    } finally {
+      db.release();
+    }
+  };
+  const history = async () =>
+    (
+      await pool.query(
+        `SELECT record_revision, currency, outcome, charged_minor, expected_minor,
+                total_variance_minor, variance_digest, lines
+           FROM platform.document_match_evaluations
+          WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3
+            AND entity_id=$4 AND record_id=$5 ORDER BY charged_minor DESC`,
+        [...scope, entityId, parent],
+      )
+    ).rows;
+  await assert.rejects(
+    evaluate(field('lines_price')),
+    /MATCH_RULE_INVALID/u,
+    'owner charge accepted its own price as the order rate',
+  );
+  await assert.rejects(
+    evaluate(orderRate, 2),
+    /MATCH_DRAFT_STALE/u,
+    'owner charge preview ignored the saved revision',
+  );
+  assert.deepEqual(
+    await history(),
+    [],
+    'refused preview recorded an evaluation',
+  );
+
+  // The order rate was CAD 7. Only the posted receipt cost of CAD 4
+  // explains the CAD 20 expected amount for these five units.
+  const held = await evaluate();
+  assert.ok(
+    held.ok && held.outcome === 'held',
+    'owner charge missed the CAD 25 price hold',
+  );
+  assert.equal(held.chargedTotalMinor, 2500n);
+  assert.equal(held.expectedTotalMinor, 2000n);
+  assert.equal(held.totalVarianceMinor, 500n);
+  assert.deepEqual(held.lines[0]!.held, ['pricePercent']);
+  const evidence = (
+    result: typeof held,
+    price: string,
+    charged: string,
+    variance: string,
+  ) => ({
+    record_revision: '1',
+    currency: 'CAD',
+    outcome: result.outcome,
+    charged_minor: charged,
+    expected_minor: '2000',
+    total_variance_minor: variance,
+    variance_digest: result.varianceDigest,
+    lines: [
+      {
+        ...result.lines[0],
+        lineId: row,
+        orderLineId: ids.orderLine,
+        deliveryLineId: ids.deliveryLine,
+        quantity: '5',
+        unitPrice: price,
+        expectedUnit: '4',
+        expectedFrom: 'delivery',
+        chargedMinor: charged,
+        expectedMinor: '2000',
+        varianceMinor: variance,
+      },
+    ],
+  });
+  const original = evidence(held, '5', '2500', '500');
+  assert.deepEqual(
+    await history(),
+    [original],
+    'owner charge lost the saved source lines or hold',
+  );
+
+  await invoke(line + '_update', {
+    recordId: row,
+    expectedRevision: 1,
+    patch: { [field('lines_price')]: '4', [field('lines_amount')]: '20' },
+  });
+  const within = await evaluate();
+  assert.ok(
+    within.ok && within.outcome === 'within',
+    'owner charge did not reload the corrected line',
+  );
+  assert.equal(within.chargedTotalMinor, 2000n);
+  assert.equal(within.expectedTotalMinor, 2000n);
+  assert.equal(within.totalVarianceMinor, 0n);
+  assert.notEqual(
+    within.varianceDigest,
+    held.varianceDigest,
+    'owner charge reused the stale evaluation',
+  );
+  const corrected = evidence(within, '4', '2000', '0');
+  assert.deepEqual(
+    await history(),
+    [original, corrected],
+    'owner charge lost the correction history',
+  );
+
+  await create(
+    line,
+    {
+      line_number: '2',
+      item: 'Additional',
+      billed: '1',
+      unit: 'EA',
+      price: '4',
+      amount: '4',
+    },
+    { parent, request: ids.orderLine, delivery: ids.deliveryLine },
+  );
+  const excess = await evaluate();
+  assert.equal(
+    !excess.ok && excess.code,
+    'MATCH_QUANTITY_OVER_CAP',
+    'owner charge ignored the sixth unit against the same receipt',
+  );
+  assert.deepEqual(
+    await history(),
+    [original, corrected],
+    'over-cap owner charge wrote an evaluation',
+  );
+  assert.deepEqual(
+    await ledger(),
+    before,
+    'checking or correcting the owner charge changed the journal',
   );
 }
