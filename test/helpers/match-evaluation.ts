@@ -189,6 +189,23 @@ export async function checkMatchEvaluation(
       matched.ok && matched.outcome === 'within',
       'match evaluation refused the exact posted price',
     );
+    // A second connection must not be able to create the first tolerance
+    // revision while a preview based on the default is being committed.
+    const tryLimitEdit = async (setting: string) =>
+      (
+        await pool.query<{ available: boolean }>(
+          `SELECT pg_try_advisory_xact_lock(hashtextextended(
+          'north_star.document_tolerance:' || $1::uuid || ':' || $2::uuid ||
+          ':' || $3::uuid || ':' || $4::text, 0)) AS available`,
+          [ids.tenant, ids.environment, ids.company, setting],
+        )
+      ).rows[0]!.available;
+    assert.equal(
+      await tryLimitEdit(rule.toleranceSettingId),
+      false,
+      'a concurrent edit could replace the tolerance used for preview',
+    );
+    assert.equal(await tryLimitEdit(rule.toleranceSettingId + '_other'), true);
     const higher = proposal(2, '5', '5', '25');
     const held = await recordMatchPreview(db, preview, higher);
     assert.ok(
@@ -201,6 +218,9 @@ export async function checkMatchEvaluation(
       'match digest ignored the changed charge',
     );
 
+    await db.query('COMMIT');
+    assert.equal(await tryLimitEdit(rule.toleranceSettingId), true);
+    await begin();
     // Fixture only. The staff member evaluating a proposal need not hold
     // the permission to change company settings.
     await db.query(
