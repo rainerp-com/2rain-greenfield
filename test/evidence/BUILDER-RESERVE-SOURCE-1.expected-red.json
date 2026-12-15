@@ -145,6 +145,42 @@
           "expected": "slip line points at another record: offered an ineligible source"
         }
       ]
+    },
+    {
+      "name": "reserve-source-actor",
+      "file": "packages/customization/src/reservation-source.ts",
+      "claim": "An actor without a read grant on the lines is not offered the source.",
+      "original": "(!actor.includes(host.entity) || !actor.includes(host.lineEntity))",
+      "replacement": "!actor.includes(host.entity)",
+      "test": {
+        "files": ["test/unit/reservation-source.test.ts"],
+        "namePattern": "an actor without read access to the record or its lines is not offered the source"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-source.test.ts",
+          "name": "an actor without read access to the record or its lines is not offered the source",
+          "expected": "actor without lines grant: offered a withheld source"
+        }
+      ]
+    },
+    {
+      "name": "reserve-source-unit-choice",
+      "file": "packages/customization/src/reservation-source.ts",
+      "claim": "A different unit field is refused, never substituted.",
+      "original": "if (choice.unit !== undefined && choice.unit !== source.unit)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-source.test.ts"],
+        "namePattern": "the released unit is authoritative: another unit field is refused, never substituted"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-source.test.ts",
+          "name": "the released unit is authoritative: another unit field is refused, never substituted",
+          "expected": "substituted another unit field"
+        }
+      ]
     }
   ]
 }

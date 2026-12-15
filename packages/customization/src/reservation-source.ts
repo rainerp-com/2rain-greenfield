@@ -21,9 +21,9 @@ import { isTenantId } from './apply/shared.js';
  * order line. A resolved source names the record, line table, line link and
  * fields that such a binding would have to carry.
  *
- * It refuses rather than guesses: a choice that names a different item link,
+ * The release is authoritative. A choice that names a different item link,
  * quantity, unit or location from the released one is refused, never
- * replaced, and a released unit is kept when the choice leaves it out.
+ * replaced, and an omitted field takes the released value.
  */
 type Row = Record<string, unknown>;
 const record = (value: unknown): value is Row =>
@@ -76,6 +76,20 @@ export interface ReservationSourceChoice {
   readonly location?: { readonly on: 'line' | 'header'; readonly link: string };
 }
 
+/**
+ * Who is choosing. Without `readableEntities` this is authoring mode: a
+ * source needs only a declared, active read permission on the record and on
+ * its lines. That proves the release can grant reading; it does not prove
+ * that any person holds the grant. A caller acting for a person passes the
+ * entity IDs that person may read; a source whose record or lines are
+ * missing from that list is withheld from selection and refused on
+ * resolution. The list narrows, never widens: declared permissions are
+ * still required.
+ */
+export interface ReservationSourceAccess {
+  readonly readableEntities?: readonly string[];
+}
+
 export const RESERVATION_SOURCE_SENTENCES = Object.freeze({
   operation: 'The stock button of these lines is not released.',
   scope: 'Only a company-owned record type you built can hold stock.',
@@ -87,6 +101,7 @@ export const RESERVATION_SOURCE_SENTENCES = Object.freeze({
   issue:
     'The released stock button must take and return stock for this order and its lines.',
   readable: 'People need read access to the record and its lines.',
+  withheld: 'You need read access to this record and its lines to choose it.',
   demand:
     'Plan these lines as outgoing demand, less what the stock button has taken.',
   missing: 'Choose lines of a released order that plans and takes stock.',
@@ -104,11 +119,16 @@ function readable(release: unknown, entityId: string) {
   );
 }
 
-/** Why one released binding cannot be a reservation source, or null. */
-export function reservationSourceProblem(
+/**
+ * Why one released binding cannot be a reservation source, or null. Private:
+ * `binding` is always the parsed `lineStock` of the live operation
+ * `operationId` in this same release (see `bindings`), never a caller's copy.
+ */
+function sourceProblem(
   release: unknown,
   operationId: string,
   binding: LineStockBinding,
+  access: ReservationSourceAccess,
 ): string | null {
   const S = RESERVATION_SOURCE_SENTENCES;
   const operations = rows(release, 'operations');
@@ -209,6 +229,12 @@ export function reservationSourceProblem(
     return S.issue;
   if (!readable(release, host.entity) || !readable(release, host.lineEntity))
     return S.readable;
+  const actor = access.readableEntities;
+  if (
+    actor !== undefined &&
+    (!actor.includes(host.entity) || !actor.includes(host.lineEntity))
+  )
+    return S.withheld;
   const demand = itemFlowsOf(release).filter(
     (flow) =>
       flow.direction === 'demand' && flow.parentRelationId === host.lines,
@@ -271,12 +297,13 @@ function bindings(release: unknown) {
 /** Every eligible source of a release, by record label then line table. */
 export function reservationSources(
   release: unknown,
+  access: ReservationSourceAccess = {},
 ): readonly ReservationSource[] {
   return Object.freeze(
     bindings(release)
       .filter(
         ({ operationId, binding }) =>
-          reservationSourceProblem(release, operationId, binding) === null,
+          sourceProblem(release, operationId, binding, access) === null,
       )
       .map(({ operationId, binding }) =>
         sourceOf(release, operationId, binding),
@@ -296,6 +323,7 @@ export function reservationSources(
 export function resolveReservationSource(
   release: unknown,
   choice: ReservationSourceChoice,
+  access: ReservationSourceAccess = {},
 ): ReservationSource {
   const S = RESERVATION_SOURCE_SENTENCES;
   const found = bindings(release).filter(
@@ -303,10 +331,11 @@ export function resolveReservationSource(
   );
   const only = found[0];
   if (found.length !== 1 || !only) throw new Error(S.missing);
-  const problem = reservationSourceProblem(
+  const problem = sourceProblem(
     release,
     only.operationId,
     only.binding,
+    access,
   );
   if (problem) throw new Error(problem);
   const source = sourceOf(release, only.operationId, only.binding);

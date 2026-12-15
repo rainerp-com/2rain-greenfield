@@ -28,7 +28,7 @@ import {
 
 type Row = Record<string, unknown>;
 const LINES = rel('repair_order_lines_parent');
-const take = `${NS}:operation.custom_repair_order_lines_stock_draft_take`;
+const TAKE = `${NS}:operation.custom_repair_order_lines_stock_draft_take`;
 
 function order(
   options: { unit?: boolean; settled?: 'lineStock' | 'none' } = {},
@@ -74,7 +74,7 @@ test('a released order that plans and takes its lines resolves as one source', (
   const [source, ...rest] = reservationSources(a);
   assert.equal(rest.length, 0);
   assert.deepEqual(source, {
-    operationId: take,
+    operationId: TAKE,
     recordType: ent('repair_order'),
     recordLabel: 'Repair order',
     lineEntity: ent('repair_order_lines'),
@@ -158,7 +158,7 @@ test('each broken released fact refuses the source in its own words', () => {
   const cases: [string, (a: Authored) => void, string][] = [
     [
       'stock button retired',
-      (a) => (find(a, 'operations', 'operationId', take).lifecycle = 'retired'),
+      (a) => (find(a, 'operations', 'operationId', TAKE).lifecycle = 'retired'),
       S.missing,
     ],
     [
@@ -294,4 +294,71 @@ test('demand must count the same lines less what the stock button took', () => {
     refusedFor((result as { authored: Authored }).authored, 'no demand flow'),
     S.demand,
   );
+});
+
+test('the released unit is authoritative: another unit field is refused, never substituted', () => {
+  const a = order();
+  const released = fld('repair_order_lines_unit');
+  // Description is a text field on the same lines, so it could carry a unit.
+  const other = fld('repair_order_lines_description');
+  assert.throws(
+    () => resolveReservationSource(a, { lines: LINES, unit: other }),
+    { message: `${S.changed} unit.` },
+    'substituted another unit field',
+  );
+  assert.equal(
+    resolveReservationSource(a, { lines: LINES, unit: released }).unit,
+    released,
+  );
+  // Re-released with the other field as unit: the release decides, and the
+  // earlier choice is now the substitution that is refused.
+  const take = find(a, 'operations', 'operationId', TAKE);
+  ((take.lineStock as Row).host as Row).unit = other;
+  assert.equal(reservationSources(a)[0]!.unit, other);
+  assert.equal(resolveReservationSource(a, { lines: LINES }).unit, other);
+  assert.throws(
+    () => resolveReservationSource(a, { lines: LINES, unit: released }),
+    { message: `${S.changed} unit.` },
+    'kept a unit the release no longer names',
+  );
+});
+
+test('an actor without read access to the record or its lines is not offered the source', () => {
+  const a = order();
+  const header = ent('repair_order');
+  const lines = ent('repair_order_lines');
+  const [authoring] = reservationSources(a);
+  assert.ok(authoring, 'authoring mode lost the source');
+  const both = { readableEntities: [header, lines] };
+  assert.deepEqual(reservationSources(a, both), [authoring]);
+  assert.deepEqual(
+    resolveReservationSource(a, { lines: LINES }, both),
+    authoring,
+  );
+  for (const [name, readableEntities] of [
+    ['actor without header grant', [lines]],
+    ['actor without lines grant', [header]],
+    ['actor with no grants', []],
+  ] as const) {
+    assert.deepEqual(
+      reservationSources(a, { readableEntities }),
+      [],
+      `${name}: offered a withheld source`,
+    );
+    assert.throws(
+      () => resolveReservationSource(a, { lines: LINES }, { readableEntities }),
+      { message: S.withheld },
+      `${name}: resolved a withheld source`,
+    );
+  }
+  // An actor list never widens: a retired declared read still refuses.
+  find(
+    a,
+    'permissions',
+    'permissionId',
+    `${NS}:permission.custom_repair_order_read`,
+  ).lifecycle = 'retired';
+  assert.throws(() => resolveReservationSource(a, { lines: LINES }, both), {
+    message: S.readable,
+  });
 });
