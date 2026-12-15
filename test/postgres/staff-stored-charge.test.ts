@@ -490,11 +490,39 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
           product: ids.item,
         },
       );
+      const split = await create(
+        bill,
+        {
+          name: 'Two lines against one receipt',
+          currency: 'CAD',
+          document_date: today.rows[0]!.day,
+        },
+        { supplier: account },
+      );
+      const splitLines: string[] = [];
+      for (const [line_number, billed, price, amount] of [
+        ['1', '2.5', '4', '10'],
+        ['2', '1.498', '5', '7.49'],
+      ] as const) {
+        splitLines.push(
+          await create(
+            lines,
+            { line_number, billed, unit: 'EA', price, amount },
+            {
+              parent: split,
+              request: ids.orderLine,
+              delivery: ids.deliveryLine,
+              product: ids.item,
+            },
+          ),
+        );
+      }
       await checkReceiptHistory(
         session,
         target,
         before.movements[0]!.movement_id,
         partial,
+        { split, splitLines, other, wrongBill },
       );
       const decisions = await pool.query(
         'SELECT record_id FROM platform.document_match_evaluations WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3',

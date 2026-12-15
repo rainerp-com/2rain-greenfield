@@ -21,6 +21,7 @@ import {
   customizationTargets,
   draftCustomerReceipt,
   draftChargeRecord,
+  draftReceiptPayable,
   staffChargeTargets,
   type StaffChargeChoice,
   draftProgressChain,
@@ -206,6 +207,7 @@ export function staffFieldPreview(
         customerLabel,
       }));
       const chargeChoices: {
+        suppliers?: string[];
         product?: string;
         target: string;
         label: string;
@@ -224,6 +226,7 @@ export function staffFieldPreview(
         if (visible)
           chargeChoices.push({
             ...(pick.product && { product: pick.product }),
+            ...(pick.suppliers.length && { suppliers: pick.suppliers }),
             target: pick.target,
             label: pick.label,
             orderLabel: pick.orderLabel,
@@ -311,6 +314,9 @@ export function staffFieldPreview(
             !chargeChoices.some(
               (c) =>
                 c.target === target.charge?.target &&
+                (target.charge.prefix === undefined ||
+                  (!!target.charge.product &&
+                    c.suppliers?.includes(target.charge.account))) &&
                 (target.charge.product === undefined ||
                   c.product === target.charge.product),
             ) ||
@@ -352,7 +358,13 @@ export function staffFieldPreview(
         return { status: 'invalid' as const, entityLabel, ...choices };
       const parsed = parseCustomizationPatch(
         target.charge
-          ? draftChargeRecord(authored, target.label.trim(), target.charge)
+          ? target.charge.prefix !== undefined
+            ? draftReceiptPayable(authored, target.label.trim(), {
+                ...target.charge,
+                prefix: target.charge.prefix,
+                product: target.charge.product ?? '',
+              })
+            : draftChargeRecord(authored, target.label.trim(), target.charge)
           : target.chain
             ? draftProgressChain(authored, target.label.trim(), target.chain)
             : target.payable

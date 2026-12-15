@@ -501,6 +501,7 @@ async function handleRequest(
           (form.previewStockLimit === undefined ? 0 : 1) +
           extra.invoiceFields +
           (charge ? (charge.product ? 3 : 2) : 0) +
+          (form.chargePrefix === undefined ? 0 : 1) +
           (chain ? 2 : 0) +
           (receipt ? 3 : 0) +
           (payable ? payableControls.length : 0) +
@@ -1366,6 +1367,7 @@ const lineControlNames = [
   'chargeTarget',
   'chargeAccount',
   'chargeProduct',
+  'chargePrefix',
   'previewChainTarget',
   'previewChainNext',
   ...lineColumnSlots.flatMap((i) => ['previewColumn' + i, 'previewFormat' + i]),
@@ -1389,7 +1391,20 @@ function previewCharge(form: Readonly<Record<string, string>>) {
   const target = form.chargeTarget;
   const account = form.chargeAccount;
   const product = form.chargeProduct;
-  if (target === undefined && account === undefined && product === undefined)
+  const prefix = form.chargePrefix;
+  if (
+    prefix !== undefined &&
+    (prefix === ''
+      ? form.previewSave !== undefined || form.previewReview !== undefined
+      : !product || !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix))
+  )
+    return null;
+  if (
+    target === undefined &&
+    account === undefined &&
+    product === undefined &&
+    prefix === undefined
+  )
     return undefined;
   if (
     product !== undefined &&
@@ -1406,7 +1421,12 @@ function previewCharge(form: Readonly<Record<string, string>>) {
     !account.includes(':entity.')
   )
     return null;
-  return { target, account, ...(product && { product }) };
+  return {
+    target,
+    account,
+    ...(product && { product }),
+    ...(prefix && { prefix }),
+  };
 }
 
 function previewChain(form: Readonly<Record<string, string>>) {

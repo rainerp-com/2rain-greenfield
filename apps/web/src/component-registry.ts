@@ -241,11 +241,13 @@ export interface DeclaredListRenderData {
 }
 
 export interface StaffChargeChoice {
+  readonly prefix?: string;
   readonly product?: string;
   readonly target: string;
   readonly account: string;
 }
 export interface StaffChargeTarget extends StaffLineReference {
+  readonly suppliers?: readonly string[];
   readonly product?: string;
   readonly orderLabel: string;
 }
@@ -2066,15 +2068,28 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   );
   const chargeLimit =
     '<p>Staff can save drafts only. This design does not issue charges, record payments, post entries or decide whether lines match.</p>';
+  const canDesignBill =
+    product &&
+    deliveries.some((d) =>
+      accounts.some((a) => d.suppliers?.includes(a.target)),
+    );
+  const billTerms =
+    '<p>Issue opens a supplier bill. Void reverses it. The default account is Expense. Companies using stock accounting cannot post these lines to Expense. This design does not match or clear receipts or create payments.</p>';
   const chargeTerms =
     charge &&
     delivery &&
     account &&
     (!charge.product || charge.product === product?.target) &&
+    (charge.prefix === undefined ||
+      (charge.product &&
+        /^[A-Z][A-Z0-9]{0,7}$/u.test(charge.prefix) &&
+        delivery.suppliers?.includes(charge.account))) &&
     !invalid
-      ? `<p>Each <strong>${name}</strong> needs a Name, a Currency and an Account linked to <strong>${escapeHtml(account.label)}</strong>.</p>` +
+      ? (charge.prefix
+          ? `<p>Each <strong>${name}</strong> uses bill prefix <strong>${escapeHtml(charge.prefix)}</strong>. Enter Name, Currency and Document date. Link Supplier to <strong>${escapeHtml(account.label)}</strong>.</p>`
+          : `<p>Each <strong>${name}</strong> needs a Name, a Currency and an Account linked to <strong>${escapeHtml(account.label)}</strong>.</p>`) +
         `<p>On each line, link Request to a <strong>${escapeHtml(delivery.orderLabel)}</strong> line and Delivery to a <strong>${escapeHtml(delivery.label)}</strong> line. Enter Amount, Billed quantity, Unit and Price. ${charge.product && product ? `Link Product to the same <strong>${escapeHtml(product.label)}</strong> as the receipt. Description is optional.` : 'Item is optional.'}</p>` +
-        chargeLimit
+        (charge.prefix ? billTerms : chargeLimit)
       : '';
   const standalone = charge || chain || payable || receipt;
   const standaloneTerms = charge
@@ -2213,7 +2228,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     case 'selection':
       if (standalone)
         return standaloneTerms
-          ? `<section class="panel"><h2>${charge ? 'New charge draft' : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
+          ? `<section class="panel"><h2>${charge ? (charge.prefix ? 'New supplier bill' : 'New charge draft') : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
           : '';
       if (document && label && !invalid)
         return (
@@ -2315,7 +2330,11 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             (product
               ? `<label><input type="checkbox" name="chargeProduct" value="${escapeHtml(product.target)}"${charge?.product === product.target ? ' checked' : ''}> Require a Product link to ${escapeHtml(product.label)} on each line</label>`
               : '') +
-            chargeLimit +
+            (canDesignBill
+              ? '<p>Leave the prefix blank for editable drafts only. For a supplier bill, require Product and choose the supplier type linked to the request.</p>' +
+                `<label>Bill prefix (optional)<input name="chargePrefix" pattern="[A-Z][A-Z0-9]{0,7}" maxlength="8" value="${escapeHtml(charge?.prefix ?? '')}"></label>` +
+                billTerms
+              : chargeLimit) +
             '<button type="submit">Preview charge draft</button></form>'
           : '';
       const chainForm = chainChoices.length
@@ -2457,6 +2476,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       const reviewedType =
         (charge
           ? `<input type="hidden" name="chargeTarget" value="${escapeHtml(charge.target)}"><input type="hidden" name="chargeAccount" value="${escapeHtml(charge.account)}">` +
+            (charge.prefix
+              ? `<input type="hidden" name="chargePrefix" value="${escapeHtml(charge.prefix)}">`
+              : '') +
             (charge.product
               ? `<input type="hidden" name="chargeProduct" value="${escapeHtml(charge.product)}">`
               : '')
@@ -2537,7 +2559,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         '<aside class="panel">' +
         (invalid
           ? charge
-            ? '<p role="alert">Choose an available receipt and account type and an unused charge record name.</p>'
+            ? charge.prefix
+              ? '<p role="alert">Choose the supplier type linked to the request, require Product and use an available name and bill prefix.</p>'
+              : '<p role="alert">Choose an available receipt and account type and an unused charge record name.</p>'
             : chain
               ? '<p role="alert">Choose an available progress type and two different, unused record names.</p>'
               : payable

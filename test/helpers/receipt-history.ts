@@ -1,6 +1,13 @@
+import {
+  checkReceiptDisagreements,
+  checkChangedCredit,
+} from './receipt-disagreements.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { recordStoredChargePreview } from '../../packages/postgres-provider/src/stored-charge-preview.js';
+import {
+  recordStoredChargePreview,
+  recheckStoredPayable,
+} from '../../packages/postgres-provider/src/stored-charge-preview.js';
 import type { planningSession } from './staff-planning-session.js';
 
 // The real posted receipt and both drafts come from the staff workflow.
@@ -16,6 +23,12 @@ export async function checkReceiptHistory(
   request: Parameters<typeof recordStoredChargePreview>[1],
   movementId: string,
   partialDraftId: string,
+  drafts: {
+    split: string;
+    splitLines: string[];
+    other: string;
+    wrongBill: string;
+  },
 ) {
   assert.ok('rule' in request);
   const client = await pool.connect();
@@ -165,6 +178,58 @@ export async function checkReceiptHistory(
       absent,
       'the bill accepted duplicate movements',
     );
+    const recheck = (recordId = request.recordId) =>
+      recheckStoredPayable(client, { ...request, recordId });
+    const history = async () =>
+      (
+        await client.query(
+          'SELECT count(*) AS n FROM platform.document_match_evaluations WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3',
+          scope,
+        )
+      ).rows;
+    const beforeRecheck = await history();
+    await assert.rejects(
+      recheck(drafts.other),
+      /MATCH_PRODUCT_MISMATCH/u,
+      'the recheck accepted a different product',
+    );
+    await assert.rejects(
+      recheck(drafts.wrongBill),
+      /MATCH_ACCOUNT_MISMATCH/u,
+      'the recheck accepted another supplier',
+    );
+    await assert.rejects(
+      recheckStoredPayable(client, { ...request, expectedRevision: 2 }),
+      /MATCH_DRAFT_STALE/u,
+      'the recheck allowed an old revision',
+    );
+    const probeLock = () =>
+      pool.query(
+        'SELECT FROM platform.stock_clearing_entitlements WHERE movement_id=$1 FOR KEY SHARE NOWAIT',
+        [movementId],
+      );
+    assert.equal(
+      (await probeLock()).rowCount,
+      1,
+      'the credit was already locked',
+    );
+    const beforeSplit = await recheck(drafts.split);
+    assert.ok(
+      beforeSplit.ok &&
+        beforeSplit.outcome === 'held' &&
+        beforeSplit.expectedTotalMinor === 1599n,
+      'the bill check lost the price hold or the original balance',
+    );
+    await assert.rejects(
+      probeLock(),
+      { code: '55P03' },
+      'the saved payable did not lock its receipt',
+    );
+    assert.deepEqual(
+      await history(),
+      beforeRecheck,
+      'the recheck recorded a new preview',
+    );
     const first = randomUUID();
     const original = await claim(first);
     const line = randomUUID();
@@ -232,6 +297,44 @@ export async function checkReceiptHistory(
       partial.ok && partial.expectedTotalMinor === 1600n,
       'lost the stored receipt cents across earlier splits',
     );
+    const spent = await recheck();
+    assert.ok(
+      !spent.ok && spent.code === 'MATCH_QUANTITY_OVER_CAP',
+      'a saved full bill passed after a partial settlement',
+    );
+    const held = await recheck(drafts.split);
+    assert.ok(
+      held.ok && held.outcome === 'held',
+      'the fresh check cleared a held bill',
+    );
+    assert.equal(held.chargedTotalMinor, 1749n);
+    assert.equal(
+      held.expectedTotalMinor,
+      1600n,
+      'the bill did not take the exact remaining cents',
+    );
+    assert.equal(held.totalVarianceMinor, 149n);
+    assert.notEqual(
+      held.varianceDigest,
+      beforeSplit.varianceDigest,
+      'the earlier calculation was reused',
+    );
+    assert.deepEqual(
+      held.baseDistribution.shares
+        .map((s) => [
+          s.lineId,
+          s.movementId,
+          s.clearingMinor,
+          s.priceVarianceMinor,
+        ])
+        .sort(),
+      [
+        [drafts.splitLines[0], movementId, 1001n, -1n],
+        [drafts.splitLines[1], movementId, 599n, 150n],
+      ].sort(),
+      'the bill lost per-line residual cents',
+    );
+    await checkReceiptDisagreements(client, held, () => recheck(drafts.split));
     const undo = await claim(first, true);
     await refuse(
       () => settle(undo, line, '-1', -400, prior, 'CAD', randomUUID()),
@@ -288,6 +391,7 @@ export async function checkReceiptHistory(
       'the locked balance did not restore the final lines',
     );
     const probe = await claim(randomUUID());
+    await checkChangedCredit(client, probe, () => recheck());
     for (const [units, cents, why] of [
       ['5.001', 2000, 'units'],
       ['4', 2001, 'cents'],
@@ -302,6 +406,11 @@ export async function checkReceiptHistory(
         'the locked balance admitted invalid ' + why,
       );
     }
+    assert.deepEqual(
+      await recheck(drafts.split),
+      beforeSplit,
+      'exact void did not restore the saved bill check',
+    );
     const restored = await evaluate();
     assert.ok(
       restored.ok && restored.expectedTotalMinor === 2000n,
