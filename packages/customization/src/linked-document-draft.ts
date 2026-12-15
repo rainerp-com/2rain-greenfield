@@ -1339,6 +1339,7 @@ function applicationDocument(
 }
 
 export interface StaffChargeChoice {
+  readonly prefix?: string;
   readonly product?: string;
   readonly account: string;
   readonly target: string;
@@ -1398,6 +1399,23 @@ export function staffChargeTargets(
         label: delivery.label,
         orderLabel: order.label,
         orderLine: path.orderLineEntityId,
+        suppliers: product
+          ? readable
+              .filter(
+                ({ target }) =>
+                  target !== model.package.namespace + ':entity.location' &&
+                  model.relations.some(
+                    (r) =>
+                      r.sourceEntity.targetId === path.orderEntityId &&
+                      r.targetEntity.targetId === target &&
+                      r.lifecycle === 'active' &&
+                      r.required &&
+                      r.cardinality === 'manyToOne' &&
+                      r.ownership === 'reference',
+                  ),
+              )
+              .map((r) => r.target)
+          : [],
         ...(product && { product: product.target }),
         queries,
       },
@@ -1521,8 +1539,7 @@ export function draftChargeRecord(
   };
 }
 
-// Compose a structured proposal only. Keep the signed-in draft and
-// ordinary expense choices separate until clearing and void are supported.
+// A payable is an explicit choice. Never infer it from an editable charge.
 export function draftReceiptPayable(
   authored: unknown,
   label: string,
@@ -1711,6 +1728,30 @@ export function matchesLinkedDocument(
     // The expense proposal starts with a lined debit, then an entered
     // credit and their allocation. Derive both posting pins independently.
     if (lines?.kind === 'addLineTable') {
+      // Rebuild the entire receipt payable from the named choices. No
+      // posting mappings or compiled pins are trusted from the proposal.
+      const [, delivery, product, party, item] = rest;
+      if (
+        delivery?.kind === 'addLink' &&
+        product?.kind === 'addLink' &&
+        party?.kind === 'addLink' &&
+        item?.kind === 'declareOpenItem'
+      ) {
+        const proposal = draftReceiptPayable(authored, header.label, {
+          account: party.target,
+          target: delivery.target,
+          product: product.target,
+          prefix: item.numbering.prefix,
+        });
+        return (
+          !!proposal &&
+          matchesPostedChange(
+            authored,
+            preparePatchForRecording(proposal),
+            patch,
+          )
+        );
+      }
       const [supplier, bill, , payment, , , credit, , allocation] = rest;
       if (
         supplier?.kind !== 'addLink' ||

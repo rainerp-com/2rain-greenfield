@@ -1,0 +1,177 @@
+// postgres-suite: postgres-75 (estimate 160 s)
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { csrf } from '../../apps/api/src/staff-protocol.js';
+import { customPermissionBindings } from '../../packages/customization/src/index.js';
+import {
+  pricedReceiptSetup,
+  previewReceiptCharge,
+} from '../helpers/builder-incoming-match.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import {
+  planGrant,
+  planningSession,
+} from '../helpers/staff-planning-session.js';
+import { field } from '../helpers/staff-preview-client.js';
+import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
+import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
+
+test('a signed-in owner publishes a payable against an existing priced receipt', async () => {
+  const { receiptSource: authored, path } =
+    pricedReceiptSetup('staffWithSupplier');
+  const ns = 'northstar.app:';
+  const name = 'custom_supplier_bill';
+  const account = ns + 'entity.party';
+  const product = ns + 'entity.item';
+  await withStaffBrowser(
+    async (f) => {
+      const {
+        builder,
+        handle,
+        active,
+        visit,
+        review,
+        actor,
+        pool,
+        tenantId,
+        environmentId,
+      } = await planningSession(f);
+      const before = await active();
+      const supplier = await (
+        await staffStockCommands(f, handle)
+      ).create('party', { number: 'S-04', name: 'Supplier D' });
+      const ids = await storePostedReceipt(f, handle, supplier);
+      const opened = await visit(builder);
+      assert.equal(opened.status, 200);
+      assert.match(
+        opened.html,
+        /name="chargePrefix"/u,
+        'no signed-in receipt bill choice',
+      );
+      const form = new URLSearchParams({
+        _csrf: csrf(handle),
+        previewBase: field(opened.html, 'previewBase'),
+        previewLabel: 'Supplier bill',
+        chargeTarget: path.deliveryLineEntityId,
+        chargeAccount: account,
+        chargeProduct: product,
+        chargePrefix: 'SB',
+      });
+      const altered = (key: string, value: string) => {
+        const other = new URLSearchParams(form);
+        if (value) other.set(key, value);
+        else other.delete(key);
+        return visit(builder, other);
+      };
+      assert.equal(
+        (await altered('chargeAccount', product)).status,
+        422,
+        'accepted an unrelated supplier type',
+      );
+      const preview = await visit(builder, form);
+      assert.equal(preview.status, 200, 'receipt bill preview refused');
+      assert.match(
+        preview.html,
+        /Companies using stock accounting cannot post these lines to Expense/u,
+      );
+      form.set('previewSave', field(preview.html, 'previewSave'));
+      assert.equal(
+        (await altered('chargePrefix', 'AB')).status,
+        409,
+        'changed prefix after preview',
+      );
+      const saved = await visit(builder, form);
+      assert.equal(saved.status, 200, 'receipt bill save refused');
+      const token = field(saved.html, 'previewReview');
+      form.delete('previewSave');
+      form.set('previewReview', token);
+      assert.equal(
+        (await altered('chargePrefix', '')).status,
+        409,
+        'changed payable into an editable charge',
+      );
+      const submitted = await visit(builder, form);
+      assert.equal(submitted.status, 200, 'receipt bill submission refused');
+      assert.match(submitted.html, /Sent for review/u);
+      assert.equal(
+        (await active()).release,
+        before.release,
+        'published without approval',
+      );
+      const patchId = token.split('.')[0]!;
+      const pending = await pool.query(
+        `SELECT north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS terms
+       FROM platform.release_activation_preparations
+       WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+        [tenantId, environmentId, patchId],
+      );
+      assert.equal(pending.rowCount, 1);
+      const terms = pending.rows[0].terms;
+      assert.match(
+        terms.diff,
+        /Companies using stock accounting cannot post stock lines to Expense/u,
+        'approval lost the stock posting limit',
+      );
+      assert.match(
+        terms.diff,
+        /uses "Product" for the product, "Delivery" for the receipt and "Billed" for the quantity/u,
+      );
+      const decision = await review.approve(
+        terms.preparation,
+        actor.principalId,
+      );
+      assert.notEqual(decision.approver, actor.principalId);
+      assert.equal((await review.activate(patchId)).status, 'activated');
+      const published = await active();
+      assert.equal(published.release, terms.candidate);
+      assert.notEqual(published.release, before.release);
+      const { definition } = published;
+      assert.ok(definition.languageVersion === 'v6');
+      assert.equal(
+        definition.openItems?.find((i) => i.entityId === ns + 'entity.' + name)
+          ?.direction,
+        'payable',
+        'published a plain draft instead of a payable',
+      );
+      const match = previewReceiptCharge(
+        definition,
+        path,
+        ns + 'relation.custom_source_requests_supplier',
+      );
+      assert.equal(
+        match.account?.charge,
+        ns + 'relation.custom_supplier_bill_supplier',
+      );
+      const grant = planGrant(f, published.permissions);
+      for (const suffix of ['read', 'create', 'lines_read', 'lines_create'])
+        await grant(ns + 'permission.' + name + '_' + suffix);
+      const { create } = await staffStockCommands(f, handle);
+      const parent = await create(
+        name,
+        { name: 'First batch', currency: 'CAD' },
+        { supplier },
+      );
+      await create(
+        name + '_lines',
+        { line_number: '1', billed: '5', unit: 'EA', price: '4', amount: '20' },
+        {
+          parent,
+          request: ids.orderLine,
+          delivery: ids.deliveryLine,
+          product: ids.item,
+        },
+      );
+    },
+    {
+      drafts: true,
+      initial: {
+        authored,
+        compiled: rentalApplication(
+          authored,
+          customPermissionBindings(authored),
+        ),
+      },
+    },
+  );
+});
