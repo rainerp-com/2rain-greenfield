@@ -10,6 +10,7 @@ import { staffStockCommands } from './staff-priced-receipt.js';
 export async function saveLinkedCharge(
   f: BrowserStaffFixture,
   session: Awaited<ReturnType<typeof planningSession>>,
+  revoke: (permission: string, block: boolean) => Promise<void>,
   ids: { account: string; orderLine: string; deliveryLine: string },
 ) {
   const { handle, pool } = session;
@@ -83,6 +84,51 @@ export async function saveLinkedCharge(
     'publishing or saving a charge draft changed the journal',
   );
 
+  const detail = (id: string) =>
+    session.visit(
+      '/?' +
+        new URLSearchParams({
+          surface: 'northstar.app:surface.' + charge + '_detail',
+          record: id,
+          ['northstar.app:parameter.' + charge + '_get_legal_entity_scope']:
+            f.company,
+        }),
+    );
+  const page = await detail(parent);
+  assert.equal(page.status, 200, 'could not open the saved charge');
+  assert.match(
+    page.html,
+    /Compare saved prices/u,
+    'the signed-in charge omitted the source comparison',
+  );
+  assert.match(
+    page.html,
+    /Requested quantity for this line is 5(?:\.0+)? EA\./u,
+    'the requested quantity was missing',
+  );
+  assert.match(
+    page.html,
+    /Receipt<\/th><td>5(?:\.0+)? EA<\/td><td>CAD 4(?:\.0+)?<\/td>/u,
+    'wrong receipt price on the saved charge',
+  );
+  assert.match(
+    page.html,
+    /Charge<\/th><td>5(?:\.0+)? EA<\/td><td>CAD 5(?:\.0+)?<\/td>/u,
+    'wrong billed price on the saved charge',
+  );
+  const permission = 'northstar.app:permission.custom_arrivals_read';
+  await revoke(permission, true);
+  try {
+    const limited = await detail(parent);
+    assert.equal(limited.status, 200);
+    assert.doesNotMatch(
+      limited.html,
+      /Compare saved prices/u,
+      'receipt details survived loss of the header grant',
+    );
+  } finally {
+    await revoke(permission, false);
+  }
   const { tenantId, environmentId, actor } = session;
   const generation = (await session.active()).generation;
   const entityId = 'northstar.app:entity.' + charge;
@@ -167,6 +213,13 @@ export async function saveLinkedCharge(
       amount: '20',
     },
     { parent: wrong, request: ids.orderLine, delivery: ids.deliveryLine },
+  );
+  const otherPage = await detail(wrong);
+  assert.equal(otherPage.status, 200);
+  assert.doesNotMatch(
+    otherPage.html,
+    /Compare saved prices/u,
+    'compared a receipt for another account',
   );
   await assert.rejects(
     evaluate(orderRate, 1, wrong),

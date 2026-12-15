@@ -211,3 +211,47 @@ export function editableChargeTerms(
     },
   };
 }
+
+// Only a reading aid. A release with more than one possible account
+// or order rate still needs an explicit choice. Do not infer a role
+// for posting, recording a match or deciding a price hold.
+export function chargeSourceView(
+  model: VersionedNormalizedApplicationPackage,
+  entityId: string,
+) {
+  if (model.languageVersion !== 'v6' || !isTenantId(entityId)) return null;
+  const line = lineTableEntityId(entityId);
+  const target = (id: string, label: string) =>
+    model.relations.find(
+      (r) =>
+        r.relationId ===
+        id.replace(':entity.', ':relation.') + '_' + slug(label),
+    )?.targetEntity.targetId;
+  const delivery = target(line, chargeColumns.delivery);
+  const account = target(entityId, chargeColumns.account);
+  if (!delivery || !account) return null;
+  const path = postedDeliveryPath(model, delivery);
+  if (!path) return null;
+  const accounts = model.relations.filter(
+    (r) =>
+      r.sourceEntity.targetId === path.orderEntityId &&
+      r.targetEntity.targetId === account &&
+      r.lifecycle === 'active' &&
+      r.ownership === 'reference',
+  );
+  const rates = model.fields.filter(
+    (f) =>
+      f.entity.targetId === path.orderLineEntityId &&
+      f.lifecycle === 'active' &&
+      f.fieldType.kind === 'exactDecimalFieldType' &&
+      f.fieldType.precision === 38 &&
+      f.fieldType.scale === 18 &&
+      f.fieldId !== path.orderQuantityFieldId,
+  );
+  if (accounts.length !== 1 || rates.length !== 1) return null;
+  return editableChargeTerms(model, {
+    entityId,
+    orderUnitPriceFieldId: rates[0]!.fieldId,
+    orderAccountRelationId: accounts[0]!.relationId,
+  });
+}

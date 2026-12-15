@@ -1,5 +1,6 @@
 export {
   editableChargeTerms,
+  chargeSourceView,
   type EditableChargeChoice,
 } from './editable-charge.js';
 export * from './linked-document-draft.js';

@@ -4,6 +4,7 @@ import {
   type StaffLineValueType,
   type StaffLineColumn,
   type StaffStockPlan,
+  type ChargeSourceValues,
   type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
@@ -356,6 +357,12 @@ type FieldPreviewRequest = {
 };
 
 export interface SurfaceRuntimeGateways {
+  readonly chargeSources?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+    header: SemanticRecordDto,
+    line: SemanticRecordDto,
+  ) => Promise<ChargeSourceValues | null>;
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
     target?: {
@@ -1488,6 +1495,34 @@ async function renderSurfaceRuntimeWithDataInContext(
             gateways,
           ),
         };
+        if (
+          reads &&
+          gateways.chargeSources &&
+          compositionScope &&
+          data.status === 'READY' &&
+          data.composition &&
+          selection.selected.surfaceRole === 'record' &&
+          !url.searchParams.has('print')
+        ) {
+          const page = data.composition;
+          const lines = page.children.find(
+            (child) =>
+              child.status === 'ready' &&
+              child.definition.parent?.ownership === 'parentScopedChild' &&
+              child.rows[0]?.record.entityId ===
+                page.record.entityId + '_lines',
+          );
+          const row =
+            lines &&
+            (page.selections[lines.definition.datasetId] ??
+              (lines.rows.length === 1 ? lines.rows[0]!.record : undefined));
+          if (row) {
+            const sources = await gateways
+              .chargeSources(view, compositionScope, page.record, row)
+              .catch(() => null);
+            if (sources) data = { ...data, chargeSources: sources };
+          }
+        }
         if (
           url.searchParams.get('print') === 'document' &&
           selection.selected.composition.presentation?.print &&

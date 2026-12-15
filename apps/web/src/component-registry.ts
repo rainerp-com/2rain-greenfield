@@ -19,6 +19,7 @@ import {
   type StaffLineColumn,
   type StaffStockPlan,
   distinctStaffReferences,
+  type ChargeSourceValues,
   type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
@@ -298,6 +299,7 @@ export type SurfaceDataRenderState =
     }
   | {
       readonly records: readonly SemanticRecordDto[];
+      readonly chargeSources?: ChargeSourceValues;
       readonly customizeHref?: string;
       readonly fieldPreview?: {
         readonly stockAvailable?: true;
@@ -2988,10 +2990,39 @@ function renderCostObjectProfitAndLoss(
   );
 }
 
+function renderChargeSources(sources?: ChargeSourceValues): string {
+  if (!sources) return '';
+  const row = (label: string, item: ChargeSourceValues['receipt']) =>
+    '<tr><th scope="row">' +
+    label +
+    '</th><td>' +
+    escapeHtml(item.quantity) +
+    ' ' +
+    escapeHtml(item.unit) +
+    '</td><td>' +
+    escapeHtml(item.currency) +
+    ' ' +
+    escapeHtml(item.price) +
+    '</td></tr>';
+  return (
+    '<section class="panel"><h2>Compare saved prices</h2>' +
+    '<p>Requested quantity for this line is ' +
+    escapeHtml(sources.order.quantity) +
+    ' ' +
+    escapeHtml(sources.order.unit) +
+    '.</p>' +
+    '<table><caption>Linked lines</caption><thead><tr><th>Source</th><th>Quantity</th><th>Unit price</th></tr></thead><tbody>' +
+    row('Receipt', sources.receipt) +
+    row('Charge', sources.charge) +
+    '</tbody></table><p>These saved values do not confirm posting, remaining quantity or approval.</p></section>'
+  );
+}
+
 function renderSections(context: SurfaceComponentContext): string {
   const documents =
     context.data?.status === 'READY'
-      ? renderRecordInquirySection(context.data.inquirySection) +
+      ? renderChargeSources(context.data.chargeSources) +
+        renderRecordInquirySection(context.data.inquirySection) +
         (context.data.documentsSection ?? '') +
         renderCostObjectProfitAndLoss(
           context.data.composition?.record ?? context.data.records[0],

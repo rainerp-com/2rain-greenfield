@@ -353,3 +353,21 @@ export const addLink = z.strictObject({
 export type RecordTypeMember = z.infer<typeof addRecordType>;
 export type FieldMember = z.infer<typeof addField>;
 export type LinkMember = z.infer<typeof addLink>;
+
+// A side-by-side read of saved values on one selected line. Neither
+// stock availability nor a match decision can be inferred from these.
+export interface ChargeSourceValues {
+  readonly order: { readonly quantity: string; readonly unit: string };
+  readonly receipt: {
+    readonly quantity: string;
+    readonly unit: string;
+    readonly currency: string;
+    readonly price: string;
+  };
+  readonly charge: {
+    readonly quantity: string;
+    readonly unit: string;
+    readonly currency: string;
+    readonly price: string;
+  };
+}

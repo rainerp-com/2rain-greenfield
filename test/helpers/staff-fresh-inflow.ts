@@ -872,7 +872,7 @@ export async function staffFreshInflow(
   if (booked) {
     assert.ok(sourceLine);
     assert.ok(supplier);
-    await saveLinkedCharge(f, session, {
+    await saveLinkedCharge(f, session, revoke, {
       account: supplier,
       orderLine: sourceLine,
       deliveryLine: lineId,
