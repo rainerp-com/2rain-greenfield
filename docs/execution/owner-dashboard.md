@@ -2,7 +2,7 @@
 
 **14 December 2026 · Engineering snapshot** · [Main at fa655e728](https://github.com/rainerp-com/2rain-greenfield/tree/fa655e728d8f5c03098585279f42c260de7c965a) · [Remaining supply](https://github.com/rainerp-com/2rain-greenfield/pull/313) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49458187526)
 
-**0 of 2 commercial cycles complete from blank.** The signed-in design for a sale, invoice, receipt and payment allocation has merged. Staff shipped in two parts and collected **CAD 33.06**. Both balances reached zero. Supplier expense settlement has also merged. On a branch, an owner built a supply plan and a receipt with actual cost. Staff received **5 units worth CAD 20**. The same owner-built receipt now balances with the ledger. On that branch, staff can compare the receipt cost and billed price side by side on an owner-designed charge. The internal check caught a CAD 5 overcharge and rejected the correct price against the wrong supplier. A supplier bill must still be issued and paid against it. Reservations and customer refunds need separate proof.
+**0 of 2 commercial cycles complete from blank.** The signed-in design for a sale, invoice, receipt and payment allocation has merged. Staff shipped in two parts and collected **CAD 33.06**. Both balances reached zero. Supplier expense settlement has also merged. On a branch, an owner built a supply plan and a receipt with actual cost. Staff received **5 units worth CAD 20**. The same owner-built receipt now balances with the ledger. On that branch, staff can compare the receipt cost and billed price side by side on an owner-designed charge. The internal check traced CAD 20 to the original receipt credit, separated a CAD 5 price difference and rejected the correct price against the wrong supplier. A supplier bill must still be issued and paid against it. Reservations and customer refunds need separate proof.
 
 | Business | Working today | Next end-to-end check |
 |---|---|---|
@@ -25,6 +25,8 @@ The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 r
 | Documents and reports | Change the rental signature wording, configure a template or define a report. |
 
 ## Recent results
+
+**[The draft now traces back to the receipt journal](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49466701180/job/152276871470).** The branch test used a signed-in owner’s design. An internal preview split a CAD 25 draft into CAD 20 against the exact account and journal line credited at receipt and a CAD 5 price difference. The draft stayed on hold. Correcting it to CAD 20 removed the difference. Neither check changed the books. This calculation covers the pre-tax amount. Staff still see only the saved prices. Prior bills, approval, posting and payment remain open.
 
 **[Staff compared the saved prices while signed in](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49463351624/job/152265874695).** In the branch test, opening the charge showed 5 EA requested, 5 EA received at CAD 4 and 5 EA billed at CAD 5. On a multi-line charge, select a line to see its comparison. A missing selection, conflicting receipt header, different account or loss of receipt access withheld the comparison. The panel shows the saved records. The posted-cost check and any decision to release a hold are still separate.
 
