@@ -1,0 +1,276 @@
+{
+  "version": 1,
+  "packet": "BILL-CLEARING-RELIEF-1",
+  "entries": [
+    {
+      "name": "clearing-relief-order",
+      "file": "db/migrations/0173_bill_clearing_relief.sql",
+      "claim": "Assign each share in stable line order.",
+      "original": "ORDER BY l.id ASC",
+      "replacement": "ORDER BY l.id DESC",
+      "test": {
+        "files": ["test/postgres/bill-clearing-relief.test.ts"],
+        "namePattern": "SQL receipt relief follows line identity and the exact split across partial bills and voids"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-relief.test.ts",
+          "name": "SQL receipt relief follows line identity and the exact split across partial bills and voids",
+          "expected": "receipt cents did not follow ascending line IDs"
+        }
+      ]
+    },
+    {
+      "name": "clearing-relief-minor",
+      "file": "db/migrations/0173_bill_clearing_relief.sql",
+      "claim": "Deduct the exact previous share.",
+      "original": "remaining_minor := remaining_minor - clearing_minor;",
+      "replacement": "remaining_minor := remaining_minor;",
+      "test": {
+        "files": ["test/postgres/bill-clearing-relief.test.ts"],
+        "namePattern": "SQL receipt relief follows line identity and the exact split across partial bills and voids"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-relief.test.ts",
+          "name": "SQL receipt relief follows line identity and the exact split across partial bills and voids",
+          "expected": "receipt cents did not follow ascending line IDs"
+        }
+      ]
+    },
+    {
+      "name": "clearing-relief-units",
+      "file": "db/migrations/0173_bill_clearing_relief.sql",
+      "claim": "Use the unbilled units as the next denominator.",
+      "original": "remaining_quantity := remaining_quantity - taken;",
+      "replacement": "remaining_quantity := remaining_quantity;",
+      "test": {
+        "files": ["test/postgres/bill-clearing-relief.test.ts"],
+        "namePattern": "SQL receipt relief follows line identity and the exact split across partial bills and voids"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-relief.test.ts",
+          "name": "SQL receipt relief follows line identity and the exact split across partial bills and voids",
+          "expected": "receipt cents did not follow ascending line IDs"
+        }
+      ]
+    },
+    {
+      "name": "clearing-relief-half",
+      "file": "db/migrations/0173_bill_clearing_relief.sql",
+      "claim": "Round a half cent up even when that leaves units unbilled.",
+      "original": "2::numeric * remaining_minor * taken + remaining_quantity,",
+      "replacement": "2::numeric * remaining_minor * taken + remaining_quantity - 0.000000000000000001,",
+      "test": {
+        "files": ["test/postgres/bill-clearing-relief.test.ts"],
+        "namePattern": "SQL receipt relief follows line identity and the exact split across partial bills and voids"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-relief.test.ts",
+          "name": "SQL receipt relief follows line identity and the exact split across partial bills and voids",
+          "expected": "receipt cents did not follow ascending line IDs"
+        }
+      ]
+    },
+    {
+      "name": "clearing-relief-precision",
+      "file": "db/migrations/0173_bill_clearing_relief.sql",
+      "claim": "Keep the exact decimal until the share is calculated.",
+      "original": "taken := line.quantity::numeric;",
+      "replacement": "taken := round(line.quantity::numeric,17);",
+      "test": {
+        "files": ["test/postgres/bill-clearing-relief.test.ts"],
+        "namePattern": "SQL receipt relief follows line identity and the exact split across partial bills and voids"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-relief.test.ts",
+          "name": "SQL receipt relief follows line identity and the exact split across partial bills and voids",
+          "expected": "rounded a sub-half share up"
+        }
+      ]
+    },
+    {
+      "name": "clearing-relief-unexplained",
+      "file": "db/migrations/0173_bill_clearing_relief.sql",
+      "claim": "An exhausted quantity may not carry a credit.",
+      "original": "(open_quantity = 0 AND open_minor <> 0)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/bill-clearing-relief.test.ts"],
+        "namePattern": "SQL receipt relief follows line identity and the exact split across partial bills and voids"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-relief.test.ts",
+          "name": "SQL receipt relief follows line identity and the exact split across partial bills and voids",
+          "expected": "accepted a credit with no open units"
+        }
+      ]
+    },
+    {
+      "name": "clearing-relief-negative",
+      "file": "db/migrations/0173_bill_clearing_relief.sql",
+      "claim": "No negative open credit.",
+      "original": "OR open_minor < 0",
+      "replacement": "OR false",
+      "test": {
+        "files": ["test/postgres/bill-clearing-relief.test.ts"],
+        "namePattern": "SQL receipt relief follows line identity and the exact split across partial bills and voids"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-relief.test.ts",
+          "name": "SQL receipt relief follows line identity and the exact split across partial bills and voids",
+          "expected": "accepted a negative open credit"
+        }
+      ]
+    },
+    {
+      "name": "clearing-relief-scale",
+      "file": "db/migrations/0173_bill_clearing_relief.sql",
+      "claim": "Preserve the storage precision.",
+      "original": "OR open_quantity <> trunc(open_quantity,18)",
+      "replacement": "OR false",
+      "test": {
+        "files": ["test/postgres/bill-clearing-relief.test.ts"],
+        "namePattern": "SQL receipt relief follows line identity and the exact split across partial bills and voids"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-relief.test.ts",
+          "name": "SQL receipt relief follows line identity and the exact split across partial bills and voids",
+          "expected": "accepted excess open precision"
+        }
+      ]
+    },
+    {
+      "name": "clearing-relief-empty",
+      "file": "db/migrations/0173_bill_clearing_relief.sql",
+      "claim": "Require a nonempty set of lines.",
+      "original": "OR bill_lines = '[]'::jsonb",
+      "replacement": "OR false",
+      "test": {
+        "files": ["test/postgres/bill-clearing-relief.test.ts"],
+        "namePattern": "SQL receipt relief follows line identity and the exact split across partial bills and voids"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-relief.test.ts",
+          "name": "SQL receipt relief follows line identity and the exact split across partial bills and voids",
+          "expected": "accepted an empty bill"
+        }
+      ]
+    },
+    {
+      "name": "clearing-relief-duplicate",
+      "file": "db/migrations/0173_bill_clearing_relief.sql",
+      "claim": "One share per bill line.",
+      "original": "OR line.id = previous_id",
+      "replacement": "OR false",
+      "test": {
+        "files": ["test/postgres/bill-clearing-relief.test.ts"],
+        "namePattern": "SQL receipt relief follows line identity and the exact split across partial bills and voids"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-relief.test.ts",
+          "name": "SQL receipt relief follows line identity and the exact split across partial bills and voids",
+          "expected": "counted a line twice"
+        }
+      ]
+    },
+    {
+      "name": "clearing-relief-identity",
+      "file": "db/migrations/0173_bill_clearing_relief.sql",
+      "claim": "Every share has a bill line.",
+      "original": "line.id IS NULL OR",
+      "replacement": "false OR",
+      "test": {
+        "files": ["test/postgres/bill-clearing-relief.test.ts"],
+        "namePattern": "SQL receipt relief follows line identity and the exact split across partial bills and voids"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-relief.test.ts",
+          "name": "SQL receipt relief follows line identity and the exact split across partial bills and voids",
+          "expected": "accepted a missing line ID"
+        }
+      ]
+    },
+    {
+      "name": "clearing-relief-zero",
+      "file": "db/migrations/0173_bill_clearing_relief.sql",
+      "claim": "A line must consume quantity.",
+      "original": "IF taken <= 0 THEN",
+      "replacement": "IF taken < 0 THEN",
+      "test": {
+        "files": ["test/postgres/bill-clearing-relief.test.ts"],
+        "namePattern": "SQL receipt relief follows line identity and the exact split across partial bills and voids"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-relief.test.ts",
+          "name": "SQL receipt relief follows line identity and the exact split across partial bills and voids",
+          "expected": "accepted a zero quantity"
+        }
+      ]
+    },
+    {
+      "name": "clearing-relief-line-scale",
+      "file": "db/migrations/0173_bill_clearing_relief.sql",
+      "claim": "Do not round excess precision into a storable quantity.",
+      "original": "[0-9]{1,18}",
+      "replacement": "[0-9]{1,19}",
+      "test": {
+        "files": ["test/postgres/bill-clearing-relief.test.ts"],
+        "namePattern": "SQL receipt relief follows line identity and the exact split across partial bills and voids"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-relief.test.ts",
+          "name": "SQL receipt relief follows line identity and the exact split across partial bills and voids",
+          "expected": "silently rounded a line quantity"
+        }
+      ]
+    },
+    {
+      "name": "clearing-relief-exhausted",
+      "file": "db/migrations/0173_bill_clearing_relief.sql",
+      "claim": "An exhausted movement is closed.",
+      "original": "IF remaining_quantity = 0 THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/bill-clearing-relief.test.ts"],
+        "namePattern": "SQL receipt relief follows line identity and the exact split across partial bills and voids"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-relief.test.ts",
+          "name": "SQL receipt relief follows line identity and the exact split across partial bills and voids",
+          "expected": "billed another line after exhausting units"
+        }
+      ]
+    },
+    {
+      "name": "clearing-relief-excess",
+      "file": "db/migrations/0173_bill_clearing_relief.sql",
+      "claim": "Validate against the remainder even when each line fits the original units.",
+      "original": "IF taken > remaining_quantity THEN",
+      "replacement": "IF taken > open_quantity THEN",
+      "test": {
+        "files": ["test/postgres/bill-clearing-relief.test.ts"],
+        "namePattern": "SQL receipt relief follows line identity and the exact split across partial bills and voids"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-clearing-relief.test.ts",
+          "name": "SQL receipt relief follows line identity and the exact split across partial bills and voids",
+          "expected": "billed more than the running remainder"
+        }
+      ]
+    }
+  ]
+}
