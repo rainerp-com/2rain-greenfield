@@ -14,7 +14,7 @@ export async function staffAppliedReceipt(
   handle: string,
   invoice: string,
   customer: string,
-): Promise<void> {
+) {
   const ns = 'northstar.app:';
   const receipt = 'custom_customer_receipt';
   const bill = 'custom_customer_bill';
@@ -180,7 +180,7 @@ export async function staffAppliedReceipt(
   await unallocated();
   const id = randomUUID();
   const command = await apply(id, '33.06');
-  const settled = async () => {
+  const settled = async (expectedBooks = books) => {
     assert.deepEqual(
       await allocations(),
       [{ id, source: payment, target: invoice, amount: '33.06' }],
@@ -203,10 +203,159 @@ export async function staffAppliedReceipt(
         'unexpected open item balance after payment on ' + entity,
       );
     }
-    assert.deepEqual(await ledger(), books, 'allocation changed the books');
+    assert.deepEqual(
+      await ledger(),
+      expectedBooks,
+      'allocation changed the books',
+    );
   };
   const result = await invoke(command);
   await settled();
   assert.deepEqual((await invoke(command)).trust, result.trust);
   await settled();
+  // The warehouse returned both shipments. That alone must not undo a
+  // payment. This separately confirmed correction is for a mistaken sale
+  // and receipt. It does not send money back to a customer.
+  return async () => {
+    const returned = await ledger();
+    const commercial = (rows: typeof returned) =>
+      rows.filter((r) => r.record_id === invoice || r.record_id === payment);
+    const stock = (rows: typeof returned) =>
+      rows.filter((r) => r.record_id !== invoice && r.record_id !== payment);
+    assert.deepEqual(
+      commercial(returned),
+      commercial(books),
+      'a stock return reversed money without a separate decision',
+    );
+    const withdraw = (
+      entity: string,
+      recordId: string,
+      expectedRevision: number,
+    ) =>
+      request(entity + '_action_void', {
+        recordId,
+        expectedRevision,
+        arguments: {},
+      });
+    const paymentRevision = received[0]!.revision + 1;
+    const billRevision = billed[0]!.revision + 1;
+    await assert.rejects(
+      async () => invoke(await withdraw(receipt, payment, paymentRevision)),
+      /openItem\.notOpen/u,
+      'an applied payment was voided before releasing its allocation',
+    );
+    await settled(returned);
+
+    const release = (expectedRevision: number) =>
+      request(allocation + '_archive', {
+        recordId: payment,
+        expectedRevision,
+        arguments: { applicationIds: [id] },
+      });
+    const undo = await release(paymentRevision);
+    const undone = await invoke(undo);
+    assert.deepEqual((await invoke(undo)).trust, undone.trust);
+    await assert.rejects(
+      async () => invoke(await release(paymentRevision + 1)),
+      /openItem\.alreadyUnapplied/u,
+      'released an allocation twice',
+    );
+    assert.deepEqual(await allocations(), []);
+    const history = await f.pool.query(
+      `SELECT record_id AS id, ${link(allocation + '_receipt')} AS source,
+          ${link(allocation + '_invoice')} AS target, trim_scale(${field(allocation + '_amount')})::text AS amount
+       FROM ${table(allocation)}
+       WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND archived_at IS NOT NULL`,
+      scope,
+    );
+    assert.deepEqual(
+      history.rows,
+      [{ id, source: payment, target: invoice, amount: '33.06' }],
+      'the original allocation was not retained',
+    );
+    const reopenedReceipt = { ...received[0], revision: paymentRevision + 1 };
+    const reopenedBill = { ...billed[0], revision: billRevision + 1 };
+    assert.deepEqual(
+      await headers(receipt),
+      [reopenedReceipt],
+      'releasing the payment did not restore its full balance',
+    );
+    assert.deepEqual(
+      await headers(bill),
+      [reopenedBill],
+      'releasing the payment did not restore the invoice balance',
+    );
+    assert.deepEqual(
+      await ledger(),
+      returned,
+      'releasing the payment changed the journal',
+    );
+
+    const entries = async () =>
+      (
+        await f.pool.query(
+          `SELECT e.record_id,l.account_id,l.role_id,l.side,l.amount::text,l.currency_code,e.reason_code
+         FROM platform.ledger_entries e JOIN platform.ledger_lines l
+           USING(tenant_id,environment_id,company_id,entry_id)
+        WHERE e.tenant_id=$1 AND e.environment_id=$2 AND e.company_id=$3
+          AND e.record_id IN ($4,$5)
+        ORDER BY e.record_id,l.role_id`,
+          [...scope, invoice, payment],
+        )
+      ).rows;
+    const issued = await entries();
+    assert.equal(issued.length, 4);
+    const voided = new Set<string>();
+    for (const [entity, prior] of [
+      [receipt, reopenedReceipt],
+      [bill, reopenedBill],
+    ] as const) {
+      const cancel = await withdraw(entity, prior.id, prior.revision);
+      const cancelled = await invoke(cancel);
+      assert.deepEqual((await invoke(cancel)).trust, cancelled.trust);
+      voided.add(prior.id);
+      const now = await entries();
+      assert.deepEqual(
+        now.filter((r) => r.reason_code === 'openItem.issue'),
+        issued,
+      );
+      assert.deepEqual(
+        now.filter((r) => r.reason_code !== 'openItem.issue'),
+        issued
+          .filter((r) => voided.has(r.record_id))
+          .map((r) => ({
+            ...r,
+            reason_code: 'openItem.void',
+            side: r.side === 'C' ? 'D' : 'C',
+          })),
+        'the correction did not mirror the original accounts and amounts exactly once',
+      );
+      assert.deepEqual(
+        await headers(entity),
+        [{ ...prior, revision: prior.revision + 1, balance: '0' }],
+        'void lost the number or left an outstanding balance',
+      );
+      if (entity === receipt)
+        assert.deepEqual(
+          await headers(bill),
+          [reopenedBill],
+          'voiding the receipt also changed the invoice',
+        );
+      assert.deepEqual(
+        stock(await ledger()),
+        stock(returned),
+        'a financial correction changed stock entries',
+      );
+    }
+    const coverage = await f.pool.query(
+      `SELECT released_at IS NOT NULL AS released FROM platform.open_item_supplied_lines
+       WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND item_id=$4`,
+      [...scope, invoice],
+    );
+    assert.deepEqual(
+      coverage.rows,
+      [{ released: true }],
+      'void retained the source line claim',
+    );
+  };
 }

@@ -1311,6 +1311,9 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
         'custom_customer_receipt_action_issue',
         'custom_payment_allocation_create',
         'custom_payment_allocation_read',
+        'custom_payment_allocation_archive',
+        'custom_customer_bill_action_void',
+        'custom_customer_receipt_action_void',
       ]) {
         await grantPayment(ns + 'permission.' + permission);
       }
@@ -1380,6 +1383,7 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
           r.targetEntity.targetId === ns + 'entity.' + local + '_lines',
       );
       assert.equal(links.length, 1);
+      let correctSale: (() => Promise<void>) | undefined;
       await staffBookedIssue(f, handle, item, split.recordId, stock, books, {
         lineId: split.lineId,
         // Billing uses the full line charge while two units are still due.
@@ -1390,7 +1394,7 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
             split.recordId,
             customer,
           );
-          await staffAppliedReceipt(f, handle, invoice, customer);
+          correctSale = await staffAppliedReceipt(f, handle, invoice, customer);
         },
         sourceLink: links[0]!.relationId,
         check,
@@ -1399,6 +1403,10 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
         recordId: split.recordId,
         expectedRevision: 2,
       });
+      await check(0, 0, 10);
+
+      assert.ok(correctSale);
+      await correctSale();
       await check(0, 0, 10);
 
       // Identical product, location and requested quantity. Only the source
