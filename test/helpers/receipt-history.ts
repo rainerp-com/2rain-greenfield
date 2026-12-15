@@ -37,7 +37,18 @@ export async function checkReceiptHistory(
     ) => {
       await client.query('SAVEPOINT prior');
       try {
-        await assert.rejects(attempt, error, why);
+        await assert.rejects(
+          attempt,
+          (reason: unknown) => {
+            assert.match(
+              reason instanceof Error ? reason.message : '',
+              error,
+              why,
+            );
+            return true;
+          },
+          why,
+        );
       } finally {
         await client.query('ROLLBACK TO prior');
         await client.query('RELEASE prior');
@@ -69,6 +80,7 @@ export async function checkReceiptHistory(
       cents: number,
       reverse: string | null = null,
       currency = 'CAD',
+      companyId = request.companyId,
     ) => {
       const id = randomUUID();
       await client.query(
@@ -77,7 +89,9 @@ export async function checkReceiptHistory(
          quantity,clearing_minor,line_cost_minor,price_variance_minor,tax_variance_minor,reversal_of)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,0,0,$11)`,
         [
-          ...scope,
+          tenantId,
+          environmentId,
+          companyId,
           claimId,
           id,
           movementId,
@@ -103,7 +117,22 @@ export async function checkReceiptHistory(
       /billClaim\.claimInvalid/u,
       'an issue acted as a void',
     );
+    await refuse(
+      () => settle(original, line, '1', 400, null, 'CAD', randomUUID()),
+      /billClaim[.]claimInvalid/u,
+      'used a claim from another company',
+    );
+    await refuse(
+      () => settle(original, line, '0.0000000000000000001', 0),
+      /check constraint/u,
+      'rounded an unrepresentable settlement',
+    );
     const prior = await settle(original, line, '1', 400);
+    await refuse(
+      () => settle(original, line, '0.1', 40),
+      /unique constraint/u,
+      'one bill line settled twice',
+    );
     const short = await evaluate();
     assert.ok(
       !short.ok && short.code === 'MATCH_QUANTITY_OVER_CAP',
@@ -121,6 +150,11 @@ export async function checkReceiptHistory(
       'lost the stored receipt cents across earlier splits',
     );
     const undo = await claim(first, true);
+    await refuse(
+      () => settle(undo, line, '-1', -400, prior, 'CAD', randomUUID()),
+      /billClaim[.]claimInvalid/u,
+      'void crossed company scope',
+    );
     await refuse(
       () => settle(undo, line, '-1', -401, prior),
       /billClaim\.reversalMismatch/u,
