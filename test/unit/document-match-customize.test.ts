@@ -1235,6 +1235,41 @@ test('a charge draft requires both source headers and reconstructs all five memb
     customization.matchesLinkedDocument(authored, saved),
     'charge design was not reproducible',
   );
+  // Only the selected account is readable to the author. An approver
+  // can also see the second type with the same visible name.
+  const catalog = authored as V6AuthoredApplicationPackage;
+  const hidden = ns + 'item';
+  const ambiguous = {
+    ...catalog,
+    entities: catalog.entities.map((e) =>
+      e.entityId === account
+        ? { ...e, label: 'Ven\u200Bdor' }
+        : e.entityId === hidden
+          ? { ...e, label: 'Vendor' }
+          : e,
+    ),
+  };
+  const both = customization
+    .staffLineReferenceTargets(ambiguous)
+    .filter((r) => r.target === account || r.target === hidden);
+  assert.equal(both.length, 2);
+  assert.deepEqual(
+    both.filter((r) => r.target !== hidden).map((r) => r.target),
+    [account],
+  );
+  assert.equal(
+    customization.draftChargeRecord(ambiguous, 'Freight check', {
+      account,
+      target,
+    }),
+    null,
+    'charge accepted a visually ambiguous account outside the author grants',
+  );
+  assert.equal(
+    customization.matchesLinkedDocument(ambiguous, saved),
+    false,
+    'charge reconstruction accepted a visually ambiguous account',
+  );
   const [header, lines, party, request, receipt] = proposed.patches;
   assert.equal(proposed.patches.length, 5);
   assert.deepEqual(

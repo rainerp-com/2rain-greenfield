@@ -1419,7 +1419,12 @@ export function draftChargeRecord(
   )
     return null;
   const readable = staffLineReferenceTargets(authored);
-  if (!readable.some((c) => c.target === charge.account)) return null;
+  // A reviewer may see more account types than the author. Check the
+  // complete catalog before recording a label-only decision.
+  if (
+    !distinctStaffReferences(readable).some((c) => c.target === charge.account)
+  )
+    return null;
   const pick = staffChargeTargets(authored, readable).find(
     (c) => c.target === charge.target,
   );
