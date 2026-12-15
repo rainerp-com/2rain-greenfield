@@ -60,8 +60,8 @@
       "name": "staff-cost-lines",
       "file": "db/migrations/0178_staff_receipt_cost.sql",
       "claim": "Require access to the saved bill lines.",
-      "original": "item->>'entityId',item#>>'{lines,entityId}',source_type",
-      "replacement": "item->>'entityId',source_type",
+      "original": "AND north_star_internal.ledger_may(company,q->>'permissionId',required_type)",
+      "replacement": "AND (required_type=item#>>'{lines,entityId}' OR north_star_internal.ledger_may(company,q->>'permissionId',required_type))",
       "test": {
         "files": ["test/postgres/staff-receipt-payable.test.ts"],
         "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
