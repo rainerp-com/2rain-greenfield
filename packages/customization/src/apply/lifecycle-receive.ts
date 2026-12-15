@@ -31,14 +31,31 @@ export function receiveLifecycleStock(
   choice: NonNullable<Lifecycle['receiveStock']>,
   stateField: string,
 ): Outcome | null {
-  const [move] = patch.transitions;
+  const [move, reopen] = patch.transitions;
+  const progress = patch.progress;
+  if (
+    progress &&
+    (progress.apply !== 'Mark ready' ||
+      progress.undo !== 'Reopen' ||
+      reopen?.label !== 'Reopen' ||
+      reopen.from !== 'Ready' ||
+      reopen.to !== 'Draft' ||
+      progress.cap.kind !== 'stored' ||
+      progress.quantity !== choice.quantity ||
+      progress.unit !== choice.unit ||
+      progress.referenceMatch?.headerRelation !== choice.costObject ||
+      progress.referenceMatch.targetReference !== choice.item)
+  )
+    return invalid(
+      'Match each line to the selected source and item before receiving stock.',
+    );
   if (
     patch.initial !== 'Draft' ||
     patch.states.length !== 3 ||
     patch.states[0]?.label !== 'Draft' ||
     patch.states[1]?.label !== 'Ready' ||
     patch.states[2]?.label !== 'Received' ||
-    patch.transitions.length !== 1 ||
+    patch.transitions.length !== (progress ? 2 : 1) ||
     move?.label !== 'Mark ready' ||
     move.from !== 'Draft' ||
     move.to !== 'Ready'

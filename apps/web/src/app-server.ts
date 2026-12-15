@@ -483,7 +483,7 @@ async function handleRequest(
             (fieldType !== 'exactDecimal' ||
               (stock !== 'supply' && stock !== 'demand'))) ||
           (!progressLabel && !previewOnly))) ||
-      (stock === 'receive' &&
+      ((stock === 'receive' || stock === 'receiveAgainstLines') &&
         (fieldType !== 'exactDecimal' || !document?.headerReference)) ||
       (stock !== undefined &&
         ((stock !== 'take' &&

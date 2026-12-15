@@ -5907,3 +5907,257 @@ test('a linked receipt compiles only the approved unpriced inflow', async () => 
     'northstar.app:relation.custom_intakes_source',
   );
 });
+
+test('signed stock holds never use a rate or a different planned quantity as the receipt limit', () => {
+  const location = 'northstar.app:entity.location';
+  const reference = { target: 'northstar.app:entity.item', label: 'Product' };
+  const plan = (
+    value: 'number' | 'exactDecimal',
+    rate: boolean,
+    planned = true,
+  ) => {
+    const draft = patch(
+      draftLinkedDocument(authored, location, 'Source requests', value, {
+        linesLabel: 'Entries',
+        valueLabel: 'Expected units',
+        reference,
+        columns: rate
+          ? [
+              { label: 'Unit', format: 'shortCode' },
+              { label: 'Rate', format: 'exactDecimal' },
+            ]
+          : [{ label: 'Unit', format: 'shortCode' }],
+        ...(planned ? { stock: 'supply' as const } : {}),
+      }),
+    );
+    assert.ok(draft.kind === 'changeSet');
+    return draft;
+  };
+  const receipt = (source: unknown) => {
+    const setup = applyCustomizationPatches(
+      authored,
+      [patch(source)],
+      undefined,
+      true,
+    );
+    assert.ok(setup.status === 'applied');
+    return draftLinkedDocument(
+      setup.authored,
+      location,
+      'Arrivals',
+      'exactDecimal',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Arrived',
+        reference,
+        headerReference: {
+          target: 'northstar.app:entity.custom_source_requests',
+          label: 'Source',
+        },
+        stock: 'receiveAgainstLines',
+      },
+    );
+  };
+  const exact = plan('exactDecimal', false);
+  assert.ok(receipt(exact), 'a matching supply quantity must be usable');
+  assert.equal(
+    receipt(plan('number', true)),
+    null,
+    'a rate became the cap for a whole-number order',
+  );
+  assert.equal(
+    receipt(plan('exactDecimal', true)),
+    null,
+    'ambiguous decimal columns were allowed',
+  );
+  assert.equal(
+    receipt(plan('number', true, false)),
+    null,
+    'a rate became the cap without a plan',
+  );
+  const flow = exact.patches.at(-1);
+  assert.ok(flow?.kind === 'declareItemFlow');
+  assert.equal(
+    receipt({
+      ...exact,
+      patches: [
+        ...exact.patches.slice(0, -1),
+        {
+          ...flow,
+          quantity:
+            'northstar.app:field.custom_source_requests_lines_line_number',
+        },
+      ],
+    }),
+    null,
+    'a mismatched planned quantity was allowed',
+  );
+});
+
+test('signed stock holds match the selected source line before posting', async () => {
+  const location = 'northstar.app:entity.location';
+  const reference = { target: 'northstar.app:entity.item', label: 'Product' };
+  const source = patch(
+    draftLinkedDocument(authored, location, 'Source requests', 'exactDecimal', {
+      linesLabel: 'Entries',
+      valueLabel: 'Requested',
+      reference,
+      columns: [{ label: 'Unit', format: 'shortCode' }],
+    }),
+  );
+  const setup = applyCustomizationPatches(authored, [source], undefined, true);
+  assert.ok(setup.status === 'applied');
+  const make = (base: unknown, label = 'Arrivals') =>
+    draftLinkedDocument(base, location, label, 'exactDecimal', {
+      linesLabel: 'Entries',
+      valueLabel: 'Arrived',
+      reference,
+      headerReference: {
+        target: 'northstar.app:entity.custom_source_requests',
+        label: 'Source',
+      },
+      stock: 'receiveAgainstLines',
+    });
+  const proposal = make(setup.authored);
+  assert.ok(proposal, 'owner could not target the original quantity');
+  const receipt = preparePatchForRecording(patch(proposal));
+  assert.ok(receipt.kind === 'changeSet');
+  assert.ok(
+    matchesLinkedDocument(setup.authored, receipt),
+    'matched receipt did not replay',
+  );
+  const lifecycle = receipt.patches.at(-1);
+  assert.ok(
+    lifecycle?.kind === 'declareLifecycle' &&
+      lifecycle.receiveStock &&
+      lifecycle.progress?.referenceMatch,
+    'matched receipt lost the source comparison',
+  );
+  const applied = applyCustomizationPatches(
+    setup.authored,
+    [receipt],
+    undefined,
+    true,
+  );
+  assert.ok(
+    applied.status === 'applied',
+    JSON.stringify(applied.status === 'applied' ? null : applied).slice(
+      0,
+      1200,
+    ),
+  );
+  const links = applied.authored.progressLinks as { referenceMatch: unknown }[];
+  assert.deepEqual(
+    links[0]?.referenceMatch,
+    {
+      headerRelation: 'northstar.app:relation.custom_arrivals_source',
+      sourceReference:
+        'northstar.app:relation.custom_source_requests_lines_product',
+      targetReference: 'northstar.app:relation.custom_arrivals_lines_product',
+    },
+    'wrong roles bound to receipt',
+  );
+  assert.equal(
+    make(applied.authored, 'Further arrivals'),
+    null,
+    'offered a second allowance on the same line',
+  );
+  const compiled = await compileInSandbox(sandboxRequest([source, receipt]));
+  assert.ok(
+    compiled.status === 'compiled',
+    'matched receipt failed to compile ' +
+      JSON.stringify(compiled.status === 'compiled' ? null : compiled).slice(
+        0,
+        1700,
+      ),
+  );
+  const release = parseSerializedRelease(compiled.steps.at(-1)!.release);
+  const model = parseNormalizedApplicationPackageJson(
+    release.normalizedDefinitionBytes,
+  );
+  assert.ok(model.languageVersion === 'v6');
+  const { bindProgress } =
+    await import('../../packages/canonical-model/src/progress.js');
+  const { postingOperationReaderFloors } =
+    await import('../../packages/canonical-model/src/document-posting-engines.js');
+  const { documentPostingReleaseProblem } =
+    await import('../../packages/compiler/src/document-posting-admission.js');
+  const { projectionPayload } = await import('../compiler/helpers.js');
+  const op = projectionPayload(
+    release.compiled,
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  const queries = projectionPayload(
+    release.compiled,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  const storage = projectionPayload<{
+    relations: {
+      relationId: string;
+      relationColumn: { physicalName: string };
+    }[];
+  }>(release.compiled, PROJECTION_FAMILY_IDS.storageTarget);
+  assert.deepEqual(
+    postingOperationReaderFloors(model),
+    [124],
+    'matched stock needs reader 124',
+  );
+  assert.equal(bindProgress(model).status, 'bound');
+  assert.equal(
+    documentPostingReleaseProblem(model, op, queries, storage),
+    undefined,
+  );
+  const match = model.progressLinks![0]!.referenceMatch!;
+  const changedStorage = structuredClone(storage);
+  const ref = changedStorage.relations.find(
+    (r) => r.relationId === match.sourceReference,
+  )!;
+  ref.relationColumn.physicalName += '_other';
+  assert.equal(
+    documentPostingReleaseProblem(model, op, queries, changedStorage)?.reason,
+    'dependencies',
+    'receipt accepted a changed source reference column',
+  );
+  const changedSubject = structuredClone(model);
+  Object.assign(changedSubject.progressLinks![0]!.referenceMatch!, {
+    targetReference: lifecycle.receiveStock.location,
+  });
+  assert.equal(
+    bindProgress(changedSubject).status,
+    'refused',
+    'matched different subject types',
+  );
+  for (const role of ['costObject', 'item', 'quantity', 'unit'] as const) {
+    const altered: V6NormalizedApplicationPackage = structuredClone(model);
+    const receiptOp = altered.operations.find(
+      (o) =>
+        o.operationId ===
+        'northstar.app:operation.custom_arrivals_action_receive_stock',
+    )!;
+    Object.assign(receiptOp.documentPosting!.roles, {
+      [role]: lifecycle.receiveStock.location,
+    });
+    assert.equal(
+      bindProgress(altered).status,
+      'refused',
+      'receipt changed its counted ' + role,
+    );
+  }
+  const edited = structuredClone(receipt);
+  const step = edited.patches.at(-1)!;
+  assert.ok(step.kind === 'declareLifecycle' && step.progress?.referenceMatch);
+  step.progress.referenceMatch.sourceReference = match.targetReference;
+  assert.equal(
+    matchesLinkedDocument(setup.authored, edited),
+    false,
+    'accepted a substituted source item',
+  );
+  assert.deepEqual(
+    staffProgressTargets(
+      applied.authored,
+      staffLineReferenceTargets(applied.authored),
+    ),
+    [],
+    'a held line was offered as confirmed progress',
+  );
+});

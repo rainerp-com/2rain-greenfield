@@ -61,7 +61,9 @@ import {
 } from './line-fill.js';
 import {
   declaresProgressChain,
+  declaresProgressReferenceMatch,
   PROGRESS_CHAIN_OPERATION_READER,
+  PROGRESS_REFERENCE_MATCH_OPERATION_READER,
 } from './progress.js';
 import {
   declaresSetRelation,
@@ -185,6 +187,8 @@ export function postingOperationReaderFloors(
   // P2P-2: a runtime below rung 112 cannot read a chained cap or reduce link.
   if (declaresProgressChain(revision))
     declared.push(PROGRESS_CHAIN_OPERATION_READER);
+  if (declaresProgressReferenceMatch(revision))
+    declared.push(PROGRESS_REFERENCE_MATCH_OPERATION_READER);
   return declared.length ? [Math.max(...declared, ...floors)] : floors;
 }
 

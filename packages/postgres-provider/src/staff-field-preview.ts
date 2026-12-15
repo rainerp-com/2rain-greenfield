@@ -25,6 +25,7 @@ import {
   type StaffPayableChoice,
   staffReceiptTargets,
   draftLinkedDocument,
+  receiptLineSource,
   linkedDocumentStock,
   hasStockCostInputs,
   staffLineReferenceTargets,
@@ -239,6 +240,25 @@ export function staffFieldPreview(
       const locationReadable = referenceChoices.some(
         (choice) => choice.target === entity.entityId,
       );
+      // A header read never grants access to the individual source lines.
+      const origin =
+        locationReadable &&
+        headerReference &&
+        reference &&
+        referenceChoices.some((c) => c.target === headerReference.target) &&
+        receiptLineSource(authored, headerReference.target);
+      let originReadable = !!origin;
+      if (origin)
+        for (const id of origin.queries) {
+          if (
+            (await queries.previewEligibility(view, id, null)) !== 'eligible'
+          ) {
+            originReadable = false;
+            break;
+          }
+        }
+      if (target.document?.stock === 'receiveAgainstLines' && !originReadable)
+        return { status: 'invalid' as const, entityLabel, ...choices };
       if (target.document?.stock === 'receive' && !locationReadable)
         return { status: 'invalid' as const, entityLabel, ...choices };
       if (
@@ -353,6 +373,8 @@ export function staffFieldPreview(
         stockAvailable && target.document
           ? STAFF_STOCK_PLANS.filter((plan) => {
               if (plan === 'receive' && !locationReadable) return false;
+              if (plan === 'receiveAgainstLines' && !originReadable)
+                return false;
               if (plan === 'demandAndTakeWithCost' && !canValue) return false;
               if (target.document?.stock === plan) return true;
               const candidate = parseCustomizationPatch(

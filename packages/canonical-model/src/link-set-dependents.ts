@@ -196,6 +196,18 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'progress reads a line-table link; line tables are refused at emission (A9)',
   },
+  'progressLinks[].referenceMatch.headerRelation': {
+    class: 'never',
+    reason: 'the counted lines must stay on their selected parent',
+  },
+  'progressLinks[].referenceMatch.sourceReference': {
+    class: 'never',
+    reason: 'the allocated source subject must remain the same',
+  },
+  'progressLinks[].referenceMatch.targetReference': {
+    class: 'never',
+    reason: 'the counted subject must remain the same',
+  },
   'progressLinks[].sourceRelation': {
     class: 'emit',
     reason:

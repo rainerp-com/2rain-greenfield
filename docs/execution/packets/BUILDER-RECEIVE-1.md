@@ -1,6 +1,6 @@
 # BUILDER-RECEIVE-1 — Publish a linked unpriced stock receipt from the signed-in Builder
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #311](https://github.com/rainerp-com/2rain-greenfield/pull/311) at `a58fb3df2`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49439645080).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49328193456
 
 ## Claims

@@ -2044,19 +2044,22 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const referenceName = escapeHtml(reference?.label ?? '');
   const referenceType = linkType(reference);
   const stock = document?.stock;
-  const receiving = stock === 'receive';
+  const againstLines = stock === 'receiveAgainstLines';
+  const receiving = stock === 'receive' || againstLines;
   const valuedPlan = stock === 'demandAndTakeWithCost';
   const combined = stock === 'demandAndTake' || valuedPlan;
   const planning = stock === 'supply' || stock === 'demand' || combined;
-  const stockTitle = receiving
-    ? 'Receive stock'
-    : stock === 'supply'
-      ? 'Plan incoming stock'
-      : stock === 'demand'
-        ? 'Plan outgoing stock'
-        : combined
-          ? 'Plan outgoing stock and take from stock'
-          : 'Take from stock';
+  const stockTitle = againstLines
+    ? 'Receive stock against source lines'
+    : receiving
+      ? 'Receive stock'
+      : stock === 'supply'
+        ? 'Plan incoming stock'
+        : stock === 'demand'
+          ? 'Plan outgoing stock'
+          : combined
+            ? 'Plan outgoing stock and take from stock'
+            : 'Take from stock';
   const costReview =
     'Review moving average cost and any uncovered quantity before confirming. Confirmation freezes known inventory costs. Uncovered quantities remain unpriced. ' +
     'By default, no cost journal is posted. With stock accounting, your company must enable each issue and return action separately. Missing costs block posting. The confirmation screen shows the effect on inventory and cost of sales. ' +
@@ -2066,7 +2069,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     : 'It changes quantities only. No journal entry is created.';
   const stockTerms = receiving
     ? `Link the receipt to <strong>${headerName}</strong> and enter Received at. On each line, choose <strong>${referenceName}</strong> and Stock location, then enter a positive <strong>${value}</strong> and the item’s base Unit. ` +
-      'Mark ready locks the draft. Confirm Receive stock to set the status to Received. This adds each quantity at its line’s Stock location without a cost. No journal entry is created. Companies using stock accounting cannot post this receipt.'
+      (againstLines
+        ? 'Choose an Origin on each line. Mark ready locks the draft and holds the quantity on the source line. The source record, item and unit must match. You can hold up to the remaining quantity. Reopen releases the hold before posting. Posted receipts are final. '
+        : 'Mark ready locks the draft. ') +
+      'Confirm Receive stock to set the status to Received. This adds each quantity at its line’s Stock location without a cost. No journal entry is created. Companies using stock accounting cannot post this receipt.'
     : planning
       ? `Each <strong>${referenceName}</strong> line counts its ${combined ? 'remaining' : 'full'} <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. ` +
         (combined
@@ -2162,6 +2168,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             : '') +
           (receiving
             ? '<div><dt>Unit</dt><dd>Required base unit</dd></div><div><dt>Stock location</dt><dd>Required stock destination</dd></div>'
+            : '') +
+          (againstLines
+            ? '<div><dt>Origin</dt><dd>Required link to the source line</dd></div>'
             : '') +
           (stockLimitName
             ? `<div><dt>${stockLimitName}</dt><dd>Required positive decimal</dd></div>`
@@ -2281,7 +2290,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                   ? `<option value="valued"${stock === 'withCost' ? ' selected' : ''}>Take stock · Moving average cost</option>`
                   : '') +
                 (plans.includes('receive') && requiredValue && headerReference
-                  ? `<option value="receive"${receiving ? ' selected' : ''}>Receive stock · Quantity only</option>`
+                  ? `<option value="receive"${stock === 'receive' ? ' selected' : ''}>Receive stock · Quantity only</option>`
+                  : '') +
+                (plans.includes('receiveAgainstLines') &&
+                requiredValue &&
+                headerReference
+                  ? `<option value="receiveAgainstLines"${againstLines ? ' selected' : ''}>Receive stock against source lines · Quantity only</option>`
                   : '') +
                 (plans.includes('supply')
                   ? `<option value="supply"${stock === 'supply' ? ' selected' : ''}>Plan incoming stock · On order</option>`

@@ -1,3 +1,4 @@
+import { physicalNameFor } from './storage.js';
 import { orderStockLinesMatch } from './order-stock-lines.js';
 import { compiledCapabilityDeclarations } from '../../canonical-model/src/capability-moves.js';
 import {
@@ -69,6 +70,97 @@ export function storageRelationCarriesCompany(
     owned(relation.sourceEntityId) &&
     owned(relation.targetEntityId)
   );
+}
+
+// The allocation check follows the actual foreign keys. Compare each
+// selected column with its declared identity, including a tenant-wide
+// subject (which deliberately has no company column).
+function progressReferencesStored(
+  revision: VersionedNormalizedApplicationPackage,
+  storage: unknown,
+): boolean {
+  if (revision.languageVersion !== 'v6' || storage === undefined) return true;
+  for (const link of revision.progressLinks ?? []) {
+    const match = link.referenceMatch;
+    if (!match) continue;
+    const measure = revision.progressMeasures?.find(
+      (m) => m.id === link.measureId,
+    );
+    if (!measure) return false;
+    const relations = rows(storage, 'relations');
+    const entities = rows(storage, 'entities');
+    const endpoint = (id: string, company: boolean) => {
+      const matches = entities.filter((e) => e.entityId === id);
+      const entity = matches[0];
+      return (
+        matches.length === 1 &&
+        entity?.physicalTableName === physicalNameFor('table', id) &&
+        record(entity.recordIdentity) &&
+        entity.recordIdentity.column === 'record_id' &&
+        (company
+          ? record(entity.legalEntity) &&
+            entity.legalEntity.column === 'legal_entity_id' &&
+            entity.legalEntity.nullable === false
+          : entity.legalEntity === undefined)
+      );
+    };
+    for (const id of [
+      measure.sourceParentRelation,
+      link.lineParentRelation,
+      link.sourceRelation,
+      match.headerRelation,
+      match.sourceReference,
+      match.targetReference,
+    ]) {
+      const declared = revision.relations.find((r) => r.relationId === id);
+      const edges = relations.filter((r) => r.relationId === id);
+      const edge = edges[0];
+      if (
+        !declared ||
+        !edge ||
+        edges.length !== 1 ||
+        edge.sourceEntityId !== declared.sourceEntity.targetId ||
+        edge.targetEntityId !== declared.targetEntity.targetId ||
+        edge.ownership !== declared.ownership
+      )
+        return false;
+      const target = revision.entities.find(
+        (e) => e.entityId === edge.targetEntityId,
+      );
+      const family =
+        target && resolveLegalEntityFamily(revision.package.packageId, target);
+      if (family?.status !== 'classified') return false;
+      const company = family.classification === 'entityOwned';
+      const scope = [
+        'tenant_id',
+        'environment_id',
+        ...(company ? ['legal_entity_id'] : []),
+      ];
+      const column = physicalNameFor('column', id + '/target-record-id');
+      const fk = edge.foreignKey;
+      const field = edge.relationColumn;
+      if (
+        !endpoint(declared.sourceEntity.targetId, true) ||
+        !endpoint(declared.targetEntity.targetId, company) ||
+        !record(field) ||
+        field.nullable !== false ||
+        field.origin !== undefined ||
+        field.physicalName !== column ||
+        field.postgresqlType !== 'uuid' ||
+        !record(fk) ||
+        fk.physicalName !==
+          physicalNameFor('constraint', id + '/foreign-key') ||
+        fk.onDelete !== 'restrict' ||
+        fk.onUpdate !== 'restrict' ||
+        !Array.isArray(fk.sourceColumns) ||
+        !Array.isArray(fk.targetColumns) ||
+        canonicalize(fk.sourceColumns) !== canonicalize([...scope, column]) ||
+        canonicalize(fk.targetColumns) !== canonicalize([...scope, 'record_id'])
+      )
+        return false;
+    }
+  }
+  return true;
 }
 
 function postingTerms(
@@ -257,6 +349,8 @@ export function documentPostingReleaseProblem(
       operationId: revision.package.packageId,
       reason: 'dimensionCatalog',
     };
+  if (!progressReferencesStored(revision, storage))
+    return { operationId: revision.package.packageId, reason: 'dependencies' };
   if (declared.length === 0 && !costObjects && !dimensions) return undefined;
   const entity = (id: string) =>
     revision.entities.find((e) => e.entityId === id);

@@ -5222,6 +5222,110 @@ test('the Builder keeps an unpriced receipt distinct from a plan or issue throug
   });
 });
 
+test('the Builder carries a receipt against source lines through both signed decisions', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const document = {
+      linesLabel: 'Entries',
+      valueLabel: 'Delivered',
+      headerReference: {
+        target: 'northstar.app:entity.custom_request',
+        label: 'Request & order',
+      },
+      reference: { target: 'northstar.app:entity.item', label: 'Product' },
+    };
+    const initial = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      label: 'Arrivals',
+      fieldType: 'exactDecimal' as const,
+      stockAvailable: true as const,
+      headerReferenceAvailable: true as const,
+      referenceChoices: [
+        { target: document.reference.target, label: 'Item' },
+        { target: document.headerReference.target, label: 'Requests' },
+      ],
+      document,
+      plans: ['receive', 'receiveAgainstLines'] as const,
+    };
+    const { headerReference, reference, ...fields } = document;
+    for (const unavailable of [
+      { ...initial, plans: ['receive' as const] },
+      { ...initial, fieldType: 'number' as const },
+      { ...initial, document: { ...fields, reference } },
+      { ...initial, document: { ...fields, headerReference } },
+    ]) {
+      assert.doesNotMatch(
+        render('properties', unavailable),
+        /value="receiveAgainstLines"/u,
+        'offered a receipt without eligible source lines',
+      );
+    }
+    assert.match(
+      render('properties', initial),
+      /<option value="receiveAgainstLines">Receive stock against source lines · Quantity only/u,
+      'missing the matched receipt choice',
+    );
+    const choice = {
+      ...initial,
+      document: { ...document, stock: 'receiveAgainstLines' as const },
+    };
+    const terms = (html: string) => {
+      assert.ok(
+        html.includes('Choose an Origin') &&
+          html.includes('Request &amp; order') &&
+          html.includes('source record, item and unit must match') &&
+          html.includes('remaining quantity') &&
+          html.includes('Mark ready locks') &&
+          html.includes('Reopen releases the hold before posting') &&
+          html.includes('Posted receipts are final'),
+        'the receipt omitted the source line hold or release',
+      );
+      assert.ok(
+        html.includes('Confirm Receive stock') &&
+          html.includes('without a cost') &&
+          html.includes('No journal entry'),
+        'the matched receipt hid the final stock effect',
+      );
+    };
+    const selection = render('selection', choice);
+    assert.match(
+      selection,
+      /<dt>Origin<\/dt><dd>Required link to the source line/u,
+      'the receipt omitted the Origin picker',
+    );
+    terms(selection);
+    terms(render('publishDiff', choice));
+    const plain = render('selection', {
+      ...initial,
+      document: { ...document, stock: 'receive' },
+    });
+    assert.doesNotMatch(plain, /<dt>Origin|Reopen releases/u);
+    const offer = { label: choice.label, token: 'b'.repeat(64) };
+    for (const action of [
+      { offer },
+      { reviewOffer: offer, outcome: 'saved' as const },
+    ]) {
+      const html = render('properties', { ...choice, ...action });
+      const [edit, submit] = html.match(/<form method="post">.*?<\/form>/gu)!;
+      assert.match(edit!, /<option value="receiveAgainstLines" selected>/u);
+      assert.doesNotMatch(
+        edit!,
+        /<option value="receive" selected>|previewProgress|previewStockLimit|previewInvoice/u,
+      );
+      assert.ok(
+        submit!.includes(
+          'type="hidden" name="previewStock" value="receiveAgainstLines"',
+        ) && submit!.split('name="previewStock"').length === 2,
+        'the signed decision lost the matched receipt choice',
+      );
+      terms(submit!);
+    }
+  });
+});
+
 test('the Builder carries a progress record through both decisions with its unit and limits', async () => {
   await demoEntry().run({}, (view) => {
     const render = previewRenderer(view);
@@ -5735,6 +5839,20 @@ test('signed-in Builder rejects incompatible invoice and progress rate choices b
       previewProgressRate: 'Unit rate',
     };
     for (const invalid of [
+      { previewStock: 'receiveAgainstLines', previewType: 'number' },
+      {
+        previewStock: 'receiveAgainstLines',
+        previewHeaderLink: '',
+        previewHeaderLinkLabel: '',
+      },
+      {
+        previewStock: 'receiveAgainstLines',
+        previewLink: '',
+        previewLinkLabel: '',
+      },
+      { previewStock: 'receiveAgainstLines', previewStockLimit: 'Maximum' },
+      { ...progress, previewStock: 'receiveAgainstLines' },
+      { ...invoice, previewStock: 'receiveAgainstLines' },
       { previewStock: 'receive', previewType: 'number' },
       {
         previewStock: 'receive',
@@ -5785,6 +5903,8 @@ test('signed-in Builder rejects incompatible invoice and progress rate choices b
       invoice,
       { previewStock: 'receive' },
       { previewStock: 'receive', ...save },
+      { previewStock: 'receiveAgainstLines' },
+      { previewStock: 'receiveAgainstLines', ...save },
       { ...invoice, ...save },
       progress,
       { ...progress, previewProgressBaseUnit: 'yes' },

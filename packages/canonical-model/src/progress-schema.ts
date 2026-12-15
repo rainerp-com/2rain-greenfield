@@ -36,6 +36,14 @@ export const ProgressLink = z.strictObject({
   targetLineType: id,
   lineParentRelation: id,
   sourceRelation: id,
+  // Match both the selected parent and the subject on each counted line.
+  referenceMatch: z
+    .strictObject({
+      headerRelation: id,
+      sourceReference: id,
+      targetReference: id,
+    })
+    .optional(),
   quantityField: id,
   unitField: id,
   applyTransition: id,
