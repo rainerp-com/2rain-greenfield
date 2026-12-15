@@ -42,6 +42,7 @@ export async function enrolBuilderBooks(
   pool: Pool,
   scope: string[],
   race: boolean,
+  receiptEffect: 'receipt' | 'receive' = 'receipt',
 ) {
   const asset = randomUUID(),
     clearing = randomUUID(),
@@ -220,7 +221,7 @@ export async function enrolBuilderBooks(
         [
           ...scope,
           movement,
-          stage,
+          received ? receiptEffect : stage,
           minor,
           prior?.movement ?? null,
           prior?.transaction ?? null,

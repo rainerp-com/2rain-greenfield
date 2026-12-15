@@ -25,11 +25,11 @@ const receipt = 'custom_arrivals';
 const line = receipt + '_lines';
 const action = receipt + '_action_receive_stock';
 
-// Both documents come from the signed-in builder. The first supplies an
-// owner-defined company record for the second document's cost object.
-export async function staffFreshInflow(
+export async function publishInflowDesign(
   f: BrowserStaffFixture,
-  supply: boolean | 'priced' | 'booked' = false,
+  session: Awaited<ReturnType<typeof planningSession>>,
+  supply: boolean | 'priced' | 'booked',
+  firstRoute: boolean,
 ) {
   const againstLines = Boolean(supply);
   const booked = supply === 'booked';
@@ -39,7 +39,6 @@ export async function staffFreshInflow(
     : againstLines
       ? 'receiveAgainstSupply'
       : 'receive';
-  const session = await planningSession(f);
   const {
     active,
     visit,
@@ -230,13 +229,33 @@ export async function staffFreshInflow(
     actualReceiptBooks(pool, { t: tenantId, e: environmentId });
   // The company has only the supply plan. An ordinary plan cannot by
   // itself make the company eligible for inventory accounting.
-  if (booked)
+  if (booked && firstRoute)
     await assert.rejects(
       setupBooks,
       /stockAccounting\.unavailable/u,
       'an unpriced plan enabled inventory accounting',
     );
   const grant = await publish(arrival);
+  return { grant, setupBooks };
+}
+
+// Both documents come from the signed-in builder. The first supplies an
+// owner-defined company record for the second document's cost object.
+export async function staffFreshInflow(
+  f: BrowserStaffFixture,
+  supply: boolean | 'priced' | 'booked' = false,
+) {
+  const session = await planningSession(f);
+  const { pool, handle, visit, tenantId, environmentId, active } = session;
+  const againstLines = Boolean(supply);
+  const booked = supply === 'booked';
+  const priced = booked || supply === 'priced';
+  const { grant, setupBooks } = await publishInflowDesign(
+    f,
+    session,
+    supply,
+    true,
+  );
   const books = booked ? await setupBooks() : undefined;
   for (const permission of [
     source + '_create',
@@ -737,7 +756,7 @@ export async function staffFreshInflow(
       pool,
       ids,
       proposal,
-      actor.principalId,
+      session.actor.principalId,
       generation,
     );
   }
