@@ -41,7 +41,7 @@ test('a stored draft evaluates all its linked lines against posted receipts', as
         measureId: preview.measure.id,
       };
       const evaluate = async (
-        change: Partial<typeof request> = {},
+        change: Partial<Parameters<typeof recordStoredChargePreview>[1]> = {},
         principal: string = actor.principalId,
         environment: string = environmentId,
       ) => {
@@ -131,7 +131,7 @@ test('a stored draft evaluates all its linked lines against posted receipts', as
       );
       await assert.rejects(
         evaluate({ companyId: randomUUID() }),
-        /MATCH_DEFINITION_UNAVAILABLE/,
+        /MATCH_RECORD_UNAVAILABLE/,
         'accepted a different company',
       );
       await assert.rejects(
