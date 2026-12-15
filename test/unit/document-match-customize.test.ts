@@ -1470,6 +1470,47 @@ test('editable charge terms follow the selected request and never stand in for i
       r.relationId === relationId ? { ...r, ...patch } : r,
     ),
   });
+  const chargeAccount = ns + 'relation.custom_cost_review_account';
+  assert.deepEqual(terms.account, { charge: chargeAccount, order: supplier });
+  for (const id of [chargeAccount, ns + 'relation.missing']) {
+    assert.equal(
+      customization.editableChargeTerms(model, {
+        ...choice,
+        orderAccountRelationId: id,
+      }),
+      null,
+      'editable charge accepted an unrelated account link',
+    );
+  }
+  refuse(
+    replaced(supplier, { lifecycle: 'retired' }),
+    'a retired order account',
+  );
+  refuse(replaced(supplier, { required: false }), 'an optional order account');
+  refuse(
+    replaced(supplier, { ownership: 'parentScopedChild' }),
+    'an owned order account',
+  );
+  refuse(
+    replaced(supplier, { cardinality: 'oneToMany' }),
+    'a plural order account',
+  );
+  refuse(
+    replaced(chargeAccount, { targetEntity: { targetId: ns + 'entity.item' } }),
+    'different account types',
+  );
+  const location = ns + 'relation.custom_incoming_requests_location';
+  assert.ok(model.relations.some((r) => r.relationId === location));
+  assert.equal(
+    customization.editableChargeTerms(
+      replaced(chargeAccount, {
+        targetEntity: { targetId: ns + 'entity.location' },
+      }),
+      { ...choice, orderAccountRelationId: location },
+    ),
+    null,
+    'editable charge accepted the stock location as its account',
+  );
   for (const id of [
     terms.link.lineParentRelation,
     terms.link.sourceRelation,
