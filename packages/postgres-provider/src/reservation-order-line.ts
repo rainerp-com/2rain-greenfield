@@ -117,10 +117,24 @@ export function resolveReservationOrderLine(
 
   // ---- compiled storage, company scoped
   const ns = host.entity.split(':')[0]!;
+  // Each table is the compiler's own name for its entity and no other
+  // entity's: a renamed or shared table would read another family's rows.
   const one = (entityId: string) => {
     const found = target.entities.filter((e) => e.entityId === entityId);
-    if (found.length !== 1) invalid(`missing storage for ${entityId}`);
-    return found[0]!;
+    const entity = found[0];
+    if (found.length !== 1 || !entity)
+      invalid(`missing storage for ${entityId}`);
+    if (
+      entity.physicalTableName !== physicalNameFor('table', entityId) ||
+      target.entities.some(
+        (other) =>
+          other !== entity &&
+          other.physicalTableName === entity.physicalTableName,
+      ) ||
+      entity.recordIdentity.postgresqlType !== 'uuid'
+    )
+      invalid(`${entityId} is not stored in its own table`);
+    return entity;
   };
   const scoped = (entityId: string) => {
     const entity = one(entityId);
@@ -137,10 +151,13 @@ export function resolveReservationOrderLine(
   };
   const order = scoped(host.entity);
   const orderLine = scoped(host.lineEntity);
-  if (order.physicalTableName === orderLine.physicalTableName)
-    invalid('the order and its lines share a table');
   const item = one(`${ns}:entity.item`);
   const location = one(`${ns}:entity.location`);
+  const tables = [order, orderLine, item, location].map(
+    (e) => e.physicalTableName,
+  );
+  if (new Set(tables).size !== tables.length)
+    invalid('two resolved families share a table');
 
   const edge = (relationId: string, source: Entity, to: Entity) => {
     const found = target.relations.filter((r) => r.relationId === relationId);
@@ -154,7 +171,9 @@ export function resolveReservationOrderLine(
       r.relationColumn.postgresqlType !== 'uuid' ||
       r.relationColumn.physicalName !== column ||
       r.foreignKey.targetColumns.at(-1) !== to.recordIdentity.column ||
-      r.foreignKey.sourceColumns.at(-1) !== column
+      r.foreignKey.sourceColumns.at(-1) !== column ||
+      r.foreignKey.physicalName !==
+        physicalNameFor('constraint', relationId + '/foreign-key')
     )
       invalid(
         `${relationId} is not a link from ${source.entityId} to ${to.entityId}`,
@@ -184,8 +203,23 @@ export function resolveReservationOrderLine(
     invalid('the lines are not owned by the order in its company');
   const reference = (relationId: string, source: Entity, to: Entity) => {
     const r = edge(relationId, source, to);
-    if (r.ownership !== 'reference')
-      invalid(`${relationId} is not a reference`);
+    // Item and Location are shared by the tenant: the compiler keys the link
+    // on exactly tenant, environment and the record (storage.ts
+    // registerRelation). A key missing either scope column could match a
+    // row of another tenant or environment.
+    if (
+      r.ownership !== 'reference' ||
+      to.legalEntity !== undefined ||
+      canonicalize(r.foreignKey.sourceColumns) !==
+        canonicalize([
+          'tenant_id',
+          'environment_id',
+          r.relationColumn.physicalName,
+        ]) ||
+      canonicalize(r.foreignKey.targetColumns) !==
+        canonicalize(['tenant_id', 'environment_id', to.recordIdentity.column])
+    )
+      invalid(`${relationId} is not a tenant-scoped reference`);
     return r;
   };
   const itemLink = reference(host.item, orderLine, item);
@@ -225,10 +259,33 @@ export function resolveReservationOrderLine(
     (c) => c.canonicalFieldId === flow.stateFieldId,
   );
   const state = states[0];
-  if (states.length !== 1 || !state || state.postgresqlType !== 'text')
+  if (
+    states.length !== 1 ||
+    !state ||
+    state.postgresqlType !== 'text' ||
+    state.physicalName !== physicalNameFor('column', flow.stateFieldId)
+  )
     invalid(`${flow.stateFieldId} is not the order's state column`);
 
-  // ---- no two roles share a physical column on the line
+  // ---- no two roles share a physical column, on the line or on the order
+  const owned = (entity: Entity) => (name: string) =>
+    entity.columns.filter((c) => c.physicalName === name).length +
+    target.relations.filter(
+      (r: Relation) =>
+        r.sourceEntityId === entity.entityId &&
+        r.relationColumn.physicalName === name,
+    ).length;
+  const orderNames = [
+    state.physicalName,
+    ...(host.location.on === 'header'
+      ? [locationLink.relationColumn.physicalName]
+      : []),
+  ];
+  if (
+    new Set(orderNames).size !== orderNames.length ||
+    orderNames.some((name) => owned(order)(name) !== 1)
+  )
+    invalid('two order roles share a physical column');
   const lineNames = [
     parent.relationColumn.physicalName,
     itemLink.relationColumn.physicalName,
@@ -238,16 +295,9 @@ export function resolveReservationOrderLine(
       ? [locationLink.relationColumn.physicalName]
       : []),
   ];
-  const owners = (name: string) =>
-    orderLine.columns.filter((c) => c.physicalName === name).length +
-    target.relations.filter(
-      (r: Relation) =>
-        r.sourceEntityId === orderLine.entityId &&
-        r.relationColumn.physicalName === name,
-    ).length;
   if (
     new Set(lineNames).size !== lineNames.length ||
-    lineNames.some((name) => owners(name) !== 1)
+    lineNames.some((name) => owned(orderLine)(name) !== 1)
   )
     invalid('two line roles share a physical column');
 

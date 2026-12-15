@@ -217,6 +217,24 @@ test('renamed owner order fields resolve to their own compiled columns and links
     ),
   );
   assert.equal(new Set(Object.values(resolved.columns).flat()).size, 6);
+  // Every table is the compiler's own, and the four are distinct.
+  for (const entity of [
+    resolved.order,
+    resolved.orderLine,
+    resolved.item,
+    resolved.location,
+  ])
+    assert.equal(
+      entity.physicalTableName,
+      physicalNameFor('table', entity.entityId),
+    );
+  assert.equal(
+    resolved.columns.state,
+    physicalNameFor(
+      'column',
+      `${NS}:derived_state_field.machine.custom_dispatch_order`,
+    ),
+  );
   assert.deepEqual(resolved.openStates, [
     `${NS}:state.custom_dispatch_order_released`,
   ]);
@@ -371,6 +389,215 @@ test('each conflicting, unscoped or mistyped fact refuses in its own words', asy
             `${NS}:operation.custom_dispatch_order_lines_stock_slip_take`,
         )!.lifecycle = 'retired'),
       /settlement disagrees/u,
+    ],
+    [
+      'item table renamed to the location table',
+      (s) =>
+        (entityOf(s, `${NS}:entity.item`).physicalTableName = entityOf(
+          s,
+          `${NS}:entity.location`,
+        ).physicalTableName),
+      /entity\.item is not stored in its own table/u,
+    ],
+    [
+      'location table renamed to an unused name',
+      (s) =>
+        (entityOf(s, `${NS}:entity.location`).physicalTableName =
+          'nsm_t_elsewhere'),
+      /entity\.location is not stored in its own table/u,
+    ],
+    [
+      'lines stored in the order table',
+      (s) =>
+        (entityOf(s, LINE).physicalTableName = entityOf(
+          s,
+          ORDER,
+        ).physicalTableName),
+      /custom_dispatch_order(?:_lines)? is not stored in its own table/u,
+    ],
+    [
+      'state descriptor pointing at the name column',
+      (s) =>
+        (columnOf(
+          s,
+          ORDER,
+          `${NS}:derived_state_field.machine.custom_dispatch_order`,
+        ).physicalName = columnOf(
+          s,
+          ORDER,
+          `${NS}:field.custom_dispatch_order_name`,
+        ).physicalName),
+      /not the order's state column/u,
+    ],
+    [
+      'name column aliasing the state column',
+      (s) =>
+        (columnOf(
+          s,
+          ORDER,
+          `${NS}:field.custom_dispatch_order_name`,
+        ).physicalName = columnOf(
+          s,
+          ORDER,
+          `${NS}:derived_state_field.machine.custom_dispatch_order`,
+        ).physicalName),
+      /two order roles share a physical column/u,
+    ],
+    [
+      'another line column aliasing the item link',
+      (s) =>
+        (columnOf(s, LINE, fld('dispatch_order_lines_measure')).physicalName =
+          relationOf(
+            s,
+            rel('dispatch_order_lines_product'),
+          ).relationColumn.physicalName),
+      /measure is not a textFieldType/u,
+    ],
+    [
+      'item key without tenant_id on the source',
+      (s) => {
+        const fk = relationOf(
+          s,
+          rel('dispatch_order_lines_product'),
+        ).foreignKey;
+        fk.sourceColumns = fk.sourceColumns.filter((c) => c !== 'tenant_id');
+      },
+      /dispatch_order_lines_product is not a tenant-scoped reference/u,
+    ],
+    [
+      'item key without environment_id on the source',
+      (s) => {
+        const fk = relationOf(
+          s,
+          rel('dispatch_order_lines_product'),
+        ).foreignKey;
+        fk.sourceColumns = fk.sourceColumns.filter(
+          (c) => c !== 'environment_id',
+        );
+      },
+      /dispatch_order_lines_product is not a tenant-scoped reference/u,
+    ],
+    [
+      'item key without tenant_id on the target',
+      (s) => {
+        const fk = relationOf(
+          s,
+          rel('dispatch_order_lines_product'),
+        ).foreignKey;
+        fk.targetColumns = fk.targetColumns.filter((c) => c !== 'tenant_id');
+      },
+      /dispatch_order_lines_product is not a tenant-scoped reference/u,
+    ],
+    [
+      'item key without environment_id on the target',
+      (s) => {
+        const fk = relationOf(
+          s,
+          rel('dispatch_order_lines_product'),
+        ).foreignKey;
+        fk.targetColumns = fk.targetColumns.filter(
+          (c) => c !== 'environment_id',
+        );
+      },
+      /dispatch_order_lines_product is not a tenant-scoped reference/u,
+    ],
+    [
+      'item key without scope on both ends',
+      (s) => {
+        const fk = relationOf(
+          s,
+          rel('dispatch_order_lines_product'),
+        ).foreignKey;
+        fk.sourceColumns = fk.sourceColumns.slice(-1);
+        fk.targetColumns = fk.targetColumns.slice(-1);
+      },
+      /dispatch_order_lines_product is not a tenant-scoped reference/u,
+    ],
+    [
+      'item key renamed',
+      (s) =>
+        (relationOf(
+          s,
+          rel('dispatch_order_lines_product'),
+        ).foreignKey.physicalName = 'nsm_k_elsewhere'),
+      /dispatch_order_lines_product is not a link/u,
+    ],
+    [
+      'location key without tenant_id on the source',
+      (s) => {
+        const fk = relationOf(
+          s,
+          rel('dispatch_order_lines_ship_from'),
+        ).foreignKey;
+        fk.sourceColumns = fk.sourceColumns.filter((c) => c !== 'tenant_id');
+      },
+      /dispatch_order_lines_ship_from is not a tenant-scoped reference/u,
+    ],
+    [
+      'location key without environment_id on the source',
+      (s) => {
+        const fk = relationOf(
+          s,
+          rel('dispatch_order_lines_ship_from'),
+        ).foreignKey;
+        fk.sourceColumns = fk.sourceColumns.filter(
+          (c) => c !== 'environment_id',
+        );
+      },
+      /dispatch_order_lines_ship_from is not a tenant-scoped reference/u,
+    ],
+    [
+      'location key without tenant_id on the target',
+      (s) => {
+        const fk = relationOf(
+          s,
+          rel('dispatch_order_lines_ship_from'),
+        ).foreignKey;
+        fk.targetColumns = fk.targetColumns.filter((c) => c !== 'tenant_id');
+      },
+      /dispatch_order_lines_ship_from is not a tenant-scoped reference/u,
+    ],
+    [
+      'location key without environment_id on the target',
+      (s) => {
+        const fk = relationOf(
+          s,
+          rel('dispatch_order_lines_ship_from'),
+        ).foreignKey;
+        fk.targetColumns = fk.targetColumns.filter(
+          (c) => c !== 'environment_id',
+        );
+      },
+      /dispatch_order_lines_ship_from is not a tenant-scoped reference/u,
+    ],
+    [
+      'location key without scope on both ends',
+      (s) => {
+        const fk = relationOf(
+          s,
+          rel('dispatch_order_lines_ship_from'),
+        ).foreignKey;
+        fk.sourceColumns = fk.sourceColumns.slice(-1);
+        fk.targetColumns = fk.targetColumns.slice(-1);
+      },
+      /dispatch_order_lines_ship_from is not a tenant-scoped reference/u,
+    ],
+    [
+      'location key renamed',
+      (s) =>
+        (relationOf(
+          s,
+          rel('dispatch_order_lines_ship_from'),
+        ).foreignKey.physicalName = 'nsm_k_elsewhere'),
+      /dispatch_order_lines_ship_from is not a link/u,
+    ],
+    [
+      'location made company scoped',
+      (s) =>
+        ((
+          entityOf(s, `${NS}:entity.location`) as { legalEntity?: unknown }
+        ).legalEntity = entityOf(s, ORDER).legalEntity),
+      /dispatch_order_lines_ship_from is not a tenant-scoped reference/u,
     ],
   ];
   for (const [name, breakIt, expected] of cases) {

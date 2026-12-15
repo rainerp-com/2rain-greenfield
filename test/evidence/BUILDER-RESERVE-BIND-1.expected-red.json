@@ -127,6 +127,132 @@
           "expected": "quantity column renamed in storage"
         }
       ]
+    },
+    {
+      "name": "reserve-bind-table",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "Each resolved table is the compiler's own name for its entity.",
+      "original": "entity.physicalTableName !== physicalNameFor('table', entityId) ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "location table renamed to an unused name"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-state",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "The state column is the compiler's own name for the order's state.",
+      "original": "state.physicalName !== physicalNameFor('column', flow.stateFieldId)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "state descriptor pointing at the name column"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-order-alias",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "No other order column may alias the state column.",
+      "original": "orderNames.some((name) => owned(order)(name) !== 1)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "name column aliasing the state column"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-shared",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "Item and Location must be shared by the tenant.",
+      "original": "to.legalEntity !== undefined ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "location made company scoped"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-key-source",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "A shared link's key carries tenant and environment on the line.",
+      "original": "canonicalize(r.foreignKey.sourceColumns) !==",
+      "replacement": "false && canonicalize(r.foreignKey.sourceColumns) !==",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "item key without tenant_id on the source"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-key-target",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "A shared link's key carries tenant and environment on the target.",
+      "original": "canonicalize(['tenant_id', 'environment_id', to.recordIdentity.column])",
+      "replacement": "canonicalize(r.foreignKey.targetColumns)",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "item key without tenant_id on the target"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-key-name",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "A link's key is the compiler's constraint for that relation.",
+      "original": "r.foreignKey.physicalName !==",
+      "replacement": "false && r.foreignKey.physicalName !==",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "item key renamed"
+        }
+      ]
     }
   ]
 }
