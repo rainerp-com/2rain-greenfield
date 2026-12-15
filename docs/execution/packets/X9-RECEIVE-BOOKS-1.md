@@ -1,6 +1,6 @@
 # X9-RECEIVE-BOOKS-1 — Post a priced document receipt to inventory and clearing
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #315](https://github.com/rainerp-com/2rain-greenfield/pull/315) at `f9efe63e4`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49478221234).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49386647949
 
 ## Claims
