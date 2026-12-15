@@ -1,3 +1,7 @@
+import {
+  checkReceiptDisagreements,
+  checkChangedCredit,
+} from './receipt-disagreements.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import {
@@ -330,6 +334,7 @@ export async function checkReceiptHistory(
       ].sort(),
       'the bill lost per-line residual cents',
     );
+    await checkReceiptDisagreements(client, held, () => recheck(drafts.split));
     const undo = await claim(first, true);
     await refuse(
       () => settle(undo, line, '-1', -400, prior, 'CAD', randomUUID()),
@@ -386,6 +391,7 @@ export async function checkReceiptHistory(
       'the locked balance did not restore the final lines',
     );
     const probe = await claim(randomUUID());
+    await checkChangedCredit(client, probe, () => recheck());
     for (const [units, cents, why] of [
       ['5.001', 2000, 'units'],
       ['4', 2001, 'cents'],
