@@ -15,6 +15,7 @@ import type { Pool } from 'pg';
 import {
   canonicalAuthoredProjection,
   parseNormalizedApplicationPackageJson,
+  type NormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import {
   applyCustomizationPatches,
@@ -35,6 +36,7 @@ import {
   hasStockCostInputs,
   staffLineReferenceTargets,
   parseCustomizationPatch,
+  customerCreditRefundPreview,
 } from '@north-star/customization';
 import {
   trustedContextForRequestRuntimeView,
@@ -633,4 +635,38 @@ export function staffFieldPreview(
     }
     return null;
   };
+}
+
+/**
+ * BUILDER-REFUND-STAFF-1: the signed-in preview of a customer credit refund.
+ * The caller passes the active release's definition, read in the same
+ * snapshot as `staffFieldPreview` reads it, and the actor's issued view.
+ * A record type counts as readable only when the actor is eligible for
+ * every list and get query of its picker now (the same rule as the
+ * reference choices above); the refund needs both the credit and its
+ * customer to be readable. The helper grants nothing and saves nothing:
+ * saving goes through the existing draft and staff review, which replays
+ * the refund against the parent (`matchesCustomerCreditRefund`).
+ */
+export async function staffRefundPreview(
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  view: RequestRuntimeView,
+  definition: NormalizedApplicationPackage,
+  request?: unknown,
+) {
+  const authored = canonicalAuthoredProjection(definition) as unknown as Record<
+    string,
+    unknown
+  >;
+  const readable: StaffLineReference[] = [];
+  for (const choice of staffLineReferenceTargets(authored)) {
+    let eligible = choice.queries.length > 0;
+    for (const id of choice.queries)
+      if ((await queries.previewEligibility(view, id, null)) !== 'eligible') {
+        eligible = false;
+        break;
+      }
+    if (eligible) readable.push({ target: choice.target, label: choice.label });
+  }
+  return customerCreditRefundPreview(authored, readable, request);
 }

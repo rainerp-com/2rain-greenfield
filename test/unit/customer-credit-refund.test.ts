@@ -29,6 +29,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { applicationDocument } from '../../packages/customization/src/linked-document-draft.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
+import { staffRefundPreview } from '../../packages/postgres-provider/src/staff-field-preview.js';
 
 type Json = Record<string, unknown>;
 const authored = JSON.parse(
@@ -766,4 +767,132 @@ test('staff review keeps other saved proposals apart from refunds', () => {
     false,
     'the refund matcher accepted a receipt',
   );
+});
+
+// BUILDER-REFUND-STAFF-1: the signed-in preview, under the actor's live reads.
+function gateway(hidden: ReadonlySet<string> = new Set()) {
+  return {
+    async previewEligibility(_view: unknown, queryId: string) {
+      return hidden.has(queryId)
+        ? ('ineligible' as const)
+        : ('eligible' as const);
+    },
+  };
+}
+const issued = {} as Parameters<typeof staffRefundPreview>[1];
+const released = (definition: Json = base) =>
+  normalizeApplicationPackage(definition);
+const queriesOf = (entityId: string) =>
+  staffLineReferenceTargets(base).find((t) => t.target === entityId)!.queries;
+const request = {
+  label: 'Customer refund',
+  credit: receipt,
+  applicationLabel: 'Refund allocation',
+  prefix: 'RF',
+};
+
+test('staff refund preview offers a readable posted credit and shows cash leaving against it', async () => {
+  const ready = await staffRefundPreview(gateway(), issued, released());
+  assert.ok(ready.status === 'ready');
+  assert.deepEqual(
+    ready.choices.map((c) => [c.credit, c.customer]),
+    [[receipt, party]],
+  );
+  const preview = await staffRefundPreview(
+    gateway(),
+    issued,
+    released(),
+    request,
+  );
+  assert.ok(
+    preview.status === 'preview',
+    'staff refund preview refused a readable credit: ' +
+      JSON.stringify(preview),
+  );
+  assert.deepEqual(
+    [
+      preview.refund.entityId,
+      preview.refund.credit,
+      preview.refund.customer,
+      preview.refund.issue,
+    ],
+    [
+      refund,
+      receipt,
+      party,
+      {
+        debitRoleId: 'northstar.ledger:role.receivable',
+        creditRoleId: CASH,
+      },
+    ],
+  );
+  // The previewed change is the one save records and review replays.
+  const next = apply(base, preview.change);
+  assert.deepEqual(checkCustomerCreditRefund(next, refund).status, 'ready');
+  const saved = pinCompiledPostings(
+    patch(preview.change),
+    normalizeApplicationPackage(next),
+  );
+  assert.ok(matchesCustomerCreditRefund(base, saved));
+});
+
+test('staff refund preview refuses hidden, altered and stale choices', async () => {
+  for (const [what, hidden] of [
+    ['an unreadable credit', queriesOf(receipt)],
+    ['an unreadable customer', queriesOf(party)],
+    ['a credit with one unreadable query', queriesOf(receipt).slice(-1)],
+  ] as const) {
+    const result = await staffRefundPreview(
+      gateway(new Set(hidden)),
+      issued,
+      released(),
+      request,
+    );
+    assert.equal(
+      result.status,
+      'invalid',
+      'staff refund preview accepted ' + what,
+    );
+    assert.deepEqual(result.choices, [], 'staff refund preview listed ' + what);
+  }
+  for (const [what, altered] of [
+    ['an extra term', { ...request, customer: 'northstar.app:entity.item' }],
+    ['a missing term', { label: request.label, credit: receipt, prefix: 'RF' }],
+    ['a non-text prefix', { ...request, prefix: 7 }],
+    ['the invoice as the credit', { ...request, credit: invoice }],
+    [
+      'an unknown credit',
+      { ...request, credit: 'northstar.app:entity.custom_nothing' },
+    ],
+    ['a taken name', { ...request, label: 'Customer receipt' }],
+    ['an invalid prefix', { ...request, prefix: 'rf' }],
+    ['a list', [request]],
+    ['nothing', null],
+  ] as const)
+    assert.equal(
+      (await staffRefundPreview(gateway(), issued, released(), altered)).status,
+      'invalid',
+      'staff refund preview accepted ' + what,
+    );
+  const unposted = structuredClone(base) as Json & { openItemPostings: Json[] };
+  unposted.openItemPostings = unposted.openItemPostings.filter(
+    (rule) => rule.openItemEntityId !== receipt,
+  );
+  const refunded = apply(base, savedRefund().saved);
+  for (const [what, definition] of [
+    ['a credit that no longer posts', unposted],
+    ['a refund already released', refunded],
+  ] as const)
+    assert.equal(
+      (
+        await staffRefundPreview(
+          gateway(),
+          issued,
+          released(definition),
+          request,
+        )
+      ).status,
+      'invalid',
+      'staff refund preview accepted ' + what,
+    );
 });

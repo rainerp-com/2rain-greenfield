@@ -524,3 +524,132 @@ export function matchesCustomerCreditRefund(
   );
   return !!pinned && isDeepStrictEqual(pinned, patch);
 }
+
+/** The four choices a signed-in author makes; nothing else is read. */
+export interface CustomerCreditRefundRequest {
+  readonly label: string;
+  readonly credit: string;
+  readonly applicationLabel: string;
+  readonly prefix: string;
+}
+
+export type CustomerCreditRefundPreview =
+  | {
+      readonly status: 'ready';
+      readonly choices: readonly CustomerCreditChoice[];
+    }
+  | {
+      readonly status: 'invalid';
+      readonly choices: readonly CustomerCreditChoice[];
+      readonly reason: string;
+    }
+  | {
+      readonly status: 'preview';
+      readonly choices: readonly CustomerCreditChoice[];
+      /** The change a save records (the service pins its posting). */
+      readonly change: {
+        readonly kind: 'changeSet';
+        readonly patches: unknown[];
+      };
+      readonly refund: {
+        readonly entityId: string;
+        readonly label: string;
+        readonly applicationEntityId: string;
+        readonly applicationLabel: string;
+        readonly prefix: string;
+        /** The credit the refund draws on; the application's source. */
+        readonly credit: string;
+        readonly creditLabel: string;
+        readonly customer: string;
+        readonly customerLabel: string;
+        /** Issuing the refund books Dr receivable / Cr cash: cash leaves. */
+        readonly issue: {
+          readonly debitRoleId: 'northstar.ledger:role.receivable';
+          readonly creditRoleId: typeof CASH;
+        };
+      };
+    };
+
+const REQUEST_KEYS = ['applicationLabel', 'credit', 'label', 'prefix'];
+
+/**
+ * BUILDER-REFUND-STAFF-1: the staff preview of a refund. `readable` is the
+ * caller's list of record types the signed-in actor can read now (both the
+ * credit and its customer must be on it). Altered input, a credit the actor
+ * cannot see or that is no longer eligible, and a refund the definition
+ * cannot hold all return `invalid`; a preview is offered only when the
+ * change applies, binds as a cash refund of that credit, and would pass
+ * staff review replay against the same definition.
+ */
+export function customerCreditRefundPreview(
+  authored: unknown,
+  readable: readonly StaffLineReference[],
+  request?: unknown,
+): CustomerCreditRefundPreview {
+  const choices = customerCreditRefundTargets(authored, readable);
+  if (request === undefined) return { status: 'ready', choices };
+  const invalid = (reason: string) =>
+    ({ status: 'invalid', choices, reason }) as const;
+  const input = request as Record<string, unknown> | null;
+  if (
+    !input ||
+    typeof input !== 'object' ||
+    Array.isArray(input) ||
+    Object.keys(input).sort().join() !== REQUEST_KEYS.join() ||
+    REQUEST_KEYS.some((key) => typeof input[key] !== 'string')
+  )
+    return invalid('Choose the credit, the two names and the number prefix.');
+  const { label, credit, applicationLabel, prefix } =
+    input as unknown as CustomerCreditRefundRequest;
+  const chosen = choices.find((choice) => choice.credit === credit);
+  if (!chosen) return invalid('This credit is not one you can refund here.');
+  const drafted = draftCustomerCreditRefund(authored, label, {
+    credit,
+    applicationLabel,
+    prefix,
+  });
+  if (drafted.status !== 'drafted') return invalid(drafted.reason);
+  const parsed = parseCustomizationPatch(drafted.change);
+  if (parsed.status !== 'parsed') return invalid('The refund does not parse.');
+  const recorded = preparePatchForRecording(parsed.patch);
+  const applied = applyCustomizationPatches(
+    authored as Record<string, unknown>,
+    [recorded],
+    undefined,
+    true,
+  );
+  if (applied.status !== 'applied')
+    return invalid('The refund does not apply.');
+  const check = checkCustomerCreditRefund(applied.authored, drafted.refund);
+  const reviewed = pinCompiledPostings(
+    recorded,
+    normalizeApplicationPackage(applied.authored),
+  );
+  if (
+    check.status !== 'ready' ||
+    check.customer !== chosen.customer ||
+    !check.credits.includes(credit) ||
+    !matchesCustomerCreditRefund(authored, reviewed)
+  )
+    return invalid('The refund would not pass review.');
+  return {
+    status: 'preview',
+    choices,
+    change: drafted.change,
+    refund: {
+      entityId: drafted.refund,
+      label: label.trim(),
+      applicationEntityId: drafted.application,
+      applicationLabel: applicationLabel.trim(),
+      prefix,
+      credit,
+      creditLabel: chosen.label,
+      customer: chosen.customer,
+      customerLabel: chosen.customerLabel,
+      issue: {
+        debitRoleId: 'northstar.ledger:role.receivable',
+        creditRoleId: CASH,
+      },
+    },
+  };
+}
