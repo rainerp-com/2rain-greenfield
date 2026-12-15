@@ -1972,3 +1972,185 @@ test('charge product references follow the priced receipt and remain required on
     'accepted a product link to another type',
   );
 });
+
+test('a payable posting can bind the product, receipt and stored quantity without authorizing issue', () => {
+  const ns = 'northstar.app:';
+  const { receiptSource, billDraft, revision } = pricedChargeSetup();
+  assert.ok(billDraft.kind === 'changeSet');
+  const post = billDraft.patches.find(
+    (m) => m.kind === 'declareOpenItemPosting',
+  );
+  assert.ok(post);
+  const line = ns + 'entity.custom_supplier_bill_lines';
+  const product = ns + 'relation.custom_supplier_bill_lines_goods';
+  const stockLines = {
+    itemFieldId: product,
+    receiptLink: ns + 'relation.custom_supplier_bill_lines_delivery',
+    quantityFieldId: ns + 'field.custom_supplier_bill_lines_billed',
+  };
+  const goods = {
+    kind: 'addLink',
+    entity: line,
+    label: 'Goods',
+    target: ns + 'entity.item',
+    required: true,
+  };
+  const create = (role: unknown, link = goods) =>
+    customization.preparePatchForRecording(
+      customization.CustomizationPatchSchema.parse({
+        kind: 'changeSet',
+        patches: [...billDraft.patches.filter((m) => m !== post), link, role],
+      }),
+    );
+  const attempt = (patch: ReturnType<typeof create>) =>
+    customization.applyCustomizationPatches(
+      receiptSource,
+      [patch],
+      undefined,
+      true,
+    );
+  assert.equal(
+    customization.OpenItemPostingChoiceSchema.safeParse({ ...post, stockLines })
+      .success,
+    false,
+    'offered unlisted stock columns to the role chooser',
+  );
+  const choice = { ...post, stockLines };
+  const patch = create(choice);
+  const applied = attempt(patch);
+  assert.ok(
+    applied.status === 'applied',
+    JSON.stringify(applied.status === 'applied' ? [] : applied),
+  );
+  const model = normalizeApplicationPackage(
+    applied.authored as V6AuthoredApplicationPackage,
+  );
+  assert.ok(model.languageVersion === 'v6');
+  const rule = model.openItemPostings?.find(
+    (r) => r.openItemEntityId === post.entity,
+  );
+  assert.deepEqual(
+    rule?.counterRole.stockLines,
+    stockLines,
+    'lost stock classification during authoring',
+  );
+  assert.notEqual(
+    rule?.id,
+    revision.openItemPostings?.find((r) => r.openItemEntityId === post.entity)
+      ?.id,
+    'stock binding reused the unguarded posting ID',
+  );
+  assert.equal(
+    revision.openItemPostings?.find((r) => r.openItemEntityId === post.entity)
+      ?.id,
+    ns +
+      'posting.custom_4a3cc9779bc0669ff38c51e17ddd56b05bace71cc9ce5032ae321f4fb22050e9',
+    'ordinary bill ID changed',
+  );
+  assert.ok(patch.kind === 'changeSet');
+  const credit = {
+    ...patch,
+    patches: patch.patches.map((m) =>
+      m.kind === 'declareOpenItem' ? { ...m, side: 'credit' as const } : m,
+    ),
+  };
+  assert.notEqual(
+    attempt(credit).status,
+    'applied',
+    'allowed stock on a credit',
+  );
+  const pinned = customization.pinCompiledPostings(patch, model);
+  assert.ok(pinned && pinned.kind === 'changeSet');
+  assert.equal(attempt(pinned).status, 'applied');
+  const unguarded = {
+    ...pinned,
+    patches: pinned.patches.map((m) => {
+      if (m.kind !== 'declareOpenItemPosting') return m;
+      const { stockLines: removed, ...plain } = m;
+      assert.ok(removed);
+      return plain;
+    }),
+  };
+  assert.notEqual(
+    attempt(unguarded).status,
+    'applied',
+    'replay stripped the stock binding',
+  );
+  const terms = customization.renderReleaseDiff({
+    diff: { changes: [] } as never,
+    storage: [],
+    from: normalizeApplicationPackage(
+      receiptSource,
+    ) as unknown as customization.DiffDefinition,
+    to: model as unknown as customization.DiffDefinition,
+  }).text;
+  assert.ok(
+    terms.includes(
+      'Companies using stock accounting cannot post stock lines to Expense.',
+    ),
+    'approval hid the stock restriction',
+  );
+  assert.ok(
+    terms.includes(
+      'Supplier bill uses "Goods" for the product, "Delivery" for the receipt and "Billed" for the quantity.',
+    ),
+    'approval lost the stock columns',
+  );
+  assert.ok(
+    !terms.includes('Supplier bill posts to Expense.'),
+    'approval promised unconditional expense posting',
+  );
+  const compiled = compileOpenItems(
+    applied.authored,
+    customization.customPermissionBindings(applied.authored),
+  );
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(compiled.status === 'compiled' ? [] : compiled.diagnostics),
+  );
+  const refuse = (reason: string, opts: unknown, link = goods) => {
+    assert.notEqual(attempt(create(opts, link)).status, 'applied', reason);
+  };
+  refuse('allowed an asset instead of the guarded expense', {
+    ...choice,
+    defaultRoleId: 'northstar.ledger:role.fixed_asset',
+    allowedRoleIds: ['northstar.ledger:role.fixed_asset'],
+  });
+  refuse("accepted another line table's quantity", {
+    ...choice,
+    stockLines: {
+      ...stockLines,
+      quantityFieldId: ns + 'field.custom_intake_lines_quantity',
+    },
+  });
+  refuse("accepted another line table's product", {
+    ...choice,
+    stockLines: {
+      ...stockLines,
+      itemFieldId: ns + 'relation.custom_intake_lines_material',
+    },
+  });
+  refuse('allowed a different product type', choice, {
+    ...goods,
+    target: ns + 'entity.party',
+  });
+  refuse('allowed an optional stock link', choice, {
+    ...goods,
+    required: false,
+  });
+  refuse('accepted an order as a receipt', {
+    ...choice,
+    stockLines: {
+      ...stockLines,
+      receiptLink: ns + 'relation.custom_supplier_bill_lines_request',
+    },
+  });
+  refuse('accepted the unit price as quantity', {
+    ...choice,
+    stockLines: {
+      ...stockLines,
+      quantityFieldId: ns + 'field.custom_supplier_bill_lines_price',
+    },
+  });
+});

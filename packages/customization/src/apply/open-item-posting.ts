@@ -1,3 +1,8 @@
+import {
+  CanonicalModelError,
+  postedDeliveryPath,
+} from '@north-star/canonical-model';
+import { catalogDefinition } from '../document-generation-draft.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
   postingRoleLabel,
@@ -15,9 +20,66 @@ import {
   tierBoundary,
 } from './shared.js';
 
+type PostingPatch = Extract<
+  SingleCustomizationPatch,
+  { kind: 'declareOpenItemPosting' }
+>;
+
+// The expense guard reads real line links. Do not let an unrelated
+// reference or an arbitrary price masquerade as a receipt or its quantity.
+function stockLineMatches(
+  authored: Json,
+  line: string,
+  stock: NonNullable<PostingPatch['stockLines']>,
+) {
+  let model;
+  try {
+    model = catalogDefinition(authored);
+  } catch (error) {
+    if (error instanceof CanonicalModelError) return false;
+    throw error;
+  }
+  if (model.languageVersion !== 'v6') return false;
+  const link = (id: string) =>
+    model.relations.find(
+      (r) =>
+        r.relationId === id &&
+        r.sourceEntity.targetId === line &&
+        r.lifecycle === 'active' &&
+        r.required &&
+        r.ownership === 'reference' &&
+        r.cardinality === 'manyToOne',
+    );
+  const receipt = link(stock.receiptLink);
+  const item = link(stock.itemFieldId);
+  if (!receipt || !item || receipt === item) return false;
+  const path = postedDeliveryPath(model, receipt.targetEntity.targetId);
+  if (!path) return false;
+  const product = model.relations.find(
+    (r) => r.relationId === path.deliveryItemRelationId,
+  );
+  if (product?.targetEntity.targetId !== item.targetEntity.targetId)
+    return false;
+  const quantity = model.fields.find(
+    (f) =>
+      f.fieldId === stock.quantityFieldId &&
+      f.entity.targetId === line &&
+      f.lifecycle === 'active' &&
+      f.presence === 'required',
+  )?.fieldType;
+  return (
+    quantity?.kind === 'exactDecimalFieldType' &&
+    quantity.precision === 29 &&
+    quantity.scale === 9 &&
+    !model.derivedDecimals?.some((d) => d.fieldId === stock.quantityFieldId) &&
+    !model.rollups?.some((d) => d.fieldId === stock.quantityFieldId) &&
+    !model.derivedTotals?.some((d) => d.fieldId === stock.quantityFieldId)
+  );
+}
+
 export function declareOpenItemPosting(
   authored: Json,
-  patch: Extract<SingleCustomizationPatch, { kind: 'declareOpenItemPosting' }>,
+  patch: PostingPatch,
   previous: readonly SingleCustomizationPatch[],
 ): Outcome | null {
   const entity = patch.entity;
@@ -56,6 +118,22 @@ export function declareOpenItemPosting(
     return reject(
       'Use only the default role unless lines choose among at least two roles.',
     );
+  if (patch.stockLines) {
+    if (
+      shape.direction !== 'payable' ||
+      shape.side !== 'debit' ||
+      !shape.lineEntityId ||
+      defaultRoleId !== 'northstar.ledger:role.expense' ||
+      lineChoosesAccount
+    )
+      return reject(
+        'Stock lines require a payable bill with a single Expense role.',
+      );
+    if (!stockLineMatches(authored, shape.lineEntityId, patch.stockLines))
+      return reject(
+        'Choose the required product and receipt links and a stored quantity on these bill lines.',
+      );
+  }
   const rules = (authored.openItemPostings ?? []) as Json[];
   const id = postingRuleId(patch);
   if (patch.shape && patch.shape.ruleId !== id)
@@ -121,6 +199,7 @@ export function declareOpenItemPosting(
         defaultRoleId,
         allowedRoleIds: [...allowedRoleIds].sort(),
         ...(lineRoleFieldId ? { lineRoleFieldId } : {}),
+        ...(patch.stockLines ? { stockLines: { ...patch.stockLines } } : {}),
       },
     },
   ];

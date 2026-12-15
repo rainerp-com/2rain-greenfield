@@ -226,6 +226,8 @@ export function pricedChargeSetup(flow: 'incoming' | 'staff' = 'incoming') {
   assert.ok(path);
   const { authored, revision } = pricedCharge(routed.authored, path);
   return {
+    receiptSource: routed.authored,
+    billDraft: supplierBill('linkOnly', path),
     authored,
     revision,
     rule: chargeRule(revision, path),

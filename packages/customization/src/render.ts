@@ -140,6 +140,13 @@ export interface DiffDefinition extends LayoutDefinition {
           defaultRoleId: string;
           allowedRoleIds: readonly string[];
           lineRoleFieldId?: string | undefined;
+          stockLines?:
+            | {
+                itemFieldId: string;
+                quantityFieldId: string;
+                receiptLink: string;
+              }
+            | undefined;
         };
       }[]
     | undefined;
@@ -631,6 +638,19 @@ export function renderReleaseDiff(input: {
   for (const rule of to.openItemPostings ?? []) {
     if (from.openItemPostings?.some((old) => old.id === rule.id)) continue;
     const roles = rule.counterRole;
+    if (
+      roles.stockLines &&
+      roles.defaultRoleId === 'northstar.ledger:role.expense' &&
+      !roles.lineRoleFieldId
+    ) {
+      const label = relationLabels(to);
+      const stock = roles.stockLines;
+      lines.push(
+        `${entityLabel(to, rule.openItemEntityId)} uses "${label(stock.itemFieldId)}" for the product, "${label(stock.receiptLink)}" for the receipt and "${fieldLabel(to, stock.quantityFieldId)}" for the quantity.`,
+        'The default account is Expense. Companies using stock accounting cannot post stock lines to Expense.',
+      );
+      continue;
+    }
     const other = roles.allowedRoleIds
       .filter((r) => r !== roles.defaultRoleId)
       .map(postingRoleLabel);

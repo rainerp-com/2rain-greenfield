@@ -82,6 +82,9 @@ export function postingRuleId(choice: {
   defaultRoleId: string;
   allowedRoleIds: readonly string[];
   lineChoosesAccount?: boolean | undefined;
+  stockLines?:
+    | { itemFieldId: string; quantityFieldId: string; receiptLink: string }
+    | undefined;
 }) {
   const digest = createHash('sha256')
     .update(
@@ -90,6 +93,14 @@ export function postingRuleId(choice: {
         choice.defaultRoleId,
         [...choice.allowedRoleIds].sort(),
         choice.lineChoosesAccount === true,
+        // Keep historical rule IDs byte-identical for ordinary postings.
+        ...(choice.stockLines
+          ? [
+              choice.stockLines.itemFieldId,
+              choice.stockLines.quantityFieldId,
+              choice.stockLines.receiptLink,
+            ]
+          : []),
       ]),
     )
     .digest('hex');
