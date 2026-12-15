@@ -2441,6 +2441,21 @@ function lineStockSentences(
   for (const operation of to.operations ?? []) {
     const block = operation.documentPosting as Json | undefined;
     if (
+      block?.bindingVersion === 'documentStock/v4' &&
+      block.effect === 'receive' &&
+      !(from.operations ?? []).some(
+        (o) => o.operationId === operation.operationId,
+      )
+    ) {
+      const header = (block.header as Json).entity;
+      const label =
+        to.entities.find((e) => e.entityId === header)?.label ?? header;
+      out.push(
+        `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location without a cost or journal entry.`,
+      );
+      continue;
+    }
+    if (
       block?.bindingVersion !== 'documentStock/v3' ||
       block.effect !== 'issue' ||
       (from.operations ?? []).some(
@@ -2459,6 +2474,15 @@ function lineStockSentences(
       to.entities.find((entity) => entity.entityId === hostId)?.label ?? hostId,
     );
     const takeLabel = String(take.label);
+    const limit = ((take.lineStock as Json).host as Json).limitPerSlip;
+    if (limit) {
+      const label = String(
+        to.fields?.find((f) => f.fieldId === limit)?.label ?? limit,
+      );
+      out.push(
+        `Each slip takes up to "${label}" from each line of "${host}", never more than the quantity remaining. Enter a positive limit. Returning a slip puts back its full quantity.`,
+      );
+    }
     const guarded = (to.stateMachines ?? []).some(
       (machine) => (machine.entity as Json).targetId === hostId,
     );

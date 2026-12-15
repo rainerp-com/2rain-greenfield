@@ -196,7 +196,8 @@ export class DocumentStockExecutor {
         id: l.id,
         item: l.itemId,
         unit: l.unitId,
-        quantity: binding.original ? l.quantity : '-' + l.quantity,
+        quantity:
+          binding.block.effect === 'issue' ? '-' + l.quantity : l.quantity,
         effectiveAt: image.effectiveAt,
         recordedAt,
         sourceType: 'documentStock',
@@ -243,9 +244,11 @@ export class DocumentStockExecutor {
         },
       },
       summary:
-        (image.original
-          ? `Return all stock from issue ${image.original.record} effective ${image.effectiveAt}`
-          : 'Issue stock effective ' + image.effectiveAt) +
+        (binding.block.effect === 'receive'
+          ? 'Receive stock without a cost effective ' + image.effectiveAt
+          : image.original
+            ? `Return all stock from issue ${image.original.record} effective ${image.effectiveAt}`
+            : 'Issue stock effective ' + image.effectiveAt) +
         (valued?.stockJournal
           ? (image.original
               ? '. Restore inventory and reverse the original cost of sales.'
@@ -386,6 +389,9 @@ export class DocumentStockExecutor {
         p.image.digest,
         channel,
         JSON.stringify({
+          ...(p.binding.block.effect === 'receive' && {
+            effect: p.binding.block.effect,
+          }),
           ...(p.image.original
             ? {
                 originalTransaction: p.image.original.transaction,

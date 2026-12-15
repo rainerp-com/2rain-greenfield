@@ -91,6 +91,8 @@ export const DeclareLineStockSchema = z.strictObject({
   item: id,
   /** Line number field: the quantity, in the item's base unit. */
   quantity: id,
+  /** Maximum to prepare from each individual line on one slip. */
+  limitPerSlip: id.optional(),
   /** Optional line field naming the unit; a unit that is not the item's base unit refuses. */
   unit: id.optional(),
   /** Where stock comes from: a link to a Location on the line or on the record. */

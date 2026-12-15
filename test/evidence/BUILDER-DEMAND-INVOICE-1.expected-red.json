@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "BUILDER-DEMAND-INVOICE-1",
+  "entries": [
+    {
+      "name": "order-bill-amount",
+      "claim": "Use the selected money column when two are available.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "t.amount === amount,",
+      "replacement": "t.amount.endsWith('_discount') && t.amount !== amount,",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a demand document bills only the chosen money column into a new receivable"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a demand document bills only the chosen money column into a new receivable",
+          "expected": "the invoice used another money column"
+        }
+      ]
+    },
+    {
+      "name": "order-bill-posting",
+      "claim": "Require the entire saved posting declaration to match the one reconstructed from the proposal.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "return !!pinned && isDeepStrictEqual(pinned, patch);",
+      "replacement": "return !!pinned && (isDeepStrictEqual(pinned, patch) || isDeepStrictEqual(expected, patch));",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a demand document bills only the chosen money column into a new receivable"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a demand document bills only the chosen money column into a new receivable",
+          "expected": "accepted a missing posting pin"
+        }
+      ]
+    },
+    {
+      "name": "order-bill-prefix",
+      "claim": "Use the owner's invoice prefix even when another one would also be valid.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "numbering: { prefix },",
+      "replacement": "numbering: { prefix: prefix === 'CB' ? 'AB' : prefix },",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a demand document bills only the chosen money column into a new receivable"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a demand document bills only the chosen money column into a new receivable",
+          "expected": "the invoice ignored the chosen number prefix"
+        }
+      ]
+    },
+    {
+      "name": "order-bill-decision",
+      "claim": "Carry the selected amount through save and submit.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "type=\"hidden\" name=\"previewInvoiceAmount\" value=\"${invoiceAmount}\"",
+      "replacement": "type=\"hidden\" name=\"previewInvoiceAmount\" value=\"\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder offers full line billing for combined demand with a header link and a money field"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder offers full line billing for combined demand with a header link and a money field",
+          "expected": "the decision lost the invoice amount field"
+        }
+      ]
+    }
+  ]
+}

@@ -16,6 +16,7 @@ import { promisify } from 'node:util';
 import type pg from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import {
   fulfillmentBinding,
   fulfillmentColumn,
@@ -23,7 +24,10 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as qi,
 } from '../../packages/postgres-provider/src/fulfillment.js';
-import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
 import {
   COMPANY,
   NS,
@@ -58,13 +62,13 @@ interface Report {
   readonly integrity: { consistentSubjectIds: readonly string[] };
 }
 
-async function draftSeven(world: AgentWorld) {
+async function draftSeven(world: AgentWorld, orderPrice = '3.25') {
   const { notebook: item, calgary: location, cascade } = ids();
   const instant = new Date().toISOString();
   const po = await purchaseOrder(
     world,
     cascade,
-    [{ item, quantity: '7', price: '3.25' }],
+    [{ item, quantity: '7', price: orderPrice }],
     true,
     location,
   );
@@ -136,6 +140,66 @@ async function checkOnHand(world: AgentWorld, expected: string) {
       }),
   );
   assert.equal(canonical(String(onHand.value.value)), expected);
+}
+
+// The two operator views must agree with the posted cost even though the
+// order price is different and the supplied receipt columns no longer exist.
+function costViewReader(world: AgentWorld) {
+  return (local: string, recordId: string) =>
+    world.runtime.entry.run(
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+      async (view) => {
+        const query = registeredSemanticQueryFromPinnedView(view, q(local));
+        assert.ok(query?.legalEntityScope);
+        const result = await world.runtime.queryGateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: query.queryId,
+          arguments: {
+            recordId,
+            includeArchived: false,
+            [query.legalEntityScope.operand.parameterId]: COMPANY,
+          },
+        });
+        assert.equal(result.records.length, 1);
+        assert.equal(result.records[0]!.recordId, recordId);
+        return result.records[0]!.values;
+      },
+    );
+}
+
+async function checkReceiptCostViews(world: AgentWorld, order: string) {
+  const read = costViewReader(world);
+  const value = await read('inventory_value_get', ids().notebook);
+  assert.equal(
+    value[NS + ':metric.inventory_value'],
+    'CAD 22.75',
+    'inventory valuation lost the released receipt cost',
+  );
+  assert.equal(value[NS + ':metric.on_hand'], '7');
+  assert.equal(value[NS + ':metric.average_cost'], 'CAD 3.25');
+  assert.equal(value[NS + ':metric.unvalued_quantity'], '0');
+  const draft = await world.create(
+    'vendor_bill',
+    {
+      state: NS + ':option.vendor_bill_state_draft',
+      bill_date: new Date().toISOString(),
+      supplier_total: '22.75',
+      supplier_invoice_number: null,
+    },
+    { order },
+  );
+  const comparison = await read('bill_comparison_get', draft.recordId).catch(
+    (cause: unknown) => {
+      throw new Error('comparison could not follow the configured order line', {
+        cause,
+      });
+    },
+  );
+  assert.match(
+    String(comparison[NS + ':metric.receipt_prices']),
+    /receipt CAD 3\.25, PO CAD 3$/u,
+    'bill comparison lost the released receipt cost',
+  );
 }
 
 async function reconcile(world: AgentWorld): Promise<Report> {
@@ -341,7 +405,10 @@ test(
 
 import { randomUUID } from 'node:crypto';
 import { singleTransitionApplication } from '../helpers/application-before-stock-count-workflow.js';
-import { configuredOrderSource } from '../helpers/configured-order-source.js';
+import {
+  configuredOrderSource,
+  customReceiptOrigin,
+} from '../helpers/configured-order-source.js';
 
 test(
   'released order actions receive, reserve and ship once under new IDs and reconcile',
@@ -356,16 +423,25 @@ test(
 );
 
 // Submit the authored IDs through the same mediated gateway as the supplied
-// fields. The order lines, reservation, links and all other fields are unchanged.
-function createWithRenamedFields(world: AgentWorld): AgentWorld['create'] {
+// fields. Only the linked variant remaps the receipt's source order line.
+function createWithRenamedFields(
+  world: AgentWorld,
+  selection: 'renamed' | 'linked',
+): AgentWorld['create'] {
   return async (local, values, relations = {}, recordId = randomUUID()) => {
-    if (local !== 'goods_receipt_line' && local !== 'shipment_line')
+    if (
+      local !== 'goods_receipt_line' &&
+      (selection === 'linked' || local !== 'shipment_line')
+    )
       return world.create(local, values, relations, recordId);
     const side = local === 'goods_receipt_line' ? 'inbound' : 'outbound';
     const fields: Record<string, string> = {
       item_id: `${NS}:field.custom_${side}_resource`,
       unit_id: `${NS}:field.custom_${side}_measure`,
       quantity: `${NS}:field.custom_${side}_amount`,
+      ...(selection === 'linked' && {
+        unit_cost: `${NS}:field.custom_received_rate`,
+      }),
     };
     const result = await world.invoke(`${local}_create`, {
       recordId,
@@ -378,7 +454,9 @@ function createWithRenamedFields(world: AgentWorld): AgentWorld['create'] {
       ),
       relations: Object.fromEntries(
         Object.entries(relations).map(([name, value]) => [
-          `${NS}:relation.${local}_${name}`,
+          selection === 'linked' && name === 'order_line'
+            ? customReceiptOrigin
+            : `${NS}:relation.${local}_${name}`,
           value,
         ]),
       ),
@@ -388,7 +466,9 @@ function createWithRenamedFields(world: AgentWorld): AgentWorld['create'] {
     for (const [slot, field] of Object.entries(fields)) {
       const observed: unknown = result.readBack.values[field];
       assert.equal(
-        slot === 'quantity' ? canonical(String(observed)) : observed,
+        slot === 'quantity' || (slot === 'unit_cost' && observed !== null)
+          ? canonical(String(observed))
+          : observed,
         values[slot],
         field,
       );
@@ -435,7 +515,7 @@ function configuredStockCycle(lineFields: 'supplied' | 'renamed') {
             ...world,
             create:
               lineFields === 'renamed'
-                ? createWithRenamedFields(world)
+                ? createWithRenamedFields(world, lineFields)
                 : world.create,
             async invoke(local, input, options) {
               const name = names.get(local);
@@ -991,7 +1071,12 @@ test(
   'released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing',
   { timeout: 900_000 },
   async () => {
-    const source = configuredOrderSource(true);
+    const source = configuredOrderSource(true, 'linked');
+    assert.ok(
+      !JSON.stringify(source).includes(
+        NS + ':relation.goods_receipt_line_order_line',
+      ),
+    );
     source.operations.find(
       (op) => op.operationId === NS + ':operation.custom_step_6',
     )!.stockBinding = {
@@ -1014,12 +1099,16 @@ test(
           tenantSlug: 'receipt-books',
         });
         try {
-          const world = worldOver(
+          const base = worldOver(
             app.runtime,
             String(connection.database),
             databaseUrl,
             'receipt-books',
           );
+          const world = {
+            ...base,
+            create: createWithRenamedFields(base, 'linked'),
+          };
           const { tenantId, environmentId } = world.runtime.identity;
           const db = await pool.connect();
           try {
@@ -1068,7 +1157,24 @@ test(
             );
             await designate(costOfSales);
             await designate(costOfSales);
-            const { input, order, orderLine } = await draftSeven(world);
+            // The order price must not substitute for the actual cost on the
+            // receipt. Only the renamed CAD 3.25 rate yields CAD 22.75.
+            const { input, order, orderLine } = await draftSeven(world, '3');
+            const assertStoredOrigin = async (receiptId: string) => {
+              const lineTable = qi(
+                physicalNameFor('table', NS + ':entity.goods_receipt_line'),
+              );
+              const link = (id: string) =>
+                qi(physicalNameFor('column', id + '/target-record-id'));
+              const stored = await db.query(
+                `SELECT ${link(customReceiptOrigin)} AS origin
+                   FROM north_star_module.${lineTable}
+                  WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3
+                    AND ${link(NS + ':relation.goods_receipt_line_receipt')}=$4 AND archived_at IS NULL`,
+                [tenantId, environmentId, COMPANY, receiptId],
+              );
+              assert.deepEqual(stored.rows, [{ origin: orderLine }]);
+            };
             const postOnce = async (
               command: typeof input,
               operation = 'custom_step_0',
@@ -1095,8 +1201,13 @@ test(
                 },
               ]);
             };
-            await postOnce(input);
+            await assert.doesNotReject(
+              postOnce(input),
+              'receipt post or replay lost the selected cost',
+            );
             await checkOnHand(world, '7');
+            await assertStoredOrigin(input.recordId);
+            await checkReceiptCostViews(world, order);
             const stored = await db.query(
               `SELECT l.account_id, l.side, l.amount::text AS amount
           FROM platform.inventory_movement_facts m
@@ -1188,6 +1299,7 @@ test(
               expectedRevision: current.revision,
             });
             await checkOnHand(world, '0');
+            await assertStoredOrigin(reversal.recordId);
             // Join the exact inverse to the original transaction and retired
             // clearing entitlement. A zero net journal alone cannot prove either.
             const reversed = await db.query(
@@ -1236,6 +1348,50 @@ test(
                 difference: '0',
               },
             ]);
+
+            // A live supplier bill with a nonzero charge forces valuation to
+            // follow the receipt's own order line. A draft alone skips this join.
+            const charged = await draftSeven({
+              ...world,
+              create: (local, values, ...rest) =>
+                world.create(
+                  local,
+                  local === 'purchase_order'
+                    ? { ...values, freight_amount: '7' }
+                    : values,
+                  ...rest,
+                ),
+            });
+            await postOnce(charged.input);
+            const bill = await world.create(
+              'vendor_bill',
+              {
+                state: NS + ':option.vendor_bill_state_draft',
+                bill_date: new Date().toISOString(),
+                supplier_total: '29.75',
+                supplier_invoice_number: 'FREIGHT-' + randomUUID(),
+              },
+              { order: charged.order },
+            );
+            const billed = await world.invoke('vendor_bill_post', {
+              recordId: bill.recordId,
+              expectedRevision: bill.revision,
+            });
+            assert.equal(billed.outcome, 'succeeded');
+            const landed = await costViewReader(world)(
+              'inventory_value_get',
+              ids().notebook,
+            ).catch((cause: unknown) => {
+              throw new Error(
+                'valuation could not follow the configured order line',
+                { cause },
+              );
+            });
+            assert.equal(
+              landed[NS + ':metric.landed_cost_coverage'],
+              'Operational estimate · Allocated by actual receipt value',
+            );
+            assert.equal(landed[NS + ':metric.inventory_value'], 'CAD 29.75');
           } finally {
             db.release(true);
           }

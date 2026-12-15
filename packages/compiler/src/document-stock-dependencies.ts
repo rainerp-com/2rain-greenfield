@@ -1,10 +1,20 @@
+import {
+  orderStockFieldId,
+  orderStockLines,
+} from '../../canonical-model/src/order-action.js';
 import inputs from '../../canonical-model/src/stock-cost-inputs.json' with { type: 'json' };
-import { stockDocumentMembers } from '../../canonical-model/src/inventory-document-posting.js';
+import {
+  stockDocumentMembers,
+  stockReceiveMembers,
+} from '../../canonical-model/src/inventory-document-posting.js';
 import {
   canonicalizeAndHash,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
-import { DocumentPostingBinding } from '../../canonical-model/src/document-posting-schema.js';
+import {
+  DocumentPostingBinding,
+  STOCK_RECEIVE_BINDING_VERSION,
+} from '../../canonical-model/src/document-posting-schema.js';
 
 const access = {
   extends: 'ffd4e9f6103b5c6053c39b62fe64e69dd255cb0c86cfd349ae465ab25179b3d3',
@@ -56,7 +66,17 @@ export const DOCUMENT_VALUED_DEPENDENCY_ROOT = canonicalizeAndHash({
   inputs,
 }).contentHash;
 
+const receiveAccess = {
+  extends: DOCUMENT_VALUED_DEPENDENCY_ROOT,
+  version: 8,
+  read: valuedAccess.read,
+  write: [...valuedAccess.write, 'unpricedInflow'],
+} as const;
+export const DOCUMENT_RECEIVE_DEPENDENCY_ROOT =
+  canonicalizeAndHash(receiveAccess).contentHash;
+
 export function costReads(revision: VersionedNormalizedApplicationPackage) {
+  const lines = orderStockLines(revision);
   const model = revision.queries.find(
     (q) =>
       q.lifecycle === 'active' &&
@@ -65,8 +85,8 @@ export function costReads(revision: VersionedNormalizedApplicationPackage) {
   );
   return Object.values(inputs.sources).map(({ family, fields }) => {
     const entityId = revision.package.namespace + ':entity.' + family;
-    const operands = Object.values(fields).map(
-      (field) => revision.package.namespace + ':field.' + family + '_' + field,
+    const operands = Object.values(fields).map((field) =>
+      orderStockFieldId(lines, revision.package.namespace, family, field),
     );
     const ref =
       model && 'readModel' in model
@@ -130,7 +150,7 @@ export function documentStockDependencies(
       'documentPosting' in original &&
       DocumentPostingBinding.safeParse(original.documentPosting);
     const issue =
-      b.effect === 'issue'
+      b.effect !== 'return'
         ? b
         : parsed &&
             parsed.success &&
@@ -164,7 +184,12 @@ export function documentStockDependencies(
       const permission =
         query &&
         revision.permissions.find(
-          (p) => p.permissionId === query.permission.targetId,
+          (p) =>
+            p.permissionId === query.permission.targetId &&
+            (b.effect !== 'receive' ||
+              (p.lifecycle === 'active' &&
+                p.action === 'read' &&
+                p.resource.targetId === entityId)),
         );
       return {
         entityId: entityId ?? null,
@@ -198,6 +223,23 @@ export function documentStockDependencies(
     }
     return [{ operationId: operation.operationId, block: b, reads }];
   });
+  if (
+    operations.some(
+      (o) => o.block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION,
+    )
+  ) {
+    const ns = revision.package.namespace;
+    const m = inputs.sources.movements;
+    return {
+      ...receiveAccess,
+      dependencySetRoot: DOCUMENT_RECEIVE_DEPENDENCY_ROOT,
+      members: {
+        ...stockReceiveMembers(ns),
+        reversalField: ns + ':field.' + m.family + '_' + m.fields.reversal,
+      },
+      operations,
+    };
+  }
   if (operations.some((o) => o.block.bindingVersion === 'documentStock/v3')) {
     const ns = revision.package.namespace;
     const m = inputs.sources.movements;

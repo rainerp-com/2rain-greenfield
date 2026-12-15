@@ -237,6 +237,36 @@ export interface DeclaredListRenderData {
   readonly state: DeclaredListState;
 }
 
+export interface StaffChainChoice {
+  readonly target: string;
+  readonly nextLabel: string;
+}
+export interface StaffChainTarget {
+  readonly target: string;
+  readonly label: string;
+  readonly sourceLabel: string;
+}
+export interface StaffReceiptChoice {
+  readonly target: string;
+  readonly applicationLabel: string;
+  readonly prefix: string;
+}
+export interface StaffPayableChoice extends StaffReceiptChoice {
+  readonly paymentLabel: string;
+  readonly paymentPrefix: string;
+}
+export interface StaffReceiptTarget {
+  readonly target: string;
+  readonly label: string;
+  readonly customerLabel: string;
+}
+
+export interface StaffInvoiceChoice {
+  readonly label: string;
+  readonly amountLabel: string;
+  readonly prefix: string;
+}
+
 export type SurfaceDataRenderState =
   | { readonly status: 'UNBOUND' }
   | {
@@ -251,9 +281,19 @@ export type SurfaceDataRenderState =
         readonly stockCostAvailable?: true;
         readonly plans?: readonly StaffStockPlan[];
         readonly referenceChoices?: readonly StaffLineReference[];
+        readonly chainChoices?: readonly StaffChainTarget[];
+        readonly chain?: StaffChainChoice;
+        readonly receiptChoices?: readonly StaffReceiptTarget[];
+        readonly receipt?: StaffReceiptChoice;
+        readonly payableChoices?: readonly StaffLineReference[];
+        readonly payable?: StaffPayableChoice;
         readonly document?: {
           readonly stock?: true | 'withCost' | StaffStockPlan;
           readonly progressLabel?: string;
+          readonly progressRateLabel?: string;
+          readonly progressBaseUnit?: true;
+          readonly stockLimitLabel?: string;
+          readonly invoice?: StaffInvoiceChoice;
           readonly headerReference?: StaffLineReference;
           readonly reference?: StaffLineReference;
           readonly linesLabel: string;
@@ -1928,6 +1968,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     label,
     document,
     referenceChoices = [],
+    chainChoices = [],
+    chain,
+    payableChoices = [],
+    payable,
+    receiptChoices = [],
+    receipt,
     stockAvailable,
     stockCostAvailable,
     plans = [],
@@ -1939,6 +1985,47 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   } = data.fieldPreview;
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
+  const invoiceTarget = receiptChoices.find(
+    (choice) => choice.target === receipt?.target,
+  );
+  const applicationName = escapeHtml(
+    payable?.applicationLabel ?? receipt?.applicationLabel ?? '',
+  );
+  const suppliers = payableChoices.filter(
+    (choice) => choice.target === payable?.target,
+  );
+  const supplier = suppliers.length === 1 ? suppliers[0] : undefined;
+  const billPrefix = escapeHtml(payable?.prefix ?? '');
+  const paymentName = escapeHtml(payable?.paymentLabel ?? '');
+  const paymentPrefix = escapeHtml(payable?.paymentPrefix ?? '');
+  const payableTerms =
+    payable && supplier && !invalid
+      ? `<p>Use <strong>${escapeHtml(supplier.label)}</strong> for the supplier on both records. Enter each expense bill manually in <strong>${name}</strong> with number prefix <strong>${billPrefix}</strong>. Issuing a bill debits expense and credits payables.</p>` +
+        `<p>Record a payment in <strong>${paymentName}</strong> with number prefix <strong>${paymentPrefix}</strong>. Issuing a payment debits payables and credits cash. Apply it to a bill separately using <strong>${applicationName}</strong>. The company, supplier and currency must match.</p>` +
+        '<p>These records do not move stock, match orders or transfer money through a bank.</p>'
+      : '';
+  const receiptPrefix = escapeHtml(receipt?.prefix ?? '');
+  const receiptTerms =
+    receipt && invoiceTarget && !invalid
+      ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a receipt debits undeposited funds and credits receivables.</p>` +
+        `<p>Apply the payment to <strong>${escapeHtml(invoiceTarget.label)}</strong> in a separate step using <strong>${applicationName}</strong>. The company, customer and currency must match. Publishing this design does not record a payment.</p>`
+      : '';
+  const selected = chainChoices.filter(
+    (choice) => choice.target === chain?.target,
+  );
+  const progressTarget = selected.length === 1 ? selected[0] : undefined;
+  const nextName = escapeHtml(chain?.nextLabel ?? '');
+  const chainTerms =
+    chain && progressTarget && !invalid
+      ? `<p>For each <strong>${escapeHtml(progressTarget.sourceLabel)}</strong> line, subtract quantities confirmed in <strong>${name}</strong> from those confirmed in <strong>${escapeHtml(progressTarget.label)}</strong>.</p>` +
+        `<p>Staff can confirm up to the remaining quantity in <strong>${nextName}</strong>. Both new record types use the original line and its unit. They track quantities only and do not change stock, money or the plan.</p>`
+      : '';
+  const standalone = chain || payable || receipt;
+  const standaloneTerms = chain
+    ? chainTerms
+    : payable
+      ? payableTerms
+      : receiptTerms;
   const typeName = previewTypeLabels[fieldType].toLowerCase();
   const requiredValue = fieldType === 'exactDecimal';
   const target = escapeHtml(entityLabel);
@@ -1957,11 +2044,13 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const referenceName = escapeHtml(reference?.label ?? '');
   const referenceType = linkType(reference);
   const stock = document?.stock;
+  const receiving = stock === 'receive';
   const valuedPlan = stock === 'demandAndTakeWithCost';
   const combined = stock === 'demandAndTake' || valuedPlan;
   const planning = stock === 'supply' || stock === 'demand' || combined;
-  const stockTitle =
-    stock === 'supply'
+  const stockTitle = receiving
+    ? 'Receive stock'
+    : stock === 'supply'
       ? 'Plan incoming stock'
       : stock === 'demand'
         ? 'Plan outgoing stock'
@@ -1975,22 +2064,48 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const combinedEffect = valuedPlan
     ? costReview
     : 'It changes quantities only. No journal entry is created.';
-  const stockTerms = planning
-    ? `Each <strong>${referenceName}</strong> line counts its ${combined ? 'remaining' : 'full'} <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. ` +
-      (combined
-        ? `Confirm a separate slip to take stock from <strong>${target}</strong>. The slip can be prepared in any state. ${combinedEffect} A confirmed issue reduces the commitment. A confirmed full return restores demand only while the record is Open. Neither action changes the record’s status. Close or cancel the record to remove any remaining demand.`
-        : 'Close or cancel the record to remove its full quantity. This changes planning only. It does not reserve or move stock.')
-    : `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
-      'Confirm each slip to take from stock. Saving the record never moves stock automatically. You can prepare a full return from a confirmed slip. Stock comes back only after a separate confirmation. ' +
-      (stock === 'withCost'
-        ? costReview
-        : 'This changes quantities only. No journal entry is created.');
+  const stockTerms = receiving
+    ? `Link the receipt to <strong>${headerName}</strong> and enter Received at. On each line, choose <strong>${referenceName}</strong> and Stock location, then enter a positive <strong>${value}</strong> and the item’s base Unit. ` +
+      'Mark ready locks the draft. Confirm Receive stock to set the status to Received. This adds each quantity at its line’s Stock location without a cost. No journal entry is created. Companies using stock accounting cannot post this receipt.'
+    : planning
+      ? `Each <strong>${referenceName}</strong> line counts its ${combined ? 'remaining' : 'full'} <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. ` +
+        (combined
+          ? `Confirm a separate slip to take stock from <strong>${target}</strong>. The slip can be prepared in any state. ${combinedEffect} A confirmed issue reduces the commitment. A confirmed full return restores demand only while the record is Open. Neither action changes the record’s status. Close or cancel the record to remove any remaining demand.`
+          : 'Close or cancel the record to remove its full quantity. This changes planning only. It does not reserve or move stock.')
+      : `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
+        'Confirm each slip to take from stock. Saving the record never moves stock automatically. You can prepare a full return from a confirmed slip. Stock comes back only after a separate confirmation. ' +
+        (stock === 'withCost'
+          ? costReview
+          : 'This changes quantities only. No journal entry is created.');
+  const invoice = document?.invoice;
+  const invoiceName = escapeHtml(invoice?.label ?? '');
+  const invoiceAmount = escapeHtml(invoice?.amountLabel ?? '');
+  const invoicePrefix = escapeHtml(invoice?.prefix ?? '');
+  const invoiceTerms = invoice
+    ? `<p>The customer invoice <strong>${invoiceName}</strong> uses number prefix <strong>${invoicePrefix}</strong>, the <strong>${headerName}</strong> header link and the record’s currency. It uses the full original <strong>${invoiceAmount}</strong> on each unbilled line, even after a partial stock issue. New lines can be billed later. Zero amounts are skipped. Negative amounts block billing. Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment.</p>`
+    : '';
+  const stockLimitName = escapeHtml(document?.stockLimitLabel ?? '');
+  const stockLimitTerms = stockLimitName
+    ? `<p>Each line requires a positive decimal in <strong>${stockLimitName}</strong>. Each slip takes up to that amount from each line, capped at the quantity still needed. Prepare another slip for the remainder. A return puts back the entire selected slip.</p>`
+    : '';
   const progressName = escapeHtml(document?.progressLabel ?? '');
+  const progressBaseUnit = document?.progressBaseUnit === true;
+  const progressRateName = escapeHtml(document?.progressRateLabel ?? '');
+  const progressRateTerms = progressRateName
+    ? `<p>Enter Currency on each progress record and <strong>${progressRateName}</strong> on each entry. Both are required. The unit rate accepts up to 38 digits, including up to 18 decimal places. Recording a rate does not compare prices, post money or move stock.</p>`
+    : '';
   const progressTerms = progressName
-    ? `<p>Add a required Unit code to each plan line. Create <strong>${progressName}</strong> with a name and entries for Origin, Quantity and Unit. Confirm counts each entry against the linked line’s ${value} in the same unit. Reopen restores that quantity. This tracks progress separately from the plan status. It does not reduce the stock projection or post stock or money.</p>`
+    ? `<p>Add a required Unit code to each plan line. Create <strong>${progressName}</strong> with a name and entries for Origin, Quantity and Unit. Confirm counts each entry against the linked line’s ${value} in the same unit. Reopen restores that quantity. This tracks progress separately from the plan status. It does not reduce the stock projection or post stock or money.</p>` +
+      (progressBaseUnit
+        ? '<p>When you enter or change a quantity or unit on a plan line, use a positive quantity and the linked item’s base unit.</p>'
+        : '') +
+      progressRateTerms
     : '';
   const stockSummary = stock
-    ? `<p><strong>${stockTitle}.</strong> ${stockTerms}</p>` + progressTerms
+    ? `<p><strong>${stockTitle}.</strong> ${stockTerms}</p>` +
+      invoiceTerms +
+      stockLimitTerms +
+      progressTerms
     : '';
   const requiredFields = columns
     .filter((column) => column.label.trim())
@@ -2019,6 +2134,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       }
       return '<p class="panel" role="status">Preview only. Nothing is saved or published.</p>';
     case 'selection':
+      if (standalone)
+        return standaloneTerms
+          ? `<section class="panel"><h2>${chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
+          : '';
       if (document && label && !invalid)
         return (
           `<section class="panel"><h2>${name}</h2><dl class="record-fields">` +
@@ -2027,6 +2146,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             ? '<div><dt>Currency</dt><dd>Required for all money fields</dd></div>'
             : '') +
           `<div><dt>${target}</dt><dd>Required link</dd></div>` +
+          (receiving
+            ? '<div><dt>Received at</dt><dd>Required date and time</dd></div>'
+            : '') +
           (headerReference
             ? `<div><dt>${headerName}</dt><dd>Required link to ${headerType}</dd></div>`
             : '') +
@@ -2038,6 +2160,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           (reference
             ? `<div><dt>${referenceName}</dt><dd>Required link to ${referenceType}</dd></div>`
             : '') +
+          (receiving
+            ? '<div><dt>Unit</dt><dd>Required base unit</dd></div><div><dt>Stock location</dt><dd>Required stock destination</dd></div>'
+            : '') +
+          (stockLimitName
+            ? `<div><dt>${stockLimitName}</dt><dd>Required positive decimal</dd></div>`
+            : '') +
           requiredFields
             .map(
               (column) =>
@@ -2046,7 +2174,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             .join('') +
           '</dl>' +
           (stock
-            ? `<h3>${stockTitle}</h3><p>${stockTerms}</p>` + progressTerms
+            ? `<h3>${stockTitle}</h3><p>${stockTerms}</p>` +
+              invoiceTerms +
+              stockLimitTerms +
+              progressTerms
             : '') +
           '</section>'
         );
@@ -2078,6 +2209,55 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           )
           .join('');
       const previewBase = `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">`;
+      const chainForm = chainChoices.length
+        ? `<form method="post">${previewBase}` +
+          '<p>Choose a progress record. Staff can give back quantities and use the balance in a later step. Neither action moves stock or money.</p>' +
+          '<label>Confirmed progress<select name="previewChainTarget" required><option value="">Choose a progress type</option>' +
+          chainChoices
+            .map(
+              (choice) =>
+                `<option value="${escapeHtml(choice.target)}"${choice.target === chain?.target ? ' selected' : ''}>${escapeHtml(choice.label)} · ${escapeHtml(choice.sourceLabel)}</option>`,
+            )
+            .join('') +
+          '</select></label>' +
+          `<label>Record name for quantities given back<input name="previewLabel" maxlength="80" required value="${chain ? name : ''}"></label>` +
+          `<label>Record name for the next step<input name="previewChainNext" maxlength="80" required value="${nextName}"></label>` +
+          '<button type="submit">Preview follow-up quantities</button></form>'
+        : '';
+      const payableForm = payableChoices.length
+        ? `<form method="post">${previewBase}` +
+          '<p>Record expenses and payments separately. This does not receive stock, match an order or send money.</p>' +
+          '<label>Supplier record type<select name="previewPayableTarget" required><option value="">Choose a supplier type</option>' +
+          payableChoices
+            .map(
+              (choice) =>
+                `<option value="${escapeHtml(choice.target)}"${choice.target === payable?.target ? ' selected' : ''}>${escapeHtml(choice.label)}</option>`,
+            )
+            .join('') +
+          '</select></label>' +
+          `<label>Bill record name<input name="previewLabel" maxlength="80" required value="${payable ? name : ''}"></label>` +
+          `<label>Bill number prefix<input name="previewBillPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${billPrefix}"></label>` +
+          `<label>Payment record name<input name="previewPayment" maxlength="80" required value="${paymentName}"></label>` +
+          `<label>Payment number prefix<input name="previewPaymentPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${paymentPrefix}"></label>` +
+          '<p>Choose different prefixes of up to eight uppercase letters or digits. Start each with a letter.</p>' +
+          `<label>Payment application record name<input name="previewAllocation" maxlength="80" required value="${applicationName}"></label>` +
+          '<button type="submit">Preview bills and payments</button></form>'
+        : '';
+      const receiptForm = receiptChoices.length
+        ? `<form method="post">${previewBase}` +
+          `<label>Receipt record name<input name="previewLabel" maxlength="80" required value="${receipt ? name : ''}"></label>` +
+          '<label>Invoice type<select name="previewReceiptTarget" required><option value="">Choose an invoice type</option>' +
+          receiptChoices
+            .map(
+              (choice) =>
+                `<option value="${escapeHtml(choice.target)}"${choice.target === receipt?.target ? ' selected' : ''}>${escapeHtml(choice.label)} · ${escapeHtml(choice.customerLabel)}</option>`,
+            )
+            .join('') +
+          '</select></label>' +
+          `<label>Receipt number prefix<input name="previewReceiptPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${receiptPrefix}"></label>` +
+          `<label>Payment application record name<input name="previewApplication" maxlength="80" required value="${applicationName}"></label>` +
+          '<button type="submit">Preview receipt</button></form>'
+        : '';
       const fieldForm =
         '<h2>New field</h2>' +
         `<form method="post">${previewBase}` +
@@ -2100,6 +2280,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 (stockCostAvailable
                   ? `<option value="valued"${stock === 'withCost' ? ' selected' : ''}>Take stock · Moving average cost</option>`
                   : '') +
+                (plans.includes('receive') && requiredValue && headerReference
+                  ? `<option value="receive"${receiving ? ' selected' : ''}>Receive stock · Quantity only</option>`
+                  : '') +
                 (plans.includes('supply')
                   ? `<option value="supply"${stock === 'supply' ? ' selected' : ''}>Plan incoming stock · On order</option>`
                   : '') +
@@ -2115,19 +2298,63 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 '</select></label>'
               : `<label><input type="checkbox" name="previewStock" value="take"${stock ? ' checked' : ''}> Take from stock</label>`) +
             (stock ? `<p>${stockTerms}</p>` : '') +
+            (combined && headerReference && money
+              ? '<details class="draft-more"' +
+                (invoice ? ' open' : '') +
+                '><summary>Customer invoice (optional)</summary>' +
+                '<p>Fill in all three fields to bill each unbilled line at its full amount, regardless of stock issues. Zero amounts are skipped. Negative amounts block billing. Leave all three blank to skip invoicing.</p>' +
+                `<label>Invoice record name<input name="previewInvoice" maxlength="80" value="${invoiceName}"></label>` +
+                '<label>Invoice amount per line<select name="previewInvoiceAmount"><option value="">Choose a money field</option>' +
+                requiredFields
+                  .filter((column) => column.format === 'money')
+                  .map(
+                    (column) =>
+                      `<option value="${column.name}"${column.name === invoiceAmount ? ' selected' : ''}>${column.name}</option>`,
+                  )
+                  .join('') +
+                '</select></label>' +
+                `<label>Invoice number prefix<input name="previewInvoicePrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${invoicePrefix}"></label>` +
+                '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p></details>'
+              : '') +
+            (combined && requiredValue
+              ? `<label>Limit per slip (optional field name)<input name="previewStockLimit" maxlength="80" value="${stockLimitName}"></label><p>Name a field to set a maximum quantity per line on each slip. Leave blank to take the full remaining quantity.</p>`
+              : '') +
             (planning && !combined && requiredValue
-              ? `<label>Progress record name (optional)<input name="previewProgress" maxlength="80" value="${progressName}"></label><p>To track partial quantities, name a second record type. This adds a required Unit code to the plan lines.</p>`
+              ? `<label>Progress record name (optional)<input name="previewProgress" maxlength="80" value="${progressName}"></label><p>To track partial quantities, name a second record type. This adds a required Unit code to the plan lines.</p>` +
+                `<label><input type="checkbox" name="previewProgressBaseUnit" value="yes"${progressBaseUnit ? ' checked' : ''}> Require a positive quantity in the linked item’s base unit</label><p>Name a progress record above to use this check.</p>` +
+                `<label>Unit rate field on progress entries (optional)<input name="previewProgressRate" maxlength="80" value="${progressRateName}"></label><p>Name a progress record above to add a rate. Staff enter a currency on that record and a unit rate on every entry.</p>`
               : '') +
             '<p>Preview again after changing this choice.</p>'
           : referenceChoices.length
-            ? '<p>Preview the record to see whether its lines can take from stock.</p>'
+            ? '<p>Preview the record to see whether its lines can take from stock. To receive stock, link a company record in the header and an item on each line, then choose a required decimal quantity.</p>'
             : '') +
         '<button type="submit">Preview record</button></form>';
       const reviewedType =
+        (chain
+          ? `<input type="hidden" name="previewChainTarget" value="${escapeHtml(chain.target)}"><input type="hidden" name="previewChainNext" value="${nextName}">`
+          : '') +
+        (payable
+          ? `<input type="hidden" name="previewPayableTarget" value="${escapeHtml(payable.target)}"><input type="hidden" name="previewBillPrefix" value="${billPrefix}"><input type="hidden" name="previewPayment" value="${paymentName}"><input type="hidden" name="previewPaymentPrefix" value="${paymentPrefix}"><input type="hidden" name="previewAllocation" value="${applicationName}">`
+          : '') +
+        (receipt
+          ? `<input type="hidden" name="previewReceiptTarget" value="${escapeHtml(receipt.target)}"><input type="hidden" name="previewReceiptPrefix" value="${receiptPrefix}"><input type="hidden" name="previewApplication" value="${applicationName}">`
+          : '') +
+        (invoice
+          ? `<input type="hidden" name="previewInvoice" value="${invoiceName}"><input type="hidden" name="previewInvoiceAmount" value="${invoiceAmount}"><input type="hidden" name="previewInvoicePrefix" value="${invoicePrefix}">`
+          : '') +
+        (stockLimitName
+          ? `<input type="hidden" name="previewStockLimit" value="${stockLimitName}">`
+          : '') +
+        (progressName && progressBaseUnit
+          ? '<input type="hidden" name="previewProgressBaseUnit" value="yes">'
+          : '') +
+        (progressName && progressRateName
+          ? `<input type="hidden" name="previewProgressRate" value="${progressRateName}">`
+          : '') +
         (progressName
           ? `<input type="hidden" name="previewProgress" value="${progressName}">`
           : '') +
-        (planning
+        (planning || receiving
           ? `<input type="hidden" name="previewStock" value="${stock}">`
           : stock === 'withCost'
             ? '<input type="hidden" name="previewStock" value="valued">'
@@ -2150,48 +2377,83 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           )
           .join('') +
         `<input type="hidden" name="previewType" value="${escapeHtml(fieldType)}">`;
-      const summary = document
-        ? `<strong>${name}</strong> linked to ${target}` +
-          (headerReference
-            ? ` and a required ${headerName} link to ${headerType} on each record`
-            : '') +
-          (money
-            ? ' and a required Currency field for all money amounts'
-            : '') +
-          ` with ${lines} and ${requiredValue ? 'required ' : ''}${value} (${typeName})` +
-          (requiredFields.length
-            ? ' plus required fields ' +
-              requiredFields.map((column) => column.name).join(', ')
-            : '') +
-          (reference
-            ? ` and a required ${referenceName} link to ${referenceType} on each line`
-            : '')
-        : `<strong>${name}</strong> (${typeName})`;
+      const summary = chain
+        ? `<strong>${name}</strong> and <strong>${nextName}</strong>`
+        : payable
+          ? `the expense bill <strong>${name}</strong> and payment <strong>${paymentName}</strong>`
+          : receipt
+            ? `the receipt <strong>${name}</strong>`
+            : document
+              ? `<strong>${name}</strong> linked to ${target}` +
+                (headerReference
+                  ? ` and a required ${headerName} link to ${headerType} on each record`
+                  : '') +
+                (money
+                  ? ' and a required Currency field for all money amounts'
+                  : '') +
+                ` with ${lines} and ${requiredValue ? 'required ' : ''}${value} (${typeName})` +
+                (requiredFields.length
+                  ? ' plus required fields ' +
+                    requiredFields.map((column) => column.name).join(', ')
+                  : '') +
+                (reference
+                  ? ` and a required ${referenceName} link to ${referenceType} on each line`
+                  : '')
+              : `<strong>${name}</strong> (${typeName})`;
       return (
         '<aside class="panel">' +
-        (invalid ? diagnostic({ code: 'FIELD_PREVIEW_INVALID' }) : '') +
+        (invalid
+          ? chain
+            ? '<p role="alert">Choose an available progress type and two different, unused record names.</p>'
+            : payable
+              ? '<p role="alert">Check the supplier type. Choose three distinct, unused record names and different bill and payment prefixes.</p>'
+              : receipt
+                ? '<p role="alert">Check that the invoice type is available and choose two distinct, unused record names.</p>'
+                : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
+          : '') +
         (invalid && document
           ? '<p>Check the record type and line table names too. Choose a new record type name and give each field a different name. Description and Line number are already in use.</p>'
           : '') +
-        (document
-          ? '<h2>New record with lines</h2>' + documentForm
-          : fieldForm) +
-        (!document && !label
-          ? `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>`
+        (chain
+          ? '<h2>Follow-up quantities</h2>' + chainForm
+          : payable
+            ? '<h2>New supplier bills and payments</h2>' + payableForm
+            : receipt
+              ? '<h2>New customer receipt</h2>' + receiptForm
+              : document
+                ? '<h2>New record with lines</h2>' + documentForm
+                : fieldForm) +
+        (!standalone && !document && !label
+          ? `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>` +
+            (payableForm
+              ? `<details class="draft-more"><summary>New supplier bills and payments</summary>${payableForm}</details>`
+              : '') +
+            (receiptForm
+              ? `<details class="draft-more"><summary>New customer receipt</summary>${receiptForm}</details>`
+              : '') +
+            (chainForm
+              ? `<details class="draft-more"><summary>Follow-up quantities</summary>${chainForm}</details>`
+              : '')
           : '') +
-        (offer
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${stockSummary}<button type="submit">Save draft</button></form>`
+        (offer && (!standalone || standaloneTerms)
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${stockSummary}${standaloneTerms}<button type="submit">Save draft</button></form>`
           : '') +
-        (reviewOffer && (outcome === 'saved' || outcome === 'reused')
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${stockSummary}<button type="submit">Send for review</button></form>`
+        (reviewOffer &&
+        (!standalone || standaloneTerms) &&
+        (outcome === 'saved' || outcome === 'reused')
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${stockSummary}${standaloneTerms}<button type="submit">Send for review</button></form>`
           : '') +
         '</aside>' +
-        (document
+        (document || standalone
           ? '<p class="panel">Open Customize on a larger screen to edit the record type.</p>'
           : '<p class="panel">Open Customize on a larger screen to edit the field.</p>')
       );
     }
     case 'publishDiff':
+      if (standalone)
+        return standaloneTerms
+          ? `<section class="panel"><h2>Proposed change</h2>${standaloneTerms}</section>`
+          : '';
       if (document)
         return label && !invalid
           ? `<section class="panel"><h2>Proposed change</h2><p>Create ${name} with a required name and a required link to ${target}. Add the ${lines} table with a line number, required description and ${requiredValue ? 'required' : 'optional'} ${value} (${typeName}) on each line.</p>` +

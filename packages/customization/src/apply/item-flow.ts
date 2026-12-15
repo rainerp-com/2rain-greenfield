@@ -17,7 +17,16 @@
  * it (`joinItemFlowStates`): a record moved into it is never silently
  * dropped from Committed or On order.
  */
+import { customizationTargets } from '../targets.js';
 import {
+  fieldComparisonValidationDraft,
+  literalValidationDraft,
+} from '../validation-draft.js';
+import { addValidation } from './validation.js';
+import { catalogDefinition } from '../document-generation-draft.js';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  CanonicalModelError,
   ITEM_FLOW_LIMIT,
   lineStockBindings,
   stockSettlementRead,
@@ -276,7 +285,120 @@ export function declareItemFlow(
     );
     if (refused) return refused;
   }
+  if (patch.baseUnitField !== undefined) {
+    const problem = requireBaseQuantity(authored, work, lineEntityId, {
+      item: patch.item,
+      quantity: patch.quantity,
+      baseUnitField: patch.baseUnitField,
+    });
+    if (problem) return problem;
+  }
   for (const key of Object.keys(work)) authored[key] = work[key];
+  return null;
+}
+
+/** The same item and quantity must pass both before planning and before
+ * posting. Author the rule while the draft's line fields can still change. */
+export function requireBaseQuantity(
+  authored: Json,
+  work: Json,
+  lineEntityId: string,
+  patch: { item: string; quantity: string; baseUnitField: string },
+): Outcome | null {
+  const fields = list(authored, 'fields');
+  const item = list(authored, 'relations').find(
+    (r) => r.relationId === patch.item,
+  );
+  const message =
+    'Choose a required unit field and an item link on these lines.';
+  const field = fields.find((f) => f.fieldId === patch.baseUnitField);
+  if (
+    !active(item) ||
+    !active(field) ||
+    field.presence !== 'required' ||
+    item.required !== true ||
+    targetOf(field.entity) !== lineEntityId ||
+    (field.fieldType as Json)?.kind !== 'textFieldType'
+  )
+    return invalid(message);
+  let definition;
+  try {
+    definition = catalogDefinition(authored);
+  } catch (error) {
+    if (error instanceof CanonicalModelError) return invalid(message);
+    throw error;
+  }
+  const target = customizationTargets(
+    definition as unknown as Parameters<typeof customizationTargets>[0],
+  ).validationTargets?.find((v) => v.entityId === lineEntityId);
+  const writes = new Set(
+    definition.operations
+      .filter((op) => target?.operationIds.includes(op.operationId))
+      .map((op) => op.effect.kind),
+  );
+  const baseUnit =
+    String(targetOf(item.targetEntity)).replace(':entity.', ':field.') +
+    '_base_unit';
+  if (
+    !target ||
+    !writes.has('createRecordEffect') ||
+    !writes.has('updateRecordEffect') ||
+    !target.fields.some((f) => f.fieldId === patch.baseUnitField) ||
+    !target.relatedFields?.some(
+      (f) => f.relationId === patch.item && f.fieldId === baseUnit,
+    )
+  )
+    return invalid(message);
+  const quantity = target.fields.find((f) => f.fieldId === patch.quantity);
+  if (
+    !quantity ||
+    !['decimal', 'integer'].includes(quantity.valueType.kind) ||
+    fields.find((f) => f.fieldId === patch.quantity)?.presence !== 'required'
+  )
+    return invalid(message);
+  // Recheck the unit when the quantity changes, including a valid change
+  // from one positive quantity to another in the same unit.
+  const feedback =
+    "Enter a positive quantity in the selected item's base unit.";
+  const minimum = literalValidationDraft(target, {
+    fieldId: patch.quantity,
+    check: 'minimum',
+    limit: '0',
+    message: feedback,
+  }).rule.predicate;
+  if (minimum.kind !== 'comparison') return invalid(message);
+  const comparison = fieldComparisonValidationDraft(target, {
+    fieldId: patch.baseUnitField,
+    relationId: patch.item,
+    otherFieldId: baseUnit,
+    operator: 'equal',
+    message: feedback,
+  });
+  const check: typeof comparison = {
+    ...comparison,
+    rule: {
+      ...comparison.rule,
+      fieldAnchors: [patch.baseUnitField, patch.quantity],
+      predicate: {
+        kind: 'all',
+        schemaVersion: comparison.rule.schemaVersion,
+        terms: [
+          comparison.rule.predicate,
+          { ...minimum, operator: 'greaterThan' },
+        ],
+      },
+    },
+  };
+  // A flow can be updated in place. Reuse only an identical generated rule.
+  if (
+    work.formulaRules === undefined ||
+    !list(work, 'formulaRules').some((rule) =>
+      isDeepStrictEqual(rule, check.rule),
+    )
+  ) {
+    const refused = addValidation(work, check);
+    if (refused) return refused;
+  }
   return null;
 }
 

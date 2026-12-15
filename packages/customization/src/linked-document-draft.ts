@@ -2,6 +2,9 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   type V6AuthoredApplicationPackage,
   COMPANY_ACCESS_INDEX,
+  isOpenItemIssue,
+  bindOpenItems,
+  normalizeApplicationPackage,
 } from '@north-star/canonical-model';
 import {
   isStaffLineValueType,
@@ -13,8 +16,15 @@ import {
   type StaffStockPlan,
   type StaffLineReference,
 } from '../../canonical-model/src/record-members.js';
+import {
+  catalogDefinition,
+  draftLineBilling,
+  lineBillingKey,
+  lineBillingTargets,
+} from './document-generation-draft.js';
 import { isLineEntity, linkTarget } from './apply/editor.js';
 import {
+  isTenantId,
   lineTableEntityId,
   slug,
   recordTypeEntityId,
@@ -24,6 +34,7 @@ import { applyCustomizationPatches } from './apply.js';
 import { lineStockTargets, draftLineStock } from './line-stock-draft.js';
 import {
   parseCustomizationPatch,
+  pinCompiledPostings,
   preparePatchForRecording,
   type CustomizationPatch,
 } from './patch.js';
@@ -167,6 +178,14 @@ export function draftLinkedDocument(
     readonly reference?: StaffLineReference;
     readonly stock?: true | 'withCost' | StaffStockPlan;
     readonly progressLabel?: string;
+    readonly progressRateLabel?: string;
+    readonly progressBaseUnit?: true;
+    readonly stockLimitLabel?: string;
+    readonly invoice?: {
+      readonly label: string;
+      readonly amountLabel: string;
+      readonly prefix: string;
+    };
   },
   // Existing proposals predate the return panel. Replaying them must not
   // add a surface the original approval never showed.
@@ -194,7 +213,55 @@ export function draftLinkedDocument(
   const parent = base.entities.find((entity) => entity?.entityId === target);
   if (!parent?.label || (parent.lifecycle ?? 'active') !== 'active')
     return null;
-  const { headerReference, progressLabel } = document;
+  const { headerReference, progressLabel, stockLimitLabel, invoice } = document;
+  const rate = document.progressRateLabel;
+  if (
+    document.progressBaseUnit !== undefined &&
+    (document.progressBaseUnit !== true || !progressLabel)
+  )
+    return null;
+  if (
+    rate !== undefined &&
+    (!progressLabel ||
+      typeof rate !== 'string' ||
+      !rate.trim() ||
+      rate.length > 80 ||
+      ['unit', 'quantity', 'line_number', 'parent', 'origin'].includes(
+        slug(rate.trim()),
+      ))
+  )
+    return null;
+  if (
+    invoice !== undefined &&
+    (!invoice ||
+      !headerReference ||
+      (document.stock !== 'demandAndTake' &&
+        document.stock !== 'demandAndTakeWithCost') ||
+      Object.keys(invoice).some(
+        (key) => !['label', 'amountLabel', 'prefix'].includes(key),
+      ) ||
+      typeof invoice.label !== 'string' ||
+      !invoice.label.trim() ||
+      invoice.label.length > 80 ||
+      typeof invoice.prefix !== 'string' ||
+      !/^[A-Z][A-Z0-9]{0,7}$/u.test(invoice.prefix) ||
+      typeof invoice.amountLabel !== 'string' ||
+      columns.filter(
+        (c) =>
+          c.format === 'money' && c.label.trim() === invoice.amountLabel.trim(),
+      ).length !== 1)
+  )
+    return null;
+  if (
+    stockLimitLabel !== undefined &&
+    (typeof stockLimitLabel !== 'string' ||
+      !stockLimitLabel.trim() ||
+      stockLimitLabel.length > 80 ||
+      fieldType !== 'exactDecimal' ||
+      (document.stock !== 'demandAndTake' &&
+        document.stock !== 'demandAndTakeWithCost'))
+  )
+    return null;
   if (
     progressLabel !== undefined &&
     (typeof progressLabel !== 'string' ||
@@ -252,6 +319,12 @@ export function draftLinkedDocument(
             ? requiredQuantity(document.valueLabel.trim())
             : { label: document.valueLabel.trim(), type: fieldType },
           ...columns.map(requiredColumn),
+          ...(stockLimitLabel
+            ? [requiredQuantity(stockLimitLabel.trim())]
+            : []),
+          ...(document.stock === 'receive'
+            ? [{ label: 'Unit', type: 'text', required: true }]
+            : []),
           ...(progressLabel
             ? [requiredColumn({ label: 'Unit', format: 'shortCode' })]
             : []),
@@ -282,6 +355,71 @@ export function draftLinkedDocument(
     ],
   };
   if (document.stock === undefined) return change;
+  if (document.stock === 'receive') {
+    // Receiving is its own confirmed document. The contextual parent is
+    // navigation only. Every movement names its actual line location.
+    if (
+      fieldType !== 'exactDecimal' ||
+      !reference ||
+      !headerReference ||
+      reference.target !== base.package.namespace + ':entity.item' ||
+      target !== base.package.namespace + ':entity.location' ||
+      !linkTarget(
+        base as unknown as Parameters<typeof linkTarget>[0],
+        headerReference.target,
+      )?.companyOwned
+    )
+      return null;
+    const line = lineTableEntityId(entity);
+    const effectiveAt = entity.replace(':entity.', ':field.') + '_received_at';
+    const relation = (owner: string, label: string) =>
+      owner.replace(':entity.', ':relation.') + '_' + slug(label);
+    return {
+      ...change,
+      patches: [
+        ...change.patches,
+        {
+          kind: 'addLink',
+          entity: line,
+          label: 'Stock location',
+          target,
+          required: true,
+        },
+        {
+          kind: 'addDateTimeField',
+          schemaVersion: 'northstar.date-time-field/v1',
+          target: { kind: 'tenantRecordType', recordTypeId: entity },
+          fieldId: effectiveAt,
+          label: 'Received at',
+          required: true,
+          zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+        },
+        {
+          kind: 'declareLifecycle',
+          entity,
+          initial: 'Draft',
+          states: [
+            { label: 'Draft' },
+            { label: 'Ready', role: 'attention' },
+            { label: 'Received', role: 'success' },
+          ],
+          transitions: [{ label: 'Mark ready', from: 'Draft', to: 'Ready' }],
+          receiveStock: {
+            lines: relation(line, 'Parent'),
+            effectiveAt,
+            quantity:
+              line.replace(':entity.', ':field.') +
+              '_' +
+              slug(document.valueLabel.trim()),
+            unit: line.replace(':entity.', ':field.') + '_unit',
+            item: relation(line, reference.label.trim()),
+            location: relation(line, 'Stock location'),
+            costObject: relation(entity, headerReference.label.trim()),
+          },
+        },
+      ],
+    };
+  }
   const planning = isStaffStockPlan(document.stock);
   const combined =
     document.stock === 'demandAndTake' ||
@@ -309,9 +447,18 @@ export function draftLinkedDocument(
       : true,
   );
   if (!action) return null;
+  const limitPerSlip = stockLimitLabel
+    ? lineTableEntityId(entity).replace(':entity.', ':field.') +
+      '_' +
+      slug(stockLimitLabel.trim())
+    : undefined;
   const stock =
     combined || showReturns
-      ? { ...action, returnPanel: true as const }
+      ? {
+          ...action,
+          returnPanel: true as const,
+          ...(limitPerSlip && { limitPerSlip }),
+        }
       : action;
   if (planning) {
     // Only open commitments count. Issuing stock requires a separate
@@ -340,79 +487,290 @@ export function draftLinkedDocument(
       recordType: entity,
       lines: stock.lines,
       item: stock.item,
+      ...(document.progressBaseUnit && {
+        baseUnitField:
+          lineTableEntityId(entity).replace(':entity.', ':field.') + '_unit',
+      }),
       quantity: stock.quantity,
       settled: combined ? { kind: 'lineStock' } : { kind: 'none' },
       states: [entity.replace(':entity.', ':state.') + '_open'],
     };
     // The flow must resolve the issue and return actions already on these lines.
-    if (combined)
-      return {
+    if (combined) {
+      const order = {
         ...change,
         patches: [...change.patches, lifecycle, stock, flow],
       };
+      if (!invoice || !headerReference) return order;
+      const bill = recordTypeEntityId(
+        base.package.namespace,
+        invoice.label.trim(),
+      );
+      const enlarged = {
+        ...order,
+        patches: [
+          ...order.patches,
+          ...openDocument(
+            bill,
+            invoice.label.trim(),
+            headerReference.target,
+            invoice.prefix,
+          ),
+        ],
+      };
+      const parsedOrder = parseCustomizationPatch(enlarged);
+      if (parsedOrder.status !== 'parsed') return null;
+      const model = documentModel(
+        authored,
+        preparePatchForRecording(parsedOrder.patch),
+      );
+      if (!model) return null;
+      // Use the same eligible mappings as standalone line billing. Never
+      // fall back to a different amount, customer, or an existing invoice.
+      const amount = lineAmountId(entity, invoice.amountLabel);
+      const customer =
+        entity.replace(':entity.', ':relation.') +
+        '_' +
+        slug(headerReference.label.trim());
+      const choices = lineBillingTargets(model).filter(
+        (t) =>
+          t.source === entity &&
+          t.document === bill &&
+          t.customer === customer &&
+          t.amount === amount,
+      );
+      if (choices.length !== 1) return null;
+      const { member } = draftLineBilling(
+        choices,
+        lineBillingKey(choices[0]!),
+        'Bill lines',
+      );
+      return { ...order, patches: [...enlarged.patches, member] };
+    }
     const patches = [...change.patches, lifecycle, flow];
     if (!progressLabel) return { ...change, patches };
     // No posted stock or money is inferred from progress. Reuse the same
     // capped lifecycle and scoped relation as a separately authored record.
     const progressName = progressLabel.trim();
-    const progress = recordTypeEntityId(base.package.namespace, progressName);
     const origin = lineTableEntityId(entity);
-    const entries = lineTableEntityId(progress);
-    const field = (type: string, suffix: string) =>
-      type.replace(':entity.', ':field.') + '_' + suffix;
     return {
       ...change,
       patches: [
         ...patches,
-        {
-          kind: 'addRecordType',
-          label: progressName,
-          companyOwnership: 'entityOwned',
-          companyAccessIndex: COMPANY_ACCESS_INDEX,
-          fields: [{ label: 'Name', type: 'text', required: true }],
-        },
-        {
-          kind: 'addLineTable',
-          entity: progress,
-          label: 'Entries',
-          fields: [
-            requiredQuantity('Quantity'),
-            { label: 'Unit', type: 'text', required: true },
-          ],
-        },
-        {
-          kind: 'addLink',
-          entity: entries,
-          target: origin,
-          label: 'Origin',
-          required: true,
-        },
-        {
-          kind: 'declareLifecycle',
-          entity: progress,
-          initial: 'Draft',
-          states: [{ label: 'Draft' }, { label: 'Confirmed' }],
-          transitions: [
-            { label: 'Confirm', from: 'Draft', to: 'Confirmed' },
-            { label: 'Reopen', from: 'Confirmed', to: 'Draft' },
-          ],
-          progress: {
-            sourceLink: entries.replace(':entity.', ':relation.') + '_origin',
-            quantity: field(entries, 'quantity'),
-            unit: field(entries, 'unit'),
-            apply: 'Confirm',
-            undo: 'Reopen',
-            cap: {
-              kind: 'stored',
-              quantity: flow.quantity,
-              unit: field(origin, 'unit'),
-            },
+        ...progressRecord(
+          base.package.namespace,
+          progressName,
+          origin,
+          {
+            kind: 'stored',
+            quantity: flow.quantity,
+            unit: origin.replace(':entity.', ':field.') + '_unit',
           },
-        },
+          rate,
+        ),
       ],
     };
   }
   return { ...change, patches: [...change.patches, stock] };
+}
+
+function progressRecord(
+  namespace: string,
+  progressName: string,
+  origin: string,
+  cap:
+    | { kind: 'stored'; quantity: string; unit: string }
+    | { kind: 'net'; from: string; minus?: string },
+  rate?: string,
+) {
+  const progress = recordTypeEntityId(namespace, progressName);
+  const entries = lineTableEntityId(progress);
+  const field = (type: string, suffix: string) =>
+    type.replace(':entity.', ':field.') + '_' + suffix;
+  return [
+    {
+      kind: 'addRecordType',
+      label: progressName,
+      companyOwnership: 'entityOwned',
+      companyAccessIndex: COMPANY_ACCESS_INDEX,
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        ...(rate
+          ? [{ label: 'Currency', type: 'currency', required: true }]
+          : []),
+      ],
+    },
+    {
+      kind: 'addLineTable',
+      entity: progress,
+      label: 'Entries',
+      fields: [
+        requiredQuantity('Quantity'),
+        { label: 'Unit', type: 'text', required: true },
+        // Keep unit rates exact. Only a subsequent financial action
+        // can determine rounding or create a posting.
+        ...(rate
+          ? [requiredColumn({ label: rate, format: 'exactDecimal' })]
+          : []),
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: entries,
+      target: origin,
+      label: 'Origin',
+      required: true,
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: progress,
+      initial: 'Draft',
+      states: [{ label: 'Draft' }, { label: 'Confirmed' }],
+      transitions: [
+        { label: 'Confirm', from: 'Draft', to: 'Confirmed' },
+        { label: 'Reopen', from: 'Confirmed', to: 'Draft' },
+      ],
+      progress: {
+        sourceLink: entries.replace(':entity.', ':relation.') + '_origin',
+        quantity: field(entries, 'quantity'),
+        unit: field(entries, 'unit'),
+        apply: 'Confirm',
+        undo: 'Reopen',
+        cap,
+      },
+    },
+  ];
+}
+
+// A second, independent chain could spend the same progress twice. Offer
+// only an unused, stored cap. Keep the two new counts on its original line.
+export function staffProgressTargets(
+  authored: unknown,
+  readable: readonly StaffLineReference[],
+) {
+  const base = authored as V6AuthoredApplicationPackage | null;
+  if (!base?.progressMeasures?.length || !base.progressLinks?.length) return [];
+  const links = base.progressLinks;
+  const measures = base.progressMeasures;
+  const choices = links.flatMap((link) => {
+    const measure = measures.find((m) => m.id === link.measureId);
+    const target = link.targetHeaderType;
+    if (
+      !measure ||
+      measure.cap.kind !== 'storedField' ||
+      link.kind ||
+      !isTenantId(target) ||
+      links.some(
+        (other) =>
+          other !== link &&
+          (other.measureId === measure.id || other.targetHeaderType === target),
+      ) ||
+      measures.some(
+        (m) =>
+          m.cap.kind === 'link' &&
+          (m.cap.linkIds.includes(link.id) ||
+            m.cap.reduceLinkIds?.includes(link.id)),
+      )
+    )
+      return [];
+    const parent = base.relations.find(
+      (r) =>
+        r.relationId === measure.sourceParentRelation &&
+        r.ownership === 'parentScopedChild' &&
+        r.lifecycle !== 'retired' &&
+        r.sourceEntity.targetId === measure.sourceLineType,
+    );
+    const source = parent?.targetEntity.targetId;
+    const plan = readable.find((r) => r.target === source);
+    const progress = readable.find((r) => r.target === target);
+    if (
+      !plan ||
+      !progress ||
+      !source ||
+      !isTenantId(source) ||
+      measure.sourceLineType !== lineTableEntityId(source) ||
+      link.targetLineType !== lineTableEntityId(target)
+    )
+      return [];
+    const queries: string[] = [];
+    for (const type of [measure.sourceLineType, link.targetLineType]) {
+      for (const kind of ['get', 'list'] as const) {
+        const id = type.replace(':entity.', ':query.') + '_' + kind;
+        if (
+          !base.queries.some(
+            (q) =>
+              q.queryId === id &&
+              q.queryType === kind &&
+              q.lifecycle !== 'retired' &&
+              q.sourceEntity.targetId === type,
+          )
+        )
+          return [];
+        queries.push(id);
+      }
+    }
+    return [
+      {
+        target,
+        label: progress.label,
+        sourceLabel: plan.label,
+        origin: measure.sourceLineType,
+        queries,
+      },
+    ];
+  });
+  const key = (label: string) =>
+    label.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+  return choices.filter(
+    (c) =>
+      choices.filter(
+        (other) =>
+          key(other.label) === key(c.label) &&
+          key(other.sourceLabel) === key(c.sourceLabel),
+      ).length === 1,
+  );
+}
+
+export function draftProgressChain(
+  authored: unknown,
+  label: string,
+  choice: { readonly target: string; readonly nextLabel: string },
+) {
+  if (
+    !choice ||
+    ![label, choice.nextLabel].every(
+      (name) => typeof name === 'string' && name.trim() && name.length <= 80,
+    )
+  )
+    return null;
+  const pick = staffProgressTargets(
+    authored,
+    staffLineReferenceTargets(authored),
+  ).find((c) => c.target === choice.target);
+  if (!pick) return null;
+  const base = authored as V6AuthoredApplicationPackage;
+  const ns = base.package.namespace;
+  const back = recordTypeEntityId(ns, label.trim());
+  const next = recordTypeEntityId(ns, choice.nextLabel.trim());
+  if (
+    back === next ||
+    base.entities.some((e) => e.entityId === back || e.entityId === next)
+  )
+    return null;
+  return {
+    kind: 'changeSet',
+    patches: [
+      ...progressRecord(ns, label.trim(), pick.origin, {
+        kind: 'net',
+        from: pick.target,
+      }),
+      ...progressRecord(ns, choice.nextLabel.trim(), pick.origin, {
+        kind: 'net',
+        from: pick.target,
+        minus: back,
+      }),
+    ],
+  };
 }
 
 // Derive all roles from the newly applied document, using the existing
@@ -479,6 +837,360 @@ export function linkedDocumentStock(
     : draft;
 }
 
+function lineAmountId(entity: string, label: string) {
+  return (
+    lineTableEntityId(entity).replace(':entity.', ':field.') +
+    '_' +
+    slug(label.trim())
+  );
+}
+
+function documentModel(authored: unknown, change: CustomizationPatch) {
+  const applied = applyCustomizationPatches(
+    authored as Record<string, unknown>,
+    [change],
+    undefined,
+    true,
+  );
+  if (applied.status !== 'applied') return null;
+  return normalizeApplicationPackage(applied.authored);
+}
+
+// Both sides share a lifecycle and ledger-controlled figures. A debit
+// derives its amount from its lines. A credit has one entered amount.
+function openDocument(
+  entity: string,
+  label: string,
+  target: string,
+  prefix: string,
+  side: 'debit' | 'credit' = 'debit',
+  direction: 'receivable' | 'payable' = 'receivable',
+) {
+  const id = (kind: string, local: string) =>
+    entity.replace(':entity.', ':' + kind + '.') + '_' + local;
+  const field = (local: string) => id('field', local);
+  const currency = { kind: 'stored', fieldLabel: 'Currency' };
+  const supplier = direction === 'payable';
+  const party = supplier ? 'Supplier' : 'Customer';
+  const role = supplier
+    ? side === 'debit'
+      ? 'northstar.ledger:role.expense'
+      : 'northstar.ledger:role.cash'
+    : side === 'debit'
+      ? 'northstar.ledger:role.revenue'
+      : 'northstar.ledger:role.undeposited_funds';
+  return [
+    {
+      kind: 'addRecordType',
+      label,
+      companyOwnership: 'entityOwned',
+      companyAccessIndex: COMPANY_ACCESS_INDEX,
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Currency', type: 'currency', required: true },
+        { label: 'Number', type: 'text' },
+        { label: 'Document date', type: 'date' },
+        ...(side === 'credit'
+          ? [{ label: 'Amount', type: 'money', currency }]
+          : []),
+        ...['Subtotal', 'Total', 'Applied', 'Balance'].map((label) => ({
+          label,
+          type: 'money',
+          currency,
+        })),
+      ],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity,
+      initial: 'Draft',
+      states: ['Draft', 'Open', 'Partially settled', 'Settled', 'Void'].map(
+        (label) => ({ label }),
+      ),
+      transitions: [
+        { label: 'Issue', from: 'Draft', to: 'Open' },
+        { label: 'Void', from: 'Open', to: 'Void' },
+      ],
+    },
+    ...(side === 'debit'
+      ? [
+          {
+            kind: 'addLineTable',
+            entity,
+            label: 'Lines',
+            fields: [
+              { label: 'Item', type: 'text' },
+              { label: 'Amount', type: 'money', currency },
+            ],
+          },
+        ]
+      : []),
+    { kind: 'addLink', entity, label: party, target, required: true },
+    {
+      kind: 'declareOpenItem',
+      entity,
+      direction,
+      side,
+      counterparty: id('relation', slug(party)),
+      currencyField: field('currency'),
+      numberField: field('number'),
+      documentDateField: field('document_date'),
+      subtotalField: field('subtotal'),
+      totalField: field('total'),
+      appliedField: field('applied'),
+      balanceField: field('balance'),
+      ...(side === 'debit'
+        ? {
+            lines: {
+              relation: id('relation', 'lines_parent'),
+              amountField: field('lines_amount'),
+            },
+          }
+        : { amountField: field('amount') }),
+      states: {
+        draft: id('state', 'draft'),
+        open: id('state', 'open'),
+        partiallySettled: id('state', 'partially_settled'),
+        settled: id('state', 'settled'),
+        void: id('state', 'void'),
+      },
+      issue: id('transition', 'issue'),
+      void: id('transition', 'void'),
+      numbering: { prefix },
+    },
+    {
+      kind: 'declareOpenItemPosting',
+      entity,
+      defaultRoleId: role,
+      allowedRoleIds: [role],
+    },
+  ];
+}
+
+/** Restrict payment targets to live, posted receivable types. Both ends
+ * must also be available as record links in the staff member's catalog. */
+export function staffReceiptTargets(
+  authored: unknown,
+  readable: readonly StaffLineReference[],
+) {
+  const model = catalogDefinition(authored);
+  if (model.languageVersion !== 'v6') return [];
+  const result = bindOpenItems(model);
+  if (result.status !== 'bound') return [];
+  const choices: {
+    target: string;
+    label: string;
+    customer: string;
+    customerLabel: string;
+  }[] = [];
+  for (const op of result.binding.operations.values()) {
+    if (!isOpenItemIssue(op)) continue;
+    const item = op.item;
+    if (
+      item.direction !== 'receivable' ||
+      item.side !== 'debit' ||
+      !item.posting ||
+      !isTenantId(item.entityId) ||
+      item.scale !== 2
+    )
+      continue;
+    const invoice = readable.find((r) => r.target === item.entityId);
+    const customer = model.relations.find(
+      (r) =>
+        r.relationId === item.counterpartyRelationId &&
+        r.lifecycle === 'active',
+    )?.targetEntity.targetId;
+    const party = readable.find((r) => r.target === customer);
+    if (!invoice || !party) continue;
+    choices.push({
+      target: invoice.target,
+      label: invoice.label,
+      customer: party.target,
+      customerLabel: party.label,
+    });
+  }
+  const key = (label: string) =>
+    label.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+  return choices.filter(
+    (c) =>
+      choices.filter((other) => key(other.label) === key(c.label)).length === 1,
+  );
+}
+
+export function draftCustomerReceipt(
+  authored: unknown,
+  label: string,
+  receipt: {
+    readonly target: string;
+    readonly applicationLabel: string;
+    readonly prefix: string;
+  },
+) {
+  const base = authored as V6AuthoredApplicationPackage;
+  if (
+    !base?.package?.namespace ||
+    !receipt ||
+    typeof receipt.prefix !== 'string' ||
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(receipt.prefix) ||
+    ![label, receipt.applicationLabel].every(
+      (name) => typeof name === 'string' && name.trim() && name.length <= 80,
+    )
+  )
+    return null;
+  const target = staffReceiptTargets(
+    authored,
+    staffLineReferenceTargets(authored),
+  ).find((t) => t.target === receipt.target);
+  if (!target) return null;
+  const entity = recordTypeEntityId(base.package.namespace, label.trim());
+  const application = recordTypeEntityId(
+    base.package.namespace,
+    receipt.applicationLabel.trim(),
+  );
+  if (entity === application) return null;
+  return {
+    kind: 'changeSet',
+    patches: [
+      ...openDocument(
+        entity,
+        label.trim(),
+        target.customer,
+        receipt.prefix,
+        'credit',
+      ),
+      ...applicationDocument(
+        application,
+        receipt.applicationLabel.trim(),
+        entity,
+        target.target,
+        'Receipt',
+        'Invoice',
+      ),
+    ],
+  };
+}
+
+function applicationDocument(
+  application: string,
+  label: string,
+  credit: string,
+  debit: string,
+  sourceLink: string,
+  targetLink: string,
+) {
+  const link = application.replace(':entity.', ':relation.');
+  return [
+    {
+      kind: 'addRecordType',
+      label: label,
+      companyOwnership: 'entityOwned',
+      companyAccessIndex: COMPANY_ACCESS_INDEX,
+      fields: [
+        { label: 'Name', type: 'text' },
+        { label: 'Amount', type: 'decimal', scale: 2 },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: application,
+      label: sourceLink,
+      target: credit,
+      required: true,
+    },
+    {
+      kind: 'addLink',
+      entity: application,
+      label: targetLink,
+      target: debit,
+      required: true,
+    },
+    {
+      kind: 'declareOpenItemApplication',
+      entity: application,
+      source: link + '_' + slug(sourceLink),
+      target: link + '_' + slug(targetLink),
+      amountField: application.replace(':entity.', ':field.') + '_amount',
+    },
+  ];
+}
+
+export interface StaffPayableChoice {
+  readonly target: string;
+  readonly prefix: string;
+  readonly paymentLabel: string;
+  readonly paymentPrefix: string;
+  readonly applicationLabel: string;
+}
+
+// A separately entered expense. No order, receipt, stock or bank operation
+// is inferred from a supplier link. Application is a third explicit action.
+export function draftSupplierSettlement(
+  authored: unknown,
+  label: string,
+  choice: StaffPayableChoice,
+) {
+  const ns = (authored as V6AuthoredApplicationPackage | null)?.package
+    ?.namespace;
+  if (
+    !ns ||
+    !choice ||
+    ![label, choice.paymentLabel, choice.applicationLabel].every(
+      (value) =>
+        typeof value === 'string' && value.trim() && value.length <= 80,
+    ) ||
+    ![choice.prefix, choice.paymentPrefix].every(
+      (value) =>
+        typeof value === 'string' && /^[A-Z][A-Z0-9]{0,7}$/u.test(value),
+    ) ||
+    choice.prefix === choice.paymentPrefix ||
+    !staffLineReferenceTargets(authored).some((t) => t.target === choice.target)
+  )
+    return null;
+  const bill = recordTypeEntityId(ns, label.trim());
+  const payment = recordTypeEntityId(ns, choice.paymentLabel.trim());
+  const allocation = recordTypeEntityId(ns, choice.applicationLabel.trim());
+  if (new Set([bill, payment, allocation]).size !== 3) return null;
+  return {
+    kind: 'changeSet',
+    patches: [
+      ...openDocument(
+        bill,
+        label.trim(),
+        choice.target,
+        choice.prefix,
+        'debit',
+        'payable',
+      ),
+      ...openDocument(
+        payment,
+        choice.paymentLabel.trim(),
+        choice.target,
+        choice.paymentPrefix,
+        'credit',
+        'payable',
+      ),
+      ...applicationDocument(
+        allocation,
+        choice.applicationLabel.trim(),
+        payment,
+        bill,
+        'Payment',
+        'Bill',
+      ),
+    ],
+  };
+}
+
+function matchesPostedChange(
+  authored: unknown,
+  expected: CustomizationPatch,
+  patch: unknown,
+) {
+  const model = documentModel(authored, expected);
+  const pinned = model && pinCompiledPostings(expected, model);
+  return !!pinned && isDeepStrictEqual(pinned, patch);
+}
+
 /** Reconstruct from the few choices the signed-in Builder allows and compare
  * the whole persisted change, including the generated ids and fixed fields. */
 export function matchesLinkedDocument(
@@ -489,6 +1201,79 @@ export function matchesLinkedDocument(
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
   const [header, link, lines, ...rest] = parsed.patch.patches;
+  if (header?.kind === 'addRecordType' && link?.kind === 'addLineTable') {
+    const [first, next] = rest;
+    if (
+      first?.kind !== 'declareLifecycle' ||
+      first.progress?.cap.kind !== 'net' ||
+      next?.kind !== 'addRecordType'
+    )
+      return false;
+    const rebuilt = parseCustomizationPatch(
+      draftProgressChain(authored, header.label, {
+        target: first.progress.cap.from,
+        nextLabel: next.label,
+      }),
+    );
+    return (
+      rebuilt.status === 'parsed' &&
+      isDeepStrictEqual(preparePatchForRecording(rebuilt.patch), patch)
+    );
+  }
+  if (header?.kind === 'addRecordType' && link?.kind === 'declareLifecycle') {
+    // The expense proposal starts with a lined debit, then an entered
+    // credit and their allocation. Derive both posting pins independently.
+    if (lines?.kind === 'addLineTable') {
+      const [supplier, bill, , payment, , , credit, , allocation] = rest;
+      if (
+        supplier?.kind !== 'addLink' ||
+        bill?.kind !== 'declareOpenItem' ||
+        payment?.kind !== 'addRecordType' ||
+        credit?.kind !== 'declareOpenItem' ||
+        allocation?.kind !== 'addRecordType'
+      )
+        return false;
+      const expected = parseCustomizationPatch(
+        draftSupplierSettlement(authored, header.label, {
+          target: supplier.target,
+          prefix: bill.numbering.prefix,
+          paymentLabel: payment.label,
+          paymentPrefix: credit.numbering.prefix,
+          applicationLabel: allocation.label,
+        }),
+      );
+      return (
+        expected.status === 'parsed' &&
+        matchesPostedChange(
+          authored,
+          preparePatchForRecording(expected.patch),
+          patch,
+        )
+      );
+    }
+    const [item, , application, , invoice] = rest;
+    if (
+      item?.kind !== 'declareOpenItem' ||
+      application?.kind !== 'addRecordType' ||
+      invoice?.kind !== 'addLink'
+    )
+      return false;
+    const expected = parseCustomizationPatch(
+      draftCustomerReceipt(authored, header.label, {
+        target: invoice.target,
+        applicationLabel: application.label,
+        prefix: item.numbering.prefix,
+      }),
+    );
+    return (
+      expected.status === 'parsed' &&
+      matchesPostedChange(
+        authored,
+        preparePatchForRecording(expected.patch),
+        patch,
+      )
+    );
+  }
   // Older proposals go directly to the line link. An additional header
   // reference has the new record as its source, never its lines.
   const first = rest[0];
@@ -520,13 +1305,40 @@ export function matchesLinkedDocument(
   const value = lines.fields[1];
   if (!value || !isStaffLineValueType(value.type)) return false;
   const columns: StaffLineColumn[] = [];
+  const receive =
+    stock?.kind === 'addLink' &&
+    next?.kind === 'addDateTimeField' &&
+    following?.kind === 'declareLifecycle' &&
+    !!following.receiveStock;
   // The generated Unit is part of the progress option. Reconstruct and
   // compare the entire change below, including the cap, link and actions.
   const progressLabel =
     following?.kind === 'addRecordType' && next?.kind === 'declareItemFlow'
       ? following.label
       : undefined;
-  for (const field of lines.fields.slice(2, progressLabel ? -1 : undefined)) {
+  const progressBaseUnit =
+    progressLabel &&
+    next?.kind === 'declareItemFlow' &&
+    next.baseUnitField !== undefined;
+  // The optional rate belongs to the progress entries. Infer only its
+  // label, then reproduce the currency, precision and required flags.
+  const entries = parsed.patch.patches.at(-3);
+  const progressRateLabel =
+    progressLabel && entries?.kind === 'addLineTable'
+      ? entries.fields[2]?.label
+      : undefined;
+  // Only a binding to the final, generated quantity can be reconstructed.
+  // The whole-patch comparison below catches substituted columns and IDs.
+  const stockLimitLabel =
+    combined &&
+    next?.kind === 'declareLineStock' &&
+    next.limitPerSlip !== undefined
+      ? lines.fields.at(-1)?.label
+      : undefined;
+  for (const field of lines.fields.slice(
+    2,
+    progressLabel || stockLimitLabel || receive ? -1 : undefined,
+  )) {
     const format = STAFF_LINE_FORMATS.find((candidate) =>
       isDeepStrictEqual(
         field,
@@ -535,6 +1347,29 @@ export function matchesLinkedDocument(
     );
     if (!format) return false;
     columns.push({ label: field.label, format });
+  }
+  let invoice;
+  if (combined && headerReference && parsed.patch.patches.length > 8) {
+    const [bill, , , , item, , generation] = parsed.patch.patches.slice(8);
+    if (
+      bill?.kind !== 'addRecordType' ||
+      item?.kind !== 'declareOpenItem' ||
+      generation?.kind !== 'declareDocumentGeneration' ||
+      generation.target.kind !== 'bill' ||
+      generation.target.lines.kind !== 'relation'
+    )
+      return false;
+    const amount = generation.target.lines.amount;
+    const column = columns.find(
+      (c) =>
+        c.format === 'money' && lineAmountId(link.entity, c.label) === amount,
+    );
+    if (!column) return false;
+    invoice = {
+      label: bill.label,
+      amountLabel: column.label,
+      prefix: item.numbering.prefix,
+    };
   }
   const draft = draftLinkedDocument(
     authored,
@@ -545,6 +1380,10 @@ export function matchesLinkedDocument(
       linesLabel: lines.label,
       valueLabel: value.label,
       ...(progressLabel && { progressLabel }),
+      ...(progressRateLabel && { progressRateLabel }),
+      ...(progressBaseUnit && { progressBaseUnit: true }),
+      ...(invoice && { invoice }),
+      ...(stockLimitLabel && { stockLimitLabel }),
       columns,
       ...(headerReference && {
         headerReference: {
@@ -553,8 +1392,10 @@ export function matchesLinkedDocument(
         },
       }),
       ...(stock && {
-        stock:
-          stock.kind === 'declareLifecycle' && flow?.kind === 'declareItemFlow'
+        stock: receive
+          ? ('receive' as const)
+          : stock.kind === 'declareLifecycle' &&
+              flow?.kind === 'declareItemFlow'
             ? (combined ?? flow.direction)
             : stock.kind === 'declareLineStock' && stock.costing === 'withCost'
               ? ('withCost' as const)
@@ -576,5 +1417,10 @@ export function matchesLinkedDocument(
     rebuilt.status === 'parsed'
       ? preparePatchForRecording(rebuilt.patch)
       : null;
+  if (invoice && expected) {
+    // Saving pins the posting shape. Recompute it against the same base,
+    // without using any supplied account mappings or shape as input.
+    return matchesPostedChange(authored, expected, patch);
+  }
   return expected !== null && isDeepStrictEqual(expected, patch);
 }

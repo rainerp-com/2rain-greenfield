@@ -1,3 +1,4 @@
+import { orderStockFieldId } from '../../canonical-model/src/order-action.js';
 import type { RecordFactReader } from './module-runtime-interpreter.js';
 import type { SemanticRecordDto } from '../../runtime/src/semantic-query-gateway.js';
 import { createHash } from 'node:crypto';
@@ -35,6 +36,25 @@ type Snapshot = Record<keyof typeof inputs.sources, Row[]> & {
 };
 const required = (v: string | undefined | null) => v ?? unavailable();
 
+// Resolve the exact columns selected by the cost reader before composing SQL.
+export function stockCostColumns(
+  storage: StorageTargetPayloadV1,
+  entity: StorageTargetPayloadV1['entities'][number],
+  source: (typeof inputs.sources)[keyof typeof inputs.sources],
+) {
+  const namespace = entity.entityId.split(':')[0]!;
+  return Object.entries(source.fields).map(([role, field]) => {
+    const id = orderStockFieldId(
+      storage.orderStockLines,
+      namespace,
+      source.family,
+      field,
+    );
+    const col = entity.columns.find((c) => c.canonicalFieldId === id);
+    return [role, col?.physicalName ?? unavailable()] as const;
+  });
+}
+
 /** Project the pinned dependency columns as text (including numeric and bigint).
  * Both the permission decision and all operands belong to this one snapshot. */
 export async function readStockCosts(
@@ -60,20 +80,20 @@ export async function readStockCosts(
     const project = (role: string, column: string) =>
       quote(column) + '::text AS ' + quote(role);
     const columns = ['record_id::text AS id', 'revision::text'];
-    for (const [role, field] of Object.entries(source.fields)) {
-      const col = entity.columns.find(
-        (c) =>
-          c.canonicalFieldId === ns + 'field.' + source.family + '_' + field,
-      );
-      columns.push(project(role, col?.physicalName ?? unavailable()));
+    for (const [role, column] of stockCostColumns(storage, entity, source)) {
+      columns.push(project(role, column));
     }
     for (const [role, link] of Object.entries(
       'links' in source ? source.links : {},
     )) {
+      const origin =
+        name === 'costs' && role === 'orderLine'
+          ? storage.orderReceiptOrigins?.[entityId]
+          : undefined;
+      const relationId =
+        origin ?? ns + 'relation.' + source.family + '_' + link;
       const rel = storage.relations.find(
-        (r) =>
-          r.sourceEntityId === entityId &&
-          r.relationId === ns + 'relation.' + source.family + '_' + link,
+        (r) => r.sourceEntityId === entityId && r.relationId === relationId,
       );
       columns.push(
         project(role, rel?.relationColumn.physicalName ?? unavailable()),

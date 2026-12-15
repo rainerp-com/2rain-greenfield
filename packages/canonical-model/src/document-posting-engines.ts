@@ -9,6 +9,7 @@ import {
   STOCK_ISSUE_BINDING_VERSION,
   STOCK_RETURN_BINDING_VERSION,
   STOCK_VALUED_BINDING_VERSION,
+  STOCK_RECEIVE_BINDING_VERSION,
 } from './document-posting-schema.js';
 import {
   CARRY_IN_OPERATION_READER,
@@ -17,10 +18,19 @@ import {
   ISSUE_APPLY_OPERATION_READER,
   openItemPostingReaderFloors,
 } from './open-item.js';
-import { hasLineStock, LINE_STOCK_OPERATION_READER } from './line-stock.js';
+import {
+  hasLineStock,
+  hasLineStockLimit,
+  LINE_STOCK_LIMIT_OPERATION_READER,
+  LINE_STOCK_OPERATION_READER,
+} from './line-stock.js';
 import {
   declaresOrderActions,
   declaresOrderStockLines,
+  declaresOrderReceiptCost,
+  declaresOrderReceiptOrigins,
+  ORDER_RECEIPT_COST_OPERATION_READER,
+  ORDER_RECEIPT_ORIGIN_OPERATION_READER,
   ORDER_STOCK_LINE_OPERATION_READER,
   ORDER_ACTION_OPERATION_READER,
 } from './order-action.js';
@@ -62,6 +72,7 @@ import {
   STOCK_ISSUE_OPERATION_READER,
   STOCK_RETURN_OPERATION_READER,
   STOCK_VALUED_OPERATION_READER,
+  STOCK_RECEIVE_OPERATION_READER,
   INVENTORY_DOCUMENT_V2_ENGINE,
 } from './inventory-document-posting.js';
 import {
@@ -94,6 +105,10 @@ export const DOCUMENT_POSTING_ENGINES: readonly DocumentPostingEngine[] =
       ...INVENTORY_DOCUMENT_V2_ENGINE,
       bindingVersion: STOCK_VALUED_BINDING_VERSION,
     },
+    {
+      ...INVENTORY_DOCUMENT_POSTING_ENGINE,
+      bindingVersion: STOCK_RECEIVE_BINDING_VERSION,
+    },
   ]);
 
 /** Preserve historical open-item floors unless another declaration raises the catalog. */
@@ -108,19 +123,23 @@ export function postingOperationReaderFloors(
         ? [COST_OBJECT_OPERATION_READER]
         : block.bindingVersion === LEDGER_DIMENSION_BINDING_VERSION
           ? [LEDGER_DIMENSION_OPERATION_READER]
-          : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
-            ? [STOCK_VALUED_OPERATION_READER]
-            : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
-              ? [STOCK_RETURN_OPERATION_READER]
-              : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
-                ? [STOCK_ISSUE_OPERATION_READER]
-                : []
+          : block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION
+            ? [STOCK_RECEIVE_OPERATION_READER]
+            : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
+              ? [STOCK_VALUED_OPERATION_READER]
+              : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
+                ? [STOCK_RETURN_OPERATION_READER]
+                : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
+                  ? [STOCK_ISSUE_OPERATION_READER]
+                  : []
       : [],
   );
   if (hasStockAccounting(revision))
     declared.push(STOCK_ACCOUNTING_OPERATION_READER);
   // PARTS-FROM-STOCK: a runtime below rung 92 would skip "nothing waiting".
   if (hasLineStock(revision)) declared.push(LINE_STOCK_OPERATION_READER);
+  if (hasLineStockLimit(revision))
+    declared.push(LINE_STOCK_LIMIT_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
@@ -147,6 +166,10 @@ export function postingOperationReaderFloors(
     declared.push(ORDER_ACTION_OPERATION_READER);
   if (declaresOrderStockLines(revision))
     declared.push(ORDER_STOCK_LINE_OPERATION_READER);
+  if (declaresOrderReceiptCost(revision))
+    declared.push(ORDER_RECEIPT_COST_OPERATION_READER);
+  if (declaresOrderReceiptOrigins(revision))
+    declared.push(ORDER_RECEIPT_ORIGIN_OPERATION_READER);
   // BOM-3a: a runtime below rung 117 would skip the acyclic check.
   if (declaresStructure(revision)) declared.push(STRUCTURE_OPERATION_READER);
   // BOOKING-SLOT-UI slice 3: a runtime below rung 110 would ignore a
@@ -166,8 +189,8 @@ export function postingOperationReaderFloors(
 }
 
 /** All three admission points use the same rule. Older quantity-entry
- * catalogs permitted several concurrent floors. They predate order actions,
- * which require their exact reader even on a measured order. */
+ * catalogs permitted several concurrent floors. They predate order actions
+ * and fresh receives, both of which require the exact reader. */
 export function postingReaderMatches(
   revision: unknown,
   concurrentFloor: number,
@@ -177,7 +200,8 @@ export function postingReaderMatches(
   if (!floors.length) return undefined;
   if (
     concurrentFloor === QUANTITY_ENTRY_OPERATION_READER &&
-    !declaresOrderActions(revision)
+    !declaresOrderActions(revision) &&
+    floors.every((floor) => floor < STOCK_RECEIVE_OPERATION_READER)
   )
     return operationFloor >= QUANTITY_ENTRY_OPERATION_READER;
   return floors.includes(operationFloor);

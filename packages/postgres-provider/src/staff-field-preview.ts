@@ -18,6 +18,12 @@ import {
 import {
   applyCustomizationPatches,
   customizationTargets,
+  draftCustomerReceipt,
+  draftProgressChain,
+  staffProgressTargets,
+  draftSupplierSettlement,
+  type StaffPayableChoice,
+  staffReceiptTargets,
   draftLinkedDocument,
   linkedDocumentStock,
   hasStockCostInputs,
@@ -53,12 +59,27 @@ export function staffFieldPreview(
       readonly label?: string;
       readonly previewBase?: string;
       readonly fieldType?: StaffLineValueType;
+      readonly chain?: { readonly target: string; readonly nextLabel: string };
+      readonly payable?: StaffPayableChoice;
+      readonly receipt?: {
+        readonly target: string;
+        readonly prefix: string;
+        readonly applicationLabel: string;
+      };
       readonly document?: {
         readonly columns?: readonly StaffLineColumn[];
         readonly headerReference?: StaffLineReference;
         readonly reference?: StaffLineReference;
         readonly stock?: true | 'withCost' | StaffStockPlan;
         readonly progressLabel?: string;
+        readonly progressRateLabel?: string;
+        readonly progressBaseUnit?: true;
+        readonly stockLimitLabel?: string;
+        readonly invoice?: {
+          readonly label: string;
+          readonly amountLabel: string;
+          readonly prefix: string;
+        };
         readonly linesLabel: string;
         readonly valueLabel: string;
       };
@@ -170,14 +191,80 @@ export function staffFieldPreview(
         if (eligible)
           referenceChoices.push({ target: choice.target, label: choice.label });
       }
+      const receiptChoices = staffReceiptTargets(
+        definition,
+        referenceChoices,
+      ).map(({ target, label, customerLabel }) => ({
+        target,
+        label,
+        customerLabel,
+      }));
+      const chainChoices: {
+        target: string;
+        label: string;
+        sourceLabel: string;
+      }[] = [];
+      // Header access alone does not authorize the two sets of lines.
+      for (const pick of staffProgressTargets(authored, referenceChoices)) {
+        let visible = true;
+        for (const query of pick.queries) {
+          if (
+            (await queries.previewEligibility(view, query, null)) !== 'eligible'
+          ) {
+            visible = false;
+            break;
+          }
+        }
+        if (visible)
+          chainChoices.push({
+            target: pick.target,
+            label: pick.label,
+            sourceLabel: pick.sourceLabel,
+          });
+      }
+      const choices = {
+        referenceChoices,
+        ...(chainChoices.length && { chainChoices }),
+        ...(referenceChoices.length && { payableChoices: referenceChoices }),
+        ...(receiptChoices.length && { receiptChoices }),
+      };
       if (target.label === undefined)
-        return { status: 'ready' as const, entityLabel, referenceChoices };
+        return { status: 'ready' as const, entityLabel, ...choices };
       const fieldType =
         target.fieldType === undefined ? 'text' : target.fieldType;
       const reference = target.document?.reference;
       const headerReference = target.document?.headerReference;
+      // The generated line picker needs its own live list and get grants.
+      // Seeing one location in the contextual builder is insufficient.
+      const locationReadable = referenceChoices.some(
+        (choice) => choice.target === entity.entityId,
+      );
+      if (target.document?.stock === 'receive' && !locationReadable)
+        return { status: 'invalid' as const, entityLabel, ...choices };
       if (
         !isStaffLineValueType(fieldType) ||
+        (target.chain !== undefined &&
+          (!target.chain ||
+            target.payable !== undefined ||
+            target.receipt !== undefined ||
+            target.document !== undefined ||
+            fieldType !== 'text' ||
+            !chainChoices.some((c) => c.target === target.chain?.target))) ||
+        (target.payable !== undefined &&
+          (!target.payable ||
+            target.receipt !== undefined ||
+            target.document !== undefined ||
+            fieldType !== 'text' ||
+            !referenceChoices.some(
+              (c) => c.target === target.payable?.target,
+            ))) ||
+        (target.receipt !== undefined &&
+          (!target.receipt ||
+            target.document !== undefined ||
+            fieldType !== 'text' ||
+            !receiptChoices.some(
+              (c) => c.target === target.receipt?.target,
+            ))) ||
         (!target.document && !isStaffFieldType(fieldType)) ||
         (headerReference !== undefined &&
           !referenceChoices.some(
@@ -188,39 +275,65 @@ export function staffFieldPreview(
             (choice) => choice.target === reference.target,
           ))
       )
-        return { status: 'invalid' as const, entityLabel, referenceChoices };
+        return { status: 'invalid' as const, entityLabel, ...choices };
       const parsed = parseCustomizationPatch(
-        target.document
-          ? draftLinkedDocument(
-              authored,
-              entity.entityId,
-              target.label.trim(),
-              fieldType,
-              {
-                ...(target.document.columns && {
-                  columns: target.document.columns,
-                }),
-                ...(headerReference && { headerReference }),
-                ...(reference && { reference }),
-                ...(target.document.progressLabel !== undefined && {
-                  progressLabel: target.document.progressLabel,
-                }),
-                ...(target.document.stock !== undefined && {
-                  stock: target.document.stock,
-                }),
-                linesLabel: target.document.linesLabel.trim(),
-                valueLabel: target.document.valueLabel.trim(),
-              },
-            )
-          : {
-              kind: 'addField',
-              entity: entity.entityId,
-              field: { type: fieldType, label: target.label.trim() },
-              screens: 'record',
-            },
+        target.chain
+          ? draftProgressChain(authored, target.label.trim(), target.chain)
+          : target.payable
+            ? draftSupplierSettlement(
+                authored,
+                target.label.trim(),
+                target.payable,
+              )
+            : target.receipt
+              ? draftCustomerReceipt(
+                  authored,
+                  target.label.trim(),
+                  target.receipt,
+                )
+              : target.document
+                ? draftLinkedDocument(
+                    authored,
+                    entity.entityId,
+                    target.label.trim(),
+                    fieldType,
+                    {
+                      ...(target.document.columns && {
+                        columns: target.document.columns,
+                      }),
+                      ...(headerReference && { headerReference }),
+                      ...(reference && { reference }),
+                      ...(target.document.invoice !== undefined && {
+                        invoice: target.document.invoice,
+                      }),
+                      ...(target.document.stockLimitLabel !== undefined && {
+                        stockLimitLabel: target.document.stockLimitLabel,
+                      }),
+                      ...(target.document.progressBaseUnit !== undefined && {
+                        progressBaseUnit: target.document.progressBaseUnit,
+                      }),
+                      ...(target.document.progressRateLabel !== undefined && {
+                        progressRateLabel: target.document.progressRateLabel,
+                      }),
+                      ...(target.document.progressLabel !== undefined && {
+                        progressLabel: target.document.progressLabel,
+                      }),
+                      ...(target.document.stock !== undefined && {
+                        stock: target.document.stock,
+                      }),
+                      linesLabel: target.document.linesLabel.trim(),
+                      valueLabel: target.document.valueLabel.trim(),
+                    },
+                  )
+                : {
+                    kind: 'addField',
+                    entity: entity.entityId,
+                    field: { type: fieldType, label: target.label.trim() },
+                    screens: 'record',
+                  },
       );
       if (parsed.status !== 'parsed')
-        return { status: 'invalid' as const, entityLabel, referenceChoices };
+        return { status: 'invalid' as const, entityLabel, ...choices };
       const applied = applyCustomizationPatches(
         authored,
         [parsed.patch],
@@ -228,7 +341,7 @@ export function staffFieldPreview(
         true,
       );
       if (applied.status !== 'applied')
-        return { status: 'invalid' as const, entityLabel, referenceChoices };
+        return { status: 'invalid' as const, entityLabel, ...choices };
       const stockAvailable =
         reference &&
         (target.document?.stock ||
@@ -239,6 +352,7 @@ export function staffFieldPreview(
       const plans =
         stockAvailable && target.document
           ? STAFF_STOCK_PLANS.filter((plan) => {
+              if (plan === 'receive' && !locationReadable) return false;
               if (plan === 'demandAndTakeWithCost' && !canValue) return false;
               if (target.document?.stock === plan) return true;
               const candidate = parseCustomizationPatch(
@@ -264,6 +378,16 @@ export function staffFieldPreview(
       const preview = {
         status: 'preview' as const,
         ...(headerReference && { headerReferenceAvailable: true as const }),
+        ...(target.document?.invoice && { invoiceAvailable: true as const }),
+        ...(target.document?.stockLimitLabel && {
+          stockLimitAvailable: true as const,
+        }),
+        ...(target.document?.progressBaseUnit && {
+          progressBaseUnitAvailable: true as const,
+        }),
+        ...(target.document?.progressRateLabel && {
+          progressRateAvailable: true as const,
+        }),
         ...(target.document?.progressLabel && {
           progressAvailable: true as const,
         }),
@@ -274,7 +398,19 @@ export function staffFieldPreview(
             stockCostAvailable: true as const,
           }),
         }),
-        referenceChoices,
+        ...choices,
+        ...(target.chain && {
+          chainAvailable: true as const,
+          chain: target.chain,
+        }),
+        ...(target.payable && {
+          payableAvailable: true as const,
+          payable: target.payable,
+        }),
+        ...(target.receipt && {
+          receiptAvailable: true as const,
+          receipt: target.receipt,
+        }),
         ...(target.document && { document: target.document }),
         fieldType,
         entityLabel,
@@ -287,7 +423,11 @@ export function staffFieldPreview(
       // The token grants no permission. Every POST repeats the authorized read
       // and the proposal service checks the live staff session and grant.
       const generation = {
-        ...((headerReference || reference) && {
+        ...((headerReference ||
+          reference ||
+          target.receipt ||
+          target.chain ||
+          target.payable) && {
           policyEpoch: source.policyEpoch,
         }),
         pointerId: view.pointer.pointerId,

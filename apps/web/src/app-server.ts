@@ -411,15 +411,26 @@ async function handleRequest(
     const review = form.previewReview;
     const previewOnly = save === undefined && review === undefined;
     const fieldType = form.previewType ?? 'text';
-    const extra = previewColumns(form);
+    const extra = previewColumns(form, previewOnly);
+    const chain = previewChain(form);
+    const receipt = previewReceipt(form);
+    const payable = previewPayable(form);
     const stock = form.previewStock;
     const progressLabel = form.previewProgress?.trim();
+    const progressRateLabel = form.previewProgressRate?.trim();
+    const stockLimitLabel = form.previewStockLimit?.trim();
     const document =
       form.previewLines !== undefined && form.previewValue !== undefined
         ? {
             linesLabel: form.previewLines,
             valueLabel: form.previewValue,
             ...(progressLabel && { progressLabel }),
+            ...(progressRateLabel && { progressRateLabel }),
+            ...(form.previewProgressBaseUnit === 'yes' && {
+              progressBaseUnit: true as const,
+            }),
+            ...(stockLimitLabel && { stockLimitLabel }),
+            ...(extra?.invoice && { invoice: extra.invoice }),
             ...(extra?.columns.length && { columns: extra.columns }),
             ...(extra?.headerReference && {
               headerReference: extra.headerReference,
@@ -439,7 +450,32 @@ async function handleRequest(
       !isStaffLineValueType(fieldType) ||
       (!document && !isStaffFieldType(fieldType)) ||
       !extra ||
-      (extra.pairs > 0 && !document) ||
+      chain === null ||
+      (chain !== undefined &&
+        (receipt !== undefined ||
+          payable !== undefined ||
+          document ||
+          fieldType !== 'text')) ||
+      payable === null ||
+      receipt === null ||
+      (receipt !== undefined && payable !== undefined) ||
+      ((receipt !== undefined || payable !== undefined) &&
+        (document || fieldType !== 'text' || !form.previewLabel?.trim())) ||
+      ((extra.pairs > 0 || extra.invoiceFields) && !document) ||
+      (form.previewStockLimit !== undefined &&
+        (!document ||
+          form.previewStockLimit.length > 80 ||
+          (stockLimitLabel &&
+            (fieldType !== 'exactDecimal' ||
+              (stock !== 'demandAndTake' &&
+                stock !== 'demandAndTakeWithCost'))) ||
+          (!stockLimitLabel && !previewOnly))) ||
+      (form.previewProgressBaseUnit !== undefined &&
+        (form.previewProgressBaseUnit !== 'yes' || !progressLabel)) ||
+      (form.previewProgressRate !== undefined &&
+        (!document ||
+          form.previewProgressRate.length > 80 ||
+          (progressRateLabel ? !progressLabel : !previewOnly))) ||
       (form.previewProgress !== undefined &&
         (!document ||
           form.previewProgress.length > 80 ||
@@ -447,6 +483,8 @@ async function handleRequest(
             (fieldType !== 'exactDecimal' ||
               (stock !== 'supply' && stock !== 'demand'))) ||
           (!progressLabel && !previewOnly))) ||
+      (stock === 'receive' &&
+        (fieldType !== 'exactDecimal' || !document?.headerReference)) ||
       (stock !== undefined &&
         ((stock !== 'take' &&
           stock !== 'valued' &&
@@ -460,6 +498,13 @@ async function handleRequest(
           (document ? 2 : 0) +
           (stock === undefined ? 0 : 1) +
           (form.previewProgress === undefined ? 0 : 1) +
+          (form.previewProgressRate === undefined ? 0 : 1) +
+          (form.previewProgressBaseUnit === undefined ? 0 : 1) +
+          (form.previewStockLimit === undefined ? 0 : 1) +
+          extra.invoiceFields +
+          (chain ? 2 : 0) +
+          (receipt ? 3 : 0) +
+          (payable ? payableControls.length : 0) +
           2 * extra.pairs ||
       (document &&
         (form.previewType === undefined ||
@@ -491,6 +536,9 @@ async function handleRequest(
       base: form.previewBase,
       label: form.previewLabel,
       ...(document && { document }),
+      ...(chain && { chain }),
+      ...(receipt && { receipt }),
+      ...(payable && { payable }),
       fieldType,
       ...(save !== undefined && { save }),
       ...(review !== undefined && { review }),
@@ -1306,7 +1354,17 @@ function sameOriginRequest(request: IncomingMessage): boolean {
 }
 
 const lineColumnSlots = [1, 2, 3] as const;
+const payableControls = [
+  'previewPayableTarget',
+  'previewBillPrefix',
+  'previewPayment',
+  'previewPaymentPrefix',
+  'previewAllocation',
+];
 const lineControlNames = [
+  ...payableControls,
+  'previewChainTarget',
+  'previewChainNext',
   ...lineColumnSlots.flatMap((i) => ['previewColumn' + i, 'previewFormat' + i]),
   'previewHeaderLink',
   'previewHeaderLinkLabel',
@@ -1314,8 +1372,94 @@ const lineControlNames = [
   'previewLinkLabel',
   'previewStock',
   'previewProgress',
+  'previewProgressRate',
+  'previewProgressBaseUnit',
+  'previewStockLimit',
+  'previewInvoice',
+  'previewInvoiceAmount',
+  'previewInvoicePrefix',
+  'previewReceiptTarget',
+  'previewReceiptPrefix',
+  'previewApplication',
 ];
-function previewColumns(form: Readonly<Record<string, string>>) {
+function previewChain(form: Readonly<Record<string, string>>) {
+  const target = form.previewChainTarget;
+  const next = form.previewChainNext;
+  if (target === undefined && next === undefined) return undefined;
+  const label = form.previewLabel?.trim();
+  if (
+    !target ||
+    !CanonicalIdSchema.safeParse(target).success ||
+    !target.includes(':entity.') ||
+    !label ||
+    !next?.trim() ||
+    next.length > 80 ||
+    label.normalize('NFC').toLowerCase() ===
+      next.trim().normalize('NFC').toLowerCase()
+  )
+    return null;
+  return { target, nextLabel: next.trim() };
+}
+
+function previewPayable(form: Readonly<Record<string, string>>) {
+  if (!payableControls.some((key) => Object.hasOwn(form, key)))
+    return undefined;
+  const target = form.previewPayableTarget;
+  const prefix = form.previewBillPrefix;
+  const paymentPrefix = form.previewPaymentPrefix;
+  const paymentLabel = form.previewPayment;
+  const applicationLabel = form.previewAllocation;
+  if (
+    !target ||
+    !CanonicalIdSchema.safeParse(target).success ||
+    !target.includes(':entity.') ||
+    !paymentLabel?.trim() ||
+    paymentLabel.length > 80 ||
+    !applicationLabel?.trim() ||
+    applicationLabel.length > 80 ||
+    !prefix ||
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix) ||
+    !paymentPrefix ||
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(paymentPrefix) ||
+    prefix === paymentPrefix
+  )
+    return null;
+  return {
+    target,
+    prefix,
+    paymentPrefix,
+    paymentLabel: paymentLabel.trim(),
+    applicationLabel: applicationLabel.trim(),
+  };
+}
+
+function previewReceipt(form: Readonly<Record<string, string>>) {
+  const target = form.previewReceiptTarget;
+  const applicationLabel = form.previewApplication;
+  const prefix = form.previewReceiptPrefix;
+  if (
+    target === undefined &&
+    applicationLabel === undefined &&
+    prefix === undefined
+  )
+    return undefined;
+  if (
+    !target ||
+    !CanonicalIdSchema.safeParse(target).success ||
+    !target.includes(':entity.') ||
+    !applicationLabel?.trim() ||
+    applicationLabel.length > 80 ||
+    !prefix ||
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix)
+  )
+    return null;
+  return { target, applicationLabel: applicationLabel.trim(), prefix };
+}
+
+function previewColumns(
+  form: Readonly<Record<string, string>>,
+  previewOnly: boolean,
+) {
   const columns: StaffLineColumn[] = [];
   let pairs = 0;
   for (const slot of lineColumnSlots) {
@@ -1350,7 +1494,35 @@ function previewColumns(form: Readonly<Record<string, string>>) {
       return null;
     links[key] = { target, label: label.trim() };
   }
-  return { columns, pairs, ...links };
+  const label = form.previewInvoice?.trim();
+  const amountLabel = form.previewInvoiceAmount;
+  const prefix = form.previewInvoicePrefix;
+  const fields = { columns, pairs, ...links, invoice: undefined };
+  if (label === undefined && amountLabel === undefined && prefix === undefined)
+    return { ...fields, invoiceFields: 0 };
+  // A browser posts the three unused controls even when changing the plan.
+  // A signed decision must omit the entire group or name the exact choice.
+  if (previewOnly && label === '' && amountLabel === '' && prefix === '')
+    return { ...fields, invoiceFields: 3 };
+  const matches = columns.filter((column) => column.label === amountLabel);
+  if (
+    !label ||
+    label.length > 80 ||
+    !prefix ||
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix) ||
+    !links.headerReference ||
+    (form.previewStock !== 'demandAndTake' &&
+      form.previewStock !== 'demandAndTakeWithCost') ||
+    !amountLabel ||
+    matches.length !== 1 ||
+    matches[0]?.format !== 'money'
+  )
+    return null;
+  return {
+    ...fields,
+    invoiceFields: 3,
+    invoice: { label, amountLabel, prefix },
+  };
 }
 
 const staffForms = new WeakMap<

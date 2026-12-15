@@ -7,6 +7,23 @@ import {
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import assert from 'node:assert/strict';
+import { firstPartyAuthored } from '../helpers/customization-fixture.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import {
+  enrolBuilderBooks,
+  withReceiptBooks,
+} from '../helpers/builder-stock-books.js';
+import {
+  staffStockCommands,
+  staffPricedReceipt,
+} from '../helpers/staff-priced-receipt.js';
+import { staffAppliedReceipt } from '../helpers/staff-applied-receipt.js';
+import { staffIssuedInvoice } from '../helpers/staff-issued-invoice.js';
+import {
+  checkProgressChain,
+  publishProgressChain,
+} from '../helpers/staff-progress-chain.js';
+import { staffBookedIssue } from '../helpers/staff-booked-issue.js';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
@@ -15,67 +32,37 @@ import {
   staffDocumentGateway,
 } from '../helpers/staff-document-stock.js';
 import { createMaterial } from '../helpers/staff-preview-client.js';
-import { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
-import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
-import { itemFlowsOf } from '../../packages/canonical-model/src/item-flow.js';
-import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
-import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
-import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import { csrf } from '../../apps/api/src/staff-protocol.js';
 import {
-  grantPreview,
-  previewPaths,
-} from '../helpers/staff-builder-preview.js';
+  withStaffBrowser,
+  type BrowserStaffFixture,
+} from '../helpers/staff-browser-fixture.js';
 import {
-  ownerSession,
-  transport,
-  field,
-} from '../helpers/staff-preview-client.js';
+  planningSession,
+  planGrant,
+} from '../helpers/staff-planning-session.js';
+import { type transport, field } from '../helpers/staff-preview-client.js';
 
 test('an owner publishes independent supply and demand plans through signed-in decisions', async () => {
   await withStaffBrowser(
     async (f) => {
-      const { pool, review, realm } = f;
-      assert.ok(review);
-      const handle = await ownerSession(f);
-      await grantPreview(f);
-      const visit = transport(f, handle);
-      const { builder } = previewPaths(f);
-      const { tenantId, environmentId } = realm;
-      const actor = await staffRequestEntry(review.runtime, () => ({
+      const session = await planningSession(f);
+      const {
+        pool,
+        review,
+        handle,
+        visit,
+        builder,
         tenantId,
         environmentId,
-        digest: digest(handle),
-        foreground: false,
-      })).enter({});
-      const active = async () => {
-        const serving = await readVerifiedServing(review.runtime, actor);
-        assert.ok(serving);
-        const revision = await pool.query(
-          `SELECT convert_from(v.desired_state,'UTF8')::jsonb AS definition
-       FROM platform.tenant_releases r
-       JOIN platform.app_package_revisions v ON (v.tenant_id,v.revision_id)=(r.tenant_id,r.app_package_revision_id)
-       WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.release_id=$3`,
-          [tenantId, environmentId, serving.releaseId],
-        );
-        assert.equal(revision.rowCount, 1);
-        return {
-          release: serving.releaseId,
-          permissions: revision.rows[0].definition.permissions,
-          relations: revision.rows[0].definition.relations as {
-            sourceEntity: { targetId: string };
-            targetEntity: { targetId: string };
-            ownership: string;
-            required: boolean;
-            relationId: string;
-          }[],
-          flows: itemFlowsOf(revision.rows[0].definition),
-        };
-      };
+        actor,
+        active,
+      } = session;
       // Use a proposal with no line reference. Otherwise its grant check
       // could hide a missing policy binding for the header alone.
       const partyRead = async (enabled: boolean) => {
@@ -255,6 +242,10 @@ test('an owner publishes independent supply and demand plans through signed-in d
         }
         const progressLabel = direction === 'supply' ? 'Intake' : 'Dispatch';
         if (!combinedPlan) form.set('previewProgress', progressLabel);
+        if (direction === 'supply') {
+          form.set('previewProgressRate', 'Received rate');
+          form.set('previewProgressBaseUnit', 'yes');
+        }
         const proposal = await visit(builder, form);
         assert.equal(
           proposal.status,
@@ -277,7 +268,25 @@ test('an owner publishes independent supply and demand plans through signed-in d
               step + ' accepted a change to the chosen cost method',
             );
           }
+          if (direction === 'supply') {
+            const unchecked = new URLSearchParams(form);
+            unchecked.delete('previewProgressBaseUnit');
+            assert.equal(
+              (await visit(builder, unchecked)).status,
+              409,
+              step + ' accepted removal of the item unit check',
+            );
+            const changedRate = new URLSearchParams(form);
+            changedRate.set('previewProgressRate', 'Other rate');
+            assert.equal(
+              (await visit(builder, changedRate)).status,
+              409,
+              step + ' accepted a changed progress rate field',
+            );
+          }
           const untracked = new URLSearchParams(form);
+          untracked.delete('previewProgressRate');
+          untracked.delete('previewProgressBaseUnit');
           if (combinedPlan) untracked.set('previewStock', 'demand');
           else untracked.delete('previewProgress');
           assert.equal(
@@ -290,6 +299,8 @@ test('an owner publishes independent supply and demand plans through signed-in d
           );
           const whole = new URLSearchParams(form);
           whole.delete('previewProgress');
+          whole.delete('previewProgressRate');
+          whole.delete('previewProgressBaseUnit');
           whole.set('previewType', 'number');
           assert.equal(
             (await visit(builder, whole)).status,
@@ -387,6 +398,40 @@ test('an owner publishes independent supply and demand plans through signed-in d
           });
           assert.deepEqual(tracked.ids, stock);
         } else {
+          const headerFields = parts.at(-4).fields;
+          const entryFields = parts.at(-3).fields;
+          if (direction === 'supply') {
+            assert.equal(
+              flow.baseUnitField,
+              tracked.progress.cap.unit,
+              'review lost the linked unit check',
+            );
+            assert.deepEqual(headerFields.at(-1), {
+              label: 'Currency',
+              type: 'currency',
+              required: true,
+            });
+            assert.deepEqual(
+              entryFields.at(-1),
+              {
+                label: 'Received rate',
+                type: 'exactDecimal',
+                precision: 38,
+                scale: 18,
+                required: true,
+              },
+              'the reviewed intake lost its chosen rate',
+            );
+          } else {
+            assert.deepEqual(
+              headerFields.map((field: { label: string }) => field.label),
+              ['Name'],
+            );
+            assert.deepEqual(
+              entryFields.map((field: { label: string }) => field.label),
+              ['Quantity', 'Unit'],
+            );
+          }
           assert.equal(
             tracked.entity,
             'northstar.app:entity.custom_' + progressLabel.toLowerCase(),
@@ -443,20 +488,8 @@ test('an owner publishes independent supply and demand plans through signed-in d
       }
       // Publish creates definitions only. Grant the owner exactly the new
       // permissions used by this test, then issue commands through staff entry.
-      const model = await active();
-      const bindings = currentPolicyBindingsFromPermissions(model.permissions);
-      const grant = async (id: string) => {
-        const permission = bindings.find((p) => p.permissionId === id);
-        assert.ok(permission, 'missing plan grant ' + id);
-        const grant = await pool.query(
-          `INSERT INTO platform.current_policy_permission_grants
-       (tenant_id,environment_id,role_id,permission_id,resource_id)
-     SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
-      WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL`,
-          [tenantId, environmentId, id, permission.resourceId],
-        );
-        assert.equal(grant.rowCount, 1);
-      };
+      const model = await publishProgressChain(f, session);
+      const grant = planGrant(f, model.permissions);
       const incoming = 'custom_incoming_requests';
       const outgoing = 'custom_outgoing_requests';
       for (const local of [
@@ -465,12 +498,22 @@ test('an owner publishes independent supply and demand plans through signed-in d
         issuePlan,
         'custom_intake',
         'custom_dispatch',
+        'custom_send_back',
+        'custom_bill_quantity',
       ]) {
+        // The four source types already had read access at chain design time.
+        const needsRead = [
+          issuePlan,
+          'custom_send_back',
+          'custom_bill_quantity',
+        ].includes(local);
         for (const suffix of [
-          'read',
+          ...(needsRead ? ['read', 'lines_read'] : []),
           'create',
-          'lines_read',
           'lines_create',
+          ...(local === 'custom_intake' || local === incoming
+            ? ['lines_update']
+            : []),
           ...(local === incoming || local === outgoing || local === issuePlan
             ? [
                 'action_open',
@@ -482,20 +525,10 @@ test('an owner publishes independent supply and demand plans through signed-in d
           await grant(id);
         }
       }
-      for (const id of [
-        stock.draftPermissionId,
-        stock.issuePermissionId,
-        stock.returnPermissionId,
-        ...[
-          stock.slipEntityId,
-          stock.slipLineEntityId,
-          stock.returnEntityId,
-        ].map((id) => id.replace(':entity.', ':permission.') + '_read'),
-      ])
-        await grant(id);
+      await grantStock(grant, stock);
       const item = await createMaterial(f, handle);
-      const { entry, operationGateway, operationMediation } =
-        await staffDocumentGateway(f, handle);
+      const gateway = await staffDocumentGateway(f, handle);
+      const { entry, operationGateway, operationMediation } = gateway;
       const invoke = async (local: string, input: ImmutableJsonValue) => {
         const operationId = ns + 'operation.' + local;
         const result = await entry.run({}, (view) => {
@@ -569,24 +602,60 @@ test('an owner publishes independent supply and demand plans through signed-in d
         });
         const line = local + '_lines';
         const lineId = randomUUID();
-        await invoke(line + '_create', {
-          recordId: lineId,
-          legalEntityId: f.company,
-          values: {
-            [ns + 'field.' + line + '_description']: description,
-            [ns + 'field.' + line + '_line_number']: '1',
-            ...(local === issuePlan
-              ? {}
-              : { [ns + 'field.' + line + '_unit']: 'EA' }),
-            [ns + 'field.' + line + '_unit_rate']: rate,
-            [ns + 'field.' + line + '_amount']: amount,
-            [ns + 'field.' + line + '_' + quantity]: units,
-          },
-          relations: {
-            [ns + 'relation.' + line + '_parent']: recordId,
-            [ns + 'relation.' + line + '_' + material]: item,
-          },
-        });
+        const unitId = ns + 'field.' + line + '_unit';
+        const qtyId = ns + 'field.' + line + '_' + quantity;
+        const createLine = (unit: string, count = units) =>
+          invoke(line + '_create', {
+            recordId: lineId,
+            legalEntityId: f.company,
+            values: {
+              [ns + 'field.' + line + '_description']: description,
+              [ns + 'field.' + line + '_line_number']: '1',
+              ...(local === issuePlan ? {} : { [unitId]: unit }),
+              [ns + 'field.' + line + '_unit_rate']: rate,
+              [ns + 'field.' + line + '_amount']: amount,
+              [qtyId]: count,
+            },
+            relations: {
+              [ns + 'relation.' + line + '_parent']: recordId,
+              [ns + 'relation.' + line + '_' + material]: item,
+            },
+          });
+        if (local === incoming) {
+          await assert.rejects(
+            createLine('BOX'),
+            {
+              code: 'MODULE_VALIDATION_REFUSED',
+            },
+            'incoming line accepted a unit different from its item',
+          );
+        }
+        // Use the same record and item in the correct unit, then change
+        // the planned quantity without changing its unit.
+        await createLine('EA', local === incoming ? '1' : units);
+        if (local === incoming) {
+          await assert.rejects(
+            invoke(line + '_update', {
+              recordId: lineId,
+              expectedRevision: 1,
+              patch: { [unitId]: 'BOX' },
+            }),
+            { code: 'MODULE_VALIDATION_REFUSED' },
+            'editing the incoming line bypassed the item unit check',
+          );
+          const updateQuantity = (value: string) =>
+            invoke(line + '_update', {
+              recordId: lineId,
+              expectedRevision: 1,
+              patch: { [qtyId]: value },
+            });
+          await assert.rejects(
+            updateQuantity('0'),
+            { code: 'MODULE_VALIDATION_REFUSED' },
+            'plan accepted a zero quantity',
+          );
+          await updateQuantity(units);
+        }
         const table = (id: string) =>
           'north_star_module.' + physicalNameFor('table', ns + 'entity.' + id);
         const relation = (id: string) =>
@@ -610,6 +679,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
           `SELECT h.${relation(local + '_' + role)} AS partner,h.${relation(local + '_location')} AS location,
                   l.${relation(line + '_' + material)} AS item, l.${price}=$5::numeric AS exact_rate,
                   h.${currencyColumn} AS currency, l.${amountColumn}=$6::numeric AS exact_amount
+                  ${local === incoming ? ', l.' + physicalNameFor('column', unitId) + ' AS unit, l.revision::text AS revision' : ''}
            FROM ${table(local)} h JOIN ${table(line)} l
            ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.${relation(line + '_parent')}) =
               (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
@@ -624,6 +694,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
               location: f.locationId,
               item,
               exact_rate: true,
+              ...(local === incoming ? { unit: 'EA', revision: '2' } : {}),
               currency,
               exact_amount: true,
             },
@@ -646,48 +717,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
         '6.125',
         'product',
       );
-      const check = async (onOrder: number, committed: number, onHand = 0) => {
-        const page = await visit(
-          '/?' +
-            new URLSearchParams({
-              surface: ns + 'surface.item_stock_list',
-              [ns + 'parameter.item_stock_list_legal_entity_scope']: f.company,
-            }),
-        );
-        assert.equal(page.status, 200, 'stock list unavailable');
-        const row = [
-          ...page.html.matchAll(
-            /<tr data-compact-card="true" data-record-id="([^"]+)">([\s\S]*?)<\/tr>/gu,
-          ),
-        ].find((m) => m[1] === item);
-        assert.ok(row, 'the stock list omitted the chosen item');
-        const cells = Object.fromEntries(
-          [
-            ...row[2]!.matchAll(
-              /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
-            ),
-          ].map((m) => [m[1]!, m[2]!.replace(/<[^>]+>/gu, '').trim()]),
-        );
-        for (const [column, value] of Object.entries({
-          'On order': onOrder,
-          Committed: committed,
-          Projected: onHand + onOrder - committed,
-        })) {
-          const cell = cells[column];
-          assert.ok(
-            cell && /^-?[\d,]+(?:\.\d+)?$/u.test(cell),
-            'missing numeric stock column ' +
-              column +
-              ' ' +
-              JSON.stringify(cells).slice(0, 540),
-          );
-          assert.equal(
-            Number(cell.replaceAll(',', '')),
-            value,
-            'wrong ' + column + ' on the signed-in stock list',
-          );
-        }
-      };
+      const check = stockList(f, visit, item);
       await check(0, 0);
       await invoke(incoming + '_action_open', {
         recordId: supply.recordId,
@@ -706,7 +736,46 @@ test('an owner publishes independent supply and demand plans through signed-in d
         ['custom_dispatch', demand],
       ] as const) {
         const recordId = randomUUID(),
+          lineId = randomUUID(),
           line = local + '_lines';
+        const priced = local === 'custom_intake';
+        const rate = '3.375000000000000001';
+        const rateId = ns + 'field.' + line + '_received_rate';
+        const correction = () =>
+          invoke(line + '_update', {
+            recordId: lineId,
+            expectedRevision: 1,
+            patch: { [rateId]: '3.5' },
+          });
+        const storedRate = async (expectedRate = rate) => {
+          const table = (id: string) =>
+            'north_star_module.' +
+            physicalNameFor('table', ns + 'entity.' + id);
+          const link = (id: string) =>
+            physicalNameFor(
+              'column',
+              ns + 'relation.' + line + '_' + id + '/target-record-id',
+            );
+          const currency = physicalNameFor(
+            'column',
+            ns + 'field.' + local + '_currency',
+          );
+          const value = physicalNameFor('column', rateId);
+          const result = await pool.query(
+            `SELECT h.${currency} AS currency,l.${link('origin')} AS origin, trim_scale(l.${value})::text AS rate
+             FROM ${table(local)} h JOIN ${table(line)} l
+               ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.${link('parent')}) =
+                  (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
+             WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.legal_entity_id=$3
+               AND h.record_id=$4 AND l.record_id=$5 AND h.archived_at IS NULL AND l.archived_at IS NULL`,
+            [tenantId, environmentId, f.company, recordId, lineId],
+          );
+          assert.deepEqual(
+            result.rows,
+            [{ currency: 'CAD', origin: source.lineId, rate: expectedRate }],
+            'the progress rate, currency or source line changed',
+          );
+        };
         const allocated = async () =>
           (
             await pool.query(
@@ -717,13 +786,17 @@ test('an owner publishes independent supply and demand plans through signed-in d
         await invoke(local + '_create', {
           recordId,
           legalEntityId: f.company,
-          values: { [ns + 'field.' + local + '_name']: 'Partial' },
+          values: {
+            [ns + 'field.' + local + '_name']: 'Partial',
+            ...(priced ? { [ns + 'field.' + local + '_currency']: 'CAD' } : {}),
+          },
           relations: {},
         });
         await invoke(line + '_create', {
-          recordId: randomUUID(),
+          recordId: lineId,
           legalEntityId: f.company,
           values: {
+            ...(priced ? { [rateId]: rate } : {}),
             [ns + 'field.' + line + '_unit']: 'EA',
             [ns + 'field.' + line + '_quantity']: '2.000000001',
             [ns + 'field.' + line + '_line_number']: '1',
@@ -738,6 +811,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
           '0',
           'a draft consumed part of the source',
         );
+        if (priced) await storedRate();
         await invoke(local + '_action_confirm', {
           recordId,
           expectedRevision: 1,
@@ -747,6 +821,14 @@ test('an owner publishes independent supply and demand plans through signed-in d
           '2.000000001',
           'confirmation did not count the exact partial quantity',
         );
+        if (priced) {
+          await storedRate();
+          await assert.rejects(correction(), {
+            code: 'MODULE_OPERATION_PRECONDITION_REFUSED',
+          });
+          await storedRate();
+          assert.equal(await allocated(), '2.000000001');
+        }
         await check(10.75, 6.125);
         await invoke(local + '_action_reopen', {
           recordId,
@@ -757,7 +839,17 @@ test('an owner publishes independent supply and demand plans through signed-in d
           '0',
           'reopening did not undo the allocation',
         );
+        if (priced) {
+          await storedRate();
+          // Use the identical staff command and line revision to distinguish
+          // the confirmed parent guard from a missing grant or stale line.
+          await correction();
+          await storedRate('3.5');
+          assert.equal(await allocated(), '0');
+        }
       }
+      await checkProgressChain(f, gateway, invoke, supply.lineId);
+      await check(10.75, 6.125);
       await invoke(outgoing + '_action_cancel', {
         recordId: demand.recordId,
         expectedRevision: 2,
@@ -958,5 +1050,412 @@ test('an owner publishes independent supply and demand plans through signed-in d
       await check(0, 0, 20);
     },
     { drafts: true },
+  );
+});
+
+function stockList(
+  f: BrowserStaffFixture,
+  visit: ReturnType<typeof transport>,
+  item: string,
+) {
+  const ns = 'northstar.app:';
+  return async (onOrder: number, committed: number, onHand = 0) => {
+    const page = await visit(
+      '/?' +
+        new URLSearchParams({
+          surface: ns + 'surface.item_stock_list',
+          [ns + 'parameter.item_stock_list_legal_entity_scope']: f.company,
+        }),
+    );
+    assert.equal(page.status, 200, 'stock list unavailable');
+    const row = [
+      ...page.html.matchAll(
+        /<tr data-compact-card="true" data-record-id="([^"]+)">([\s\S]*?)<\/tr>/gu,
+      ),
+    ].find((m) => m[1] === item);
+    assert.ok(row, 'the stock list omitted the chosen item');
+    const cells = Object.fromEntries(
+      [
+        ...row[2]!.matchAll(
+          /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
+        ),
+      ].map((m) => [m[1]!, m[2]!.replace(/<[^>]+>/gu, '').trim()]),
+    );
+    for (const [column, value] of Object.entries({
+      'On order': onOrder,
+      Committed: committed,
+      Projected: onHand + onOrder - committed,
+    })) {
+      const cell = cells[column];
+      assert.ok(
+        cell && /^-?[\d,]+(?:\.\d+)?$/u.test(cell),
+        'missing numeric stock column ' +
+          column +
+          ' ' +
+          JSON.stringify(cells).slice(0, 540),
+      );
+      assert.equal(
+        Number(cell.replaceAll(',', '')),
+        value,
+        'wrong ' + column + ' on the signed-in stock list',
+      );
+    }
+  };
+}
+
+async function grantStock(
+  grant: ReturnType<typeof planGrant>,
+  stock: ReturnType<typeof deriveLineStockIds>,
+) {
+  for (const id of [
+    stock.draftPermissionId,
+    stock.issuePermissionId,
+    stock.returnPermissionId,
+    ...[stock.slipEntityId, stock.slipLineEntityId, stock.returnEntityId].map(
+      (id) => id.replace(':entity.', ':permission.') + '_read',
+    ),
+  ])
+    await grant(id);
+}
+
+// Only the receipt binding and ledger setup are supplied. No outgoing document,
+// grant for its actions, or outgoing stock route exists in the initial release.
+test('a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost', async () => {
+  const authored = withReceiptBooks(firstPartyAuthored);
+  const initial = { authored, compiled: rentalApplication(authored, []) };
+  await withStaffBrowser(
+    async (f) => {
+      const {
+        pool,
+        review,
+        handle,
+        visit,
+        builder,
+        tenantId,
+        environmentId,
+        actor,
+        active,
+      } = await planningSession(f);
+      const ns = 'northstar.app:';
+      const local = 'custom_dispatch_orders';
+      const stock = deriveLineStockIds(ns + 'entity.' + local + '_lines');
+      const before = await active();
+      assert.deepEqual(before.flows, []);
+      assert.equal(
+        before.permissions.some(
+          (p: { permissionId: string }) =>
+            p.permissionId === stock.issuePermissionId,
+        ),
+        false,
+        'stock issue permission existed before publication',
+      );
+      const form = new URLSearchParams({
+        _csrf: csrf(handle),
+        previewBase: field((await visit(builder)).html, 'previewBase'),
+        previewLabel: 'Dispatch orders',
+        previewHeaderLink: ns + 'entity.party',
+        previewHeaderLinkLabel: 'Customer',
+        previewLink: ns + 'entity.item',
+        previewLinkLabel: 'Product',
+        previewLines: 'Entries',
+        previewValue: 'Requested',
+        previewType: 'exactDecimal',
+        previewStock: 'demandAndTakeWithCost',
+        previewStockLimit: 'Batch size',
+        previewColumn1: 'Discount',
+        previewFormat1: 'money',
+        previewColumn2: 'Charge',
+        previewFormat2: 'money',
+        previewInvoice: 'Customer bill',
+        previewInvoiceAmount: 'Charge',
+        previewInvoicePrefix: 'CB',
+      });
+      const proposal = await visit(builder, form);
+      assert.equal(proposal.status, 200, 'expected a priced issue proposal');
+      form.set('previewSave', field(proposal.html, 'previewSave'));
+      const changedLimit = async () => {
+        const other = new URLSearchParams(form);
+        other.set('previewInvoiceAmount', 'Discount');
+        assert.equal(
+          (await visit(builder, other)).status,
+          409,
+          'the signed proposal accepted a different invoice amount',
+        );
+        const changed = new URLSearchParams(form);
+        changed.set('previewStockLimit', 'Other limit');
+        assert.equal(
+          (await visit(builder, changed)).status,
+          409,
+          'the signed proposal accepted a changed stock limit',
+        );
+      };
+      await changedLimit();
+      const saved = await visit(builder, form);
+      assert.equal(saved.status, 200, 'expected a saved plan');
+      form.delete('previewSave');
+      const token = field(saved.html, 'previewReview');
+      form.set('previewReview', token);
+      await changedLimit();
+      const sent = await visit(builder, form);
+      assert.equal(sent.status, 200);
+      assert.match(sent.html, /Sent for review/u);
+      assert.equal(
+        (await active()).release,
+        before.release,
+        'unapproved demand went live',
+      );
+      const patch = token.split('.')[0]!;
+      const decisionTerms = await pool.query(
+        `SELECT north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS terms
+FROM platform.release_activation_preparations
+WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+        [tenantId, environmentId, patch],
+      );
+      assert.equal(decisionTerms.rowCount, 1);
+      const terms = decisionTerms.rows[0].terms;
+      const decision = await review.approve(
+        terms.preparation,
+        actor.principalId,
+      );
+      assert.notEqual(decision.approver, actor.principalId);
+      assert.equal((await review.activate(patch)).status, 'activated');
+      const model = await active();
+      assert.equal(model.release, terms.candidate);
+      assert.notEqual(model.release, before.release);
+      assert.deepEqual(
+        model.flows.map((flow) => flow.settledStockOperationId),
+        [stock.takeOperationId],
+        'approved demand missing from the serving release',
+      );
+
+      const grant = planGrant(f, model.permissions);
+      for (const suffix of [
+        'read',
+        'create',
+        'lines_read',
+        'lines_create',
+        'action_open',
+        'action_close',
+      ]) {
+        await grant(ns + 'permission.' + local + '_' + suffix);
+      }
+      await grantStock(grant, stock);
+      for (const permission of [
+        local + '_customer_bill_generate',
+        'custom_customer_bill_read',
+        'custom_customer_bill_update',
+        'custom_customer_bill_lines_read',
+        'custom_customer_bill_action_issue',
+      ])
+        await grant(ns + 'permission.' + permission);
+      // The second proposal can reference only an already published invoice.
+      // The same staff member must now have permission to read that type.
+      const payments = new URLSearchParams({
+        _csrf: csrf(handle),
+        previewBase: field((await visit(builder)).html, 'previewBase'),
+        previewLabel: 'Customer receipt',
+        previewReceiptTarget: ns + 'entity.custom_customer_bill',
+        previewReceiptPrefix: 'RC',
+        previewApplication: 'Payment allocation',
+        previewType: 'text',
+      });
+      const preview = await visit(builder, payments);
+      assert.equal(preview.status, 200, 'expected a receipt preview');
+      payments.set('previewSave', field(preview.html, 'previewSave'));
+      const tamper = async () => {
+        const changed = new URLSearchParams(payments);
+        changed.set('previewApplication', 'Other allocation');
+        assert.equal(
+          (await visit(builder, changed)).status,
+          409,
+          'the signed receipt accepted a different allocation',
+        );
+      };
+      await tamper();
+      const savedReceipt = await visit(builder, payments);
+      assert.equal(
+        savedReceipt.status,
+        200,
+        'expected a saved receipt proposal',
+      );
+      payments.delete('previewSave');
+      const paymentToken = field(savedReceipt.html, 'previewReview');
+      payments.set('previewReview', paymentToken);
+      await tamper();
+      const submitted = await visit(builder, payments);
+      assert.equal(submitted.status, 200, 'expected a submitted receipt');
+      assert.match(submitted.html, /Sent for review/u);
+      assert.equal((await active()).release, model.release);
+      const paymentPatch = paymentToken.split('.')[0]!;
+      const pendingPayment = await pool.query(
+        `SELECT north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS terms
+          FROM platform.release_activation_preparations
+          WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+        [tenantId, environmentId, paymentPatch],
+      );
+      assert.equal(pendingPayment.rowCount, 1);
+      const paymentTerms = pendingPayment.rows[0].terms;
+      assert.notEqual(
+        (await review.approve(paymentTerms.preparation, actor.principalId))
+          .approver,
+        actor.principalId,
+      );
+      assert.equal((await review.activate(paymentPatch)).status, 'activated');
+      const paidModel = await active();
+      assert.equal(paidModel.release, paymentTerms.candidate);
+      assert.notEqual(paidModel.release, model.release);
+      const grantPayment = planGrant(f, paidModel.permissions);
+      for (const permission of [
+        'custom_customer_receipt_read',
+        'custom_customer_receipt_create',
+        'custom_customer_receipt_action_issue',
+        'custom_payment_allocation_create',
+        'custom_payment_allocation_read',
+      ]) {
+        await grantPayment(ns + 'permission.' + permission);
+      }
+      const scope = [tenantId, environmentId, f.company];
+      await pool.query(
+        "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,'2000-01-01')",
+        scope,
+      );
+      await pool.query(
+        'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES ($1,$2,$3)',
+        scope,
+      );
+      for (const [code, role] of [
+        ['1050', 'undeposited_funds'],
+        ['1100', 'receivable'],
+        ['4000', 'revenue'],
+      ] as const)
+        await pool.query(
+          'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
+          [...scope, code, 'northstar.ledger:role.' + role],
+        );
+      const books = await enrolBuilderBooks(pool, scope, false);
+      const item = await createMaterial(f, handle);
+      await books.check('receipt', await staffPricedReceipt(f, handle, item));
+      const { create, invoke } = await staffStockCommands(f, handle);
+      const customer = await create('party', {
+        number: 'C-01',
+        name: 'Customer A',
+      });
+      const check = stockList(f, visit, item);
+      const open = async (name: string, batch: string) => {
+        const recordId = await create(
+          local,
+          { name, currency: 'CAD' },
+          { location: f.locationId, customer },
+        );
+        const lineId = await create(
+          local + '_lines',
+          {
+            description: 'Six pieces',
+            line_number: '1',
+            requested: '6',
+            discount: '1.23',
+            charge: '33.06',
+            batch_size: batch,
+          },
+          { parent: recordId, product: item },
+        );
+        await invoke(local + '_action_open', { recordId, expectedRevision: 1 });
+        await check(0, 6, 10);
+        return { recordId, lineId };
+      };
+      const complete = await open('Order 1', '8');
+      await staffBookedIssue(f, handle, item, complete.recordId, stock, books);
+      await check(0, 6, 10);
+      await invoke(local + '_action_close', {
+        recordId: complete.recordId,
+        expectedRevision: 2,
+      });
+      await check(0, 0, 10);
+
+      // Same product and plan. The second line has its own smaller maximum.
+      const split = await open('Order 2', '4');
+      const links = model.relations.filter(
+        (r) =>
+          r.sourceEntity.targetId === stock.slipLineEntityId &&
+          r.targetEntity.targetId === ns + 'entity.' + local + '_lines',
+      );
+      assert.equal(links.length, 1);
+      await staffBookedIssue(f, handle, item, split.recordId, stock, books, {
+        lineId: split.lineId,
+        // Billing uses the full line charge while two units are still due.
+        afterFirst: async () => {
+          const invoice = await staffIssuedInvoice(
+            f,
+            handle,
+            split.recordId,
+            customer,
+          );
+          await staffAppliedReceipt(f, handle, invoice, customer);
+        },
+        sourceLink: links[0]!.relationId,
+        check,
+      });
+      await invoke(local + '_action_close', {
+        recordId: split.recordId,
+        expectedRevision: 2,
+      });
+      await check(0, 0, 10);
+
+      // Identical product, location and requested quantity. Only the source
+      // line distinguishes these two limits. Inspect the draft before posting.
+      const pair = await create(
+        local,
+        { name: 'Order 3', currency: 'CAD' },
+        { location: f.locationId, customer },
+      );
+      const prepareLine = (number: string, limit: string) =>
+        create(
+          local + '_lines',
+          {
+            description: 'Large batch',
+            line_number: number,
+            requested: '10000000000.000000002',
+            discount: '1.23',
+            charge: '33.06',
+            batch_size: limit,
+          },
+          { parent: pair, product: item },
+        );
+      const firstLine = await prepareLine('1', '1.25');
+      const secondLine = await prepareLine('2', '10000000000.000000001');
+      await invoke(local + '_action_open', {
+        recordId: pair,
+        expectedRevision: 1,
+      });
+      await invoke(stock.takeOperationId.slice((ns + 'operation.').length), {
+        recordId: pair,
+      });
+      const table = physicalNameFor('table', stock.slipLineEntityId);
+      const link = physicalNameFor(
+        'column',
+        links[0]!.relationId + '/target-record-id',
+      );
+      const amount = physicalNameFor(
+        'column',
+        stock.slipLineEntityId.replace(':entity.', ':field.') + '_quantity',
+      );
+      const batches = await pool.query(
+        `SELECT ${link} AS source, trim_scale(${amount})::text AS quantity
+         FROM north_star_module.${table}
+         WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3
+           AND ${link} IN ($4,$5)
+         ORDER BY ${amount}`,
+        [...scope, firstLine, secondLine],
+      );
+      assert.deepEqual(
+        batches.rows,
+        [
+          { source: firstLine, quantity: '1.25' },
+          { source: secondLine, quantity: '10000000000.000000001' },
+        ],
+        'the draft reused a limit from another line of the same product',
+      );
+    },
+    { drafts: true, initial },
   );
 });

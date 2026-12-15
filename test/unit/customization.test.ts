@@ -50,10 +50,17 @@ import {
   applyCustomizationPatches,
   draftLayoutRevision,
   draftLinkedDocument,
+  draftCustomerReceipt,
+  draftProgressChain,
+  staffProgressTargets,
+  draftSupplierSettlement,
+  staffLineReferenceTargets,
+  staffReceiptTargets,
   draftLineStock,
   lineStockTargets,
   matchesLinkedDocument,
   preparePatchForRecording,
+  pinCompiledPostings,
   layoutCommand,
   compileCustomizationCandidate,
   customizationTargets,
@@ -4831,4 +4838,1072 @@ test('a demand plan can add a separately confirmed stock action on exactly its o
       'a substituted posting action was accepted',
     );
   assert.equal(make('demandAndTake', 'Dispatch'), null);
+});
+
+test('an owner can limit each demand slip with a separate exact quantity on each line', () => {
+  const make = (
+    stock: 'demandAndTake' | 'demandAndTakeWithCost' | 'supply' | 'demand',
+    stockLimitLabel: string,
+    type: 'number' | 'exactDecimal' = 'exactDecimal',
+  ) =>
+    draftLinkedDocument(
+      authored,
+      'northstar.app:entity.location',
+      'Orders',
+      type,
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Requested',
+        reference: { label: 'Goods', target: 'northstar.app:entity.item' },
+        columns: [{ label: 'Price', format: 'exactDecimal' }],
+        stock,
+        stockLimitLabel,
+      },
+    );
+  for (const stock of ['demandAndTake', 'demandAndTakeWithCost'] as const) {
+    const saved = preparePatchForRecording(patch(make(stock, 'Batch size')));
+    assert.ok(saved.kind === 'changeSet');
+    const action = saved.patches.at(-2);
+    assert.ok(action?.kind === 'declareLineStock');
+    assert.equal(
+      action.limitPerSlip,
+      'northstar.app:field.custom_orders_lines_batch_size',
+      'the selected slip limit was not recorded',
+    );
+    assert.ok(
+      matchesLinkedDocument(authored, saved),
+      'approval could not reproduce the chosen slip limit',
+    );
+    assert.equal(
+      matchesLinkedDocument(authored, {
+        ...saved,
+        patches: saved.patches.map((member) =>
+          member === action
+            ? { ...action, limitPerSlip: action.quantity }
+            : member,
+        ),
+      }),
+      false,
+      'accepted demand quantity as the limit',
+    );
+    const applied = applyCustomizationPatches(
+      authored,
+      [saved],
+      undefined,
+      true,
+    );
+    assert.equal(
+      applied.status,
+      'applied',
+      JSON.stringify(applied.status === 'applied' ? null : applied),
+    );
+    if (applied.status !== 'applied') return;
+    const operations = applied.authored.operations as {
+      lineStock?: { host: { limitPerSlip?: string } };
+    }[];
+    assert.ok(
+      operations.some(
+        (op) => op.lineStock?.host.limitPerSlip === action.limitPerSlip,
+      ),
+      'the applied action silently dropped the slip limit',
+    );
+    const slipField = (
+      applied.authored.fields as {
+        fieldId: string;
+        fieldType: { precision: number; scale: number };
+      }[]
+    ).find(
+      (field) =>
+        field.fieldId ===
+        action.ids!.slipLineEntityId.replace(':entity.', ':field.') +
+          '_quantity',
+    );
+    assert.deepEqual(
+      [slipField?.fieldType.precision, slipField?.fieldType.scale],
+      [29, 9],
+      'the slip cannot hold the selected exact quantity',
+    );
+  }
+  assert.equal(make('supply', 'Batch size'), null);
+  assert.equal(make('demand', 'Batch size'), null);
+  assert.equal(make('demandAndTake', 'Batch size', 'number'), null);
+  assert.equal(make('demandAndTake', '  '), null);
+  assert.equal(make('demandAndTake', 'Requested'), null);
+});
+test('a demand document bills only the chosen money column into a new receivable', () => {
+  const invoice = {
+    label: 'Customer bill',
+    amountLabel: 'Charge',
+    prefix: 'CB',
+  };
+  const options = {
+    linesLabel: 'Entries',
+    valueLabel: 'Requested',
+    stock: 'demandAndTakeWithCost',
+    reference: { label: 'Goods', target: 'northstar.app:entity.item' },
+    headerReference: { label: 'Buyer', target: 'northstar.app:entity.party' },
+    columns: [
+      { label: 'Discount', format: 'money' },
+      { label: 'Charge', format: 'money' },
+      { label: 'Factor', format: 'exactDecimal' },
+    ],
+    invoice,
+  } as const;
+  const make = (input: Parameters<typeof draftLinkedDocument>[4]) =>
+    draftLinkedDocument(
+      authored,
+      'northstar.app:entity.location',
+      'Orders',
+      'exactDecimal',
+      input,
+    );
+  for (const stock of ['demandAndTake', 'demandAndTakeWithCost'] as const) {
+    const change = preparePatchForRecording(patch(make({ ...options, stock })));
+    assert.ok(change.kind === 'changeSet');
+    const item = change.patches.find((m) => m.kind === 'declareOpenItem');
+    assert.equal(
+      item?.numbering.prefix,
+      invoice.prefix,
+      'the invoice ignored the chosen number prefix',
+    );
+    const generation = change.patches.at(-1);
+    assert.ok(
+      generation?.kind === 'declareDocumentGeneration' &&
+        generation.target.kind === 'bill' &&
+        generation.target.lines.kind === 'relation',
+    );
+    assert.equal(
+      generation.target.lines.amount,
+      'northstar.app:field.custom_orders_lines_charge',
+      'the invoice used another money column',
+    );
+    assert.equal(
+      generation.target.counterparty,
+      'northstar.app:relation.custom_orders_buyer',
+    );
+    assert.equal(
+      generation.target.document,
+      'northstar.app:entity.custom_customer_bill',
+    );
+    const result = applyCustomizationPatches(
+      authored,
+      [change],
+      undefined,
+      true,
+    );
+    assert.ok(
+      result.status === 'applied',
+      JSON.stringify(result.status === 'applied' ? null : result),
+    );
+    const model = normalizeApplicationPackage(result.authored);
+    const saved = pinCompiledPostings(change, model);
+    assert.ok(saved?.kind === 'changeSet');
+    assert.ok(
+      matchesLinkedDocument(authored, saved),
+      'approval did not reproduce the pinned invoice',
+    );
+    assert.equal(
+      matchesLinkedDocument(authored, change),
+      false,
+      'accepted a missing posting pin',
+    );
+    const posting = saved.patches.at(-2);
+    assert.ok(posting?.kind === 'declareOpenItemPosting' && posting.shape);
+    const extra = {
+      ...posting,
+      allowedRoleIds: [posting.defaultRoleId, 'northstar.ledger:role.expense'],
+    };
+    assert.equal(
+      matchesLinkedDocument(authored, {
+        ...saved,
+        patches: saved.patches.map((m) => (m === posting ? extra : m)),
+      }),
+      false,
+      'accepted another posting option',
+    );
+  }
+  const { headerReference, ...noBuyer } = options;
+  assert.equal(
+    make({
+      ...options,
+      headerReference: {
+        ...headerReference,
+        target: 'northstar.app:entity.missing',
+      },
+    }),
+    null,
+  );
+  assert.equal(make(noBuyer), null);
+  assert.equal(
+    make({ ...options, stock: 'demand' }),
+    null,
+    'accepted billing on planning alone',
+  );
+  for (const invalid of [
+    { amountLabel: 'Factor' },
+    { amountLabel: 'Missing' },
+    { prefix: 'a4' },
+    { label: 'Orders' },
+    { label: '' },
+  ]) {
+    assert.equal(
+      make({ ...options, invoice: { ...invoice, ...invalid } }),
+      null,
+      'accepted an invalid invoice choice',
+    );
+  }
+});
+test('a customer receipt settles a posted invoice type through a named application', () => {
+  const source = preparePatchForRecording(
+    patch(
+      draftLinkedDocument(
+        authored,
+        'northstar.app:entity.location',
+        'Dispatch orders',
+        'exactDecimal',
+        {
+          linesLabel: 'Entries',
+          valueLabel: 'Requested',
+          stock: 'demandAndTake',
+          reference: { label: 'Goods', target: 'northstar.app:entity.item' },
+          headerReference: {
+            label: 'Buyer',
+            target: 'northstar.app:entity.party',
+          },
+          columns: [{ label: 'Gross', format: 'money' }],
+          invoice: {
+            label: 'Customer bill',
+            prefix: 'CB',
+            amountLabel: 'Gross',
+          },
+        },
+      ),
+    ),
+  );
+  const result = applyCustomizationPatches(authored, [source], undefined, true);
+  assert.ok(result.status === 'applied');
+  const base = result.authored;
+  const target = 'northstar.app:entity.custom_customer_bill';
+  const options = {
+    target,
+    prefix: 'RC',
+    applicationLabel: 'Payment allocation',
+  };
+  const references = staffLineReferenceTargets(base);
+  const choices = staffReceiptTargets(base, references);
+  assert.deepEqual(
+    choices.map((c) => [c.target, c.customer]),
+    [[target, 'northstar.app:entity.party']],
+    'the posted invoice did not offer a receipt',
+  );
+  for (const id of [target, 'northstar.app:entity.party']) {
+    assert.deepEqual(
+      staffReceiptTargets(
+        base,
+        references.filter((r) => r.target !== id),
+      ),
+      [],
+      'a missing invoice or customer read still offered receipts',
+    );
+  }
+  const draft = draftCustomerReceipt(base, 'Customer receipt', options);
+  const change = preparePatchForRecording(patch(draft));
+  const next = applyCustomizationPatches(base, [change], undefined, true);
+  assert.ok(
+    next.status === 'applied',
+    JSON.stringify(next.status === 'applied' ? null : next),
+  );
+  const saved = pinCompiledPostings(
+    change,
+    normalizeApplicationPackage(next.authored),
+  );
+  assert.ok(saved?.kind === 'changeSet');
+  const posting = saved.patches.find(
+    (m) => m.kind === 'declareOpenItemPosting',
+  );
+  assert.equal(
+    posting?.defaultRoleId,
+    'northstar.ledger:role.undeposited_funds',
+    'the receipt posted to the wrong account role',
+  );
+  const apply = saved.patches.at(-1);
+  assert.ok(apply?.kind === 'declareOpenItemApplication');
+  assert.equal(
+    apply.target,
+    'northstar.app:relation.custom_payment_allocation_invoice',
+  );
+  assert.ok(
+    matchesLinkedDocument(base, saved),
+    'a saved receipt could not be approved',
+  );
+  assert.equal(
+    matchesLinkedDocument(base, change),
+    false,
+    'receipt approval accepted an unpinned posting',
+  );
+  assert.equal(
+    matchesLinkedDocument(base, {
+      ...saved,
+      patches: saved.patches.map((m) =>
+        m === apply ? { ...apply, target: apply.source } : m,
+      ),
+    }),
+    false,
+    'a receipt could apply to itself',
+  );
+  assert.equal(
+    draftCustomerReceipt(base, 'Customer receipt', {
+      ...options,
+      target: 'northstar.app:entity.party',
+    }),
+    null,
+  );
+  assert.equal(draftCustomerReceipt(base, 'Payment allocation', options), null);
+});
+test('a supplier expense uses separate bill, cash payment and allocation declarations', () => {
+  const choice = {
+    target: 'northstar.app:entity.party',
+    prefix: 'SB',
+    paymentLabel: 'Supplier payment',
+    paymentPrefix: 'SP',
+    applicationLabel: 'Supplier allocation',
+  };
+  const make = (changes: Partial<typeof choice> = {}) =>
+    draftSupplierSettlement(authored, 'Supplier bill', {
+      ...choice,
+      ...changes,
+    });
+  const change = preparePatchForRecording(patch(make()));
+  assert.ok(change.kind === 'changeSet');
+  const items = change.patches.filter((m) => m.kind === 'declareOpenItem');
+  assert.deepEqual(
+    items.map((item) => [
+      item.direction,
+      item.side,
+      item.numbering.prefix,
+      item.counterparty,
+    ]),
+    [
+      [
+        'payable',
+        'debit',
+        'SB',
+        'northstar.app:relation.custom_supplier_bill_supplier',
+      ],
+      [
+        'payable',
+        'credit',
+        'SP',
+        'northstar.app:relation.custom_supplier_payment_supplier',
+      ],
+    ],
+    'incorrect supplier terms',
+  );
+  const roles = change.patches.filter(
+    (m) => m.kind === 'declareOpenItemPosting',
+  );
+  assert.deepEqual(
+    roles.map((m) => [m.defaultRoleId, ...m.allowedRoleIds]),
+    ['expense', 'cash'].map((name) =>
+      Array(2).fill('northstar.ledger:role.' + name),
+    ),
+    'incorrect supplier posting roles',
+  );
+  assert.deepEqual(
+    change.patches.at(-1),
+    {
+      kind: 'declareOpenItemApplication',
+      entity: 'northstar.app:entity.custom_supplier_allocation',
+      source: 'northstar.app:relation.custom_supplier_allocation_payment',
+      target: 'northstar.app:relation.custom_supplier_allocation_bill',
+      amountField: 'northstar.app:field.custom_supplier_allocation_amount',
+    },
+    'supplier allocation missing the chosen endpoints',
+  );
+  const applied = applyCustomizationPatches(
+    authored,
+    [change],
+    undefined,
+    true,
+  );
+  assert.ok(
+    applied.status === 'applied',
+    JSON.stringify(applied.status === 'applied' ? null : applied),
+  );
+  const saved = pinCompiledPostings(
+    change,
+    normalizeApplicationPackage(applied.authored),
+  );
+  assert.ok(saved?.kind === 'changeSet');
+  assert.ok(
+    matchesLinkedDocument(authored, saved),
+    'supplier approval did not reproduce both posting pins',
+  );
+  for (const role of roles) {
+    const edited: unknown = {
+      ...saved,
+      patches: saved.patches.map((m) =>
+        m.kind === 'declareOpenItemPosting' && m.entity === role.entity
+          ? role
+          : m,
+      ),
+    };
+    assert.equal(
+      matchesLinkedDocument(authored, edited),
+      false,
+      'approval accepted a missing supplier posting pin',
+    );
+  }
+  const otherParty = {
+    ...saved,
+    patches: saved.patches.map((m) =>
+      m.kind === 'addLink' &&
+      m.entity === 'northstar.app:entity.custom_supplier_payment'
+        ? { ...m, target: 'northstar.app:entity.item' }
+        : m,
+    ),
+  };
+  assert.equal(
+    matchesLinkedDocument(authored, otherParty),
+    false,
+    'approval let payment change counterparty type',
+  );
+  for (const invalid of [
+    { prefix: 'SP' },
+    { target: 'northstar.app:entity.missing' },
+    { paymentLabel: 'Supplier bill' },
+    { applicationLabel: 'Supplier payment' },
+    { paymentPrefix: '-' },
+  ])
+    assert.equal(make(invalid), null, 'accepted invalid supplier terms');
+});
+test('a signed progress chain counts only net quantities on the original plan line', async () => {
+  const source = preparePatchForRecording(
+    patch(
+      draftLinkedDocument(
+        authored,
+        'northstar.app:entity.location',
+        'Incoming requests',
+        'exactDecimal',
+        {
+          linesLabel: 'Entries',
+          valueLabel: 'Ordered',
+          reference: { label: 'Material', target: 'northstar.app:entity.item' },
+          progressLabel: 'Intake',
+          progressRateLabel: 'Received rate',
+          progressBaseUnit: true,
+          stock: 'supply',
+        },
+      ),
+    ),
+  );
+  const result = applyCustomizationPatches(authored, [source], undefined, true);
+  assert.ok(result.status === 'applied');
+  const base = result.authored;
+  const plan = 'northstar.app:entity.custom_incoming_requests';
+  const target = 'northstar.app:entity.custom_intake';
+  const givenBack = 'northstar.app:entity.custom_send_back';
+  const next = 'northstar.app:entity.custom_bill_quantity';
+  const choice = { target, nextLabel: 'Bill quantity' };
+  const references = staffLineReferenceTargets(base);
+  const offered = staffProgressTargets(base, references);
+  assert.deepEqual(
+    offered.map((c) => [c.target, c.label, c.sourceLabel]),
+    [[target, 'Intake', 'Incoming requests']],
+    'the first count did not offer a progress chain',
+  );
+  for (const [id, subject] of [
+    [plan, 'source'],
+    [target, 'progress'],
+  ] as const) {
+    assert.deepEqual(
+      staffProgressTargets(
+        base,
+        references.filter((r) => r.target !== id),
+      ),
+      [],
+      'a progress chain was offered without its ' + subject + ' read',
+    );
+  }
+  const make = (label: string, options = choice) =>
+    draftProgressChain(base, label, options);
+  assert.equal(
+    make('Send back', { ...choice, target: plan }),
+    null,
+    'a plan was accepted as a progress target',
+  );
+  assert.equal(
+    make('Bill quantity'),
+    null,
+    'the progress chain accepted colliding labels',
+  );
+  for (const bad of [' ', 'x'.repeat(81)]) {
+    assert.equal(make(bad), null, 'the give-back name was invalid');
+    assert.equal(
+      make('Send back', { ...choice, nextLabel: bad }),
+      null,
+      'the next count name was invalid',
+    );
+  }
+  const saved = preparePatchForRecording(patch(make('Send back')));
+  assert.ok(saved.kind === 'changeSet');
+  assert.equal(saved.patches.length, 8);
+  const giveBack = saved.patches[3];
+  const count = saved.patches[7];
+  assert.ok(
+    giveBack?.kind === 'declareLifecycle' && count?.kind === 'declareLifecycle',
+  );
+  assert.deepEqual(
+    giveBack.progress?.cap,
+    { kind: 'net', from: target },
+    'the give-back was not capped by the first count',
+  );
+  assert.deepEqual(
+    count.progress?.cap,
+    { kind: 'net', from: target, minus: givenBack },
+    'the next cap omitted the give-back',
+  );
+  assert.ok(
+    matchesLinkedDocument(base, saved),
+    'the signed progress chain could not be reproduced',
+  );
+  const altered = (index: number, replacement: object) => {
+    return matchesLinkedDocument(base, {
+      ...saved,
+      patches: saved.patches.map((m, i) =>
+        i === index ? { ...m, ...replacement } : m,
+      ),
+    });
+  };
+  assert.equal(
+    altered(7, {
+      progress: { ...count.progress, cap: { kind: 'net', from: target } },
+    }),
+    false,
+    'approval accepted a missing subtraction',
+  );
+  assert.equal(
+    altered(6, { target: target + '_lines' }),
+    false,
+    'approval accepted a crossed source',
+  );
+  assert.equal(
+    altered(3, {
+      progress: { ...giveBack.progress, cap: { kind: 'net', from: plan } },
+    }),
+    false,
+    'approval accepted a changed progress target',
+  );
+  const applied = applyCustomizationPatches(base, [saved], undefined, true);
+  assert.ok(
+    applied.status === 'applied',
+    JSON.stringify(applied.status === 'applied' ? null : applied),
+  );
+  assert.deepEqual(
+    staffProgressTargets(
+      applied.authored,
+      staffLineReferenceTargets(applied.authored),
+    ),
+    [],
+    'a second chain was offered on the same progress',
+  );
+  assert.equal(
+    draftProgressChain(applied.authored, 'Other return', {
+      target,
+      nextLabel: 'Other count',
+    }),
+    null,
+    'the progress chain reused an existing target',
+  );
+  const built = await compileInSandbox(sandboxRequest([source, saved]));
+  assert.ok(
+    built.status === 'compiled',
+    JSON.stringify(built.status === 'compiled' ? null : built).slice(0, 1500),
+  );
+  const model = parseNormalizedApplicationPackageJson(
+    parseSerializedRelease(built.steps[1]!.release).normalizedDefinitionBytes,
+  );
+  assert.ok(model.languageVersion === 'v6');
+  const link = (header: string) => {
+    const found = model.progressLinks?.find(
+      (l) => l.targetHeaderType === header,
+    );
+    assert.ok(found);
+    const measure = model.progressMeasures?.find(
+      (m) => m.id === found.measureId,
+    );
+    assert.ok(measure);
+    assert.equal(measure.sourceLineType, plan + '_lines');
+    assert.equal(
+      measure.unitField,
+      'northstar.app:field.custom_incoming_requests_lines_unit',
+    );
+    return { id: found.id, cap: measure.cap };
+  };
+  const first = link(target);
+  const returns = link(givenBack);
+  assert.deepEqual(returns.cap, { kind: 'link', linkIds: [first.id] });
+  assert.deepEqual(
+    link(next).cap,
+    { kind: 'link', linkIds: [first.id], reduceLinkIds: [returns.id] },
+    'the released next count ignored give-backs',
+  );
+});
+
+test('progress can capture an independent exact unit rate and currency on either plan', () => {
+  const choices = {
+    linesLabel: 'Entries',
+    valueLabel: 'Ordered',
+    reference: { label: 'Material', target: 'northstar.app:entity.item' },
+    progressLabel: 'Intake',
+    progressRateLabel: 'Received rate',
+    stock: 'supply',
+  } as const;
+  const make = (options: Parameters<typeof draftLinkedDocument>[4]) =>
+    draftLinkedDocument(
+      authored,
+      'northstar.app:entity.location',
+      'Requests',
+      'exactDecimal',
+      options,
+    );
+  for (const stock of ['supply', 'demand'] as const) {
+    const saved = preparePatchForRecording(patch(make({ ...choices, stock })));
+    assert.ok(saved.kind === 'changeSet');
+    const record = saved.patches.at(-4);
+    const lines = saved.patches.at(-3);
+    assert.ok(
+      record?.kind === 'addRecordType' && lines?.kind === 'addLineTable',
+    );
+    assert.deepEqual(
+      record.fields[1],
+      { label: 'Currency', type: 'currency', required: true },
+      'the progress header lost its own currency',
+    );
+    assert.deepEqual(
+      lines.fields[2],
+      {
+        label: 'Received rate',
+        type: 'exactDecimal',
+        precision: 38,
+        scale: 18,
+        required: true,
+      },
+      'the selected progress rate lost precision',
+    );
+    assert.ok(
+      matchesLinkedDocument(authored, saved),
+      'the chosen progress rate could not be reproduced',
+    );
+    const persisted = applyCustomizationPatches(
+      authored,
+      [saved],
+      undefined,
+      true,
+    );
+    assert.ok(
+      persisted.status === 'applied',
+      JSON.stringify(persisted.status === 'applied' ? null : persisted),
+    );
+    for (const wrong of [
+      { ...record, fields: record.fields.slice(0, 1) },
+      {
+        ...lines,
+        fields: lines.fields.map((c, i) => (i === 2 ? { ...c, scale: 2 } : c)),
+      },
+    ]) {
+      assert.equal(
+        matchesLinkedDocument(authored, {
+          ...saved,
+          patches: saved.patches.map((m): (typeof saved.patches)[number] =>
+            m.kind === wrong.kind && (m === record || m === lines) ? wrong : m,
+          ),
+        }),
+        false,
+        'approval accepted different progress terms',
+      );
+    }
+  }
+  for (const label of [
+    '  ',
+    'Unit',
+    'Quantity',
+    'Line number',
+    'Origin',
+    'x'.repeat(81),
+  ]) {
+    assert.equal(
+      make({ ...choices, progressRateLabel: label }),
+      null,
+      'expected an independent rate label',
+    );
+  }
+  const plain = {
+    linesLabel: choices.linesLabel,
+    valueLabel: choices.valueLabel,
+    reference: choices.reference,
+    stock: choices.stock,
+  };
+  assert.equal(
+    make({ ...plain, progressRateLabel: 'Rate' }),
+    null,
+    'accepted rate without progress',
+  );
+  const old = preparePatchForRecording(
+    patch(make({ ...plain, progressLabel: 'Intake' })),
+  );
+  assert.ok(old.kind === 'changeSet' && matchesLinkedDocument(authored, old));
+  const header = old.patches.at(-4);
+  const entries = old.patches.at(-3);
+  assert.ok(
+    header?.kind === 'addRecordType' && entries?.kind === 'addLineTable',
+  );
+  assert.equal(header.fields.length, 1);
+  assert.equal(entries.fields.length, 2);
+});
+
+test('the linked base unit rule protects both line writes and preserves unselected progress', async () => {
+  const choices = {
+    linesLabel: 'Entries',
+    valueLabel: 'Ordered',
+    reference: { label: 'Material', target: 'northstar.app:entity.item' },
+    progressLabel: 'Intake',
+    progressBaseUnit: true,
+    stock: 'supply',
+  } as const;
+  const make = (options: Parameters<typeof draftLinkedDocument>[4]) =>
+    draftLinkedDocument(
+      authored,
+      'northstar.app:entity.location',
+      'Incoming requests',
+      'exactDecimal',
+      options,
+    );
+  for (const stock of ['supply', 'demand'] as const) {
+    const candidate = make({
+      ...choices,
+      stock,
+      ...(stock === 'supply' && { progressRateLabel: 'Rate' }),
+    });
+    assert.ok(candidate, 'the selected base unit check was unavailable');
+    const saved = preparePatchForRecording(patch(candidate));
+    assert.ok(saved.kind === 'changeSet');
+    const flow = saved.patches.find((m) => m.kind === 'declareItemFlow');
+    assert.ok(
+      flow?.kind === 'declareItemFlow' && flow.baseUnitField,
+      'the unit rule was omitted',
+    );
+    const applied = applyCustomizationPatches(
+      authored,
+      [saved],
+      undefined,
+      true,
+    );
+    assert.ok(
+      applied.status === 'applied',
+      applied.status === 'applied' ? '' : JSON.stringify(applied),
+    );
+    type UnitRule = Extract<
+      CustomizationPatch,
+      { kind: 'addValidation' }
+    >['rule'];
+    const rules = applied.authored.formulaRules as UnitRule[];
+    const check = rules?.find(
+      (r) =>
+        r.targetId === 'northstar.app:entity.custom_incoming_requests_lines',
+    );
+    assert.ok(check, 'no validation rule on the planned line');
+    const replay = applyCustomizationPatches(authored, [saved, flow]);
+    assert.ok(
+      replay.status === 'applied',
+      'updating the same flow lost the base unit rule',
+    );
+    assert.deepEqual(
+      replay.authored.formulaRules,
+      rules,
+      'the flow duplicated its line check',
+    );
+    const optional = structuredClone(saved);
+    const link = optional.patches.find(
+      (m) => m.kind === 'addLink' && m.target === choices.reference.target,
+    );
+    assert.ok(link);
+    Object.assign(link, { required: false });
+    assert.equal(
+      applyCustomizationPatches(authored, [optional]).status,
+      'refused',
+      'a missing item could skip the base unit rule',
+    );
+    assert.deepEqual(
+      [...check.boundOperationIds].sort(),
+      [
+        'northstar.app:operation.custom_incoming_requests_lines_create',
+        'northstar.app:operation.custom_incoming_requests_lines_update',
+      ],
+      'the unit rule lost a line write',
+    );
+    assert.ok(check.predicate.kind === 'all');
+    const [pred, positive] = check.predicate.terms;
+    assert.ok(
+      positive?.kind === 'comparison' &&
+        positive.left.kind === 'field' &&
+        positive.right.kind === 'literal',
+    );
+    assert.equal(
+      positive.operator,
+      'greaterThan',
+      'the plan accepted zero quantity',
+    );
+    assert.equal(positive.left.fieldId, flow.quantity);
+    assert.equal(positive.right.scalar.value, '0');
+    assert.ok(
+      pred?.kind === 'comparison' &&
+        pred.left.kind === 'field' &&
+        pred.right.kind === 'path',
+    );
+    assert.equal(pred.operator, 'equal', 'the unit comparison was reversed');
+    assert.equal(
+      pred.left.fieldId,
+      'northstar.app:field.custom_incoming_requests_lines_unit',
+    );
+    assert.equal(
+      pred.right.fieldId,
+      'northstar.app:field.item_base_unit',
+      'the item base unit was substituted',
+    );
+    assert.deepEqual(pred.right.relationIds, [
+      'northstar.app:relation.custom_incoming_requests_lines_material',
+    ]);
+    assert.ok(
+      matchesLinkedDocument(authored, saved),
+      'the signed unit choice was lost',
+    );
+    if (stock === 'supply') {
+      const built = await compileInSandbox(sandboxRequest([saved]));
+      assert.equal(
+        built.status,
+        'compiled',
+        JSON.stringify(built.status === 'compiled' ? null : built).slice(
+          0,
+          1500,
+        ),
+      );
+    }
+    const altered = structuredClone(saved);
+    const alteredFlow = altered.patches.find(
+      (m) => m.kind === 'declareItemFlow',
+    );
+    assert.ok(alteredFlow?.kind === 'declareItemFlow');
+    Object.assign(alteredFlow, { baseUnitField: alteredFlow.quantity });
+    assert.equal(
+      matchesLinkedDocument(authored, altered),
+      false,
+      'approval accepted a different unit field',
+    );
+    assert.equal(
+      applyCustomizationPatches(authored, [altered], undefined, true).status,
+      'refused',
+      'quantity could become a unit field',
+    );
+  }
+  const { progressLabel, progressBaseUnit, ...plain } = choices;
+  assert.equal(
+    make({ ...plain, progressBaseUnit }),
+    null,
+    'accepted base unit without progress',
+  );
+  const legacy = preparePatchForRecording(
+    patch(make({ ...plain, progressLabel })),
+  );
+  assert.ok(
+    legacy.kind === 'changeSet' && matchesLinkedDocument(authored, legacy),
+  );
+  assert.equal(
+    legacy.patches.some(
+      (m) => m.kind === 'declareItemFlow' && m.baseUnitField !== undefined,
+    ),
+    false,
+    'legacy proposals gained a validation',
+  );
+});
+
+test('a linked receipt compiles only the approved unpriced inflow', async () => {
+  const location = 'northstar.app:entity.location';
+  const source = patch(
+    draftLinkedDocument(authored, location, 'Source requests', 'number', {
+      linesLabel: 'Entries',
+      valueLabel: 'Count',
+    }),
+  );
+  const setup = applyCustomizationPatches(authored, [source], undefined, true);
+  assert.ok(setup.status === 'applied');
+  const options = {
+    linesLabel: 'Entries',
+    valueLabel: 'Arrived',
+    reference: { target: 'northstar.app:entity.item', label: 'Product' },
+    headerReference: {
+      target: 'northstar.app:entity.custom_source_requests',
+      label: 'Source',
+    },
+    stock: 'receive' as const,
+  };
+  const make = (changes: Record<string, unknown> = {}) =>
+    draftLinkedDocument(setup.authored, location, 'Intakes', 'exactDecimal', {
+      ...options,
+      ...changes,
+    });
+  for (const change of [
+    { reference: undefined },
+    { headerReference: undefined },
+    { headerReference: { target: location, label: 'Elsewhere' } },
+    { progressLabel: 'Stages' },
+    { stockLimitLabel: 'Maximum' },
+  ])
+    assert.equal(make(change), null, 'receipt accepted incompatible fields');
+  const proposal = make();
+  assert.ok(proposal, 'a receipt could not be configured');
+  const receipt = preparePatchForRecording(patch(proposal));
+  assert.ok(receipt.kind === 'changeSet');
+  const lifecycle = receipt.patches.at(-1);
+  assert.ok(
+    lifecycle?.kind === 'declareLifecycle' && lifecycle.receiveStock,
+    'receipt lost its confirmed lifecycle',
+  );
+  assert.ok(
+    matchesLinkedDocument(setup.authored, receipt),
+    'receipt could not be reconstructed',
+  );
+  const forged = structuredClone(receipt);
+  const last = forged.patches.at(-1)!;
+  assert.ok(last.kind === 'declareLifecycle' && last.receiveStock);
+  last.receiveStock.location = last.receiveStock.item;
+  assert.equal(
+    matchesLinkedDocument(setup.authored, forged),
+    false,
+    'reconstructed a substituted stock location',
+  );
+  const applied = applyCustomizationPatches(
+    setup.authored,
+    [receipt],
+    undefined,
+    true,
+  );
+  assert.ok(
+    applied.status === 'applied',
+    JSON.stringify(applied.status === 'applied' ? null : applied).slice(
+      0,
+      1200,
+    ),
+  );
+  const rules = applied.authored.formulaRules as {
+    targetId: string;
+    boundOperationIds: string[];
+  }[];
+  const guard = rules?.find(
+    (rule) => rule.targetId === 'northstar.app:entity.custom_intakes_lines',
+  );
+  assert.deepEqual(
+    guard?.boundOperationIds.slice().sort(),
+    [
+      'northstar.app:operation.custom_intakes_lines_create',
+      'northstar.app:operation.custom_intakes_lines_update',
+    ],
+    'receipt lacked the base unit rule on both writes',
+  );
+  const operationsBeforeCompile = applied.authored.operations as {
+    operationId: string;
+    confirmation: string;
+    documentPosting?: {
+      effect: string;
+      costing: string;
+      roles: Record<string, string>;
+    };
+    precondition?: unknown;
+  }[];
+  const command = operationsBeforeCompile.find(
+    (o) =>
+      o.operationId ===
+      'northstar.app:operation.custom_intakes_action_receive_stock',
+  );
+  assert.equal(
+    command?.confirmation,
+    'humanRequired',
+    'receipt confirmation was optional',
+  );
+  assert.equal(
+    command.documentPosting?.effect,
+    'receive',
+    'receipt selected a different direction',
+  );
+  assert.equal(
+    command.documentPosting.costing,
+    'quantityOnly',
+    'receipt selected valuation',
+  );
+  for (const action of ['update', 'archive', 'restore']) {
+    const edit = operationsBeforeCompile.find(
+      (o) =>
+        o.operationId === 'northstar.app:operation.custom_intakes_' + action,
+    );
+    assert.ok(edit?.precondition, 'receipt lost its draft guard on ' + action);
+  }
+  const wrongRole = structuredClone(applied.authored);
+  const changedOp = (
+    wrongRole.operations as typeof operationsBeforeCompile
+  ).find((o) => o.operationId === command.operationId)!;
+  changedOp.documentPosting!.roles.quantity =
+    lifecycle.receiveStock.effectiveAt;
+  assert.throws(
+    () => normalizeApplicationPackage(wrongRole),
+    (error: unknown) =>
+      error instanceof CanonicalModelError &&
+      JSON.stringify(error.diagnostics).includes(
+        'CANON_DATE_TIME_CONSUMER_UNSUPPORTED',
+      ),
+    'receipt time was admitted as a quantity',
+  );
+  const compiled = await compileInSandbox(sandboxRequest([source, receipt]));
+  assert.ok(
+    compiled.status === 'compiled',
+    'receipt did not compile its time and stock roles ' +
+      JSON.stringify(compiled.status === 'compiled' ? null : compiled).slice(
+        0,
+        1700,
+      ),
+  );
+  const release = parseSerializedRelease(compiled.steps.at(-1)!.release);
+  const { projectionPayload } = await import('../compiler/helpers.js');
+  const { operations } = projectionPayload<{
+    operations: {
+      operationId: string;
+      confirmation: string;
+      documentPosting?: {
+        bindingVersion: string;
+        effect: string;
+        costing: string;
+        roles: Record<string, string>;
+      };
+    }[];
+  }>(release.compiled, PROJECTION_FAMILY_IDS.operationCatalog);
+  const op = operations.find(
+    (o) =>
+      o.operationId ===
+      'northstar.app:operation.custom_intakes_action_receive_stock',
+  );
+  assert.equal(
+    op?.confirmation,
+    'humanRequired',
+    'receipt lost its human confirmation',
+  );
+  assert.equal(op.documentPosting?.bindingVersion, 'documentStock/v4');
+  assert.equal(op.documentPosting.effect, 'receive');
+  assert.equal(op.documentPosting.costing, 'quantityOnly');
+  assert.equal(
+    op.documentPosting.roles.location,
+    'northstar.app:relation.custom_intakes_lines_stock_location',
+  );
+  assert.equal(
+    op.documentPosting.roles.costObject,
+    'northstar.app:relation.custom_intakes_source',
+  );
 });

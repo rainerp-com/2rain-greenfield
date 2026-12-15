@@ -152,6 +152,12 @@ import {
   surfaceSupportsRuntimeIntent,
   surfaceHref,
   type SurfaceDataRenderState,
+  type StaffInvoiceChoice,
+  type StaffChainChoice,
+  type StaffChainTarget,
+  type StaffReceiptChoice,
+  type StaffPayableChoice,
+  type StaffReceiptTarget,
   type SurfaceFormReferenceChoices,
   type SurfaceOperationFeedback,
   type SurfaceRelationPicker,
@@ -322,6 +328,10 @@ type FieldReviewOutcome = 'submitted' | 'stale' | 'refused';
 type DocumentLabels = {
   readonly stock?: true | 'withCost' | StaffStockPlan;
   readonly progressLabel?: string;
+  readonly progressRateLabel?: string;
+  readonly progressBaseUnit?: true;
+  readonly stockLimitLabel?: string;
+  readonly invoice?: StaffInvoiceChoice;
   readonly headerReference?: StaffLineReference;
   readonly reference?: StaffLineReference;
   readonly columns?: readonly StaffLineColumn[];
@@ -331,6 +341,9 @@ type DocumentLabels = {
 type FieldPreviewRequest = {
   fieldType?: StaffLineValueType;
   document?: DocumentLabels;
+  chain?: StaffChainChoice;
+  receipt?: StaffReceiptChoice;
+  payable?: StaffPayableChoice;
   base: string;
   label: string;
   save?: string;
@@ -349,6 +362,9 @@ export interface SurfaceRuntimeGateways {
       previewBase?: string;
       fieldType?: StaffLineValueType;
       document?: DocumentLabels;
+      chain?: StaffChainChoice;
+      receipt?: StaffReceiptChoice;
+      payable?: StaffPayableChoice;
     },
   ) => Promise<
     | null
@@ -357,18 +373,34 @@ export interface SurfaceRuntimeGateways {
         status: 'ready' | 'invalid';
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
+        chainChoices?: readonly StaffChainTarget[];
+        receiptChoices?: readonly StaffReceiptTarget[];
+        payableChoices?: readonly StaffLineReference[];
       }
     | {
         status: 'preview';
         headerReferenceAvailable?: true;
         progressAvailable?: true;
+        progressRateAvailable?: true;
+        progressBaseUnitAvailable?: true;
+        stockLimitAvailable?: true;
+        invoiceAvailable?: true;
+        chainAvailable?: true;
+        receiptAvailable?: true;
+        payableAvailable?: true;
         stockAvailable?: true;
         stockCostAvailable?: true;
         plans?: readonly StaffStockPlan[];
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
+        chainChoices?: readonly StaffChainTarget[];
+        receiptChoices?: readonly StaffReceiptTarget[];
+        payableChoices?: readonly StaffLineReference[];
         fieldType?: StaffLineValueType;
         document?: DocumentLabels;
+        chain?: StaffChainChoice;
+        receipt?: StaffReceiptChoice;
+        payable?: StaffPayableChoice;
         label: string;
         draft?: {
           token: string;
@@ -1806,6 +1838,9 @@ async function renderSurfaceRuntimeWithDataInContext(
           ...(reads.preview && {
             label: reads.preview.label,
             ...(reads.preview.document && { document: reads.preview.document }),
+            ...(reads.preview.chain && { chain: reads.preview.chain }),
+            ...(reads.preview.receipt && { receipt: reads.preview.receipt }),
+            ...(reads.preview.payable && { payable: reads.preview.payable }),
             previewBase: base,
             fieldType: reads.preview.fieldType ?? 'text',
           }),
@@ -1815,16 +1850,100 @@ async function renderSurfaceRuntimeWithDataInContext(
           const columns = reads.preview?.document?.columns ?? [];
           const headerReference = reads.preview?.document?.headerReference;
           const stock = reads.preview?.document?.stock;
+          const invoice = reads.preview?.document?.invoice;
+          const chain = reads.preview?.chain;
+          const receipt = reads.preview?.receipt;
+          const payable = reads.preview?.payable;
           // A gateway must both offer and preview the selected reference.
           // An older gateway may just echo the submitted document.
           if (
             result.status === 'preview' &&
             ((result.fieldType ?? 'text') !== fieldType ||
+              result.chain?.target !== chain?.target ||
+              result.chain?.nextLabel !== chain?.nextLabel ||
+              (chain !== undefined &&
+                (result.chainAvailable !== true ||
+                  fieldType !== 'text' ||
+                  result.document !== undefined ||
+                  reads.preview?.document !== undefined ||
+                  receipt !== undefined ||
+                  payable !== undefined ||
+                  result.label !== reads.preview?.label.trim() ||
+                  result.chainChoices?.filter(
+                    (choice) => choice.target === chain.target,
+                  ).length !== 1)) ||
+              result.payable?.target !== payable?.target ||
+              result.payable?.prefix !== payable?.prefix ||
+              result.payable?.paymentLabel !== payable?.paymentLabel ||
+              result.payable?.paymentPrefix !== payable?.paymentPrefix ||
+              result.payable?.applicationLabel !== payable?.applicationLabel ||
+              (payable !== undefined &&
+                (result.payableAvailable !== true ||
+                  fieldType !== 'text' ||
+                  result.document !== undefined ||
+                  reads.preview?.document !== undefined ||
+                  receipt !== undefined ||
+                  result.label !== reads.preview?.label.trim() ||
+                  result.payableChoices?.filter(
+                    (choice) => choice.target === payable.target,
+                  ).length !== 1)) ||
+              result.receipt?.target !== receipt?.target ||
+              result.receipt?.prefix !== receipt?.prefix ||
+              result.receipt?.applicationLabel !== receipt?.applicationLabel ||
+              (receipt !== undefined &&
+                (result.receiptAvailable !== true ||
+                  fieldType !== 'text' ||
+                  result.document !== undefined ||
+                  reads.preview?.document !== undefined ||
+                  result.label !== reads.preview?.label.trim() ||
+                  result.receiptChoices?.filter(
+                    (choice) => choice.target === receipt.target,
+                  ).length !== 1)) ||
               result.document?.stock !== stock ||
+              result.document?.invoice?.label !== invoice?.label ||
+              result.document?.invoice?.amountLabel !== invoice?.amountLabel ||
+              result.document?.invoice?.prefix !== invoice?.prefix ||
+              (invoice !== undefined &&
+                (result.invoiceAvailable !== true ||
+                  !headerReference ||
+                  (stock !== 'demandAndTake' &&
+                    stock !== 'demandAndTakeWithCost') ||
+                  !columns.some(
+                    (column) =>
+                      column.format === 'money' &&
+                      column.label === invoice.amountLabel,
+                  ))) ||
+              result.document?.stockLimitLabel !==
+                reads.preview?.document?.stockLimitLabel ||
+              (result.document?.stockLimitLabel !== undefined &&
+                (result.stockLimitAvailable !== true ||
+                  fieldType !== 'exactDecimal' ||
+                  (stock !== 'demandAndTake' &&
+                    stock !== 'demandAndTakeWithCost'))) ||
+              result.document?.progressBaseUnit !==
+                reads.preview?.document?.progressBaseUnit ||
+              (result.document?.progressBaseUnit !== undefined &&
+                (result.document.progressBaseUnit !== true ||
+                  result.progressBaseUnitAvailable !== true ||
+                  !result.document.progressLabel ||
+                  fieldType !== 'exactDecimal' ||
+                  (stock !== 'supply' && stock !== 'demand'))) ||
+              result.document?.progressRateLabel !==
+                reads.preview?.document?.progressRateLabel ||
+              (result.document?.progressRateLabel !== undefined &&
+                (result.progressRateAvailable !== true ||
+                  !result.document.progressLabel ||
+                  fieldType !== 'exactDecimal' ||
+                  (stock !== 'supply' && stock !== 'demand'))) ||
               result.document?.progressLabel !==
                 reads.preview?.document?.progressLabel ||
               (result.document?.progressLabel !== undefined &&
                 result.progressAvailable !== true) ||
+              (stock === 'receive' &&
+                (fieldType !== 'exactDecimal' ||
+                  !headerReference ||
+                  !result.document?.reference ||
+                  result.document.progressLabel !== undefined)) ||
               (stock && result.stockAvailable !== true) ||
               ((stock === 'withCost' || stock === 'demandAndTakeWithCost') &&
                 result.stockCostAvailable !== true) ||
@@ -1892,6 +2011,27 @@ async function renderSurfaceRuntimeWithDataInContext(
                 referenceChoices: result.referenceChoices,
               }),
               fieldType,
+              ...(result.chainChoices && {
+                chainChoices: result.chainChoices,
+              }),
+              ...(reads.preview?.chain && {
+                chain: reads.preview.chain,
+                label: reads.preview.label,
+              }),
+              ...(result.payableChoices && {
+                payableChoices: result.payableChoices,
+              }),
+              ...(reads.preview?.payable && {
+                payable: reads.preview.payable,
+                label: reads.preview.label,
+              }),
+              ...(result.receiptChoices && {
+                receiptChoices: result.receiptChoices,
+              }),
+              ...(reads.preview?.receipt && {
+                receipt: reads.preview.receipt,
+                label: reads.preview.label,
+              }),
               ...(reads.preview?.document && {
                 document: reads.preview.document,
                 label: reads.preview.label,

@@ -31,9 +31,12 @@ const customStockFields = {
   },
 };
 
+export const customReceiptCost = 'northstar.app:field.custom_received_rate';
+export const customReceiptOrigin =
+  'northstar.app:relation.custom_receipt_origin';
 export function configuredOrderSource(
   withReceiptBooks = false,
-  lineFields: 'supplied' | 'renamed' = 'supplied',
+  lineFields: 'supplied' | 'renamed' | 'priced' | 'linked' = 'supplied',
 ) {
   let authored = JSON.stringify(composedApplicationDefinition());
   for (const [i, [name]] of members.entries())
@@ -41,9 +44,22 @@ export function configuredOrderSource(
       JSON.stringify(operation(name)),
       JSON.stringify(configured(i)),
     );
-  if (lineFields === 'renamed') {
+  const priced = lineFields === 'priced' || lineFields === 'linked';
+  if (lineFields === 'linked')
+    authored = authored.replaceAll(
+      'northstar.app:relation.goods_receipt_line_order_line',
+      customReceiptOrigin,
+    );
+  const pricedFields = {
+    ...customStockFields.goods_receipt_line,
+    unit_cost: customReceiptCost,
+  };
+  if (lineFields !== 'supplied') {
+    const selected = priced
+      ? { goods_receipt_line: pricedFields }
+      : customStockFields;
     // Rewrite authored references together, before the compiler generates storage.
-    for (const [line, fields] of Object.entries(customStockFields))
+    for (const [line, fields] of Object.entries(selected))
       for (const [slot, id] of Object.entries(fields))
         authored = authored.replaceAll(
           JSON.stringify(`northstar.app:field.${line}_${slot}`),
@@ -57,6 +73,7 @@ export function configuredOrderSource(
       orderAction?: {
         bindingVersion: string;
         action: string;
+        orderLineRelation?: string;
         stockLineFields?: Record<string, string>;
       };
     }[];
@@ -76,6 +93,19 @@ export function configuredOrderSource(
         bindingVersion: 'orderAction/v2',
         action: 'post',
         stockLineFields: { ...stockLineFields },
+      };
+  }
+
+  if (priced) {
+    app.operations.find((op) => op.operationId === configured(0))!.orderAction =
+      {
+        bindingVersion:
+          lineFields === 'linked' ? 'orderAction/v4' : 'orderAction/v3',
+        ...(lineFields === 'linked' && {
+          orderLineRelation: customReceiptOrigin,
+        }),
+        action: 'post',
+        stockLineFields: pricedFields,
       };
   }
 

@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "BUILDER-SUPPLIER-SETTLEMENT-1",
+  "entries": [
+    {
+      "name": "staff-expense-accounts",
+      "claim": "Bill an expense and credit cash for the payment.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "? 'northstar.ledger:role.expense'",
+      "replacement": "? 'northstar.ledger:role.other_expense'",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a supplier expense uses separate bill, cash payment and allocation declarations"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a supplier expense uses separate bill, cash payment and allocation declarations",
+          "expected": "incorrect supplier posting roles"
+        }
+      ]
+    },
+    {
+      "name": "staff-expense-direction",
+      "claim": "Record the supplier payment against a payable, preserving its prefix.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "        choice.paymentPrefix,\n        'credit',\n        'payable',",
+      "replacement": "        choice.paymentPrefix,\n        'credit',\n        'receivable',",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a supplier expense uses separate bill, cash payment and allocation declarations"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a supplier expense uses separate bill, cash payment and allocation declarations",
+          "expected": "incorrect supplier terms"
+        }
+      ]
+    },
+    {
+      "name": "staff-expense-allocation",
+      "claim": "Apply the credit to the bill, never back to itself.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "target: link + '_' + slug(targetLink),",
+      "replacement": "target: link + '_' + slug(sourceLink),",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a supplier expense uses separate bill, cash payment and allocation declarations"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a supplier expense uses separate bill, cash payment and allocation declarations",
+          "expected": "supplier allocation missing the chosen endpoints"
+        }
+      ]
+    },
+    {
+      "name": "staff-expense-approval",
+      "claim": "Require both posting pins during approval.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "return !!pinned && isDeepStrictEqual(pinned, patch);",
+      "replacement": "return !!pinned;",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a supplier expense uses separate bill, cash payment and allocation declarations"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a supplier expense uses separate bill, cash payment and allocation declarations",
+          "expected": "approval accepted a missing supplier posting pin"
+        }
+      ]
+    },
+    {
+      "name": "staff-expense-decision",
+      "claim": "Carry the chosen payment prefix through save and submit.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "type=\"hidden\" name=\"previewPaymentPrefix\" value=\"${paymentPrefix}\"",
+      "replacement": "type=\"hidden\" name=\"previewPaymentPrefix\" value=\"${billPrefix}\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder preserves supplier bill and payment choices through both decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder preserves supplier bill and payment choices through both decisions",
+          "expected": "the decision lost the payment prefix"
+        }
+      ]
+    }
+  ]
+}

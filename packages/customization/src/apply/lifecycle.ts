@@ -4,6 +4,7 @@
  */
 import { MAXIMUM_LIFECYCLE_STATES } from '@north-star/canonical-model';
 import { lineStockMintedEntities } from '../../../canonical-model/src/line-stock.js';
+import { receiveLifecycleStock } from './lifecycle-receive.js';
 import { countLifecycleLines } from './progress.js';
 import { ownerBookingsIds } from '../booking-slot.js';
 import { joinItemFlowStates } from './item-flow.js';
@@ -383,6 +384,11 @@ export function declareLifecycle(
   // LINE-ROWS-1 (G6): a line row has no list or record page of its own, so
   // its status and moves live in its header page's line table.
   const lineHeader = lineTableHeader(authored, patch.entity);
+  if (patch.receiveStock && (lineHeader || patch.progress))
+    return unsupported(
+      'stock receipt on a line or progress record',
+      'Choose a separate document with its own lines to receive stock.',
+    );
   if (lineHeader && patch.progress)
     return unsupported(
       'line progress on an individual row',
@@ -448,6 +454,12 @@ export function declareLifecycle(
   const collision = lifecycleIdCollision(authored, [
     machineId,
     ...stateSlugs.map((name) => stateRef(name).targetId),
+    ...(patch.receiveStock
+      ? [
+          id('permission', '_action_receive_stock'),
+          id('operation', '_action_receive_stock'),
+        ]
+      : []),
     ...transitionSlugs.flatMap((name) => [
       id('transition', `_${name}`),
       id('permission', `_action_${name}`),
@@ -459,6 +471,15 @@ export function declareLifecycle(
       'CUSTOMIZE_DUPLICATE_LABEL',
       `The name of a state or action is already used here (${collision}); choose another.`,
     );
+  if (patch.receiveStock) {
+    const problem = receiveLifecycleStock(
+      authored,
+      patch,
+      patch.receiveStock,
+      stateFieldId,
+    );
+    if (problem) return problem;
+  }
   push(authored, 'stateMachines', {
     entity: entityRef,
     initialState: stateRef(initial),

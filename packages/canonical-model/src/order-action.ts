@@ -5,6 +5,13 @@ import routes from './order-action-routes.json' with { type: 'json' };
 // never be interpreted by such a server, even if all the IDs look familiar.
 export const ORDER_ACTION_OPERATION_READER = 118;
 export const ORDER_STOCK_LINE_OPERATION_READER = 119;
+export const ORDER_RECEIPT_COST_OPERATION_READER = 121;
+export const ORDER_RECEIPT_ORIGIN_OPERATION_READER = 122;
+const stockLineFields = z.strictObject({
+  item_id: z.string(),
+  unit_id: z.string(),
+  quantity: z.string(),
+});
 export const OrderActionBinding = z.discriminatedUnion('bindingVersion', [
   z.strictObject({
     bindingVersion: z.literal('orderAction/v1'),
@@ -22,11 +29,18 @@ export const OrderActionBinding = z.discriminatedUnion('bindingVersion', [
   z.strictObject({
     bindingVersion: z.literal('orderAction/v2'),
     action: z.literal('post'),
-    stockLineFields: z.strictObject({
-      item_id: z.string(),
-      unit_id: z.string(),
-      quantity: z.string(),
-    }),
+    stockLineFields,
+  }),
+  z.strictObject({
+    bindingVersion: z.literal('orderAction/v3'),
+    action: z.literal('post'),
+    stockLineFields: stockLineFields.extend({ unit_cost: z.string() }),
+  }),
+  z.strictObject({
+    bindingVersion: z.literal('orderAction/v4'),
+    action: z.literal('post'),
+    stockLineFields: stockLineFields.extend({ unit_cost: z.string() }),
+    orderLineRelation: z.string(),
   }),
 ]);
 export type OrderActionBinding = z.infer<typeof OrderActionBinding>;
@@ -51,6 +65,50 @@ export function declaresOrderStockLines(value: unknown) {
   );
 }
 
+export function declaresOrderReceiptCost(value: unknown) {
+  return rows(value, 'operations').some(
+    (op) =>
+      record(op.orderAction) &&
+      op.orderAction.bindingVersion === 'orderAction/v3',
+  );
+}
+
+export function declaresOrderReceiptOrigins(value: unknown) {
+  return rows(value, 'operations').some(
+    (op) =>
+      record(op.orderAction) &&
+      op.orderAction.bindingVersion === 'orderAction/v4',
+  );
+}
+
+// Only the receiving post may select the reference back to its order line.
+export function orderReceiptOrigins(value: unknown) {
+  const origins: Record<string, string> = {};
+  for (const op of rows(value, 'operations')) {
+    if (
+      !record(op.orderAction) ||
+      op.orderAction.bindingVersion !== 'orderAction/v4'
+    )
+      continue;
+    const bound = OrderActionBinding.safeParse(op.orderAction);
+    const effect = op.effect;
+    if (
+      bound.success &&
+      bound.data.bindingVersion === 'orderAction/v4' &&
+      record(effect) &&
+      reference(effect.capability) === routes.inbound.capability &&
+      typeof op.operationId === 'string'
+    ) {
+      origins[
+        op.operationId.split(':')[0] +
+          ':entity.' +
+          routes.inbound.members.post.line
+      ] = bound.data.orderLineRelation;
+    }
+  }
+  return Object.keys(origins).length ? origins : undefined;
+}
+
 // A v2 post chooses the scalar fields of its own stock line. The original
 // document graph, transition grant and other actions are still mandatory.
 export function orderStockLines(value: unknown) {
@@ -58,20 +116,20 @@ export function orderStockLines(value: unknown) {
     string,
     Extract<
       OrderActionBinding,
-      { bindingVersion: 'orderAction/v2' }
+      { bindingVersion: 'orderAction/v2' | 'orderAction/v3' | 'orderAction/v4' }
     >['stockLineFields']
   > = {};
   for (const op of rows(value, 'operations')) {
     if (
       !record(op.orderAction) ||
-      op.orderAction.bindingVersion !== 'orderAction/v2'
+      op.orderAction.bindingVersion === 'orderAction/v1'
     )
       continue;
     const bound = OrderActionBinding.safeParse(op.orderAction);
     const effect = op.effect;
     if (
       !bound.success ||
-      bound.data.bindingVersion !== 'orderAction/v2' ||
+      bound.data.bindingVersion === 'orderAction/v1' ||
       !record(effect) ||
       typeof op.operationId !== 'string'
     )
@@ -85,6 +143,22 @@ export function orderStockLines(value: unknown) {
       ] = bound.data.stockLineFields;
   }
   return Object.keys(fields).length ? fields : undefined;
+}
+
+// Use the released field for this exact line and role. Unmapped fields
+// (including currency and cost status) keep their supplied identities.
+// A missing value in a selected column must never fall back to another one.
+export function orderStockFieldId(
+  lines: ReturnType<typeof orderStockLines>,
+  namespace: string,
+  family: string,
+  role: string,
+): string {
+  const fields = lines?.[namespace + ':entity.' + family];
+  if (fields && Object.hasOwn(fields, role)) {
+    return (fields as Readonly<Record<string, string>>)[role]!;
+  }
+  return namespace + ':field.' + family + '_' + role;
 }
 
 type Flow = keyof typeof routes;
@@ -170,6 +244,8 @@ export function orderActionCatalog(
     const parsed = OrderActionBinding.safeParse(op.orderAction);
     if (
       !parsed.success ||
+      (parsed.data.bindingVersion === 'orderAction/v3' && flow !== 'inbound') ||
+      (parsed.data.bindingVersion === 'orderAction/v4' && flow !== 'inbound') ||
       typeof op.operationId !== 'string' ||
       op.tier !== 'o1' ||
       op.confirmation !== 'humanRequired'

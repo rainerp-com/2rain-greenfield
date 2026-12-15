@@ -1,8 +1,11 @@
-import { orderStockLines } from '../../canonical-model/src/order-action.js';
+import {
+  orderStockLines,
+  orderReceiptOrigins,
+} from '../../canonical-model/src/order-action.js';
 import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
 import { hasStockAccounting } from '../../canonical-model/src/stock-accounting.js';
 import {
-  stockDocumentMembers,
+  stockReceiveMembers,
   STOCK_MOVEMENT_FAMILY,
 } from '../../canonical-model/src/inventory-document-posting.js';
 import { documentStockDependencies } from './document-stock-dependencies.js';
@@ -288,6 +291,7 @@ export interface StorageTargetPayloadV1 {
     };
   };
   documentStock?: NonNullable<ReturnType<typeof documentStockDependencies>>;
+  orderReceiptOrigins?: NonNullable<ReturnType<typeof orderReceiptOrigins>>;
   orderStockLines?: NonNullable<ReturnType<typeof orderStockLines>>;
   /**
    * TIME-CLOCK (§5.2, confirm read A3): the business's tenant-wide time
@@ -705,8 +709,9 @@ export function lowerStorageTargetV1(
       ? declaredRevision.resolvedValues
       : undefined;
   const stockIssue = documentStockDependencies(declaredRevision);
+  const origins = orderReceiptOrigins(declaredRevision);
   const lineFields = orderStockLines(declaredRevision);
-  const pins = stockDocumentMembers(packageRevision.package.namespace);
+  const pins = stockReceiveMembers(packageRevision.package.namespace);
   const storageFields = stockIssue
     ? packageRevision.fields.map((field) => {
         if (field.fieldType.kind !== 'enumFieldType') return field;
@@ -718,8 +723,12 @@ export function lowerStorageTargetV1(
           (o) => o.optionId === member.transfer,
         );
         if (!peer) return field;
-        const effects: ('issue' | 'return')[] =
-          'members' in stockIssue ? ['issue', 'return'] : ['issue'];
+        const effects: ('issue' | 'return' | 'receive')[] =
+          stockIssue.version === 8
+            ? ['issue', 'return', 'receive']
+            : 'members' in stockIssue
+              ? ['issue', 'return']
+              : ['issue'];
         const options = effects.map((effect, index) => ({
           ...peer,
           label: effect,
@@ -1699,6 +1708,7 @@ export function lowerStorageTargetV1(
       version: BACKFILL_ADMISSIBILITY_VERSION,
     },
     ...(stockIssue ? { documentStock: stockIssue } : {}),
+    ...(origins ? { orderReceiptOrigins: origins } : {}),
     ...(lineFields ? { orderStockLines: lineFields } : {}),
     entities,
     fieldTypeTable: POSTGRESQL_FIELD_TYPE_TABLE,
@@ -2282,6 +2292,15 @@ export function buildStorageTransitionEnvelope(
   // A remap on an existing line could reinterpret posted history. New
   // lines may opt in when they are first introduced.
   for (const { entityId } of previous.entities) {
+    if (
+      (previous.orderReceiptOrigins?.[entityId] ?? null) !==
+      (candidate.orderReceiptOrigins?.[entityId] ?? null)
+    )
+      return failureDiagnostic(
+        'COMPILER_STORAGE_TRANSITION_UNSUPPORTED',
+        '$.orderReceiptOrigins',
+        entityId,
+      );
     if (
       canonicalize(previous.orderStockLines?.[entityId] ?? null) !==
       canonicalize(candidate.orderStockLines?.[entityId] ?? null)

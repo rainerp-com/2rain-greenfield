@@ -28,6 +28,7 @@ import { evaluateRegisteredOperationPrecondition } from '../../packages/runtime/
 
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
+  buildStorageTransitionEnvelope,
   compileApplicationRelease,
   expectedActiveReleaseFrom,
   MODULE_COMPILER_PROFILE,
@@ -1357,6 +1358,7 @@ import { inboundActions } from '../../packages/postgres-provider/src/receiving-c
 import {
   receiptBinding,
   receiptLineColumn,
+  receiptRelation,
 } from '../../packages/postgres-provider/src/goods-receipt.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { documentPostingReleaseProblem } from '../../packages/compiler/src/document-posting-admission.js';
@@ -2125,4 +2127,431 @@ test('released stock fields cannot be withdrawn from existing stock lines', () =
       ),
     'compiler allowed stock fields to be withdrawn',
   );
+});
+
+test('released receipt cost pins one nullable decimal and refuses crossed roles', () => {
+  const app = configuredOrderSource(true, 'priced');
+  const definition = parseNormalizedApplicationPackageJson(
+    normalizedBytes(app),
+  );
+  const release = compiledOrderRelease(app, (value) => value);
+  const family = PROJECTION_FAMILY_IDS.operationCatalog;
+  const catalog = projectionPayload<typeof app>(release, family);
+  const queries = projectionPayload(
+    release,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  const storage = projectionPayload<StorageTargetPayloadV1>(
+    release,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  );
+  const id = 'northstar.app:entity.goods_receipt_line';
+  assert.equal(
+    Object.hasOwn(storage, 'orderReceiptOrigins'),
+    false,
+    'v3 emitted a receipt origin',
+  );
+  const cost = 'northstar.app:field.custom_received_rate';
+  const fields = {
+    item_id: 'northstar.app:field.custom_inbound_resource',
+    quantity: 'northstar.app:field.custom_inbound_amount',
+    unit_id: 'northstar.app:field.custom_inbound_measure',
+    unit_cost: cost,
+  };
+  assert.deepEqual(
+    storage.orderStockLines,
+    { [id]: fields },
+    'release dropped the receipt cost',
+  );
+  assert.equal(
+    release.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === family,
+    )?.requiredRuntimeCapability.minimumVersion,
+    121,
+    'receipt cost requires reader 121',
+  );
+  assert.equal(
+    postingReaderMatches(catalog, QUANTITY_ENTRY_OPERATION_READER, 120),
+    false,
+  );
+  assert.equal(
+    postingReaderMatches(catalog, QUANTITY_ENTRY_OPERATION_READER, 121),
+    true,
+  );
+  const problem = (target: unknown) =>
+    documentPostingReleaseProblem(definition, catalog, queries, target);
+  assert.equal(problem(storage), undefined);
+  const received = receiptBinding(storage);
+  assert.ok(received);
+  assert.equal(
+    received.stockLineColumns?.unit_cost,
+    physicalNameFor('column', cost),
+    'post ignored the selected cost',
+  );
+  assert.equal(
+    receiptLineColumn(received, 'unit_cost'),
+    physicalNameFor('column', cost),
+    'post ignored the selected cost',
+  );
+  assert.equal(
+    inboundActions(received, catalog)?.(
+      configured(0),
+      received.receipt.entityId,
+    )?.action,
+    'post',
+  );
+  const crossed = structuredClone(catalog);
+  crossed.operations.find(
+    (op) => op.operationId === configured(6),
+  )!.orderAction = {
+    bindingVersion: 'orderAction/v3',
+    action: 'post',
+    stockLineFields: fields,
+  };
+  assert.equal(
+    orderActionCatalog(crossed),
+    null,
+    'shipment accepted a receiving cost',
+  );
+  const missing = structuredClone(catalog);
+  delete missing.operations.find((op) => op.operationId === configured(0))!
+    .orderAction!.stockLineFields!.unit_cost;
+  assert.equal(
+    orderActionCatalog(missing),
+    null,
+    'v3 silently used the legacy unit cost',
+  );
+  const wrong = {
+    ...storage,
+    orderStockLines: { [id]: { ...fields, unit_cost: fields.quantity } },
+  };
+  assert.ok(problem(wrong));
+  assert.throws(
+    () => receiptBinding(wrong),
+    /Stock line fields/,
+    'quantity substituted for receipt cost',
+  );
+  const broken = () => {
+    const target = structuredClone(storage);
+    const line = target.entities.find((e) => e.entityId === id)!;
+    const col = line.columns.find((c) => c.canonicalFieldId === cost)!;
+    return { target, col };
+  };
+  const required = broken();
+  required.col.fieldContract!.required = true;
+  assert.ok(problem(required.target), 'cost contract lost absence');
+  const notNull = broken();
+  notNull.col.nullable = false;
+  assert.ok(problem(notNull.target), 'physical cost column lost absence');
+  const stale = broken();
+  stale.col.fieldContract!.bounds.scale = 2;
+  assert.ok(problem(stale.target), 'cost accepted reduced precision');
+});
+
+test('released receipt origin binds the selected order line and preserves posted history', () => {
+  const app = configuredOrderSource(true, 'linked');
+  const definition = normalizeApplicationPackage(app);
+  const release = compiledOrderRelease(app, (v) => v);
+  const family = PROJECTION_FAMILY_IDS.operationCatalog;
+  const catalog = projectionPayload<typeof app>(release, family);
+  const queries = projectionPayload(
+    release,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  const storage = projectionPayload<StorageTargetPayloadV1>(
+    release,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  );
+  const line = 'northstar.app:entity.goods_receipt_line';
+  const legacy = 'northstar.app:relation.goods_receipt_line_order_line';
+  const origin = 'northstar.app:relation.custom_receipt_origin';
+  assert.deepEqual(
+    storage.orderReceiptOrigins,
+    { [line]: origin },
+    'release dropped the receipt origin',
+  );
+  assert.equal(
+    release.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === family,
+    )?.requiredRuntimeCapability.minimumVersion,
+    122,
+    'receipt origin requires reader 122',
+  );
+  assert.equal(
+    postingReaderMatches(catalog, QUANTITY_ENTRY_OPERATION_READER, 121),
+    false,
+    'reader 121 accepted a receipt origin',
+  );
+  assert.equal(
+    postingReaderMatches(catalog, QUANTITY_ENTRY_OPERATION_READER, 122),
+    true,
+  );
+  const problem = (target: StorageTargetPayloadV1) =>
+    documentPostingReleaseProblem(definition, catalog, queries, target);
+  assert.equal(problem(storage), undefined);
+  const received = receiptBinding(storage);
+  assert.ok(received);
+  assert.equal(
+    receiptRelation(received, received.line, 'goods_receipt_line_order_line'),
+    physicalNameFor('column', origin + '/target-record-id'),
+    'posting ignored the selected receipt origin',
+  );
+  const post = (source: typeof app, index = 0) =>
+    source.operations.find((op) => op.operationId === configured(index))!;
+  const action = post(catalog).orderAction!;
+  assert.equal(action.bindingVersion, 'orderAction/v4');
+  assert.equal(action.orderLineRelation, origin);
+  assert.ok(orderActionCatalog(catalog));
+  const crossed = structuredClone(catalog);
+  post(crossed, 6).orderAction = { ...action };
+  assert.equal(
+    orderActionCatalog(crossed),
+    null,
+    'shipment accepted a receipt origin',
+  );
+  const missing = structuredClone(catalog);
+  delete post(missing).orderAction!.orderLineRelation;
+  assert.equal(
+    orderActionCatalog(missing),
+    null,
+    'v4 accepted a missing receipt origin',
+  );
+
+  function reject(
+    reason: string,
+    change: (
+      edge: StorageTargetPayloadV1['relations'][number],
+      target: StorageTargetPayloadV1,
+    ) => void,
+  ) {
+    const target = structuredClone(storage);
+    const edge = target.relations.find((r) => r.relationId === origin)!;
+    change(edge, target);
+    assert.ok(problem(target), 'receipt origin admission ignored ' + reason);
+    assert.throws(
+      () => receiptBinding(target),
+      { code: 'INVENTORY_POSTING_STORAGE_INVALID' },
+      'receipt origin binding ignored ' + reason,
+    );
+  }
+  reject('a crossed target', (edge) => {
+    edge.targetEntityId = received.order.entityId;
+  });
+  reject('a crossed source', (edge) => {
+    edge.sourceEntityId = received.receipt.entityId;
+  });
+  reject('parent ownership', (edge) => {
+    edge.ownership = 'parentScopedChild';
+  });
+  reject('a nullable reference', (edge) => {
+    edge.relationColumn.nullable = true;
+  });
+  reject('a foreign key without company scope', (edge) => {
+    edge.foreignKey.sourceColumns = edge.foreignKey.sourceColumns.filter(
+      (name) => name !== 'legal_entity_id',
+    );
+  });
+  reject('a field-backed reference', (edge) => {
+    edge.relationColumn.origin = 'field';
+  });
+  reject('a scalar column alias', (edge, target) => {
+    // Use a field outside the pinned stock roles to isolate the origin check.
+    const detail = target.entities.find((e) => e.entityId === line)!;
+    const scalar = detail.columns.find(
+      (c) =>
+        !Object.values(action.stockLineFields!).includes(c.canonicalFieldId),
+    )!;
+    scalar.physicalName = edge.relationColumn.physicalName;
+  });
+  reject('a duplicate reference', (edge, target) => {
+    // Isolate duplicate identity from the distinct physical collision check.
+    const duplicate = structuredClone(edge);
+    duplicate.relationColumn.physicalName += '_different';
+    target.relations.push(duplicate);
+  });
+  function alternateLink(
+    edge: StorageTargetPayloadV1['relations'][number],
+    id: string,
+    column = physicalNameFor('column', id + '/target-record-id'),
+  ) {
+    const link = structuredClone(edge);
+    link.relationId = id;
+    link.relationColumn.physicalName = column;
+    link.foreignKey.physicalName = physicalNameFor(
+      'constraint',
+      id + '/foreign-key',
+    );
+    link.foreignKey.sourceColumns = link.foreignKey.sourceColumns.map((c) =>
+      c === edge.relationColumn.physicalName ? column : c,
+    );
+    return link;
+  }
+  const other = 'northstar.app:relation.other_origin';
+  reject('an aliased column', (edge, target) => {
+    target.relations.push(
+      alternateLink(edge, other, edge.relationColumn.physicalName),
+    );
+  });
+  reject('the legacy link', (edge, target) => {
+    target.relations.push(alternateLink(edge, legacy));
+  });
+  const additional = structuredClone(storage);
+  additional.relations.push(
+    alternateLink(
+      additional.relations.find((r) => r.relationId === origin)!,
+      other,
+    ),
+  );
+  const roles = {
+    receiptOrder: 'northstar.app:relation.goods_receipt_order',
+    receiptSupersedes: 'northstar.app:relation.goods_receipt_supersedes',
+    lineReceipt: 'northstar.app:relation.goods_receipt_line_receipt',
+    lineOrderLine: origin,
+    orderLineOrder: 'northstar.app:relation.purchase_order_line_order',
+    receivedOrderLine:
+      'northstar.app:relation.purchase_order_received_order_line',
+    movement: received.movement.entityId,
+  };
+  assert.ok(receiptBinding(additional, roles));
+  assert.throws(
+    () => receiptBinding(additional, { ...roles, lineOrderLine: other }),
+    { code: 'INVENTORY_POSTING_STORAGE_INVALID' },
+    'explicit roles replaced the receipt origin',
+  );
+  const removed = { ...storage };
+  delete removed.orderReceiptOrigins;
+  assert.ok(
+    problem(removed),
+    'receipt origin admission ignored a missing projection',
+  );
+  const rebound = { ...storage, orderReceiptOrigins: { [line]: other } };
+  // The new link is independently usable, but not the one the operation chose.
+  const switched = {
+    ...rebound,
+    relations: storage.relations.map((r) =>
+      r.relationId === origin ? alternateLink(r, other) : r,
+    ),
+  };
+  assert.ok(receiptBinding(switched));
+  assert.ok(
+    problem(switched),
+    'receipt origin admission ignored a changed projection',
+  );
+
+  // Change only the role map so physical schema compatibility cannot mask a remap.
+  const transition = (candidate: StorageTargetPayloadV1) =>
+    buildStorageTransitionEnvelope(definition, storage, candidate, {
+      fromNormalizedDefinitionDigest: 'before',
+      fromReleaseRoot: 'release',
+      fromStorageTargetArtifactRoot: 'before',
+      fromStorageTargetSemanticDigest: 'before',
+      toNormalizedDefinitionDigest: 'after',
+      toStorageTargetArtifactRoot: 'after',
+      toStorageTargetSemanticDigest: 'after',
+    });
+  assert.ok(
+    !('diagnostic' in transition(storage)),
+    'unchanged receipt origin was refused',
+  );
+  for (const [why, candidate] of [
+    ['removal', removed],
+    ['rebinding', rebound],
+  ] as const) {
+    const outcome = transition(candidate);
+    assert.ok(
+      'diagnostic' in outcome &&
+        outcome.diagnostic.code === 'COMPILER_STORAGE_TRANSITION_UNSUPPORTED' &&
+        outcome.diagnostic.path === '$.orderReceiptOrigins',
+      'transition allowed receipt origin ' + why,
+    );
+  }
+});
+
+import { costReads } from '../../packages/compiler/src/document-stock-dependencies.js';
+import costInputs from '../../packages/canonical-model/src/stock-cost-inputs.json';
+import { stockCostColumns } from '../../packages/postgres-provider/src/document-stock-cost-inputs.js';
+import { hasStockCostInputs } from '../../packages/customization/src/line-stock.js';
+import { orderStockFieldId } from '../../packages/canonical-model/src/order-action.js';
+
+test('valued stock reads bind the selected cost and require its query selection', () => {
+  const ns = 'northstar.app';
+  const key = ns + ':field.custom_received_rate';
+  const receipt = ns + ':entity.goods_receipt_line';
+  for (const choice of ['priced', 'renamed'] as const) {
+    const app = configuredOrderSource(false, choice);
+    const release = compiledOrderRelease(app, (value) => value);
+    const storage = projectionPayload<StorageTargetPayloadV1>(
+      release,
+      PROJECTION_FAMILY_IDS.storageTarget,
+    );
+    assert.ok(
+      hasStockCostInputs(app),
+      'configured stock cost inputs were refused',
+    );
+    const line = storage.entities.find((e) => e.entityId === receipt)!;
+    const map = new Map(
+      stockCostColumns(storage, line, costInputs.sources.costs),
+    );
+    assert.equal(
+      map.get('item'),
+      physicalNameFor('column', ns + ':field.custom_inbound_resource'),
+    );
+    assert.equal(
+      map.get('unit'),
+      physicalNameFor('column', ns + ':field.custom_inbound_measure'),
+    );
+    assert.equal(
+      map.get('unitCost'),
+      physicalNameFor(
+        'column',
+        choice === 'priced' ? key : ns + ':field.goods_receipt_line_unit_cost',
+      ),
+      'stock cost snapshot lost the selected column',
+    );
+    assert.equal(
+      map.get('currency'),
+      physicalNameFor('column', ns + ':field.goods_receipt_line_currency'),
+    );
+    assert.equal(
+      orderStockFieldId(
+        storage.orderStockLines,
+        ns,
+        'shipment_line',
+        'item_id',
+      ),
+      ns +
+        (choice === 'priced'
+          ? ':field.shipment_line_item_id'
+          : ':field.custom_outbound_resource'),
+    );
+    if (choice === 'priced') {
+      const stripped = structuredClone(storage);
+      const altered = stripped.entities.find((e) => e.entityId === receipt)!;
+      const rate = altered.columns.find((c) => c.canonicalFieldId === key)!;
+      rate.canonicalFieldId = ns + ':field.goods_receipt_line_unit_cost';
+      assert.throws(
+        () => stockCostColumns(stripped, altered, costInputs.sources.costs),
+        'missing rate used the supplied column',
+      );
+      // Inspect compiler admission directly, isolating the selected list from
+      // surface validation that independently requires this field.
+      const revision = structuredClone(
+        parseNormalizedApplicationPackageJson(normalizedBytes(app)),
+      ) as Parameters<typeof costReads>[0];
+      const read = () =>
+        costReads(revision).find((r) => r.entityId === receipt);
+      const active = read();
+      assert.ok(active?.queryId && active.permissionId);
+      const list = revision.queries.find((q) => q.queryId === active.queryId);
+      assert.ok(list && list.queryType === 'list');
+      const reduced = list.selections.filter((s) => s.field.targetId !== key);
+      assert.equal(reduced.length, list.selections.length - 1);
+      Object.assign(list, { selections: reduced });
+      assert.equal(
+        read()?.permissionId,
+        null,
+        'query omitted the selected unit cost',
+      );
+    }
+  }
 });
