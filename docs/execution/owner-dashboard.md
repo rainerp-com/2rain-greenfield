@@ -31,7 +31,7 @@ The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 r
 
 ## Recent results
 
-**[Staff could compare prices on a saved supplier bill](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49580176708/job/152669252210).** A signed-in branch test showed five received units at CAD 4 each. The internal check used the published bill and receipt to find the original CAD 20 credit. The test still chose the order price field and supplier link. Saving those choices in Customize, issuing the bill and clearing the receipt remain open.
+**[Staff could compare prices on a saved supplier bill](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49580176708/job/152669252210).** A signed-in branch test showed five received units at CAD 4 each. The internal check used the published bill and receipt to find the original CAD 20 credit. [All branch checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49581813701). The test supplied the order price field and supplier link. The next test asks the owner to choose both in Customize. Issuing the bill and clearing the receipt remain open.
 
 **[Two saved lines shared one receipt without losing a cent](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49538902736/job/152522644295).** A signed-in branch test saved a CAD 17.49 bill. With earlier charges staged, the internal check found CAD 16.00 of stock cost left and assigned CAD 10.01 and CAD 5.99 to the two lines. The CAD 1.49 difference stayed on hold. The check also rejected an extra charge that appeared while it locked the receipt. The test rolled back the earlier charges. Staff still cannot issue or pay this linked bill.
 
