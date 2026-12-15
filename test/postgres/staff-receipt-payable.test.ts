@@ -703,6 +703,126 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         [{ entries: 1, claims: 0, issues: 0 }],
         'a refused issue changed the ledger',
       );
+      // A published bill is a design target, even while a particular
+      // stock bill remains unposted. Do not create a second bill type.
+      const billEntity = ns + 'entity.' + name;
+      const offer = await visit(builder);
+      assert.equal(offer.status, 200);
+      assert.match(
+        offer.html,
+        /Pay supplier · Supplier bill/u,
+        'no payment offered for the existing bill',
+      );
+      const paymentForm = new URLSearchParams({
+        _csrf: csrf(handle),
+        previewBase: field(offer.html, 'previewBase'),
+        previewLabel: 'Outgoing funds',
+        previewReceiptTarget: billEntity,
+        previewReceiptPrefix: 'OUT',
+        previewApplication: 'Allocate funds',
+      });
+      const proposal = await visit(builder, paymentForm);
+      assert.equal(
+        proposal.status,
+        200,
+        'existing bill payment preview refused',
+      );
+      assert.match(
+        proposal.html,
+        /Issuing a payment debits payables and credits cash/u,
+        'wrong payment direction',
+      );
+      assert.match(
+        proposal.html,
+        /A draft bill cannot receive a payment/u,
+        'missing draft bill restriction',
+      );
+      paymentForm.set('previewSave', field(proposal.html, 'previewSave'));
+      const edited = new URLSearchParams(paymentForm);
+      edited.set('previewReceiptPrefix', 'OTHER');
+      assert.equal(
+        (await visit(builder, edited)).status,
+        409,
+        'accepted different payment terms',
+      );
+      const paymentSaved = await visit(builder, paymentForm);
+      assert.equal(paymentSaved.status, 200);
+      const paymentToken = field(paymentSaved.html, 'previewReview');
+      paymentForm.delete('previewSave');
+      paymentForm.set('previewReview', paymentToken);
+      const sent = await visit(builder, paymentForm);
+      assert.equal(
+        sent.status,
+        200,
+        'could not send the supplier payment for review',
+      );
+      assert.match(sent.html, /Sent for review/u);
+      assert.equal(
+        (await active()).release,
+        published.release,
+        'published a payment before review',
+      );
+      const paymentPatch = paymentToken.split('.')[0]!;
+      const result = await pool.query(
+        `SELECT north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS terms
+         FROM platform.release_activation_preparations
+         WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+        [tenantId, environmentId, paymentPatch],
+      );
+      assert.equal(result.rowCount, 1);
+      const approval = result.rows[0].terms;
+      assert.notEqual(
+        (await review.approve(approval.preparation, actor.principalId))
+          .approver,
+        actor.principalId,
+      );
+      assert.equal((await review.activate(paymentPatch)).status, 'activated');
+      const afterPayment = await active();
+      assert.equal(afterPayment.release, approval.candidate);
+      const revised = afterPayment.definition;
+      assert.ok(revised.languageVersion === 'v6');
+      assert.deepEqual(
+        revised.openItems?.filter((i) => i.entityId === billEntity),
+        definition.openItems?.filter((i) => i.entityId === billEntity),
+        'changed the existing bill',
+      );
+      assert.deepEqual(
+        revised.openItemPostings?.find((i) => i.openItemEntityId === billEntity)
+          ?.receiptComparison,
+        comparison,
+        'payment changed the order comparison',
+      );
+      const outgoing = ns + 'entity.custom_outgoing_funds';
+      const credit = revised.openItems?.find((i) => i.entityId === outgoing);
+      assert.deepEqual(
+        [credit?.direction, credit?.side, credit?.counterpartyRelationId],
+        ['payable', 'credit', ns + 'relation.custom_outgoing_funds_supplier'],
+        'published an incoming receipt for a payable',
+      );
+      const destination = ns + 'relation.custom_allocate_funds_bill';
+      assert.equal(
+        revised.openItemApplications?.find(
+          (i) => i.targetRelationId === destination,
+        )?.sourceRelationId,
+        ns + 'relation.custom_allocate_funds_payment',
+        'payment application lost its source',
+      );
+      assert.equal(
+        revised.relations.find((r) => r.relationId === destination)
+          ?.targetEntity.targetId,
+        billEntity,
+        'payment application lost its existing bill',
+      );
+      assert.equal(
+        (
+          await pool.query(
+            'SELECT count(*)::int AS n FROM platform.ledger_entries WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3',
+            [tenantId, environmentId, f.company],
+          )
+        ).rows[0].n,
+        1,
+        'publishing a payment posted money',
+      );
     },
     {
       drafts: true,

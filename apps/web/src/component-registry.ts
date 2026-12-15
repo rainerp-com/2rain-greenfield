@@ -292,6 +292,8 @@ export interface StaffPayableChoice extends StaffReceiptChoice {
   readonly paymentPrefix: string;
 }
 export interface StaffReceiptTarget {
+  readonly direction?: 'payable' | 'receivable';
+  readonly stock?: boolean;
   readonly target: string;
   readonly label: string;
   readonly customerLabel: string;
@@ -2046,10 +2048,28 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         '<p>These records do not move stock, match orders or transfer money through a bank.</p>'
       : '';
   const receiptPrefix = escapeHtml(receipt?.prefix ?? '');
+  const payingSupplier = invoiceTarget?.direction === 'payable';
+  const hasBills = receiptChoices.some((c) => c.direction === 'payable');
+  const hasInvoices = receiptChoices.some((c) => c.direction !== 'payable');
+  const settlementTitle = invoiceTarget
+    ? payingSupplier
+      ? 'New supplier payment'
+      : 'New customer receipt'
+    : hasBills
+      ? hasInvoices
+        ? 'New payment or receipt'
+        : 'New supplier payment'
+      : 'New customer receipt';
   const receiptTerms =
     receipt && invoiceTarget && !invalid
-      ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a receipt debits undeposited funds and credits receivables.</p>` +
-        `<p>Apply the payment to <strong>${escapeHtml(invoiceTarget.label)}</strong> in a separate step using <strong>${applicationName}</strong>. The company, customer and currency must match. Publishing this design does not record a payment.</p>`
+      ? payingSupplier
+        ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a supplier link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a payment debits payables and credits cash.</p>` +
+          `<p>Apply the payment to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, supplier and currency must match. Publishing this design does not issue a bill or send money.</p>` +
+          (invoiceTarget.stock
+            ? '<p>Stock received into inventory cannot be expensed again. A draft bill cannot receive a payment.</p>'
+            : '')
+        : `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a receipt debits undeposited funds and credits receivables.</p>` +
+          `<p>Apply the payment to <strong>${escapeHtml(invoiceTarget.label)}</strong> in a separate step using <strong>${applicationName}</strong>. The company, customer and currency must match. Publishing this design does not record a payment.</p>`
       : '';
   const selected = chainChoices.filter(
     (choice) => choice.target === chain?.target,
@@ -2290,7 +2310,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     case 'selection':
       if (standalone)
         return standaloneTerms
-          ? `<section class="panel"><h2>${charge ? (charge.prefix ? 'New supplier bill' : 'New charge draft') : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
+          ? `<section class="panel"><h2>${charge ? (charge.prefix ? 'New supplier bill' : 'New charge draft') : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : payingSupplier ? 'Supplier payment' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
           : '';
       if (document && label && !invalid)
         return (
@@ -2436,18 +2456,20 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         : '';
       const receiptForm = receiptChoices.length
         ? `<form method="post">${previewBase}` +
-          `<label>Receipt record name<input name="previewLabel" maxlength="80" required value="${receipt ? name : ''}"></label>` +
-          '<label>Invoice type<select name="previewReceiptTarget" required><option value="">Choose an invoice type</option>' +
+          `<label>${hasBills ? (hasInvoices ? 'Payment or receipt' : 'Payment') : 'Receipt'} record name<input name="previewLabel" maxlength="80" required value="${receipt ? name : ''}"></label>` +
+          (hasBills
+            ? '<label>Apply to<select name="previewReceiptTarget" required><option value="">Choose a document type</option>'
+            : '<label>Invoice type<select name="previewReceiptTarget" required><option value="">Choose an invoice type</option>') +
           receiptChoices
             .map(
               (choice) =>
-                `<option value="${escapeHtml(choice.target)}"${choice.target === receipt?.target ? ' selected' : ''}>${escapeHtml(choice.label)} · ${escapeHtml(choice.customerLabel)}</option>`,
+                `<option value="${escapeHtml(choice.target)}"${choice.target === receipt?.target ? ' selected' : ''}>${hasBills ? (choice.direction === 'payable' ? 'Pay supplier · ' : 'Receive from customer · ') : ''}${escapeHtml(choice.label)} · ${escapeHtml(choice.customerLabel)}</option>`,
             )
             .join('') +
           '</select></label>' +
-          `<label>Receipt number prefix<input name="previewReceiptPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${receiptPrefix}"></label>` +
+          `<label>${hasBills ? 'Number' : 'Receipt number'} prefix<input name="previewReceiptPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${receiptPrefix}"></label>` +
           `<label>Payment application record name<input name="previewApplication" maxlength="80" required value="${applicationName}"></label>` +
-          '<button type="submit">Preview receipt</button></form>'
+          `<button type="submit">${hasBills ? 'Preview settlement' : 'Preview receipt'}</button></form>`
         : '';
       const fieldForm =
         '<h2>New field</h2>' +
@@ -2648,7 +2670,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             : payable
               ? '<h2>New supplier bills and payments</h2>' + payableForm
               : receipt
-                ? '<h2>New customer receipt</h2>' + receiptForm
+                ? '<h2>' + settlementTitle + '</h2>' + receiptForm
                 : document
                   ? '<h2>New record with lines</h2>' + documentForm
                   : fieldForm) +
@@ -2658,7 +2680,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               ? `<details class="draft-more"><summary>New supplier bills and payments</summary>${payableForm}</details>`
               : '') +
             (receiptForm
-              ? `<details class="draft-more"><summary>New customer receipt</summary>${receiptForm}</details>`
+              ? `<details class="draft-more"><summary>${settlementTitle}</summary>${receiptForm}</details>`
               : '') +
             (chargeForm
               ? `<details class="draft-more"><summary>New charge draft</summary>${chargeForm}</details>`

@@ -6187,6 +6187,74 @@ test('signed-in Builder rejects incompatible invoice and progress rate choices b
     await close(server);
   }
 });
+test('the Builder explains supplier payments and customer receipts by target', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const target = 'northstar.app:entity.custom_bill';
+    const receiptChoices = [
+      {
+        target: 'northstar.app:entity.custom_fees',
+        label: 'Fees',
+        customerLabel: 'Client',
+      },
+      {
+        target,
+        label: 'Repair <bill>',
+        customerLabel: 'Parts & tools',
+        direction: 'payable' as const,
+        stock: true,
+      },
+    ];
+    const base = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      receiptChoices,
+    };
+    const offer = render('properties', base);
+    assert.match(
+      offer,
+      /Pay supplier · Repair &lt;bill&gt; · Parts &amp; tools/u,
+      'the supplier option lost its direction',
+    );
+    assert.match(
+      offer,
+      /Receive from customer · Fees · Client/u,
+      'the invoice option lost its direction',
+    );
+    const selected = {
+      ...base,
+      label: 'Pay <vendor>',
+      receipt: { target, prefix: 'OUT', applicationLabel: 'Apply & close' },
+    };
+    for (const tab of ['selection', 'publishDiff'] as const) {
+      const html = render(tab, selected);
+      assert.match(
+        html,
+        /Issuing a payment debits payables and credits cash/u,
+        'wrong supplier posting terms',
+      );
+      assert.match(
+        html,
+        /A draft bill cannot receive a payment/u,
+        'stock bill restriction omitted',
+      );
+      assert.match(html, /Apply &amp; close/u);
+      assert.match(html, /Repair &lt;bill&gt;/u);
+      assert.doesNotMatch(html, /undeposited funds|<vendor>|<bill>/u);
+    }
+    const edit = render('properties', {
+      ...selected,
+      offer: { token: 'b'.repeat(64), label: selected.label },
+    });
+    assert.match(
+      edit,
+      /name="previewReceiptTarget" value="northstar.app:entity.custom_bill"/u,
+    );
+    assert.match(edit, /name="previewReceiptPrefix" value="OUT"/u);
+  });
+});
 test('the Builder carries the chosen invoice and receipt terms through save and review', async () => {
   await demoEntry().run({}, (view) => {
     const render = previewRenderer(view);
