@@ -276,8 +276,8 @@
       "name": "builder-charge-direction",
       "claim": "Refuse explicit changes to display direction in charge decision labels.",
       "file": "packages/canonical-model/src/record-members.ts",
-      "original": "!/\\p{Bidi_Control}/u.test(display(c))",
-      "replacement": "true",
+      "original": "/\\p{Bidi_Control}/u.test(display(choice))",
+      "replacement": "false",
       "test": {
         "files": ["test/unit/document-match-customize.test.ts"],
         "namePattern": "a charge draft requires both source headers and reconstructs all five members"
@@ -287,6 +287,24 @@
           "file": "test/unit/document-match-customize.test.ts",
           "name": "a charge draft requires both source headers and reconstructs all five members",
           "expected": "charge allowed explicit direction changes in the proposed name"
+        }
+      ]
+    },
+    {
+      "name": "builder-charge-reordered",
+      "claim": "An explicitly reordered legacy name cannot impersonate an ordinary proposed charge.",
+      "file": "packages/canonical-model/src/record-members.ts",
+      "original": "!reordered.has(characters(key(c)))",
+      "replacement": "!/\\p{Bidi_Control}/u.test(display(c))",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a charge draft requires both source headers and reconstructs all five members"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a charge draft requires both source headers and reconstructs all five members",
+          "expected": "charge shadowed a legacy name with reordered text"
         }
       ]
     }
