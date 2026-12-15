@@ -1,3 +1,4 @@
+import { currentPolicyVersionOf } from './current-policy.js';
 import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
 import { chargeSourceView } from '@north-star/customization';
 import type { ChargeSourceValues } from '../../canonical-model/src/record-members.js';
@@ -58,7 +59,11 @@ export function staffChargeSources(
       pool,
       context,
       async (client, snapshot) => {
-        if (!snapshot || snapshot.policyVersion !== view.entryPolicyVersion)
+        if (
+          !snapshot ||
+          currentPolicyVersionOf(snapshot.policyVersion) !==
+            view.entryPolicyVersion
+        )
           return null;
         const found = await client.query<{ desired_state: Buffer }>(
           `SELECT v.desired_state
