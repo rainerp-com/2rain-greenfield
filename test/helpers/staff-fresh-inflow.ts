@@ -660,7 +660,7 @@ export async function staffFreshInflow(
   if (books) {
     await checkJournal();
     assert.ok(sourceLine);
-    const { definition, release } = await active();
+    const { definition, generation } = await active();
     const path = postedDeliveryPath(definition, ns + 'entity.' + line);
     assert.ok(path, 'the published receipt lost its order path');
     assert.equal(path.operationId, operationId);
@@ -721,7 +721,13 @@ export async function staffFreshInflow(
     };
     const proposal = { preview, order, orderLine };
     await checkPostedSource(pool, path, ids, proposal);
-    await checkMatchEvaluation(pool, ids, proposal, actor.principalId, release);
+    await checkMatchEvaluation(
+      pool,
+      ids,
+      proposal,
+      actor.principalId,
+      generation,
+    );
   }
   await assert.rejects(
     edit(2, '6'),

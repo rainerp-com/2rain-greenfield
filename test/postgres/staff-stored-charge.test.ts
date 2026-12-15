@@ -24,11 +24,11 @@ test('a stored draft evaluates all its linked lines against posted receipts', as
         'northstar.app:entity.custom_arrivals_lines',
       );
       assert.ok(path);
-      const { recordId, lineId, releaseId, preview, account } =
+      const { recordId, lineId, generation, preview, account } =
         await storeChargeDraft(f, handle, path, ids, active);
       const request = {
         companyId: f.company,
-        releaseId,
+        ...generation,
         recordId,
         expectedRevision: 1,
         rule: preview.rule,
@@ -152,6 +152,11 @@ test('a stored draft evaluates all its linked lines against posted receipts', as
         evaluate({ recordId: other }),
         /MATCH_RECEIPT_SOURCE_MISMATCH/,
         'accepted a receipt from a different order',
+      );
+      await assert.rejects(
+        evaluate({ fence: generation.fence + 1 }),
+        /MATCH_DEFINITION_UNAVAILABLE/,
+        'read a draft at a stale generation',
       );
       await assert.rejects(
         evaluate({ releaseId: randomUUID() }),
