@@ -31,6 +31,8 @@ The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 r
 
 ## Recent results
 
+**[The builder combined a payable with priced receipt lines](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49502314525/job/152397009818).** A branch test built the supplier bill from the same charge and payable blocks and replayed the design. Staff matched the correct supplier and product on a CAD 20 receipt. The bill could not expense the stock twice. A test installed the design. Publishing this combination while signed in and settling the receipt are still open.
+
 **[Staff can see when a saved amount is out of date](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49499528709/job/152388961364).** In a signed-in branch test, staff changed the unit price to CAD 4 on five units and left the old CAD 25 amount in place. The page showed both CAD 25 and the calculated CAD 20. The comparison rejected the line without recording a new decision. Correcting the amount cleared the warning.
 
 **[The bill must match both the supplier and the product](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49497671226/job/152381589901).** A branch test matched five units at CAD 4 against the CAD 20 receipt, despite the CAD 7 order estimate. Changing just the supplier or just the product failed the check. Only the correct bill had a saved decision. The [expense refusal](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49495659732/job/152374160888) still applied. The test installed the payable design. The signed-in owner still needs to configure it, clear the receipt and pay the supplier.
