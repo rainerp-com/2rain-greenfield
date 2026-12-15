@@ -77,6 +77,80 @@ function stockLineMatches(
   );
 }
 
+const CASH = 'northstar.ledger:role.cash';
+const targetOf = (value: unknown) => (value as Json | undefined)?.targetId;
+
+/**
+ * BUILDER-CUSTOMER-REFUND-1: the one place a receivable debit may credit
+ * cash. The poster books a receivable debit Dr receivable / Cr counter, so
+ * a cash counter pays the customer: a refund. Admitted only for a line-less
+ * (hence untaxable: document tax needs lines), untaxed receivable debit
+ * asking for cash alone, that some application already declared names as
+ * its target, every such application drawing on a posted receivable credit
+ * whose customer link names the same record type as the refund's. Every
+ * other receivable debit keeps income roles only.
+ */
+function creditRefund(
+  authored: Json,
+  patch: PostingPatch,
+  shape: NonNullable<ReturnType<typeof targetPostingShape>>,
+): boolean {
+  if (
+    shape.direction !== 'receivable' ||
+    shape.side === 'credit' ||
+    shape.lineEntityId !== null ||
+    patch.lineChoosesAccount ||
+    patch.stockLines ||
+    patch.receiptComparison ||
+    patch.defaultRoleId !== CASH ||
+    patch.allowedRoleIds.length !== 1 ||
+    ((authored.documentTaxes ?? []) as Json[]).some(
+      (tax) => tax.entityId === patch.entity,
+    )
+  )
+    return false;
+  const items = (authored.openItems ?? []) as Json[];
+  const relation = (id: unknown) =>
+    list(authored, 'relations').find(
+      (r) => r.relationId === id && r.lifecycle !== 'retired',
+    );
+  const party = (item: Json | undefined) =>
+    targetOf(relation(item?.counterpartyRelationId)?.targetEntity);
+  const refund = items.find((i) => i.entityId === patch.entity);
+  const customer = party(refund);
+  if (!refund || refund.lines || !refund.amountFieldId || !customer)
+    return false;
+  const end = (application: Json, id: unknown) => {
+    const link = relation(id);
+    return link?.required === true &&
+      targetOf(link.sourceEntity) === application.entityId
+      ? targetOf(link.targetEntity)
+      : undefined;
+  };
+  const applications = ((authored.openItemApplications ?? []) as Json[]).filter(
+    (a) => end(a, a.targetRelationId) === patch.entity,
+  );
+  const posted = (entityId: unknown) =>
+    ((authored.openItemPostings ?? []) as Json[]).some(
+      (rule) => rule.openItemEntityId === entityId,
+    );
+  return (
+    applications.length > 0 &&
+    applications.every((application) => {
+      const credit = items.find(
+        (i) => i.entityId === end(application, application.sourceRelationId),
+      );
+      return (
+        credit !== undefined &&
+        credit.direction === 'receivable' &&
+        credit.side === 'credit' &&
+        posted(credit.entityId) &&
+        party(credit) === customer
+      );
+    })
+  );
+}
+
 export function declareOpenItemPosting(
   authored: Json,
   patch: PostingPatch,
@@ -101,10 +175,13 @@ export function declareOpenItemPosting(
   )
     return reject('The direction, side or line type changed.');
   const { defaultRoleId, allowedRoleIds, lineChoosesAccount } = patch;
+  const roles = creditRefund(authored, patch, shape)
+    ? [...postingRoles(shape), CASH]
+    : postingRoles(shape);
   if (
     !allowedRoleIds.includes(defaultRoleId) ||
     new Set(allowedRoleIds).size !== allowedRoleIds.length ||
-    allowedRoleIds.some((id) => !postingRoles(shape).includes(id))
+    allowedRoleIds.some((id) => !roles.includes(id))
   )
     return reject(
       'A counter role is unavailable for this type: ' +
