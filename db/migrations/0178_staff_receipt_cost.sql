@@ -12,15 +12,17 @@ DECLARE
   op jsonb; item jsonb; storage jsonb; catalog jsonb; header text;
   source_type text; required_type text; facts jsonb; minor smallint;
   revision_seen bigint; total numeric; lines integer; BEGIN
-  IF actor IS NULL OR company IS NULL OR expected_revision IS NULL
-     OR platform.is_ai_employee(t,e,actor) IS NOT FALSE
+  IF actor IS NULL OR company IS NULL OR expected_revision IS NULL THEN RETURN NULL; END IF;
+  IF platform.hold_business_write_fence(pointer_key,released,generation) IS NOT TRUE THEN RETURN NULL; END IF;
+  -- Keep all authorization reads valid through any draft and credit waits.
+  PERFORM platform.lock_current_policy_epoch(t,e);
+  IF platform.is_ai_employee(t,e,actor) IS NOT FALSE
      OR platform.document_boundary_granted('northstar.runtime:permission.semantic-query-boundary',
        'northstar.runtime:gateway.semantic-query') IS NOT TRUE
      OR platform.document_boundary_granted('northstar.runtime:permission.semantic-operation-boundary',
        'northstar.runtime:gateway.semantic-operation') IS NOT TRUE
      OR north_star_internal.ledger_may(company,'northstar.runtime:permission.legal-entity-read-scope',
        'northstar.runtime:scope.legal-entity') IS NOT TRUE THEN RETURN NULL; END IF;
-  IF platform.hold_business_write_fence(pointer_key,released,generation) IS NOT TRUE THEN RETURN NULL; END IF;
 
   SELECT o INTO op FROM jsonb_array_elements(north_star_internal.ledger_release_projection(
     released,'northstar.compiler:projection-family.operation-catalog')->'operations') o
