@@ -220,19 +220,44 @@ export async function staffAppliedReceipt(
   await settled();
   assert.deepEqual((await invoke(command)).trust, result.trust);
   await settled();
+  // Capture every non-stock journal, including unrelated or newly
+  // generated record IDs. The stock fixture separately checks the entire
+  // CAD stock journal after every movement.
+  const nonStock = async () =>
+    (
+      await f.pool.query(
+        `SELECT e.entry_id,e.record_id,e.source_type_id,e.reason_code,e.currency_code,l.line_number,l.side,l.role_id,l.account_id,l.amount::text
+       FROM platform.ledger_entries e LEFT JOIN platform.ledger_lines l
+       USING (tenant_id,environment_id,company_id,entry_id)
+      WHERE e.tenant_id=$1 AND e.environment_id=$2 AND e.company_id=$3
+        AND (e.source_type_id IS DISTINCT FROM 'northstar.stock:transaction' OR e.currency_code <> 'CAD')
+      ORDER BY e.entry_id,l.line_number`,
+        scope,
+      )
+    ).rows;
+  const collected = await nonStock();
+  assert.equal(
+    collected.length,
+    4,
+    'expected only the invoice and receipt legs before return',
+  );
   // The warehouse returned both shipments. That alone must not undo a
   // payment. This separately confirmed correction is for a mistaken sale
   // and receipt. It does not send money back to a customer.
   return async () => {
     const returned = await ledger();
-    const commercial = (rows: typeof returned) =>
-      rows.filter((r) => r.record_id === invoice || r.record_id === payment);
-    const stock = (rows: typeof returned) =>
+    const otherEntries = (rows: typeof returned) =>
       rows.filter((r) => r.record_id !== invoice && r.record_id !== payment);
     assert.deepEqual(
-      commercial(returned),
-      commercial(books),
-      'a stock return reversed money without a separate decision',
+      await nonStock(),
+      collected,
+      'a stock return changed the non-stock journal without a separate decision',
+    );
+    // The outstanding shipment and the two mirrors each have two legs.
+    assert.equal(
+      returned.length,
+      books.length + 6,
+      'unexpected posting after payment',
     );
     await settled(returned);
     const withdraw = (
@@ -268,19 +293,22 @@ export async function staffAppliedReceipt(
       /openItem\.alreadyUnapplied/u,
       'released an allocation twice',
     );
-    assert.deepEqual(await allocations(), []);
-    const history = await f.pool.query(
-      `SELECT record_id AS id, ${link(allocation + '_receipt')} AS source,
+    const checkReleased = async () => {
+      assert.deepEqual(await allocations(), []);
+      const history = await f.pool.query(
+        `SELECT record_id AS id, ${link(allocation + '_receipt')} AS source,
           ${link(allocation + '_invoice')} AS target, trim_scale(${field(allocation + '_amount')})::text AS amount
        FROM ${table(allocation)}
        WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND archived_at IS NOT NULL`,
-      scope,
-    );
-    assert.deepEqual(
-      history.rows,
-      [{ id, source: payment, target: invoice, amount: '33.06' }],
-      'the original allocation was not retained',
-    );
+        scope,
+      );
+      assert.deepEqual(
+        history.rows,
+        [{ id, source: payment, target: invoice, amount: '33.06' }],
+        'the original allocation was not retained',
+      );
+    };
+    await checkReleased();
     const reopenedReceipt = { ...received[0]!, revision: paymentRevision + 1 };
     const reopenedBill = { ...billed[0]!, revision: billRevision + 1 };
     assert.deepEqual(
@@ -322,6 +350,7 @@ export async function staffAppliedReceipt(
       const cancelled = await invoke(cancel);
       assert.deepEqual((await invoke(cancel)).trust, cancelled.trust);
       voided.add(prior.id);
+      await checkReleased();
       const now = await entries();
       assert.deepEqual(
         now.filter((r) => r.reason_code === 'openItem.issue'),
@@ -358,8 +387,8 @@ export async function staffAppliedReceipt(
         );
       }
       assert.deepEqual(
-        stock(await ledger()),
-        stock(returned),
+        otherEntries(await ledger()),
+        otherEntries(returned),
         'a financial correction changed stock entries',
       );
     }
