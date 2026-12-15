@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "BUILDER-BILL-TERMS-1",
+  "entries": [
+    {
+      "name": "bill-terms-identity",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Use the configured payable identity.",
+      "original": "matchId: id('match'),",
+      "replacement": "matchId: id('match') + '_other',",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "the comparison used a different identity"
+        }
+      ]
+    },
+    {
+      "name": "bill-terms-tolerance",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Read the setting of this exact bill type.",
+      "original": "matchId: id('match'),",
+      "replacement": "matchId: id('match'), toleranceSettingId: id('setting') + '_other',",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "the wrong tolerance setting was selected"
+        }
+      ]
+    },
+    {
+      "name": "bill-terms-permission",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Use the permission of the issue operation.",
+      "original": "op.operationId === item.issue.operationId && op.lifecycle === 'active'",
+      "replacement": "op.operationId === item.void?.operationId && op.lifecycle === 'active'",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "the comparison used a different decision permission"
+        }
+      ]
+    },
+    {
+      "name": "bill-terms-rate",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Respect the selected original price when another rate exists.",
+      "original": "unitPriceFieldId: orderUnitPriceFieldId,",
+      "replacement": "unitPriceFieldId: model.fields.find(f=> f.entity.targetId===source.orderLineEntityId && f.fieldType.kind==='exactDecimalFieldType' && f.fieldType.scale===18)?.fieldId,",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "the explicitly selected rate was ignored"
+        }
+      ]
+    },
+    {
+      "name": "bill-terms-comparison",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Display the comparison for a payable without treating it as an editable charge.",
+      "original": "const resolve = payable ? receiptPayableTerms : editableChargeTerms;",
+      "replacement": "const resolve = editableChargeTerms;",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "the unambiguous payable lacked its saved price comparison"
+        }
+      ]
+    },
+    {
+      "name": "bill-terms-ambiguous",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Do not guess a rate for the page.",
+      "original": "if (accounts.length !== 1 || rates.length !== 1) return null;",
+      "replacement": "if (accounts.length !== 1 || rates.length === 0) return null;",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a receipt payable draft composes priced lines and the guarded payable without a payment"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
+          "expected": "a payable guessed between two rates"
+        }
+      ]
+    },
+    {
+      "name": "bill-terms-recheck",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "claim": "Require selected source roles even when the caller also sends a valid proposal.",
+      "original": "return 'payable' in target\n      ? receiptPayableTerms(definition, target.payable)",
+      "replacement": "if ('rule' in target) return previewPostedCharge(definition, target.rule, target.deliveryRelationId, target.measureId, target.orderAccountRelationId);\n    return 'payable' in target\n      ? receiptPayableTerms(definition, target.payable)",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the recheck trusted a supplied rule over an invalid source choice"
+        }
+      ]
+    }
+  ]
+}

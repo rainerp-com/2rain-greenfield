@@ -75,6 +75,29 @@ export async function recheckStoredPayable(
   return evaluateStoredCharge(client, target, 'recheck');
 }
 
+function resolveComparison(
+  definition: VersionedNormalizedApplicationPackage,
+  target: DraftTarget | ReceiptPayable,
+  mode: 'preview' | 'recheck',
+) {
+  if (mode === 'recheck') {
+    // The locked path never accepts the caller's proposed declaration.
+    return 'payable' in target
+      ? receiptPayableTerms(definition, target.payable)
+      : null;
+  }
+  if ('payable' in target) return null;
+  if ('editable' in target)
+    return editableChargeTerms(definition, target.editable);
+  return previewPostedCharge(
+    definition,
+    target.rule,
+    target.deliveryRelationId,
+    target.measureId,
+    target.orderAccountRelationId,
+  );
+}
+
 async function evaluateStoredCharge(
   client: PoolClient,
   target: DraftTarget | ReceiptPayable,
@@ -106,22 +129,7 @@ async function evaluateStoredCharge(
   )
     throw new Error('MATCH_DEFINITION_UNAVAILABLE');
   const { definition } = installed;
-  const preview =
-    mode === 'recheck'
-      ? 'payable' in target
-        ? receiptPayableTerms(definition, target.payable)
-        : null
-      : 'payable' in target
-        ? null
-        : 'editable' in target
-          ? editableChargeTerms(definition, target.editable)
-          : previewPostedCharge(
-              definition,
-              target.rule,
-              target.deliveryRelationId,
-              target.measureId,
-              target.orderAccountRelationId,
-            );
+  const preview = resolveComparison(definition, target, mode);
   if (!preview) throw new Error('MATCH_RULE_INVALID');
   const { rule, link, source } = preview;
   const account = 'account' in preview ? preview.account : undefined;

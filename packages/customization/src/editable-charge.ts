@@ -58,6 +58,9 @@ function chargeInputs(
     return null;
   const { entityId, orderUnitPriceFieldId } = choice;
   const line = lineTableEntityId(entityId);
+  const hasLifecycle = (id: string) =>
+    model.stateMachines.some((machine) => machine.entity.targetId === id) ||
+    model.openItems?.some((item) => item.entityId === id);
   if (
     !isTenantId(entityId) ||
     [entityId, line].some(
@@ -68,11 +71,7 @@ function chargeInputs(
             e.lifecycle === 'active' &&
             e.companyOwnership === 'entityOwned',
         ) ||
-        ((kind === 'editable' || id !== entityId) &&
-          (model.stateMachines.some(
-            (machine) => machine.entity.targetId === id,
-          ) ||
-            model.openItems?.some((item) => item.entityId === id))),
+        ((kind === 'editable' || id !== entityId) && hasLifecycle(id)),
     )
   )
     return null;
