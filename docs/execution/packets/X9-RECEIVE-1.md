@@ -1,6 +1,6 @@
 # X9-RECEIVE-1 — Post an unpriced inflow from a declared document
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #310](https://github.com/rainerp-com/2rain-greenfield/pull/310) at `82d722b03`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49430280183).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49326145891
 
 ## Claims

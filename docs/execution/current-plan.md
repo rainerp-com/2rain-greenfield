@@ -65,8 +65,12 @@ used a configured order line reference through reversal and valuation.
 enforced 10 confirmed less 2 returned less 5 used, leaving 3 available.
 
 
-**Receive stock without an earlier issue.** The [declared receipt](packets/X9-RECEIVE-1.md)
-put five units into empty stock and left them unvalued. Next, publish that receipt in Customize.
+**Receive stock without an earlier issue.** Merged in [PR #310](https://github.com/rainerp-com/2rain-greenfield/pull/310) at `82d722b03`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49430280183). The [declared receipt](packets/X9-RECEIVE-1.md)
+put five units into empty stock and left them unvalued.
+
+**Publish an unpriced receipt.** A [signed-in owner](packets/BUILDER-RECEIVE-1.md)
+created the source and receipt types. Staff added five units to empty stock. Next, bind the
+incoming quantity to the actual source line and enforce its remaining amount.
 The accounting setup, permissions and reversal of customer payments still need owner verification.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
