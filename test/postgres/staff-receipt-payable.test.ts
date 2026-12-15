@@ -260,6 +260,41 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         /Receipt<\/th><td>5(?:\.0+)? EA<\/td><td>CAD 4(?:\.0+)?<\/td>/u,
         'wrong receipt price on the saved payable',
       );
+      const splitBill = async (amounts: string[]) => {
+        const bill = await create(
+          name,
+          {
+            name: 'Split ' + amounts.join(' and '),
+            currency: 'CAD',
+            document_date: today.day,
+          },
+          { supplier },
+        );
+        const idsForLines = [];
+        for (const [i, amount] of amounts.entries()) {
+          idsForLines.push(
+            await create(
+              name + '_lines',
+              {
+                line_number: String(i + 1),
+                billed: String(i + 2),
+                unit: 'EA',
+                price: '4',
+                amount,
+              },
+              {
+                parent: bill,
+                request: ids.orderLine,
+                delivery: ids.deliveryLine,
+                product: ids.item,
+              },
+            ),
+          );
+        }
+        return { bill, idsForLines };
+      };
+      const parts = await splitBill(['8', '12']);
+      const swapped = await splitBill(['12', '8']);
       // Only the published choices supply the source roles. The private
       // review is independent of the page and cannot issue the bill.
       const db = await pool.connect();
@@ -326,6 +361,67 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
             [f.company, id, code],
           );
         await addPayable(payable, '2000');
+        const splitSql =
+          'SELECT * FROM north_star_internal.bill_draft_splits($1,$2,$3,$4,$5)';
+        const readSplits = (bill: string, revision = 1) =>
+          db.query(splitSql, [
+            published.generation.releaseId,
+            target.operationId,
+            f.company,
+            bill,
+            revision,
+          ]);
+        const rejectSplits = async (
+          bill: string,
+          revision: number,
+          reason: RegExp,
+          message: string,
+        ) => {
+          await db.query('SAVEPOINT before_split');
+          try {
+            await assert.rejects(readSplits(bill, revision), reason, message);
+          } finally {
+            await db.query('ROLLBACK TO SAVEPOINT before_split');
+          }
+        };
+        assert.deepEqual(
+          (
+            await db.query(`SELECT rolname FROM pg_roles
+          WHERE rolname IN ('north_star_runtime','north_star_module_runtime')
+            AND has_function_privilege(oid,'north_star_internal.bill_draft_splits(uuid,text,uuid,uuid,bigint)','EXECUTE')`)
+          ).rows,
+          [],
+          'a runtime role could call the private split reader',
+        );
+        await rejectSplits(
+          parts.bill,
+          2,
+          /billClaim\.draftChanged/u,
+          'accepted a stale bill revision',
+        );
+        await rejectSplits(
+          swapped.bill,
+          1,
+          /billClaim\.exactCostRequired/u,
+          'accepted offsetting differences in saved amounts',
+        );
+        const splitRows = (await readSplits(parts.bill)).rows;
+        assert.deepEqual(
+          splitRows
+            .map((r) => [r.bill_line_id, r.quantity, r.clearing_minor])
+            .sort(),
+          [
+            [parts.idsForLines[0], '2', '800'],
+            [parts.idsForLines[1], '3', '1200'],
+          ].sort(),
+          'saved quantities did not split one original receipt',
+        );
+        const splitReview = await reviewReceiptIssue(db, {
+          ...target,
+          recordId: parts.bill,
+        });
+        assert.equal(splitReview.lines.length, 2);
+        assert.equal(splitReview.legs[0].amountMinor, '2000');
         const prior = await db.query(
           'SELECT entry_id FROM platform.ledger_entries WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3',
           [tenantId, environmentId, f.company],

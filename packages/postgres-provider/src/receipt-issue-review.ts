@@ -99,6 +99,42 @@ export function receiptIssueLines(
   return lines;
 }
 
+type Split = Pick<
+  ReturnType<typeof receiptIssueLines>[number],
+  | 'lineId'
+  | 'movementId'
+  | 'quantity'
+  | 'amountMinor'
+  | 'clearingAccountId'
+  | 'originalEntryId'
+  | 'originalLine'
+>;
+
+// Compare independent SQL allocations by line, never by total or row order.
+export function verifyDraftSplits(
+  lines: readonly Split[],
+  splits: readonly Split[],
+) {
+  const remaining = new Map(lines.map((line) => [line.lineId, line]));
+  if (!lines.length || remaining.size !== lines.length)
+    throw new Error('RECEIPT_ISSUE_SPLITS_CHANGED');
+  for (const split of splits) {
+    const line = remaining.get(split.lineId);
+    if (
+      !line ||
+      line.movementId !== split.movementId ||
+      line.quantity !== split.quantity ||
+      line.amountMinor !== split.amountMinor ||
+      line.clearingAccountId !== split.clearingAccountId ||
+      line.originalEntryId !== split.originalEntryId ||
+      line.originalLine !== split.originalLine
+    )
+      throw new Error('RECEIPT_ISSUE_SPLITS_CHANGED');
+    remaining.delete(split.lineId);
+  }
+  if (remaining.size) throw new Error('RECEIPT_ISSUE_SPLITS_CHANGED');
+}
+
 // Internal proposal for an exact, untaxed receipt payable. Run in a scoped
 // READ COMMITTED transaction. No grant is consumed and no journal is written.
 // An issuer would have to recompute this plan and match the approved digest
@@ -202,6 +238,14 @@ export async function reviewReceiptIssue(client: PoolClient, target: Target) {
   if (rows.length !== 1 || !book?.lines)
     throw new Error('RECEIPT_ISSUE_BOOKS_UNAVAILABLE');
   const lines = receiptIssueLines(checked, book.lines);
+  const splits = await client.query<Split>(
+    `SELECT bill_line_id AS "lineId", movement_id AS "movementId", quantity,
+       clearing_minor::text AS "amountMinor", clearing_account_id AS "clearingAccountId",
+       original_entry_id AS "originalEntryId", original_line_number AS "originalLine"
+     FROM north_star_internal.bill_draft_splits($1,$2,$3,$4,$5)`,
+    [releaseId, operationId, companyId, recordId, expectedRevision],
+  );
+  verifyDraftSplits(lines, splits.rows);
   if (lines.some((line) => line.clearingAccountId !== book.clearing))
     throw new Error('RECEIPT_ISSUE_CREDIT_CHANGED');
   const amountMinor = String(checked.chargedTotalMinor);

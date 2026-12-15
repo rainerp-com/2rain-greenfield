@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { receiptIssueLines } from '../../packages/postgres-provider/src/receipt-issue-review.js';
+import {
+  receiptIssueLines,
+  verifyDraftSplits,
+} from '../../packages/postgres-provider/src/receipt-issue-review.js';
 import { receiptComparisonDigest } from '../../packages/postgres-provider/src/stored-charge-preview.js';
 import { visibleChargeAmount } from '../../packages/postgres-provider/src/staff-charge-sources.js';
 import { chargeBaseDistribution } from '../../packages/postgres-provider/src/charge-base-distribution.js';
@@ -669,5 +672,62 @@ test('receipt issue reviews require exact unheld lines and matching book facts',
     () => receiptIssueLines({ ...checked, expectedTotalMinor: 799n }, facts),
     /RECEIPT_ISSUE_UNBALANCED/u,
     'accepted an unbalanced review',
+  );
+});
+
+test('SQL and comparison must identify every cleared bill line exactly once', () => {
+  const a = {
+    lineId: 'a',
+    movementId: 'm',
+    quantity: '2',
+    amountMinor: '800',
+    clearingAccountId: 'original',
+    originalEntryId: 'receipt',
+    originalLine: 2,
+  };
+  const b = { ...a, lineId: 'b', quantity: '3', amountMinor: '1200' };
+  const lines = [a, b];
+  verifyDraftSplits(lines, [b, a]);
+  for (const bad of [
+    [],
+    [a],
+    [b, b],
+    [a, a, b],
+    [a, b, { ...b, lineId: 'c' }],
+  ]) {
+    assert.throws(
+      () => verifyDraftSplits(lines, bad),
+      /RECEIPT_ISSUE_SPLITS_CHANGED/u,
+      'accepted a different line set',
+    );
+  }
+  for (const bad of [[], [a, a]]) {
+    assert.throws(
+      () => verifyDraftSplits(bad, bad.slice(0, 1)),
+      /RECEIPT_ISSUE_SPLITS_CHANGED/u,
+      'accepted an invalid comparison',
+    );
+  }
+  for (const [key, value] of Object.entries({
+    movementId: 'other',
+    quantity: '1',
+    amountMinor: '801',
+    clearingAccountId: 'other',
+    originalEntryId: 'other',
+    originalLine: 4,
+  }))
+    assert.throws(
+      () => verifyDraftSplits(lines, [{ ...a, [key]: value }, b]),
+      /RECEIPT_ISSUE_SPLITS_CHANGED/u,
+      'accepted changed split ' + key,
+    );
+  assert.throws(
+    () =>
+      verifyDraftSplits(lines, [
+        { ...b, lineId: 'a' },
+        { ...a, lineId: 'b' },
+      ]),
+    /RECEIPT_ISSUE_SPLITS_CHANGED/u,
+    'accepted swapped allocations',
   );
 });
