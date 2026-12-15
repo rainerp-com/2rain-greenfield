@@ -1,6 +1,6 @@
 # BILL-CLEARING-RELIEF-1 — Split the outstanding receipt credit across partial bill lines in PostgreSQL
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #319](https://github.com/rainerp-com/2rain-greenfield/pull/319) at `432d6bca4`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49543051595).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49509919446
 
 ## Claims

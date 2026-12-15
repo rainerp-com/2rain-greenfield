@@ -150,9 +150,10 @@ voids. The caller still supplies the open balance.
 The [receipt history](packets/BILL-CLEARING-HISTORY-1.md) now feeds the
 internal preview in the same statement as the receipt. The test staged earlier
 bill splits and voids inside a transaction that could not commit. [Receipt reversal](packets/BILL-RECEIPT-RETIREMENT-1.md) now refuses while any
-bill line still consumes the receipt. The stock test used a temporary bill line.
-Lock the receipts on the bill side, recheck at issue, and reconcile the exact
-journal and its mirror. Retain the stock posting refusal until the live claim and its
+bill line still consumes the receipt. The stock test used a temporary bill line. Merged in [PR #319](https://github.com/rainerp-com/2rain-greenfield/pull/319) at `432d6bca4`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49543051595).
+The [bill balance check](packets/BILL-RECEIPT-BALANCE-1.md) locks the receipts
+in stock order and reads their balances after waiting. Use it on the matched
+lines at issue and reconcile the exact journal and its mirror. Retain the stock posting refusal until the live claim and its
 reversal can be recorded.
 
 

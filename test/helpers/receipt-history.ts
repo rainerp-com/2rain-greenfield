@@ -116,6 +116,55 @@ export async function checkReceiptHistory(
        RETURNING movement_id`,
         [...scope, movementId],
       );
+    const locked = (
+      company = request.companyId,
+      currency = 'CAD',
+      ids: string[] = [movementId],
+    ) =>
+      client.query(
+        `SELECT (open_quantity*1000)::integer AS units,open_minor::text AS cents
+        FROM north_star_internal.bill_lock_receipts($1,$2,$3)`,
+        [company, currency, ids],
+      );
+    const absent = /billClaim[.]entitlementUnavailable/u;
+    for (const setting of ['tenant_id', 'environment_id']) {
+      await refuse(
+        async () => {
+          await client.query('SELECT set_config($1,$2,true)', [
+            'north_star.' + setting,
+            randomUUID(),
+          ]);
+          return locked();
+        },
+        absent,
+        'the bill crossed ' + setting,
+      );
+    }
+    await refuse(
+      () => locked(randomUUID()),
+      absent,
+      'the bill locked another company',
+    );
+    await refuse(
+      () => locked(request.companyId, 'USD'),
+      absent,
+      'the bill locked another currency',
+    );
+    await refuse(
+      () => locked(request.companyId, 'CAD', []),
+      absent,
+      'the bill locked an empty set',
+    );
+    await refuse(
+      () => locked(request.companyId, 'CAD', [movementId, randomUUID()]),
+      absent,
+      'the bill returned a partial set',
+    );
+    await refuse(
+      () => locked(request.companyId, 'CAD', [movementId, movementId]),
+      absent,
+      'the bill accepted duplicate movements',
+    );
     const first = randomUUID();
     const original = await claim(first);
     const line = randomUUID();
@@ -161,6 +210,23 @@ export async function checkReceiptHistory(
       zeroB = randomUUID();
     const a = await settle(fractions, zeroA, '0.001', 0);
     const b = await settle(fractions, zeroB, '0.001', 0);
+    assert.deepEqual(
+      (await locked()).rows,
+      [{ units: 3998, cents: '1600' }],
+      'the locked balance ignored prior units or cents',
+    );
+    const allocation = await client.query(
+      `SELECT a.clearing_minor::text AS cents
+      FROM north_star_internal.bill_lock_receipts($1,'CAD',$2) r
+      CROSS JOIN LATERAL north_star_internal.bill_clearing_relief(r.open_quantity,r.open_minor,
+        jsonb_build_array(jsonb_build_object('id',$3::text,'quantity','3.998'))) a`,
+      [request.companyId, [movementId], randomUUID()],
+    );
+    assert.deepEqual(
+      allocation.rows,
+      [{ cents: '1600' }],
+      'the final split did not take the locked remainder',
+    );
     const partial = await evaluate(partialDraftId);
     assert.ok(
       partial.ok && partial.expectedTotalMinor === 1600n,
@@ -198,6 +264,11 @@ export async function checkReceiptHistory(
       /billClaim[.]liveSettlement/u,
       'voiding one bill released another bill',
     );
+    assert.deepEqual(
+      (await locked()).rows,
+      [{ units: 4998, cents: '2000' }],
+      'the locked balance restored another bill or lost the void',
+    );
     const stillShort = await evaluate();
     assert.ok(
       !stillShort.ok && stillShort.code === 'MATCH_QUANTITY_OVER_CAP',
@@ -211,6 +282,26 @@ export async function checkReceiptHistory(
       'voiding one line released a different line',
     );
     await settle(release, zeroB, '-0.001', 0, b);
+    assert.deepEqual(
+      (await locked()).rows,
+      [{ units: 5000, cents: '2000' }],
+      'the locked balance did not restore the final lines',
+    );
+    const probe = await claim(randomUUID());
+    for (const [units, cents, why] of [
+      ['5.001', 2000, 'units'],
+      ['4', 2001, 'cents'],
+      ['5', 1999, 'stranded cents'],
+    ] as const) {
+      await refuse(
+        async () => {
+          await settle(probe, randomUUID(), units, cents);
+          return locked();
+        },
+        /billClaim[.]entitlementInconsistent/u,
+        'the locked balance admitted invalid ' + why,
+      );
+    }
     const restored = await evaluate();
     assert.ok(
       restored.ok && restored.expectedTotalMinor === 2000n,
@@ -229,6 +320,7 @@ export async function checkReceiptHistory(
         });
       });
       assert.deepEqual(retirement.rows, [{ movement_id: movementId }]);
+      await refuse(() => locked(), absent, 'the bill locked a retired receipt');
       await assert.rejects(
         evaluate(),
         /MATCH_DELIVERY_UNAVAILABLE/u,

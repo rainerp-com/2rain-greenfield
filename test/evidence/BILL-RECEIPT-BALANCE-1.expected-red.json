@@ -1,0 +1,348 @@
+{
+  "version": 1,
+  "packet": "BILL-RECEIPT-BALANCE-1",
+  "entries": [
+    {
+      "name": "locked-balance-access",
+      "claim": "Neither runtime can call the private lock.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "FROM PUBLIC,north_star_runtime,north_star_module_runtime;",
+      "replacement": "FROM PUBLIC,north_star_runtime,north_star_module_runtime;\nGRANT EXECUTE ON FUNCTION north_star_internal.bill_lock_receipts(uuid,text,uuid[]) TO north_star_runtime;",
+      "test": {
+        "files": ["test/postgres/bill-receipt-balance.test.ts"],
+        "namePattern": "a locked bill read waits for the earlier receipt reversal and sees its retirement"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-receipt-balance.test.ts",
+          "name": "a locked bill read waits for the earlier receipt reversal and sees its retirement",
+          "expected": "a runtime role could call the private credit lock"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-isolation",
+      "claim": "Refuse a transaction snapshot that could predate the mirror.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "IF current_setting('transaction_isolation')",
+      "replacement": "IF false AND current_setting('transaction_isolation')",
+      "test": {
+        "files": ["test/postgres/bill-receipt-balance.test.ts"],
+        "namePattern": "a locked bill read waits for the earlier receipt reversal and sees its retirement"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-receipt-balance.test.ts",
+          "name": "a locked bill read waits for the earlier receipt reversal and sees its retirement",
+          "expected": "the bill accepted a stale transaction snapshot"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-exclusive",
+      "claim": "Each original receipt is locked for update.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "ORDER BY r.movement_id FOR UPDATE;",
+      "replacement": "ORDER BY r.movement_id FOR NO KEY UPDATE;",
+      "test": {
+        "files": ["test/postgres/bill-receipt-balance.test.ts"],
+        "namePattern": "a locked bill read waits for the earlier receipt reversal and sees its retirement"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-receipt-balance.test.ts",
+          "name": "a locked bill read waits for the earlier receipt reversal and sees its retirement",
+          "expected": "the bill did not hold every receipt for update"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-order",
+      "claim": "Take the original movements in the same order as stock.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "ORDER BY r.movement_id FOR UPDATE;",
+      "replacement": "ORDER BY r.movement_id DESC FOR UPDATE;",
+      "test": {
+        "files": ["test/postgres/bill-receipt-balance.test.ts"],
+        "namePattern": "a locked bill read waits for the earlier receipt reversal and sees its retirement"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-receipt-balance.test.ts",
+          "name": "a locked bill read waits for the earlier receipt reversal and sees its retirement",
+          "expected": "the bill had not locked the lower movement before waiting"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-retirement",
+      "claim": "A waiting bill must see a newly committed retirement.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "IF credit.retired THEN",
+      "replacement": "IF false AND credit.retired THEN",
+      "test": {
+        "files": ["test/postgres/bill-receipt-balance.test.ts"],
+        "namePattern": "a locked bill read waits for the earlier receipt reversal and sees its retirement"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-receipt-balance.test.ts",
+          "name": "a locked bill read waits for the earlier receipt reversal and sees its retirement",
+          "expected": "the waiting bill read a retired receipt"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-account",
+      "claim": "Use the receipt account frozen by stock.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "clearing_account_id:=credit.clearing_account_id;",
+      "replacement": "clearing_account_id:=credit.movement_id;",
+      "test": {
+        "files": ["test/postgres/bill-receipt-balance.test.ts"],
+        "namePattern": "a locked bill read waits for the earlier receipt reversal and sees its retirement"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-receipt-balance.test.ts",
+          "name": "a locked bill read waits for the earlier receipt reversal and sees its retirement",
+          "expected": "the locked read lost the original clearing account or balance"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-tenant",
+      "claim": "Scope each lock by tenant_id.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "=(t,e,c,cur)\n      AND r.movement_id=ANY(movements)\n    ORDER BY r.movement_id FOR UPDATE;",
+      "replacement": "=(r.tenant_id,e,c,cur)\n      AND r.movement_id=ANY(movements)\n    ORDER BY r.movement_id FOR UPDATE;",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the bill crossed tenant_id"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-environment",
+      "claim": "Scope each lock by environment_id.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "=(t,e,c,cur)\n      AND r.movement_id=ANY(movements)\n    ORDER BY r.movement_id FOR UPDATE;",
+      "replacement": "=(t,r.environment_id,c,cur)\n      AND r.movement_id=ANY(movements)\n    ORDER BY r.movement_id FOR UPDATE;",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the bill crossed environment_id"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-company",
+      "claim": "Scope each lock by company_id.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "=(t,e,c,cur)\n      AND r.movement_id=ANY(movements)\n    ORDER BY r.movement_id FOR UPDATE;",
+      "replacement": "=(t,e,r.company_id,cur)\n      AND r.movement_id=ANY(movements)\n    ORDER BY r.movement_id FOR UPDATE;",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the bill locked another company"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-currency",
+      "claim": "Scope each lock by currency_code.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "=(t,e,c,cur)\n      AND r.movement_id=ANY(movements)\n    ORDER BY r.movement_id FOR UPDATE;",
+      "replacement": "=(t,e,c,r.currency_code)\n      AND r.movement_id=ANY(movements)\n    ORDER BY r.movement_id FOR UPDATE;",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the bill locked another currency"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-empty",
+      "claim": "Refuse an empty movement set.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "coalesce(cardinality(movements),0)=0",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the bill locked an empty set"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-partial",
+      "claim": "Every matched receipt must be available.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "IF locked<>cardinality(movements)",
+      "replacement": "IF locked=0",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the bill returned a partial set"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-duplicate",
+      "claim": "Refuse the same original twice.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "IF locked<>cardinality(movements)",
+      "replacement": "IF locked<>(SELECT count(DISTINCT id) FROM unnest(movements) ids(id))",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the bill accepted duplicate movements"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-units",
+      "claim": "Deduct quantity even when the consumed share rounded to zero.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "sum(s.quantity)",
+      "replacement": "sum(s.quantity) FILTER (WHERE s.clearing_minor>0)",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the locked balance ignored prior units or cents"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-cents",
+      "claim": "Deduct stored cents alongside units.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "sum(s.clearing_minor)",
+      "replacement": "sum(s.clearing_minor) FILTER (WHERE false)",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the locked balance ignored prior units or cents"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-void",
+      "claim": "An exact undo restores only its own stored allocation.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "WHERE (undo.tenant_id",
+      "replacement": "WHERE false AND (undo.tenant_id",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the locked balance restored another bill or lost the void"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-overspent",
+      "claim": "Refuse negative remaining quantity.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "credit.units NOT BETWEEN 0 AND credit.quantity",
+      "replacement": "credit.units>credit.quantity",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the locked balance admitted invalid units"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-overdrawn",
+      "claim": "Refuse negative remaining cents.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "credit.cents NOT BETWEEN 0 AND credit.amount_minor",
+      "replacement": "credit.cents>credit.amount_minor",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the locked balance admitted invalid cents"
+        }
+      ]
+    },
+    {
+      "name": "locked-balance-stranded",
+      "claim": "No cents can remain after the final unit.",
+      "file": "db/migrations/0176_bill_lock_receipts.sql",
+      "original": "OR (credit.units=0 AND credit.cents<>0)",
+      "replacement": "OR false",
+      "test": {
+        "files": ["test/postgres/staff-stored-charge.test.ts"],
+        "namePattern": "a configured payable cannot expense a linked receipt during signed-in issue review"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stored-charge.test.ts",
+          "name": "a configured payable cannot expense a linked receipt during signed-in issue review",
+          "expected": "the locked balance admitted invalid stranded cents"
+        }
+      ]
+    }
+  ]
+}
