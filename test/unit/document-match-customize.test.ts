@@ -1077,6 +1077,72 @@ test('a proposed charge reads the stored cells of the selected order and bill', 
     sources: [{ ...receipt, minorScale: 3 }],
   });
   refuse('accepted duplicate posted sources', { sources: [receipt, receipt] });
+  refuse('accepted duplicate order lines', {
+    orderLines: [orderLine, orderLine],
+  });
+  refuse('accepted another charge type', {
+    charge: { ...charge, entityId: order.entityId },
+  });
+  refuse('accepted another line type', {
+    lines: [{ ...line(), entityId: orderLine.entityId }],
+  });
+  refuse('accepted another source type', {
+    orders: [{ ...order, entityId: charge.entityId }],
+  });
+  refuse('accepted an unpriced movement', {
+    sources: [{ ...receipt, unitCost: '' }],
+  });
+  refuse(
+    'accepted another order currency',
+    {
+      orders: [{ ...order, values: { [rule.order.currencyFieldId]: 'USD' } }],
+    },
+    'MATCH_CURRENCY_MISMATCH',
+  );
+  refuse(
+    'accepted another order unit',
+    {
+      orderLines: [
+        {
+          ...orderLine,
+          values: { ...orderLine.values, [source.orderUnitFieldId]: 'BOX' },
+        },
+      ],
+    },
+    'MATCH_UNIT_MISMATCH',
+  );
+  refuse(
+    'accepted another charge unit',
+    {
+      lines: [line({ [link.unitField]: 'BOX' })],
+    },
+    'MATCH_UNIT_MISMATCH',
+  );
+  refuse('accepted another posted order line', {
+    sources: [{ ...receipt, orderLineId: 'other' }],
+  });
+  refuse('accepted an unrelated order header', {
+    orders: [{ ...order, recordId: 'other' }],
+  });
+  const changedCost = match({
+    sources: [{ ...receipt, unitCost: '4.0001' }],
+  });
+  assert.ok(
+    changedCost.ok &&
+      changedCost.outcome === 'held' &&
+      changedCost.lines[0]?.expectedUnit === '4.0001',
+    'ignored the posted unit cost when comparing prices',
+  );
+  const partial = match({
+    lines: [line({ [rule.line.quantityFieldId]: '1.5', [amountFieldId]: '6' })],
+  });
+  assert.ok(
+    partial.ok &&
+      partial.chargedTotalMinor === 600n &&
+      partial.expectedTotalMinor === 600n,
+    'lost a partial quantity',
+  );
+
   const two = line(
     { [rule.line.quantityFieldId]: '2', [amountFieldId]: '8.00' },
     'second',
