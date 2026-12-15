@@ -222,8 +222,8 @@
       "name": "builder-charge-catalog",
       "claim": "Refuse conflicting account names even if the author can only read one.",
       "file": "packages/customization/src/linked-document-draft.ts",
-      "original": "distinctStaffReferences(readable).some",
-      "replacement": "readable.some",
+      "original": "!distinct.some((c) => c.target === charge.account)",
+      "replacement": "!readable.some((c) => c.target === charge.account)",
       "test": {
         "files": ["test/unit/document-match-customize.test.ts"],
         "namePattern": "a charge draft requires both source headers and reconstructs all five members"
@@ -233,6 +233,24 @@
           "file": "test/unit/document-match-customize.test.ts",
           "name": "a charge draft requires both source headers and reconstructs all five members",
           "expected": "charge accepted a visually ambiguous account outside the author grants"
+        }
+      ]
+    },
+    {
+      "name": "builder-charge-candidate",
+      "claim": "The proposed charge may not hide another type under its name.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "!distinct.includes(candidate)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a charge draft requires both source headers and reconstructs all five members"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a charge draft requires both source headers and reconstructs all five members",
+          "expected": "review rebuilt a charge that obscured an existing type"
         }
       ]
     }
