@@ -181,6 +181,24 @@
           "expected": "offered confirmation or exposed private data on a refusal"
         }
       ]
+    },
+    {
+      "name": "staff-cost-epoch",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "A policy writer cannot pass a cost read while its draft and source locks are held.",
+      "original": "PERFORM platform.lock_current_policy_epoch(t,e);",
+      "replacement": "NULL;",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the cost read released its policy lock before the transaction ended"
+        }
+      ]
     }
   ]
 }

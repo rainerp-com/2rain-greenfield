@@ -386,11 +386,13 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
               ],
             )
           ).rows[0].detail;
+        await db.query('SAVEPOINT before_issue_permission');
         assert.equal(
           await summary(parent),
           null,
           'a bill reader obtained cost without issue permission',
         );
+        await db.query('ROLLBACK TO SAVEPOINT before_issue_permission');
         await grant(ns + 'permission.' + name + '_action_issue');
         assert.equal(
           await summary(parent, 1, published.generation.fence + 1),
@@ -407,6 +409,20 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           { currency: 'CAD', minorUnit: 2, amount: '2000', lines: 2 },
           'staff cost exposed more than the checked total and count',
         );
+        // A concurrent policy writer must wait for the authorized read.
+        const writer = await pool.connect();
+        try {
+          await assert.rejects(
+            writer.query(
+              'SELECT policy_version FROM platform.current_policy_epochs WHERE tenant_id=$1 AND environment_id=$2 FOR UPDATE NOWAIT',
+              [tenantId, environmentId],
+            ),
+            { code: '55P03' },
+            'the cost read released its policy lock before the transaction ended',
+          );
+        } finally {
+          writer.release();
+        }
         for (const permission of [
           ns + 'permission.' + name + '_lines_read',
           ns + 'permission.custom_arrivals_lines_read',
