@@ -974,6 +974,71 @@ async function run(
   );
 
   await t.test(
+    'unapply recovers only the original accepted request after archiving its lines',
+    async () => {
+      const target = await issuedNote('10.00');
+      const money = await issuedReceipt('10.00');
+      const applicationId = randomUUID();
+      assert.equal(
+        await applyLines('receipt', money, [
+          { applicationId, target, amount: '10.00' },
+        ]),
+        'succeeded',
+      );
+      const input = {
+        recordId: money,
+        expectedRevision: (await stored('receipt', money)).revision,
+        arguments: { applicationIds: [applicationId] },
+      };
+      const idempotencyKey = randomUUID();
+      const operation = 'custom_receipt_application_archive';
+      const release = () => world.invoke(operation, input, { idempotencyKey });
+      const original = await release();
+      assert.equal(original.outcome, 'succeeded');
+      assert.ok(original.trust?.invocationId);
+      const after = async () => [
+        await stored('receipt', money),
+        await stored('fee_note', target),
+      ];
+      const released = await after();
+      const replay = await release().catch(() => null);
+      assert.deepEqual(
+        replay?.trust,
+        original.trust,
+        'exact retry lost its accepted release',
+      );
+      assert.match(
+        await outcome(world.invoke(operation, input)),
+        /openItem\.recordMissing/u,
+        'different key reached an archived release',
+      );
+      assert.match(
+        await outcome(
+          world.invoke(
+            operation,
+            { ...input, expectedRevision: input.expectedRevision + 1 },
+            { idempotencyKey },
+          ),
+        ),
+        /openItem\.recordMissing/u,
+        'different input reached an archived release',
+      );
+      assert.match(
+        await outcome(
+          world.invoke(operation, input, { idempotencyKey, actor: 'buyer' }),
+        ),
+        /openItem\.recordMissing/u,
+        'another principal reached an archived release',
+      );
+      assert.deepEqual(
+        await after(),
+        released,
+        'replay changed a released balance or revision',
+      );
+    },
+  );
+
+  await t.test(
     'unapply returns the amounts to both ends; a line is unapplied once, by its own source',
     async () => {
       const target = await issuedNote('100.00');
