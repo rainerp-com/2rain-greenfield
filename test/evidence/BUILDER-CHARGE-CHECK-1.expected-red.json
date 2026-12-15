@@ -289,6 +289,42 @@
           "expected": "owner charge ignored the sixth unit against the same receipt"
         }
       ]
+    },
+    {
+      "name": "builder-check-logical-money",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Refuse a logical money field as billed quantity.",
+      "original": "f.fieldId === quantityFieldId && f.logicalType === 'money'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a logical money quantity"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-reported-money",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Refuse a reported money field as billed quantity.",
+      "original": "a.fieldId === quantityFieldId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a reported money quantity"
+        }
+      ]
     }
   ]
 }

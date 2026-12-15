@@ -139,6 +139,12 @@ export function editableChargeTerms(
     money.via[0] !== parent.relationId ||
     stored(line, unitFieldId)?.kind !== 'textFieldType' ||
     !decimal(line, quantityFieldId, 29, 9) ||
+    model.logicalFields?.some(
+      (f) => f.fieldId === quantityFieldId && f.logicalType === 'money',
+    ) ||
+    model.entities.some((e) =>
+      e.reportSource?.amounts?.some((a) => a.fieldId === quantityFieldId),
+    ) ||
     !decimal(line, amountFieldId, 18, 2) ||
     !decimal(line, unitPriceFieldId, 38, 18) ||
     orderUnitPriceFieldId === source.orderQuantityFieldId ||

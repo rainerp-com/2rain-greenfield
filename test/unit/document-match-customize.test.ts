@@ -1590,6 +1590,44 @@ test('editable charge terms follow the selected request and never stand in for i
     field(terms.link.quantityField, { lifecycle: 'retired' }),
     'a retired quantity',
   );
+  // A subsequent design can keep the same decimal shape but change
+  // its meaning. Neither money declaration can supply a quantity.
+  const original = applied.authored as V6AuthoredApplicationPackage;
+  const billed = terms.link.quantityField;
+  const logical = [
+    ...(original.logicalFields ?? []),
+    {
+      schemaVersion: 'v6' as const,
+      entityId: entityId + '_lines',
+      fieldId: billed,
+      logicalType: 'money' as const,
+    },
+  ];
+  const monetary = original.entities.map((e) => {
+    if (e.entityId !== entityId + '_lines') return e;
+    const amounts = e.reportSource?.amounts ?? [];
+    const amount = amounts.find((a) => a.fieldId === terms.amountFieldId);
+    assert.ok(amount);
+    return {
+      ...e,
+      reportSource: {
+        ...e.reportSource,
+        amounts: [...amounts, { ...amount, fieldId: billed }],
+      },
+    };
+  });
+  const revised = normalizeApplicationPackage({
+    ...original,
+    logicalFields: logical,
+    entities: monetary,
+  } as V6AuthoredApplicationPackage);
+  assert.ok(revised.languageVersion === 'v6');
+  refuse(revised, 'a monetary billed quantity');
+  refuse(
+    { ...model, logicalFields: revised.logicalFields },
+    'a logical money quantity',
+  );
+  refuse({ ...model, entities: revised.entities }, 'a reported money quantity');
   refuse(
     { ...model, derivedDecimals: [{ fieldId: rate }] },
     'a computed order price',
