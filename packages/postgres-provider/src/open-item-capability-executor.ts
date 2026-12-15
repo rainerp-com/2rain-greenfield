@@ -1433,6 +1433,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         !binding.item.posting?.counterRole.stockLines
       )
         throw error;
+      // SQL verifies the released reads. A live policy can narrow them
+      // further, so do not even request an aggregate unless explicitly safe.
+      if (this.context.unfilteredQueries !== true)
+        throw new ReceiptCostRefusal(error.message);
       const cost = await withTrustedRequestTransaction(
         this.context.pool,
         context,

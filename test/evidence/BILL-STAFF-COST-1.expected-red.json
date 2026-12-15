@@ -42,8 +42,8 @@
       "name": "staff-cost-source",
       "file": "db/migrations/0178_staff_receipt_cost.sql",
       "claim": "Require access to the receipt lines.",
-      "original": "item#>>'{lines,entityId}',source_type])",
-      "replacement": "item#>>'{lines,entityId}'])",
+      "original": "AND north_star_internal.ledger_may(company,q->>'permissionId',required_type)",
+      "replacement": "AND (required_type=source_type OR north_star_internal.ledger_may(company,q->>'permissionId',required_type))",
       "test": {
         "files": ["test/postgres/staff-receipt-payable.test.ts"],
         "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
@@ -251,6 +251,24 @@
           "file": "test/postgres/staff-receipt-payable.test.ts",
           "name": "a signed-in owner publishes a payable against an existing priced receipt",
           "expected": "accepted a disabled receipt line read"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-live",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "claim": "Never read an aggregate through an ingress with live query narrowing.",
+      "original": "unfilteredQueries: options.queryPolicyNarrowing === 'none'",
+      "replacement": "unfilteredQueries: true",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "exposed a cost under live line filtering"
         }
       ]
     }

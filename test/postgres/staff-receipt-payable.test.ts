@@ -6,6 +6,7 @@ import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composi
 import { reviewReceiptIssue } from '../../packages/postgres-provider/src/receipt-issue-review.js';
 import { recheckStoredPayable } from '../../packages/postgres-provider/src/stored-charge-preview.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
+import { lowerQueryPredicate } from '../../packages/compiler/src/predicate-lowering.js';
 import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
 import { publishInflowDesign } from '../helpers/staff-fresh-inflow.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
@@ -28,6 +29,8 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
     comparison.orderAccountRelationId + '|' + comparison.orderUnitPriceFieldId;
   const account = ns + 'entity.party';
   const product = ns + 'entity.item';
+  let filterReceipts = false;
+  let permittedHeader = false;
   await withStaffBrowser(
     async (f) => {
       const session = await planningSession(f);
@@ -683,6 +686,20 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         /confirmationGrant|<form|openItemPost|accountId|movementId/u,
         'offered confirmation or exposed private data on a refusal',
       );
+      filterReceipts = true;
+      const restricted = await attemptIssue(parts.bill);
+      filterReceipts = false;
+      assert.equal(restricted.status, 422);
+      assert.ok(
+        permittedHeader,
+        'did not read the visible bill through the narrowed listener',
+      );
+      assert.match(restricted.html, /Bill remains a draft/u);
+      assert.doesNotMatch(
+        restricted.html,
+        /of receipt cost|confirmationGrant/u,
+        'exposed a cost under live line filtering',
+      );
       const invalid = await attemptIssue(swapped.bill);
       assert.equal(invalid.status, 422);
       assert.match(invalid.html, /Bill remains a draft/u);
@@ -706,6 +723,29 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
     },
     {
       drafts: true,
+      filteredListener: {
+        active: () => filterReceipts,
+        policy: {
+          async narrow({ definition }) {
+            const entityId = definition.sourceEntityId;
+            if (entityId === ns + 'entity.' + name) permittedHeader = true;
+            const filter = {
+              schemaVersion: 'v6',
+              kind: 'booleanPredicate',
+              value: entityId !== ns + 'entity.custom_arrivals_lines',
+            } as const;
+            return {
+              filter,
+              filterPlan: lowerQueryPredicate(
+                filter as never,
+                entityId,
+                { fields: [] } as never,
+                { entities: [{ entityId, columns: [], indexes: [] }] } as never,
+              ),
+            };
+          },
+        },
+      },
     },
   );
 });

@@ -126,6 +126,13 @@ export async function withStaffBrowser<T>(
   run: (fixture: BrowserStaffFixture) => Promise<T>,
   options: {
     drafts?: boolean;
+    filteredListener?: {
+      active: () => boolean;
+      policy: Exclude<
+        Parameters<typeof createPilotApplication>[0]['queryPolicyNarrowing'],
+        'none' | undefined
+      >;
+    };
     beforeSwap?: () => void;
     initial?: {
       authored: Record<string, unknown>;
@@ -371,8 +378,11 @@ export async function withStaffBrowser<T>(
           };
         }
         const instances = [];
-        for (let i = 0; i < 2; i++) {
+        const filtered = options.filteredListener;
+        for (let i = 0; i < (filtered ? 3 : 2); i++) {
           const pilot = await createPilotApplication({
+            queryPolicyNarrowing:
+              i === 2 && filtered ? filtered.policy : 'none',
             runtimeDatabaseUrl: db('north_star_runtime'),
             ...(review && {
               approvalDatabaseUrl: db('north_star_approval_issuer'),
@@ -386,13 +396,15 @@ export async function withStaffBrowser<T>(
           cleanup.push(pilot.close);
           instances.push(pilot.server);
         }
-        const [primary, replica] = instances;
+        const [primary, replica, narrowed] = instances;
         let next = 0;
         erp.on('request', (req, res) => {
           if (new URL(req.url ?? '/', r.erpOrigin).pathname === '/')
             next = 1 - next;
-          res.setHeader('x-test-instance', String(next));
-          (next ? primary! : replica!).emit('request', req, res);
+          const useNarrowing = filtered?.active();
+          res.setHeader('x-test-instance', useNarrowing ? '2' : String(next));
+          const server = useNarrowing ? narrowed! : next ? primary! : replica!;
+          server.emit('request', req, res);
         });
         return await run({
           realm: r,
