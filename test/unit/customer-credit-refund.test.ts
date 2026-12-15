@@ -12,13 +12,16 @@ import {
   customerCreditRefundPatches,
   customerCreditRefundTargets,
   draftCustomerCreditRefund,
+  matchesCustomerCreditRefund,
 } from '../../packages/customization/src/customer-credit-refund.js';
 import {
   applyCustomizationPatches,
   draftCustomerReceipt,
   draftLinkedDocument,
   draftSupplierSettlement,
+  matchesLinkedDocument,
   parseCustomizationPatch,
+  pinCompiledPostings,
   preparePatchForRecording,
   staffLineReferenceTargets,
   staffReceiptTargets,
@@ -592,4 +595,175 @@ test('customer credit refund is never offered as an invoice for a new receipt', 
   });
   assert.ok(receipt2, 'the invoice lost its receipt');
   apply(refunded, receipt2);
+});
+
+// BUILDER-REFUND-REPLAY-1: what save records, and what staff review accepts.
+function savedRefund(definition: Json = base) {
+  const drafted = draftCustomerCreditRefund(
+    definition,
+    'Customer refund',
+    choice,
+  );
+  assert.ok(drafted.status === 'drafted');
+  const recorded = preparePatchForRecording(
+    (parseCustomizationPatch(drafted.change) as { patch: CustomizationPatch })
+      .patch,
+  );
+  const saved = pinCompiledPostings(
+    recorded,
+    normalizeApplicationPackage(apply(definition, drafted.change)),
+  );
+  assert.ok(saved?.kind === 'changeSet');
+  return { recorded, saved };
+}
+type Members = Json[];
+const edit = (
+  saved: { patches: unknown[] },
+  change: (m: Members) => Members,
+) => ({ ...saved, patches: change(structuredClone(saved.patches) as Members) });
+const at = (members: Members, index: number, value: Json) =>
+  members.map((m, i) => (i === index ? { ...m, ...value } : m));
+
+test('staff review replays a saved refund only from the active parent, posting pins included', () => {
+  const { recorded, saved } = savedRefund();
+  assert.ok(
+    matchesCustomerCreditRefund(base, saved),
+    'staff review refused a saved refund',
+  );
+  assert.equal(
+    matchesCustomerCreditRefund(base, recorded),
+    false,
+    'staff review accepted a refund without its posting pin',
+  );
+  const posting = saved.patches.length - 1;
+  const credit = 5;
+  for (const [what, tampered] of [
+    [
+      'a revenue counter',
+      edit(saved, (m) =>
+        at(m, posting, {
+          defaultRoleId: 'northstar.ledger:role.revenue',
+          allowedRoleIds: ['northstar.ledger:role.revenue'],
+        }),
+      ),
+    ],
+    [
+      'a second counter',
+      edit(saved, (m) =>
+        at(m, posting, {
+          allowedRoleIds: [CASH, 'northstar.ledger:role.revenue'],
+        }),
+      ),
+    ],
+    [
+      'an edited posting pin',
+      edit(saved, (m) =>
+        at(m, posting, {
+          shape: { ...(m[posting]!.shape as Json), side: 'credit' },
+        }),
+      ),
+    ],
+    [
+      'a payable direction',
+      edit(saved, (m) => at(m, 3, { direction: 'payable' })),
+    ],
+    ['a credit side', edit(saved, (m) => at(m, 3, { side: 'credit' }))],
+    [
+      'another customer type',
+      edit(saved, (m) => at(m, 2, { target: 'northstar.app:entity.item' })),
+    ],
+    [
+      'the invoice as the credit',
+      edit(saved, (m) => at(m, credit, { target: invoice })),
+    ],
+    [
+      'the credit linked twice',
+      edit(saved, (m) => at(m, 6, { target: receipt })),
+    ],
+    [
+      'an edited field',
+      edit(saved, (m) =>
+        at(m, 0, { fields: [...(m[0]!.fields as Json[]).slice(0, -1)] }),
+      ),
+    ],
+    ['an optional customer', edit(saved, (m) => at(m, 2, { required: false }))],
+    [
+      'a hidden extra edit',
+      edit(saved, (m) => [
+        ...m,
+        {
+          kind: 'addField',
+          entity: receipt,
+          field: { type: 'text', label: 'Note' },
+        },
+      ]),
+    ],
+    [
+      'a reordered change',
+      edit(saved, (m) => [
+        m[0]!,
+        m[1]!,
+        m[2]!,
+        m[3]!,
+        m[8]!,
+        m[4]!,
+        m[5]!,
+        m[6]!,
+        m[7]!,
+      ]),
+    ],
+    ['a single patch', saved.patches[0]],
+  ] as const)
+    assert.equal(
+      matchesCustomerCreditRefund(base, tampered),
+      false,
+      'staff review accepted ' + what,
+    );
+  // A stale or invalid parent rebuilds nothing.
+  const refunded = apply(base, saved);
+  const unposted = structuredClone(base) as Json & { openItemPostings: Json[] };
+  unposted.openItemPostings = unposted.openItemPostings.filter(
+    (rule) => rule.openItemEntityId !== receipt,
+  );
+  for (const [what, parent] of [
+    ['a parent that already holds the refund', refunded],
+    ['a parent whose credit never posted', unposted],
+    ['an empty parent', {}],
+  ] as const)
+    assert.equal(
+      matchesCustomerCreditRefund(parent, saved),
+      false,
+      'staff review accepted ' + what,
+    );
+});
+
+test('staff review keeps other saved proposals apart from refunds', () => {
+  const { saved } = savedRefund();
+  assert.equal(
+    matchesLinkedDocument(base, saved),
+    false,
+    'the linked-document matcher accepted a refund',
+  );
+  const receiptDraft = draftCustomerReceipt(base, 'Second receipt', {
+    target: invoice,
+    prefix: 'SR',
+    applicationLabel: 'Second receipt allocation',
+  });
+  const change = preparePatchForRecording(
+    (parseCustomizationPatch(receiptDraft) as { patch: CustomizationPatch })
+      .patch,
+  );
+  const receiptSaved = pinCompiledPostings(
+    change,
+    normalizeApplicationPackage(apply(base, receiptDraft)),
+  );
+  assert.ok(
+    matchesLinkedDocument(base, receiptSaved),
+    'a receipt lost its review',
+  );
+  assert.equal(
+    matchesCustomerCreditRefund(base, receiptSaved),
+    false,
+    'the refund matcher accepted a receipt',
+  );
 });
