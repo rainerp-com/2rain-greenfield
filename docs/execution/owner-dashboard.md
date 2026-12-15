@@ -26,6 +26,8 @@ The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 r
 
 ## Recent results
 
+**[A proposed bill now keeps its price check history](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49431799251/job/152158682705).** In a branch test, the database kept all three results. CAD 20 matched the receipt. A CAD 25 proposal showed a CAD 5 difference and a hold. With a test limit of 25%, the same price passed and the earlier hold stayed in the history. A proposal for more units than received left no evaluation. This internal preview uses a real posted receipt and example bill lines. The test supplied the limit directly. Approval and enforcement when issuing the bill still need to be connected.
+
 **[The price check read the saved order and posted receipt](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49419645220/job/152116504613).** The branch test read five units at CAD 7 from the signed-in owner's order and CAD 4 per unit from the stock receipt. It then tried three example bills using the proposed fields. CAD 20 matched, CAD 25 triggered a CAD 5 hold and six units exceeded the receipt. The test did not issue a bill or record a payment.
 
 **[An owner added a rate and amount to a supply plan in Customize](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49414342954/job/152097929893).** In a signed-in branch test the owner requested **5 units at CAD 7** for an order total of **CAD 35**. Staff received the five at CAD 4 each. The system booked CAD 20 once and rejected a sixth unit. The plan identified which number was the quantity. An ordinary receipt without that guidance stayed unavailable. Issuing a bill against this receipt still needs work.
