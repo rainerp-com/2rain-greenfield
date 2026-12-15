@@ -1,6 +1,6 @@
 # BUILDER-SUPPLY-REMAINDER-1 — Reduce open supply when the matched receipt posts
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #313](https://github.com/rainerp-com/2rain-greenfield/pull/313) at `fa655e728`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49458187526).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49357681965
 
 ## Claims
