@@ -142,7 +142,7 @@
         {
           "file": "test/postgres/staff-receipt-payable.test.ts",
           "name": "a signed-in owner publishes a payable against an existing priced receipt",
-          "expected": "published bill could not match its receipt"
+          "expected": "MATCH_RULE_INVALID"
         }
       ]
     },
