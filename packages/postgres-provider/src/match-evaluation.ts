@@ -7,6 +7,7 @@ import {
   matchPostedCharge,
   type PostedChargeTerms as Preview,
 } from '@north-star/canonical-model';
+import { lockMatchedCredits, verifyMatchedCredits } from './matched-credits.js';
 import { chargeBaseDistribution } from './charge-base-distribution.js';
 import { readDocumentTolerance } from './document-tolerance-settings.js';
 
@@ -145,6 +146,25 @@ export async function recordMatchPreview(
   preview: Preview,
   request: PreviewRequest,
 ) {
+  return evaluateMatch(client, preview, request, 'preview');
+}
+
+// Internal only. The caller already read the installed payable and locked its
+// saved header, lines, order and delivery references in this transaction.
+export async function recheckMatchedPayable(
+  client: PoolClient,
+  preview: Preview,
+  request: PreviewRequest,
+) {
+  return evaluateMatch(client, preview, request, 'recheck');
+}
+
+async function evaluateMatch(
+  client: PoolClient,
+  preview: Preview,
+  request: PreviewRequest,
+  mode: 'preview' | 'recheck',
+) {
   const { companyId, releaseId, recordRevision, charge, lines } = request;
   const { rule, link } = preview;
   if (!Number.isSafeInteger(recordRevision) || recordRevision < 1)
@@ -164,7 +184,16 @@ export async function recordMatchPreview(
     companyId,
     rule.toleranceSettingId,
   );
-  const sources = await postedSources(client, preview, request);
+  const original = await postedSources(client, preview, request);
+  const credits =
+    mode === 'recheck'
+      ? await lockMatchedCredits(client, companyId, original)
+      : undefined;
+  // A competing writer might have finished while this transaction waited.
+  // Re-read posted identity and live shares after acquiring every lock.
+  const sources = credits
+    ? await postedSources(client, preview, request)
+    : original;
   const moneyScale = sources[0]!.minorScale;
   const result = matchPostedCharge(preview, {
     charge,
@@ -182,6 +211,11 @@ export async function recordMatchPreview(
     minorScale: moneyScale,
     ...chargeBaseDistribution(result, sources),
   };
+
+  if (credits) {
+    await verifyMatchedCredits(client, credits, sources, result);
+    return { ...result, baseDistribution };
+  }
 
   // Matching sorts by line identity for residual cents. Preserve the original
   // references by identity even when the supplied rows are in a different order.
