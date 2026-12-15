@@ -31,6 +31,8 @@ The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 r
 
 ## Recent results
 
+**[The same configured payable passed the price check and stayed blocked for expense posting](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49495659732/job/152374160888).** In a branch test, five units at CAD 4 matched the CAD 20 receipt despite a CAD 7 order estimate. A different product at the same price failed without a decision. The earlier issue review refused to expense the stock. The fixture supplied the payable design. Posting against the original receipt and paying the supplier remain open.
+
 **[Issue review blocked an expense on a configured stock bill](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49492152074/job/152361346387).** In a branch test, a signed-in employee with permission to issue bills entered five units at CAD 4 each against a posted receipt. Review refused the expense and left the CAD 20 receipt journal and stock movement intact. The test installed the bill setup. The owner still needs to be able to configure it while signed in and clear the receipt against the supplier balance.
 
 **[Staff can catch the wrong product even when the price matches](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49488119516/job/152348729979).** In a signed-in branch test, the owner required a product on each charge line. Approval showed that link. A different product at the same price and unit got no comparison and the internal check recorded no decision. Only lines for the correct product counted toward the displayed quantity. A draft can still contain mistakes. Issuing and paying a bill against that receipt remain open.
