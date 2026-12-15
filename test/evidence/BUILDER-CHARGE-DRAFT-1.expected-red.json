@@ -271,6 +271,24 @@
           "expected": "charge copied the name of a non-selectable header"
         }
       ]
+    },
+    {
+      "name": "builder-charge-direction",
+      "claim": "Refuse explicit changes to display direction in charge decision labels.",
+      "file": "packages/canonical-model/src/record-members.ts",
+      "original": "!/\\p{Bidi_Control}/u.test(display(c))",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "a charge draft requires both source headers and reconstructs all five members"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "a charge draft requires both source headers and reconstructs all five members",
+          "expected": "charge allowed explicit direction changes in the proposed name"
+        }
+      ]
     }
   ]
 }

@@ -1312,6 +1312,32 @@ test('a charge draft requires both source headers and reconstructs all five memb
     false,
     'review confused the account with a non-selectable header',
   );
+  const override = '\u202ErodneV\u202C';
+  assert.equal(
+    customization.draftChargeRecord(authored, override, { account, target }),
+    null,
+    'charge allowed explicit direction changes in the proposed name',
+  );
+  for (const id of [account, order, delivery]) {
+    const reordered = {
+      ...catalog,
+      entities: catalog.entities.map((e) =>
+        e.entityId === id ? { ...e, label: override } : e,
+      ),
+    };
+    assert.equal(
+      customization.matchesLinkedDocument(reordered, saved),
+      false,
+      'review accepted a direction override on an account or source',
+    );
+  }
+  assert.ok(
+    customization.draftChargeRecord(authored, 'مراجعة التكاليف', {
+      account,
+      target,
+    }),
+    'ordinary right-to-left text remains usable',
+  );
   const [header, lines, party, request, receipt] = proposed.patches;
   assert.equal(proposed.patches.length, 5);
   assert.deepEqual(
