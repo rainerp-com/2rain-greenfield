@@ -1,6 +1,6 @@
 # BUILDER-BILL-TERMS-1 — Compare a saved payable using the installed receipt and bill roles
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #322](https://github.com/rainerp-com/2rain-greenfield/pull/322) at `fe2d9131d`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49627764444).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49581813701
 
 ## Claims

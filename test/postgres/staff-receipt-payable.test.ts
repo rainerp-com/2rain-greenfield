@@ -1,6 +1,9 @@
 // postgres-suite: postgres-93 (estimate 720 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
+import { reviewReceiptIssue } from '../../packages/postgres-provider/src/receipt-issue-review.js';
 import { recheckStoredPayable } from '../../packages/postgres-provider/src/stored-charge-preview.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
@@ -216,9 +219,16 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       for (const suffix of ['read', 'create', 'lines_read', 'lines_create'])
         await grant(ns + 'permission.' + name + '_' + suffix);
       const { create } = await staffStockCommands(f, handle);
+      const {
+        rows: [today],
+      } = await pool.query<{ day: string }>(
+        'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
+        [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
+      );
+      assert.ok(today);
       const parent = await create(
         name,
-        { name: 'First batch', currency: 'CAD' },
+        { name: 'First batch', currency: 'CAD', document_date: today.day },
         { supplier },
       );
       const lineId = await create(
@@ -250,8 +260,43 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         /Receipt<\/th><td>5(?:\.0+)? EA<\/td><td>CAD 4(?:\.0+)?<\/td>/u,
         'wrong receipt price on the saved payable',
       );
-      // The internal recheck requires explicit source roles, independent
-      // of the read-only page. No test fixture builds the match rule.
+      const splitBill = async (amounts: string[]) => {
+        const bill = await create(
+          name,
+          {
+            name: 'Split ' + amounts.join(' and '),
+            currency: 'CAD',
+            document_date: today.day,
+          },
+          { supplier },
+        );
+        const idsForLines = [];
+        for (const [i, amount] of amounts.entries()) {
+          idsForLines.push(
+            await create(
+              name + '_lines',
+              {
+                line_number: String(i + 1),
+                billed: String(i + 2),
+                unit: 'EA',
+                price: '4',
+                amount,
+              },
+              {
+                parent: bill,
+                request: ids.orderLine,
+                delivery: ids.deliveryLine,
+                product: ids.item,
+              },
+            ),
+          );
+        }
+        return { bill, idsForLines };
+      };
+      const parts = await splitBill(['8', '12']);
+      const swapped = await splitBill(['12', '8']);
+      // Only the published choices supply the source roles. The private
+      // review is independent of the page and cannot issue the bill.
       const db = await pool.connect();
       try {
         await db.query('BEGIN');
@@ -284,6 +329,181 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           ]),
           [[lineId, 2000n]],
           'published bill lost its original receipt credit',
+        );
+        const target = {
+          ...published.generation,
+          companyId: f.company,
+          entityId: ns + 'entity.' + name,
+          operationId: ns + 'operation.' + name + '_action_issue',
+          recordId: parent,
+          expectedRevision: 1,
+        };
+        const issue = (expectedReviewDigest?: string) =>
+          reviewReceiptIssue(db, {
+            ...target,
+            ...(expectedReviewDigest !== undefined && { expectedReviewDigest }),
+          });
+        await assert.rejects(
+          issue(),
+          /RECEIPT_ISSUE_UNAVAILABLE/u,
+          'reviewed a bill before the issue grant',
+        );
+        await grant(ns + 'permission.' + name + '_action_issue');
+        await assert.rejects(
+          issue(),
+          /RECEIPT_ISSUE_BOOKS_UNAVAILABLE/u,
+          'accepted a missing payable account',
+        );
+        const payable = randomUUID();
+        const addPayable = (id: string, code: string) =>
+          db.query(
+            "SELECT north_star_internal.ledger_put_account($1,$2,$3,'northstar.ledger:role.payable',$3,true)",
+            [f.company, id, code],
+          );
+        await addPayable(payable, '2000');
+        const splitSql =
+          'SELECT * FROM north_star_internal.bill_draft_splits($1,$2,$3,$4,$5)';
+        const readSplits = (bill: string, revision = 1) =>
+          db.query(splitSql, [
+            published.generation.releaseId,
+            target.operationId,
+            f.company,
+            bill,
+            revision,
+          ]);
+        const rejectSplits = async (
+          bill: string,
+          revision: number,
+          reason: RegExp,
+          message: string,
+        ) => {
+          await db.query('SAVEPOINT before_split');
+          try {
+            await assert.rejects(readSplits(bill, revision), reason, message);
+          } finally {
+            await db.query('ROLLBACK TO SAVEPOINT before_split');
+          }
+        };
+        assert.deepEqual(
+          (
+            await db.query(`SELECT rolname FROM pg_roles
+          WHERE rolname IN ('north_star_runtime','north_star_module_runtime')
+            AND has_function_privilege(oid,'north_star_internal.bill_draft_splits(uuid,text,uuid,uuid,bigint)','EXECUTE')`)
+          ).rows,
+          [],
+          'a runtime role could call the private split reader',
+        );
+        await rejectSplits(
+          parts.bill,
+          2,
+          /billClaim\.draftChanged/u,
+          'accepted a stale bill revision',
+        );
+        await rejectSplits(
+          swapped.bill,
+          1,
+          /billClaim\.exactCostRequired/u,
+          'accepted offsetting differences in saved amounts',
+        );
+        const splitRows = (await readSplits(parts.bill)).rows;
+        assert.deepEqual(
+          splitRows
+            .map((r) => [r.bill_line_id, r.quantity, r.clearing_minor])
+            .sort(),
+          [
+            [parts.idsForLines[0], '2', '800'],
+            [parts.idsForLines[1], '3', '1200'],
+          ].sort(),
+          'saved quantities did not split one original receipt',
+        );
+        const splitReview = await reviewReceiptIssue(db, {
+          ...target,
+          recordId: parts.bill,
+        });
+        assert.equal(splitReview.lines.length, 2);
+        assert.equal(splitReview.legs[0].amountMinor, '2000');
+        const prior = await db.query(
+          'SELECT entry_id FROM platform.ledger_entries WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3',
+          [tenantId, environmentId, f.company],
+        );
+        assert.equal(prior.rowCount, 1);
+        const proposal = await issue();
+        const original = checked.baseDistribution.shares[0]!;
+        assert.equal(proposal.comparisonDigest, checked.comparisonDigest);
+        assert.equal(proposal.day, today.day);
+        assert.equal(proposal.supplierId, supplier);
+        assert.equal(proposal.currency, 'CAD');
+        assert.equal(proposal.minorScale, 2);
+        assert.deepEqual(
+          proposal.legs,
+          [
+            {
+              side: 'D',
+              accountId: original.clearingAccountId,
+              amountMinor: '2000',
+            },
+            { side: 'C', accountId: payable, amountMinor: '2000' },
+          ],
+          'the issue review lost an original clearing debit or payable credit',
+        );
+        assert.deepEqual(
+          proposal.lines,
+          [
+            {
+              lineId,
+              revision: 1,
+              productId: ids.item,
+              orderLineId: ids.orderLine,
+              receiptLineId: ids.deliveryLine,
+              quantity: checked.lines[0]!.quantity,
+              amountMinor: '2000',
+              movementId: original.movementId,
+              clearingAccountId: original.clearingAccountId,
+              originalEntryId: prior.rows[0].entry_id,
+              originalLine: original.lineNumber,
+            },
+          ],
+          'the issue review lost the original receipt line',
+        );
+        assert.match(proposal.reviewDigest, /^[0-9a-f]{64}$/u);
+        assert.deepEqual(
+          await issue(proposal.reviewDigest),
+          proposal,
+          'unchanged review was unstable',
+        );
+        await assert.rejects(
+          issue(''),
+          /RECEIPT_ISSUE_REVIEW_STALE/u,
+          'accepted an empty review',
+        );
+        const second = randomUUID();
+        await addPayable(second, '2001');
+        await assert.rejects(
+          issue(),
+          /RECEIPT_ISSUE_BOOKS_UNAVAILABLE/u,
+          'guessed between two payable accounts',
+        );
+        await db.query(
+          "INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,currency_code,account_id) VALUES ($1,$2,$3,'northstar.ledger:role.payable','CAD',$4)",
+          [tenantId, environmentId, f.company, second],
+        );
+        assert.equal((await issue()).legs[1].accountId, second);
+        await assert.rejects(
+          issue(proposal.reviewDigest),
+          /RECEIPT_ISSUE_REVIEW_STALE/u,
+          'accepted a changed payable destination',
+        );
+        const effects = await db.query(
+          `SELECT
+          (SELECT count(*)::int FROM platform.ledger_entries WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3) AS entries,
+          (SELECT count(*)::int FROM platform.bill_clearing_claims WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3) AS claims,
+          (SELECT count(*)::int FROM platform.open_item_post_dispositions WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3) AS issues`,
+          [tenantId, environmentId, f.company],
+        );
+        assert.deepEqual(
+          effects.rows,
+          [{ entries: 1, claims: 0, issues: 0 }],
+          'a preview posted the bill',
         );
       } finally {
         try {

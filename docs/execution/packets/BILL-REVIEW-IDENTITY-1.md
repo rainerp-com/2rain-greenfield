@@ -1,6 +1,6 @@
 # BILL-REVIEW-IDENTITY-1 — Reject a stale receipt comparison even when the price did not change
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #322](https://github.com/rainerp-com/2rain-greenfield/pull/322) at `fe2d9131d`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49627764444).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49605780871
 
 ## Claims
