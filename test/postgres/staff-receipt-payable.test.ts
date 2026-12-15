@@ -1,6 +1,7 @@
-// postgres-suite: postgres-75 (estimate 160 s)
+// postgres-suite: postgres-93 (estimate 720 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { recheckStoredPayable } from '../../packages/postgres-provider/src/stored-charge-preview.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
 import { publishInflowDesign } from '../helpers/staff-fresh-inflow.js';
@@ -171,7 +172,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         { name: 'First batch', currency: 'CAD' },
         { supplier },
       );
-      await create(
+      const lineId = await create(
         name + '_lines',
         { line_number: '1', billed: '5', unit: 'EA', price: '4', amount: '20' },
         {
@@ -181,6 +182,50 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           product: ids.item,
         },
       );
+      // Re-read the persisted draft across the release change. The match
+      // rule is still supplied by the test, not installed by the owner.
+      const db = await pool.connect();
+      try {
+        await db.query('BEGIN');
+        await db.query(
+          `SELECT set_config('north_star.tenant_id',$1,true),
+            set_config('north_star.environment_id',$2,true),
+            set_config('north_star.principal_id',$3,true)`,
+          [tenantId, environmentId, actor.principalId],
+        );
+        const checked = await recheckStoredPayable(db, {
+          ...published.generation,
+          companyId: f.company,
+          recordId: parent,
+          expectedRevision: 1,
+          rule: match.rule,
+          deliveryRelationId: match.link.sourceRelation,
+          measureId: match.measure.id,
+          orderAccountRelationId:
+            ns + 'relation.custom_source_requests_supplier',
+        });
+        assert.ok(
+          checked.ok && checked.outcome === 'within',
+          'published bill could not match its receipt',
+        );
+        assert.equal(checked.baseDistribution.currency, 'CAD');
+        assert.equal(checked.chargedTotalMinor, 2000n);
+        assert.equal(checked.expectedTotalMinor, 2000n);
+        assert.deepEqual(
+          checked.baseDistribution.shares.map((s) => [
+            s.lineId,
+            s.clearingMinor,
+          ]),
+          [[lineId, 2000n]],
+          'published bill lost its original receipt credit',
+        );
+      } finally {
+        try {
+          await db.query('ROLLBACK');
+        } finally {
+          db.release();
+        }
+      }
     },
     {
       drafts: true,
