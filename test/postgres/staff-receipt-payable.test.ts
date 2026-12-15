@@ -2,12 +2,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
-import { customPermissionBindings } from '../../packages/customization/src/index.js';
-import {
-  pricedReceiptSetup,
-  previewReceiptCharge,
-} from '../helpers/builder-incoming-match.js';
-import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
+import { publishInflowDesign } from '../helpers/staff-fresh-inflow.js';
+import { previewReceiptCharge } from '../helpers/builder-incoming-match.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   planGrant,
@@ -18,15 +15,31 @@ import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
 
 test('a signed-in owner publishes a payable against an existing priced receipt', async () => {
-  const { receiptSource: authored, path } =
-    pricedReceiptSetup('staffWithSupplier');
   const ns = 'northstar.app:';
-  let refusal = '';
   const name = 'custom_supplier_bill';
   const account = ns + 'entity.party';
   const product = ns + 'entity.item';
   await withStaffBrowser(
     async (f) => {
+      const session = await planningSession(f);
+      const { grant: authorize } = await publishInflowDesign(
+        f,
+        session,
+        'booked',
+        true,
+      );
+      for (const id of [
+        'custom_source_requests_create',
+        'custom_source_requests_lines_create',
+        'custom_source_requests_action_open',
+        'custom_arrivals_create',
+        'custom_arrivals_read',
+        'custom_arrivals_lines_create',
+        'custom_arrivals_lines_read',
+        'custom_arrivals_action_mark_ready',
+        'custom_arrivals_action_receive_stock',
+      ])
+        await authorize(ns + 'permission.' + id);
       const {
         builder,
         handle,
@@ -37,11 +50,13 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         pool,
         tenantId,
         environmentId,
-      } = await planningSession(f);
-      review.beforeWriter = async (phase) => {
-        refusal = phase;
-      };
+      } = session;
       const before = await active();
+      const path = postedDeliveryPath(
+        before.definition,
+        ns + 'entity.custom_arrivals_lines',
+      );
+      assert.ok(path);
       const supplier = await (
         await staffStockCommands(f, handle)
       ).create('party', { number: 'S-04', name: 'Supplier D' });
@@ -86,11 +101,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         'changed prefix after preview',
       );
       const saved = await visit(builder, form);
-      assert.equal(
-        saved.status,
-        200,
-        'receipt bill save refused ' + refusal + ' saved=' + !!review.saved(),
-      );
+      assert.equal(saved.status, 200, 'receipt bill save refused');
       const token = field(saved.html, 'previewReview');
       form.delete('previewSave');
       form.set('previewReview', token);
@@ -173,19 +184,6 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
     },
     {
       drafts: true,
-      onWriterError(message) {
-        refusal = message.slice(0, 850);
-      },
-      onDraftRefusal(result) {
-        refusal = JSON.stringify(result).slice(0, 900);
-      },
-      initial: {
-        authored,
-        compiled: rentalApplication(
-          authored,
-          customPermissionBindings(authored),
-        ),
-      },
     },
   );
 });
