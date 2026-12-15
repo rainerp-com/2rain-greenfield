@@ -114,6 +114,18 @@ export async function publishChargeDesign(
   );
   assert.equal(pending.rowCount, 1);
   const terms = pending.rows[0].terms;
+  assert.ok(
+    terms.diff.includes(
+      'New required link "Request" from Cost check lines to Source requests lines.',
+    ),
+    'submitted charge omitted the source request',
+  );
+  assert.ok(
+    terms.diff.includes(
+      'New required link "Delivery" from Cost check lines to Arrivals lines.',
+    ),
+    'submitted charge omitted the selected receipt',
+  );
   const decision = await review.approve(terms.preparation, actor.principalId);
   assert.notEqual(decision.approver, actor.principalId);
   assert.equal((await review.activate(patchId)).status, 'activated');

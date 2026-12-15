@@ -6356,6 +6356,15 @@ test('charge drafts disclose and retain the priced receipt and account through b
       /name="chargeAccount"/u,
       'charge picker offered indistinguishable accounts',
     );
+    const invisibleAccount = { ...otherAccount, label: 'Ven\u200Bdor & Co' };
+    assert.doesNotMatch(
+      render('properties', {
+        ...base,
+        referenceChoices: [account, invisibleAccount],
+      }),
+      /name="chargeAccount"/u,
+      'charge picker distinguished an invisible character',
+    );
     for (const missing of [
       { chargeChoices: [] },
       { referenceChoices: [] },
@@ -6427,6 +6436,7 @@ test('charge drafts disclose and retain the priced receipt and account through b
         { chargeChoices: [...base.chargeChoices, delivery] },
         { referenceChoices: [...base.referenceChoices, account] },
         { referenceChoices: [...base.referenceChoices, otherAccount] },
+        { referenceChoices: [...base.referenceChoices, invisibleAccount] },
       ]) {
         const data = { ...choice, ...decision, ...stale };
         assert.doesNotMatch(

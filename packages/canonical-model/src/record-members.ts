@@ -79,7 +79,12 @@ export function distinctStaffReferences<T extends StaffLineReference>(
   display: (choice: T) => string = (choice) => choice.label,
 ) {
   const key = (choice: T) =>
-    display(choice).normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+    display(choice)
+      .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+      .normalize('NFC')
+      .trim()
+      .replace(/\s+/gu, ' ')
+      .toLowerCase();
   const targets = new Set<string>();
   const labels = new Set<string>();
   const duplicateTargets = new Set<string>();
@@ -95,6 +100,7 @@ export function distinctStaffReferences<T extends StaffLineReference>(
     (c) =>
       c.target &&
       c.label.trim() &&
+      key(c) &&
       !duplicateTargets.has(c.target) &&
       !duplicateLabels.has(key(c)),
   );

@@ -1278,6 +1278,26 @@ test('a charge draft requires both source headers and reconstructs all five memb
   assert.equal(applied.status, 'applied');
   if (applied.status !== 'applied') return;
   const model = normalizeApplicationPackage(applied.authored);
+  const terms = customization.renderReleaseDiff({
+    diff: { changes: [] } as never,
+    storage: [],
+    from: normalizeApplicationPackage(
+      authored,
+    ) as unknown as customization.DiffDefinition,
+    to: model as unknown as customization.DiffDefinition,
+  }).text;
+  assert.ok(
+    terms.includes(
+      'New required link "Request" from Freight check lines to Incoming requests lines.',
+    ),
+    'approval omitted the source request',
+  );
+  assert.ok(
+    terms.includes(
+      'New required link "Delivery" from Freight check lines to Intake lines.',
+    ),
+    'approval omitted the selected receipt',
+  );
   const fields = model.fields.filter(
     (f) => f.entity.targetId === ns + 'custom_freight_check_lines',
   );
