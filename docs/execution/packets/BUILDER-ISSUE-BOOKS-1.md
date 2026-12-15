@@ -1,6 +1,6 @@
 # BUILDER-ISSUE-BOOKS-1 — Post and reverse the cost of configured issues
 
-Status: Local checks passed. Hosted checks pending.
+Status: Merged in [PR #298](https://github.com/rainerp-com/2rain-greenfield/pull/298) at `2796d018b`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49214111627).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49208414418
 
 ## Claims
