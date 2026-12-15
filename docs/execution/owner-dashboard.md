@@ -6,7 +6,7 @@
 
 | Cycle | Merged | Verified on a branch | Still to prove |
 |---|---|---|---|
-| Purchase | A signed-in owner published a supply plan, receipt and supplier bill. Five units added CAD 20 to stock and the ledger. The owner picked the supplier link and price field. Staff can compare a saved bill with the order and receipt. A change in the remaining balance invalidates the comparison even at the same price. | [The database checked CAD 8 and CAD 12 separately](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49633018725/job/152859150488). [An internal check proposed both sides of the CAD 20 bill](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49624175409/job/152827493088). Staff cannot yet post it. | Issue the stock bill, clear the receipt exactly once, pay the supplier and reverse the entries. |
+| Purchase | A signed-in owner published a supply plan, receipt and supplier bill. Five units added CAD 20 to stock and the ledger. The owner picked the supplier link and price field. Staff can compare a saved bill with the order and receipt. A change in the remaining balance invalidates the comparison even at the same price. | [An owner published a payment type linked to the existing supplier bill](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49647899555/job/152912445881). [The database verified both receipt shares](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49633018725/job/152859150488). The bill stayed in draft. | Issue the stock bill, clear the receipt exactly once, pay the supplier and reverse the entries. |
 | Sale | Staff shipped in two parts, invoiced the sale and applied CAD 33.06. Both open balances reached zero. Owner-designed receipts supply the sale. A separate correction reversed the payment and invoice after stock came back. | No additional sale result yet. | Reserve stock and refund a customer. Verify setup and the whole sequence through the browser. |
 
 | Business | Working today | Next end-to-end check |
@@ -30,6 +30,8 @@ The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 r
 | Documents and reports | Change the rental signature wording, configure a template or define a report. |
 
 ## Recent results
+
+**[An owner added a supplier payment to an existing bill type](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49647899555/job/152912445881).** In a signed-in branch test, the owner designed the payment and the link that applies it to a bill. The published setup kept the original supplier and price comparison. Changing the payment prefix after preview invalidated the save. Publishing moved no money. Staff still need to issue the stock bill, clear the receipt and apply a real payment. This feature is awaiting integration and is absent from the local demo.
 
 **[Two bill lines matched the same receipt](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49633018725/job/152859150488).** In a signed-in branch test, staff saved one line for two units and another for three. The internal review traced CAD 8 and CAD 12 back to the same receipt. Swapping the amounts kept the total at CAD 20 but failed the database check. No bill was issued and no money moved.
 
