@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { chargeBaseDistribution } from '../../packages/postgres-provider/src/charge-base-distribution.js';
 
 import {
   matchClearingVariance,
@@ -326,4 +327,105 @@ test('clearing: the running balance is separate for each movement', () => {
     ],
   );
   assert.deepEqual(result.documentHeld, ['documentAbsolute']);
+});
+
+test('base distribution follows original receipt credits and nets only the price difference', () => {
+  const first = {
+    movementId: source.movementId,
+    clearingAccountId: 'original',
+    entryId: 'first',
+    lineNumber: 2,
+  };
+  const second = {
+    ...first,
+    movementId: 'm2',
+    entryId: 'next',
+    lineNumber: 4,
+    clearingAccountId: 'another',
+  };
+  const other = {
+    ...source,
+    movementId: second.movementId,
+    deliveryLineId: 'd2',
+    entitlement: { quantity: '1', amountMinor: 3332n },
+  };
+  const match = matchClearingVariance(
+    {
+      ...input,
+      lines: [
+        line('c'),
+        { ...line('b'), delivery: { ...delivery, lineId: 'd2' } },
+        line('a'),
+      ],
+    },
+    [other, source],
+  );
+  assert.ok(match.ok);
+  assert.equal(match.outcome, 'held');
+  const result = chargeBaseDistribution(match, [second, first]);
+  assert.deepEqual(
+    result.shares,
+    [
+      { ...first, lineId: 'a', clearingMinor: 3333n, priceVarianceMinor: 0n },
+      { ...second, lineId: 'b', clearingMinor: 3332n, priceVarianceMinor: 1n },
+      { ...first, lineId: 'c', clearingMinor: 3334n, priceVarianceMinor: -1n },
+    ],
+    'base shares lost original credits or residual cents',
+  );
+  assert.deepEqual(
+    result.clearingDebits,
+    [
+      { accountId: 'original', amountMinor: 6667n },
+      { accountId: 'another', amountMinor: 3332n },
+    ],
+    'clearing debits mixed accounts or dropped a share',
+  );
+  assert.equal(
+    result.priceVariance,
+    null,
+    'zero net difference kept a variance leg',
+  );
+  assert.equal(result.baseMinor, 9999n);
+  const same = chargeBaseDistribution(match, [
+    first,
+    { ...second, clearingAccountId: 'original' },
+  ]);
+  assert.deepEqual(
+    same.clearingDebits,
+    [{ accountId: 'original', amountMinor: 9999n }],
+    'different movements on one account stayed separate',
+  );
+  assert.throws(
+    () => chargeBaseDistribution(match, [first]),
+    /MATCH_DELIVERY_UNAVAILABLE/u,
+    'missing original credit silently dropped a line',
+  );
+  const lower = chargeBaseDistribution(
+    evaluate([line('a'), line('b'), line('c')]),
+    [first],
+  );
+  assert.deepEqual(
+    lower.priceVariance,
+    { side: 'C', amountMinor: 1n },
+    'favourable variance lost the credit or its magnitude',
+  );
+  assert.equal(lower.baseMinor, 9999n, 'base replaced by receipt cost');
+  const higher = chargeBaseDistribution(
+    evaluate([line('a')], {
+      ...source,
+      entitlement: { quantity: '3', amountMinor: 1n },
+    }),
+    [first],
+  );
+  assert.deepEqual(
+    higher.clearingDebits,
+    [],
+    'zero relief created a clearing debit',
+  );
+  assert.deepEqual(
+    higher.priceVariance,
+    { side: 'D', amountMinor: 3333n },
+    'positive difference failed to debit variance',
+  );
+  assert.equal(higher.baseMinor, 3333n);
 });
