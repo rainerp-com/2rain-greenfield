@@ -1927,6 +1927,14 @@ async function renderSurfaceRuntimeWithDataInContext(
             ((result.fieldType ?? 'text') !== fieldType ||
               result.charge?.target !== charge?.target ||
               result.charge?.account !== charge?.account ||
+              result.charge?.product !== charge?.product ||
+              (charge?.product !== undefined &&
+                (!options?.accounts.some((o) => o.target === charge.product) ||
+                  !options.deliveries.some(
+                    (d) =>
+                      d.target === charge.target &&
+                      d.product === charge.product,
+                  ))) ||
               (charge !== undefined &&
                 (result.chargeAvailable !== true ||
                   fieldType !== 'text' ||

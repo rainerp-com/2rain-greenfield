@@ -90,6 +90,8 @@ export async function recordStoredChargePreview(
   if (!preview) throw new Error('MATCH_RULE_INVALID');
   const { rule, link, source } = preview;
   const account = 'account' in preview ? preview.account : undefined;
+  const product =
+    'productRelationId' in preview ? preview.productRelationId : undefined;
   const item = definition.openItems?.find((i) => i.entityId === rule.entityId);
   if (!item && !('editable' in target)) throw new Error('MATCH_RULE_INVALID');
   const state =
@@ -156,6 +158,7 @@ export async function recordStoredChargePreview(
     [
       link.lineParentRelation,
       link.sourceRelation,
+      product,
       rule.order.relationId,
       link.quantityField,
       link.unitField,
@@ -211,6 +214,14 @@ export async function recordStoredChargePreview(
       itemId,
     };
   });
+  if (product) {
+    const products = new Map(
+      deliveries.map((d) => [d.deliveryLineId, d.itemId]),
+    );
+    for (const line of lines)
+      if (ref(line, product) !== products.get(ref(line, link.sourceRelation)))
+        throw new Error('MATCH_PRODUCT_MISMATCH');
+  }
   return recordMatchPreview(client, preview, {
     companyId,
     releaseId,

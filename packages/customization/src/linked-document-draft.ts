@@ -1339,6 +1339,7 @@ function applicationDocument(
 }
 
 export interface StaffChargeChoice {
+  readonly product?: string;
   readonly account: string;
   readonly target: string;
 }
@@ -1364,6 +1365,12 @@ export function staffChargeTargets(
       path.deliveryLineEntityId !== lineTableEntityId(path.deliveryEntityId)
     )
       return [];
+    const item = model.relations.find(
+      (r) => r.relationId === path.deliveryItemRelationId,
+    )?.targetEntity.targetId;
+    const product = distinctStaffReferences(readable).find(
+      (r) => r.target === item,
+    );
     const order = readable.find((r) => r.target === path.orderEntityId);
     const delivery = readable.find((r) => r.target === path.deliveryEntityId);
     if (!order || !delivery) return [];
@@ -1391,6 +1398,7 @@ export function staffChargeTargets(
         label: delivery.label,
         orderLabel: order.label,
         orderLine: path.orderLineEntityId,
+        ...(product && { product: product.target }),
         queries,
       },
     ];
@@ -1443,7 +1451,11 @@ export function draftChargeRecord(
   const pick = staffChargeTargets(authored, distinct).find(
     (c) => c.target === charge.target,
   );
-  if (!pick) return null;
+  if (
+    !pick ||
+    (charge.product !== undefined && charge.product !== pick.product)
+  )
+    return null;
   const line = lineTableEntityId(entity);
   return {
     kind: 'changeSet',
@@ -1463,7 +1475,7 @@ export function draftChargeRecord(
         entity,
         label: 'Lines',
         fields: [
-          { label: 'Item', type: 'text' },
+          { label: charge.product ? 'Description' : 'Item', type: 'text' },
           requiredColumn({ label: chargeColumns.amount, format: 'money' }),
           requiredQuantity(chargeColumns.quantity),
           requiredColumn({
@@ -1494,6 +1506,17 @@ export function draftChargeRecord(
         target: pick.target,
         required: true,
       },
+      ...(charge.product
+        ? [
+            {
+              kind: 'addLink',
+              entity: line,
+              label: chargeColumns.product,
+              target: charge.product,
+              required: true,
+            },
+          ]
+        : []),
     ],
   };
 }
@@ -1591,6 +1614,7 @@ export function matchesLinkedDocument(
         draftChargeRecord(authored, header.label, {
           account: lines.target,
           target: rest[1].target,
+          ...(rest[2]?.kind === 'addLink' && { product: rest[2].target }),
         }),
       );
       return (

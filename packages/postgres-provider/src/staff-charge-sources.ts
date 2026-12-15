@@ -139,6 +139,7 @@ export function staffChargeSources(
       link.lineParentRelation,
       link.sourceRelation,
       rule.order.relationId,
+      ...(terms.productRelationId ? [terms.productRelationId] : []),
     ]);
     if (
       line.revision !== selected.revision ||
@@ -170,6 +171,12 @@ export function staffChargeSources(
       reference(receipt, source.deliveryItemRelationId)
     )
       return null;
+    if (
+      terms.productRelationId &&
+      reference(line, terms.productRelationId) !==
+        reference(receipt, source.deliveryItemRelationId)
+    )
+      return null;
     const order = await get(
       source.orderEntityId,
       reference(request, source.orderParentRelationId),
@@ -199,6 +206,9 @@ export function staffChargeSources(
           receipt.recordId ||
         sibling.relationLabels?.[rule.order.relationId]?.recordId !==
           request.recordId ||
+        (terms.productRelationId &&
+          sibling.relationLabels?.[terms.productRelationId]?.recordId !==
+            reference(receipt, source.deliveryItemRelationId)) ||
         sibling.withheldFieldIds?.includes(link.quantityField) ||
         sibling.withheldFieldIds?.includes(link.unitField) ||
         sibling.values[link.unitField] !== value(line, link.unitField)

@@ -1860,3 +1860,101 @@ test('editable charge terms follow the selected request and never stand in for i
     'editable charge borrowed a price from another type',
   );
 });
+
+test('charge product references follow the priced receipt and remain required on replay', () => {
+  const { authored } = pricedChargeSetup();
+  const ns = 'northstar.app:';
+  const target = ns + 'entity.custom_intake_lines';
+  const product = ns + 'entity.item';
+  const account = ns + 'entity.party';
+  const readable = customization.staffLineReferenceTargets(authored);
+  const offer = (types: typeof readable) =>
+    customization
+      .staffChargeTargets(authored, types)
+      .find((t) => t.target === target);
+  assert.equal(
+    offer(readable)?.product,
+    product,
+    'the receipt did not offer its product type',
+  );
+  assert.equal(
+    offer(readable.filter((t) => t.target !== product))?.product,
+    undefined,
+    'offered a hidden product type',
+  );
+  const design = (product: string) =>
+    customization.draftChargeRecord(authored, 'Cost review', {
+      account,
+      target,
+      product,
+    });
+  assert.equal(
+    design(account),
+    null,
+    'the account type was substituted for the product',
+  );
+  const change = design(product);
+  assert.ok(change);
+  const saved = customization.preparePatchForRecording(
+    customization.CustomizationPatchSchema.parse(change),
+  );
+  assert.ok(
+    customization.matchesLinkedDocument(authored, saved),
+    'the product choice was lost on replay',
+  );
+  const applied = customization.applyCustomizationPatches(
+    authored,
+    [saved],
+    undefined,
+    true,
+  );
+  assert.ok(applied.status === 'applied');
+  const model = normalizeApplicationPackage(
+    applied.authored as V6AuthoredApplicationPackage,
+  );
+  assert.ok(model.languageVersion === 'v6');
+  const terms = (definition: typeof model) =>
+    customization.editableChargeTerms(definition, {
+      entityId: ns + 'entity.custom_cost_review',
+      orderUnitPriceFieldId:
+        ns + 'field.custom_incoming_requests_lines_unit_rate',
+      orderAccountRelationId: ns + 'relation.custom_incoming_requests_supplier',
+    });
+  const id = ns + 'relation.custom_cost_review_lines_product';
+  assert.equal(
+    terms(model)?.productRelationId,
+    id,
+    'lost the required product binding',
+  );
+  const link = model.relations.find((r) => r.relationId === id)!;
+  assert.equal(link.targetEntity.targetId, product);
+  assert.equal(link.required, true);
+  const rest = model.relations.filter((r) => r !== link);
+  assert.equal(
+    terms({ ...model, relations: rest }),
+    null,
+    'silently fell back to a plain charge',
+  );
+  assert.equal(
+    terms({ ...model, relations: [...rest, { ...link, required: false }] }),
+    null,
+    'accepted an optional product',
+  );
+  assert.equal(
+    terms({
+      ...model,
+      relations: [
+        ...rest,
+        {
+          ...link,
+          targetEntity: {
+            ...link.targetEntity,
+            targetId: account as typeof link.targetEntity.targetId,
+          },
+        },
+      ],
+    }),
+    null,
+    'accepted a product link to another type',
+  );
+});

@@ -6405,6 +6405,34 @@ test('charge drafts disclose and retain the priced receipt and account through b
       { offer },
       { reviewOffer: offer, outcome: 'saved' as const },
     ]) {
+      const product = 'northstar.app:entity.item';
+      const linked = {
+        ...choice,
+        ...decision,
+        chargeChoices: [{ ...delivery, product }],
+        charge: { ...choice.charge, product },
+      };
+      const [linkedEdit, linkedDecision] = forms(render('properties', linked));
+      assert.match(
+        linkedEdit!,
+        /name="chargeProduct" value="northstar.app:entity.item" checked/u,
+        'product choice lost on edit',
+      );
+      assert.match(
+        linkedDecision!,
+        /type="hidden" name="chargeProduct" value="northstar.app:entity.item"/u,
+        'product choice lost on confirmation',
+      );
+      assert.match(
+        linkedDecision!,
+        /Link Product to the same <strong>Other account<\/strong> as the receipt/u,
+        'review did not identify the product type',
+      );
+      assert.doesNotMatch(
+        render('properties', { ...linked, referenceChoices: [account] }),
+        /name="preview(Save|Review)"|name="chargeProduct"/u,
+        'confirmed an unreadable product',
+      );
       const [adjust, submit] = forms(
         render('properties', { ...choice, ...decision }),
       );
@@ -6695,6 +6723,8 @@ test('signed-in Builder admits receipts and payables only as separate complete p
       chargeAccount: 'northstar.app:entity.party',
     };
     for (const invalid of [
+      { chargeProduct: 'northstar.app:entity.item' },
+      { ...charge, chargeProduct: 'northstar.app:field.item' },
       { chargeTarget: charge.chargeTarget },
       { chargeAccount: charge.chargeAccount },
       { ...charge, chargeTarget: 'northstar.app:field.custom_arrivals_lines' },
@@ -6723,6 +6753,7 @@ test('signed-in Builder admits receipts and payables only as separate complete p
     assert.equal(reads, 0, 'an invalid settlement reached the proposal read');
     for (const [index, accepted] of [
       charge,
+      { ...charge, chargeProduct: 'northstar.app:entity.item' },
       { ...charge, previewType: 'text', previewSave: 'e'.repeat(64) },
       {
         ...charge,
