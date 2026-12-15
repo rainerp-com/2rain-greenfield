@@ -32,6 +32,7 @@ import {
   tierBoundary,
 } from './apply/shared.js';
 import { applyCustomizationPatches } from './apply.js';
+import { hasStockCostInputs } from './line-stock.js';
 import { lineStockTargets, draftLineStock } from './line-stock-draft.js';
 import {
   parseCustomizationPatch,
@@ -421,7 +422,15 @@ export function draftLinkedDocument(
   }
   const reference = document.reference;
   const entity = recordTypeEntityId(base.package.namespace, label.trim());
-  const againstSupply = document.stock === 'receiveAgainstSupply';
+  const priced = document.stock === 'receiveAgainstSupplyWithCost';
+  if (
+    priced &&
+    (!hasStockCostInputs(base) ||
+      slug(document.valueLabel.trim()) === 'unit_cost' ||
+      columns.some((column) => slug(column.label.trim()) === 'unit_cost'))
+  )
+    return null;
+  const againstSupply = priced || document.stock === 'receiveAgainstSupply';
   const matched = againstSupply || document.stock === 'receiveAgainstLines';
   const change = {
     kind: 'changeSet',
@@ -433,7 +442,7 @@ export function draftLinkedDocument(
         companyAccessIndex: COMPANY_ACCESS_INDEX,
         fields: [
           { label: 'Name', type: 'text', required: true },
-          ...(columns.some((column) => column.format === 'money')
+          ...(priced || columns.some((column) => column.format === 'money')
             ? [{ label: 'Currency', type: 'currency', required: true }]
             : []),
         ],
@@ -457,6 +466,9 @@ export function draftLinkedDocument(
           ...columns.map(requiredColumn),
           ...(stockLimitLabel
             ? [requiredQuantity(stockLimitLabel.trim())]
+            : []),
+          ...(priced
+            ? [requiredColumn({ label: 'Unit cost', format: 'exactDecimal' })]
             : []),
           ...(matched || document.stock === 'receive'
             ? [{ label: 'Unit', type: 'text', required: true }]
@@ -598,6 +610,10 @@ export function draftLinkedDocument(
             item: relation(line, reference.label.trim()),
             location: relation(line, 'Stock location'),
             costObject: relation(entity, headerReference.label.trim()),
+            ...(priced && {
+              unitCost: line.replace(':entity.', ':field.') + '_unit_cost',
+              currency: entity.replace(':entity.', ':field.') + '_currency',
+            }),
           },
         },
         ...(supply ? [supply] : []),
@@ -1500,6 +1516,10 @@ export function matchesLinkedDocument(
     following?.kind === 'addDateTimeField' &&
     receipt?.kind === 'declareLifecycle' &&
     !!receipt.progress?.referenceMatch;
+  const priced =
+    againstSupply &&
+    againstLines &&
+    receipt.receiveStock?.unitCost !== undefined;
   const receive =
     againstLines ||
     (stock?.kind === 'addLink' &&
@@ -1533,7 +1553,7 @@ export function matchesLinkedDocument(
       : undefined;
   for (const field of lines.fields.slice(
     2,
-    progressLabel || stockLimitLabel || receive ? -1 : undefined,
+    priced ? -2 : progressLabel || stockLimitLabel || receive ? -1 : undefined,
   )) {
     const format = STAFF_LINE_FORMATS.find((candidate) =>
       isDeepStrictEqual(
@@ -1591,7 +1611,9 @@ export function matchesLinkedDocument(
         stock: receive
           ? againstLines
             ? againstSupply
-              ? ('receiveAgainstSupply' as const)
+              ? priced
+                ? ('receiveAgainstSupplyWithCost' as const)
+                : ('receiveAgainstSupply' as const)
               : ('receiveAgainstLines' as const)
             : ('receive' as const)
           : stock.kind === 'declareLifecycle' &&

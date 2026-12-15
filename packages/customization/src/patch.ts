@@ -123,7 +123,13 @@ const declareLifecycle = z.strictObject({
       item: canonicalId,
       location: canonicalId,
       costObject: canonicalId,
+      unitCost: canonicalId.optional(),
+      currency: canonicalId.optional(),
     })
+    .refine(
+      (roles) =>
+        (roles.unitCost === undefined) === (roles.currency === undefined),
+    )
     .optional(),
   // One counted line table per header, selected by its required source link.
   // A cap refers to the record types that count the same source line.

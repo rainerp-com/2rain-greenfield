@@ -6360,3 +6360,318 @@ test('a signed supply receipt changes only its published open supply after confi
     'approval omitted the receipt deduction',
   );
 });
+
+test('a signed priced supply receipt uses its own unit cost and currency without changing quantity-only receipts', async () => {
+  const { stockSettlementRead, ITEM_FLOW_LISTS } =
+    await import('../../packages/canonical-model/src/item-flow.js');
+  const { projectionPayload } = await import('../compiler/helpers.js');
+  const location = 'northstar.app:entity.location';
+  const reference = { target: 'northstar.app:entity.item', label: 'Product' };
+  const source = patch(
+    draftLinkedDocument(authored, location, 'Source requests', 'exactDecimal', {
+      linesLabel: 'Entries',
+      valueLabel: 'Requested',
+      reference,
+      columns: [{ label: 'Unit', format: 'shortCode' }],
+      stock: 'supply',
+    }),
+  );
+  assert.ok(source.kind === 'changeSet');
+  const plan = source.patches.at(-1);
+  assert.ok(plan?.kind === 'declareItemFlow');
+  const setup = applyCustomizationPatches(authored, [source], undefined, true);
+  assert.ok(setup.status === 'applied');
+  const build = (
+    stock: 'receiveAgainstSupply' | 'receiveAgainstSupplyWithCost',
+  ) => {
+    const proposal = draftLinkedDocument(
+      setup.authored,
+      location,
+      'Arrivals',
+      'exactDecimal',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Arrived',
+        reference,
+        columns: [{ label: 'Estimate', format: 'exactDecimal' }],
+        headerReference: { target: plan.recordType, label: 'Source' },
+        stock,
+      },
+    );
+    assert.ok(proposal, 'no receipt proposal for ' + stock);
+    const receipt = preparePatchForRecording(patch(proposal));
+    assert.ok(receipt.kind === 'changeSet');
+    const step = receipt.patches.at(-2);
+    assert.ok(step?.kind === 'declareLifecycle' && step.receiveStock);
+    return { receipt, roles: step.receiveStock };
+  };
+  const plain = build('receiveAgainstSupply');
+  assert.ok(matchesLinkedDocument(setup.authored, plain.receipt));
+  assert.ok(
+    !('unitCost' in plain.roles) && !('currency' in plain.roles),
+    'a quantity-only receipt acquired cost fields',
+  );
+  const { receipt, roles } = build('receiveAgainstSupplyWithCost');
+  const unitCost = 'northstar.app:field.custom_arrivals_lines_unit_cost';
+  const currency = 'northstar.app:field.custom_arrivals_currency';
+  assert.equal(
+    roles.unitCost,
+    unitCost,
+    'the receipt did not bind its own Unit cost',
+  );
+  assert.equal(
+    roles.currency,
+    currency,
+    'the receipt did not bind its own Currency',
+  );
+  assert.ok(
+    matchesLinkedDocument(setup.authored, receipt),
+    'the priced receipt did not replay',
+  );
+  for (const key of ['unitCost', 'currency'] as const) {
+    const changed = structuredClone(receipt);
+    const step = changed.patches.at(-2);
+    assert.ok(step?.kind === 'declareLifecycle' && step.receiveStock);
+    Object.assign(step.receiveStock, {
+      [key]:
+        key === 'unitCost'
+          ? 'northstar.app:field.custom_arrivals_lines_estimate'
+          : roles.unit,
+    });
+    assert.equal(
+      matchesLinkedDocument(setup.authored, patch(changed)),
+      false,
+      'replayed a substituted ' + key,
+    );
+    if (key === 'unitCost') {
+      // The declarative editor can bind a different required decimal.
+      // Approval must name what that operation actually reads.
+      const alternative = await compileInSandbox(
+        sandboxRequest([source, patch(changed)]),
+      );
+      assert.ok(alternative.status === 'compiled');
+      const approval = alternative.steps.at(-1)!.rendered.text;
+      assert.ok(
+        approval.includes(
+          'Each line uses its “Estimate” and the document “Currency” for stock valuation',
+        ) && !approval.includes('Each line uses its “Unit cost”'),
+        'approval hid the configured cost column',
+      );
+    }
+    Reflect.deleteProperty(step.receiveStock, key);
+    assert.equal(
+      parseCustomizationPatch(changed).status,
+      'invalid',
+      'a receipt omitted only ' + key,
+    );
+  }
+  const foreign = structuredClone(receipt);
+  const foreignLines = foreign.patches.find((p) => p.kind === 'addLineTable');
+  const priceIndex = foreignLines?.fields.findIndex(
+    (f) => f.label === 'Unit cost',
+  );
+  assert.ok(foreignLines && priceIndex !== undefined && priceIndex >= 0);
+  foreignLines.fields[priceIndex] = {
+    label: 'Unit cost',
+    required: true,
+    type: 'money',
+    currency: { kind: 'fixed', code: 'USD' },
+  };
+  const conflictingPrice = applyCustomizationPatches(
+    setup.authored,
+    [patch(foreign)],
+    undefined,
+    true,
+  );
+  assert.equal(
+    conflictingPrice.status === 'refused' && conflictingPrice.code,
+    'CUSTOMIZE_LINE_STOCK_INVALID',
+    'a fixed currency amount was treated as a price in the receipt currency',
+  );
+  for (const change of [{ type: 'number' }, { precision: 37 }, { scale: 17 }]) {
+    const changed = structuredClone(receipt);
+    const lines = changed.patches.find((p) => p.kind === 'addLineTable');
+    const price = lines?.fields.find((f) => f.label === 'Unit cost');
+    assert.ok(price);
+    if ('type' in change) {
+      Reflect.deleteProperty(price, 'precision');
+      Reflect.deleteProperty(price, 'scale');
+    }
+    Object.assign(price, change);
+    assert.equal(
+      matchesLinkedDocument(setup.authored, patch(changed)),
+      false,
+      'replayed a Unit cost with altered ' + Object.keys(change)[0],
+    );
+  }
+  const built = await compileInSandbox(sandboxRequest([source, receipt]));
+  assert.ok(
+    built.status === 'compiled',
+    JSON.stringify(built.status === 'compiled' ? null : built).slice(0, 1600),
+  );
+  const step = built.steps.at(-1)!;
+  const { compiled, normalizedDefinitionBytes } = parseSerializedRelease(
+    step.release,
+  );
+  const model = parseNormalizedApplicationPackageJson(
+    normalizedDefinitionBytes,
+  );
+  assert.ok(model.languageVersion === 'v6');
+  const definition: V6NormalizedApplicationPackage = model;
+  for (const [id, label, kind] of [
+    [unitCost, 'Unit cost', 'exactDecimalFieldType'],
+    [currency, 'Currency', 'textFieldType'],
+  ] as const) {
+    const field = definition.fields.find((f) => f.fieldId === id);
+    assert.equal(field?.presence, 'required', label + ' was optional');
+    assert.equal(field.label, label);
+    assert.equal(field.fieldType.kind, kind);
+    if (field.fieldType.kind === 'exactDecimalFieldType') {
+      assert.equal(field.fieldType.precision, 38);
+      assert.equal(field.fieldType.scale, 18);
+    }
+  }
+  assert.ok(
+    model.logicalFields?.some(
+      (f) => f.fieldId === currency && f.logicalType === 'currencyCode',
+    ),
+    'Currency did not use a stored currency code',
+  );
+  const family = PROJECTION_FAMILY_IDS.operationCatalog;
+  assert.equal(
+    compiled.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === family,
+    )?.requiredRuntimeCapability.minimumVersion,
+    125,
+    'a priced receipt used an older operation reader',
+  );
+  const action = 'northstar.app:operation.custom_arrivals_action_receive_stock';
+  const catalog = projectionPayload<{
+    operations: {
+      operationId: string;
+      confirmation: string;
+      documentPosting?: {
+        bindingVersion: string;
+        effect: string;
+        costing: string;
+        roles: Record<string, string>;
+      };
+    }[];
+  }>(compiled, family);
+  const op = catalog.operations.find((o) => o.operationId === action);
+  assert.equal(op?.confirmation, 'humanRequired');
+  assert.equal(
+    op.documentPosting?.bindingVersion,
+    'documentStock/v5',
+    'the priced receipt lost its posting version',
+  );
+  assert.equal(op.documentPosting.effect, 'receive');
+  assert.equal(
+    op.documentPosting.costing,
+    'actual',
+    'a priced receipt did not post actual cost',
+  );
+  assert.equal(
+    op.documentPosting.roles.costObject,
+    'northstar.app:relation.custom_arrivals_source',
+  );
+  assert.equal(
+    op.documentPosting.roles.effectiveAt,
+    'northstar.app:field.custom_arrivals_received_at',
+  );
+  assert.equal(op.documentPosting.roles.unitCost, unitCost);
+  assert.equal(op.documentPosting.roles.currency, currency);
+  const read = stockSettlementRead(catalog, action);
+  assert.ok(read && read.direction === 'supply');
+  assert.equal(read.hostQuantityFieldId, plan.quantity);
+  assert.equal(read.hostItemRelationId, plan.item);
+  assert.equal(read.takenState, 'northstar.app:state.custom_arrivals_received');
+  for (const name of ITEM_FLOW_LISTS) {
+    const surface = definition.surfaces.find(
+      (s) => s.surfaceId === 'northstar.app:surface.' + name,
+    );
+    assert.ok(surface && 'list' in surface && surface.list?.figures);
+    const matches = surface.list.figures.sums.filter(
+      (sum) => sum.settledStock === action,
+    );
+    assert.equal(
+      matches.length,
+      1,
+      'receipt must reduce supply once on ' + name,
+    );
+    assert.equal(matches[0]!.rows.quantity, plan.quantity);
+    assert.equal(matches[0]!.rows.match, plan.item);
+    assert.equal(matches[0]!.sum, 'remaining');
+  }
+  assert.ok(
+    step.rendered.text.includes(
+      'Each line uses its “Unit cost” and the document “Currency” for stock valuation. By default, confirmation records stock without creating a supplier bill or journal entry.',
+    ),
+    'review omitted the cost inputs or the limit on supplier bills and journals',
+  );
+  assert.ok(
+    step.rendered.text.includes(
+      'With stock accounting, an administrator must enable this action for the published version.',
+    ) &&
+      step.rendered.text.includes(
+        'Confirmation debits inventory and credits the accrued liability for unbilled goods in one supported currency.',
+      ) &&
+      step.rendered.text.includes(
+        'Lines with zero booked value have no journal entries.',
+      ) &&
+      step.rendered.text.includes(
+        'Closed books or inactive accounts hold the journal. No supplier bill is created.',
+      ),
+    'approval omitted the separate receipt accounting decision',
+  );
+  assert.doesNotMatch(step.rendered.text, /without a cost or journal entry/iu);
+  // A separator may be part of either field name. Keep the same fields
+  // and switch only the two roles in a declarative receipt.
+  const alternateTerms = async (longPrice: boolean) => {
+    const other = structuredClone(receipt);
+    const header = other.patches.find((p) => p.kind === 'addRecordType');
+    const lines = other.patches.find((p) => p.kind === 'addLineTable');
+    const lifecycle = other.patches.at(-2);
+    const amount = lines?.fields.find((f) => f.label === 'Estimate');
+    assert.ok(
+      header?.fields &&
+        amount &&
+        lifecycle?.kind === 'declareLifecycle' &&
+        lifecycle.receiveStock,
+    );
+    amount.label = 'Unit cost and the document FX';
+    header.fields.push({
+      label: 'FX and the document Currency',
+      type: 'currency',
+      required: true,
+    });
+    if (longPrice)
+      lifecycle.receiveStock.unitCost =
+        'northstar.app:field.custom_arrivals_lines_unit_cost_and_the_document_fx';
+    else
+      lifecycle.receiveStock.currency =
+        'northstar.app:field.custom_arrivals_fx_and_the_document_currency';
+    const alternate = await compileInSandbox(
+      sandboxRequest([source, patch(other)]),
+    );
+    assert.ok(alternate.status === 'compiled');
+    return alternate.steps.at(-1)!.rendered.text;
+  };
+  const short = await alternateTerms(false);
+  const long = await alternateTerms(true);
+  assert.notEqual(
+    short,
+    long,
+    'different valuation bindings produced identical approval terms',
+  );
+  assert.ok(
+    short.includes(
+      '“Unit cost” and the document “FX and the document Currency”',
+    ),
+  );
+  assert.ok(
+    long.includes(
+      '“Unit cost and the document FX” and the document “Currency”',
+    ),
+  );
+});

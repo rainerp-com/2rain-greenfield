@@ -1946,7 +1946,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                   !result.document?.reference ||
                   result.document.progressLabel !== undefined)) ||
               (stock && result.stockAvailable !== true) ||
-              ((stock === 'withCost' || stock === 'demandAndTakeWithCost') &&
+              ((stock === 'withCost' ||
+                stock === 'demandAndTakeWithCost' ||
+                stock === 'receiveAgainstSupplyWithCost') &&
                 result.stockCostAvailable !== true) ||
               (isStaffStockPlan(stock) && !result.plans?.includes(stock)) ||
               (headerReference && result.headerReferenceAvailable !== true) ||

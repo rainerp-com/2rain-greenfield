@@ -80,6 +80,7 @@ const stockReceipts = [
   'receive',
   'receiveAgainstLines',
   'receiveAgainstSupply',
+  'receiveAgainstSupplyWithCost',
 ] as const;
 export function isStaffStockReceipt(
   value: unknown,
