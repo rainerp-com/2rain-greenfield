@@ -52,8 +52,12 @@ const ref = (targetId: string) => ({
   schemaVersion: 'v6',
   targetId,
 });
-function refusedFor(a: Authored) {
-  assert.deepEqual(reservationSources(a), [], 'offered an ineligible source');
+function refusedFor(a: Authored, name: string) {
+  assert.deepEqual(
+    reservationSources(a),
+    [],
+    `${name}: offered an ineligible source`,
+  );
   try {
     resolveReservationSource(a, { lines: LINES });
   } catch (error) {
@@ -248,13 +252,16 @@ test('each broken released fact refuses the source in its own words', () => {
   for (const [name, breakIt, expected] of cases) {
     const a = order();
     breakIt(a);
-    assert.equal(refusedFor(a), expected, name);
+    assert.equal(refusedFor(a, name), expected, name);
   }
 });
 
 test('demand must count the same lines less what the stock button took', () => {
   // Demand that ignores confirmed issues would hold stock twice.
-  assert.equal(refusedFor(order({ settled: 'none' })), S.demand);
+  assert.equal(
+    refusedFor(order({ settled: 'none' }), 'demand ignores taken stock'),
+    S.demand,
+  );
   // No demand flow at all: nothing says when the order is open.
   const result = applyChain([
     hostChange({ unit: true }),
@@ -262,7 +269,7 @@ test('demand must count the same lines less what the stock button took', () => {
   ]);
   assert.equal(result.status, 'applied');
   assert.equal(
-    refusedFor((result as { authored: Authored }).authored),
+    refusedFor((result as { authored: Authored }).authored, 'no demand flow'),
     S.demand,
   );
 });
