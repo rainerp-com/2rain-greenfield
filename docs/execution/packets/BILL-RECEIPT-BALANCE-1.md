@@ -1,6 +1,6 @@
 # BILL-RECEIPT-BALANCE-1 — Lock receipt credits and check their remaining units and cents
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #320](https://github.com/rainerp-com/2rain-greenfield/pull/320) at `b4643dd7a`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49574528677).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49531861611
 
 ## Claims
