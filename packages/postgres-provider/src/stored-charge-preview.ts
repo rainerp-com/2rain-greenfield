@@ -1,0 +1,198 @@
+import type { PoolClient } from 'pg';
+import {
+  previewPostedCharge,
+  type DocumentMatchDeclaration,
+  type VersionedNormalizedApplicationPackage,
+} from '@north-star/canonical-model';
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+import { OpenItemStorage } from './open-item-capability-executor.js';
+import { recordMatchPreview } from './match-evaluation.js';
+
+interface DraftTarget {
+  readonly companyId: string;
+  readonly releaseId: string;
+  readonly recordId: string;
+  readonly expectedRevision: number;
+  readonly rule: DocumentMatchDeclaration;
+  readonly deliveryRelationId: string;
+  readonly measureId: string;
+}
+
+interface Row {
+  recordId: string;
+  entityId: string;
+  revision: number;
+  values: Record<string, string | null>;
+}
+
+function ref(row: Row, key: string) {
+  const value = row.values[key];
+  if (!value) throw new Error('MATCH_REFERENCE_REQUIRED');
+  return value;
+}
+
+/**
+ * Internal preview for an authorized draft in one trusted request transaction.
+ * The match declaration is proposed, so it can never authorize issue. Read
+ * all cells and relationships from the installed definitions, including both
+ * sides of the original receipt. No business amounts come from the request.
+ */
+export async function recordStoredChargePreview(
+  client: PoolClient,
+  target: DraftTarget,
+) {
+  const { companyId, releaseId, recordId, expectedRevision } = target;
+  const active = await client.query<{
+    definition: VersionedNormalizedApplicationPackage;
+    storage: StorageTargetPayloadV1;
+  }>(
+    `SELECT convert_from(v.desired_state,'UTF8')::jsonb AS definition,
+       north_star_internal.ledger_release_projection(p.release_id,
+         'northstar.compiler:projection-family.storage-target') AS storage
+     FROM platform.active_release_pointers p
+     JOIN platform.tenant_releases r USING (tenant_id,environment_id,release_id)
+     JOIN platform.app_package_revisions v ON
+       (v.tenant_id,v.revision_id)=(r.tenant_id,r.app_package_revision_id)
+     WHERE p.tenant_id=north_star_internal.trusted_tenant_id()
+       AND p.environment_id=north_star_internal.trusted_environment_id()
+       AND p.release_id=$1 AND north_star_internal.document_tolerance_member($2,false)
+     FOR SHARE OF p`,
+    [releaseId, companyId],
+  );
+  const installed = active.rows[0];
+  if (
+    !installed ||
+    installed.definition.languageVersion !== 'v6' ||
+    !installed.storage
+  )
+    throw new Error('MATCH_DEFINITION_UNAVAILABLE');
+  const { definition } = installed;
+  const preview = previewPostedCharge(
+    definition,
+    target.rule,
+    target.deliveryRelationId,
+    target.measureId,
+  );
+  if (!preview) throw new Error('MATCH_RULE_INVALID');
+  const { rule, link, source } = preview;
+  const item = definition.openItems!.find((i) => i.entityId === rule.entityId)!;
+  const state = definition.stateMachines.find(
+    (m) => m.machineId === item.states.machineId,
+  )!.stateField.fieldId;
+  const storage = new OpenItemStorage(installed.storage);
+  // The header lock conflicts with the share lock taken by line writers.
+  // Lock the complete child set before following its source references.
+  const records = async (
+    entityId: string,
+    ids: readonly string[],
+    fields: readonly (string | undefined)[],
+    parent?: string,
+  ) => {
+    const entity = storage.entity(entityId);
+    const keys = [
+      ...new Set(fields.filter((f): f is string => f !== undefined)),
+    ];
+    const columns = keys.map((key) => storage.cell(entity, key) + '::text');
+    const selector = parent ? storage.relation(entity, parent) : 'record_id';
+    const lock = entityId === rule.entityId ? 'UPDATE' : 'SHARE';
+    const { rows } = await client.query<{
+      record_id: string;
+      revision: string;
+      company: string;
+      data: (string | null)[];
+    }>(
+      `SELECT record_id,revision,${storage.company(entity)} AS company,
+         ARRAY[${columns.join(',')}] AS data FROM ${storage.table(entity)}
+       WHERE tenant_id=north_star_internal.trusted_tenant_id()
+         AND environment_id=north_star_internal.trusted_environment_id()
+         AND ${selector}=ANY($1::uuid[]) AND archived_at IS NULL
+       ORDER BY record_id FOR ${lock}`,
+      [ids],
+    );
+    if (
+      !rows.length ||
+      (!parent && rows.length !== new Set(ids).size) ||
+      rows.some((row) => row.company !== companyId)
+    )
+      throw new Error('MATCH_RECORD_UNAVAILABLE');
+    return rows.map((row): Row => ({
+      entityId,
+      recordId: row.record_id,
+      revision: Number(row.revision),
+      values: Object.fromEntries(keys.map((key, i) => [key, row.data[i]!])),
+    }));
+  };
+  const charge = (
+    await records(rule.entityId, [recordId], [state, preview.currencyFieldId])
+  )[0]!;
+  if (charge.values[state] !== item.states.draft)
+    throw new Error('MATCH_DRAFT_REQUIRED');
+  if (charge.revision !== expectedRevision)
+    throw new Error('MATCH_DRAFT_STALE');
+  const lines = await records(
+    link.targetLineType,
+    [charge.recordId],
+    [
+      link.lineParentRelation,
+      link.sourceRelation,
+      rule.order.relationId,
+      link.quantityField,
+      link.unitField,
+      rule.line.unitPriceFieldId,
+      rule.line.discountFieldId,
+      preview.amountFieldId,
+    ],
+    link.lineParentRelation,
+  );
+  const orderLines = await records(
+    source.orderLineEntityId,
+    lines.map((l) => ref(l, rule.order.relationId)),
+    [
+      source.orderParentRelationId,
+      source.orderItemRelationId,
+      source.orderQuantityFieldId,
+      source.orderUnitFieldId,
+      rule.order.unitPriceFieldId,
+      rule.order.discountFieldId,
+    ],
+  );
+  const orders = await records(
+    source.orderEntityId,
+    orderLines.map((row) => ref(row, source.orderParentRelationId)),
+    [rule.order.currencyFieldId],
+  );
+  const receipts = await records(
+    source.deliveryLineEntityId,
+    lines.map((l) => ref(l, link.sourceRelation)),
+    [
+      source.deliveryParentRelationId,
+      source.deliveryItemRelationId,
+      source.originRelationId,
+    ],
+  );
+  const byId = new Map(orderLines.map((row) => [row.recordId, row]));
+  const deliveries = receipts.map((row) => {
+    const orderLineId = ref(row, source.originRelationId);
+    const order = byId.get(orderLineId);
+    const itemId = ref(row, source.deliveryItemRelationId);
+    if (!order || ref(order, source.orderItemRelationId) !== itemId)
+      throw new Error('MATCH_RECEIPT_SOURCE_MISMATCH');
+    return {
+      deliveryId: ref(row, source.deliveryParentRelationId),
+      deliveryLineId: row.recordId,
+      orderId: ref(order, source.orderParentRelationId),
+      orderLineId,
+      itemId,
+    };
+  });
+  return recordMatchPreview(client, preview, {
+    companyId,
+    releaseId,
+    recordRevision: charge.revision,
+    charge,
+    lines,
+    orderLines,
+    orders,
+    deliveries,
+  });
+}

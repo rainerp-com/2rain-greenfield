@@ -153,24 +153,30 @@ const chargeFields = () => ({
 // A real priced receipt supplies the earlier delivery-to-order allocation.
 // The proposed charge stays separate until the issue and void operations
 // can own the second allocation. No progress is installed on the bill.
-export function pricedChargeSetup() {
+export function pricedChargeSetup(flow: 'incoming' | 'staff' = 'incoming') {
+  const staff = flow === 'staff';
   const location = ns + 'entity.location';
-  const reference = { label: 'Material', target: ns + 'entity.item' };
+  const reference = {
+    label: staff ? 'Product' : 'Material',
+    target: ns + 'entity.item',
+  };
   const plan = change(
     draftLinkedDocument(
       firstPartyAuthored,
       location,
-      'Incoming requests',
+      staff ? 'Source requests' : 'Incoming requests',
       'exactDecimal',
       {
         linesLabel: 'Entries',
-        valueLabel: 'Expected',
+        valueLabel: staff ? 'Requested' : 'Expected',
         columns: [
           { label: 'Unit', format: 'shortCode' },
           { label: 'Unit rate', format: 'exactDecimal' },
           { label: 'Amount', format: 'money' },
         ],
-        headerReference: { label: 'Supplier', target: ns + 'entity.party' },
+        ...(!staff && {
+          headerReference: { label: 'Supplier', target: ns + 'entity.party' },
+        }),
         reference,
         stock: 'supply',
       },
@@ -189,28 +195,48 @@ export function pricedChargeSetup() {
   const receipt = draftLinkedDocument(
     source.authored,
     location,
-    'Intake',
+    staff ? 'Arrivals' : 'Intake',
     'exactDecimal',
     {
       linesLabel: 'Entries',
-      valueLabel: 'Quantity',
+      valueLabel: staff ? 'Arrived' : 'Quantity',
       reference,
-      headerReference: { label: 'Source', target: order },
+      headerReference: {
+        label: 'Source',
+        target: staff ? ns + 'entity.custom_source_requests' : order,
+      },
       stock: 'receiveAgainstSupplyWithCost',
     },
   );
   assert.ok(receipt, 'priced intake requires one supply plan');
-  return pricedCharge(firstPartyAuthored, [plan, change(receipt)]);
+  const routed = applyCustomizationPatches(
+    source.authored,
+    [change(receipt)],
+    undefined,
+    true,
+  );
+  assert.ok(
+    routed.status === 'applied',
+    JSON.stringify(routed.status === 'applied' ? null : routed),
+  );
+  const path = postedDeliveryPath(
+    normalizeApplicationPackage(routed.authored),
+    (staff ? ns + 'entity.custom_arrivals' : delivery) + '_lines',
+  );
+  assert.ok(path);
+  const { authored, revision } = pricedCharge(routed.authored, path);
+  return {
+    authored,
+    revision,
+    rule: chargeRule(revision, path),
+    deliveryRelationId,
+  };
 }
 
-function pricedCharge(
-  authored: Record<string, unknown>,
-  setupPatches: ReturnType<typeof change>[],
-  source?: ReceiptPath,
-) {
+function pricedCharge(authored: Record<string, unknown>, path: ReceiptPath) {
   const built = applyCustomizationPatches(
     authored,
-    [...setupPatches, supplierBill('linkOnly', source)],
+    [supplierBill('linkOnly', path)],
     undefined,
     true,
   );
@@ -222,8 +248,13 @@ function pricedCharge(
     built.authored as V6AuthoredApplicationPackage,
   );
   assert.ok(revision.languageVersion === 'v6');
-  const path = source ?? postedDeliveryPath(revision, delivery + '_lines');
-  assert.ok(path);
+  return { authored: built.authored, revision };
+}
+
+function chargeRule(
+  revision: VersionedNormalizedApplicationPackage,
+  path: ReceiptPath,
+) {
   const field = (entity: string, suffix: string) => {
     const matches = revision.fields.filter(
       (f) =>
@@ -268,7 +299,7 @@ function pricedCharge(
     toleranceSettingId: ns + 'setting.custom_supplier_bill_match_tolerance',
     deciderPermissionId: permission.permissionId,
   } satisfies DocumentMatchDeclaration;
-  return { revision, rule, deliveryRelationId };
+  return rule;
 }
 
 // Add only the draft bill to the published source and receipt definitions.
@@ -280,10 +311,17 @@ export function proposeReceiptCharge(
     string,
     unknown
   >;
-  const { revision, rule } = pricedCharge(authored, [], path);
+  return previewReceiptCharge(pricedCharge(authored, path).revision, path);
+}
+
+// A stored bill uses the verified release directly, without adding a second bill.
+export function previewReceiptCharge(
+  revision: VersionedNormalizedApplicationPackage,
+  path: ReceiptPath,
+) {
   const preview = previewPostedCharge(
     revision,
-    rule,
+    chargeRule(revision, path),
     deliveryRelationId,
     ns + 'measure.custom_supplier_bill',
   );

@@ -1,0 +1,116 @@
+import { randomUUID } from 'node:crypto';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { actualReceiptBooks } from './actual-receipt-books.js';
+import type { BrowserStaffFixture } from './staff-browser-fixture.js';
+import { staffBillingCommands } from './staff-issued-invoice.js';
+import { createMaterial } from './staff-preview-client.js';
+import { staffStockCommands } from './staff-priced-receipt.js';
+
+const ns = 'northstar.app:';
+const source = 'custom_source_requests';
+const receipt = 'custom_arrivals';
+
+// Keep the order rate distinct from the receipt cost so the match can
+// distinguish the ordered amount from the posted clearing entitlement.
+export async function storePostedReceipt(
+  f: BrowserStaffFixture,
+  handle: string,
+) {
+  const item = await createMaterial(f, handle);
+  const books = await actualReceiptBooks(f.pool, {
+    t: f.realm.tenantId,
+    e: f.realm.environmentId,
+  });
+  const { create, invoke } = await staffStockCommands(f, handle);
+  const order = await create(
+    source,
+    { name: 'Request 1', currency: 'CAD' },
+    { location: f.locationId },
+  );
+  const orderLine = await create(
+    source + '_lines',
+    {
+      description: 'First request line',
+      line_number: '1',
+      requested: '5',
+      unit: 'EA',
+      unit_rate: '7',
+      amount: '35',
+    },
+    { parent: order, product: item },
+  );
+  await invoke(source + '_action_open', {
+    recordId: order,
+    expectedRevision: 1,
+  });
+
+  // Prior UTC day at noon stays within the Edmonton posting window.
+  const day = new Date();
+  day.setUTCDate(day.getUTCDate() - 1);
+  const delivery = randomUUID();
+  await invoke(receipt + '_create', {
+    recordId: delivery,
+    legalEntityId: f.company,
+    values: {
+      [ns + 'field.' + receipt + '_name']: 'First delivery',
+      [ns + 'field.' + receipt + '_currency']: 'CAD',
+      [ns + 'field.' + receipt + '_received_at']: {
+        schemaVersion: 'northstar.date-time-value/v1',
+        civil: day.toISOString().slice(0, 10) + 'T12:00',
+      },
+    },
+    relations: {
+      [ns + 'relation.' + receipt + '_location']: f.locationId,
+      [ns + 'relation.' + receipt + '_source']: order,
+    },
+  });
+  const deliveryLine = await create(
+    receipt + '_lines',
+    {
+      description: 'First batch',
+      line_number: '1',
+      arrived: '5',
+      unit: 'EA',
+      unit_cost: '4',
+    },
+    {
+      parent: delivery,
+      product: item,
+      stock_location: f.locationId,
+      origin: orderLine,
+    },
+  );
+  await invoke(receipt + '_action_mark_ready', {
+    recordId: delivery,
+    expectedRevision: 1,
+  });
+
+  const operationId = ns + 'operation.' + receipt + '_action_receive_stock';
+  await books.enable(operationId);
+  const {
+    entry,
+    operationGateway,
+    invoke: post,
+  } = await staffBillingCommands(f, handle);
+  const { review, grant } = await entry.run({}, (view) =>
+    operationGateway.prepareIssueConfirmation(
+      view,
+      operationId,
+      delivery,
+      f.company,
+    ),
+  );
+  await post({
+    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+    operationId,
+    input: review.input,
+    confirmationGrant: grant,
+    idempotencyKey: randomUUID(),
+  });
+  await books.check(
+    { id: delivery, line: deliveryLine },
+    item,
+    ns + 'entity.' + receipt,
+  );
+  return { order, orderLine, delivery, deliveryLine, item };
+}

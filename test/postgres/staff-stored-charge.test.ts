@@ -1,0 +1,195 @@
+// postgres-suite: postgres-86 (estimate 90 s)
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
+import { recordStoredChargePreview } from '../../packages/postgres-provider/src/stored-charge-preview.js';
+import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import { planningSession } from '../helpers/staff-planning-session.js';
+import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
+import {
+  storedChargeInitial,
+  storeChargeDraft,
+} from '../helpers/staff-stored-charge.js';
+import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
+
+test('a stored draft evaluates all its linked lines against posted receipts', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      const { handle, active, pool, tenantId, environmentId, actor } =
+        await planningSession(f);
+      const ids = await storePostedReceipt(f, handle);
+      const path = postedDeliveryPath(
+        (await active()).definition,
+        'northstar.app:entity.custom_arrivals_lines',
+      );
+      assert.ok(path);
+      const { recordId, lineId, releaseId, preview } = await storeChargeDraft(
+        f,
+        handle,
+        path,
+        ids,
+        active,
+      );
+      const request = {
+        companyId: f.company,
+        releaseId,
+        recordId,
+        expectedRevision: 1,
+        rule: preview.rule,
+        deliveryRelationId: preview.link.sourceRelation,
+        measureId: preview.measure.id,
+      };
+      const evaluate = async (
+        change: Partial<typeof request> = {},
+        principal: string = actor.principalId,
+        environment: string = environmentId,
+      ) => {
+        const db = await pool.connect();
+        try {
+          await db.query('BEGIN');
+          await db.query(
+            `SELECT set_config('north_star.tenant_id',$1,true),
+        set_config('north_star.environment_id',$2,true),
+        set_config('north_star.principal_id',$3,true)`,
+            [tenantId, environment, principal],
+          );
+          const result = await recordStoredChargePreview(db, {
+            ...request,
+            ...change,
+          });
+          await db.query('COMMIT');
+          return result;
+        } catch (error) {
+          await db.query('ROLLBACK');
+          throw error;
+        } finally {
+          db.release();
+        }
+      };
+      const journal = async () =>
+        (
+          await pool.query(
+            'SELECT entry_id FROM platform.ledger_entries WHERE tenant_id=$1 AND environment_id=$2 ORDER BY entry_id',
+            [tenantId, environmentId],
+          )
+        ).rows;
+      const before = await journal();
+      assert.ok(before.length);
+      const held = await evaluate();
+      assert.ok(
+        held.ok && held.outcome === 'held',
+        'stored charge missed the price hold: ' +
+          JSON.stringify(held.ok ? held.outcome : held),
+      );
+      assert.equal(held.chargedTotalMinor, 2500n);
+      assert.equal(held.expectedTotalMinor, 2000n);
+      assert.equal(held.totalVarianceMinor, 500n);
+      assert.deepEqual(held.lines[0]!.held, ['pricePercent']);
+      const history = async () =>
+        (
+          await pool.query(
+            `SELECT record_id,record_revision,variance_digest,lines,charged_minor,expected_minor,total_variance_minor FROM platform.document_match_evaluations WHERE tenant_id=$1 AND environment_id=$2`,
+            [tenantId, environmentId],
+          )
+        ).rows;
+      const saved = await history();
+      assert.equal(saved.length, 1);
+      assert.deepEqual(saved[0], {
+        record_id: recordId,
+        record_revision: '1',
+        variance_digest: held.varianceDigest,
+        charged_minor: '2500',
+        expected_minor: '2000',
+        total_variance_minor: '500',
+        lines: [
+          {
+            ...held.lines[0],
+            lineId,
+            orderLineId: ids.orderLine,
+            deliveryLineId: ids.deliveryLine,
+            chargedMinor: '2500',
+            expectedMinor: '2000',
+            varianceMinor: '500',
+          },
+        ],
+      });
+      await assert.rejects(
+        evaluate({ releaseId: randomUUID() }),
+        /MATCH_DEFINITION_UNAVAILABLE/,
+        'accepted a stale release',
+      );
+      await assert.rejects(
+        evaluate({}, randomUUID()),
+        /MATCH_DEFINITION_UNAVAILABLE/,
+        'accepted an unknown principal',
+      );
+      await assert.rejects(
+        evaluate({}, actor.principalId, randomUUID()),
+        /MATCH_DEFINITION_UNAVAILABLE/,
+        'accepted a different environment',
+      );
+      await assert.rejects(
+        evaluate({ companyId: randomUUID() }),
+        /MATCH_DEFINITION_UNAVAILABLE/,
+        'accepted a different company',
+      );
+      await assert.rejects(
+        evaluate({ deliveryRelationId: preview.rule.order.relationId }),
+        /MATCH_RULE_INVALID/,
+        'accepted a different delivery role',
+      );
+      await assert.rejects(
+        evaluate({ recordId: ids.order }),
+        /MATCH_RECORD_UNAVAILABLE/,
+        'accepted a different subject',
+      );
+      await assert.rejects(
+        evaluate({ expectedRevision: 2 }),
+        /MATCH_DRAFT_STALE/,
+        'accepted a stale draft',
+      );
+      const { create, invoke } = await staffStockCommands(f, handle);
+      const line = 'custom_supplier_bill_lines';
+      await invoke(line + '_update', {
+        recordId: lineId,
+        expectedRevision: 1,
+        patch: {
+          [preview.rule.line.unitPriceFieldId]: '4',
+          [preview.amountFieldId]: '20',
+        },
+      });
+      const within = await evaluate();
+      assert.ok(
+        within.ok && within.outcome === 'within',
+        'did not reload the edited draft',
+      );
+      assert.equal(within.chargedTotalMinor, 2000n);
+      assert.notEqual(within.varianceDigest, held.varianceDigest);
+      await create(
+        line,
+        {
+          line_number: '2',
+          item: 'Additional',
+          billed: '1',
+          unit: 'EA',
+          price: '4',
+          amount: '4',
+        },
+        {
+          parent: recordId,
+          request: ids.orderLine,
+          delivery: ids.deliveryLine,
+        },
+      );
+      const excess = await evaluate();
+      assert.ok(
+        !excess.ok && excess.code === 'MATCH_QUANTITY_OVER_CAP',
+        'did not count the complete draft against the receipt',
+      );
+      assert.equal((await history()).length, 2);
+      assert.deepEqual(await journal(), before);
+    },
+    { drafts: true, initial: storedChargeInitial() },
+  );
+});

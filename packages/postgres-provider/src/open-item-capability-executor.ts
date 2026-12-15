@@ -209,6 +209,14 @@ interface ItemMove {
 class Storage {
   constructor(private readonly target: StorageTargetPayloadV1) {}
 
+  table(entity: Entity): string {
+    return `north_star_module.${quote(entity.physicalTableName)}`;
+  }
+
+  company(entity: Entity): string {
+    return quote(entity.legalEntity!.column);
+  }
+
   entity(entityId: string): Entity {
     const found = this.target.entities.filter(
       (entry) => entry.entityId === entityId,
@@ -275,6 +283,8 @@ class Storage {
     };
   }
 }
+
+export { Storage as OpenItemStorage };
 
 const unquote = (identifier: string) => identifier.slice(1, -1);
 
