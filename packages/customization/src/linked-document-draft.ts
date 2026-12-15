@@ -1521,6 +1521,73 @@ export function draftChargeRecord(
   };
 }
 
+// Compose a structured proposal only. Keep the signed-in draft and
+// ordinary expense choices separate until clearing and void are supported.
+export function draftReceiptPayable(
+  authored: unknown,
+  label: string,
+  choice: StaffChargeChoice & {
+    readonly product: string;
+    readonly prefix: string;
+  },
+) {
+  if (
+    !choice?.product ||
+    typeof choice.prefix !== 'string' ||
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(choice.prefix)
+  )
+    return null;
+  const charge = draftChargeRecord(authored, label, choice);
+  if (!charge) return null;
+  const model = catalogDefinition(authored);
+  const path = postedDeliveryPath(model, choice.target);
+  if (
+    !path ||
+    choice.account === model.package.namespace + ':entity.location' ||
+    !model.relations.some(
+      (r) =>
+        r.sourceEntity.targetId === path.orderEntityId &&
+        r.targetEntity.targetId === choice.account &&
+        r.lifecycle === 'active' &&
+        r.required &&
+        r.cardinality === 'manyToOne' &&
+        r.ownership === 'reference',
+    )
+  )
+    return null;
+
+  const entity = recordTypeEntityId(model.package.namespace, label.trim());
+  const line = lineTableEntityId(entity);
+  const lines = charge.patches.find((m) => m.kind === 'addLineTable');
+  const links = charge.patches.filter(
+    (m) => m.kind === 'addLink' && m.entity === line,
+  );
+  if (!lines || links.length !== 3) return null;
+  const relation = (label: string) =>
+    line.replace(':entity.', ':relation.') + '_' + slug(label);
+  const stockLines = {
+    itemFieldId: relation(chargeColumns.product),
+    receiptLink: relation(chargeColumns.delivery),
+    quantityFieldId:
+      line.replace(':entity.', ':field.') + '_' + slug(chargeColumns.quantity),
+  };
+  const patches = openDocument(
+    entity,
+    label.trim(),
+    choice.account,
+    choice.prefix,
+    'debit',
+    'payable',
+  ).flatMap<unknown>((member) => {
+    if (member.kind === 'addLineTable') return [lines, ...links];
+    if (member.kind === 'declareOpenItemPosting')
+      return [{ ...member, stockLines }];
+    return [member];
+  });
+  const result = parseCustomizationPatch({ kind: 'changeSet', patches });
+  return result.status === 'parsed' ? result.patch : null;
+}
+
 export interface StaffPayableChoice {
   readonly target: string;
   readonly prefix: string;

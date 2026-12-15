@@ -301,7 +301,7 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
           currency: 'CAD',
           document_date: today.rows[0]!.day,
         },
-        { account },
+        { supplier: account },
       );
       const lineId = await create(
         lines,
@@ -310,7 +310,7 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
           parent: recordId,
           request: ids.orderLine,
           delivery: ids.deliveryLine,
-          goods: ids.item,
+          product: ids.item,
         },
       );
       const column = (name: string) =>
@@ -324,7 +324,7 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
         ).rows,
         lines: (
           await pool.query(
-            `SELECT record_id, ${link(lines + '_goods')} AS product, ${link(lines + '_delivery')} AS receipt,
+            `SELECT record_id, ${link(lines + '_product')} AS product, ${link(lines + '_delivery')} AS receipt,
         trim_scale(${column('lines_billed')})::text AS quantity FROM ${table(lines)} WHERE ${live} AND ${link(lines + '_parent')}=$4`,
             [...scope, recordId],
           )
@@ -418,7 +418,7 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
           currency: 'CAD',
           document_date: today.rows[0]!.day,
         },
-        { account },
+        { supplier: account },
       );
       await create(
         lines,
@@ -427,7 +427,7 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
           parent: other,
           request: ids.orderLine,
           delivery: ids.deliveryLine,
-          goods: anotherItem,
+          product: anotherItem,
         },
       );
       await assert.rejects(
@@ -446,7 +446,7 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
           currency: 'CAD',
           document_date: today.rows[0]!.day,
         },
-        { account: wrongSupplier },
+        { supplier: wrongSupplier },
       );
       await create(
         lines,
@@ -455,7 +455,7 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
           parent: wrongBill,
           request: ids.orderLine,
           delivery: ids.deliveryLine,
-          goods: ids.item,
+          product: ids.item,
         },
       );
       await assert.rejects(

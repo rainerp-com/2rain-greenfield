@@ -6,11 +6,14 @@ import {
 import type { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
 import {
   customPermissionBindings,
+  applyCustomizationPatches,
+  draftReceiptPayable,
+  preparePatchForRecording,
   pinCompiledPostings,
 } from '../../packages/customization/src/index.js';
 import {
   pricedChargeSetup,
-  stockBillSetup,
+  pricedReceiptSetup,
   previewReceiptCharge,
 } from './builder-incoming-match.js';
 import { rentalApplication } from './line-totals-fixture.js';
@@ -37,8 +40,17 @@ export function storedChargeInitial() {
 // Install a separate fixture with the normal issue permission so a policy
 // denial cannot stand in for the ledger's stock expense refusal.
 export function stockBillInitial() {
-  const { post, stockLines, create, attempt } = stockBillSetup('staff');
-  const proposal = create({ ...post, stockLines });
+  const { receiptSource } = pricedReceiptSetup('staffWithSupplier');
+  const draft = draftReceiptPayable(receiptSource, 'Supplier bill', {
+    account: 'northstar.app:entity.party',
+    target: 'northstar.app:entity.custom_arrivals_lines',
+    product: 'northstar.app:entity.item',
+    prefix: 'SB',
+  });
+  assert.ok(draft);
+  const proposal = preparePatchForRecording(draft);
+  const attempt = (patch: typeof proposal) =>
+    applyCustomizationPatches(receiptSource, [patch], undefined, true);
   const applied = attempt(proposal);
   assert.ok(applied.status === 'applied');
   const candidate = normalizeApplicationPackage(

@@ -153,7 +153,7 @@ const chargeFields = () => ({
 // A real priced receipt supplies the earlier delivery-to-order allocation.
 // The proposed charge stays separate until the issue and void operations
 // can own the second allocation. No progress is installed on the bill.
-export function pricedChargeSetup(
+export function pricedReceiptSetup(
   flow: 'incoming' | 'staff' | 'staffWithSupplier' = 'incoming',
 ) {
   const staff = flow !== 'incoming';
@@ -226,9 +226,16 @@ export function pricedChargeSetup(
     (staff ? ns + 'entity.custom_arrivals' : delivery) + '_lines',
   );
   assert.ok(path);
-  const { authored, revision } = pricedCharge(routed.authored, path);
+  return { receiptSource: routed.authored, path };
+}
+
+export function pricedChargeSetup(
+  flow: 'incoming' | 'staff' | 'staffWithSupplier' = 'incoming',
+) {
+  const { receiptSource, path } = pricedReceiptSetup(flow);
+  const { authored, revision } = pricedCharge(receiptSource, path);
   return {
-    receiptSource: routed.authored,
+    receiptSource,
     billDraft: supplierBill('linkOnly', path),
     authored,
     revision,
@@ -237,7 +244,7 @@ export function pricedChargeSetup(
   };
 }
 
-// Author the same posting in the compiler test and the signed-in storage test.
+// Vary individual posting inputs for the binder tests.
 export function stockBillSetup(flow: 'incoming' | 'staff' = 'incoming') {
   const { receiptSource, billDraft, revision, rule } = pricedChargeSetup(
     flow === 'staff' ? 'staffWithSupplier' : flow,
