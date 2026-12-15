@@ -116,6 +116,38 @@ test('a locked bill read waits for the earlier receipt reversal and sees its ret
           );
         }
         await bill.query('ROLLBACK');
+        // Observe lock order independently. With only the higher credit held,
+        // a blocked reader must already own the lower one. Blocker identity
+        // alone cannot distinguish which credit the reader requested first.
+        const observer = await start();
+        await db.query('BEGIN');
+        await db.query(
+          'SELECT FROM platform.stock_clearing_entitlements WHERE movement_id=$1 FOR UPDATE',
+          [ids[1]],
+        );
+        const ordered = read();
+        try {
+          await waitForBlock(
+            db,
+            'SELECT $1::int AS pid WHERE pg_backend_pid()=ANY(pg_blocking_pids($1))',
+            [observer],
+            ordered,
+            'the bill did not wait for the higher movement',
+          );
+          await assert.rejects(
+            db.query(
+              'SELECT FROM platform.stock_clearing_entitlements WHERE movement_id=$1 FOR KEY SHARE NOWAIT',
+              [ids[0]],
+            ),
+            { code: '55P03' },
+            'the bill had not locked the lower movement before waiting',
+          );
+        } finally {
+          await db.query('ROLLBACK');
+          await ordered.catch(() => undefined);
+          await bill.query('ROLLBACK');
+        }
+        assert.equal((await ordered).rowCount, 2);
         await bill.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
         await assert.rejects(
           read(),
@@ -147,7 +179,7 @@ test('a locked bill read waits for the earlier receipt reversal and sees its ret
             `SELECT $1::int AS pid WHERE $2::int=ANY(pg_blocking_pids($1)) AND NOT pg_backend_pid()=ANY(pg_blocking_pids($1))`,
             [reader, writer],
             incoming,
-            'the bill did not wait on the first movement in stock order',
+            'the bill did not wait on the real reversal',
           );
         } finally {
           await db.query('ROLLBACK');

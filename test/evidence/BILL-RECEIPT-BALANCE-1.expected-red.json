@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/bill-receipt-balance.test.ts",
           "name": "a locked bill read waits for the earlier receipt reversal and sees its retirement",
-          "expected": "the bill did not wait on the first movement in stock order"
+          "expected": "the bill had not locked the lower movement before waiting"
         }
       ]
     },
