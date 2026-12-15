@@ -100,6 +100,9 @@ export function distinctStaffReferences<T extends StaffLineReference>(
     (c) =>
       c.target &&
       c.label.trim() &&
+      // The browser honors explicit direction changes even though the
+      // comparison above removes invisible characters. Keep natural RTL.
+      !/\p{Bidi_Control}/u.test(display(c)) &&
       key(c) &&
       !duplicateTargets.has(c.target) &&
       !duplicateLabels.has(key(c)),
