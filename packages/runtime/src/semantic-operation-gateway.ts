@@ -1005,6 +1005,22 @@ export class SemanticOperationInvocationContextError extends Error {
   override readonly name = 'SemanticOperationInvocationContextError';
 }
 
+// The posting engine refused an expense against received stock. This is
+// display data only, with no operation input or confirmation grant.
+export class ReceiptCostRefusal extends Error {
+  override readonly name = 'ReceiptCostRefusal';
+  constructor(
+    reason: string,
+    readonly cost?: {
+      readonly currency: string;
+      readonly amount: string;
+      readonly lines: number;
+    },
+  ) {
+    super(reason);
+  }
+}
+
 export class SemanticOperationConfirmationRequiredError extends Error {
   readonly code = 'SEMANTIC_OPERATION_CONFIRMATION_REQUIRED' as const;
   override readonly name = 'SemanticOperationConfirmationRequiredError';

@@ -241,14 +241,14 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           product: ids.item,
         },
       );
-      const page = await visit(
+      const detail = (record: string) =>
         '/?' +
-          new URLSearchParams({
-            surface: ns + 'surface.' + name + '_detail',
-            record: parent,
-            [ns + 'parameter.' + name + '_get_legal_entity_scope']: f.company,
-          }),
-      );
+        new URLSearchParams({
+          surface: ns + 'surface.' + name + '_detail',
+          record,
+          [ns + 'parameter.' + name + '_get_legal_entity_scope']: f.company,
+        });
+      const page = await visit(detail(parent));
       assert.equal(page.status, 200, 'could not open the saved bill');
       assert.match(
         page.html,
@@ -295,6 +295,25 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       };
       const parts = await splitBill(['8', '12']);
       const swapped = await splitBill(['12', '8']);
+      const operationId = ns + 'operation.' + name + '_action_issue';
+      const attemptIssue = (recordId: string) =>
+        visit(
+          detail(recordId),
+          new URLSearchParams({
+            _csrf: csrf(handle),
+            operationId,
+            idempotencyKey: randomUUID(),
+            recordId,
+            expectedRevision: '1',
+          }),
+        );
+      const denied = await attemptIssue(parts.bill);
+      assert.doesNotMatch(
+        denied.html,
+        /of receipt cost|confirmationGrant/u,
+        'showed the cost without issue permission',
+      );
+      assert.ok(denied.status >= 400);
       // Only the published choices supply the source roles. The private
       // review is independent of the page and cannot issue the bill.
       const db = await pool.connect();
@@ -348,7 +367,72 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           /RECEIPT_ISSUE_UNAVAILABLE/u,
           'reviewed a bill before the issue grant',
         );
+        const summary = async (
+          id: string,
+          revision = 1,
+          fence = published.generation.fence,
+        ) =>
+          (
+            await db.query(
+              'SELECT platform.open_item_receipt_cost($1,$2,$3,$4,$5,$6,$7) AS detail',
+              [
+                published.generation.pointerId,
+                published.generation.releaseId,
+                fence,
+                operationId,
+                f.company,
+                id,
+                revision,
+              ],
+            )
+          ).rows[0].detail;
+        assert.equal(
+          await summary(parent),
+          null,
+          'a bill reader obtained cost without issue permission',
+        );
         await grant(ns + 'permission.' + name + '_action_issue');
+        assert.equal(
+          await summary(parent, 1, published.generation.fence + 1),
+          null,
+          'a different release generation received a cost',
+        );
+        assert.equal(
+          await summary(parent, 2),
+          null,
+          'a different draft revision received a cost',
+        );
+        assert.deepEqual(
+          await summary(parts.bill),
+          { currency: 'CAD', minorUnit: 2, amount: '2000', lines: 2 },
+          'staff cost exposed more than the checked total and count',
+        );
+        for (const permission of [
+          ns + 'permission.' + name + '_lines_read',
+          ns + 'permission.custom_arrivals_lines_read',
+          'northstar.runtime:permission.semantic-operation-boundary',
+          'northstar.runtime:permission.semantic-query-boundary',
+          'northstar.runtime:permission.legal-entity-read-scope',
+        ]) {
+          await db.query('SAVEPOINT without_access');
+          const changed = await db.query(
+            `UPDATE platform.current_policy_permission_grants SET revoked_at=now()
+             WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL`,
+            [tenantId, environmentId, permission],
+          );
+          assert.ok(changed.rowCount, 'missing test permission ' + permission);
+          assert.equal(
+            await summary(parts.bill),
+            null,
+            'disclosed receipt cost without ' + permission,
+          );
+          await db.query('ROLLBACK TO SAVEPOINT without_access');
+        }
+        assert.equal(
+          await summary(swapped.bill),
+          null,
+          'a mismatched bill showed a receipt cost',
+        );
         await assert.rejects(
           issue(),
           /RECEIPT_ISSUE_BOOKS_UNAVAILABLE/u,
@@ -512,6 +596,50 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           db.release();
         }
       }
+      // Use the real staff form after releasing the fixture's draft locks.
+      const ready = await visit(detail(parent));
+      assert.ok(
+        ready.html.includes('name="operationId" value="' + operationId + '"'),
+        'missing the staff issue action',
+      );
+      assert.doesNotMatch(ready.html, /of receipt cost/u);
+      const blocked = await attemptIssue(parts.bill);
+      assert.equal(blocked.status, 422, 'expected a stock expense refusal');
+      assert.match(
+        blocked.html,
+        /The saved 2 lines match CAD 20\.00 of receipt cost/u,
+        'the refusal lost the exact saved receipt cost',
+      );
+      assert.match(
+        blocked.html,
+        /Bill remains a draft/u,
+        'did not explain the blocked issue',
+      );
+      assert.doesNotMatch(
+        blocked.html,
+        /confirmationGrant|<form|openItemPost|accountId|movementId/u,
+        'offered confirmation or exposed private data on a refusal',
+      );
+      const invalid = await attemptIssue(swapped.bill);
+      assert.equal(invalid.status, 422);
+      assert.match(invalid.html, /Bill remains a draft/u);
+      assert.doesNotMatch(
+        invalid.html,
+        /of receipt cost|confirmationGrant/u,
+        'offered a cost on mismatched lines',
+      );
+      const posted = await pool.query(
+        `SELECT
+        (SELECT count(*)::int FROM platform.ledger_entries WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3) AS entries,
+        (SELECT count(*)::int FROM platform.bill_clearing_claims WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3) AS claims,
+        (SELECT count(*)::int FROM platform.open_item_post_dispositions WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3) AS issues`,
+        [tenantId, environmentId, f.company],
+      );
+      assert.deepEqual(
+        posted.rows,
+        [{ entries: 1, claims: 0, issues: 0 }],
+        'a refused issue changed the ledger',
+      );
     },
     {
       drafts: true,
