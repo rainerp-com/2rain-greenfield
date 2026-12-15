@@ -106434,6 +106434,25 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "bill_require_unsettled_receipt",
+      "identity_arguments": "",
+      "kind": "f",
+      "language": "plpgsql",
+      "owner": "postgres",
+      "result_type": "trigger",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.bill_require_unsettled_receipt()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ BEGIN\n  -- A line can use quantity but no cents. Only its exact stored void\n  -- (0174) releases it, regardless of the state of any other bill.\n  IF EXISTS (\n    SELECT FROM platform.bill_clearing_settlements s\n    WHERE (s.tenant_id,s.environment_id,s.company_id,s.movement_id)=\n          (NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.movement_id)\n      AND s.reversal_of IS NULL\n      AND NOT EXISTS (\n        SELECT FROM platform.bill_clearing_settlements undo\n        WHERE (undo.tenant_id,undo.environment_id,undo.company_id,undo.reversal_of)=\n              (s.tenant_id,s.environment_id,s.company_id,s.settlement_id))\n  ) THEN RAISE EXCEPTION 'billClaim.liveSettlement'; END IF;\n  RETURN NEW; END $function$\n",
+      "security_definer": false,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": false,
+      "volatility": "v",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 0,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
       "name": "bill_settlement_origin",
       "identity_arguments": "",
       "kind": "f",
@@ -122789,6 +122808,15 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "bill_require_unsettled_receipt",
+      "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
       "name": "bill_settlement_origin",
       "identity_arguments": "",
       "grantor": "postgres",
@@ -137594,6 +137622,15 @@
       "relation": "stock_clearing_entitlements",
       "name": "immutable",
       "definition": "CREATE TRIGGER immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON platform.stock_clearing_entitlements FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.inventory_document_immutable()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "stock_clearing_retirements",
+      "name": "bill_require_unsettled_receipt",
+      "definition": "CREATE TRIGGER bill_require_unsettled_receipt BEFORE INSERT ON platform.stock_clearing_retirements FOR EACH ROW EXECUTE FUNCTION north_star_internal.bill_require_unsettled_receipt()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
