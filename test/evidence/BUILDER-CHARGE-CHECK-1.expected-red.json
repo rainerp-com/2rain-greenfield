@@ -1,0 +1,384 @@
+{
+  "version": 1,
+  "packet": "BUILDER-CHARGE-CHECK-1",
+  "entries": [
+    {
+      "name": "builder-check-state",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Reject a form with an existing lifecycle.",
+      "original": "model.stateMachines.some((machine) => machine.entity.targetId === id)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted an existing lifecycle"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-issue",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Keep issuing roles on their own authorization path.",
+      "original": "model.openItems?.some((item) => item.entityId === id)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted an existing issuing role"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-company",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Require a company-owned header and lines.",
+      "original": "e.companyOwnership === 'entityOwned'",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a shared record"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-link",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Check all four required relationships.",
+      "original": "        r.required &&",
+      "replacement": "        true &&",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted an optional link"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-order",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "A draft must name a line of the order type the receipt consumed.",
+      "original": "request.targetEntity.targetId !== source.orderLineEntityId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a different order line type"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-price",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Do not accept a price role that may be missing.",
+      "original": "f.presence === 'required'",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted an optional order price"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-stored",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Do not substitute a computed price for a stored role.",
+      "original": "!model.derivedDecimals?.some((d) => d.fieldId === id)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a computed order price"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-active",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "A retired field no longer supplies a quantity.",
+      "original": "f.entity.targetId === type &&\n        f.lifecycle === 'active'",
+      "replacement": "f.entity.targetId === type &&\n        true",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a retired quantity"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-currency",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Tie the entered amount to the charge currency.",
+      "original": "money.fieldId !== currencyFieldId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted another currency"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-path",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Only read currency through the charge parent.",
+      "original": "money.via[0] !== parent.relationId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a different currency path"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-length",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Refuse additional currency hops.",
+      "original": "money.via?.length !== 1",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted an extra currency hop"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-declared",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Require a declared currency on the charge.",
+      "original": "f.fieldId === id && f.logicalType === 'currencyCode'",
+      "replacement": "f.logicalType === 'currencyCode'",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a currency without a declaration"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-rate",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Do not take the order rate from a different type.",
+      "original": "f.entity.targetId === type",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge borrowed a price from another type"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-basis",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Match on posted cost before order rate.",
+      "original": "priceBasis: 'deliveryCostElseOrder'",
+      "replacement": "priceBasis: 'order'",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "charge ignored the posted cost"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-tolerance",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Use the charge type’s own tolerance.",
+      "original": "+ '_match_tolerance'",
+      "replacement": "+ '_other_limit'",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "charge used a different type’s tolerance"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-complete",
+      "file": "packages/postgres-provider/src/stored-charge-preview.ts",
+      "claim": "Read all active owner-saved lines and enforce their combined quantity.",
+      "original": "    charge,\n    lines,\n    orderLines,",
+      "replacement": "    charge,\n    lines:'editable' in target ? lines.slice(0,1) : lines,\n    orderLines,",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "owner charge ignored the sixth unit against the same receipt"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-logical-money",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Refuse a logical money field as billed quantity.",
+      "original": "f.fieldId === id && f.logicalType !== 'decimal'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a logical money quantity"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-reported-money",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Refuse a reported money field as billed quantity.",
+      "original": "a.fieldId === id",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a reported money quantity"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-plain-price",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Refuse a monetary charge rate.",
+      "original": "!plain(unitPriceFieldId)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a monetary charge rate"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-plain-rate",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Refuse a monetary order rate.",
+      "original": "!plain(orderUnitPriceFieldId)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a monetary order rate"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-plain-unit",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Refuse a second unit on the billed quantity.",
+      "original": "f.fieldId === id && f.logicalType !== 'decimal'",
+      "replacement": "f.fieldId === id && f.logicalType === 'money'",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a second unit on the billed quantity"
+        }
+      ]
+    }
+  ]
+}

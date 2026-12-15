@@ -681,7 +681,7 @@ jobs:
         # open-item-issue-apply to shard 86, open-item-carry-in and its Customize test to
         # shard 87, ai-employee to shard 81.
         # TRAIN-9: item-flow (200 s) and learn-guide (150 s), shard 85 (81-84 are TRAIN-4/7's).
-        # LIST-SEARCH-TYPO-T1: list-search-vocabulary (300 s), shard 91; no shard had room.
+        # LIST-SEARCH-TYPO-T1: list-search-vocabulary (300 s), shard 92; no shard had room.
         shard:
           [
             1,
@@ -772,6 +772,7 @@ jobs:
             89,
             90,
             91,
+            92,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1062,6 +1063,9 @@ jobs:
       - name: Run PostgreSQL shard 91
         if: matrix.shard == 91
         run: corepack pnpm test:postgres:91
+      - name: Run PostgreSQL shard 92
+        if: matrix.shard == 92
+        run: corepack pnpm test:postgres:92
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale

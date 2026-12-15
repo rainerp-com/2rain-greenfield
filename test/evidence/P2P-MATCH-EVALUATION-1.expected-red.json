@@ -1,0 +1,312 @@
+{
+  "version": 1,
+  "packet": "P2P-MATCH-EVALUATION-1",
+  "entries": [
+    {
+      "name": "match-eval-update",
+      "claim": "Protect earlier previews against updates.",
+      "file": "db/migrations/0172_document_match_evaluations.sql",
+      "original": "BEFORE UPDATE OR DELETE OR TRUNCATE",
+      "replacement": "BEFORE DELETE OR TRUNCATE",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "match evaluation accepted UPDATE"
+        }
+      ]
+    },
+    {
+      "name": "match-eval-delete",
+      "claim": "Protect earlier previews against deletes.",
+      "file": "db/migrations/0172_document_match_evaluations.sql",
+      "original": "BEFORE UPDATE OR DELETE OR TRUNCATE",
+      "replacement": "BEFORE UPDATE OR TRUNCATE",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "match evaluation accepted DELETE"
+        }
+      ]
+    },
+    {
+      "name": "match-eval-truncate",
+      "claim": "Protect earlier previews against truncation.",
+      "file": "db/migrations/0172_document_match_evaluations.sql",
+      "original": "BEFORE UPDATE OR DELETE OR TRUNCATE",
+      "replacement": "BEFORE UPDATE OR DELETE",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "match evaluation accepted TRUNCATE"
+        }
+      ]
+    },
+    {
+      "name": "match-eval-rls",
+      "claim": "Force row security on the evaluation table.",
+      "file": "db/migrations/0172_document_match_evaluations.sql",
+      "original": "FORCE ROW LEVEL SECURITY",
+      "replacement": "NO FORCE ROW LEVEL SECURITY",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "match evaluation lost forced RLS or exposed rows to north_star_runtime"
+        }
+      ]
+    },
+    {
+      "name": "match-eval-release",
+      "claim": "Refuse a release that does not supply the active definitions.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "if (!(await holdBusinessWriteFence(client, request)))",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "match evaluation accepted an inactive release"
+        }
+      ]
+    },
+    {
+      "name": "match-eval-actor",
+      "claim": "The reader must check company membership even for a default tolerance.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "const tolerance = await readDocumentTolerance(\n    client,\n    companyId,\n    rule.toleranceSettingId,\n  );",
+      "replacement": "const tolerance = {settingId:rule.toleranceSettingId,revision:0,pricePercent:'0',lineAbsoluteMinor:null,documentAbsoluteMinor:null,absoluteCurrency:null,holdFavourable:true};",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "match evaluation accepted a nonmember"
+        }
+      ]
+    },
+    {
+      "name": "match-eval-lock",
+      "claim": "Serialize with edits to the same tolerance.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "'north_star.document_tolerance:'",
+      "replacement": "'north_star.unrelated_tolerance:'",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "a concurrent edit could replace the tolerance used for preview"
+        }
+      ]
+    },
+    {
+      "name": "match-eval-tolerance",
+      "claim": "Read the current limit instead of retaining the default.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "    tolerance,",
+      "replacement": "    tolerance: {...tolerance,pricePercent:\"0\"},",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "match evaluation ignored the live company tolerance"
+        }
+      ]
+    },
+    {
+      "name": "match-eval-posted",
+      "claim": "Keep the frozen unit cost as the comparison basis.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "unitCost: row.unit_cost,",
+      "replacement": "unitCost: \"5\",",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "match evaluation refused the exact posted price"
+        }
+      ]
+    },
+    {
+      "name": "match-eval-principal",
+      "claim": "Attribute the decision to the evaluating principal.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "nullif(current_setting('north_star.principal_id',true),'')::uuid",
+      "replacement": "gen_random_uuid()",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "committed match evaluations lost a revision, scope, source, amount or hold"
+        }
+      ]
+    },
+    {
+      "name": "match-eval-revision",
+      "claim": "Retain the revision of the proposed charge.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "      recordRevision,",
+      "replacement": "      1,",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "committed match evaluations lost a revision, scope, source, amount or hold"
+        }
+      ]
+    },
+    {
+      "name": "match-eval-setting",
+      "claim": "Record the actual tolerance revision used.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "      tolerance.revision,",
+      "replacement": "      0,",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "committed match evaluations lost a revision, scope, source, amount or hold"
+        }
+      ]
+    },
+    {
+      "name": "match-eval-price",
+      "claim": "Store the hold even if the receipt can cover the whole quantity.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "      result.outcome,",
+      "replacement": "      \"within\",",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "committed match evaluations lost a revision, scope, source, amount or hold"
+        }
+      ]
+    },
+    {
+      "name": "match-eval-digest",
+      "claim": "Retain the digest associated with each calculation.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "      result.varianceDigest,",
+      "replacement": "      \"0\".repeat(64),",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "committed match evaluations lost a revision, scope, source, amount or hold"
+        }
+      ]
+    },
+    {
+      "name": "match-eval-movement",
+      "claim": "Keep the original movement on each saved line.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "      ...line,",
+      "replacement": "      ...line, clearingMovementId:undefined,",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "committed match evaluations lost a revision, scope, source, amount or hold"
+        }
+      ]
+    },
+    {
+      "name": "match-eval-reference",
+      "claim": "Keep the delivery identity distinct from the order line.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "deliveryLineId: values[link.sourceRelation],",
+      "replacement": "deliveryLineId: values[rule.order.relationId],",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "committed match evaluations lost a revision, scope, source, amount or hold"
+        }
+      ]
+    },
+    {
+      "name": "match-eval-totals",
+      "claim": "Keep the charged and expected figures and their difference.",
+      "file": "packages/postgres-provider/src/match-evaluation.ts",
+      "original": "      String(result.expectedTotalMinor),\n      String(result.totalVarianceMinor),",
+      "replacement": "      String(result.chargedTotalMinor),\n      \"0\",",
+      "test": {
+        "files": ["test/postgres/staff-booked-inflow.test.ts"],
+        "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-booked-inflow.test.ts",
+          "name": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once",
+          "expected": "committed match evaluations lost a revision, scope, source, amount or hold"
+        }
+      ]
+    }
+  ]
+}

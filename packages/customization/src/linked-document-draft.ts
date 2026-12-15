@@ -1,3 +1,4 @@
+import { chargeColumns } from './editable-charge.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   type V6AuthoredApplicationPackage,
@@ -5,6 +6,7 @@ import {
   isOpenItemIssue,
   itemFlowsOf,
   bindOpenItems,
+  postedDeliveryPath,
   normalizeApplicationPackage,
 } from '@north-star/canonical-model';
 import {
@@ -15,6 +17,7 @@ import {
   STAFF_LINE_FORMATS,
   type StaffLineColumn,
   type StaffStockPlan,
+  distinctStaffReferences,
   type StaffLineReference,
 } from '../../canonical-model/src/record-members.js';
 import {
@@ -168,7 +171,11 @@ export function staffLineReferenceTargets(authored: unknown) {
 
 /** Only offer an unambiguous stored quantity on a company record's lines.
  * One line can feed at most one matched receipt measure. */
-export function receiptLineSource(authored: unknown, header: string) {
+export function receiptLineSource(
+  authored: unknown,
+  header: string,
+  againstSupply = false,
+) {
   const base = authored as V6AuthoredApplicationPackage;
   if (
     !isTenantId(header) ||
@@ -183,10 +190,26 @@ export function receiptLineSource(authored: unknown, header: string) {
       f.entity.targetId === line &&
       f.presence === 'required',
   );
+  // A published supply plan explicitly names its quantity. An extra
+  // decimal such as a rate must neither disqualify that plan nor become
+  // the limit on an ordinary line-only receipt.
+  const planned = againstSupply
+    ? itemFlowsOf(base).filter(
+        (flow) =>
+          flow.direction === 'supply' &&
+          base.queries.some(
+            (q) =>
+              q.queryId === flow.lineQueryId &&
+              q.sourceEntity.targetId === line,
+          ),
+      )
+    : [];
+  if (againstSupply && planned.length !== 1) return null;
   const quantities = fields.filter(
     (f) =>
       f.fieldType.kind === 'exactDecimalFieldType' &&
-      f.fieldType.precision - f.fieldType.scale <= 20,
+      f.fieldType.precision - f.fieldType.scale <= 20 &&
+      (!againstSupply || f.fieldId === planned[0]!.quantityFieldId),
   );
   // The Builder gives only the primary quantity stock precision. A
   // required auxiliary decimal (for example a rate) also fits 20 whole
@@ -520,7 +543,7 @@ export function draftLinkedDocument(
       return null;
     const line = lineTableEntityId(entity);
     const origin = matched
-      ? receiptLineSource(base, headerReference.target)
+      ? receiptLineSource(base, headerReference.target, againstSupply)
       : null;
     if (matched && !origin) return null;
     const supply =
@@ -1315,6 +1338,166 @@ function applicationDocument(
   ];
 }
 
+export interface StaffChargeChoice {
+  readonly account: string;
+  readonly target: string;
+}
+
+// An account and both source records must be readable. The staff gateway
+// also checks get and list access to both sets of lines on every request.
+export function staffChargeTargets(
+  authored: unknown,
+  readable: readonly StaffLineReference[],
+) {
+  const base = authored as V6AuthoredApplicationPackage | null;
+  if (!base?.progressLinks?.some((link) => link.referenceMatch)) return [];
+  const model = catalogDefinition(authored);
+  if (model.languageVersion !== 'v6') return [];
+  const candidates = (model.progressLinks ?? []).flatMap((link) => {
+    if (!link.referenceMatch) return [];
+    const path = postedDeliveryPath(model, link.targetLineType);
+    if (
+      !path ||
+      !isTenantId(path.orderEntityId) ||
+      !isTenantId(path.deliveryEntityId) ||
+      path.orderLineEntityId !== lineTableEntityId(path.orderEntityId) ||
+      path.deliveryLineEntityId !== lineTableEntityId(path.deliveryEntityId)
+    )
+      return [];
+    const order = readable.find((r) => r.target === path.orderEntityId);
+    const delivery = readable.find((r) => r.target === path.deliveryEntityId);
+    if (!order || !delivery) return [];
+    const queries: string[] = [];
+    for (const type of [path.orderLineEntityId, path.deliveryLineEntityId]) {
+      for (const kind of ['get', 'list'] as const) {
+        const id = type.replace(':entity.', ':query.') + '_' + kind;
+        if (
+          !model.queries.some(
+            (q) =>
+              q.queryId === id &&
+              q.lifecycle === 'active' &&
+              q.sourceEntity.targetId === type &&
+              q.queryType === kind &&
+              !('readModel' in q),
+          )
+        )
+          return [];
+        queries.push(id);
+      }
+    }
+    return [
+      {
+        target: path.deliveryLineEntityId,
+        label: delivery.label,
+        orderLabel: order.label,
+        orderLine: path.orderLineEntityId,
+        queries,
+      },
+    ];
+  });
+  return distinctStaffReferences(
+    candidates,
+    (choice) => choice.label + ' · ' + choice.orderLabel,
+  );
+}
+
+// Only create editable records. A future settlement proposal can add a
+// lifecycle after the accounting and quantity checks are enforceable.
+export function draftChargeRecord(
+  authored: unknown,
+  label: string,
+  charge: StaffChargeChoice,
+) {
+  const ns = (authored as V6AuthoredApplicationPackage | null)?.package
+    ?.namespace;
+  if (
+    !ns ||
+    !charge ||
+    typeof label !== 'string' ||
+    !label.trim() ||
+    label.length > 80
+  )
+    return null;
+  const readable = staffLineReferenceTargets(authored);
+  // A reviewer may see more types than the author. All names shown in
+  // the decision must remain distinct in the proposed catalog too.
+  const entity = recordTypeEntityId(ns, label.trim());
+  const candidate = { target: entity, label: label.trim() };
+  if (!readable.length) return null;
+  // Even headers the picker cannot link to may appear in the reviewer's
+  // workspace. Include them in the name check, never in the options.
+  const base = authored as V6AuthoredApplicationPackage;
+  const source = base as unknown as Parameters<typeof linkTarget>[0];
+  const headers = base.entities.flatMap((e) =>
+    e.label &&
+    (e.lifecycle ?? 'active') === 'active' &&
+    !isLineEntity(source, e.entityId)
+      ? [{ target: e.entityId, label: e.label }]
+      : [],
+  );
+  const catalog = distinctStaffReferences([...headers, candidate]);
+  if (!catalog.includes(candidate)) return null;
+  const allowed = new Set(catalog.map((c) => c.target));
+  const distinct = readable.filter((c) => allowed.has(c.target));
+  if (!distinct.some((c) => c.target === charge.account)) return null;
+  const pick = staffChargeTargets(authored, distinct).find(
+    (c) => c.target === charge.target,
+  );
+  if (!pick) return null;
+  const line = lineTableEntityId(entity);
+  return {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: label.trim(),
+        companyOwnership: 'entityOwned',
+        companyAccessIndex: COMPANY_ACCESS_INDEX,
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: chargeColumns.currency, type: 'currency', required: true },
+        ],
+      },
+      {
+        kind: 'addLineTable',
+        entity,
+        label: 'Lines',
+        fields: [
+          { label: 'Item', type: 'text' },
+          requiredColumn({ label: chargeColumns.amount, format: 'money' }),
+          requiredQuantity(chargeColumns.quantity),
+          requiredColumn({
+            label: chargeColumns.price,
+            format: 'exactDecimal',
+          }),
+          { label: chargeColumns.unit, type: 'text', required: true },
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity,
+        label: chargeColumns.account,
+        target: charge.account,
+        required: true,
+      },
+      {
+        kind: 'addLink',
+        entity: line,
+        label: chargeColumns.request,
+        target: pick.orderLine,
+        required: true,
+      },
+      {
+        kind: 'addLink',
+        entity: line,
+        label: chargeColumns.delivery,
+        target: pick.target,
+        required: true,
+      },
+    ],
+  };
+}
+
 export interface StaffPayableChoice {
   readonly target: string;
   readonly prefix: string;
@@ -1403,6 +1586,18 @@ export function matchesLinkedDocument(
     return false;
   const [header, link, lines, ...rest] = parsed.patch.patches;
   if (header?.kind === 'addRecordType' && link?.kind === 'addLineTable') {
+    if (lines?.kind === 'addLink' && rest[1]?.kind === 'addLink') {
+      const chargeRecord = parseCustomizationPatch(
+        draftChargeRecord(authored, header.label, {
+          account: lines.target,
+          target: rest[1].target,
+        }),
+      );
+      return (
+        chargeRecord.status === 'parsed' &&
+        isDeepStrictEqual(preparePatchForRecording(chargeRecord.patch), patch)
+      );
+    }
     const [first, next] = rest;
     if (
       first?.kind !== 'declareLifecycle' ||

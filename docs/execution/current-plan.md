@@ -87,10 +87,48 @@ received five units for CAD 20 once.
 **Balance an actual receipt and issue.** The [stock engine](packets/X9-RECEIVE-BOOKS-1.md)
 booked CAD 20 at receipt and CAD 8 of cost on issue.
 
-**Publish the first accounting receipt.** A [signed-in owner](packets/BUILDER-RECEIPT-BOOKS-1.md)
+**Publish the first accounting receipt.** Merged in [PR #315](https://github.com/rainerp-com/2rain-greenfield/pull/315) at `f9efe63e4`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49478221234). A [signed-in owner](packets/BUILDER-RECEIPT-BOOKS-1.md)
 built the matched receipt. Five units and CAD 20 cleared the supply plan and
-reconciled with the journal once. Next, match the supplier bill to that receipt
-and settle the liability.
+reconciled with the journal once.
+
+**Compare a charge with a posted amount.** The [calculation](packets/P2P-MATCH-CLEARING-1.md)
+apportions the final cent across multiple charges and checks the remaining quantity.
+
+
+**Identify the posted delivery.** The [internal read](packets/P2P-MATCH-SOURCE-1.md)
+matched the CAD 20 delivery, held a CAD 5 difference and refused a sixth unit in a test.
+
+
+**Follow the published supply plan.** The [delivery type](packets/P2P-MATCH-PATH-1.md)
+identifies the original allocation and its cost fields.
+
+**Preview issue and void.** The [proposed charge](packets/P2P-MATCH-ISSUE-PREVIEW-1.md)
+identifies the receipt limit and the existing issue and void actions. The owner can now
+receive against a plan with a rate and an amount.
+
+**Use the saved order in the price check.** The [proposed charge calculation](packets/P2P-MATCH-VALUES-1.md)
+reads the configured fields of the actual order and the posted receipt. The example charge
+remains a proposal.
+
+**Keep the price check history.** The [internal preview](packets/P2P-MATCH-EVALUATION-1.md)
+retains the line amounts, movement, decision and tolerance revision used in each calculation.
+
+**Check a stored charge.** The [internal preview](packets/P2P-MATCH-DRAFT-1.md)
+now reads the saved charge and its lines against the original receipt. Staff can correct
+the amount and get a new result. The fixture still supplies the linked bill design.
+
+
+**Design the linked charge while signed in.** The [charge form](packets/BUILDER-CHARGE-DRAFT-1.md)
+lets staff save a draft against the order and receipt.
+
+**Check a saved owner-built charge.** The [internal check](packets/BUILDER-CHARGE-CHECK-1.md)
+reads the same draft that staff saved. The posted cost determines the expected amount.
+The [account check](packets/BUILDER-CHARGE-ACCOUNT-1.md) refused the right price
+against the wrong supplier. Staff can [compare saved prices](packets/BUILDER-CHARGE-SOURCES-1.md)
+on the selected line. The [internal check](packets/BUILDER-CHARGE-BASE-1.md)
+ties the draft base to original clearing credits and separates price differences.
+Deduct prior settlements and require a fresh check at issue. Retain the stock posting refusal until the live claim and its
+reversal can be recorded.
 The accounting setup, permissions and reversal of customer payments still need owner verification.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
