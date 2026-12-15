@@ -23,6 +23,8 @@ import {
   staffLineReferenceTargets,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { applicationDocument } from '../../packages/customization/src/linked-document-draft.js';
+import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 
 type Json = Record<string, unknown>;
 const authored = JSON.parse(
@@ -495,4 +497,68 @@ test('customer credit refund cash counter stays closed to a payable debit', () =
     'CUSTOMIZE_POSTING_CONFLICT',
     'cash counter admitted on a payable debit',
   );
+});
+
+test('customer credit refund refuses a later application from an unposted credit, in one change, a later change and replay', () => {
+  const drafted = draftCustomerCreditRefund(base, 'Customer refund', choice);
+  assert.ok(drafted.status === 'drafted');
+  // A second receivable credit of the same customer type and scale; posted
+  // or not, it settles the invoice as before.
+  const second = (posted: boolean) =>
+    (
+      draftCustomerReceipt(base, 'Customer credit note', {
+        target: invoice,
+        prefix: 'CN',
+        applicationLabel: 'Credit allocation',
+      })!.patches as Json[]
+    ).filter((p) => posted || p.kind !== 'declareOpenItemPosting');
+  const note = 'northstar.app:entity.custom_customer_credit_note';
+  const extra = applicationDocument(
+    'northstar.app:entity.custom_second_refund_allocation',
+    'Second refund allocation',
+    note,
+    refund,
+    'Credit',
+    'Refund',
+  ) as Json[];
+  const unposted = { kind: 'changeSet', patches: second(false) };
+  // An unposted credit still settles the invoice as before.
+  const noteBase = apply(base, unposted);
+  assert.equal(
+    refusal(noteBase, [...(drafted.change.patches as Json[]), ...extra]),
+    'CUSTOMIZE_OPEN_ITEM_CONFLICT',
+    'refund accepted an unposted credit in the same change',
+  );
+  const refunded = apply(base, drafted.change);
+  const withNote = apply(refunded, unposted);
+  assert.equal(
+    refusal(withNote, extra),
+    'CUSTOMIZE_OPEN_ITEM_CONFLICT',
+    'refund accepted an unposted credit in a later change',
+  );
+  const chain = [
+    patch(drafted.change),
+    patch(unposted),
+    patch({ kind: 'changeSet', patches: extra }),
+  ];
+  assert.notEqual(
+    replayCustomizationPatches(base, chain).status,
+    'applied',
+    'replay accepted an unposted credit into a refund',
+  );
+  assert.equal(
+    replayCustomizationPatches(base, chain.slice(0, 2)).status,
+    'applied',
+  );
+  // A posted second credit still refunds through its own application.
+  const valid = apply(
+    apply(refunded, { kind: 'changeSet', patches: second(true) }),
+    { kind: 'changeSet', patches: extra },
+  );
+  assert.deepEqual(checkCustomerCreditRefund(valid, refund), {
+    status: 'ready',
+    refund,
+    credits: [note, receipt].sort(),
+    customer: party,
+  });
 });

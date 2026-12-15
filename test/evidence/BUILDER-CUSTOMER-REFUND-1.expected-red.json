@@ -199,6 +199,24 @@
           "expected": "cash counter admitted for a refund naming another customer type"
         }
       ]
+    },
+    {
+      "name": "refund-application-posted-source",
+      "file": "packages/customization/src/open-item-role.ts",
+      "claim": "Refuse an application from an unposted credit into a cash refund, whenever it is added.",
+      "original": "cashRefund &&",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/unit/customer-credit-refund.test.ts"],
+        "namePattern": "customer credit refund refuses a later application from an unposted credit, in one change, a later change and replay"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund.test.ts",
+          "name": "customer credit refund refuses a later application from an unposted credit, in one change, a later change and replay",
+          "expected": "refund accepted an unposted credit in the same change"
+        }
+      ]
     }
   ]
 }
