@@ -82,6 +82,7 @@ export const STAFF_STOCK_PLANS = [
   'demandAndTake',
   'demandAndTakeWithCost',
   'receive',
+  'receiveAgainstLines',
 ] as const;
 export type StaffStockPlan = (typeof STAFF_STOCK_PLANS)[number];
 export function isStaffStockPlan(value: unknown): value is StaffStockPlan {

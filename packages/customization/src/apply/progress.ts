@@ -198,6 +198,7 @@ export function countLifecycleLines(
     targetLineType: line,
     lineParentRelation: String(lineParent.relationId),
     sourceRelation: choice.sourceLink,
+    ...(choice.referenceMatch && { referenceMatch: choice.referenceMatch }),
     quantityField: choice.quantity,
     unitField: choice.unit,
     applyTransition: String(apply.transitionId),

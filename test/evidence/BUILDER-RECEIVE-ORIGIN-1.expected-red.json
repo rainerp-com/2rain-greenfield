@@ -1,0 +1,312 @@
+{
+  "version": 1,
+  "packet": "BUILDER-RECEIVE-ORIGIN-1",
+  "entries": [
+    {
+      "name": "inflow-origin-menu",
+      "claim": "Offer the matched option separately from independent receiving.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "plans.includes('receiveAgainstLines')",
+      "replacement": "false",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder carries a receipt against source lines through both signed decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder carries a receipt against source lines through both signed decisions",
+          "expected": "missing the matched receipt choice"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-hold",
+      "claim": "Tell the owner when the hold can be released.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "Reopen releases the hold before posting.",
+      "replacement": "Reopen later.",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder carries a receipt against source lines through both signed decisions"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder carries a receipt against source lines through both signed decisions",
+          "expected": "the receipt omitted the source line hold or release"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-floor",
+      "claim": "Pin the operation reader that checks the match.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "declared.push(PROGRESS_REFERENCE_MATCH_OPERATION_READER);",
+      "replacement": "declared.push(PROGRESS_CHAIN_OPERATION_READER);",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed stock holds match the selected source line before posting"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed stock holds match the selected source line before posting",
+          "expected": "matched stock needs reader 124"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-item",
+      "claim": "Match the counted item to the posting role.",
+      "file": "packages/canonical-model/src/progress.ts",
+      "original": "block.roles.item !== match.targetReference",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed stock holds match the selected source line before posting"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed stock holds match the selected source line before posting",
+          "expected": "receipt changed its counted item"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-costobject",
+      "claim": "Match the counted costObject to the posting role.",
+      "file": "packages/canonical-model/src/progress.ts",
+      "original": "block.roles.costObject !== match.headerRelation",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed stock holds match the selected source line before posting"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed stock holds match the selected source line before posting",
+          "expected": "receipt changed its counted costObject"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-quantity",
+      "claim": "Match the counted quantity to the posting role.",
+      "file": "packages/canonical-model/src/progress.ts",
+      "original": "block.roles.quantity !== link.quantityField",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed stock holds match the selected source line before posting"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed stock holds match the selected source line before posting",
+          "expected": "receipt changed its counted quantity"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-unit",
+      "claim": "Match the counted unit to the posting role.",
+      "file": "packages/canonical-model/src/progress.ts",
+      "original": "block.roles.unit !== link.unitField",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed stock holds match the selected source line before posting"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed stock holds match the selected source line before posting",
+          "expected": "receipt changed its counted unit"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-column",
+      "claim": "Verify the source reference physical column.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "field.physicalName !== column ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed stock holds match the selected source line before posting"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed stock holds match the selected source line before posting",
+          "expected": "receipt accepted a changed source reference column"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-chain",
+      "claim": "Do not treat a ready hold as a posted event.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "link.referenceMatch ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed stock holds match the selected source line before posting"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed stock holds match the selected source line before posting",
+          "expected": "a held line was offered as confirmed progress"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-duplicate",
+      "claim": "Keep a second allowance off the same source line.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "l.referenceMatch &&",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed stock holds match the selected source line before posting"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed stock holds match the selected source line before posting",
+          "expected": "offered a second allowance on the same line"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-parent",
+      "claim": "Compare the chosen company record with the allocated parent.",
+      "file": "db/migrations/0167_progress_reference_match.sql",
+      "original": "h.%I=a.source_parent_id",
+      "replacement": "h.%I IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/staff-fresh-inflow.test.ts"],
+        "namePattern": "a signed-in receipt matches its source header and item and reserves only the original line quantity"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-fresh-inflow.test.ts",
+          "name": "a signed-in receipt matches its source header and item and reserves only the original line quantity",
+          "expected": "a receipt counted against another source header"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-subject",
+      "claim": "Compare the actual reference on the two locked lines.",
+      "file": "db/migrations/0167_progress_reference_match.sql",
+      "original": "l.%I=s.%I",
+      "replacement": "(l.%I IS NOT NULL AND s.%I IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/staff-fresh-inflow.test.ts"],
+        "namePattern": "a signed-in receipt matches its source header and item and reserves only the original line quantity"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-fresh-inflow.test.ts",
+          "name": "a signed-in receipt matches its source header and item and reserves only the original line quantity",
+          "expected": "a receipt counted another item against the source line"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-access",
+      "claim": "Check permission on the original lines before offering the choice.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "originReadable = false;",
+      "replacement": "originReadable = true;",
+      "test": {
+        "files": ["test/postgres/staff-fresh-inflow.test.ts"],
+        "namePattern": "a signed-in receipt matches its source header and item and reserves only the original line quantity"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-fresh-inflow.test.ts",
+          "name": "a signed-in receipt matches its source header and item and reserves only the original line quantity",
+          "expected": "owner could bind a receipt without the source line grant"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-submit",
+      "claim": "Check line permission again on a submitted choice.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "target.document?.stock === 'receiveAgainstLines' && !originReadable",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-fresh-inflow.test.ts"],
+        "namePattern": "a signed-in receipt matches its source header and item and reserves only the original line quantity"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-fresh-inflow.test.ts",
+          "name": "a signed-in receipt matches its source header and item and reserves only the original line quantity",
+          "expected": "owner bypassed the source line grant on submit"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-primary",
+      "claim": "Do not use an auxiliary rate as a receipt limit on a record without a plan.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "primary.fieldType.precision !== stockPrecision.precision ||\n    primary.fieldType.scale !== stockPrecision.scale ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed stock holds never use a rate or a different planned quantity as the receipt limit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed stock holds never use a rate or a different planned quantity as the receipt limit",
+          "expected": "a rate became the cap without a plan"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-planned",
+      "claim": "Match the quantity on the source plan.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "flow.quantityFieldId !== quantity &&",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed stock holds never use a rate or a different planned quantity as the receipt limit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed stock holds never use a rate or a different planned quantity as the receipt limit",
+          "expected": "a mismatched planned quantity was allowed"
+        }
+      ]
+    },
+    {
+      "name": "inflow-origin-ambiguous",
+      "claim": "Do not infer a limit from several decimal fields.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "quantities.length !== 1 ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "signed stock holds never use a rate or a different planned quantity as the receipt limit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "signed stock holds never use a rate or a different planned quantity as the receipt limit",
+          "expected": "ambiguous decimal columns were allowed"
+        }
+      ]
+    }
+  ]
+}

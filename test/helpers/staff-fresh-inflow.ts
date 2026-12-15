@@ -20,7 +20,11 @@ const action = receipt + '_action_receive_stock';
 
 // Both documents come from the signed-in builder. The first supplies an
 // owner-defined company record for the second document's cost object.
-export async function staffFreshInflow(f: BrowserStaffFixture) {
+export async function staffFreshInflow(
+  f: BrowserStaffFixture,
+  againstLines = false,
+) {
+  const mode = againstLines ? 'receiveAgainstLines' : 'receive';
   const {
     active,
     visit,
@@ -52,9 +56,10 @@ export async function staffFreshInflow(f: BrowserStaffFixture) {
       'no preview for ' + form.get('previewLabel'),
     );
     const switched = async () => {
-      if (form.get('previewStock') !== 'receive') return;
+      if (form.get('previewStock') !== mode) return;
       const plain = new URLSearchParams(form);
-      plain.delete('previewStock');
+      if (againstLines) plain.set('previewStock', 'receive');
+      else plain.delete('previewStock');
       assert.equal(
         (await visit(builder, plain)).status,
         409,
@@ -100,9 +105,12 @@ export async function staffFreshInflow(f: BrowserStaffFixture) {
     return planGrant(f, model.permissions);
   };
 
-  const authorize = await publish(
-    await proposal('Source requests', 'Requested'),
-  );
+  const requests = await proposal('Source requests', 'Requested');
+  if (againstLines) {
+    requests.set('previewColumn1', 'Unit');
+    requests.set('previewFormat1', 'shortCode');
+  }
+  const authorize = await publish(requests);
   const arrival = await proposal('Arrivals', 'Arrived');
   arrival.set('previewHeaderLink', ns + 'entity.' + source);
   arrival.set('previewHeaderLinkLabel', 'Source');
@@ -124,10 +132,36 @@ export async function staffFreshInflow(f: BrowserStaffFixture) {
     available.html.includes('value="receive"'),
     'signed-in owner could not choose to receive stock',
   );
-  arrival.set('previewStock', 'receive');
+  if (againstLines) {
+    const option = 'value="receiveAgainstLines"';
+    assert.ok(
+      !available.html.includes(option),
+      'owner could bind a receipt without the source line grant',
+    );
+    const forced = new URLSearchParams(arrival);
+    forced.set('previewStock', mode);
+    assert.equal(
+      (await visit(builder, forced)).status,
+      422,
+      'owner bypassed the source line grant on submit',
+    );
+    await authorize(ns + 'permission.' + source + '_lines_read');
+    arrival.set(
+      'previewBase',
+      field((await visit(builder)).html, 'previewBase'),
+    );
+    assert.ok(
+      (await visit(builder, arrival)).html.includes(option),
+      'the line grant did not enable matched receipts',
+    );
+  }
+  arrival.set('previewStock', mode);
   const grant = await publish(arrival);
   for (const permission of [
     source + '_create',
+    ...(againstLines
+      ? [source + '_lines_create', receipt + '_action_reopen']
+      : []),
     receipt + '_create',
     receipt + '_read',
     receipt + '_action_mark_ready',
@@ -144,31 +178,119 @@ export async function staffFreshInflow(f: BrowserStaffFixture) {
     { name: 'Request 1' },
     { location: f.locationId },
   );
-  const recordId = randomUUID();
+  const sourceLine = againstLines
+    ? await create(
+        source + '_lines',
+        {
+          description: 'First request line',
+          line_number: '1',
+          requested: '5',
+          unit: 'EA',
+        },
+        { parent: origin, product: item },
+      )
+    : undefined;
   // Prior UTC day at noon stays inside the posting window and avoids
   // any gap or fold in the company's Edmonton business calendar.
   const day = new Date();
   day.setUTCDate(day.getUTCDate() - 1);
-  await invoke(receipt + '_create', {
-    recordId,
-    legalEntityId: f.company,
-    values: {
-      [ns + 'field.' + receipt + '_name']: 'First delivery',
-      [ns + 'field.' + receipt + '_received_at']: {
-        schemaVersion: 'northstar.date-time-value/v1',
-        civil: day.toISOString().slice(0, 10) + 'T12:00',
+  const draft = async (parent: string, product: string, quantity: string) => {
+    const recordId = randomUUID();
+    await invoke(receipt + '_create', {
+      recordId,
+      legalEntityId: f.company,
+      values: {
+        [ns + 'field.' + receipt + '_name']: 'First delivery',
+        [ns + 'field.' + receipt + '_received_at']: {
+          schemaVersion: 'northstar.date-time-value/v1',
+          civil: day.toISOString().slice(0, 10) + 'T12:00',
+        },
       },
-    },
-    relations: {
-      [ns + 'relation.' + receipt + '_location']: f.locationId,
-      [ns + 'relation.' + receipt + '_source']: origin,
-    },
+      relations: {
+        [ns + 'relation.' + receipt + '_location']: f.locationId,
+        [ns + 'relation.' + receipt + '_source']: parent,
+      },
+    });
+    const lineId = await create(
+      line,
+      {
+        description: 'First batch',
+        line_number: '1',
+        arrived: quantity,
+        unit: 'EA',
+      },
+      {
+        parent: recordId,
+        product,
+        stock_location: f.locationId,
+        ...(sourceLine && { origin: sourceLine }),
+      },
+    );
+    return { recordId, lineId };
+  };
+  const ready = (recordId: string, expectedRevision = 1) =>
+    invoke(receipt + '_action_mark_ready', { recordId, expectedRevision });
+  const allocated = async () =>
+    (
+      await pool.query(
+        `SELECT source_parent_id,source_line_id,target_header_id,target_line_id,
+        trim_scale(quantity)::text AS quantity, unit_id
+       FROM platform.progress_allocations
+       WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3 AND measure_id=$4
+       ORDER BY header_revision`,
+        [tenantId, environmentId, f.company, ns + 'measure.' + receipt],
+      )
+    ).rows;
+  if (sourceLine) {
+    const other = await create(
+      source,
+      { name: 'Request 2' },
+      { location: f.locationId },
+    );
+    const anotherItem = randomUUID();
+    await invoke('item_create', {
+      recordId: anotherItem,
+      values: {
+        [ns + 'field.item_sku']: 'PART-AX20',
+        [ns + 'field.item_name']: 'Second kit',
+        [ns + 'field.item_base_unit']: 'EA',
+        [ns + 'field.item_inventory_policy']:
+          ns + 'option.item_inventory_policy_stocked',
+      },
+      relations: {},
+    });
+    // Each draft differs on only one reference. The linked line is valid
+    // in this company, has the same unit and still has room for five.
+    await assert.rejects(
+      ready((await draft(other, item, '1')).recordId),
+      { code: 'PROGRESS_ENDPOINT_UNAVAILABLE' },
+      'a receipt counted against another source header',
+    );
+    await assert.rejects(
+      ready((await draft(origin, anotherItem, '1')).recordId),
+      { code: 'PROGRESS_ENDPOINT_UNAVAILABLE' },
+      'a receipt counted another item against the source line',
+    );
+    await assert.rejects(
+      ready((await draft(origin, item, '6')).recordId),
+      { code: 'PROGRESS_QUANTITY_EXCEEDED' },
+      'a receipt exceeded the source quantity',
+    );
+    assert.deepEqual(
+      await allocated(),
+      [],
+      'a refused receipt left a quantity allocation',
+    );
+  }
+  const { recordId, lineId } = await draft(origin, item, '4');
+  const allocation = (quantity: string) => ({
+    source_parent_id: origin,
+    source_line_id: sourceLine,
+    target_header_id: recordId,
+    target_line_id: lineId,
+    quantity,
+    unit_id: 'EA',
   });
-  const lineId = await create(
-    line,
-    { description: 'First batch', line_number: '1', arrived: '4', unit: 'EA' },
-    { parent: recordId, product: item, stock_location: f.locationId },
-  );
   const edit = (expectedRevision: number, quantity: string) =>
     invoke(line + '_update', {
       recordId: lineId,
@@ -191,10 +313,34 @@ export async function staffFreshInflow(f: BrowserStaffFixture) {
   );
   // Use the same editor with a current revision after posting.
   await edit(1, '5');
-  await invoke(receipt + '_action_mark_ready', {
-    recordId,
-    expectedRevision: 1,
-  });
+  await ready(recordId);
+  const reopen = (expectedRevision: number) =>
+    invoke(receipt + '_action_reopen', { recordId, expectedRevision });
+  const holds = [allocation('5'), allocation('-5'), allocation('5')];
+  if (sourceLine) {
+    assert.deepEqual(
+      await allocated(),
+      holds.slice(0, 1),
+      'ready did not reserve the source line',
+    );
+    await assert.rejects(
+      ready((await draft(origin, item, '1')).recordId),
+      { code: 'PROGRESS_QUANTITY_EXCEEDED' },
+      'two ready receipts could spend the same quantity',
+    );
+    await reopen(2);
+    assert.deepEqual(
+      await allocated(),
+      holds.slice(0, 2),
+      'reopening did not release the reserved quantity',
+    );
+    await ready(recordId, 3);
+    assert.deepEqual(
+      await allocated(),
+      holds,
+      'marking ready again lost the source line',
+    );
+  }
   const { entry, operationGateway, operationMediation, queryGateway } =
     await staffDocumentGateway(f, handle);
   const operationId = ns + 'operation.' + action;
@@ -282,6 +428,24 @@ export async function staffFreshInflow(f: BrowserStaffFixture) {
     { code: 'MODULE_OPERATION_PRECONDITION_REFUSED' },
     'a received line remained editable',
   );
+  if (sourceLine) {
+    assert.ok(first.readBack);
+    await assert.rejects(
+      reopen(first.readBack.revision),
+      { code: 'MODULE_OPERATION_PRECONDITION_REFUSED' },
+      'received stock released its source allocation',
+    );
+    await assert.rejects(
+      ready((await draft(origin, item, '1')).recordId),
+      { code: 'PROGRESS_QUANTITY_EXCEEDED' },
+      'a posted receipt could spend the same source twice',
+    );
+    assert.deepEqual(
+      await allocated(),
+      holds,
+      'posting or retrying changed the quantity already held',
+    );
+  }
   await onHand(5);
   const values = await entry.run({}, (view) => {
     const query = registeredSemanticQueryFromPinnedView(

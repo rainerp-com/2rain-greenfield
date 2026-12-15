@@ -130,6 +130,13 @@ const declareLifecycle = z.strictObject({
   progress: z
     .strictObject({
       sourceLink: canonicalId,
+      referenceMatch: z
+        .strictObject({
+          headerRelation: canonicalId,
+          sourceReference: canonicalId,
+          targetReference: canonicalId,
+        })
+        .optional(),
       quantity: canonicalId,
       unit: canonicalId,
       apply: label,
