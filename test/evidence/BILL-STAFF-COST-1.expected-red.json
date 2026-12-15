@@ -6,7 +6,7 @@
       "name": "staff-cost-issue",
       "file": "db/migrations/0178_staff_receipt_cost.sql",
       "claim": "Require permission to issue the saved bill.",
-      "original": "north_star_internal.bill_cost_authorized(company,op,catalog,source_type,operations)",
+      "original": "north_star_internal.bill_cost_authorized(company,op,catalog,source_type,operations,\n      north_star_internal.inventory_stock_plan(t,e,released))",
       "replacement": "true",
       "test": {
         "files": ["test/postgres/staff-receipt-payable.test.ts"],
@@ -287,6 +287,60 @@
           "file": "test/postgres/staff-receipt-payable.test.ts",
           "name": "a signed-in owner publishes a payable against an existing priced receipt",
           "expected": "accepted a receipt read restricted to an operation"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-unit-price",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Require visibility of the receipt unit cost.",
+      "original": "jsonb_build_object('fieldId',receipt#>>'{roles,unitCost}'),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "revealed a receipt price hidden by selections"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-amount",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Require visibility of the bill amount.",
+      "original": "jsonb_build_object('fieldId',item#>>'{lines,amountFieldId}'),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "revealed a bill field hidden by selections"
+        }
+      ]
+    },
+    {
+      "name": "staff-cost-quantity",
+      "file": "db/migrations/0178_staff_receipt_cost.sql",
+      "claim": "Require visibility of the billed quantity.",
+      "original": ",\n            jsonb_build_object('fieldId',item#>>'{posting,counterRole,stockLines,quantityFieldId}')",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "revealed a bill field hidden by selections"
         }
       ]
     }
