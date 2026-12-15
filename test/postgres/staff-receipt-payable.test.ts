@@ -6,6 +6,7 @@ import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composi
 import { reviewReceiptIssue } from '../../packages/postgres-provider/src/receipt-issue-review.js';
 import { recheckStoredPayable } from '../../packages/postgres-provider/src/stored-charge-preview.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
+import { lowerQueryPredicate } from '../../packages/compiler/src/predicate-lowering.js';
 import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
 import { publishInflowDesign } from '../helpers/staff-fresh-inflow.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
@@ -28,6 +29,8 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
     comparison.orderAccountRelationId + '|' + comparison.orderUnitPriceFieldId;
   const account = ns + 'entity.party';
   const product = ns + 'entity.item';
+  let filterReceipts = false;
+  let permittedHeader = false;
   await withStaffBrowser(
     async (f) => {
       const session = await planningSession(f);
@@ -399,19 +402,27 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         const access = await db.query(
           `WITH live AS (
             SELECT o AS op, north_star_internal.ledger_release_projection(
+              $1,'northstar.compiler:projection-family.operation-catalog')->'operations' AS ops,
+              north_star_internal.ledger_release_projection(
               $1,'northstar.compiler:projection-family.query-catalog') AS catalog
             FROM jsonb_array_elements(north_star_internal.ledger_release_projection(
               $1,'northstar.compiler:projection-family.operation-catalog')->'operations') o
             WHERE o->>'operationId'=$2
           )
           SELECT
-            north_star_internal.bill_cost_authorized($3,op,catalog,$4) AS allowed,
-            north_star_internal.bill_cost_authorized($3,op || '{"excludedRoleKeys":["staff-owner"]}'::jsonb,catalog,$4) AS excluded,
-            north_star_internal.bill_cost_authorized($3,op || '{"readBackQueryId":"other"}'::jsonb,catalog,$4) AS other,
+            north_star_internal.bill_cost_authorized($3,op,catalog,$4,ops) AS allowed,
+            north_star_internal.bill_cost_authorized($3,op || '{"excludedRoleKeys":["staff-owner"]}'::jsonb,catalog,$4,ops) AS excluded,
+            north_star_internal.bill_cost_authorized($3,op || '{"readBackQueryId":"other"}'::jsonb,catalog,$4,ops) AS other,
             north_star_internal.bill_cost_authorized($3,op,
               jsonb_build_object('queries',(SELECT jsonb_agg(CASE WHEN q->>'sourceEntityId'=$4
                 THEN jsonb_set(q,'{filter,value}','false'::jsonb) ELSE q END)
-                FROM jsonb_array_elements(catalog->'queries') q)), $4) AS disabled
+                FROM jsonb_array_elements(catalog->'queries') q)), $4,ops) AS disabled,
+            north_star_internal.bill_cost_authorized($3,op,catalog,$4,
+              ops || (SELECT jsonb_agg(op || jsonb_build_object(
+                'operationId','another','permissionId',q->>'permissionId',
+                'excludedRoleKeys',jsonb_build_array('another-role')))
+                FROM jsonb_array_elements(catalog->'queries') q
+                WHERE q->>'sourceEntityId'=$4 AND q->>'queryType'='get')) AS shared
           FROM live`,
           [
             published.generation.releaseId,
@@ -440,6 +451,11 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           access.rows[0].disabled,
           false,
           'accepted a disabled receipt line read',
+        );
+        assert.equal(
+          access.rows[0].shared,
+          false,
+          'accepted a receipt read restricted to an operation',
         );
         assert.equal(
           await summary(parent, 1, published.generation.fence + 1),
@@ -683,6 +699,20 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         /confirmationGrant|<form|openItemPost|accountId|movementId/u,
         'offered confirmation or exposed private data on a refusal',
       );
+      filterReceipts = true;
+      const restricted = await attemptIssue(parts.bill);
+      filterReceipts = false;
+      assert.equal(restricted.status, 422);
+      assert.ok(
+        permittedHeader,
+        'did not read the visible bill through the narrowed listener',
+      );
+      assert.match(restricted.html, /Bill remains a draft/u);
+      assert.doesNotMatch(
+        restricted.html,
+        /of receipt cost|confirmationGrant/u,
+        'exposed a cost under live line filtering',
+      );
       const invalid = await attemptIssue(swapped.bill);
       assert.equal(invalid.status, 422);
       assert.match(invalid.html, /Bill remains a draft/u);
@@ -826,6 +856,29 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
     },
     {
       drafts: true,
+      filteredListener: {
+        active: () => filterReceipts,
+        policy: {
+          async narrow({ definition }) {
+            const entityId = definition.sourceEntityId;
+            if (entityId === ns + 'entity.' + name) permittedHeader = true;
+            const filter = {
+              schemaVersion: 'v6',
+              kind: 'booleanPredicate',
+              value: entityId !== ns + 'entity.custom_arrivals_lines',
+            } as const;
+            return {
+              filter,
+              filterPlan: lowerQueryPredicate(
+                filter as never,
+                entityId,
+                { fields: [] } as never,
+                { entities: [{ entityId, columns: [], indexes: [] }] } as never,
+              ),
+            };
+          },
+        },
+      },
     },
   );
 });
