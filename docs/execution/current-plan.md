@@ -68,9 +68,12 @@ enforced 10 confirmed less 2 returned less 5 used, leaving 3 available.
 **Receive stock without an earlier issue.** Merged in [PR #310](https://github.com/rainerp-com/2rain-greenfield/pull/310) at `82d722b03`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49430280183). The [declared receipt](packets/X9-RECEIVE-1.md)
 put five units into empty stock and left them unvalued.
 
-**Publish an unpriced receipt.** A [signed-in owner](packets/BUILDER-RECEIVE-1.md)
-created the source and receipt types. Staff added five units to empty stock. Next, bind the
-incoming quantity to the actual source line and enforce its remaining amount.
+**Publish an unpriced receipt.** Merged in [PR #311](https://github.com/rainerp-com/2rain-greenfield/pull/311) at `a58fb3df2`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49439645080). A [signed-in owner](packets/BUILDER-RECEIVE-1.md)
+created the source and receipt types. Staff added five units to empty stock.
+
+**Match the source line.** An [owner-created receipt](packets/BUILDER-RECEIVE-ORIGIN-1.md)
+held and received the original five units. Next, reduce the open supply figure when
+staff confirm receipt. Keep the entire outstanding quantity visible while the receipt is only ready.
 The accounting setup, permissions and reversal of customer payments still need owner verification.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
