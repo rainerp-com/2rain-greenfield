@@ -127,6 +127,7 @@ export async function withStaffBrowser<T>(
   options: {
     drafts?: boolean;
     beforeSwap?: () => void;
+    onWriterError?: (message: string) => void;
     onDraftRefusal?: (
       outcome: Exclude<DraftOutcome, { status: 'drafted' }>,
     ) => void;
@@ -344,7 +345,17 @@ export async function withStaffBrowser<T>(
           let saved: Extract<DraftOutcome, { status: 'drafted' }> | undefined;
           draftStaffPreview = async (...args) => {
             await review?.beforeWriter?.('save');
-            const result = await writer.service.draftStaffPreview(...args);
+            const result = await writer.service
+              .draftStaffPreview(...args)
+              .catch((error: unknown) => {
+                options.onWriterError?.(
+                  error instanceof Error
+                    ? (error.stack?.split('\n').slice(0, 5).join(' ') ??
+                        error.name)
+                    : 'draft error',
+                );
+                throw error;
+              });
             if (result.status === 'drafted') saved ??= result;
             else options.onDraftRefusal?.(result);
             return result;

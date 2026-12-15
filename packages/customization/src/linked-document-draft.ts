@@ -1345,6 +1345,25 @@ export interface StaffChargeChoice {
   readonly target: string;
 }
 
+function missingOrderAccount(
+  model: ReturnType<typeof catalogDefinition>,
+  path: { readonly orderEntityId: string },
+  account: string,
+) {
+  return (
+    account === model.package.namespace + ':entity.location' ||
+    !model.relations.some(
+      (r) =>
+        r.sourceEntity.targetId === path.orderEntityId &&
+        r.targetEntity.targetId === account &&
+        r.lifecycle === 'active' &&
+        r.required &&
+        r.cardinality === 'manyToOne' &&
+        r.ownership === 'reference',
+    )
+  );
+}
+
 // An account and both source records must be readable. The staff gateway
 // also checks get and list access to both sets of lines on every request.
 export function staffChargeTargets(
@@ -1401,19 +1420,7 @@ export function staffChargeTargets(
         orderLine: path.orderLineEntityId,
         suppliers: product
           ? readable
-              .filter(
-                ({ target }) =>
-                  target !== model.package.namespace + ':entity.location' &&
-                  model.relations.some(
-                    (r) =>
-                      r.sourceEntity.targetId === path.orderEntityId &&
-                      r.targetEntity.targetId === target &&
-                      r.lifecycle === 'active' &&
-                      r.required &&
-                      r.cardinality === 'manyToOne' &&
-                      r.ownership === 'reference',
-                  ),
-              )
+              .filter(({ target }) => !missingOrderAccount(model, path, target))
               .map((r) => r.target)
           : [],
         ...(product && { product: product.target }),
@@ -1558,20 +1565,7 @@ export function draftReceiptPayable(
   if (!charge) return null;
   const model = catalogDefinition(authored);
   const path = postedDeliveryPath(model, choice.target);
-  if (
-    !path ||
-    choice.account === model.package.namespace + ':entity.location' ||
-    !model.relations.some(
-      (r) =>
-        r.sourceEntity.targetId === path.orderEntityId &&
-        r.targetEntity.targetId === choice.account &&
-        r.lifecycle === 'active' &&
-        r.required &&
-        r.cardinality === 'manyToOne' &&
-        r.ownership === 'reference',
-    )
-  )
-    return null;
+  if (!path || missingOrderAccount(model, path, choice.account)) return null;
 
   const entity = recordTypeEntityId(model.package.namespace, label.trim());
   const line = lineTableEntityId(entity);
@@ -1725,8 +1719,6 @@ export function matchesLinkedDocument(
     );
   }
   if (header?.kind === 'addRecordType' && link?.kind === 'declareLifecycle') {
-    // The expense proposal starts with a lined debit, then an entered
-    // credit and their allocation. Derive both posting pins independently.
     if (lines?.kind === 'addLineTable') {
       // Rebuild the entire receipt payable from the named choices. No
       // posting mappings or compiled pins are trusted from the proposal.
@@ -1752,6 +1744,7 @@ export function matchesLinkedDocument(
           )
         );
       }
+      // Expense settlements also include the payment and allocation.
       const [supplier, bill, , payment, , , credit, , allocation] = rest;
       if (
         supplier?.kind !== 'addLink' ||

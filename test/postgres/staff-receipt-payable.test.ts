@@ -38,6 +38,9 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         tenantId,
         environmentId,
       } = await planningSession(f);
+      review.beforeWriter = async (phase) => {
+        refusal = phase;
+      };
       const before = await active();
       const supplier = await (
         await staffStockCommands(f, handle)
@@ -83,7 +86,11 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         'changed prefix after preview',
       );
       const saved = await visit(builder, form);
-      assert.equal(saved.status, 200, 'receipt bill save refused ' + refusal);
+      assert.equal(
+        saved.status,
+        200,
+        'receipt bill save refused ' + refusal + ' saved=' + !!review.saved(),
+      );
       const token = field(saved.html, 'previewReview');
       form.delete('previewSave');
       form.set('previewReview', token);
@@ -166,6 +173,9 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
     },
     {
       drafts: true,
+      onWriterError(message) {
+        refusal = message.slice(0, 850);
+      },
       onDraftRefusal(result) {
         refusal = JSON.stringify(result).slice(0, 900);
       },
