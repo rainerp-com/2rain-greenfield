@@ -2287,6 +2287,110 @@ test('a receipt payable draft composes priced lines and the guarded payable with
   );
   assert.ok(model.languageVersion === 'v6');
   const bill = ns + 'entity.custom_stock_costs';
+  const source = {
+    entityId: bill,
+    orderUnitPriceFieldId:
+      ns + 'field.custom_incoming_requests_lines_unit_rate',
+    orderAccountRelationId: ns + 'relation.custom_incoming_requests_supplier',
+  };
+  const terms = customization.receiptPayableTerms(model, source);
+  assert.ok(terms, 'the published payable lacked a comparison');
+  assert.equal(
+    terms.rule.matchId,
+    ns + 'match.custom_stock_costs',
+    'the comparison used a different identity',
+  );
+  assert.equal(
+    terms.rule.toleranceSettingId,
+    ns + 'setting.custom_stock_costs_match_tolerance',
+    'the wrong tolerance setting was selected',
+  );
+  assert.equal(
+    terms.rule.deciderPermissionId,
+    ns + 'permission.custom_stock_costs_action_issue',
+    'the comparison used a different decision permission',
+  );
+  assert.equal(
+    terms.account.charge,
+    ns + 'relation.custom_stock_costs_supplier',
+  );
+  assert.equal(terms.account.order, source.orderAccountRelationId);
+  assert.equal(
+    terms.productRelationId,
+    ns + 'relation.custom_stock_costs_lines_product',
+  );
+  assert.equal(terms.rule.order.unitPriceFieldId, source.orderUnitPriceFieldId);
+  assert.equal(
+    terms.rule.line.unitPriceFieldId,
+    ns + 'field.custom_stock_costs_lines_price',
+  );
+  assert.equal(
+    customization.editableChargeTerms(model, source),
+    null,
+    'the payable became a plain charge',
+  );
+  assert.equal(
+    customization.receiptPayableTerms(model, {
+      ...source,
+      orderAccountRelationId: terms.account.charge,
+    }),
+    null,
+    'accepted a bill reference as the order supplier',
+  );
+  assert.equal(
+    customization.receiptPayableTerms(model, {
+      ...source,
+      orderUnitPriceFieldId: terms.rule.order.quantityFieldId,
+    }),
+    null,
+    'accepted ordered quantity as the rate',
+  );
+  assert.equal(
+    customization.receiptPayableTerms(model, {
+      ...source,
+      orderUnitPriceFieldId: ns + 'field.custom_incoming_requests_lines_amount',
+    }),
+    null,
+    'accepted the amount as the rate',
+  );
+  assert.equal(
+    customization.chargeSourceView(model, bill)?.terms.account.order,
+    source.orderAccountRelationId,
+    'the unambiguous payable lacked its saved price comparison',
+  );
+  const rate = model.fields.find(
+    (f) => f.fieldId === source.orderUnitPriceFieldId,
+  );
+  assert.ok(rate);
+  const extra = {
+    ...rate,
+    fieldId: CanonicalIdSchema.parse(
+      ns + 'field.custom_incoming_requests_lines_other_rate',
+    ),
+  };
+  const ambiguous = { ...model, fields: [...model.fields, extra] };
+  assert.equal(
+    customization.chargeSourceView(ambiguous, bill),
+    null,
+    'a payable guessed between two rates',
+  );
+  assert.equal(
+    customization.receiptPayableTerms(ambiguous, {
+      ...source,
+      orderUnitPriceFieldId: extra.fieldId,
+    })?.rule.order.unitPriceFieldId,
+    extra.fieldId,
+    'the explicitly selected rate was ignored',
+  );
+  assert.equal(
+    customization.receiptPayableTerms(
+      { ...model, openItemPostings: [] },
+      source,
+    ),
+    null,
+    'accepted a bill without the stock binding',
+  );
+
   const posting = model.openItemPostings?.find(
     (p) => p.openItemEntityId === bill,
   );

@@ -5,7 +5,6 @@ import { recheckStoredPayable } from '../../packages/postgres-provider/src/store
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
 import { publishInflowDesign } from '../helpers/staff-fresh-inflow.js';
-import { previewReceiptCharge } from '../helpers/builder-incoming-match.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   planGrant,
@@ -154,15 +153,6 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         'payable',
         'published a plain draft instead of a payable',
       );
-      const match = previewReceiptCharge(
-        definition,
-        path,
-        ns + 'relation.custom_source_requests_supplier',
-      );
-      assert.equal(
-        match.account?.charge,
-        ns + 'relation.custom_supplier_bill_supplier',
-      );
       const grant = planGrant(f, published.permissions);
       for (const suffix of ['read', 'create', 'lines_read', 'lines_create'])
         await grant(ns + 'permission.' + name + '_' + suffix);
@@ -182,8 +172,27 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           product: ids.item,
         },
       );
-      // Re-read the persisted draft across the release change. The match
-      // rule is still supplied by the test, not installed by the owner.
+      const page = await visit(
+        '/?' +
+          new URLSearchParams({
+            surface: ns + 'surface.' + name + '_detail',
+            record: parent,
+            [ns + 'parameter.' + name + '_get_legal_entity_scope']: f.company,
+          }),
+      );
+      assert.equal(page.status, 200, 'could not open the saved bill');
+      assert.match(
+        page.html,
+        /Compare saved prices/u,
+        'the saved payable omitted the source comparison',
+      );
+      assert.match(
+        page.html,
+        /Receipt<\/th><td>5(?:\.0+)? EA<\/td><td>CAD 4(?:\.0+)?<\/td>/u,
+        'wrong receipt price on the saved payable',
+      );
+      // The internal recheck requires explicit source roles, independent
+      // of the read-only page. No test fixture builds the match rule.
       const db = await pool.connect();
       try {
         await db.query('BEGIN');
@@ -198,11 +207,13 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           companyId: f.company,
           recordId: parent,
           expectedRevision: 1,
-          rule: match.rule,
-          deliveryRelationId: match.link.sourceRelation,
-          measureId: match.measure.id,
-          orderAccountRelationId:
-            ns + 'relation.custom_source_requests_supplier',
+          payable: {
+            entityId: ns + 'entity.' + name,
+            orderUnitPriceFieldId:
+              ns + 'field.custom_source_requests_lines_unit_rate',
+            orderAccountRelationId:
+              ns + 'relation.custom_source_requests_supplier',
+          },
         });
         assert.ok(
           checked.ok && checked.outcome === 'within',

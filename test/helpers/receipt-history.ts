@@ -178,8 +178,36 @@ export async function checkReceiptHistory(
       absent,
       'the bill accepted duplicate movements',
     );
-    const recheck = (recordId = request.recordId) =>
-      recheckStoredPayable(client, { ...request, recordId });
+    assert.ok(request.orderAccountRelationId);
+    const payable = {
+      entityId: request.rule.entityId,
+      orderUnitPriceFieldId: request.rule.order.unitPriceFieldId,
+      orderAccountRelationId: request.orderAccountRelationId,
+    };
+    const recheck = (
+      recordId = request.recordId,
+      expectedRevision = request.expectedRevision,
+    ) =>
+      recheckStoredPayable(client, {
+        companyId: request.companyId,
+        releaseId: request.releaseId,
+        pointerId: request.pointerId,
+        fence: request.fence,
+        expectedRevision,
+        payable,
+        recordId,
+      });
+    await assert.rejects(
+      recheckStoredPayable(client, {
+        ...request,
+        payable: {
+          ...payable,
+          orderUnitPriceFieldId: request.rule.order.quantityFieldId,
+        },
+      }),
+      /MATCH_RULE_INVALID/u,
+      'the recheck trusted a supplied rule over an invalid source choice',
+    );
     const history = async () =>
       (
         await client.query(
@@ -199,7 +227,7 @@ export async function checkReceiptHistory(
       'the recheck accepted another supplier',
     );
     await assert.rejects(
-      recheckStoredPayable(client, { ...request, expectedRevision: 2 }),
+      recheck(request.recordId, 2),
       /MATCH_DRAFT_STALE/u,
       'the recheck allowed an old revision',
     );

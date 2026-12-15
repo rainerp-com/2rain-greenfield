@@ -1,5 +1,7 @@
 import {
   editableChargeTerms,
+  receiptPayableTerms,
+  type ChargeSourceChoice,
   type EditableChargeChoice,
 } from '@north-star/customization';
 import type { PoolClient } from 'pg';
@@ -19,11 +21,14 @@ import {
   recheckMatchedPayable,
 } from './match-evaluation.js';
 
-type DraftTarget = AdmittingGeneration & {
+type DraftIdentity = AdmittingGeneration & {
   readonly companyId: string;
   readonly recordId: string;
   readonly expectedRevision: number;
-} & (
+};
+type ReceiptPayable = DraftIdentity & { readonly payable: ChargeSourceChoice };
+type DraftTarget = DraftIdentity &
+  (
     | { readonly editable: EditableChargeChoice }
     | {
         readonly rule: DocumentMatchDeclaration;
@@ -60,19 +65,19 @@ export async function recordStoredChargePreview(
 }
 
 /** Private pre-tax comparison for a draft payable, within the caller's scoped
- * READ COMMITTED transaction. The caller supplies the proposed match binding.
+ * READ COMMITTED transaction. The caller cannot supply a match rule or tolerance.
  * A held comparison stays held. This writes no evaluation, claim or journal
  * and authorizes neither issue nor payment. */
 export async function recheckStoredPayable(
   client: PoolClient,
-  target: Extract<DraftTarget, { readonly rule: DocumentMatchDeclaration }>,
+  target: ReceiptPayable,
 ) {
   return evaluateStoredCharge(client, target, 'recheck');
 }
 
 async function evaluateStoredCharge(
   client: PoolClient,
-  target: DraftTarget,
+  target: DraftTarget | ReceiptPayable,
   mode: 'preview' | 'recheck',
 ) {
   const { companyId, releaseId, recordId, expectedRevision } = target;
@@ -102,15 +107,21 @@ async function evaluateStoredCharge(
     throw new Error('MATCH_DEFINITION_UNAVAILABLE');
   const { definition } = installed;
   const preview =
-    'editable' in target
-      ? editableChargeTerms(definition, target.editable)
-      : previewPostedCharge(
-          definition,
-          target.rule,
-          target.deliveryRelationId,
-          target.measureId,
-          target.orderAccountRelationId,
-        );
+    mode === 'recheck'
+      ? 'payable' in target
+        ? receiptPayableTerms(definition, target.payable)
+        : null
+      : 'payable' in target
+        ? null
+        : 'editable' in target
+          ? editableChargeTerms(definition, target.editable)
+          : previewPostedCharge(
+              definition,
+              target.rule,
+              target.deliveryRelationId,
+              target.measureId,
+              target.orderAccountRelationId,
+            );
   if (!preview) throw new Error('MATCH_RULE_INVALID');
   const { rule, link, source } = preview;
   const account = 'account' in preview ? preview.account : undefined;
