@@ -294,7 +294,7 @@
       "name": "builder-check-logical-money",
       "file": "packages/customization/src/editable-charge.ts",
       "claim": "Refuse a logical money field as billed quantity.",
-      "original": "f.fieldId === quantityFieldId && f.logicalType === 'money'",
+      "original": "f.fieldId === id && f.logicalType !== 'decimal'",
       "replacement": "false",
       "test": {
         "files": ["test/unit/document-match-customize.test.ts"],
@@ -312,7 +312,7 @@
       "name": "builder-check-reported-money",
       "file": "packages/customization/src/editable-charge.ts",
       "claim": "Refuse a reported money field as billed quantity.",
-      "original": "a.fieldId === quantityFieldId",
+      "original": "a.fieldId === id",
       "replacement": "false",
       "test": {
         "files": ["test/unit/document-match-customize.test.ts"],
@@ -323,6 +323,60 @@
           "file": "test/unit/document-match-customize.test.ts",
           "name": "editable charge terms follow the selected request and never stand in for issue",
           "expected": "editable charge accepted a reported money quantity"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-plain-price",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Refuse a monetary charge rate.",
+      "original": "!plain(unitPriceFieldId)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a monetary charge rate"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-plain-rate",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Refuse a monetary order rate.",
+      "original": "!plain(orderUnitPriceFieldId)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a monetary order rate"
+        }
+      ]
+    },
+    {
+      "name": "builder-check-plain-unit",
+      "file": "packages/customization/src/editable-charge.ts",
+      "claim": "Refuse a second unit on the billed quantity.",
+      "original": "f.fieldId === id && f.logicalType !== 'decimal'",
+      "replacement": "f.fieldId === id && f.logicalType === 'money'",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"],
+        "namePattern": "editable charge terms follow the selected request and never stand in for issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "editable charge terms follow the selected request and never stand in for issue",
+          "expected": "editable charge accepted a second unit on the billed quantity"
         }
       ]
     }
