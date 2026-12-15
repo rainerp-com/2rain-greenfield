@@ -1,0 +1,70 @@
+-- An issue refusal may explain the cost covered by the saved receipt links.
+-- No account, source identifier, unused balance or approval leaves this read.
+CREATE FUNCTION platform.open_item_receipt_cost(
+  pointer_key uuid, released uuid, generation bigint, operation text,
+  company uuid, draft_id uuid, expected_revision bigint)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+SET search_path=pg_catalog,pg_temp AS $$
+DECLARE
+  t uuid:=north_star_internal.trusted_tenant_id();
+  e uuid:=north_star_internal.trusted_environment_id();
+  actor uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid;
+  op jsonb; item jsonb; storage jsonb; catalog jsonb; header text;
+  source_type text; required_type text; facts jsonb; minor smallint;
+  revision_seen bigint; total numeric; lines integer; BEGIN
+  IF actor IS NULL OR company IS NULL OR expected_revision IS NULL
+     OR platform.is_ai_employee(t,e,actor) IS NOT FALSE
+     OR platform.document_boundary_granted('northstar.runtime:permission.semantic-query-boundary',
+       'northstar.runtime:gateway.semantic-query') IS NOT TRUE
+     OR platform.document_boundary_granted('northstar.runtime:permission.semantic-operation-boundary',
+       'northstar.runtime:gateway.semantic-operation') IS NOT TRUE
+     OR north_star_internal.ledger_may(company,'northstar.runtime:permission.legal-entity-read-scope',
+       'northstar.runtime:scope.legal-entity') IS NOT TRUE THEN RETURN NULL; END IF;
+  IF platform.hold_business_write_fence(pointer_key,released,generation) IS NOT TRUE THEN RETURN NULL; END IF;
+
+  SELECT o INTO op FROM jsonb_array_elements(north_star_internal.ledger_release_projection(
+    released,'northstar.compiler:projection-family.operation-catalog')->'operations') o
+    WHERE o->>'operationId'=operation AND o->>'lifecycle'='active'
+      AND o#>>'{effect,capability,targetId}'='northstar.openitem:capability.open_item_issue'
+      AND o->>'confirmation'='humanRequired' AND o#>>'{openItem,bindingVersion}'='openItem.issue/v2'
+      AND o#>>'{openItem,item,direction}'='payable' AND o#>>'{openItem,item,side}'='debit'
+      AND o#>'{openItem,item,posting,counterRole,stockLines}' IS NOT NULL
+      AND NOT ((o->'openItem') ? 'tax');
+  item:=op#>'{openItem,item}';
+  IF item IS NULL OR north_star_internal.ledger_may(company,op->>'permissionId',item->>'entityId')
+     IS NOT TRUE THEN RETURN NULL; END IF;
+  storage:=north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.storage-target');
+  catalog:=north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.query-catalog');
+  SELECT r->>'targetEntityId' INTO STRICT source_type FROM jsonb_array_elements(storage->'relations') r
+    WHERE r->>'relationId'=item#>>'{posting,counterRole,stockLines,receiptLink}'
+      AND r->>'sourceEntityId'=item#>>'{lines,entityId}';
+  FOR required_type IN SELECT unnest(ARRAY[item->>'entityId',item#>>'{lines,entityId}',source_type]) LOOP
+    IF NOT EXISTS (SELECT FROM jsonb_array_elements(catalog->'queries') q
+      WHERE q->>'sourceEntityId'=required_type AND q->>'lifecycle'='active'
+        AND q->>'queryType'='get' AND q->>'tier'='q0' AND NOT (q ? 'readModel')
+        AND north_star_internal.ledger_may(company,q->>'permissionId',required_type))
+      THEN RETURN NULL; END IF; END LOOP;
+
+  -- The parent lock excludes line writers. The next statement sees a writer
+  -- that finished while this transaction was waiting for the parent.
+  SELECT h->>'physicalTableName' INTO STRICT header FROM jsonb_array_elements(storage->'entities') h
+    WHERE h->>'entityId'=item->>'entityId' AND h ? 'legalEntity';
+  EXECUTE format('SELECT revision FROM north_star_module.%I
+    WHERE (tenant_id,environment_id,record_id,legal_entity_id)=($1,$2,$3,$4)
+      AND archived_at IS NULL FOR NO KEY UPDATE',header)
+    INTO revision_seen USING t,e,draft_id,company;
+  IF revision_seen IS DISTINCT FROM expected_revision THEN RETURN NULL; END IF;
+  facts:=north_star_internal.open_item_post_facts(op->'openItem',storage,draft_id,company);
+  SELECT c.minor_unit INTO minor FROM platform.ledger_currencies c WHERE c.currency_code=facts->>'currency';
+  IF minor IS NULL OR (item->>'scale')::int>minor THEN RETURN NULL; END IF;
+
+  SELECT count(*),sum(s.clearing_minor) INTO lines,total
+    FROM north_star_internal.bill_draft_splits(released,operation,company,draft_id,expected_revision) s;
+  IF lines=0 OR total IS NULL OR total<=0 OR total>9223372036854775807 THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('currency',facts->>'currency','minorUnit',minor,'amount',total::text,'lines',lines);
+EXCEPTION WHEN raise_exception THEN
+  -- A missing, exhausted, retired or non-exact source yields no cost detail.
+  IF SQLERRM LIKE 'billClaim.%' THEN RETURN NULL; END IF;
+  RAISE; END $$;
+REVOKE ALL ON FUNCTION platform.open_item_receipt_cost(uuid,uuid,bigint,text,uuid,uuid,bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.open_item_receipt_cost(uuid,uuid,bigint,text,uuid,uuid,bigint) TO north_star_runtime;
