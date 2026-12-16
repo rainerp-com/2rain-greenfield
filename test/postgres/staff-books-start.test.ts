@@ -21,6 +21,14 @@ import {
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
 import { planningSession } from '../helpers/staff-planning-session.js';
+import {
+  companyRevision,
+  holdsFor,
+  provisionStaffBookkeeper,
+  staffLedgerCommands,
+  staffStartBooks,
+  storedBooks,
+} from '../helpers/staff-books-start.js';
 
 const NS = 'northstar.app:';
 const BOOKS_START = NS + 'operation.bookkeeping_books_start_set';
@@ -218,6 +226,187 @@ test('the signed-in staff owner cannot start books or put stock accounts without
         await books(),
         before,
         'a refused books start or account put persisted',
+      );
+
+      // BUILDER-STAFF-BOOKS-PROVISIONED-1. The same signed-in owner as an
+      // already provisioned bookkeeper. Disclosed fixture authority: one
+      // test role holding only books_configure, with one membership scoped
+      // to this company (provisionStaffBookkeeper); no product grant, user,
+      // policy or approval is changed or simulated. Every book and account
+      // write below is the published operation, confirmed and retried.
+      const realm = { tenantId, environmentId };
+      const access = await provisionStaffBookkeeper(
+        pool,
+        realm,
+        actor.principalId,
+        f.company,
+      );
+      assert.equal(
+        await holdsFor(
+          pool,
+          realm,
+          actor.principalId,
+          BOOKS_CONFIGURE,
+          f.company,
+        ),
+        true,
+        'the provisioned bookkeeper lacks the scoped ledger grant',
+      );
+      const ids = await staffStartBooks(
+        f,
+        handle,
+        actor.principalId,
+        f.company,
+        '2026-01-01',
+        [
+          { code: '1310', kind: 'inventory_asset', label: 'Stock on hand' },
+          {
+            code: '2410',
+            kind: 'accrued_liability',
+            label: 'Goods received not billed',
+          },
+          { code: '5010', kind: 'cost_of_sales', label: 'Cost of goods sold' },
+        ],
+      );
+      const provisioned = await storedBooks(pool, realm, f.company);
+      assert.deepEqual(
+        provisioned.accounts.map((a) => [
+          a.account_id,
+          a.account_code,
+          a.kind_role_id,
+          a.active,
+          a.label,
+        ]),
+        [
+          [
+            ids.inventory_asset,
+            '1310',
+            'northstar.ledger:role.inventory_asset',
+            true,
+            'Stock on hand',
+          ],
+          [
+            ids.accrued_liability,
+            '2410',
+            'northstar.ledger:role.accrued_liability',
+            true,
+            'Goods received not billed',
+          ],
+          [
+            ids.cost_of_sales,
+            '5010',
+            'northstar.ledger:role.cost_of_sales',
+            true,
+            'Cost of goods sold',
+          ],
+        ],
+        'the stored accounts are not exactly the three the owner entered',
+      );
+      assert.deepEqual(
+        provisioned.consumed,
+        [
+          { operation: ACCOUNT_PUT, principal: actor.principalId, n: 3 },
+          { operation: BOOKS_START, principal: actor.principalId, n: 1 },
+        ],
+        'the approvals spent are not one per confirmed request',
+      );
+
+      // The scope is this company only: a second company, created by the
+      // same owner's ordinary command, refuses books start.
+      const second = randomUUID();
+      const createCompany = NS + 'operation.legal_entity_create';
+      const companyCreate = catalog.find(
+        (op) => op.operationId === createCompany,
+      );
+      assert.ok(companyCreate, 'the release does not publish company create');
+      const companyInput = {
+        recordId: second,
+        relations: {},
+        values: {
+          [NS + 'field.legal_entity_name']: 'Second company',
+          [NS + 'field.legal_entity_code']: 'SECOND',
+          [NS + 'field.legal_entity_is_default']: false,
+          [NS + 'field.legal_entity_status']:
+            NS + 'option.legal_entity_status_active',
+        },
+      };
+      const created = await entry.run({}, (view) =>
+        operationGateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId: createCompany,
+            input: companyInput,
+            idempotencyKey: randomUUID(),
+            confirmationGrant:
+              companyCreate.confirmation === 'humanRequired'
+                ? operationMediation.issueConfirmationGrant(
+                    view,
+                    createCompany,
+                    companyInput,
+                  )
+                : null,
+          },
+          operationMediation.issueInvocation(view, 'UI'),
+        ),
+      );
+      assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
+      const { prepare, send } = await staffLedgerCommands(f, handle);
+      const secondBefore = await storedBooks(pool, realm, second);
+      const elsewhere = await send(
+        await prepare(BOOKS_START, {
+          recordId: second,
+          expectedRevision: await companyRevision(pool, realm, second),
+          arguments: { date: '2026-01-01', expectedPrior: null },
+        }),
+      );
+      assert.match(
+        elsewhere.text,
+        /ledger\.unavailable/u,
+        'the company-scoped bookkeeper started another company: ' +
+          elsewhere.text,
+      );
+      assert.deepEqual(
+        await storedBooks(pool, realm, second),
+        secondBefore,
+        'a refused books start persisted on the second company',
+      );
+
+      // Removing the fixture access ends it: the next put is refused.
+      await access.revoke();
+      assert.equal(
+        await holdsFor(
+          pool,
+          realm,
+          actor.principalId,
+          BOOKS_CONFIGURE,
+          f.company,
+        ),
+        false,
+      );
+      const removed = await send(
+        await prepare(ACCOUNT_PUT, {
+          recordId: f.company,
+          expectedRevision: await companyRevision(pool, realm, f.company),
+          arguments: {
+            code: '1320',
+            kind: 'inventory_asset',
+            label: 'Second stock account',
+            active: 'yes',
+            expectedLabel: null,
+            expectedActive: null,
+          },
+        }),
+      );
+      assert.match(
+        removed.text,
+        /ledger\.unavailable/u,
+        'a removed bookkeeper put an account: ' + removed.text,
+      );
+      assert.deepEqual(
+        await storedBooks(pool, realm, f.company),
+        provisioned,
+        'a refused put after removal persisted',
       );
     },
     { drafts: true },
