@@ -16,10 +16,12 @@ examples. Freeze the six existing AI authoring exceptions.
 merged at `850637258` with [queue verification](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49779796683).
 A [second payout configuration](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49782376404)
 settled and reversed a deposit while keeping an adjacent receipt intact.
-A saved AI proposal still needs the author's explicit confirmation through
-Customize. Keep direct submission by patch ID closed. An experimental stock
-bill review accepted another supplier's receipt. Exclude that change until
-the approved route checks the installed match and rejects the mismatch.
+A signed-in author [confirmed a saved proposal](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49793794282/job/153408016904)
+through Customize by entering the same choices. Direct submission by ID stays
+closed. A separate test approver activated the change. The stock bill branch
+[refused another supplier and a different unit](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49798819317). Hold it
+out of integration until it checks the independently saved price and order
+currency under lock as well as the receipt share.
 The pilot still needs an authorized first grantor and independent approval.
 
 1. **Unblock purchase first.** Issue a matched bill through the existing open-item
