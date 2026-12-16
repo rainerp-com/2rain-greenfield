@@ -1032,7 +1032,15 @@ test('PostgreSQL image fallback preserves the digest and command only for a thro
     [primary, fallback],
     'mirror must preserve the image digest and database command',
   );
+  const manifest =
+    'docker: Error response from daemon: Get "https://registry-1.docker.io/v2/library/postgres/manifests/' +
+    postgresTestImage.split('@')[1] +
+    '": unauthorized: incorrect username or password';
+  const publicPull = await run(denied(missing + manifest));
+  await publicPull.pending;
+  assert.deepEqual(publicPull.attempts, [primary, fallback]);
   for (const reason of [
+    missing + manifest.replace('library/postgres', 'other/image'),
     missing + 'docker: Error response from daemon: manifest unknown',
     throttled,
     'database failed',

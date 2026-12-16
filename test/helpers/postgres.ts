@@ -69,7 +69,7 @@ export const LINEAGE_INSTALL_VOLUME: Readonly<EphemeralPostgresOptions> =
   Object.freeze({ dataSizeMegabytes: 1024 });
 
 /**
- * If Docker Hub throttles a pull before the container exists, the public
+ * If Docker Hub throttles or refuses a public manifest before startup, the public
  * mirror can supply the exact same digest. Keep the container arguments,
  * guardian and all readiness checks. Never retry a database or runtime error.
  */
@@ -91,9 +91,12 @@ export async function startTestPostgres(
     if (
       typeof stderr !== 'string' ||
       !stderr.includes(`Unable to find image '${postgresTestImage}' locally`) ||
-      !/docker: Error response from daemon: [^\n]*toomanyrequests:/iu.test(
+      (!/docker: Error response from daemon: [^\n]*toomanyrequests:/iu.test(
         stderr,
-      )
+      ) &&
+        !stderr.includes(
+          `"https://registry-1.docker.io/v2/library/postgres/manifests/${postgresTestImage.split('@')[1]}": unauthorized:`,
+        ))
     )
       throw error;
     await start('mirror.gcr.io/library/' + postgresTestImage);
