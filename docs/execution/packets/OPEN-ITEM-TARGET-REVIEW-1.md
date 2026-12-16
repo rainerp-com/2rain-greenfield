@@ -1,7 +1,7 @@
 # OPEN-ITEM-TARGET-REVIEW-1 — Review, post and apply a credit in one transaction
 
 Status: Integrated branch verification in progress.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49917708992
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49926978870
 
 ## Claims
 
@@ -23,7 +23,9 @@ The [first matrix](https://github.com/rainerp-com/2rain-greenfield/actions/runs/
 
 ## Gates
 
-All 16 [preflight steps](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49916390238) passed. The [combined matrix](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49917708992) checks the integrated tree at `37fa78b7a`.
+All 16 [preflight steps](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49916390238) passed. The [combined matrix](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49926978870) checks the integrated tree at `37fa78b7a`.
+
+The [previous verification](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49917708992) hit a browser timeout. On the second attempt all test jobs passed, but the coverage check correctly refused a shard report from the first attempt. The new run uses the same commit and a fresh set of reports.
 
 ## Test it yourself
 
