@@ -132,54 +132,77 @@ const chain = [
   },
 ];
 
-let compiled:
-  Promise<{ storage: StorageTargetPayloadV1; projections: Row }> | undefined;
-function release() {
-  compiled ??= (async () => {
-    const result = await compileInSandbox({
-      acknowledgement: acknowledgement(),
-      base: base(),
-      chain: chain.map(parse).map((p) => preparePatchForRecording(p)),
-      tip: serializeRelease(tip()),
-    });
-    assert.ok(
-      result.status === 'compiled',
-      JSON.stringify(result).slice(0, 1500),
+// The same order with its place on the header instead of each line.
+const HEADER_PLACE = rel('dispatch_order_ship_from');
+const headerChain = chain.map((step) =>
+  step.kind === 'changeSet'
+    ? {
+        ...step,
+        patches: step.patches!.map((patch) =>
+          patch.label === 'Ship from' ? { ...patch, entity: ORDER } : patch,
+        ),
+      }
+    : step.kind === 'declareLineStock'
+      ? { ...step, location: { on: 'header', link: HEADER_PLACE } }
+      : step,
+);
+
+const compiled = new Map<
+  boolean,
+  Promise<{ storage: StorageTargetPayloadV1; projections: Row }>
+>();
+function release(header = false) {
+  if (!compiled.has(header))
+    compiled.set(
+      header,
+      (async () => {
+        const result = await compileInSandbox({
+          acknowledgement: acknowledgement(),
+          base: base(),
+          chain: (header ? headerChain : chain)
+            .map(parse)
+            .map((p) => preparePatchForRecording(p)),
+          tip: serializeRelease(tip()),
+        });
+        assert.ok(
+          result.status === 'compiled',
+          JSON.stringify(result).slice(0, 1500),
+        );
+        const last = parseSerializedRelease(result.steps.at(-1)!.release);
+        const payload = (family: string) =>
+          projectionPayload<Row>(last.compiled, family as never);
+        const projection = (familyId: string, family: string) => {
+          const p = payload(family);
+          return {
+            artifactRoot: 'root',
+            familyId,
+            instanceId: 'instance',
+            payload: p,
+            payloadSchemaVersion: String(p.schemaVersion),
+          };
+        };
+        return {
+          storage: payload(
+            PROJECTION_FAMILY_IDS.storageTarget,
+          ) as unknown as StorageTargetPayloadV1,
+          projections: {
+            operation: projection(
+              REQUEST_RUNTIME_PROJECTION_FAMILIES.operation,
+              PROJECTION_FAMILY_IDS.operationCatalog,
+            ),
+            surface: projection(
+              REQUEST_RUNTIME_PROJECTION_FAMILIES.surface,
+              PROJECTION_FAMILY_IDS.surfaceManifest,
+            ),
+            query: projection(
+              REQUEST_RUNTIME_PROJECTION_FAMILIES.query,
+              PROJECTION_FAMILY_IDS.queryCatalog,
+            ),
+          },
+        };
+      })(),
     );
-    const last = parseSerializedRelease(result.steps.at(-1)!.release);
-    const payload = (family: string) =>
-      projectionPayload<Row>(last.compiled, family as never);
-    const projection = (familyId: string, family: string) => {
-      const p = payload(family);
-      return {
-        artifactRoot: 'root',
-        familyId,
-        instanceId: 'instance',
-        payload: p,
-        payloadSchemaVersion: String(p.schemaVersion),
-      };
-    };
-    return {
-      storage: payload(
-        PROJECTION_FAMILY_IDS.storageTarget,
-      ) as unknown as StorageTargetPayloadV1,
-      projections: {
-        operation: projection(
-          REQUEST_RUNTIME_PROJECTION_FAMILIES.operation,
-          PROJECTION_FAMILY_IDS.operationCatalog,
-        ),
-        surface: projection(
-          REQUEST_RUNTIME_PROJECTION_FAMILIES.surface,
-          PROJECTION_FAMILY_IDS.surfaceManifest,
-        ),
-        query: projection(
-          REQUEST_RUNTIME_PROJECTION_FAMILIES.query,
-          PROJECTION_FAMILY_IDS.queryCatalog,
-        ),
-      },
-    };
-  })();
-  return compiled;
+  return compiled.get(header)!;
 }
 
 interface Stored {
@@ -249,6 +272,13 @@ function world(): Stored[] {
     },
   ];
 }
+/** The same records with the place stored on the order. */
+function headerWorld(): Stored[] {
+  const records = world();
+  delete records[1]!.links[PLACE];
+  records[0]!.links[HEADER_PLACE] = LOCATION_ID;
+  return records;
+}
 
 interface Fixture {
   records: Stored[];
@@ -260,8 +290,8 @@ interface Fixture {
   /** Change the pinned query catalog before reading. */
   catalog?: (queries: Row[]) => void;
 }
-async function setup(change: (f: Fixture) => void = () => {}) {
-  const { storage, projections } = await release();
+async function setup(change: (f: Fixture) => void = () => {}, header = false) {
+  const { storage, projections } = await release(header);
   const view = {
     tenantId: 'tenant',
     environmentId: 'environment',
@@ -273,7 +303,11 @@ async function setup(change: (f: Fixture) => void = () => {}) {
     release: { releaseId: 'release-1', contentHash: 'hash-1' },
     projections: structuredClone(projections),
   } as unknown as View;
-  const f: Fixture = { records: world(), denied: new Set(), calls: [] };
+  const f: Fixture = {
+    records: header ? headerWorld() : world(),
+    denied: new Set(),
+    calls: [],
+  };
   change(f);
   f.catalog?.(
     (view.projections.query.payload as unknown as Row).queries as Row[],
@@ -691,5 +725,31 @@ test('the unit is compared exactly and the stored unit returned', async () => {
     (await readReservationOrderLine(input)).unit,
     'ea ',
     'the stored unit was not returned exactly',
+  );
+});
+
+test('a place on the order is requested from the order, not the line', async () => {
+  const { f, input } = await setup(() => {}, true);
+  const read = await readReservationOrderLine(input);
+  assert.equal(read.locationId, LOCATION_ID);
+  assert.deepEqual(
+    f.calls.map((c) => c.arguments.relationTargets),
+    [
+      [HEADER_PLACE],
+      [LINES, PRODUCT],
+      undefined,
+      undefined,
+      [HEADER_PLACE],
+      [LINES, PRODUCT],
+    ],
+  );
+  const { input: noPlace } = await setup(
+    (g) => (record(g, ORDER).links[HEADER_PLACE] = null),
+    true,
+  );
+  await assert.rejects(
+    readReservationOrderLine(noPlace),
+    { reason: 'location' },
+    'an order without a place was read',
   );
 });

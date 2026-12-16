@@ -271,6 +271,42 @@
           "expected": "the stored unit was not returned exactly"
         }
       ]
+    },
+    {
+      "name": "reserve-read-header-request",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "A place declared on the order is requested on the order's get.",
+      "original": "const orderLinks = onLine ? [] : [host.location.relation];",
+      "replacement": "const orderLinks: string[] = [];",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "a place on the order is requested from the order, not the line"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "a place on the order is requested from the order, not the line",
+          "expected": "The order names no place to take stock from."
+        }
+      ]
+    },
+    {
+      "name": "reserve-read-header-source",
+      "file": "packages/postgres-provider/src/reservation-line-read.ts",
+      "claim": "A place declared on the order is read from the order, not the line.",
+      "original": "const locationId = (onLine ? line : order).links[",
+      "replacement": "const locationId = line.links[",
+      "test": {
+        "files": ["test/unit/reservation-line-read.test.ts"],
+        "namePattern": "a place on the order is requested from the order, not the line"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-read.test.ts",
+          "name": "a place on the order is requested from the order, not the line",
+          "expected": "The order names no place to take stock from."
+        }
+      ]
     }
   ]
 }
