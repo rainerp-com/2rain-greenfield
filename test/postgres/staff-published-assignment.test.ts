@@ -1,4 +1,6 @@
+// postgres-suite: postgres-107 (estimate 280 s)
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
@@ -110,6 +112,7 @@ test('a signed-in owner without grant authority cannot assign the role that cove
       const { realm: r, pool } = f;
       const { tenantId, environmentId } = r;
       const browser = await chromium.launch({
+        ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
         args: [
           '--no-proxy-server',
           '--host-resolver-rules=MAP erp.staff.test 127.0.0.1, MAP login.other.test 127.0.0.1',
