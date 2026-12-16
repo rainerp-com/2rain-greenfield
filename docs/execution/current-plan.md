@@ -12,13 +12,17 @@ preview, review and release process. A different person approves publication.
 No tenant scripts with posting or approval authority. Keep industry names in
 examples. Freeze the six existing AI authoring exceptions.
 
-**December 16 update.** [PR #326](https://github.com/rainerp-com/2rain-greenfield/pull/326) merged at `3e6f71dce` with [queue verification](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49745037688).
-Both refund sources survived publication. On the next branch, a [scripted model](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49746569833)
-used current permissions to save a reviewable draft. An [owner-defined refund](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49745128988)
-posted and reversed. [Changing the invoice amount field](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49744658087)
-required no new engine code. The pilot still needs an authorized first
-grantor, independent approval and owner-selected accounts. The highest priority
-remains atomic issue of an approved stock bill.
+**December 16 update.** [PR #327](https://github.com/rainerp-com/2rain-greenfield/pull/327)
+merged at `850637258` with [queue verification](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49779796683).
+A [second payout configuration](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49782376404)
+settled and reversed a deposit while keeping an adjacent receipt intact.
+A signed-in author [confirmed a saved proposal](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49793794282/job/153408016904)
+through Customize by entering the same choices. Direct submission by ID stays
+closed. A separate test approver activated the change. The stock bill branch
+[refused another supplier and a different unit](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49798819317). Hold it
+out of integration until it checks the independently saved price and order
+currency under lock as well as the receipt share.
+The pilot still needs an authorized first grantor and independent approval.
 
 1. **Unblock purchase first.** Issue a matched bill through the existing open-item
    operation. Recheck the approved draft and remaining receipt amounts under lock.

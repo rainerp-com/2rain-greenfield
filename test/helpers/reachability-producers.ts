@@ -356,8 +356,10 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-105', 'postgres', 'test:postgres:105'),
   postgresSuiteProducer('postgres-106', 'postgres', 'test:postgres:106'),
   postgresSuiteProducer('postgres-107', 'postgres', 'test:postgres:107'),
-  // LIST-SEARCH-TYPO-T1: shard 108.
   postgresSuiteProducer('postgres-108', 'postgres', 'test:postgres:108'),
+  postgresSuiteProducer('postgres-109', 'postgres', 'test:postgres:109'),
+  // LIST-SEARCH-TYPO-T1: shard 110.
+  postgresSuiteProducer('postgres-110', 'postgres', 'test:postgres:110'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
