@@ -6,6 +6,8 @@
 
 **Verified on branches.** A signed-in author [published two refund designs with different credit sources](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49734099943/job/153207273732). One draws on customer receipts and one on customer deposits. Both retained their own source and cash account rule in the final release. The test supplied permissions and a separate approver. It moved no cash.
 
+**Supplier payment correction.** A [PostgreSQL branch test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49741729664/job/153231873568) settled a separately entered CAD 32.47 expense bill. The system refused to void the applied payment. Removing the allocation restored both balances. Reversing the payment and then the bill brought cash, payable and expense back to zero. Retrying the payment reversal added no journal entry. This used an installed configuration. Posting a stock bill against a receipt remains open.
+
 **Next.** Complete approved supplier bill posting and connect the AI drafter to the signed-in author's live choices. [Scripted AI drafting tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49737134755) already produce the same editable changes as Customize for both sources. This tests the drafting code with a supplied list of readable records. It does not test a live model or an end-to-end AI session.
 
 **0 of 2 commercial cycles complete from blank.** A signed-in owner has now [designed both sides in one company](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49478627827/job/152316891705). In that test, staff received ten units at CAD 2.50 each, shipped six, collected CAD 33.06 and reversed the sale after both returns. The test supplied permissions, accounts and a second approver.
