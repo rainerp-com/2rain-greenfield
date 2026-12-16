@@ -1,9 +1,16 @@
-// postgres-suite: postgres-96 (estimate 480 s)
+// postgres-suite: postgres-96 (estimate 1000 s)
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
-import { canonicalAuthoredProjection } from '../../packages/canonical-model/src/index.js';
+import {
+  canonicalAuthoredProjection,
+  type VersionedNormalizedApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
+import {
+  bindOpenItems,
+  isOpenItemIssue,
+} from '../../packages/canonical-model/src/open-item.js';
 import { matchesCustomerCreditRefund } from '../../packages/customization/src/index.js';
 import { withReadSnapshot } from '../../packages/postgres-provider/src/request-context.js';
 import { staffRefundDraft } from '../../packages/postgres-provider/src/staff-refund-draft.js';
@@ -29,8 +36,7 @@ async function publishThroughReview(
   form: URLSearchParams,
   what: string,
 ) {
-  const { pool, review, visit, builder, tenantId, environmentId, actor } =
-    session;
+  const { visit, builder } = session;
   const proposal = await visit(builder, form);
   assert.equal(proposal.status, 200, 'expected a ' + what + ' preview');
   form.set('previewSave', field(proposal.html, 'previewSave'));
@@ -42,17 +48,7 @@ async function publishThroughReview(
   const sent = await visit(builder, form);
   assert.equal(sent.status, 200);
   assert.match(sent.html, /Sent for review/u);
-  const patch = token.split('.')[0]!;
-  const pending = await pool.query(
-    `SELECT north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS terms
-       FROM platform.release_activation_preparations
-      WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
-    [tenantId, environmentId, patch],
-  );
-  assert.equal(pending.rowCount, 1);
-  await review.approve(pending.rows[0].terms.preparation, actor.principalId);
-  assert.equal((await review.activate(patch)).status, 'activated');
-  return session.active();
+  return activateReviewed(session, token.split('.')[0]!);
 }
 
 // A priced customer bill, then a posted customer receipt applied to it.
@@ -583,6 +579,193 @@ test('a signed-in author saves a refund draft of a live customer credit only thr
       });
       assert.deepEqual(await stored(), after);
       assert.equal(await proposals(), submitted);
+    },
+    { drafts: true },
+  );
+});
+
+async function activateReviewed(
+  session: Awaited<ReturnType<typeof planningSession>>,
+  patch: string,
+) {
+  const { pool, review, tenantId, environmentId, actor } = session;
+  const pending = await pool.query(
+    `SELECT north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS terms
+       FROM platform.release_activation_preparations
+      WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+    [tenantId, environmentId, patch],
+  );
+  assert.equal(pending.rowCount, 1, 'the patch was not prepared for review');
+  const terms = pending.rows[0].terms;
+  assert.equal(terms.patches[0].patch, patch);
+  const before = await session.active();
+  assert.equal(
+    terms.source,
+    before.release,
+    'reviewed against another release',
+  );
+  assert.deepEqual(
+    terms.patches.map((p: { author: string }) => p.author),
+    [actor.principalId],
+    'the reviewed patch has another author',
+  );
+  const decision = await review.approve(terms.preparation, actor.principalId);
+  assert.notEqual(
+    decision.approver,
+    actor.principalId,
+    'the author approved their own patch',
+  );
+  assert.equal((await review.activate(patch)).status, 'activated');
+  const published = await session.active();
+  assert.equal(published.release, terms.candidate);
+  return published;
+}
+
+// BUILDER-REFUND-PUBLISH-1: a reviewer other than the author approves the
+// submitted refund through the existing staff review fixture, and activation
+// publishes exactly that design. The active release then binds the refund as
+// a receivable debit paid out in cash, applied from the chosen credit, with
+// its own operations. A second, independently named refund of the same
+// credit follows through the same Builder steps on the published release.
+test('a reviewed signed-in customer refund publishes bound to its credit, and a second named refund follows', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      assert.ok(f.review);
+      const ns = 'northstar.app:';
+      const credit = ns + 'entity.custom_customer_receipt';
+      const { session, paid } = await publishCustomerCredit(f);
+      const { visit, builder, handle } = session;
+      type Names = { label: string; application: string; prefix: string };
+      const publishRefund = async (names: Names) => {
+        const page = await visit(builder);
+        assert.equal(page.status, 200);
+        const base = field(page.html, 'previewBase');
+        const form = (extra: Record<string, string> = {}) =>
+          new URLSearchParams({
+            _csrf: csrf(handle),
+            previewBase: base,
+            previewLabel: names.label,
+            previewRefundCredit: credit,
+            previewRefundPrefix: names.prefix,
+            previewRefundApplication: names.application,
+            ...extra,
+          });
+        const previewed = await visit(builder, form());
+        assert.equal(previewed.status, 200, 'no preview of ' + names.label);
+        const saved = await visit(
+          builder,
+          form({ previewSave: field(previewed.html, 'previewSave') }),
+        );
+        assert.equal(saved.status, 200, 'no saved ' + names.label);
+        assert.match(saved.html, /Draft saved for review/u);
+        const reviewToken = field(saved.html, 'previewRefundReview');
+        const before = await session.active();
+        const sent = await visit(
+          builder,
+          form({ previewRefundReview: reviewToken }),
+        );
+        assert.equal(sent.status, 200, 'no submission of ' + names.label);
+        assert.match(sent.html, /Sent for review/u);
+        assert.equal(
+          (await session.active()).release,
+          before.release,
+          'a submitted refund went live before its review',
+        );
+        const published = await activateReviewed(
+          session,
+          reviewToken.split('.')[0]!,
+        );
+        assert.notEqual(published.release, before.release);
+        return published;
+      };
+      // Read the refund back from the active release alone.
+      const published = (
+        definition: VersionedNormalizedApplicationPackage,
+        names: Names,
+      ) => {
+        const entity = definition.entities.find((e) => e.label === names.label);
+        const application = definition.entities.find(
+          (e) => e.label === names.application,
+        );
+        assert.ok(entity && application, 'not published: ' + names.label);
+        const bound = bindOpenItems(definition);
+        assert.equal(bound.status, 'bound');
+        const operations = [
+          ...(bound.status === 'bound' ? bound.binding.operations : []),
+        ];
+        const issues = operations.filter(
+          ([, binding]) =>
+            isOpenItemIssue(binding) &&
+            binding.item.entityId === entity.entityId,
+        );
+        assert.equal(issues.length, 1, 'no single issue of ' + names.label);
+        const [issueId, issue] = issues[0]!;
+        assert.ok(isOpenItemIssue(issue));
+        const item = issue.item;
+        assert.deepEqual(
+          [item.direction, item.side, item.number.prefix, item.lines],
+          ['receivable', 'debit', names.prefix, undefined],
+          'the refund is not a line-less receivable debit',
+        );
+        assert.equal(
+          item.posting?.counterRole.defaultRoleId,
+          'northstar.ledger:role.cash',
+        );
+        assert.deepEqual(item.posting?.counterRole.allowedRoleIds, [
+          'northstar.ledger:role.cash',
+        ]);
+        const applies = operations.filter(
+          ([, binding]) =>
+            binding.bindingVersion === 'openItem.apply/v1' &&
+            binding.target.entityId === entity.entityId,
+        );
+        assert.equal(applies.length, 1, 'no single application into refund');
+        const [applyId, apply] = applies[0]!;
+        assert.ok(apply.bindingVersion === 'openItem.apply/v1');
+        assert.equal(apply.source.entityId, credit, 'not applied from credit');
+        assert.equal(apply.application.entityId, application.entityId);
+        // The refund's customer is the credit's customer type.
+        const customerOf = (relationId: string) =>
+          definition.relations.find((r) => r.relationId === relationId)
+            ?.targetEntity.targetId;
+        assert.ok(customerOf(item.counterpartyRelationId));
+        assert.equal(
+          customerOf(item.counterpartyRelationId),
+          customerOf(apply.source.counterpartyRelationId),
+          'the refund and its credit name different customer types',
+        );
+        for (const operationId of [issueId, applyId])
+          assert.ok(
+            definition.operations.some((o) => o.operationId === operationId),
+            'the active release lacks ' + operationId,
+          );
+        return entity.entityId;
+      };
+
+      const first = {
+        label: 'Customer refund',
+        application: 'Refund application',
+        prefix: 'RF',
+      };
+      const afterFirst = await publishRefund(first);
+      assert.notEqual(afterFirst.release, paid.release);
+      const firstRefund = published(afterFirst.definition, first);
+
+      // A second refund with its own names and prefix, from the same credit,
+      // on the release that now holds the first.
+      const second = {
+        label: 'Deposit return',
+        application: 'Deposit return application',
+        prefix: 'DR',
+      };
+      const afterSecond = await publishRefund(second);
+      const secondRefund = published(afterSecond.definition, second);
+      assert.notEqual(secondRefund, firstRefund);
+      assert.equal(
+        published(afterSecond.definition, first),
+        firstRefund,
+        'the second refund changed the first',
+      );
     },
     { drafts: true },
   );
