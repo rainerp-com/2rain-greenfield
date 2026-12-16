@@ -1996,16 +1996,20 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
              WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.entry_id=$3 ORDER BY l.side DESC`,
             [tenantId, environmentId, stored[0].entry_id],
           )
-        ).rows.map((r) => [
-          r.kind_role_id === 'northstar.ledger:role.accrued_liability'
-            ? r.account_id === clearing.clearing_account_id
-            : r.kind_role_id,
-          r.side,
-          r.amount,
-        ]),
+        ).rows.map((r) => [r.kind_role_id, r.account_id, r.side, r.amount]),
         [
-          [true, 'D', '2000'],
-          ['northstar.ledger:role.payable', 'C', '2000'],
+          [
+            'northstar.ledger:role.accrued_liability',
+            clearing.clearing_account_id,
+            'D',
+            '2000',
+          ],
+          [
+            'northstar.ledger:role.payable',
+            payableAccount.payable,
+            'C',
+            '2000',
+          ],
         ],
         'the journal did not debit the stored clearing account to the payable',
       );
@@ -2546,7 +2550,13 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         3,
         'publishing a payment posted money',
       );
-      await staffReceiptPayment(f, session, supplier, parent);
+      await staffReceiptPayment(
+        f,
+        session,
+        supplier,
+        parent,
+        payableAccount.payable,
+      );
     },
     {
       drafts: true,

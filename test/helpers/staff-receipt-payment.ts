@@ -29,6 +29,7 @@ export async function staffReceiptPayment(
   session: Awaited<ReturnType<typeof planningSession>>,
   supplier: string,
   bill: string,
+  payableAccount: string,
 ): Promise<void> {
   const ns = 'northstar.app:';
   const billType = 'custom_supplier_bill';
@@ -376,6 +377,16 @@ export async function staffReceiptPayment(
     paid.posted.find((l) => l.role === role('payable'))?.account,
     billed.posted.find((l) => l.role === role('payable'))?.account,
     'the bill and payment used different payable accounts',
+  );
+  assert.equal(
+    billed.posted.find((l) => l.role === role('payable'))?.account,
+    payableAccount,
+    'the replacement bill missed the account created by the bookkeeper',
+  );
+  assert.equal(
+    paid.posted.find((l) => l.role === role('cash'))?.account,
+    cash.cash,
+    'the payment missed the cash account created by the bookkeeper',
   );
   const settledBooks = await ledger();
   const counted = await books();
