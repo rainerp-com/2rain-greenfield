@@ -10,6 +10,10 @@ import {
 } from './staff-applied-receipt.js';
 import { staffIssuedInvoice } from './staff-issued-invoice.js';
 import { staffBookedIssue } from './staff-booked-issue.js';
+import {
+  provisionStaffBookkeeper,
+  staffStartBooks,
+} from './staff-books-start.js';
 import { enrolBuilderBooks } from './builder-stock-books.js';
 import {
   staffStockCommands,
@@ -325,28 +329,52 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
       ? await publishSupplyForSale(f, session, stock.takeOperationId)
       : null;
   const scope = [tenantId, environmentId, f.company];
-  await pool.query(
-    "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,'2000-01-01')",
-    scope,
+  // The fixture supplies one temporary, company-scoped bookkeeping role.
+  // The owner starts the books and creates the accounts on the released
+  // company record page's signed-in "Set books start" and "Put account"
+  // tasks. Revoke the setup role before any stock or payment activity.
+  const setup = await provisionStaffBookkeeper(
+    pool,
+    f.realm,
+    actor.principalId,
+    f.company,
   );
-  await pool.query(
-    'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES ($1,$2,$3)',
-    scope,
+  const accounts = await staffStartBooks(
+    f,
+    handle,
+    actor.principalId,
+    f.company,
+    '2000-01-01',
+    [
+      { code: '1050', kind: 'undeposited_funds', label: 'Funds to deposit' },
+      { code: '1100', kind: 'receivable', label: 'Customer receivables' },
+      { code: '4000', kind: 'revenue', label: 'Sales revenue' },
+      { code: '1200', kind: 'inventory_asset', label: 'Goods on hand' },
+      {
+        code: '2100',
+        kind: 'accrued_liability',
+        label: 'Goods received not billed',
+      },
+      { code: '5000', kind: 'cost_of_sales', label: 'Cost of goods sold' },
+      ...(returnRefund ? [{ code: '1000', kind: 'cash', label: 'Cash' }] : []),
+    ],
+    'form',
+  ).finally(() => setup.revoke());
+  assert.ok(
+    accounts.inventory_asset &&
+      accounts.accrued_liability &&
+      accounts.cost_of_sales,
   );
-  for (const [code, role] of [
-    ['1050', 'undeposited_funds'],
-    ['1100', 'receivable'],
-    ['4000', 'revenue'],
-  ] as const)
-    await pool.query(
-      'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
-      [...scope, code, 'northstar.ledger:role.' + role],
-    );
   const books = await enrolBuilderBooks(
     pool,
     scope,
     false,
     incoming ? 'receive' : 'receipt',
+    {
+      asset: accounts.inventory_asset,
+      clearing: accounts.accrued_liability,
+      expense: accounts.cost_of_sales,
+    },
   );
   const item = await createMaterial(f, handle);
   const check = stockList(f, visit, item);

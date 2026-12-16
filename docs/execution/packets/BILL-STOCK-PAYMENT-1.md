@@ -1,6 +1,6 @@
 # BILL-STOCK-PAYMENT-1 — Settle the replacement bill and reverse its payment
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #330](https://github.com/rainerp-com/2rain-greenfield/pull/330) at `807dcf69c`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49870228689).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49855590627
 
 ## Claims

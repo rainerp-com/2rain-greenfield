@@ -6,14 +6,22 @@ import { setClosedThroughAsOwner } from './ledger-closed-through-fixture.js';
 
 // No opening balance, supplied purchase or cost-of-sales account. The receipt
 // must establish both its own book value and its own clearing entitlement.
+//
+// `selected`: the books were started and these accounts created by the
+// signed-in owner (staff-books-start). Only the stock designation and route
+// enablement below stay privileged fixture steps; without a selection the
+// fixture still starts the books and creates the accounts itself.
 export async function actualReceiptBooks(
   pool: Pool,
   scope: { t: string; e: string },
+  selected?: { asset: string; clearing: string },
 ) {
   const keys = [scope.t, scope.e, COMPANY];
-  const asset = randomUUID(),
-    clearing = randomUUID(),
-    expense = randomUUID();
+  const { asset, clearing } = selected ?? {
+    asset: randomUUID(),
+    clearing: randomUUID(),
+  };
+  const expense = randomUUID();
   const scoped = async (
     work: (db: PoolClient) => Promise<void>,
     rollback = false,
@@ -45,15 +53,19 @@ export async function actualReceiptBooks(
       [COMPANY, account, code, 'northstar.ledger:role.' + role],
     );
   await scoped(async (db) => {
-    await db.query('SELECT north_star_internal.ledger_provision_company($1)', [
-      COMPANY,
-    ]);
-    await db.query(
-      "SELECT north_star_internal.ledger_set_books_start($1,'2020-01-01')",
-      [COMPANY],
-    );
-    await addAccount(db, asset, '1200', 'inventory_asset');
-    await addAccount(db, clearing, '2100', 'accrued_liability');
+    if (!selected) {
+      await db.query(
+        'SELECT north_star_internal.ledger_provision_company($1)',
+        [COMPANY],
+      );
+      await db.query(
+        "SELECT north_star_internal.ledger_set_books_start($1,'2020-01-01')",
+        [COMPANY],
+      );
+      await addAccount(db, asset, '1200', 'inventory_asset');
+      await addAccount(db, clearing, '2100', 'accrued_liability');
+    }
+    // Designating the accounts still requires the database setup operator.
     await db.query('SELECT north_star_internal.stock_enrol_company($1,$2,$3)', [
       COMPANY,
       asset,

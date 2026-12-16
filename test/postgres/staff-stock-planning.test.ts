@@ -1266,7 +1266,8 @@ test('an owner publishes independent supply and demand plans through signed-in d
   );
 });
 
-// Only the receipt binding and ledger setup are supplied. No outgoing document,
+// The test supplies the receipt binding, setup access and stock designations.
+// The owner starts the books and creates the accounts. No outgoing document,
 // grant for its actions, or outgoing stock route exists in the initial release.
 test('a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost', async (t) => {
   const authored = withReceiptBooks(firstPartyAuthored);

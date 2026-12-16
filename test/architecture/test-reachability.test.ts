@@ -992,6 +992,40 @@ test('the Playwright producers run every browser spec in exactly one job and rep
   );
 });
 
+test('CI assigns each executed-file artifact to one bounded download', () => {
+  const workflow = readFileSync(workflowPath, 'utf8');
+  const aggregate = extractWorkflowJob(workflow, 'reachability');
+  const sha = 'a'.repeat(40);
+  const batches = [
+    ...aggregate.matchAll(/^ +pattern: (reachability-.*)$/gmu),
+  ].map(([, pattern]) => pattern!.replace('${{ github.sha }}', sha));
+  const uploads = new Set<string>();
+  for (const { ciJob, id } of reachabilityProducers) {
+    const job = extractWorkflowJob(workflow, ciJob)
+      .replaceAll('${{ matrix.shard }}', id.slice('postgres-'.length))
+      .replaceAll('${{ github.sha }}', sha);
+    const names = [...job.matchAll(/^ +name: (reachability-.*)$/gmu)];
+    assert.ok(names.length, 'no evidence upload in ' + ciJob);
+    for (const [, name] of names) uploads.add(name!);
+  }
+  for (const name of uploads) {
+    assert.equal(
+      batches.filter((pattern) => matchesGlob(name, pattern)).length,
+      1,
+      'expected exactly one download for ' + name,
+    );
+  }
+  for (const pattern of batches) {
+    const size = [...uploads].filter((name) =>
+      matchesGlob(name, pattern),
+    ).length;
+    assert.ok(
+      size > 0 && size <= 32,
+      'unexpected evidence batch size ' + String(size) + ' for ' + pattern,
+    );
+  }
+});
+
 test('CI aggregates only after every evidence-producing job succeeds', () => {
   const workflow = readFileSync(workflowPath, 'utf8');
   const job = extractWorkflowJob(workflow, 'reachability');
