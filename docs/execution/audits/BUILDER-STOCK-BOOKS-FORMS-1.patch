@@ -1,30 +1,46 @@
 diff --git a/test/helpers/staff-books-form.ts b/test/helpers/staff-books-form.ts
-index 2a9ba4f96..a0f6b3135 100644
+index 2a9ba4f96..211b7600b 100644
 --- a/test/helpers/staff-books-form.ts
 +++ b/test/helpers/staff-books-form.ts
-@@ -48,6 +48,17 @@ function pressed(form: string, name: string, value: string) {
+@@ -48,6 +48,33 @@ function pressed(form: string, name: string, value: string) {
    return [name, value] as const;
  }
  
 +/**
 + * A confirmed task page's outcome in a few words, never its HTML or tokens:
-+ * 'done' when the page shows the task result and no operation refusal,
-+ * otherwise the diagnostic code it shows, or 'no result'.
++ * the operation diagnostic code it shows, else 'done' when it shows the
++ * task's result section (the shared page script also names
++ * data-task-result, so the section itself is matched), else 'no result'.
 + */
 +export function taskOutcome(html: string): string {
 +  const code = /data-diagnostic-code="(OPERATION_[A-Z_]+)"/u.exec(html)?.[1];
 +  if (code) return code;
-+  return /data-task-result/u.test(html) ? 'done' : 'no result';
++  return /<section\b[^>]*\sdata-task-result\srole="status"/u.test(html)
++    ? 'done'
++    : 'no result';
++}
++
++/**
++ * The finished task's recovery receipt (the committed operation's trust
++ * identifiers, as the page shows them), or null. Callers compare it and
++ * never print it.
++ */
++export function taskReceipt(html: string): string | null {
++  return (
++    /Status and recovery receipt<\/summary>.*?<pre>([^<]*)<\/pre>/su.exec(
++      html,
++    )?.[1] ?? null
++  );
 +}
 +
  /**
   * BUILDER-STAFF-BOOKS-FORM-1. The released company record page
   * (`legal_entity_detail`, packages/domain/src/bookkeeping/workspace.ts)
 diff --git a/test/helpers/staff-books-start.ts b/test/helpers/staff-books-start.ts
-index 566183857..60e4a3f75 100644
+index 566183857..f5df902bb 100644
 --- a/test/helpers/staff-books-start.ts
 +++ b/test/helpers/staff-books-start.ts
-@@ -8,6 +8,12 @@ import {
+@@ -8,6 +8,13 @@ import {
  } from '../../packages/runtime/src/semantic-operation-gateway.js';
  import type { BrowserStaffFixture } from './staff-browser-fixture.js';
  import { staffDocumentGateway } from './staff-document-stock.js';
@@ -33,11 +49,12 @@ index 566183857..60e4a3f75 100644
 +  BOOKS_START_ACTION,
 +  staffBooksForm,
 +  taskOutcome,
++  taskReceipt,
 +} from './staff-books-form.js';
  
  const NS = 'northstar.app:';
  export const STAFF_BOOKS_START = NS + 'operation.bookkeeping_books_start_set';
-@@ -209,12 +215,21 @@ export interface StaffAccountChoice {
+@@ -209,12 +216,21 @@ export interface StaffAccountChoice {
    readonly label: string;
  }
  
@@ -62,7 +79,7 @@ index 566183857..60e4a3f75 100644
   */
  export async function staffStartBooks(
    f: BrowserStaffFixture,
-@@ -223,8 +238,9 @@ export async function staffStartBooks(
+@@ -223,8 +239,9 @@ export async function staffStartBooks(
    company: string,
    date: string,
    accounts: readonly StaffAccountChoice[],
@@ -73,7 +90,7 @@ index 566183857..60e4a3f75 100644
  }
  
  /** Without a new start date, add accounts to an existing set of books.
-@@ -236,19 +252,20 @@ export async function staffPutAccounts(
+@@ -236,19 +253,20 @@ export async function staffPutAccounts(
    company: string,
    accounts: readonly StaffAccountChoice[],
    startDate?: string,
@@ -102,7 +119,7 @@ index 566183857..60e4a3f75 100644
      assert.deepEqual(
        await storedBooks(pool, realm, company),
        after,
-@@ -256,6 +273,73 @@ export async function staffPutAccounts(
+@@ -256,6 +274,79 @@ export async function staffPutAccounts(
      );
      return after;
    };
@@ -169,6 +186,12 @@ index 566183857..60e4a3f75 100644
 +            'done',
 +            'the resent ' + operationId + ' confirmation did not complete',
 +          );
++          // The resend shows the first confirmation's own committed result.
++          const first = taskReceipt(sent!.confirmed.html);
++          assert.ok(
++            first !== null && first === taskReceipt(again.html),
++            'the resent ' + operationId + ' showed another result',
++          );
 +        },
 +      );
 +    };
@@ -176,7 +199,7 @@ index 566183857..60e4a3f75 100644
    const spent = (
      rows: Awaited<ReturnType<typeof storedBooks>>['consumed'],
      operationId: string,
-@@ -269,14 +353,18 @@ export async function staffPutAccounts(
+@@ -269,14 +360,18 @@ export async function staffPutAccounts(
      assert.notEqual(before.companies[0]!.start, null, 'books not started');
    } else {
      const date = startDate;
@@ -202,7 +225,7 @@ index 566183857..60e4a3f75 100644
      assert.deepEqual(started.companies, [{ start: date }]);
      assert.deepEqual(started.accounts, before.accounts);
      assert.equal(
-@@ -289,18 +377,29 @@ export async function staffPutAccounts(
+@@ -289,18 +384,29 @@ export async function staffPutAccounts(
    const ids: Record<string, string> = {};
    for (const { code, kind, label } of accounts) {
      const prior = current;
@@ -240,29 +263,90 @@ index 566183857..60e4a3f75 100644
        (a) => !prior.accounts.some((p) => p.account_id === a.account_id),
      );
 diff --git a/test/helpers/staff-fulfilled-sale.ts b/test/helpers/staff-fulfilled-sale.ts
-index 09cb22406..6c41ffcc2 100644
+index 09cb22406..eeef5c328 100644
 --- a/test/helpers/staff-fulfilled-sale.ts
 +++ b/test/helpers/staff-fulfilled-sale.ts
-@@ -330,8 +330,9 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+@@ -12,6 +12,7 @@ import { staffIssuedInvoice } from './staff-issued-invoice.js';
+ import { staffBookedIssue } from './staff-booked-issue.js';
+ import {
+   provisionStaffBookkeeper,
++  staffPutAccounts,
+   staffStartBooks,
+ } from './staff-books-start.js';
+ import { enrolBuilderBooks } from './builder-stock-books.js';
+@@ -330,34 +331,50 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
        : null;
    const scope = [tenantId, environmentId, f.company];
    // The fixture supplies one temporary, company-scoped bookkeeping role.
 -  // The owner starts the books and creates the accounts via the signed-in
 -  // operations. Revoke the setup role before any stock or payment activity.
-+  // The owner starts the books and creates the accounts on the released
-+  // company record page's signed-in "Set books start" and "Put account"
-+  // tasks. Revoke the setup role before any stock or payment activity.
++  // The owner starts the books and creates the stock accounts on the
++  // released company record page's signed-in "Set books start" and "Put
++  // account" tasks; the other sale accounts stay on the signed-in gateway.
++  // Revoke the setup role before any stock or payment activity.
    const setup = await provisionStaffBookkeeper(
      pool,
      f.realm,
-@@ -357,6 +358,7 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
-       { code: '5000', kind: 'cost_of_sales', label: 'Cost of goods sold' },
-       ...(returnRefund ? [{ code: '1000', kind: 'cash', label: 'Cash' }] : []),
-     ],
-+    'form',
-   ).finally(() => setup.revoke());
+     actor.principalId,
+     f.company,
+   );
+-  const accounts = await staffStartBooks(
+-    f,
+-    handle,
+-    actor.principalId,
+-    f.company,
+-    '2000-01-01',
+-    [
+-      { code: '1050', kind: 'undeposited_funds', label: 'Funds to deposit' },
+-      { code: '1100', kind: 'receivable', label: 'Customer receivables' },
+-      { code: '4000', kind: 'revenue', label: 'Sales revenue' },
+-      { code: '1200', kind: 'inventory_asset', label: 'Goods on hand' },
+-      {
+-        code: '2100',
+-        kind: 'accrued_liability',
+-        label: 'Goods received not billed',
+-      },
+-      { code: '5000', kind: 'cost_of_sales', label: 'Cost of goods sold' },
+-      ...(returnRefund ? [{ code: '1000', kind: 'cash', label: 'Cash' }] : []),
+-    ],
+-  ).finally(() => setup.revoke());
++  const accounts = await (async () => {
++    const stockAccounts = await staffStartBooks(
++      f,
++      handle,
++      actor.principalId,
++      f.company,
++      '2000-01-01',
++      [
++        { code: '1200', kind: 'inventory_asset', label: 'Goods on hand' },
++        {
++          code: '2100',
++          kind: 'accrued_liability',
++          label: 'Goods received not billed',
++        },
++        { code: '5000', kind: 'cost_of_sales', label: 'Cost of goods sold' },
++      ],
++      'form',
++    );
++    const saleAccounts = await staffPutAccounts(
++      f,
++      handle,
++      actor.principalId,
++      f.company,
++      [
++        { code: '1050', kind: 'undeposited_funds', label: 'Funds to deposit' },
++        { code: '1100', kind: 'receivable', label: 'Customer receivables' },
++        { code: '4000', kind: 'revenue', label: 'Sales revenue' },
++        ...(returnRefund
++          ? [{ code: '1000', kind: 'cash', label: 'Cash' }]
++          : []),
++      ],
++    );
++    return { ...stockAccounts, ...saleAccounts };
++  })().finally(() => setup.revoke());
    assert.ok(
      accounts.inventory_asset &&
+       accounts.accrued_liability &&
 diff --git a/test/helpers/staff-stored-receipt.ts b/test/helpers/staff-stored-receipt.ts
 index 898c491f8..c8706e8c2 100644
 --- a/test/helpers/staff-stored-receipt.ts
