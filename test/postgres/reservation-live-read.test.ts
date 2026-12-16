@@ -1,4 +1,4 @@
-// postgres-suite: postgres-91 (estimate 190 s)
+// postgres-suite: postgres-94 (estimate 360 s)
 /**
  * BUILDER-RESERVE-LIVE-1: the reservation read of an owner-built order line,
  * end to end on PostgreSQL. A signed-in staff owner publishes a dispatch
@@ -190,7 +190,7 @@ test('a signed-in owner reads an open demand line as the subject of a proposed r
         assert.fail(`${name}: read a line it should have refused`);
       };
 
-      // ---- what moves while reading: nothing
+      // Compare the stored order and line and count movement and slip rows.
       const scope = [tenantId, environmentId];
       const countOf = async (table: string) =>
         Number(
@@ -202,6 +202,8 @@ test('a signed-in owner reads an open demand line as the subject of a proposed r
           ).rows[0].n,
         );
       const tables = [
+        'north_star_module.' +
+          physicalNameFor('table', ns + 'entity.inventory_movement'),
         'platform.inventory_movement_facts',
         'north_star_module.' + physicalNameFor('table', stock.slipEntityId),
         'north_star_module.' + physicalNameFor('table', stock.slipLineEntityId),
@@ -280,7 +282,7 @@ test('a signed-in owner reads an open demand line as the subject of a proposed r
         'missing',
       );
 
-      // Reading reserved, held, moved and changed nothing.
+      // The selected order and line, movement counts and slip counts stay unchanged.
       assert.deepEqual(await stored(), untouched);
     },
     { drafts: true },
