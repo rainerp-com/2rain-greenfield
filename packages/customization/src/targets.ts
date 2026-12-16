@@ -22,6 +22,7 @@ import {
   type TimeClockRulesChoices,
 } from './time-clock.js';
 import { workLogTargets, type WorkLogTarget } from './work-log.js';
+import type { CustomerCreditChoice } from './customer-credit-refund.js';
 import { guardMoveTargets, type GuardMoveTarget } from './guard-move.js';
 import {
   activeSignatureSlots,
@@ -192,6 +193,13 @@ export interface CustomizationTargets {
   readonly timeEntries?: readonly TimeEntriesOffer[];
   readonly timeClockRules?: TimeClockRulesChoices | null;
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
+  /**
+   * BUILDER-REFUND-CHOICE-1: customer credits the signed-in author may refund
+   * in cash, recomputed by the drafter from the live definition and the
+   * trusted caller's readable list (DraftingOptions.refundReadable); never
+   * built from the definition alone.
+   */
+  readonly customerCreditRefunds?: readonly CustomerCreditChoice[];
   /** SIGN-SLOT-CUSTOMIZE S3 (§5.1): record types a new signature slot can be signed on. */
   readonly signatureTargets?: readonly SignatureTarget[];
   /** S3 (§5.2, §5.5): active signature slots, for Change consent wording. */

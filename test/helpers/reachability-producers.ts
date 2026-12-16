@@ -200,6 +200,7 @@ export const reachabilityProducers = [
     'test/unit/time-totals.test.ts',
     'test/unit/match-clearing.test.ts',
     'test/unit/reservation-source.test.ts',
+    'test/unit/customer-credit-refund-parity.test.ts',
     'test/unit/customer-credit-refund.test.ts',
     'test/unit/reservation-order-line.test.ts',
     'test/unit/reservation-line-read.test.ts',
