@@ -45,7 +45,11 @@ the same flow across servers. Verify both cycles without fixture access.
    Then exercise payment, refund, rejection, retry and reversal against real
    balances. Reuse the same form and AI contract for the next document.
 3. **Remove setup shortcuts.** Exercise account selection, permissions and
-   independent approval while signed in. Repeat purchase and sale from blank.
+   independent approval while signed in. Verify starting the books and creating
+   the three accounts separately from assigning them to stock operations.
+   The latter still relies on database owner access. Reusing the existing books
+   permission for a new action would expand what that permission allows.
+   Keep that decision explicit. Repeat purchase and sale from blank.
    Reconcile stock, open items and journals through returns and corrections.
    Defer expanding reservation infrastructure until these basic cycles work.
    Keep owner-defined reservations an explicit separate requirement for full

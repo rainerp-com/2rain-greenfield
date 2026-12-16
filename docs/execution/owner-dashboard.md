@@ -12,7 +12,7 @@
 
 **Staff can reverse the bill from the confirmation form on this branch.** An altered revision failed. The unchanged form succeeded, and submitting it again kept the same stored receipt and journal. The test used the same server for approval and confirmation. A second server rejected the first server’s approval. This remains a limitation for deployments that switch servers between requests.
 
-**What still takes engineering work?** The tests supply accounts, permissions and an independent approver. An operator must establish who can grant the first company role. Both cycles still need a run starting from an empty company.
+**What still takes engineering work?** The tests supply accounts, permissions and an independent approver. The owner still needs to pick the inventory, receipt clearing and cost of sales accounts for the published actions. Today that [setup step](../../test/helpers/builder-stock-books.ts) uses database owner access. An operator must also establish who can grant the first company role. Both cycles still need a run starting from an empty company.
 
 **Shared editing.** In #328 a signed-in author could [confirm a guided proposal in Customize](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49793794282/job/153408016904) by entering the same choices. In #329 the [four choices are filled in automatically](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49811113497/job/153468314046). The author can edit them and preview the result. Sending for independent approval remains a separate decision. These tests used scripted guidance.
 

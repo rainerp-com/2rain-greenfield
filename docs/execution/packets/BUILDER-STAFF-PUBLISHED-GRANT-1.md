@@ -1,6 +1,6 @@
 # BUILDER-STAFF-PUBLISHED-GRANT-1 — Verify access to a newly published stock action
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #329](https://github.com/rainerp-com/2rain-greenfield/pull/329) at `3222d12b1`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49844344377).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49836876197
 
 ## Claims
