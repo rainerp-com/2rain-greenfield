@@ -2114,10 +2114,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         [{ consumed: 0 }],
         'a refused confirmation kept its grant',
       );
-      // BC-2: the approved void of the claimed bill. Observed limit: this
-      // released void's staff confirmation form is refused as stale
-      // (OPERATION_CONFIRMATION_STALE) before execution; the published void
-      // operation runs through the staff session's operation gateway below.
+      // Confirm the published void using the actual signed-in form.
       await grant(voidOperation.permission);
       const voidOf = (extra: Record<string, string> = {}) =>
         visit(
@@ -2131,29 +2128,32 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
             ...extra,
           }),
         );
-      let voided = await voidOf();
-      if (/name="confirmationGrant"/u.test(voided.html)) {
-        // Submit the confirmation form exactly as rendered.
-        const form =
-          /<form[^>]*>(?:(?!<\/form>).)*name="confirmationGrant"(?:(?!<\/form>).)*<\/form>/su.exec(
-            voided.html,
-          )?.[0];
-        assert.ok(form, voided.html.slice(0, 1500));
-        const fields = new URLSearchParams();
-        for (const input of form.matchAll(/<input[^>]*>/gu)) {
-          const field = /name="([^"]+)"/u.exec(input[0])?.[1];
-          const value = /value="([^"]*)"/u.exec(input[0])?.[1];
-          if (field !== undefined && value !== undefined)
-            fields.set(
-              field,
-              value.replaceAll('&amp;', '&').replaceAll('&quot;', '"'),
-            );
-        }
-        voided = await visit(detail(parts.bill), fields);
+      const voided = await voidOf();
+      assert.equal(voided.status, 200, 'the void did not offer confirmation');
+      // Submit the confirmation form exactly as rendered.
+      const voidForm =
+        /<form[^>]*>(?:(?!<\/form>).)*name="confirmationGrant"(?:(?!<\/form>).)*<\/form>/su.exec(
+          voided.html,
+        )?.[0];
+      assert.ok(voidForm, 'missing void confirmation form');
+      const fields = new URLSearchParams();
+      for (const input of voidForm.matchAll(/<input[^>]*>/gu)) {
+        const field = /name="([^"]+)"/u.exec(input[0])?.[1];
+        const value = /value="([^"]*)"/u.exec(input[0])?.[1];
+        if (field !== undefined && value !== undefined)
+          fields.set(
+            field,
+            value.replaceAll('&amp;', '&').replaceAll('&quot;', '"'),
+          );
       }
-      assert.equal(voided.status, 422, 'voided a claimed bill');
+      assert.equal(fields.get('recordId'), parts.bill);
+      assert.equal(fields.get('expectedRevision'), '2');
+      const alteredVoid = new URLSearchParams(fields);
+      alteredVoid.set('expectedRevision', '1');
+      const staleVoid = await visit(detail(parts.bill), alteredVoid);
+      assert.equal(staleVoid.status, 422, 'the changed void was accepted');
       assert.match(
-        voided.html,
+        staleVoid.html,
         /data-diagnostic-code="OPERATION_CONFIRMATION_STALE"/u,
       );
       const gateway = await staffBillingCommands(f, handle);
@@ -2174,8 +2174,13 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         { entries: 2, claims: 1, settlements: 2, issues: 1 },
         'a stale void changed the books',
       );
-      const approvedVoid = await voidRequest(2);
-      const voidResult = await gateway.invoke(approvedVoid);
+      const sentVoid = await visit(detail(parts.bill), fields);
+      assert.ok(
+        sentVoid.status < 400,
+        'the unchanged void form failed: ' +
+          (sentVoid.html.match(/data-diagnostic-code="([^"]+)"/u)?.[1] ??
+            sentVoid.status),
+      );
       const voidBooks = {
         entries: 3,
         claims: 2,
@@ -2339,12 +2344,15 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         [{ owed: '0' }],
         'the void left a payable balance',
       );
-      // A retry of the same approved void replays its one result; a new void
-      // of the void bill refuses. Neither changes the books.
-      assert.deepEqual(
-        (await gateway.invoke(approvedVoid)).trust,
-        voidResult.trust,
-        'a retried void did not replay its result',
+      // Retry through the same signed-in form that issued the approval.
+      // A new request for the voided bill must still refuse.
+      const replayed = await visit(detail(parts.bill), fields);
+      assert.equal(
+        replayed.status,
+        sentVoid.status,
+        'a retried void did not replay its result: ' +
+          (replayed.html.match(/data-diagnostic-code="([^"]+)"/u)?.[1] ??
+            replayed.status),
       );
       await assert.rejects(
         async () => gateway.invoke(await voidRequest(3)),
