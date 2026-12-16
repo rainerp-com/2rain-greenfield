@@ -91,6 +91,60 @@
           "expected": "a missing role exclusion was accepted"
         }
       ]
+    },
+    {
+      "name": "target-review-read-terms",
+      "claim": "The credit read uses its declared permission.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "compiled\n            ? read.permissionId\n            : record(read.permission) && read.permission.targetId,",
+      "replacement": "null,",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "the target and application retain their declared posting terms"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "the target and application retain their declared posting terms",
+          "expected": "a changed credit read permission was accepted"
+        }
+      ]
+    },
+    {
+      "name": "target-review-selections",
+      "claim": "The credit read uses precisely the declared selections.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "rows(read, 'selections').map((selection) => [",
+      "replacement": "rows(read, 'selections').slice(0, 0).map((selection) => [",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "the target and application retain their declared posting terms"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "the target and application retain their declared posting terms",
+          "expected": "different credit selections were accepted"
+        }
+      ]
+    },
+    {
+      "name": "target-review-unique-read",
+      "claim": "The credit read cannot be ambiguous.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "matchingReads.map((read) => [",
+      "replacement": "matchingReads.slice(0, 1).map((read) => [",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "the target and application retain their declared posting terms"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "the target and application retain their declared posting terms",
+          "expected": "a duplicate credit read was accepted"
+        }
+      ]
     }
   ]
 }

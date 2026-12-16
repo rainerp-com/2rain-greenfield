@@ -453,12 +453,45 @@ test('the target and application retain their declared posting terms', () => {
     compiled,
     PROJECTION_FAMILY_IDS.operationCatalog,
   );
-  const queries = projectionPayload<unknown>(
+  const queries = projectionPayload<{ queries: Authored[] }>(
     compiled,
     PROJECTION_FAMILY_IDS.queryCatalog,
   );
   const check = () =>
     documentPostingReleaseProblem(revision, operations, queries);
+  assert.equal(check(), undefined);
+  const issue = operations.operations.find(
+    (op) => op.operationId === ISSUE_RECEIPT,
+  );
+  assert.ok(issue);
+  const source = queries.queries.find(
+    (q) => q.queryId === issue.readBackQueryId,
+  );
+  assert.ok(source);
+  const original = source.permissionId;
+  source.permissionId = 'different';
+  assert.equal(
+    check()?.reason,
+    'catalog',
+    'a changed credit read permission was accepted',
+  );
+  source.permissionId = original;
+  const selections = source.selections;
+  assert.ok(selections.length > 0);
+  source.selections = selections.slice(1);
+  assert.equal(
+    check()?.reason,
+    'catalog',
+    'different credit selections were accepted',
+  );
+  source.selections = selections;
+  queries.queries.push(source);
+  assert.equal(
+    check()?.reason,
+    'catalog',
+    'a duplicate credit read was accepted',
+  );
+  queries.queries.pop();
   assert.equal(check(), undefined);
   for (const id of [APPLY, ISSUE_NOTE, ISSUE_RECEIPT]) {
     const entry = operations.operations.find((op) => op.operationId === id);

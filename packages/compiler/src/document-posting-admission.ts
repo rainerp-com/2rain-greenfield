@@ -198,7 +198,28 @@ function postingTerms(
     const queryId = compiled
       ? op.readBackQueryId
       : record(op.readBack) && op.readBack.targetId;
-    const query = queryRows.find((q) => q.queryId === queryId);
+    const matchingReads = queryRows.filter((q) => q.queryId === queryId);
+    const query = matchingReads[0];
+    // The reviewed credit comes from the operation's published read. Keep
+    // the complete list of matches so an extra read cannot hide behind the
+    // first one. Field order and selection identity are part of that read.
+    const creditReads = creditOperation
+      ? matchingReads.map((read) => [
+          compiled
+            ? read.permissionId
+            : record(read.permission) && read.permission.targetId,
+          read.tier,
+          read.filter,
+          read.maximumResultCount,
+          rows(read, 'selections').map((selection) => [
+            selection.selectionId,
+            selection.orderKey,
+            compiled
+              ? selection.fieldId
+              : record(selection.field) && selection.field.targetId,
+          ]),
+        ])
+      : [];
     // A declared capability move compiles to a resolved `moves` entry; the
     // same transitions on both sides, sorted (PARTS-FROM-STOCK's draft).
     const moved = compiled
@@ -260,6 +281,7 @@ function postingTerms(
         queryId,
         query?.lifecycle,
         query?.queryType,
+        creditReads,
         compiled
           ? query?.sourceEntityId
           : query && record(query.sourceEntity) && query.sourceEntity.targetId,
