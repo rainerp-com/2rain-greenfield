@@ -1,5 +1,50 @@
 # Current plan — active execution state
 
+## Active delivery plan for purchase and sale
+
+**16 December 2026 · Owner direction.** This order supersedes the sequencing below.
+[Dashboard](owner-dashboard.md) · [Engineering evidence and alternatives](program-reviews/2026-12-16-reuse-and-delivery.md)
+
+Finish two owner-built workflows from an empty company. Keep the shared engines.
+AI may write reviewed platform code for a missing operation. At runtime, AI and
+Customize must propose the same editable change through the same permissions,
+preview, review and release process. A different person approves publication.
+No tenant scripts with posting or approval authority. Keep industry names in
+examples. Freeze the six existing AI authoring exceptions.
+
+1. **Unblock purchase first.** Issue a matched bill through the existing open-item
+   operation. Recheck the approved draft and remaining receipt amounts under lock.
+   Commit the allocation, payable and balanced journal together or roll back all
+   three. Prove CAD 8 plus CAD 12 clears CAD 20 once, including retry, stale
+   approval, overbilling and failure after allocation. Reverse exactly once,
+   excluding claimed issue and reversal pairs from duplicate netting. Apply and
+   reverse supplier payment through existing settlement. Defer further private
+   helper work unless the approved route requires it.
+2. **Prove reuse on sale in parallel.** Publish two refund designs against the
+   same credit type through one review path. Compare normalized changes from AI
+   and Customize for the same intent, with identical available choices. Vary the
+   source or field mapping next. A rename alone proves only coexistence.
+   Then exercise payment, refund, rejection, retry and reversal against real
+   balances. Reuse the same form and AI contract for the next document.
+3. **Remove setup shortcuts.** Exercise account selection, permissions and
+   independent approval while signed in. Repeat purchase and sale from blank.
+   Reconcile stock, open items and journals through returns and corrections.
+   Defer expanding reservation infrastructure until these basic cycles work.
+   Keep owner-defined reservations an explicit separate requirement for full
+   distribution coverage. Never substitute a supplied order line.
+4. **Expand only after measuring reuse.** For each variant record core changes,
+   authoring time, review time, queue wait and test time separately. Aim for zero
+   new engine branches or AI exceptions and measure the one-third effort target
+   in plan §15.7 against comparable hand-built work. Fix the shared contract
+   if the second design needs product code. Then repeat across businesses.
+
+Run focused checks before full CI, including learn-tour for component registry
+changes. Serialize shared files and heavy checks. Validate the latest combined
+change and retain all required integrated gates. Count a workflow only after a
+signed-in run without fixture setup. Report publication, posting and settlement
+separately. The two-week experiment suggested in planning is a measurement
+window, not a delivery estimate.
+
 ## Seven reusable capabilities — owner priority, 2026-12-12
 
 Judge coverage by what an owner or the AI can assemble through Customize. Count a
@@ -23,14 +68,179 @@ Older plans keep their original behavior.
 **Moving average cost on demand.** Merged in [PR #297](https://github.com/rainerp-com/2rain-greenfield/pull/297) at `748a65b89`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49206429309). The [explicit choice](packets/BUILDER-VALUED-DEMAND-1.md)
 passed signed-in publication with unpriced opening stock. The installed design used a supplied
 purchase order and a posted receipt at CAD 2.50. Six units carried CAD 15.00 of cost against a
-CAD 33.06 customer payment. The confirmed return restored the cost and quantity. The [configured issue and return](packets/BUILDER-ISSUE-BOOKS-1.md)
+CAD 33.06 customer payment. The confirmed return restored the cost and quantity.
+
+**Stock journals on demand.** Merged in [PR #298](https://github.com/rainerp-com/2rain-greenfield/pull/298) at `2796d018b`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49214111627). The [configured issue and return](packets/BUILDER-ISSUE-BOOKS-1.md)
 also balanced inventory and cost of sales in an enrolled company after administrator setup.
 Keep the quantity-only choice.
 
-**From a signed-in design to a balanced return.** A [newly published plan](packets/BUILDER-STAFF-BOOKS-1.md)
+**From a signed-in design to a balanced return.** Merged in [PR #299](https://github.com/rainerp-com/2rain-greenfield/pull/299) at `c399ca84a`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49221682381). A [newly published plan](packets/BUILDER-STAFF-BOOKS-1.md)
 issued six units worth CAD 15.00 and reversed the journal on a full return. Setup still supplied
-the purchasing route, permissions and accounts. Next, prove partial issues and carry the owner
-selection into purchasing and billing. Keep payment on the same published design as an open check.
+the purchasing route, permissions and accounts.
+
+**Partial issues on a published plan.** Merged in [PR #300](https://github.com/rainerp-com/2rain-greenfield/pull/300) at `d52497944`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49235819759). A [per-line limit](packets/BUILDER-SLIP-LIMIT-1.md)
+split six units into four and two. Each return reversed its own costs. Each slip is still
+returned in full.
+
+**Billing from a published order.** Merged in [PR #301](https://github.com/rainerp-com/2rain-greenfield/pull/301) at `b7ae26aee`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49246838659). A [new invoice](packets/BUILDER-DEMAND-INVOICE-1.md) used the
+selected line amount while two units remained outstanding.
+
+**Collect on the same published sale.** Merged in [PR #302](https://github.com/rainerp-com/2rain-greenfield/pull/302) at `31ddb6d8e`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49259355619). A second [receipt proposal](packets/BUILDER-CUSTOMER-RECEIPT-1.md)
+linked the payment to the new invoice. The test recorded CAD 33.06 and applied it separately.
+
+**Settle a supplier expense.** Merged in [PR #303](https://github.com/rainerp-com/2rain-greenfield/pull/303) at `9987e74c5`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49271685042). A [separate signed-in proposal](packets/BUILDER-SUPPLIER-SETTLEMENT-1.md)
+created a bill and payment. Applying CAD 12.34 and CAD 20.13 cleared CAD 32.47.
+
+**Capture the delivered rate.** Merged in [PR #304](https://github.com/rainerp-com/2rain-greenfield/pull/304) at `89760afc6`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49289736652). A [priced progress entry](packets/BUILDER-PROGRESS-RATE-1.md)
+keeps the rate and currency separate from the original line. The quantity claim is reversible.
+
+**Book the selected receipt cost.** Merged in [PR #305](https://github.com/rainerp-com/2rain-greenfield/pull/305) at `b21128938`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49302369334). The [receipt operation](packets/ORDER-COST-FIELDS-1.md)
+posted seven units at CAD 3.25 and reversed the full CAD 22.75 on the supplied graph.
+
+**See the actual cost.** Merged in [PR #306](https://github.com/rainerp-com/2rain-greenfield/pull/306) at `14509f3c4`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49325605205). The [two staff reports](packets/ORDER-COST-READS-1.md)
+show the inventory value and distinguish received and ordered rates on the supplied graph.
+
+**Check the planned quantity.** Merged in [PR #307](https://github.com/rainerp-com/2rain-greenfield/pull/307) at `ce29cc27c`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49370173489). [Signed-in plans](packets/BUILDER-PROGRESS-UNIT-1.md)
+can require positive quantities in the linked item’s base unit.
+
+**Select the source of a receipt.** Merged in [PR #308](https://github.com/rainerp-com/2rain-greenfield/pull/308) at `5e7427a38`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49383169169). The [receiving operation](packets/ORDER-RECEIPT-ORIGIN-1.md)
+used a configured order line reference through reversal and valuation.
+
+**Control quantities after a return.** Merged in [PR #309](https://github.com/rainerp-com/2rain-greenfield/pull/309) at `af5cc71de`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49403384792). [Two owner-created records](packets/BUILDER-PROGRESS-CHAIN-1.md)
+enforced 10 confirmed less 2 returned less 5 used, leaving 3 available.
+
+
+**Receive stock without an earlier issue.** Merged in [PR #310](https://github.com/rainerp-com/2rain-greenfield/pull/310) at `82d722b03`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49430280183). The [declared receipt](packets/X9-RECEIVE-1.md)
+put five units into empty stock and left them unvalued.
+
+**Publish an unpriced receipt.** Merged in [PR #311](https://github.com/rainerp-com/2rain-greenfield/pull/311) at `a58fb3df2`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49439645080). A [signed-in owner](packets/BUILDER-RECEIVE-1.md)
+created the source and receipt types. Staff added five units to empty stock.
+
+**Match the source line.** Merged in [PR #312](https://github.com/rainerp-com/2rain-greenfield/pull/312) at `60380a830`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49448139465). An [owner-created receipt](packets/BUILDER-RECEIVE-ORIGIN-1.md)
+held and received the original five units.
+
+**Reduce open supply on confirmation.** Merged in [PR #313](https://github.com/rainerp-com/2rain-greenfield/pull/313) at `fa655e728`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49458187526). [The new choice](packets/BUILDER-SUPPLY-REMAINDER-1.md)
+moved five from On order to On hand without changing projected stock or closing
+the source.
+
+**Use the actual price of incoming stock.** Merged in [PR #314](https://github.com/rainerp-com/2rain-greenfield/pull/314) at `37262d8c1`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49469266756). [A declared receipt](packets/X9-RECEIVE-COST-1.md)
+put five units at CAD 4 into stock. Issuing two left CAD 12.
+
+**Choose actual cost in Customize.** [The signed receipt](packets/BUILDER-PRICED-SUPPLY-1.md)
+received five units for CAD 20 once.
+
+**Balance an actual receipt and issue.** The [stock engine](packets/X9-RECEIVE-BOOKS-1.md)
+booked CAD 20 at receipt and CAD 8 of cost on issue.
+
+**Publish the first accounting receipt.** Merged in [PR #315](https://github.com/rainerp-com/2rain-greenfield/pull/315) at `f9efe63e4`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49478221234). A [signed-in owner](packets/BUILDER-RECEIPT-BOOKS-1.md)
+built the matched receipt. Five units and CAD 20 cleared the supply plan and
+reconciled with the journal once.
+
+**Compare a charge with a posted amount.** The [calculation](packets/P2P-MATCH-CLEARING-1.md)
+apportions the final cent across multiple charges and checks the remaining quantity.
+
+
+**Identify the posted delivery.** The [internal read](packets/P2P-MATCH-SOURCE-1.md)
+matched the CAD 20 delivery, held a CAD 5 difference and refused a sixth unit in a test.
+
+
+**Follow the published supply plan.** The [delivery type](packets/P2P-MATCH-PATH-1.md)
+identifies the original allocation and its cost fields.
+
+**Preview issue and void.** The [proposed charge](packets/P2P-MATCH-ISSUE-PREVIEW-1.md)
+identifies the receipt limit and the existing issue and void actions. The owner can now
+receive against a plan with a rate and an amount.
+
+**Use the saved order in the price check.** The [proposed charge calculation](packets/P2P-MATCH-VALUES-1.md)
+reads the configured fields of the actual order and the posted receipt. The example charge
+remains a proposal.
+
+**Keep the price check history.** The [internal preview](packets/P2P-MATCH-EVALUATION-1.md)
+retains the line amounts, movement, decision and tolerance revision used in each calculation.
+
+**Check a stored charge.** The [internal preview](packets/P2P-MATCH-DRAFT-1.md)
+now reads the saved charge and its lines against the original receipt. Staff can correct
+the amount and get a new result. The fixture still supplies the linked bill design.
+
+
+**Design the linked charge while signed in.** The [charge form](packets/BUILDER-CHARGE-DRAFT-1.md)
+lets staff save a draft against the order and receipt.
+
+**Check a saved owner-built charge.** Merged in [PR #316](https://github.com/rainerp-com/2rain-greenfield/pull/316) at `ce334a968`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49487672378). The [internal check](packets/BUILDER-CHARGE-CHECK-1.md)
+reads the same draft that staff saved. The posted cost determines the expected amount.
+The [account check](packets/BUILDER-CHARGE-ACCOUNT-1.md) refused the right price
+against the wrong supplier. Staff can [compare saved prices](packets/BUILDER-CHARGE-SOURCES-1.md)
+on the selected line. The [saved comparison](packets/BUILDER-CHARGE-DIFFERENCES-1.md)
+shows unit price differences and flags excess quantities across visible lines for the same receipt.
+The [saved amount warning](packets/BUILDER-CHARGE-AMOUNT-1.md) compares the visible
+amount with quantity times price after one rounding.
+The [internal check](packets/BUILDER-CHARGE-BASE-1.md)
+ties the draft base to original clearing credits and separates price differences.
+A [required product link](packets/BUILDER-CHARGE-PRODUCT-1.md) lets the owner
+require the same product on the charge, receipt and original request before comparing.
+The [stock posting choice](packets/BUILDER-STOCK-BILL-1.md) now accepts the three
+line columns in structured authoring. [A signed-in issue review](packets/BUILDER-STOCK-BILL-REVIEW-1.md)
+refused to expense the receipt on an installed payable. Connect the signed-in design
+choice and retain the refusal until claims can be enforced.
+[The configured payable](packets/BUILDER-STOCK-BILL-MATCH-1.md) now compares
+its stored product, receipt and quantity against the original source.
+The [payable account comparison](packets/BUILDER-STOCK-BILL-ACCOUNT-1.md)
+checks each original order against the supplier recorded on the bill. Merged in [PR #318](https://github.com/rainerp-com/2rain-greenfield/pull/318) at `e3ba15bca`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49520189350).
+The [structured payable draft](packets/BUILDER-RECEIPT-PAYABLE-1.md) reuses
+the charge lines and payable header in one replayable proposal. The signed-in
+test installed it as a fixture. The [signed-in proposal](packets/BUILDER-BILL-PUBLISH-1.md)
+now publishes the bill over a newly published supply plan and receipt. The
+saved draft matched the original CAD 20 credit with a test-supplied rule.
+The [saved bill comparison](packets/BUILDER-BILL-TERMS-1.md) now uses its installed
+stock, receipt and payable roles. The owner can now [save the order supplier link and rate](packets/BUILDER-BILL-SOURCES-1.md)
+with the payable. This permits a locked comparison without passing those choices
+again. The comparison still cannot issue a bill or consume receipt value.
+The [locked review](packets/BILL-REVIEW-IDENTITY-1.md) can detect a changed
+receipt balance even at the same price. Issue confirmation must bind that
+review to the journal before a stock bill can consume the receipt. Merged in [PR #322](https://github.com/rainerp-com/2rain-greenfield/pull/322) at `fe2d9131d`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49627764444).
+The [internal issue proposal](packets/BILL-ISSUE-REVIEW-1.md) checks both accounts
+and each line on an exact untaxed bill. Staff still need to see and confirm it.
+Issue must recheck it and record the journal and receipt claims together.
+The [database split check](packets/BILL-DRAFT-SPLITS-1.md) reads quantities
+from stored lines and requires each share to match the original credit. Merged in [PR #323](https://github.com/rainerp-com/2rain-greenfield/pull/323) at `a2969b6ab`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49656638686).
+A [signed-in issue attempt](packets/BILL-STAFF-COST-1.md) now shows the exact
+receipt cost on a refused expense when staff have access. It checks cost only.
+A review for posting still needs to check the supplier and order.
+The owner [published a payment type](packets/BUILDER-BILL-PAYMENT-1.md) against
+that existing bill. Issuing and then paying the bill remain separate checks.
+A [private claim test](packets/BILL-STAGE-ISSUE-1.md) used the exact receipt
+once and restored it on rollback. The issuer still needs to write the journal
+and the claim in one approved transaction and prove the corresponding reversal.
+The [database allocation](packets/BILL-CLEARING-RELIEF-1.md) agrees with the
+TypeScript engine on 41,165 partial splits including balances after simulated
+voids. The caller still supplies the open balance.
+The [receipt history](packets/BILL-CLEARING-HISTORY-1.md) now feeds the
+internal preview in the same statement as the receipt. The test staged earlier
+bill splits and voids inside a transaction that could not commit. [Receipt reversal](packets/BILL-RECEIPT-RETIREMENT-1.md) now refuses while any
+bill line still consumes the receipt. The stock test used a temporary bill line. Merged in [PR #319](https://github.com/rainerp-com/2rain-greenfield/pull/319) at `432d6bca4`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49543051595).
+The [bill balance check](packets/BILL-RECEIPT-BALANCE-1.md) locks the receipts
+in stock order and reads their balances after waiting. Merged in [PR #320](https://github.com/rainerp-com/2rain-greenfield/pull/320) at `b4643dd7a`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49574528677). The [payable recheck](packets/BILL-PAYABLE-RECHECK-1.md)
+reads the saved lines under lock and verifies each allocation against the database. Merged in [PR #321](https://github.com/rainerp-com/2rain-greenfield/pull/321) at `45dbec3bc`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49604542942).
+Publish the match binding, apply approvals at issue and reconcile the journal
+and its mirror. Retain the stock posting refusal until the live claim and its
+reversal can be recorded.
+
+
+**[Correct a mistaken sale](packets/BUILDER-SALE-CORRECTION-1.md).** Returning the two shipments
+left the CAD 33.06 collection intact. Releasing the allocation and voiding both
+documents separately restored the original accounts.
+
+**[One company from supply to sale](packets/BUILDER-STOCK-CYCLE-1.md).** Merged in [PR #317](https://github.com/rainerp-com/2rain-greenfield/pull/317) at `909f5ce0f`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49507737655). The owner published
+dispatch first and added receipts to the same release. Ten units cost CAD 25 on arrival.
+Six units shipped and came back. The books kept the CAD 33.06 payment applied until a
+separate correction. Supplier billing against the receipt, reservations, refunds and signed-in
+setup of permissions and accounts remain open.
+The [reservation selector](packets/BUILDER-RESERVE-SOURCE-1.md) can now identify
+eligible outgoing order lines from released demand and stock choices.
+Bind these columns to storage before offering a staff action to hold stock.
+The [refund definition](packets/BUILDER-CUSTOMER-REFUND-1.md) pairs a cash refund
+with a posted credit for the same customer. Next, verify that staff can submit
+and approve the definition before testing disbursement and reconciliation. Merged in [PR #324](https://github.com/rainerp-com/2rain-greenfield/pull/324) at `bf741045a`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49701016432).
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
 and amounts. A progress undo goes to Draft. Bill voiding must retain the Void state. Keep both

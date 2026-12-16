@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "packet": "BUILDER-RESERVE-PLACE-1",
+  "entries": [
+    {
+      "name": "place-narrowing",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "Figures are withheld unless the gateway is stated to narrow no rows.",
+      "original": "if (input.queryPolicyNarrowing !== 'none')",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "a denied or narrowed read states no figures"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "a denied or narrowed read states no figures",
+          "expected": "narrowing configured: stated figures it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "place-access",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "A denied read is reported as access, not as an incomplete source.",
+      "original": "if (error instanceof SemanticQueryPolicyDeniedError)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "a denied or narrowed read states no figures"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "a denied or narrowed read states no figures",
+          "expected": "no stock grant: unavailable for"
+        }
+      ]
+    },
+    {
+      "name": "place-release",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "Figures are read only for the release the line was read in.",
+      "original": "if (view.release.releaseId !== line.releaseId)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "a stale release or a balance changed while reading withholds the figures"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "a stale release or a balance changed while reading withholds the figures",
+          "expected": "stale release: stated figures it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "place-paging",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "Every page of reservations is read.",
+      "original": "} while (cursor !== null);",
+      "replacement": "} while (false);",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "every page of reservations is counted, and an incomplete list withholds the figures"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "every page of reservations is counted, and an incomplete list withholds the figures",
+          "expected": "paged reservations: wrong held"
+        }
+      ]
+    },
+    {
+      "name": "place-filter-echo",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "A list must echo the exact filters it applied.",
+      "original": "JSON.stringify(coverage.fieldFilters) !==\n          JSON.stringify(fieldFilters) ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "every page of reservations is counted, and an incomplete list withholds the figures"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "every page of reservations is counted, and an incomplete list withholds the figures",
+          "expected": "a filter the source ignored: stated figures it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "place-truncated",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "A truncated list withholds the figures.",
+      "original": "coverage.truncatedByMaximum ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "every page of reservations is counted, and an incomplete list withholds the figures"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "every page of reservations is counted, and an incomplete list withholds the figures",
+          "expected": "a truncated list: stated figures it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "place-total",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "A list whose total changes between pages withholds the figures.",
+      "original": "(total !== null && coverage.totalCount !== total) ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "every page of reservations is counted, and an incomplete list withholds the figures"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "every page of reservations is counted, and an incomplete list withholds the figures",
+          "expected": "a page that drops a row: unavailable for"
+        }
+      ]
+    },
+    {
+      "name": "place-one-balance",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "Exactly one posted balance of the item at the place is required.",
+      "original": "if (rows.length !== 1)",
+      "replacement": "if (rows.length === 0)",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "absent, duplicated or foreign facts are never counted as zero"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "absent, duplicated or foreign facts are never counted as zero",
+          "expected": "two balances at the place: stated figures it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "place-draft-only",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "Only a draft reservation may lack a balance.",
+      "original": "v[`${ns}:field.reservation_state`] !==\n        `${ns}:option.reservation_state_draft`",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "absent, duplicated or foreign facts are never counted as zero"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "absent, duplicated or foreign facts are never counted as zero",
+          "expected": "an active reservation without its balance: unavailable for"
+        }
+      ]
+    },
+    {
+      "name": "place-balance-unit",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "The posted balance must be in the line's exact unit.",
+      "original": "if (v[`${ns}:field.posted_stock_balance_unit_id`] !== line.unit)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "absent, duplicated or foreign facts are never counted as zero"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "absent, duplicated or foreign facts are never counted as zero",
+          "expected": "balance in another unit: stated figures it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "place-reservation-unit",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "Every reservation must be in the line's exact unit.",
+      "original": "if (v[`${ns}:field.reservation_unit_id`] !== line.unit)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "absent, duplicated or foreign facts are never counted as zero"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "absent, duplicated or foreign facts are never counted as zero",
+          "expected": "a reservation in another unit: stated figures it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "place-negative",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "A negative remaining quantity withholds the figures.",
+      "original": "if (remaining < 0n)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "absent, duplicated or foreign facts are never counted as zero"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "absent, duplicated or foreign facts are never counted as zero",
+          "expected": "a negative remaining quantity: stated figures it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "place-recount",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "The recount must equal the release read model's reserved figure.",
+      "original": "held !== modelReserved ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "absent, duplicated or foreign facts are never counted as zero"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "absent, duplicated or foreign facts are never counted as zero",
+          "expected": "a source whose reserved figure disagrees: stated figures it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "place-changed",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "A balance changed while reading withholds the figures.",
+      "original": "again.revision !== balance.revision ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "a stale release or a balance changed while reading withholds the figures"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "a stale release or a balance changed while reading withholds the figures",
+          "expected": "balance changed: stated figures it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "place-usable",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "The place's usability is read from its status.",
+      "original": "usable =\n      read.outcome",
+      "replacement": "usable = true ||\n      read.outcome",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "an unusable place states its stock with nothing free"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "an unusable place states its stock with nothing free",
+          "expected": "inconsistent"
+        }
+      ]
+    },
+    {
+      "name": "place-changed-available",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "A place whose availability changed while reading withholds the figures.",
+      "original": "again.values[stock.reserved] !== balance.values[stock.reserved] ||\n    again.values[stock.available] !== balance.values[stock.available]",
+      "replacement": "again.values[stock.reserved] !== balance.values[stock.reserved]",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "a stale release or a balance changed while reading withholds the figures"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "a stale release or a balance changed while reading withholds the figures",
+          "expected": "place quarantined after its status was read: stated figures it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "place-released-filter",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "An unrestricted policy cannot make a filtered reservation population complete.",
+      "original": "    if (id === undefined) continue;",
+      "replacement": "    if (id === undefined || id === stock.reservations) continue;",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "a filtered reservation source cannot establish how much stock is free"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "a filtered reservation source cannot establish how much stock is free",
+          "expected": "filtered reservations gave a stock total"
+        }
+      ]
+    },
+    {
+      "name": "place-overlap",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "A repeated record across pages invalidates the total even if all counts agree.",
+      "original": "if (new Set(ids).size !== records.length)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "every page of reservations is counted, and an incomplete list withholds the figures"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "every page of reservations is counted, and an incomplete list withholds the figures",
+          "expected": "overlapping pages with the same total: stated figures it should have withheld"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "packet": "BUILDER-RESERVE-SOURCE-1",
+  "entries": [
+    {
+      "name": "reserve-source-scope",
+      "file": "packages/customization/src/reservation-source.ts",
+      "claim": "Only a company-owned record type can be a reservation source.",
+      "original": "owner.companyOwnership !== 'entityOwned'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-source.test.ts"],
+        "namePattern": "each broken released fact refuses the source in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-source.test.ts",
+          "name": "each broken released fact refuses the source in its own words",
+          "expected": "record not company owned: offered an ineligible source"
+        }
+      ]
+    },
+    {
+      "name": "reserve-source-lines",
+      "file": "packages/customization/src/reservation-source.ts",
+      "claim": "The lines must belong to the chosen record.",
+      "original": "targetOf(parent.targetEntity) !== host.entity",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-source.test.ts"],
+        "namePattern": "each broken released fact refuses the source in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-source.test.ts",
+          "name": "each broken released fact refuses the source in its own words",
+          "expected": "lines owned by another record: offered an ineligible source"
+        }
+      ]
+    },
+    {
+      "name": "reserve-source-item",
+      "file": "packages/customization/src/reservation-source.ts",
+      "claim": "The line link must point to an Item.",
+      "original": "targetOf(edge.targetEntity) === targetId",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/reservation-source.test.ts"],
+        "namePattern": "each broken released fact refuses the source in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-source.test.ts",
+          "name": "each broken released fact refuses the source in its own words",
+          "expected": "item link to a Location: offered an ineligible source"
+        }
+      ]
+    },
+    {
+      "name": "reserve-source-unit",
+      "file": "packages/customization/src/reservation-source.ts",
+      "claim": "The unit must be a field of the lines themselves.",
+      "original": "targetOf(field.entity) === host.lineEntity &&",
+      "replacement": "true &&",
+      "test": {
+        "files": ["test/unit/reservation-source.test.ts"],
+        "namePattern": "each broken released fact refuses the source in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-source.test.ts",
+          "name": "each broken released fact refuses the source in its own words",
+          "expected": "unit on the record, not the lines: offered an ineligible source"
+        }
+      ]
+    },
+    {
+      "name": "reserve-source-readable",
+      "file": "packages/customization/src/reservation-source.ts",
+      "claim": "Both the record and its lines must be readable.",
+      "original": "if (!readable(release, host.entity) || !readable(release, host.lineEntity))",
+      "replacement": "if (!readable(release, host.entity))",
+      "test": {
+        "files": ["test/unit/reservation-source.test.ts"],
+        "namePattern": "each broken released fact refuses the source in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-source.test.ts",
+          "name": "each broken released fact refuses the source in its own words",
+          "expected": "line read removed: offered an ineligible source"
+        }
+      ]
+    },
+    {
+      "name": "reserve-source-demand",
+      "file": "packages/customization/src/reservation-source.ts",
+      "claim": "Demand must deduct what the stock button already took.",
+      "original": "flow.settledStockOperationId !== operationId ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-source.test.ts"],
+        "namePattern": "demand must count the same lines less what the stock button took"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-source.test.ts",
+          "name": "demand must count the same lines less what the stock button took",
+          "expected": "demand ignores taken stock: offered an ineligible source"
+        }
+      ]
+    },
+    {
+      "name": "reserve-source-preserve",
+      "file": "packages/customization/src/reservation-source.ts",
+      "claim": "A changed quantity is refused, never substituted.",
+      "original": "if (choice.quantity !== undefined && choice.quantity !== source.quantity)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-source.test.ts"],
+        "namePattern": "a choice that differs from the released binding is refused, never replaced"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-source.test.ts",
+          "name": "a choice that differs from the released binding is refused, never replaced",
+          "expected": "accepted a changed quantity"
+        }
+      ]
+    },
+    {
+      "name": "reserve-source-identity",
+      "file": "packages/customization/src/reservation-source.ts",
+      "claim": "The slip line must point back to a line of this order.",
+      "original": "!points(binding.slip.hostLine, slipLine, host.lineEntity) ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-source.test.ts"],
+        "namePattern": "each broken released fact refuses the source in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-source.test.ts",
+          "name": "each broken released fact refuses the source in its own words",
+          "expected": "slip line points at another record: offered an ineligible source"
+        }
+      ]
+    },
+    {
+      "name": "reserve-source-actor",
+      "file": "packages/customization/src/reservation-source.ts",
+      "claim": "An actor without a read grant on the lines is not offered the source.",
+      "original": "(!actor.includes(host.entity) || !actor.includes(host.lineEntity))",
+      "replacement": "!actor.includes(host.entity)",
+      "test": {
+        "files": ["test/unit/reservation-source.test.ts"],
+        "namePattern": "an actor without read access to the record or its lines is not offered the source"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-source.test.ts",
+          "name": "an actor without read access to the record or its lines is not offered the source",
+          "expected": "actor without lines grant: offered a withheld source"
+        }
+      ]
+    },
+    {
+      "name": "reserve-source-unit-choice",
+      "file": "packages/customization/src/reservation-source.ts",
+      "claim": "A different unit field is refused, never substituted.",
+      "original": "if (choice.unit !== undefined && choice.unit !== source.unit)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-source.test.ts"],
+        "namePattern": "the released unit is authoritative: another unit field is refused, never substituted"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-source.test.ts",
+          "name": "the released unit is authoritative: another unit field is refused, never substituted",
+          "expected": "substituted another unit field"
+        }
+      ]
+    }
+  ]
+}
