@@ -1216,6 +1216,12 @@ export function staffReceiptTargets(
       item.direction !== 'receivable' ||
       item.side !== 'debit' ||
       !item.posting ||
+      // A receivable debit crediting cash is a refund paid out, not an
+      // invoice: no receipt settles it.
+      (item.direction === 'receivable' &&
+        item.posting.counterRole.allowedRoleIds.includes(
+          'northstar.ledger:role.cash',
+        )) ||
       !isTenantId(item.entityId) ||
       item.scale !== 2
     )
@@ -1296,7 +1302,7 @@ export function draftCustomerReceipt(
   };
 }
 
-function applicationDocument(
+export function applicationDocument(
   application: string,
   label: string,
   credit: string,
