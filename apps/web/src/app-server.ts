@@ -459,7 +459,8 @@ async function handleRequest(
       receipt === null ||
       refund === null ||
       (refund && review !== undefined) ||
-      [charge, chain, receipt, payable, refund].filter(Boolean).length > 1 ||
+      [charge, chain, receipt, payable].filter(Boolean).length > 1 ||
+      (refund && (charge || chain || receipt || payable)) ||
       ((charge || chain || receipt || payable || refund) &&
         (document || fieldType !== 'text' || !form.previewLabel?.trim())) ||
       ((extra.pairs > 0 || extra.invoiceFields) && !document) ||
