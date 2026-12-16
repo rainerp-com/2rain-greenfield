@@ -2607,3 +2607,173 @@ test('a receipt payable draft composes priced lines and the guarded payable with
     'signed-in review refused the pinned payable',
   );
 });
+
+test('an existing receipt bill can have a separate supplier payment design', () => {
+  const { receiptSource } = pricedReceiptSetup();
+  const ns = 'northstar.app:';
+  const party = ns + 'entity.party';
+  const bill = ns + 'entity.custom_stock_costs';
+  const initial = customization.draftReceiptPayable(
+    receiptSource,
+    'Stock costs',
+    {
+      account: party,
+      target: ns + 'entity.custom_intake_lines',
+      product: ns + 'entity.item',
+      prefix: 'PIN',
+      comparison: {
+        orderUnitPriceFieldId:
+          ns + 'field.custom_incoming_requests_lines_unit_rate',
+        orderAccountRelationId:
+          ns + 'relation.custom_incoming_requests_supplier',
+      },
+    },
+  );
+  assert.ok(initial);
+  const installed = customization.applyCustomizationPatches(
+    receiptSource,
+    [customization.preparePatchForRecording(initial)],
+    undefined,
+    true,
+  );
+  assert.ok(installed.status === 'applied');
+  const base = installed.authored;
+  const refs = customization.staffLineReferenceTargets(base);
+  const choices = customization.staffSettlementTargets(base, refs);
+  assert.deepEqual(
+    choices
+      .filter((c) => c.target === bill)
+      .map((c) => [c.party, c.direction, c.stock]),
+    [[party, 'payable', true]],
+    'the posted bill did not offer a payment',
+  );
+  for (const hidden of [bill, party]) {
+    assert.equal(
+      customization
+        .staffSettlementTargets(
+          base,
+          refs.filter((r) => r.target !== hidden),
+        )
+        .some((c) => c.target === bill),
+      false,
+      'offered a hidden supplier or bill',
+    );
+  }
+  assert.equal(
+    customization
+      .staffReceiptTargets(base, refs)
+      .some((c) => c.target === bill),
+    false,
+    'a payable appeared as an invoice',
+  );
+  const choice = {
+    target: bill,
+    prefix: 'OUT',
+    applicationLabel: 'Allocate funds',
+  };
+  assert.equal(
+    customization.draftCustomerReceipt(base, 'Outgoing funds', choice),
+    null,
+    'customer receipt accepted a payable',
+  );
+  assert.equal(
+    customization.draftSettlement(base, 'Outgoing funds', {
+      ...choice,
+      target: party,
+    }),
+    null,
+    'accepted a plain record',
+  );
+  const payment = customization.draftSettlement(base, 'Outgoing funds', choice);
+  const parsed = customization.parseCustomizationPatch(payment);
+  assert.ok(parsed.status === 'parsed' && parsed.patch.kind === 'changeSet');
+  const change = customization.preparePatchForRecording(parsed.patch);
+  assert.ok(change.kind === 'changeSet');
+  const credits = change.patches.filter((m) => m.kind === 'declareOpenItem');
+  assert.deepEqual(
+    credits.map((m) => [
+      m.direction,
+      m.side,
+      m.counterparty,
+      m.numbering.prefix,
+    ]),
+    [
+      [
+        'payable',
+        'credit',
+        ns + 'relation.custom_outgoing_funds_supplier',
+        'OUT',
+      ],
+    ],
+    'payment did not use the payable side',
+  );
+  const post = change.patches.find((m) => m.kind === 'declareOpenItemPosting');
+  assert.equal(
+    post?.defaultRoleId,
+    'northstar.ledger:role.cash',
+    'outgoing payment did not credit cash',
+  );
+  const allocation = change.patches.at(-1);
+  assert.ok(allocation?.kind === 'declareOpenItemApplication');
+  assert.equal(
+    allocation.source,
+    ns + 'relation.custom_allocate_funds_payment',
+    'the source must be a payment',
+  );
+  assert.equal(
+    allocation.target,
+    ns + 'relation.custom_allocate_funds_bill',
+    'the destination must be a bill',
+  );
+  const applied = customization.applyCustomizationPatches(
+    base,
+    [change],
+    undefined,
+    true,
+  );
+  assert.ok(
+    applied.status === 'applied',
+    JSON.stringify(applied.status === 'applied' ? null : applied),
+  );
+  const model = normalizeApplicationPackage(
+    applied.authored as V6AuthoredApplicationPackage,
+  );
+  assert.ok(model.languageVersion === 'v6');
+  assert.equal(bindOpenItems(model).status, 'bound', 'unbound payment design');
+  assert.equal(model.openItems?.filter((i) => i.entityId === bill).length, 1);
+  assert.ok(
+    model.openItemPostings?.find((m) => m.openItemEntityId === bill)
+      ?.receiptComparison,
+  );
+  const pinned = customization.pinCompiledPostings(change, model);
+  assert.ok(pinned?.kind === 'changeSet');
+  assert.ok(
+    customization.matchesLinkedDocument(base, pinned),
+    'could not replay payment approval',
+  );
+  assert.equal(
+    customization.matchesLinkedDocument(base, change),
+    false,
+    'allowed a payment without a compiled posting',
+  );
+  assert.equal(
+    customization.matchesLinkedDocument(base, {
+      ...pinned,
+      patches: pinned.patches.map((m) =>
+        m.kind === 'declareOpenItemApplication'
+          ? { ...m, target: m.source }
+          : m,
+      ),
+    }),
+    false,
+    'allowed a payment to apply to itself',
+  );
+  const nextRefs = customization.staffLineReferenceTargets(applied.authored);
+  assert.equal(
+    customization
+      .staffSettlementTargets(applied.authored, nextRefs)
+      .some((c) => c.target === ns + 'entity.custom_outgoing_funds'),
+    false,
+    'offered an existing credit as a bill',
+  );
+});

@@ -158,7 +158,14 @@ and each line on an exact untaxed bill. Staff still need to see and confirm it.
 Issue must recheck it and record the journal and receipt claims together.
 The [database split check](packets/BILL-DRAFT-SPLITS-1.md) reads quantities
 from stored lines and requires each share to match the original credit. Merged in [PR #323](https://github.com/rainerp-com/2rain-greenfield/pull/323) at `a2969b6ab`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49656638686).
-A staff review still needs a scoped database entry point.
+A [signed-in issue attempt](packets/BILL-STAFF-COST-1.md) now shows the exact
+receipt cost on a refused expense when staff have access. It checks cost only.
+A review for posting still needs to check the supplier and order.
+The owner [published a payment type](packets/BUILDER-BILL-PAYMENT-1.md) against
+that existing bill. Issuing and then paying the bill remain separate checks.
+A [private claim test](packets/BILL-STAGE-ISSUE-1.md) used the exact receipt
+once and restored it on rollback. The issuer still needs to write the journal
+and the claim in one approved transaction and prove the corresponding reversal.
 The [database allocation](packets/BILL-CLEARING-RELIEF-1.md) agrees with the
 TypeScript engine on 41,165 partial splits including balances after simulated
 voids. The caller still supplies the open balance.
@@ -188,7 +195,7 @@ eligible outgoing order lines from released demand and stock choices.
 Bind these columns to storage before offering a staff action to hold stock.
 The [refund definition](packets/BUILDER-CUSTOMER-REFUND-1.md) pairs a cash refund
 with a posted credit for the same customer. Next, verify that staff can submit
-and approve the definition before testing disbursement and reconciliation.
+and approve the definition before testing disbursement and reconciliation. Merged in [PR #324](https://github.com/rainerp-com/2rain-greenfield/pull/324) at `bf741045a`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49701016432).
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
 and amounts. A progress undo goes to Draft. Bill voiding must retain the Void state. Keep both

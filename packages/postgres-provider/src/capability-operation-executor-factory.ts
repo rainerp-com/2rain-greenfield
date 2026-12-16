@@ -31,6 +31,8 @@ export interface PostgresCapabilityOperationExecutorContext {
   readonly pool: Pool;
   readonly projection: (familyId: string) => PinnedCapabilityProjection;
   readonly queryGateway: SemanticQueryGateway;
+  /** Only the serving ingress can affirm that no live read filters apply. */
+  readonly unfilteredQueries?: boolean;
   readonly releaseContentHash: string;
   readonly releaseId: string;
   /**
