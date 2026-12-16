@@ -592,8 +592,16 @@ test('owner choices without a planning flow list the same access', () => {
       [...new Set([...swap(OUT_READ), ...costs])].sort(),
       'flow-less outgoing reads differ',
     );
-    assert.deepEqual(ids(r.requirements.execute), swap(OUT_EXECUTE));
-    assert.deepEqual(ids(r.requirements.return), swap(OUT_RETURN));
+    assert.deepEqual(
+      ids(r.requirements.execute),
+      swap(OUT_EXECUTE),
+      'flow-less outgoing actions differ',
+    );
+    assert.deepEqual(
+      ids(r.requirements.return),
+      swap(OUT_RETURN),
+      'flow-less outgoing return actions differ',
+    );
     assertProvenance(model, r);
     // The record lines are reached only through the slip line's link, so
     // their one read permission must be unambiguous.

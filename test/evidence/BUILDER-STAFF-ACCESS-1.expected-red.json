@@ -87,6 +87,11 @@
           "file": "test/unit/published-stock-access.test.ts",
           "name": "an owner-built outgoing stock action lists exactly its own access by group",
           "expected": "outgoing return actions differ"
+        },
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "owner choices without a planning flow list the same access",
+          "expected": "flow-less outgoing return actions differ"
         }
       ]
     },
