@@ -202,6 +202,7 @@ export const reachabilityProducers = [
     'test/unit/receipt-issue-stage.test.ts',
     'test/unit/receipt-issue-reversal.test.ts',
     'test/unit/published-stock-access.test.ts',
+    'test/unit/published-stock-access-read.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
