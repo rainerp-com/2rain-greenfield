@@ -451,8 +451,12 @@ test('every page of reservations is counted, and an incomplete list withholds th
   await unavailable(
     'a filter the source ignored',
     (g) =>
-      (g.tamper = (queryId, r) => {
-        if (queryId === `${NS}:query.workspace_stock_reservations`)
+      // Only the adapter's own first read: the read model's reads are sound.
+      (g.tamper = (queryId, r, call) => {
+        if (
+          queryId === `${NS}:query.workspace_stock_reservations` &&
+          call === 1
+        )
           delete (r.listCoverage as Row).fieldFilters;
       }),
     'incomplete',
