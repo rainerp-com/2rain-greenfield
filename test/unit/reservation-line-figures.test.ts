@@ -571,6 +571,22 @@ test('every page of slip lines is counted, and an incomplete list withholds ship
     'paged slip lines: wrong shipped',
   );
   await unavailable(
+    'overlapping pages with the same total',
+    (f) => {
+      many(f);
+      let previous: Row;
+      f.tamper = (queryId, r) => {
+        if (queryId !== s.lineQueryId) return;
+        const offset = (r.listCoverage as Row).pageOffset;
+        const rows = r.records as Row[];
+        // Repeat the overlap on every pass without changing any page counts.
+        if (offset === 0) previous = rows.at(-1)!;
+        if (offset === 100) rows[0] = previous;
+      };
+    },
+    'incomplete',
+  );
+  await unavailable(
     'a page that drops a row',
     (f) => {
       many(f);

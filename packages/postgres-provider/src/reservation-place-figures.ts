@@ -272,6 +272,10 @@ async function placeFigures(
         unavailable('incomplete', 'Too many records to count exactly.');
       cursor = coverage.nextCursor;
     } while (cursor !== null);
+    // Stable totals and offsets alone do not rule out overlapping pages.
+    const ids = records.map((record) => record.recordId.toLowerCase());
+    if (new Set(ids).size !== records.length)
+      unavailable('incomplete', 'A record appeared twice in the list.');
     if (records.length !== total)
       unavailable('incomplete', 'A list was not read completely.');
     return records;

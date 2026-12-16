@@ -420,6 +420,24 @@
           "expected": "filtered sources gave a shipment total"
         }
       ]
+    },
+    {
+      "name": "line-overlap",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "A repeated record across pages invalidates the total even if all counts agree.",
+      "original": "if (new Set(ids).size !== records.length)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "every page of slip lines is counted, and an incomplete list withholds shipped"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "every page of slip lines is counted, and an incomplete list withholds shipped",
+          "expected": "overlapping pages with the same total: stated shipped it should have withheld"
+        }
+      ]
     }
   ]
 }
