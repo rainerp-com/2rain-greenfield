@@ -625,17 +625,22 @@ async function activateReviewed(
 // submitted refund through the existing staff review fixture, and activation
 // publishes exactly that design. The active release then binds the refund as
 // a receivable debit paid out in cash, applied from the chosen credit, with
-// its own operations. A second, independently named refund of the same
-// credit follows through the same Builder steps on the published release.
-test('a reviewed signed-in customer refund publishes bound to its credit, and a second named refund follows', async () => {
+// its own operations. A second credit source, published from the same
+// receipt blocks under its own name, then refunds under its own names
+// through the same Builder steps, leaving the first refund intact.
+test('a reviewed signed-in customer refund publishes bound to its credit, and a second credit source refunds under its own names', async () => {
   await withStaffBrowser(
     async (f) => {
       assert.ok(f.review);
       const ns = 'northstar.app:';
-      const credit = ns + 'entity.custom_customer_receipt';
       const { session, paid } = await publishCustomerCredit(f);
       const { visit, builder, handle } = session;
-      type Names = { label: string; application: string; prefix: string };
+      type Names = {
+        credit: string;
+        label: string;
+        application: string;
+        prefix: string;
+      };
       const publishRefund = async (names: Names) => {
         const page = await visit(builder);
         assert.equal(page.status, 200);
@@ -645,7 +650,7 @@ test('a reviewed signed-in customer refund publishes bound to its credit, and a 
             _csrf: csrf(handle),
             previewBase: base,
             previewLabel: names.label,
-            previewRefundCredit: credit,
+            previewRefundCredit: names.credit,
             previewRefundPrefix: names.prefix,
             previewRefundApplication: names.application,
             ...extra,
@@ -707,13 +712,14 @@ test('a reviewed signed-in customer refund publishes bound to its credit, and a 
           ['receivable', 'debit', names.prefix, undefined],
           'the refund is not a line-less receivable debit',
         );
-        assert.equal(
-          item.posting?.counterRole.defaultRoleId,
-          'northstar.ledger:role.cash',
+        assert.deepEqual(
+          [
+            item.posting?.counterRole.defaultRoleId,
+            item.posting?.counterRole.allowedRoleIds,
+          ],
+          ['northstar.ledger:role.cash', ['northstar.ledger:role.cash']],
+          'the refund does not pay out in cash alone',
         );
-        assert.deepEqual(item.posting?.counterRole.allowedRoleIds, [
-          'northstar.ledger:role.cash',
-        ]);
         const applies = operations.filter(
           ([, binding]) =>
             binding.bindingVersion === 'openItem.apply/v1' &&
@@ -722,7 +728,11 @@ test('a reviewed signed-in customer refund publishes bound to its credit, and a 
         assert.equal(applies.length, 1, 'no single application into refund');
         const [applyId, apply] = applies[0]!;
         assert.ok(apply.bindingVersion === 'openItem.apply/v1');
-        assert.equal(apply.source.entityId, credit, 'not applied from credit');
+        assert.equal(
+          apply.source.entityId,
+          names.credit,
+          'not applied from the chosen credit',
+        );
         assert.equal(apply.application.entityId, application.entityId);
         // The refund's customer is the credit's customer type.
         const customerOf = (relationId: string) =>
@@ -743,6 +753,7 @@ test('a reviewed signed-in customer refund publishes bound to its credit, and a 
       };
 
       const first = {
+        credit: ns + 'entity.custom_customer_receipt',
         label: 'Customer refund',
         application: 'Refund application',
         prefix: 'RF',
@@ -751,14 +762,35 @@ test('a reviewed signed-in customer refund publishes bound to its credit, and a 
       assert.notEqual(afterFirst.release, paid.release);
       const firstRefund = published(afterFirst.definition, first);
 
-      // A second refund with its own names and prefix, from the same credit,
-      // on the release that now holds the first.
+      // A second credit source, published with the same receipt blocks
+      // under its own name, then a second refund with its own names and
+      // prefix from it, on the release that now holds the first refund.
+      const deposits = await publishThroughReview(
+        session,
+        new URLSearchParams({
+          _csrf: csrf(handle),
+          previewBase: field((await visit(builder)).html, 'previewBase'),
+          previewLabel: 'Customer deposit',
+          previewReceiptTarget: ns + 'entity.custom_customer_bill',
+          previewReceiptPrefix: 'DP',
+          previewApplication: 'Deposit allocation',
+          previewType: 'text',
+        }),
+        'customer deposit',
+      );
+      await planGrant(
+        f,
+        deposits.permissions,
+      )(ns + 'permission.custom_customer_deposit_read');
       const second = {
+        credit: ns + 'entity.custom_customer_deposit',
         label: 'Deposit return',
         application: 'Deposit return application',
         prefix: 'DR',
       };
+      assert.notEqual(first.credit, second.credit);
       const afterSecond = await publishRefund(second);
+      assert.notEqual(afterSecond.release, deposits.release);
       const secondRefund = published(afterSecond.definition, second);
       assert.notEqual(secondRefund, firstRefund);
       assert.equal(
