@@ -375,6 +375,7 @@ test('a fresh signed-in Builder confirmation of the identical guided refund reus
             return review.prepare(aiPatch, actor, base);
           }),
           unavailable('shared: the AI refund was submitted by its ID alone'),
+          'shared: the AI refund was submitted by its ID alone',
         );
         await assert.rejects(
           entry.run({}, async (view) => {
@@ -398,6 +399,7 @@ test('a fresh signed-in Builder confirmation of the identical guided refund reus
             });
           }),
           unavailable('shared: a different refund confirmed the AI patch'),
+          'shared: a different refund confirmed the AI patch',
         );
         assert.equal(await preparedFor(aiPatch), 0);
 
