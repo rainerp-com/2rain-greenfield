@@ -21,7 +21,10 @@ import {
 } from '../helpers/staff-preview-client.js';
 import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
-import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  SemanticQueryPolicyDeniedError,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
 
 // BUILDER-STAFF-ASSIGN-1: the company role assignment path for an
 // owner-published stock action, driven by real passkey sign-ins. The only
@@ -683,6 +686,84 @@ test('a signed-in owner without grant authority cannot assign the role that cove
           const incoming = await figures();
           const denySale = await sell();
           const net = await figures();
+
+          // Isolate the failing read on the same verified employee and
+          // release. Exercise the stock list with and without each flow.
+          // Keep the failing visible-page assertion below.
+          const observe = async (figures?: unknown) => {
+            try {
+              const result = await signedIn.entry.run({}, (view) =>
+                signedIn.queryGateway.invoke(view, {
+                  schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                  queryId: ns + 'query.item_stock_list',
+                  arguments: {
+                    includeArchived: false,
+                    [ns + 'parameter.item_stock_list_legal_entity_scope']:
+                      f.company,
+                    list: {
+                      cursor: null,
+                      matchMode: 'substring',
+                      pageSize: 10,
+                      relationLabels: [],
+                      schemaVersion: 'northstar.shared-list-query/v1',
+                      search: '',
+                      sort: [],
+                      ...(figures ? { figures } : {}),
+                    },
+                  },
+                }),
+              );
+              return result.outcome === 'exact'
+                ? result.records.some((r) => r.recordId === item)
+                  ? 'visible'
+                  : 'not returned'
+                : 'unsupported';
+            } catch (error) {
+              if (!(error instanceof SemanticQueryPolicyDeniedError))
+                throw error;
+              if (error.queryId === ns + 'query.item_stock_list')
+                return 'list denied';
+              for (const flow of live.flows) {
+                if (error.queryId === flow.recordQueryId)
+                  return flow.direction + ' header denied';
+                if (error.queryId === flow.lineQueryId)
+                  return flow.direction + ' line denied';
+              }
+              return 'other dependency denied';
+            }
+          };
+          const readings: Record<string, string> = { base: await observe() };
+          for (const flow of live.flows) {
+            const sums = [
+              {
+                figureId: flow.figureId,
+                rows: {
+                  matchThrough: 'relation',
+                  matchFieldId: flow.itemRelationId,
+                  quantityFieldId: flow.quantityFieldId,
+                  queryId: flow.lineQueryId,
+                },
+                within: {
+                  fieldId: flow.stateFieldId,
+                  queryId: flow.recordQueryId,
+                  relationId: flow.parentRelationId,
+                  values: [...flow.states],
+                },
+                ...(flow.settledStockOperationId
+                  ? {
+                      sum: 'remaining',
+                      settledStockOperationId: flow.settledStockOperationId,
+                    }
+                  : { sum: 'rows' }),
+              },
+            ];
+            readings[flow.direction] = await observe({ sums });
+          }
+          assert.deepEqual(
+            readings,
+            { base: 'visible', demand: 'visible', supply: 'visible' },
+            'employee read of each published flow',
+          );
 
           const revoked = await decide(() => fill('revoke'));
           assert.deepEqual(await available(), ['eligible', 'eligible']);
