@@ -60,8 +60,8 @@
       "name": "shared-review-screen-confirms",
       "file": "packages/postgres-provider/src/staff-refund-draft.ts",
       "claim": "The refund screen confirms the change it rebuilt once its own review token is verified.",
-      "original": "await submit(patchId, context, generation, {",
-      "replacement": "await submit(patchId, context, generation, undefined && {",
+      "original": "await submit(patchId, context, generation, proof);",
+      "replacement": "await submit(patchId, context, generation);",
       "test": {
         "files": ["test/postgres/staff-guided-refund-review.test.ts"],
         "namePattern": "fresh signed-in Builder confirmation"
@@ -71,6 +71,24 @@
           "file": "test/postgres/staff-guided-refund-review.test.ts",
           "name": "a fresh signed-in Builder confirmation of the identical guided refund reuses it, submits it and publishes it after independent review",
           "expected": "the fresh confirmation was refused"
+        }
+      ]
+    },
+    {
+      "name": "shared-review-authentic-confirmation",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "The exact payload without the signed screen confirmation cannot authorize a submission.",
+      "original": "!consumeStaffConfirmation(confirmed, actor, preview)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-guided-refund-review.test.ts"],
+        "namePattern": "fresh signed-in Builder confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-guided-refund-review.test.ts",
+          "name": "a fresh signed-in Builder confirmation of the identical guided refund reuses it, submits it and publishes it after independent review",
+          "expected": "shared: plain data was accepted as screen confirmation"
         }
       ]
     }

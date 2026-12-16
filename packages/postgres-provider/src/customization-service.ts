@@ -20,6 +20,7 @@ import {
 import { compileWorkflowUnattendedOperations } from './workflow-verification.js';
 import { verifiedGenerationsSql } from './verified-release-generation.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { consumeStaffConfirmation } from './staff-refund-draft.js';
 import { getSystemErrorMap, isDeepStrictEqual } from 'node:util';
 
 import { RECEIPT_POSTED_EVENT } from '../../domain/src/purchasing/receipt-posted-event.js';
@@ -2794,7 +2795,11 @@ export class PostgresCustomizationService {
         'Reopen the Builder and review this change again.',
       );
     if (!preview || !isStaffRequest(actor)) throw unavailable();
-    if (confirmed && confirmed.patchId !== patchId) throw unavailable();
+    if (confirmed) {
+      if (!consumeStaffConfirmation(confirmed, actor, preview))
+        throw unavailable();
+      if (confirmed.patchId !== patchId) throw unavailable();
+    }
     const epoch = preview.policyEpoch;
     const base = {
       pointerId: preview.pointerId,
