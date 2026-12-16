@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "OPEN-ITEM-TARGET-REVIEW-1",
+  "entries": [
+    {
+      "name": "target-review-direction",
+      "claim": "The picker withholds both options when a direction override can mimic another visible name.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "const options = distinctStaffReferences(named)",
+      "replacement": "const options = named",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "credit choices with visually identical names withhold both IDs for direction override"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "credit choices with visually identical names withhold both IDs for direction override",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "target-review-isolated-label",
+      "claim": "The picker also withholds a single label containing an explicit direction override.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": ".filter(({ label }) => !/\\p{Bidi_Control}/u.test(label))",
+      "replacement": ".filter(() => true)",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "credit choices withhold duplicated references and keep unrelated ordinary names"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "credit choices withhold duplicated references and keep unrelated ordinary names",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "target-review-remaining-credit",
+      "claim": "A signed-in payout review refuses one cent above the credit before any approval.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "if (available < amount) return refused('openItem.exceedsBalance');",
+      "replacement": "if (available + 1n < amount) return refused('openItem.exceedsBalance');",
+      "test": {
+        "files": ["test/postgres/staff-refund-settlement.test.ts"],
+        "namePattern": "a signed-in owner refunds a customer from their receipt credit in cash, once, within the credit"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-refund-settlement.test.ts",
+          "name": "a signed-in owner refunds a customer from their receipt credit in cash, once, within the credit",
+          "expected": "a refund above the credit was reviewed"
+        }
+      ]
+    }
+  ]
+}

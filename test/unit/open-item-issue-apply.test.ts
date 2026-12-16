@@ -645,6 +645,8 @@ test('a target issue offers same-named credits by their visible numbers', () => 
 });
 
 for (const [kind, first, second] of [
+  ['direction override', 'Pay 12', 'Pay \u202e21\u202c'],
+  ['letter case', 'Advance', 'ADVANCE'],
   ['zero width space', 'Advance', 'Ad\u200bvance'],
   ['repeated spaces', 'Advance Pay', 'Advance  Pay'],
   ['equivalent Unicode', 'Café', 'Cafe\u0301'],
@@ -671,4 +673,23 @@ test('an invisible name is never a credit choice', () => {
   );
   assert.deepEqual(choices.options, []);
   assert.equal(choices.withheld, 1);
+});
+
+test('credit choices withhold duplicated references and keep unrelated ordinary names', () => {
+  const repeated = randomUUID();
+  const choices = targetIssueSourceChoices(
+    ['First', 'Second', 'Stop', 'Post', 'Pay \u202e21\u202c'].map(
+      (name, i) => ({
+        recordId: i < 2 ? repeated : randomUUID(),
+        values: { 'demo:field.name': name },
+      }),
+    ),
+    'demo:field.name',
+    'demo:field.number',
+  );
+  assert.deepEqual(
+    choices.options.map(({ label }) => label),
+    ['Post', 'Stop'],
+  );
+  assert.equal(choices.withheld, 3);
 });

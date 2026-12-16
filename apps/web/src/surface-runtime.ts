@@ -1,4 +1,5 @@
 import {
+  distinctStaffReferences,
   isStaffStockPlan,
   isStaffStockReceipt,
   type StaffLineValueType,
@@ -5684,12 +5685,6 @@ export function targetIssueSourceChoices(
   displayFieldId: string | null,
   numberFieldId: string,
 ): TargetIssueSourceChoices {
-  const comparisonKey = (label: string) =>
-    label
-      .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
-      .normalize('NFC')
-      .trim()
-      .replace(/\s+/gu, ' ');
   const visible = (
     record: (typeof records)[number],
     fieldId: string | null,
@@ -5699,33 +5694,27 @@ export function targetIssueSourceChoices(
       record.displayValues?.[fieldId] ?? record.values[fieldId] ?? null;
     // Treat an invisible field as absent. Keep joiners in displayed names
     // where they shape text, but never rely on them to distinguish choices.
-    if (typeof value !== 'string' || !comparisonKey(value)) return null;
+    if (
+      typeof value !== 'string' ||
+      !value.replace(/\p{Default_Ignorable_Code_Point}/gu, '').trim()
+    )
+      return null;
     return value.normalize('NFC').trim().replace(/\s+/gu, ' ');
   };
-  const named = records.map((record) => {
+  const named = records.flatMap((record) => {
     const name = visible(record, displayFieldId);
     const number = visible(record, numberFieldId);
-    return {
-      recordId: record.recordId,
-      label:
-        name && number && name !== number
-          ? `${name} · ${number}`
-          : (number ?? name),
-    };
+    const label =
+      name && number && name !== number
+        ? `${name} · ${number}`
+        : (number ?? name);
+    return label ? [{ target: record.recordId, label }] : [];
   });
-  const counts = new Map<string, number>();
-  for (const { label } of named)
-    if (label)
-      counts.set(
-        comparisonKey(label),
-        (counts.get(comparisonKey(label)) ?? 0) + 1,
-      );
-  const options = named
-    .filter(
-      (option): option is SurfaceRelationPickerOption =>
-        option.label !== null && counts.get(comparisonKey(option.label)) === 1,
-    )
-    .map((option) => Object.freeze({ ...option }))
+  // Give the shared guard the entire list before hiding direction controls.
+  // This also excludes an ordinary name that a reordered one could mimic.
+  const options = distinctStaffReferences(named)
+    .filter(({ label }) => !/\p{Bidi_Control}/u.test(label))
+    .map(({ target, label }) => Object.freeze({ recordId: target, label }))
     .sort((left, right) => left.label.localeCompare(right.label));
   return Object.freeze({
     options: Object.freeze(options),
