@@ -554,6 +554,44 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
         /MATCH_ACCOUNT_MISMATCH/u,
         'accepted a different supplier on a configured stock bill',
       );
+      // Exercise the same operation that accepted the exact CAD 20 bill
+      // above. Matching privately does not protect the approval route.
+      const refuseLinkedMismatch = async (id: string, reason: string) => {
+        await assert.rejects(
+          review(id),
+          /openItemPost\.stockLineExpense: northstar\.ledger:role\.expense/u,
+          reason,
+        );
+        assert.deepEqual(await claims(), [{ claims: 0, settlements: 0 }]);
+        assert.deepEqual(await ledger(), books, 'a mismatched review posted');
+      };
+      await refuseLinkedMismatch(
+        wrongBill,
+        'issue review accepted another supplier for this receipt',
+      );
+      const wrongUnit = await create(
+        bill,
+        {
+          name: 'Different unit',
+          currency: 'CAD',
+          document_date: today.rows[0]!.day,
+        },
+        { supplier: account },
+      );
+      await create(
+        lines,
+        { line_number: '1', billed: '5', unit: 'BOX', price: '4', amount: '20' },
+        {
+          parent: wrongUnit,
+          request: ids.orderLine,
+          delivery: ids.deliveryLine,
+          product: ids.item,
+        },
+      );
+      await refuseLinkedMismatch(
+        wrongUnit,
+        'issue review accepted another unit for this receipt',
+      );
       const partial = await create(
         bill,
         {
