@@ -208,7 +208,7 @@
     {
       "name": "line-fresh-pass",
       "file": "packages/postgres-provider/src/reservation-line-figures.ts",
-      "claim": "Each pass reads every slip and return afresh; a slip cache carried into the second pass would compare nothing.",
+      "claim": "Each pass reads every slip and return afresh; a slip cache carried into the second pass leaves its reads out of that pass, so the passes disagree and even a stable count refuses.",
       "original": "    const slipCancelled = new Map<string, Promise<boolean>>();",
       "replacement": "    const slipCancelled = ((globalThis as { slipCache?: Map<string, Promise<boolean>> }).slipCache ??= new Map<string, Promise<boolean>>());",
       "test": {
@@ -400,6 +400,24 @@
           "file": "test/unit/reservation-line-figures.test.ts",
           "name": "mixed identity, missing and malformed facts are never counted",
           "expected": "negative slip line: stated shipped it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "line-released-filter",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "A filtered list of shipments or returns cannot establish net shipped.",
+      "original": "    if (\n      query!.tier !== 'q0' ||\n      query!.filter.kind !== 'booleanPredicate' ||\n      query!.filter.value !== true\n    )\n      unavailable(\n        'narrowed',\n        'A released filter may hide shipments or returns.',\n      );",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "released filters cannot hide shipments or returns from a line total"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "released filters cannot hide shipments or returns from a line total",
+          "expected": "filtered sources gave a shipment total"
         }
       ]
     }

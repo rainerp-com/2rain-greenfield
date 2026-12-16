@@ -44,21 +44,23 @@ import type { ReservationLineRead } from './reservation-line-read.js';
  * narrowed, incomplete, stale or mixed read is unavailable, never a partial
  * total.
  *
- * The count spans many separate reads, and confirming a return changes only
- * the return and its slip's state, never the order or line. So the whole
- * count is collected twice, the second pass strictly after the first, each
- * pass reading every record afresh. Every record read (its id, revision and
- * the values and links counted) and every list's members are fingerprinted,
- * and the two passes must agree exactly, or the figure is unavailable
- * (`changed`). Revisions only grow, so agreement shows each record unchanged
- * from its first read to its second, hence every counted fact held together
- * at the instant between the passes: the total existed. A line whose slips
- * or returns keep changing is refused rather than retried.
+ * The count spans many separate reads, and confirming a return moves only
+ * the return's own state and revision (`transitionDocumentStock`), never the
+ * slip, order or line. So the whole count is collected twice, the second
+ * pass strictly after the first, each pass reading every record afresh.
+ * Every record read (its id, revision and the values and links counted) and
+ * every list's members are fingerprinted, and the two passes must agree
+ * exactly, or the figure is unavailable (`changed`). Revisions only grow, so
+ * agreement shows each record read unchanged from its first read to its
+ * second, hence those records held together at the instant between the
+ * passes. A line whose slips or returns keep changing is refused rather than
+ * retried.
  *
- * Limit: this is a double-collect consistency check, not a database
- * snapshot. A single provider read snapshot (`withReadSnapshot` on the query
- * gateway's own pool) is not reachable from here: the gateway does not
- * expose its executor.
+ * Limits: this is a double-collect consistency check, not a database
+ * snapshot. List membership carries no revision, so a member created and
+ * removed again between a list's two reads is seen by neither pass. A single
+ * provider read snapshot (`withReadSnapshot` on the query gateway's own pool)
+ * is not reachable from here: the gateway does not expose its executor.
  *
  * Limit: as for the place figures, a list result does not state whether
  * current policy narrowed its rows, so the caller states the narrowing its
@@ -307,6 +309,16 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
       query.legalEntityScope?.cardinality !== 'exactlyOne'
     )
       unavailable('binding', `The release has no list of ${entityId}.`);
+    // Repeated reads cannot reveal records excluded by the list itself.
+    if (
+      query!.tier !== 'q0' ||
+      query!.filter.kind !== 'booleanPredicate' ||
+      query!.filter.value !== true
+    )
+      unavailable(
+        'narrowed',
+        'A released filter may hide shipments or returns.',
+      );
     relationOf(relationId, entityId);
     const referenceScope = { relationId, recordId };
     const records: SemanticRecordDto[] = [];

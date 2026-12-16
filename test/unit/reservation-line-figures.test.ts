@@ -15,7 +15,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { stockSettlementRead } from '../../packages/canonical-model/src/item-flow.js';
-import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { parseNormalizedApplicationPackageJson } from '../../packages/canonical-model/src/index.js';
+import {
+  lowerQueryPredicate,
+  PROJECTION_FAMILY_IDS,
+} from '../../packages/compiler/src/index.js';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 import {
   compileInSandbox,
@@ -136,7 +140,12 @@ const chain = [
 ];
 
 let compiled:
-  Promise<{ storage: StorageTargetPayloadV1; projections: Row }> | undefined;
+  | Promise<{
+      storage: StorageTargetPayloadV1;
+      projections: Row;
+      definition: Uint8Array;
+    }>
+  | undefined;
 function release() {
   compiled ??= (async () => {
     const result = await compileInSandbox({
@@ -163,6 +172,7 @@ function release() {
       };
     };
     return {
+      definition: last.normalizedDefinitionBytes,
       storage: payload(
         PROJECTION_FAMILY_IDS.storageTarget,
       ) as unknown as StorageTargetPayloadV1,
@@ -626,6 +636,46 @@ test('a denied or narrowed read states no shipped quantity', async () => {
         queryPolicyNarrowing: narrowing,
       }),
     );
+});
+
+test('released filters cannot hide shipments or returns from a line total', async () => {
+  const { definition, storage } = await release();
+  const model = parseNormalizedApplicationPackageJson(definition) as Parameters<
+    typeof lowerQueryPredicate
+  >[2];
+  const settlement = await S();
+  for (const id of [settlement.lineQueryId, settlement.returnQueryId]) {
+    const { input } = await setup();
+    const queries = (input.view.projections.query.payload as Row)
+      .queries as Row[];
+    const list = queries.find((q) => q.queryId === id)!;
+    assert.equal(list.tier, 'q0');
+    const filter = {
+      kind: 'booleanPredicate',
+      schemaVersion: 'v6',
+      value: false,
+    } as const;
+    list.tier = 'q1';
+    list.filter = filter;
+    list.filterPlan = lowerQueryPredicate(
+      filter,
+      String(list.sourceEntityId),
+      model,
+      storage,
+    );
+    assert.equal(
+      registeredSemanticQueryFromPinnedView(input.view, id)?.tier,
+      'q1',
+    );
+    const result = await readReservationLineFigures(input);
+    assert.equal(
+      result.shipped.status,
+      'unavailable',
+      'filtered sources gave a shipment total',
+    );
+    assert.equal(result.shipped.reason, 'narrowed');
+    assert.equal(result.figures, null);
+  }
 });
 
 test('stale, changed or other-release facts withhold shipped', async () => {
