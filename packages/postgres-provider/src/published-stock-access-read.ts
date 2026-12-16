@@ -285,7 +285,10 @@ export async function evaluateStockAccess(
         requirement.permissionId,
         input('registeredSemanticQueryPolicyInput'),
       );
-      if (!decided(boundary) || !decided(own)) ok = false;
+      // Record both versions before combining, so a denial cannot hide one.
+      const boundaryAllows = decided(boundary);
+      const ownAllows = decided(own);
+      if (!boundaryAllows || !ownAllows) ok = false;
       if (
         own.companyListLegalEntityIds !== undefined ||
         !(
