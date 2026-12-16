@@ -18,10 +18,7 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provi
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/inventory-posting-capability-executor.js';
 import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
-import {
-  SEMANTIC_OPERATION_REQUEST_VERSION,
-  type SemanticOperationGateway,
-} from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
@@ -1243,27 +1240,7 @@ test(
  * stored facts: grants, dispositions, journal lines, application rows,
  * figures, states and number counters, on the target and on the source that
  * was actually submitted.
- *
- * Runnable once the gateway reviews a target issue with its application and
- * the provider and database execute the v2 binding.
  */
-type TargetReviewApplication = {
-  readonly source: string;
-  readonly applicationId: string;
-  readonly sourceRevision?: number;
-};
-/**
- * The review signature the gateway takes for a target issue. Until the
- * gateway declares the fifth parameter, the bound method is read through
- * this type; it adds no route of its own.
- */
-type TargetReview = (
-  view: Parameters<SemanticOperationGateway['prepareIssueConfirmation']>[0],
-  operationId: string,
-  recordId: string,
-  company: string,
-  application?: TargetReviewApplication,
-) => ReturnType<SemanticOperationGateway['prepareIssueConfirmation']>;
 /** The reviewed input of a target issue, as the server returns it. */
 type ReviewedTargetInput = {
   readonly recordId: string;
@@ -1313,9 +1290,7 @@ test(
               headers: { cookie: 'northstar-demo-actor=manager' },
             };
             const gateway = b.runtime.operationGateway;
-            const prepare = gateway.prepareIssueConfirmation.bind(
-              gateway,
-            ) as TargetReview;
+            const prepare = gateway.prepareIssueConfirmation.bind(gateway);
 
             // ---- The server's review and the exact confirmation it allows.
             const review = (
@@ -1537,6 +1512,7 @@ test(
                 const source = await posted('10');
                 const target = await b.draft('fee_note', [['4', b.counter]]);
                 const applicationId = randomUUID();
+                const other = await posted('10');
                 const fresh = await books(target, receiptSide(source.recordId));
                 // The review states no bare target: it needs the application.
                 await assert.rejects(
@@ -1599,7 +1575,6 @@ test(
                   'the target was issued without its application',
                 );
                 // The reviewed grant does not cover a changed total or source.
-                const other = await posted('10');
                 const untouchedOther = await side(b, 'receipt', other.recordId);
                 for (const changed of [
                   { total: '3' },
@@ -1736,7 +1711,7 @@ test(
             );
 
             await t.test(
-              `${direction}: the review refuses an unavailable, foreign or short source and a zero target before any grant, on the source actually submitted`,
+              `${direction}: the review refuses an unavailable, foreign or short source and a zero target before grant consumption, on the source actually submitted`,
               async () => {
                 const refusesReview = async (
                   label: string,
@@ -1889,7 +1864,7 @@ test(
                 );
                 const lines = await b.storage(APPLICATION);
                 await pool.query(
-                  "CREATE FUNCTION public.open_item_target_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'openItemTarget.faultInjected'; END $$",
+                  "CREATE SEQUENCE public.open_item_fault_observed; CREATE FUNCTION public.open_item_target_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('public.open_item_fault_observed'); RAISE EXCEPTION 'openItemTarget.faultInjected'; END $$",
                 );
                 await pool.query(
                   `CREATE TRIGGER open_item_target_fault BEFORE INSERT ON ${lines.table} FOR EACH ROW EXECUTE FUNCTION public.open_item_target_fault()`,
@@ -1897,12 +1872,21 @@ test(
                 let result: string;
                 try {
                   result = await b.resultOf(confirm(envelope));
+                  // A sequence increment survives transaction rollback.
+                  const observed = await pool.query<{ is_called: boolean }>(
+                    'SELECT is_called FROM public.open_item_fault_observed',
+                  );
+                  assert.equal(
+                    observed.rows[0]!.is_called,
+                    true,
+                    'the insert fault did not run',
+                  );
                 } finally {
                   await pool.query(
                     `DROP TRIGGER open_item_target_fault ON ${lines.table}`,
                   );
                   await pool.query(
-                    'DROP FUNCTION public.open_item_target_fault()',
+                    'DROP FUNCTION public.open_item_target_fault(); DROP SEQUENCE public.open_item_fault_observed',
                   );
                 }
                 assert.notEqual(
@@ -1977,9 +1961,13 @@ test(
                   while (waiting < 2 && performance.now() < until)
                     waiting = (
                       await pool.query<{ n: number }>(
-                        `SELECT count(*)::int AS n FROM pg_stat_activity
-                          WHERE datname=current_database() AND wait_event_type='Lock'
-                            AND $1=ANY(pg_blocking_pids(pid))`,
+                        `WITH RECURSIVE blocked(pid) AS (
+                          SELECT $1::int
+                          UNION
+                          SELECT a.pid FROM pg_stat_activity a JOIN blocked b
+                            ON b.pid=ANY(pg_blocking_pids(a.pid))
+                          WHERE a.datname=current_database() AND a.wait_event_type='Lock'
+                        ) SELECT count(*)::int AS n FROM blocked WHERE pid<>$1`,
                         [pid],
                       )
                     ).rows[0]!.n;
@@ -2142,15 +2130,38 @@ test(
               `${direction}: no issued target is left without its application`,
               async () => {
                 const s = await b.storage(NOTE);
+                const applications = await b.storage(APPLICATION);
+                const link = (relationId: string) =>
+                  escapeIdentifier(
+                    physicalNameFor('column', relationId + '/target-record-id'),
+                  );
+                // Even an unapplied line must still have the original stored row
+                // and a creation occurrence in the same transaction as both grants.
                 const bare = (
                   await pool.query<{ id: string }>(
                     `SELECT n.record_id::text AS id FROM ${s.table} n
                       WHERE n.tenant_id=$1 AND n.environment_id=$2 AND n.${s.column(note('number'))} IS NOT NULL
                         AND NOT EXISTS (SELECT FROM platform.open_item_approval_grants a
+                          JOIN platform.open_item_approval_grants i USING(tenant_id,environment_id,invocation_id,operation_id,consumed_xact)
+                          JOIN ${applications.table} l ON (l.tenant_id,l.environment_id,l.record_id) =
+                            (a.tenant_id,a.environment_id,(a.input#>>'{arguments,lines,0,applicationId}')::uuid)
+                          JOIN platform.record_creation_occurrences c ON
+                            (c.tenant_id,c.environment_id,c.record_type,c.record_id,c.writer_xid,c.action_id,c.kind) =
+                            (a.tenant_id,a.environment_id,$5,l.record_id,a.consumed_xact,a.operation_id,'created')
                           WHERE (a.tenant_id,a.environment_id)=(n.tenant_id,n.environment_id)
                             AND a.capability_id=$3 AND a.operation_id=$4 AND a.consumed_at IS NOT NULL
+                            AND i.capability_id=$6 AND i.input->>'recordId'=n.record_id::text
+                            AND l.${link(APPLICATION_SOURCE)}::text=a.input->>'recordId'
+                            AND l.${link(APPLICATION_TARGET)}=n.record_id
+                            AND l.${applications.column(appliedField('amount'))}::numeric=(a.input#>>'{arguments,lines,0,amount}')::numeric
                             AND a.input#>>'{arguments,lines,0,target}'=n.record_id::text)`,
-                    [...b.scope, applyCapability, ISSUE_NOTE],
+                    [
+                      ...b.scope,
+                      applyCapability,
+                      ISSUE_NOTE,
+                      APPLICATION,
+                      issueCapability,
+                    ],
                   )
                 ).rows;
                 assert.deepEqual(bare, [], 'a target was issued alone');

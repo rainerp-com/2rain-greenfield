@@ -1399,12 +1399,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         )
       )
         return refused('openItem.unavailable');
-      const sourceRevision = await this.#visibleCredit(
+      const visibleSource = await this.#visibleCredit(
         request,
         target,
         company,
         application.source,
       );
+      const sourceRevision = visibleSource.revision;
       if (
         application.sourceRevision !== undefined &&
         sourceRevision !== application.sourceRevision
@@ -1414,9 +1415,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         source: application.source,
         applicationId: application.applicationId,
         sourceRevision,
+        visibleSource,
       };
     };
-    const credit = await reviewSource();
+    const reviewedSource = await reviewSource();
+    const credit = reviewedSource && {
+      source: reviewedSource.source,
+      applicationId: reviewedSource.applicationId,
+      sourceRevision: reviewedSource.sourceRevision,
+    };
     const item = this.#storage.item(binding.item);
     const review = withTrustedRequestTransaction(
       this.context.pool,
@@ -1557,7 +1564,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             decimal(units(c.recoverable, scale)!, scale),
           ]);
         }
-        if (target && credit) {
+        if (target && credit && reviewedSource) {
           const source = this.#storage.item(target.apply.source);
           const fields = target.apply.source;
           // Read the just-authorized revision without a second lock. Execution
@@ -1595,15 +1602,20 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             fields.scale !== scale
           )
             return refused('openItem.currencyMismatch');
-          const available = units(
-            row[unquote(source.column(fields.balanceFieldId))],
-            scale,
-          );
+          // Only the authorized query may supply figures or labels to the review.
+          const visibleValues = reviewedSource.visibleSource.values;
+          const available = units(visibleValues[fields.balanceFieldId], scale);
+          if (
+            available === null ||
+            available !==
+              units(row[unquote(source.column(fields.balanceFieldId))], scale)
+          )
+            return refused('openItem.unavailable');
           const amount = units(total, scale);
-          if (available === null || amount === null || amount <= 0n)
+          if (amount === null || amount <= 0n)
             return refused('openItem.amountInvalid');
           if (available < amount) return refused('openItem.exceedsBalance');
-          const number = row[unquote(source.column(fields.numberFieldId))];
+          const number = visibleValues[fields.numberFieldId];
           detail += ` Apply ${currency} ${total} from ${String(number || credit.source)}. Available ${currency} ${decimal(available, scale)}. Remaining ${currency} ${decimal(available - amount, scale)}.`;
         }
         return {
@@ -1793,7 +1805,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     });
     const record = result.records.find((row) => row.recordId === recordId);
     if (!record) return refused('openItem.recordMissing');
-    return record.revision;
+    if (!Object.hasOwn(record.values, binding.apply.source.balanceFieldId))
+      return refused('openItem.unavailable');
+    return record;
   }
 
   /**
