@@ -62,6 +62,14 @@ export function assertBooksTaskDone(html: string, action: string) {
     !/data-diagnostic-code="OPERATION_/u.test(html),
     action + ' reported an operation refusal',
   );
+  // Restrict the receipt to this task's support details. The trust data
+  // is compared on retry and must never be included in failure messages.
+  const receipt =
+    /<details class="composition-task-support"><summary>Status and recovery receipt<\/summary>(?:(?!<\/details>).)*?<pre>([^<]+)<\/pre>/su.exec(
+      html,
+    )?.[1];
+  assert.ok(receipt, action + ' did not show a recovery receipt');
+  return receipt;
 }
 
 /**

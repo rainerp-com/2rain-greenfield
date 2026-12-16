@@ -77,6 +77,7 @@ export async function staffReceiptPayment(
     session.actor.principalId,
     f.company,
     [{ code: '1000', kind: 'cash', label: 'Cash' }],
+    'form',
   ).finally(() => setup.revoke());
   assert.ok(cash.cash);
 

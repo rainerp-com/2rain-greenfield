@@ -1195,6 +1195,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         actor.principalId,
         f.company,
         [{ code: '2000', kind: 'payable', label: 'Payables' }],
+        'form',
       ).finally(() => payableSetup.revoke());
       assert.ok(payableAccount.payable);
       // The approval review: the matched split bill plans its receipt

@@ -240,7 +240,7 @@ export async function staffStartBooks(
   accounts: readonly StaffAccountChoice[],
   via: StaffBooksTransport = 'gateway',
 ): Promise<Record<string, string>> {
-  return staffPutAccounts(f, handle, principal, company, accounts, date, via);
+  return staffPutAccounts(f, handle, principal, company, accounts, via, date);
 }
 
 /** Without a new start date, add accounts to an existing set of books.
@@ -251,8 +251,8 @@ export async function staffPutAccounts(
   principal: string,
   company: string,
   accounts: readonly StaffAccountChoice[],
+  via: StaffBooksTransport,
   startDate?: string,
-  via: StaffBooksTransport = 'gateway',
 ): Promise<Record<string, string>> {
   const { pool } = f;
   const realm = f.realm;
@@ -290,10 +290,14 @@ export async function staffPutAccounts(
           ? BOOKS_START_ACTION
           : ACCOUNT_PUT_ACTION;
       const sent = await form.run(company, action, values);
-      assertBooksTaskDone(sent.confirmed.html, action);
+      const receipt = assertBooksTaskDone(sent.confirmed.html, action);
       retry = async () => {
         const again = await form.resend(company, sent.confirmed, sent.confirm);
-        assertBooksTaskDone(again.html, 'retry of ' + action);
+        const replay = assertBooksTaskDone(again.html, 'retry of ' + action);
+        assert.ok(
+          receipt === replay,
+          action + ' returned another receipt on retry',
+        );
       };
     }
     const after = await storedBooks(pool, realm, company);
