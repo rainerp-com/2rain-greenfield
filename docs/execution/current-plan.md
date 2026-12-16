@@ -80,6 +80,9 @@ result and approval count. The [purchase](https://github.com/rainerp-com/2rain-g
 created the initial accounts. [Supplier settlement](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49873874455/job/153691274033) also used the forms
 for the later payable and cash accounts. Keep the
 fixture role, first grantor and stock designation visible as operator steps.
+[Both stock previews](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49907098542) now match the owner-created accounts
+before and after fixture assignment on a branch. These internal checks neither
+grant permission nor expose an owner action.
 
 1. **Unblock purchase first.** Issue a matched bill through the existing open-item
    operation. Recheck the approved draft and remaining receipt amounts under lock.
