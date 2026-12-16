@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "BUILDER-REFUND-PARITY-1",
+  "entries": [
+    {
+      "name": "refund-parity-readable-choices",
+      "file": "packages/customization/src/customer-credit-refund.ts",
+      "claim": "Offer refund choices only from the credits the author can read.",
+      "original": "const choices = customerCreditRefundTargets(authored, readable);",
+      "replacement": "const choices = customerCreditRefundTargets(\n    authored,\n    staffLineReferenceTargets(authored),\n  );",
+      "test": {
+        "files": ["test/unit/customer-credit-refund-parity.test.ts"],
+        "namePattern": "a credit outside the refund choices"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund-parity.test.ts",
+          "name": "a credit outside the refund choices is refused by the staff preview, and by apply or review on the AI path",
+          "expected": "parity: staff preview offered a credit the author cannot read"
+        }
+      ]
+    },
+    {
+      "name": "refund-parity-credit-source",
+      "file": "packages/customization/src/open-item-role.ts",
+      "claim": "An application draws only on a credit-side open item.",
+      "original": "if (!source || source.side !== 'credit')",
+      "replacement": "if (!source)",
+      "test": {
+        "files": ["test/unit/customer-credit-refund-parity.test.ts"],
+        "namePattern": "a credit outside the refund choices"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-refund-parity.test.ts",
+          "name": "a credit outside the refund choices is refused by the staff preview, and by apply or review on the AI path",
+          "expected": "parity: a refund drawing on northstar.app:entity.custom_customer_bill applied"
+        }
+      ]
+    }
+  ]
+}
