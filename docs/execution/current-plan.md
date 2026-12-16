@@ -12,11 +12,14 @@ preview, review and release process. A different person approves publication.
 No tenant scripts with posting or approval authority. Keep industry names in
 examples. Freeze the six existing AI authoring exceptions.
 
-**December 16 update.** [PR #330](https://github.com/rainerp-com/2rain-greenfield/pull/330) merged at `807dcf69c` with [full queue checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49870228689).
-The supplier reversal and payment correction and the refund from the original
-receipt are on main. Keep the first role, stock designation and atomic credit
-limit open. The December 30 checkpoint tests both workflows from a blank
-company and measures repeat effort separately from engineering the first use.
+**December 16 update.** [PR #331](https://github.com/rainerp-com/2rain-greenfield/pull/331) merged at `f4fc85482` with [full queue checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49890772441).
+An owner with a bookkeeping role can start the books and create accounts
+through company forms. An operator still grants the first role and assigns
+accounts to stock operations. Neither cycle runs from blank yet.
+[PR #330](https://github.com/rainerp-com/2rain-greenfield/pull/330) added supplier reversal, payment correction
+and refunds from the original receipt. The separate payout path can still
+exceed the available credit. The December 30 checkpoint tests both workflows
+from a blank company and measures repeat effort separately from the first use.
 
 [PR #329](https://github.com/rainerp-com/2rain-greenfield/pull/329) merged at `3222d12b1` with [queue verification](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49844344377).
 A customer payout can draw on a deposit or receipt. An author can confirm the
@@ -36,15 +39,15 @@ a retry kept the original receipt. Confirmations depend on returning to the same
 pilot instance. Keep the cross-instance refusal explicit until deployment supports
 the same flow across servers. Verify both cycles without fixture access.
 
-**December 16 credit check on a development branch.** [The focused run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49889068572/job/153745007158)
-passed 34 tests at `b2b0f2bac`. Both directions refused CAD 50.01 against
-CAD 50. The stored application and both consumed approvals shared one
-transaction. Competing issues spent the credit once. A forced application
-failure rolled back the draft changes, numbering and journal. A source
-without a visible balance could not be reviewed. Keep this open until
-both signed-in designs use the reviewed choice, a revoked permission
-refuses confirmation and the full matrix passes. The fixture provisioned
-the books. Neither blank-company cycle gains completion credit.
+**December 16 credit checks on the development branch.** [36 database tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49890413755/job/153749732542)
+passed at `0c18c2e1c`. Posting, application and approval consumption shared one
+transaction. Competing issues spent the credit once. A forced failure rolled
+back numbering, the journal and draft changes. [Signed-in receipt](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49898421061/job/153778361924)
+and [deposit](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49898421061/job/153778361786) tests at `449df6613` refused
+CAD 50.01 against CAD 50, paid CAD 30 and refused CAD 20.01 against the
+remainder. The tests exercised correction, replay and reversal. The [signed-in stock return](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49900287308/job/153785190643)
+passed at `a9a1efac1`. Verify visible credit selection and revoked permission on the combined
+change before integration. Keep the full matrix and independent approval.
 
 **Sale in #330.** The [return and refund](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49851968075/job/153613586221) used the same
 customer receipt after the stock returned. Both open balances closed, the
