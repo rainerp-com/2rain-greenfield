@@ -36,6 +36,16 @@ a retry kept the original receipt. Confirmations depend on returning to the same
 pilot instance. Keep the cross-instance refusal explicit until deployment supports
 the same flow across servers. Verify both cycles without fixture access.
 
+**December 16 credit check on a development branch.** [The focused run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49889068572/job/153745007158)
+passed 34 tests at `b2b0f2bac`. Both directions refused CAD 50.01 against
+CAD 50. The stored application and both consumed approvals shared one
+transaction. Competing issues spent the credit once. A forced application
+failure rolled back the draft changes, numbering and journal. A source
+without a visible balance could not be reviewed. Keep this open until
+both signed-in designs use the reviewed choice, a revoked permission
+refuses confirmation and the full matrix passes. The fixture provisioned
+the books. Neither blank-company cycle gains completion credit.
+
 **Sale in #330.** The [return and refund](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49851968075/job/153613586221) used the same
 customer receipt after the stock returned. Both open balances closed, the
 receipt stayed posted and the invoice reversed. No new engine code was needed.
