@@ -1,6 +1,6 @@
 # BILL-DRAFT-SPLITS-1 — Read the original receipt credit for each saved bill line in PostgreSQL
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #323](https://github.com/rainerp-com/2rain-greenfield/pull/323) at `a2969b6ab`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49656638686).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49641688015
 
 ## Claims
