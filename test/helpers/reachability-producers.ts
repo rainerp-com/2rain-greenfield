@@ -205,6 +205,7 @@ export const reachabilityProducers = [
     'test/unit/published-posting-requirements.test.ts',
     'test/unit/published-stock-access.test.ts',
     'test/unit/published-stock-books-facts.test.ts',
+    'test/unit/published-stock-access-read.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

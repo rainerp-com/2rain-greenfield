@@ -14,7 +14,10 @@ import {
   type VersionedNormalizedApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import { itemFlowsOf } from '../../packages/canonical-model/src/item-flow.js';
-import { costReads } from '../../packages/compiler/src/document-stock-dependencies.js';
+import {
+  costReads,
+  documentStockDependencies,
+} from '../../packages/compiler/src/document-stock-dependencies.js';
 import {
   applyCustomizationPatches,
   deriveLineStockIds,
@@ -729,6 +732,55 @@ test('owner choices without a planning flow list the same access', () => {
   );
   assert.equal('return' in r.requirements, false);
   assertProvenance(matched, r);
+});
+
+test('a record get under its own permission is refused, not missed', () => {
+  // An earlier-sorting get keeps the usual read; the original get, which
+  // the drafts use, moves to its own permission.
+  const hostGet = ns + 'query.custom_dispatch_orders_get';
+  const split = outgoing(base, 'demandAndTake');
+  const original = (split.queries as Row[]).find((q) => q.queryId === hostGet)!;
+  const earlier = structuredClone(original);
+  earlier.queryId = ns + 'query.custom_dispatch_orders_aaa_get';
+  for (const selection of earlier.selections as Row[])
+    selection.selectionId = selection.selectionId.replace('_get_', '_aaa_get_');
+  (split.queries as Row[]).push(earlier);
+  const own = structuredClone(
+    (split.permissions as Row[]).find(
+      (x) => x.permissionId === p('custom_dispatch_orders_read'),
+    )!,
+  );
+  own.permissionId = p('custom_dispatch_orders_get_read');
+  (split.permissions as Row[]).push(own);
+  original.permission.targetId = own.permissionId;
+  const model = normalized(split) as Row;
+  const engine = documentStockDependencies(model as Model)!.operations.find(
+    (o) =>
+      o.operationId ===
+      ns + 'operation.custom_dispatch_orders_lines_stock_slip_take',
+  )!;
+  assert.ok(
+    engine.reads.some((r) => r.queryId === earlier.queryId),
+    'the posting engine no longer reads the earlier get',
+  );
+  const decisions = [
+    ...allowAll(listed(publishedStockAccess(outModel, TAKE, []))),
+    {
+      permissionId: own.permissionId,
+      resourceId: ns + 'entity.custom_dispatch_orders',
+      decision: 'DENY' as const,
+      policyVersion: 'policy-1',
+    },
+  ];
+  assert.deepEqual(
+    publishedStockAccess(model as Model, TAKE, decisions),
+    {
+      status: 'refused',
+      reason: 'read.ambiguous',
+      nodeId: ns + 'entity.custom_dispatch_orders',
+    },
+    'a denied record get the drafts use was missed',
+  );
 });
 
 test('removing each permission one by one reports exactly that one missing', () => {

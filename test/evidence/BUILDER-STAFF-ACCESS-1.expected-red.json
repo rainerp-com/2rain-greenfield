@@ -274,6 +274,23 @@
           "expected": "a distinct settlement list permission was omitted"
         }
       ]
+    },
+    {
+      "name": "staff-access-host-get",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "Refuse record gets that need different read permissions, since the drafts read one the binding does not name.",
+      "original": "if (hostReads.size > 1) refuse('read.ambiguous', host);",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "a record get under its own permission is refused, not missed",
+          "expected": "a denied record get the drafts use was missed"
+        }
+      ]
     }
   ]
 }

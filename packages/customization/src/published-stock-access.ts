@@ -409,6 +409,18 @@ function listAccess(
     draft(putBack[0]!, returned);
     engineReads(issueOp.operationId as string);
     engineReads(returnOp.operationId as string);
+    // Both drafts read the record through one of its gets, which the
+    // binding does not name, so every active get must need the same read.
+    const hostGets = queries.filter(
+      (q) =>
+        q.lifecycle === 'active' &&
+        q.queryType === 'get' &&
+        target(q.sourceEntity) === host,
+    );
+    const hostReads = new Set(hostGets.map((q) => target(q.permission)));
+    if (hostReads.size === 0) refuse('read.unbound', host);
+    if (hostReads.size > 1) refuse('read.ambiguous', host);
+    for (const q of hostGets) view(String(q.queryId), host);
     links.push(
       [binding.slip.host, slip, host],
       [binding.slip.hostLine, read.lineEntityId, hostLines],
