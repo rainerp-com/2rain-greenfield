@@ -162,7 +162,7 @@ export async function staffIssuedInvoice(
   assert.equal(
     generated[0].amount,
     '33.06',
-    'expected Charge instead of Discount',
+    'the generated invoice did not use the selected money field',
   );
   const retry = await invoke(command);
   assert.deepEqual(retry.trust, draft.trust);

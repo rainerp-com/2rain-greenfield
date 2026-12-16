@@ -1,0 +1,279 @@
+// postgres-suite: postgres-107 (estimate 280 s)
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import test from 'node:test';
+import { chromium, type BrowserContext, type Page } from '@playwright/test';
+import { csrf } from '../../apps/api/src/staff-protocol.js';
+import { deriveLineStockIds } from '../../packages/customization/src/index.js';
+import {
+  withStaffBrowser,
+  type BrowserStaffFixture,
+} from '../helpers/staff-browser-fixture.js';
+import { planningSession } from '../helpers/staff-planning-session.js';
+import { field } from '../helpers/staff-preview-client.js';
+
+// BUILDER-STAFF-ASSIGN-1: the company role assignment path for an
+// owner-published stock action, driven by real passkey sign-ins. The only
+// staff member who could assign the role is the owner, and a staff owner may
+// grant only with a release approver eligibility (0118 staff_membership_
+// authority). This owner has none, so the signed-in owner is refused before
+// any decision exists. Nothing here grants, signs a decision or assigns.
+
+const ns = 'northstar.app:';
+
+async function passkeyDevice(context: BrowserContext, page: Page) {
+  const devtools = await context.newCDPSession(page);
+  await devtools.send('WebAuthn.enable');
+  await devtools.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+}
+
+async function enroll(page: Page, f: BrowserStaffFixture, token: string) {
+  await page.goto(f.realm.identityOrigin + '/enroll#invite=' + token);
+  const finish = page.waitForResponse(
+    (res) => res.url() === f.realm.identityOrigin + '/finish',
+  );
+  await page.getByRole('button', { name: 'Create a passkey' }).click();
+  assert.equal((await finish).status(), 200, 'the registration did not commit');
+  await page.getByRole('link', { name: 'Sign in to the ERP' }).waitFor();
+}
+
+async function signIn(page: Page, f: BrowserStaffFixture) {
+  await page.getByRole('link', { name: 'Sign in to the ERP' }).click();
+  await page.getByRole('button', { name: 'Continue to staff sign-in' }).click();
+  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await page.waitForURL(
+    (url) => url.origin === f.realm.erpOrigin && url.pathname === '/',
+  );
+}
+
+/** The owner-built issue plan of `staffFulfilledSale`, published only. */
+async function publishStockAction(f: BrowserStaffFixture) {
+  const session = await planningSession(f);
+  const { pool, review, handle, visit, builder, tenantId, environmentId } =
+    session;
+  const stock = deriveLineStockIds(ns + 'entity.custom_dispatch_orders_lines');
+  const before = await session.active();
+  const form = new URLSearchParams({
+    _csrf: csrf(handle),
+    previewBase: field((await visit(builder)).html, 'previewBase'),
+    previewLabel: 'Dispatch orders',
+    previewHeaderLink: ns + 'entity.party',
+    previewHeaderLinkLabel: 'Customer',
+    previewLink: ns + 'entity.item',
+    previewLinkLabel: 'Product',
+    previewLines: 'Entries',
+    previewValue: 'Requested',
+    previewType: 'exactDecimal',
+    previewStock: 'demandAndTakeWithCost',
+  });
+  const proposal = await visit(builder, form);
+  assert.equal(proposal.status, 200, 'expected an issue proposal');
+  form.set('previewSave', field(proposal.html, 'previewSave'));
+  const saved = await visit(builder, form);
+  assert.equal(saved.status, 200, 'expected a saved plan');
+  form.delete('previewSave');
+  const token = field(saved.html, 'previewReview');
+  form.set('previewReview', token);
+  const sent = await visit(builder, form);
+  assert.match(sent.html, /Sent for review/u);
+  const patch = token.split('.')[0]!;
+  const terms = (
+    await pool.query(
+      `SELECT north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS terms
+         FROM platform.release_activation_preparations
+        WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+      [tenantId, environmentId, patch],
+    )
+  ).rows[0].terms;
+  await review!.approve(terms.preparation, session.actor.principalId);
+  assert.equal((await review!.activate(patch)).status, 'activated');
+  const live = await session.active();
+  assert.notEqual(live.release, before.release);
+  assert.deepEqual(
+    live.flows.map((flow) => flow.settledStockOperationId),
+    [stock.takeOperationId],
+    'the issue action is not in the serving release',
+  );
+  return { stock, live, owner: session.actor.principalId };
+}
+
+test('a signed-in owner without grant authority cannot assign the role that covers a published stock action', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      const { realm: r, pool } = f;
+      const { tenantId, environmentId } = r;
+      const browser = await chromium.launch({
+        ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
+        args: [
+          '--no-proxy-server',
+          '--host-resolver-rules=MAP erp.staff.test 127.0.0.1, MAP login.other.test 127.0.0.1',
+          '--ignore-certificate-errors-spki-list=' + f.spki,
+        ],
+      });
+      try {
+        // The owner enrolls from the bootstrap invitation and signs in.
+        const ownerContext = await browser.newContext();
+        const ownerPage = await ownerContext.newPage();
+        ownerPage.setDefaultTimeout(15000);
+        await passkeyDevice(ownerContext, ownerPage);
+        await enroll(ownerPage, f, f.invitation);
+        await signIn(ownerPage, f);
+
+        const { stock, live, owner } = await publishStockAction(f);
+        const issuePair = [stock.issuePermissionId, stock.slipEntityId];
+        const admin = (
+          await pool.query<{
+            version: string;
+            release_id: string;
+            grants: [string, string][];
+          }>(
+            `SELECT version::text, release_id::text, grants
+               FROM north_star_internal.staff_role_catalog($1,$2)
+              WHERE role_key='admin'`,
+            [tenantId, environmentId],
+          )
+        ).rows;
+        assert.equal(admin.length, 1);
+        assert.equal(admin[0]!.release_id, live.release);
+        assert.equal(
+          admin[0]!.grants.filter(
+            ([p, res]) => p === issuePair[0] && res === issuePair[1],
+          ).length,
+          1,
+          'the published Admin version does not cover the issue action',
+        );
+        const adminVersion = admin[0]!.version;
+
+        // The owner invites a second staff member, who enrolls on a device
+        // of their own.
+        await ownerPage.goto(r.identityOrigin + '/staff');
+        await ownerPage
+          .getByLabel('Staff name', { exact: true })
+          .fill('Stock clerk');
+        await ownerPage
+          .getByLabel('Verified recovery contact')
+          .fill('attended handoff');
+        await ownerPage
+          .getByRole('button', { name: 'Invite staff member' })
+          .click();
+        const link = ownerPage.getByLabel('Enrollment link');
+        await link.waitFor();
+        const memberToken = (await link.inputValue()).split('#invite=')[1]!;
+        const memberContext = await browser.newContext();
+        const memberPage = await memberContext.newPage();
+        memberPage.setDefaultTimeout(15000);
+        await passkeyDevice(memberContext, memberPage);
+        await enroll(memberPage, f, memberToken);
+        const member = (
+          await pool.query<{ principal_id: string }>(
+            `SELECT principal_id::text FROM platform.staff_accounts
+              WHERE tenant_id=$1 AND environment_id=$2 AND display_name='Stock clerk' AND status='active'`,
+            [tenantId, environmentId],
+          )
+        ).rows;
+        assert.equal(member.length, 1);
+        const subject = member[0]!.principal_id;
+        const holdsIssue = async () =>
+          (
+            await pool.query(
+              `SELECT FROM platform.current_policy_memberships m
+                 JOIN platform.current_policy_roles role USING (tenant_id,environment_id,role_id)
+                 JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+                WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3)
+                  AND m.revoked_at IS NULL AND role.revoked_at IS NULL AND g.revoked_at IS NULL
+                  AND (g.permission_id,g.resource_id)=($4,$5)`,
+              [tenantId, environmentId, subject, ...issuePair],
+            )
+          ).rowCount;
+        assert.equal(await holdsIssue(), 0);
+
+        // The owner's own signed-in session, on the decisions page.
+        await ownerPage.goto(r.identityOrigin + '/decisions');
+        const call = (path: string, body: Record<string, unknown>) =>
+          ownerPage.evaluate(
+            async ({ path, body }) => {
+              const res = await fetch(path, {
+                method: 'POST',
+                credentials: 'same-origin',
+                redirect: 'error',
+                headers: {
+                  'content-type': 'application/json',
+                  'x-erp-csrf': document
+                    .querySelector('meta[name=csrf]')!
+                    .getAttribute('content')!,
+                },
+                body: JSON.stringify(body),
+              });
+              return { status: res.status, body: await res.json() };
+            },
+            { path, body },
+          );
+        // The same session is accepted where it needs no grant authority.
+        const choices = await call('/choices', {});
+        assert.equal(choices.status, 200, JSON.stringify(choices));
+        assert.ok(Array.isArray(choices.body));
+        const refused = {
+          status: 403,
+          body: { message: 'Staff access could not be verified.' },
+        };
+        assert.deepEqual(
+          await call('/company-roles', { company: f.company }),
+          refused,
+          'the owner was offered company roles without grant authority',
+        );
+        assert.deepEqual(
+          await call('/review', {
+            kind: 'grant',
+            outcome: 'grant',
+            company: f.company,
+            targets: [subject, adminVersion],
+          }),
+          refused,
+          'the owner reviewed the Admin assignment without grant authority',
+        );
+
+        // The cause: the owner is exempt from the ceiling but holds no
+        // release approver eligibility, which a staff owner needs to grant.
+        const facts = (
+          await pool.query(
+            `SELECT platform.staff_has_role($1,$2,$3,'staff-owner') AS owner,
+                    (SELECT count(*)::int FROM platform.release_approver_eligibility_events
+                      WHERE tenant_id=$1 AND principal_id=$3) AS eligibility,
+                    north_star_internal.staff_membership_within_ceiling($1,$2,$3,$4,$5::jsonb) AS ceiling,
+                    (SELECT count(*)::int FROM platform.staff_decision_proofs
+                      WHERE tenant_id=$1 AND environment_id=$2 AND decision_kind='grant') AS proofs,
+                    (SELECT count(*)::int FROM platform.current_policy_memberships
+                      WHERE tenant_id=$1 AND environment_id=$2 AND staff_company_assignment) AS assignments`,
+            [
+              tenantId,
+              environmentId,
+              owner,
+              f.company,
+              JSON.stringify(admin[0]!.grants),
+            ],
+          )
+        ).rows[0];
+        assert.deepEqual(facts, {
+          owner: true,
+          eligibility: 0,
+          ceiling: true,
+          proofs: 0,
+          assignments: 0,
+        });
+        assert.equal(await holdsIssue(), 0);
+      } finally {
+        await browser.close();
+      }
+    },
+    { drafts: true },
+  );
+});

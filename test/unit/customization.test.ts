@@ -5024,6 +5024,25 @@ test('a demand document bills only the chosen money column into a new receivable
       'accepted another posting option',
     );
   }
+  // Change only the binding. A hard-wired Charge would still pass the
+  // posting and replay checks above.
+  const rebound = preparePatchForRecording(
+    patch(
+      make({ ...options, invoice: { ...invoice, amountLabel: 'Discount' } }),
+    ),
+  );
+  assert.ok(rebound.kind === 'changeSet');
+  const generation = rebound.patches.at(-1);
+  assert.ok(
+    generation?.kind === 'declareDocumentGeneration' &&
+      generation.target.kind === 'bill' &&
+      generation.target.lines.kind === 'relation',
+  );
+  assert.equal(
+    generation.target.lines.amount,
+    'northstar.app:field.custom_orders_lines_discount',
+    'the invoice ignored the first money column',
+  );
   const { headerReference, ...noBuyer } = options;
   assert.equal(
     make({
