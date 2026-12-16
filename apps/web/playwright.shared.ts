@@ -33,9 +33,12 @@ export const inventoryBrowserSpecs =
  * of them matches the operations rule. The default job ignores them.
  * TRAIN-9 moved customer defaults and declared lists here after the default
  * runner exhausted its 20 minutes with one of 108 tests still in progress.
+ * Keep order pricing in the default Sales job. On the two-worker surfaces
+ * runner the map fixture can then start as soon as dispatch finishes, while
+ * the other worker finishes order entry (run 49917708992, attempt 1).
  */
 export const surfacesBrowserSpecs =
-  /(?:^|\/)(?:customer-defaults|declared-list|order-entry|planner-map|dispatch-day|order-pricing)\.spec\.ts$/u;
+  /(?:^|\/)(?:customer-defaults|declared-list|order-entry|planner-map|dispatch-day)\.spec\.ts$/u;
 
 /**
  * What the operations job leaves to the composed and inventory jobs: the
