@@ -1,4 +1,4 @@
-// postgres-suite: postgres-110 (estimate 900 s)
+// postgres-suite: postgres-110 (estimate 1080 s)
 import test from 'node:test';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { staffFulfilledSale } from '../helpers/staff-fulfilled-sale.js';
@@ -12,7 +12,7 @@ import { refundReturnedSale } from '../helpers/staff-return-refund.js';
 // settled once from the same receipt, which stays posted as received.
 test('a signed-in owner refunds the payment for a returned stock sale in cash, from the same receipt', async (t) => {
   await withStaffBrowser(
-    (f) => staffFulfilledSale(f, 'installed', 'Charge', t, refundReturnedSale),
+    (f) => staffFulfilledSale(f, 'owner', 'Quote', t, refundReturnedSale),
     { drafts: true },
   );
 });

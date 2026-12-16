@@ -194,13 +194,16 @@ export async function refundReturnedSale(
     "INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),'1000',$4,true,'1000')",
     [...scope, role + 'cash'],
   );
-  ({ request, invoke, scope, table, link, live, ledger } = await commands());
+  // One command set for the new release: its grants are signed by the
+  // same gateway that invokes them.
+  const current = await commands();
+  ({ request, invoke, scope, table, link, live, ledger } = current);
   assert.deepEqual(
     await ledger(),
     afterReversal,
     'publishing the refund posted a journal',
   );
-  const { entry, operationGateway } = await commands();
+  const { entry, operationGateway } = current;
 
   // ---- 3. Issue the cash refund, confirmed against its own posting.
   const { create } = await staffStockCommands(f, session.handle);
