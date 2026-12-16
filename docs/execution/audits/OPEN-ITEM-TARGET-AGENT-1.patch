@@ -186,7 +186,7 @@ index a82b2ecc2..f46867e81 100644
  
    async #execute(
 diff --git a/test/agent/operations-agent.test.ts b/test/agent/operations-agent.test.ts
-index 508ec9199..d0c53e7f1 100644
+index 508ec9199..326dd8434 100644
 --- a/test/agent/operations-agent.test.ts
 +++ b/test/agent/operations-agent.test.ts
 @@ -7,7 +7,11 @@ import { join } from 'node:path';
@@ -224,7 +224,7 @@ index 508ec9199..d0c53e7f1 100644
  import {
    assistantRoute,
    DEFAULT_ANTHROPIC_MODEL,
-@@ -585,3 +604,343 @@ test('history cut from the front keeps no reasoning made after the cut turns', a
+@@ -585,3 +604,346 @@ test('history cut from the front keeps no reasoning made after the cut turns', a
  });
  
  const PRICES_FREE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -352,7 +352,6 @@ index 508ec9199..d0c53e7f1 100644
 +      },
 +    };
 +    const presented: Record<string, unknown>[] = [];
-+    let ai: unknown;
 +    const session = (
 +      options: { approve?: boolean; aiEmployee?: unknown } = {},
 +    ) =>
@@ -371,14 +370,12 @@ index 508ec9199..d0c53e7f1 100644
 +          return Promise.resolve(options.approve ?? true);
 +        },
 +      });
-+    void ai;
 +    const seed = (entityId: string, revision: number) => {
 +      const id = randomUUID();
 +      records.set(id, { entityId, revision });
 +      return id;
 +    };
 +    return {
-+      view,
 +      readBack,
 +      seed,
 +      session,
@@ -465,8 +462,11 @@ index 508ec9199..d0c53e7f1 100644
 +  const world = targetIssueWorld();
 +  const draft = world.seed(NOTE, 3);
 +  const credit = world.seed(RECEIPT, 7);
++  const unseen = world.seed(RECEIPT, 4);
 +  const agent = world.session();
 +  await lookUp(agent, world.readBack(ISSUE_NOTE), draft);
++  // The credit is visible to the person: only its shape refuses these.
++  await lookUp(agent, world.readBack(ISSUE_RECEIPT), credit);
 +  const plan = (args?: Record<string, unknown>) =>
 +    agent.call('erp_plan', {
 +      intents: [
@@ -477,21 +477,24 @@ index 508ec9199..d0c53e7f1 100644
 +        },
 +      ],
 +    });
-+  for (const [args, message] of [
-+    [undefined, /Look up the [a-z_]+ to apply/u],
-+    [{ source: draft }, /Look up the [a-z_]+ to apply/u],
-+    [{ source: 'RC000001' }, /Look up the [a-z_]+ to apply/u],
-+    [
-+      { source: credit, applicationId: randomUUID() },
++  for (const args of [
++    undefined,
++    { source: draft },
++    { source: 'RC000001' },
++    { source: credit, applicationId: randomUUID() },
++    { source: credit, sourceRevision: 7 },
++  ]) {
++    const refused = JSON.stringify((await plan(args)).content);
++    assert.match(
++      refused,
 +      /Look up the [a-z_]+ to apply/u,
-+    ],
-+    [{ source: credit, sourceRevision: 7 }, /Look up the [a-z_]+ to apply/u],
-+    [{ source: credit }, /did not come from a lookup/u],
-+  ] as const) {
-+    const refused = await plan(args);
-+    assert.equal(refused.isError, true, JSON.stringify(args));
-+    assert.match(JSON.stringify(refused.content), message);
++      JSON.stringify(args),
++    );
++    assert.doesNotMatch(refused, /did not come from a lookup/u);
 +  }
++  const hidden = await plan({ source: unseen });
++  assert.equal(hidden.isError, true);
++  assert.match(JSON.stringify(hidden.content), /did not come from a lookup/u);
 +  assert.equal(world.prepared.length, 0, 'a refused selection was reviewed');
 +  assert.equal(world.presented.length, 0);
 +});
