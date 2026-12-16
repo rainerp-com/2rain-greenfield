@@ -1,0 +1,18 @@
+// postgres-suite: postgres-110 (estimate 900 s)
+import test from 'node:test';
+import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import { staffFulfilledSale } from '../helpers/staff-fulfilled-sale.js';
+import { refundReturnedSale } from '../helpers/staff-return-refund.js';
+
+// SALE-RETURN-REFUND-1: the signed-in owner's own stock sale is shipped,
+// billed CAD 33.06 and paid with the owner-published customer receipt. The
+// stock comes back and the allocation is released. The invoice is then
+// reversed, and the same customer is refunded that payment in cash through a
+// refund the owner publishes in the Builder (approved by another person),
+// settled once from the same receipt, which stays posted as received.
+test('a signed-in owner refunds the payment for a returned stock sale in cash, from the same receipt', async (t) => {
+  await withStaffBrowser(
+    (f) => staffFulfilledSale(f, 'owner', 'Charge', t, refundReturnedSale),
+    { drafts: true },
+  );
+});
