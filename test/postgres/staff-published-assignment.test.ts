@@ -177,7 +177,7 @@ async function publishStockAction(f: BrowserStaffFixture) {
   };
 }
 
-test('assignment requires an eligible owner and lets an employee open both published order types until revocation', async () => {
+test('a signed-in owner without grant authority cannot assign the role that covers a published stock action', async () => {
   await withStaffBrowser(
     async (f) => {
       const { realm: r, pool } = f;
