@@ -1,0 +1,470 @@
+diff --git a/packages/canonical-model/src/document-posting-engines.ts b/packages/canonical-model/src/document-posting-engines.ts
+index 5f18a1266..9f21bf5b3 100644
+--- a/packages/canonical-model/src/document-posting-engines.ts
++++ b/packages/canonical-model/src/document-posting-engines.ts
+@@ -16,7 +16,9 @@ import {
+   CARRY_IN_OPERATION_READER,
+   declaresCarryIn,
+   declaresIssueApplyContract,
++  declaresTargetIssue,
+   ISSUE_APPLY_OPERATION_READER,
++  TARGET_ISSUE_OPERATION_READER,
+   openItemPostingReaderFloors,
+ } from './open-item.js';
+ import {
+@@ -204,6 +206,10 @@ export function postingOperationReaderFloors(
+   // application or post a declared stock line to expense.
+   if (declaresIssueApplyContract(revision))
+     declared.push(ISSUE_APPLY_OPERATION_READER);
++  // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
++  // target without applying its source.
++  if (declaresTargetIssue(revision))
++    declared.push(TARGET_ISSUE_OPERATION_READER);
+   // OO-2a: a runtime below rung 115 does not know the carry-in binding.
+   if (declaresCarryIn(revision)) declared.push(CARRY_IN_OPERATION_READER);
+   // P2P-2: a runtime below rung 112 cannot read a chained cap or reduce link.
+diff --git a/packages/canonical-model/src/engine-transition-moves.ts b/packages/canonical-model/src/engine-transition-moves.ts
+index 8f21a3016..b3b1d22bc 100644
+--- a/packages/canonical-model/src/engine-transition-moves.ts
++++ b/packages/canonical-model/src/engine-transition-moves.ts
+@@ -5,6 +5,7 @@ import {
+   isOpenItemCarryIn,
+   isOpenItemIssue,
+   isOpenItemIssueApply,
++  isOpenItemTargetIssue,
+   OpenItemOperationBinding,
+   OPEN_ITEM_BINDING_CAPABILITY,
+   type OpenItemTypeBinding,
+@@ -108,6 +109,19 @@ export function engineTransitionMoves(
+           ['partiallySettled', 'settled'],
+         ]),
+       );
++    else if (isOpenItemTargetIssue(binding))
++      moves.push(
++        // OPEN-ITEM-TARGET-CONTRACT-1: the target never stays open; the
++        // posted source is settled down by the target's whole total.
++        ...itemMoves(operation.operationId, binding.apply.target, [
++          ['draft', 'settled'],
++        ]),
++        ...itemMoves(operation.operationId, binding.apply.source, [
++          ['open', 'partiallySettled'],
++          ['open', 'settled'],
++          ['partiallySettled', 'settled'],
++        ]),
++      );
+     else {
+       const pairs: readonly [State, State][] =
+         binding.bindingVersion === 'openItem.apply/v1'
+diff --git a/packages/canonical-model/src/open-item-schema.ts b/packages/canonical-model/src/open-item-schema.ts
+index 0e8c2571f..8465c4d69 100644
+--- a/packages/canonical-model/src/open-item-schema.ts
++++ b/packages/canonical-model/src/open-item-schema.ts
+@@ -77,6 +77,14 @@ export interface OpenItemApplicationDeclaration {
+    * transaction. One grant per leg, one journal entry, one application.
+    */
+   readonly issueWithApplication?: { readonly operationId: string } | undefined;
++  /**
++   * OPEN-ITEM-TARGET-CONTRACT-1 (opt-in): the target type's own issue
++   * operation becomes one person-confirmed operation that issues the target
++   * and applies one named, already posted source to it for the target's
++   * whole total, in the same transaction (`openItem.issueApply/v2`). It
++   * replaces the target's issue, so the target is never posted alone.
++   */
++  readonly targetIssue?: { readonly operationId: string } | undefined;
+ }
+ 
+ export function postingCounterRole(id: z.ZodType<string>) {
+@@ -161,6 +169,7 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
+       issueWithApplication: z
+         .strictObject({ operationId: canonicalId })
+         .optional(),
++      targetIssue: z.strictObject({ operationId: canonicalId }).optional(),
+     },
+   );
+   return {
+diff --git a/packages/canonical-model/src/open-item.ts b/packages/canonical-model/src/open-item.ts
+index 0300cbdf2..a28db56ca 100644
+--- a/packages/canonical-model/src/open-item.ts
++++ b/packages/canonical-model/src/open-item.ts
+@@ -76,6 +76,27 @@ export const PAYABLE_POSTING_OPERATION_READER = 25;
+  */
+ export const ISSUE_APPLY_OPERATION_READER = 113;
+ export const ISSUE_APPLY_BINDING_VERSION = 'openItem.issueApply/v1' as const;
++/**
++ * OPEN-ITEM-TARGET-CONTRACT-1: issue the target and apply one named, already
++ * posted source to it for the whole total, in one transaction. A runtime
++ * below this rung would issue the target without its application, so a
++ * release declaring it is refused below it. Admit it only in a release whose
++ * provider and migration execute it: this rung is the reader floor alone.
++ */
++export const TARGET_ISSUE_OPERATION_READER = 126;
++export const TARGET_ISSUE_BINDING_VERSION = 'openItem.issueApply/v2' as const;
++
++/** True when the definition declares a target issue on any application. */
++export function declaresTargetIssue(definition: unknown): boolean {
++  return (
++    isRecord(definition) &&
++    Array.isArray(definition.openItemApplications) &&
++    definition.openItemApplications.some(
++      (application) =>
++        isRecord(application) && application.targetIssue !== undefined,
++    )
++  );
++}
+ /**
+  * OO-2a: the declared carry-in (OPENING-OPEN-ITEMS note §2). A runtime below
+  * this rung does not know the carry-in binding, so a release declaring one
+@@ -376,6 +397,18 @@ export const OpenItemOperationBinding = z.discriminatedUnion('bindingVersion', [
+       ...applyEnds,
+     }),
+   }),
++  // OPEN-ITEM-TARGET-CONTRACT-1: the same two legs, read the other way: the
++  // issue leg is the target's own posted issue (v2 only: it always posts),
++  // and the apply leg applies one named, existing source to the issued
++  // target for its whole total (operation reader 126).
++  z.strictObject({
++    bindingVersion: z.literal(TARGET_ISSUE_BINDING_VERSION),
++    issue: issueV2,
++    apply: z.strictObject({
++      bindingVersion: z.literal('openItem.apply/v1'),
++      ...applyEnds,
++    }),
++  }),
+ ]);
+ /** The capability each binding version is executed by. */
+ export const OPEN_ITEM_BINDING_CAPABILITY: Readonly<
+@@ -387,6 +420,7 @@ export const OPEN_ITEM_BINDING_CAPABILITY: Readonly<
+   'openItem.void/v1': OPEN_ITEM_VOID_CAPABILITY,
+   'openItem.unapply/v1': OPEN_ITEM_UNAPPLY_CAPABILITY,
+   [ISSUE_APPLY_BINDING_VERSION]: OPEN_ITEM_ISSUE_CAPABILITY,
++  [TARGET_ISSUE_BINDING_VERSION]: OPEN_ITEM_ISSUE_CAPABILITY,
+   [CARRY_IN_BINDING_VERSION]: OPEN_ITEM_CARRY_IN_CAPABILITY,
+ });
+ export type OpenItemOperationBinding = z.infer<typeof OpenItemOperationBinding>;
+@@ -400,6 +434,16 @@ export function isOpenItemIssueApply(
+   return binding?.bindingVersion === ISSUE_APPLY_BINDING_VERSION;
+ }
+ 
++/** OPEN-ITEM-TARGET-CONTRACT-1: never true for v1 (`isOpenItemIssueApply`). */
++export function isOpenItemTargetIssue(
++  binding: OpenItemOperationBinding | undefined,
++): binding is Extract<
++  OpenItemOperationBinding,
++  { bindingVersion: typeof TARGET_ISSUE_BINDING_VERSION }
++> {
++  return binding?.bindingVersion === TARGET_ISSUE_BINDING_VERSION;
++}
++
+ export function isOpenItemCarryIn(
+   binding: OpenItemOperationBinding | undefined,
+ ): binding is Extract<
+@@ -1389,6 +1433,45 @@ export function bindOpenItems(
+         );
+       claimed.add(combined);
+     }
++    if (application.targetIssue !== undefined) {
++      // OPEN-ITEM-TARGET-CONTRACT-1: the target's own issue becomes the
++      // combined operation; no other route issues or posts the target.
++      const combined = application.targetIssue.operationId;
++      const targetItem = items.find(
++        (candidate) => candidate.entityId === target.entityId,
++      )!;
++      const reject = (message: string) => refuse(path, combined, message);
++      if (application.issueWithApplication !== undefined)
++        return reject(
++          'An application issues either its source or its target with the application, not both.',
++        );
++      if (combined !== targetItem.issue.operationId)
++        return reject(
++          'Target issue is the target type’s own issue operation, which it replaces.',
++        );
++      if (
++        pending.some(
++          (other) =>
++            other.application.targetIssue !== undefined &&
++            other.target.entityId === target.entityId,
++        )
++      )
++        return reject('One application issues each target type.');
++      if (targetItem.carryIn !== undefined)
++        return reject(
++          'A target issued with its application has no carry-in: it would post alone.',
++        );
++      if (!target.posting || !source.posting)
++        return reject(
++          'Target issue posts the target, and applies a source that posts: declare both posting rules.',
++        );
++      if (postingFloor < MAPPED_POSTING_OPERATION_READER)
++        return reject('This posting version does not support target issue.');
++      if (application.unapplyOperationId === undefined || !targetItem.void)
++        return reject(
++          'Target issue needs the application’s unapply and the target’s void, so a mistaken target can be corrected.',
++        );
++    }
+     pending.push({ application, source, target });
+   }
+   // Each item type's ledger: every application type naming it at one end.
+@@ -1500,6 +1583,36 @@ export function bindOpenItems(
+       },
+     });
+   }
++  // OPEN-ITEM-TARGET-CONTRACT-1: replace the target's own issue binding
++  // (read after TAX-2, so it carries the target's tax block).
++  for (const { application, source, target } of pending) {
++    if (application.targetIssue === undefined) continue;
++    const operationId = application.targetIssue.operationId;
++    const issue = operationBindings.get(operationId);
++    if (issue?.bindingVersion !== 'openItem.issue/v2')
++      return refuse(
++        '$.openItemApplications',
++        operationId,
++        'Target issue needs the target type’s own posted issue.',
++      );
++    operationBindings.set(operationId, {
++      bindingVersion: TARGET_ISSUE_BINDING_VERSION,
++      issue,
++      apply: {
++        bindingVersion: 'openItem.apply/v1',
++        application: {
++          entityId: application.entityId,
++          sourceRelationId: application.sourceRelationId,
++          targetRelationId: application.targetRelationId,
++          amountFieldId: application.amountFieldId,
++        },
++        source,
++        target,
++        sourceLedger: ledgerOf(source.entityId),
++        targetLedger: ledgerOf(target.entityId),
++      },
++    });
++  }
+   const collectionReceipts = new Set<string>();
+   for (const declaration of v6.cardCollections ?? []) {
+     const app = applications.find(
+diff --git a/packages/canonical-model/src/reader-rungs.ts b/packages/canonical-model/src/reader-rungs.ts
+index 201ca8657..294b1b3ba 100644
+--- a/packages/canonical-model/src/reader-rungs.ts
++++ b/packages/canonical-model/src/reader-rungs.ts
+@@ -200,6 +200,7 @@ import {
+   CARRY_IN_OPERATION_READER,
+   ISSUE_APPLY_OPERATION_READER,
+   MAPPED_POSTING_OPERATION_READER,
++  TARGET_ISSUE_OPERATION_READER,
+   OPEN_ITEM_OPERATION_READER,
+   OPEN_ITEM_POSTING_READER,
+   PAYABLE_POSTING_OPERATION_READER,
+@@ -354,6 +355,7 @@ export const OPERATION_READER_RUNGS = rungTable({
+   DOCUMENT_TAX_OPERATION_READER,
+   FILTERED_AGGREGATE_OPERATION_READER,
+   ISSUE_APPLY_OPERATION_READER,
++  TARGET_ISSUE_OPERATION_READER,
+   LINE_FILL_OPERATION_READER,
+   LINE_FILL_APPEND_OPERATION_READER,
+   LINE_STOCK_OPERATION_READER,
+diff --git a/test/unit/open-item-issue-apply.test.ts b/test/unit/open-item-issue-apply.test.ts
+index 8191784d6..a8d292532 100644
+--- a/test/unit/open-item-issue-apply.test.ts
++++ b/test/unit/open-item-issue-apply.test.ts
+@@ -10,7 +10,12 @@ import test from 'node:test';
+ 
+ import {
+   bindOpenItems,
++  isOpenItemIssue,
++  isOpenItemIssueApply,
++  isOpenItemTargetIssue,
+   ISSUE_APPLY_OPERATION_READER,
++  MAPPED_POSTING_OPERATION_READER,
++  TARGET_ISSUE_OPERATION_READER,
+   normalizeApplicationPackage,
+   OPEN_ITEM_ISSUE_CAPABILITY,
+ } from '../../packages/canonical-model/src/index.js';
+@@ -21,7 +26,10 @@ import type { RegisteredCapabilityOperationAuthorizationRequest } from '../../pa
+ import { projectionPayload } from '../compiler/helpers.js';
+ import {
+   APPLY,
++  APPLY_CREDIT,
+   compileOpenItems,
++  ISSUE_NOTE,
++  UNAPPLY,
+   ISSUE_APPLY_RECEIPT,
+   ISSUE_RECEIPT,
+   NOTE,
+@@ -35,6 +43,7 @@ import {
+   type Authored,
+ } from '../helpers/open-item-fixture.js';
+ import { unsupportedRuntimeCapability } from '../../packages/runtime/src/request-runtime-view.js';
++import { engineTransitionMoves } from '../../packages/canonical-model/src/engine-transition-moves.js';
+ 
+ const bound = (authored: Authored) => {
+   const result = bindOpenItems(normalizeApplicationPackage(authored));
+@@ -355,3 +364,170 @@ test('the run-time direction recheck covers the combined binding’s apply leg',
+     'a combined confirmation applied across directions at run time',
+   );
+ });
++
++// OPEN-ITEM-TARGET-CONTRACT-1: the receipt application issues its target
++// (the fee note) with one named, already posted receipt applied to it.
++const targetIssued = (options: Parameters<typeof openItemAuthored>[0] = {}) => {
++  const fixture = openItemAuthored({ posting: true, ...options });
++  fixture.authored.openItemApplications[0].targetIssue = {
++    operationId: ISSUE_NOTE,
++  };
++  return fixture;
++};
++
++test('target issue replaces the target’s own issue with openItem.issueApply/v2', () => {
++  const plain = bound(openItemAuthored({ posting: true }).authored);
++  const binding = bound(targetIssued().authored);
++  const combined = binding.operations.get(ISSUE_NOTE);
++  assert.equal(combined?.bindingVersion, 'openItem.issueApply/v2');
++  assert.ok(isOpenItemTargetIssue(combined));
++  // A v1 guard never reads v2, and the target has no bare issue left.
++  assert.equal(isOpenItemIssueApply(combined), false);
++  assert.equal(isOpenItemIssue(combined), false);
++  assert.deepEqual(combined.issue, plain.operations.get(ISSUE_NOTE));
++  const apply = binding.operations.get(APPLY);
++  assert.ok(apply?.bindingVersion === 'openItem.apply/v1');
++  assert.deepEqual(combined.apply, apply);
++  assert.equal(combined.apply.target.entityId, NOTE);
++  assert.equal(combined.issue.item.entityId, NOTE);
++  // Every other operation keeps its binding exactly.
++  for (const [operationId, before] of plain.operations)
++    if (operationId !== ISSUE_NOTE)
++      assert.deepEqual(
++        binding.operations.get(operationId),
++        before,
++        operationId,
++      );
++  assert.equal(binding.operations.size, plain.operations.size);
++  // v1 is untouched and never reads as v2.
++  const v1 = bound(
++    openItemAuthored({ posting: true, issueWithApplication: true }).authored,
++  ).operations.get(ISSUE_APPLY_RECEIPT);
++  assert.equal(v1?.bindingVersion, 'openItem.issueApply/v1');
++  assert.equal(isOpenItemTargetIssue(v1), false);
++});
++
++test('target issue floors new releases at reader 126 and leaves others as they were', () => {
++  const plain = openItemAuthored({ posting: true });
++  const declared = targetIssued();
++  const before = operationFloor(plain.authored, plain.bindings);
++  assert.ok(before.minimumVersion < TARGET_ISSUE_OPERATION_READER);
++  const requirement = operationFloor(declared.authored, declared.bindings);
++  assert.equal(requirement.minimumVersion, TARGET_ISSUE_OPERATION_READER);
++  const family = PROJECTION_FAMILY_IDS.operationCatalog;
++  const reader = (maximumSupportedVersion: number) => ({
++    [family]: {
++      capabilityId: requirement.capabilityId,
++      maximumSupportedVersion,
++    },
++  });
++  assert.match(
++    unsupportedRuntimeCapability(
++      family,
++      requirement,
++      reader(TARGET_ISSUE_OPERATION_READER - 1),
++    ) ?? '',
++    /requires version 126/u,
++  );
++});
++
++test('target issue refuses every route that would post the target alone or uncorrectably', () => {
++  const refusedWith = (
++    fixture: ReturnType<typeof targetIssued>,
++    pattern: RegExp,
++    floor?: number,
++  ) => {
++    const result = bindOpenItems(
++      normalizeApplicationPackage(fixture.authored),
++      floor,
++    );
++    assert.equal(result.status, 'refused', String(pattern));
++    if (result.status === 'refused') assert.match(result.message, pattern);
++  };
++  // Not the target's own issue: the source's issue, or the apply.
++  for (const operationId of [ISSUE_RECEIPT, APPLY]) {
++    const other = targetIssued();
++    other.authored.openItemApplications[0].targetIssue = { operationId };
++    refusedWith(other, /target type’s own issue operation/u);
++  }
++  // Both ends issued with the application.
++  refusedWith(
++    targetIssued({ issueWithApplication: true }),
++    /either its source or its target/u,
++  );
++  // A second application issuing the same target.
++  const twice = targetIssued();
++  twice.authored.openItemApplications[1].targetIssue = {
++    operationId: ISSUE_NOTE,
++  };
++  refusedWith(twice, /One application issues each target type/u);
++  // A carry-in would post the target alone.
++  refusedWith(targetIssued({ carryIn: true }), /no carry-in/u);
++  // Both ends must post.
++  refusedWith(
++    targetIssued({ posting: ['receipt', 'credit_note'] }),
++    /declare both posting rules/u,
++  );
++  refusedWith(
++    targetIssued({ posting: ['fee_note', 'credit_note'] }),
++    /declare both posting rules/u,
++  );
++  // A posting version without the posted issue binding.
++  refusedWith(
++    targetIssued(),
++    /does not support target issue/u,
++    MAPPED_POSTING_OPERATION_READER - 1,
++  );
++  // No unapply: a mistaken target could never be corrected.
++  const uncorrectable = targetIssued();
++  delete uncorrectable.authored.openItemApplications[0].unapplyOperationId;
++  uncorrectable.authored.operations = uncorrectable.authored.operations.filter(
++    (op: Authored) => op.operationId !== UNAPPLY,
++  );
++  refusedWith(uncorrectable, /unapply and the target’s void/u);
++  // A second, bare issue operation on the target is never bound.
++  const bare = targetIssued();
++  bare.authored.operations.push({
++    ...structuredClone(
++      bare.authored.operations.find(
++        (op: Authored) => op.operationId === ISSUE_NOTE,
++      ),
++    ),
++    operationId: ISSUE_NOTE + '_again',
++  });
++  refusedWith(bare, /named by an open-item declaration/u);
++  // An ordinary later application into the issued target stays its own.
++  assert.equal(
++    bound(targetIssued().authored).operations.get(APPLY_CREDIT)?.bindingVersion,
++    'openItem.apply/v1',
++  );
++});
++
++test('target issue records the target settled at issue and the source settled down', () => {
++  const binding = bound(targetIssued().authored);
++  const combined = binding.operations.get(ISSUE_NOTE);
++  assert.ok(isOpenItemTargetIssue(combined));
++  const moves = engineTransitionMoves({
++    operations: [
++      {
++        operationId: ISSUE_NOTE,
++        lifecycle: 'active',
++        effect: {
++          kind: 'registeredCapabilityEffect',
++          capability: { targetId: OPEN_ITEM_ISSUE_CAPABILITY },
++        },
++        openItem: combined,
++      },
++    ],
++  });
++  const { target, source } = combined.apply;
++  assert.deepEqual(
++    moves.map((m) => [m.recordTypeId, m.from, m.to]),
++    [
++      [target.entityId, target.states.draft, target.states.settled],
++      [source.entityId, source.states.open, source.states.partiallySettled],
++      [source.entityId, source.states.open, source.states.settled],
++      [source.entityId, source.states.partiallySettled, source.states.settled],
++    ],
++  );
++});
