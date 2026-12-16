@@ -362,15 +362,19 @@ test('a signed-in author saves a refund draft of a live customer credit only thr
         400,
         'the Builder accepted a refund with a review token',
       );
+      const changedScreen = await visit(
+        builder,
+        screen(base, { previewRefundPrefix: 'SX', previewSave: token }),
+      );
+      assert.notEqual(
+        changedScreen.status,
+        403,
+        'the Builder denied the refund token before checking changed choices',
+      );
       assert.equal(
-        (
-          await visit(
-            builder,
-            screen(base, { previewRefundPrefix: 'SX', previewSave: token }),
-          )
-        ).status,
+        changedScreen.status,
         409,
-        'the Builder saved a refund with changed choices',
+        'changed refund choices must require another preview',
       );
       assert.deepEqual(await stored(), after);
       const savedScreen = await visit(
