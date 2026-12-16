@@ -20,6 +20,7 @@ import {
 import { compileWorkflowUnattendedOperations } from './workflow-verification.js';
 import { verifiedGenerationsSql } from './verified-release-generation.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { consumeStaffConfirmation } from './staff-refund-draft.js';
 import { getSystemErrorMap, isDeepStrictEqual } from 'node:util';
 
 import { RECEIPT_POSTED_EVENT } from '../../domain/src/purchasing/receipt-posted-event.js';
@@ -2794,7 +2795,11 @@ export class PostgresCustomizationService {
         'Reopen the Builder and review this change again.',
       );
     if (!preview || !isStaffRequest(actor)) throw unavailable();
-    if (confirmed && confirmed.patchId !== patchId) throw unavailable();
+    if (confirmed) {
+      if (!consumeStaffConfirmation(confirmed, actor, preview))
+        throw unavailable();
+      if (confirmed.patchId !== patchId) throw unavailable();
+    }
     const epoch = preview.policyEpoch;
     const base = {
       pointerId: preview.pointerId,
@@ -2822,10 +2827,11 @@ export class PostgresCustomizationService {
       // another channel (a guided AI draft) is admitted only with a screen's
       // fresh confirmation, which the lock below proves byte for byte.
       if (!confirmed) throw unavailable();
+      if (epoch === undefined) throw unavailable();
       const confirmable = await client.query(
         `SELECT 1 FROM platform.customization_patches AS owned
           WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3
-            AND authored_by=$4 AND patch_kind IN ('addField','changeSet')
+            AND authored_by=$4 AND channel='conversationalAi' AND patch_kind='changeSet'
             AND NOT EXISTS (SELECT FROM platform.customization_patches other
               WHERE other.tenant_id=$1 AND other.environment_id=$2
                 AND other.resulting_release_id=owned.resulting_release_id AND other.patch_id<>$3)

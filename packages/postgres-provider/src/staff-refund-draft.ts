@@ -6,7 +6,11 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import type { PostgresCustomizationService } from './customization-service.js';
+import type {
+  PostgresCustomizationService,
+  StaffPreviewBase,
+  StaffPreviewConfirmation,
+} from './customization-service.js';
 import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
 import {
   ACTIVE_STAFF_DEFINITION_SQL,
@@ -15,6 +19,36 @@ import {
   staffRefundPreview,
   type PairedTarget,
 } from './staff-field-preview.js';
+
+// The request's token verifier is the only issuer. A caller can copy the
+// payload but cannot reproduce the identity of the verified object. The
+// service consumes it before its first await, including on failed submissions.
+const verified = new WeakMap<
+  StaffPreviewConfirmation,
+  {
+    readonly actor: ReturnType<typeof trustedContextForRequestRuntimeView>;
+    readonly generation: StaffPreviewBase;
+    readonly bytes: string;
+  }
+>();
+
+export function consumeStaffConfirmation(
+  proof: StaffPreviewConfirmation,
+  actor: ReturnType<typeof trustedContextForRequestRuntimeView>,
+  base: StaffPreviewBase,
+): boolean {
+  const binding = verified.get(proof);
+  verified.delete(proof);
+  return (
+    !!binding &&
+    binding.actor === actor &&
+    binding.generation.pointerId === base.pointerId &&
+    binding.generation.releaseId === base.releaseId &&
+    binding.generation.fence === base.fence &&
+    binding.generation.policyEpoch === base.policyEpoch &&
+    binding.bytes === JSON.stringify(proof.change)
+  );
+}
 
 /**
  * BUILDER-REFUND-DRAFT-1: the customer credit refund in the staff draft
@@ -148,10 +182,17 @@ export function staffRefundDraft(
               // review token verified for this patch, confirm the change
               // this request rebuilt; the service proves it is the saved
               // patch byte for byte before admitting it.
-              await submit(patchId, context, generation, {
-                patchId,
-                change: result.change,
+              const proof = Object.freeze({ patchId, change: result.change });
+              verified.set(proof, {
+                actor: context,
+                generation: { ...generation },
+                bytes: JSON.stringify(result.change),
               });
+              try {
+                await submit(patchId, context, generation, proof);
+              } finally {
+                verified.delete(proof);
+              }
               return 'submitted' as const;
             } catch (error) {
               if (

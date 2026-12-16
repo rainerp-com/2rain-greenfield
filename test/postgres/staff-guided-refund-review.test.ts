@@ -1,5 +1,7 @@
 // postgres-suite: postgres-109 (estimate 420 s)
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { staffRefundDraft } from '../../packages/postgres-provider/src/staff-refund-draft.js';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
@@ -42,7 +44,7 @@ import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
 // plain English through the real service (scripted model), then submits the
 // saved patch through the same service call the signed-in "Send for review"
 // uses (prepareStaffReview), with the generation read from the author's own
-// issued view. The route admits only Builder-saved patches today, so the AI
+// issued view. Without a fresh Builder confirmation the AI
 // proposal is refused: nothing is prepared, approved or activated. The
 // smallest missing link is in docs/execution/audits/BUILDER-AI-REVIEW-1-boundary.md.
 test('a saved guided AI refund is refused by the signed-in staff review route, and nothing is prepared or published', async () => {
@@ -347,8 +349,8 @@ test('a fresh signed-in Builder confirmation of the identical guided refund reus
         });
 
         // 2. The review service call, with the author's own generation,
-        // refuses the AI patch by its ID alone and with a confirmation of
-        // a different refund the same screen would build.
+        // refuses both the ID alone and a copy of the exact change that
+        // did not come from a confirmed screen.
         const generation = async (
           view: Parameters<Parameters<typeof entry.run>[1]>[0],
         ) => {
@@ -389,7 +391,7 @@ test('a fresh signed-in Builder confirmation of the identical guided refund reus
                 credit,
                 label: names.label,
                 applicationLabel: names.application,
-                prefix: 'GX',
+                prefix: names.prefix,
               },
             );
             assert.ok(other.status === 'preview');
@@ -398,6 +400,40 @@ test('a fresh signed-in Builder confirmation of the identical guided refund reus
               change: other.change,
             });
           }),
+          unavailable('shared: plain data was accepted as screen confirmation'),
+          'shared: plain data was accepted as screen confirmation',
+        );
+        // Simulate a save returning the wrong patch ID. Even a real review
+        // token for those other choices must fail the byte comparison.
+        const otherScreen = staffRefundDraft(pool, queryGateway, {
+          key: randomBytes(32),
+          write: async () => drafted,
+          submit: review.prepare,
+        });
+        const other = await withReadSnapshot(pool, () =>
+          entry.run({}, (view) =>
+            otherScreen(
+              view,
+              {
+                recordSurfaceId: ns + 'surface.location_detail',
+                builderSurfaceId: ns + 'surface.location_detail_preview',
+                queryId: ns + 'query.location_get',
+                entityId: ns + 'entity.location',
+              },
+              {
+                credit,
+                label: names.label,
+                applicationLabel: names.application,
+                prefix: 'GX',
+              },
+            ),
+          ),
+        );
+        assert.ok(other && 'draft' in other && other.draft.submit);
+        const receipt = await other.draft.save(other.draft.token);
+        assert.ok(typeof receipt === 'object' && 'reviewToken' in receipt);
+        await assert.rejects(
+          other.draft.submit(receipt.reviewToken),
           unavailable('shared: a different refund confirmed the AI patch'),
           'shared: a different refund confirmed the AI patch',
         );
