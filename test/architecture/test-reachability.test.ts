@@ -967,13 +967,18 @@ test('the Playwright producers run every browser spec in exactly one job and rep
       `${relative(process.cwd(), spec)} would not run in the inventory job`,
     );
   }
-  // CI-BROWSER-SPLIT: the four slowest Sales and platform specs run in the
-  // surfaces job, and only there.
+  // CI-SURFACES-BALANCE-1 keeps pricing in the default Sales job.
+  assert.deepEqual(
+    selectedBy.get(resolve('apps/web/test/browser/order-pricing.spec.ts')),
+    ['browser'],
+    'order-pricing.spec.ts would not run in the default browser job',
+  );
   for (const name of [
+    'customer-defaults',
+    'declared-list',
     'order-entry',
     'planner-map',
     'dispatch-day',
-    'order-pricing',
   ]) {
     assert.deepEqual(
       selectedBy.get(resolve(`apps/web/test/browser/${name}.spec.ts`)),
