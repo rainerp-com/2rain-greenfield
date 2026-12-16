@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import type { Pool } from 'pg';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
 import {
@@ -18,6 +19,7 @@ import {
   applyCustomizationPatches,
   customPermissionBindings,
   CustomizationPatchSchema,
+  deriveLineStockIds,
   draftLinkedDocument,
   matchesLinkedDocument,
   preparePatchForRecording,
@@ -28,6 +30,8 @@ import {
   lineBillingTargets,
 } from '../../packages/customization/src/document-generation-draft.js';
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { planPostingSetup } from '../../packages/customization/src/published-posting-requirements.js';
+import { readPublishedStockBooksFacts } from '../../packages/postgres-provider/src/published-stock-books-facts.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
@@ -238,6 +242,164 @@ test(
   billingTest(true, true, true),
 );
 
+type RouteStage = 'unset' | 'mapped' | 'issued' | 'returned';
+
+/**
+ * BUILDER-BOOKS-ROUTES-LIVE-1: the owner-built valued issue and return, as
+ * the active release publishes them, planned against the company's stored
+ * mapping. Run in the trusted company scope, in a transaction that always
+ * rolls back. Routes belong to one release; another release never sees them.
+ */
+async function checkStockRoutes(
+  pool: Pool,
+  scope: string[],
+  stage: RouteStage,
+) {
+  const stock = deriveLineStockIds(ns + 'entity.' + source + '_lines');
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    await db.query(
+      "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+      scope.slice(0, 2),
+    );
+    const { release, operations } = (
+      await db.query<{ release: string; operations: unknown[] }>(
+        `SELECT p.release_id AS release,
+           north_star_internal.ledger_release_projection(p.release_id,
+             'northstar.compiler:projection-family.operation-catalog')->'operations' AS operations
+           FROM platform.active_release_pointers p
+          WHERE (p.tenant_id,p.environment_id)=($1,$2)`,
+        scope.slice(0, 2),
+      )
+    ).rows[0]!;
+    const read = await readPublishedStockBooksFacts(db, {
+      companyId: COMPANY,
+      releaseId: release,
+    });
+    assert.ok(read.kind === 'facts', JSON.stringify(read));
+    // The stored accounts, found by their own codes, not through the read.
+    const stored = new Map(
+      (
+        await db.query<{ role: string; id: string }>(
+          `SELECT kind_role_id AS role,account_id AS id FROM platform.ledger_accounts
+            WHERE (tenant_id,environment_id,company_id)=($1,$2,$3) AND active
+              AND kind_role_id IN ('northstar.ledger:role.inventory_asset',
+                'northstar.ledger:role.accrued_liability','northstar.ledger:role.cost_of_sales')`,
+          scope,
+        )
+      ).rows.map((row) => [row.role, row.id]),
+    );
+    const routeRows = (
+      await db.query<{ op: string; release: string }>(
+        `SELECT operation_id AS op,release_id AS release FROM platform.stock_document_routes
+          WHERE (tenant_id,environment_id,company_id)=($1,$2,$3) ORDER BY operation_id`,
+        scope,
+      )
+    ).rows;
+    const enabled = {
+      unset: [],
+      mapped: [],
+      issued: [stock.issueOperationId],
+      returned: [stock.issueOperationId, stock.returnOperationId].sort(),
+    }[stage];
+    assert.deepEqual(
+      routeRows,
+      enabled.map((op) => ({ op, release })),
+      stage + ': routes were not designated for this release only',
+    );
+    const plan = (
+      operationId: string,
+      catalogRelease = release,
+      facts = read.facts,
+    ) =>
+      planPostingSetup({ releaseId: catalogRelease, operations }, facts, {
+        companyId: COMPANY,
+        operationId,
+        currency: 'CAD',
+      });
+    for (const operationId of [
+      stock.issueOperationId,
+      stock.returnOperationId,
+    ]) {
+      const setup = plan(operationId);
+      assert.ok(setup.kind === 'setup', JSON.stringify(setup));
+      assert.equal(setup.binding, 'documentStock/v3');
+      const routed = (enabled as string[]).includes(operationId);
+      const want = stage === 'unset' ? 'missing' : 'ready';
+      assert.deepEqual(
+        setup.requirements.map((x) => [x.roleId, x.status, x.accountId]),
+        setup.requirements.map((x) => [
+          x.roleId,
+          want,
+          stage === 'unset' ? null : (stored.get(x.roleId) ?? 'absent'),
+        ]),
+        stage + ': ' + operationId + ' mapping differed from the stored roles',
+      );
+      assert.deepEqual(
+        [setup.ready, setup.findings],
+        [
+          stage !== 'unset' && routed,
+          routed
+            ? []
+            : [
+                {
+                  kind: 'routeNotEnabled',
+                  establishedBy: 'stock_enable_document_books',
+                },
+              ],
+        ],
+        stage + ': ' + operationId + ' route readiness was wrong',
+      );
+    }
+    assert.deepEqual(
+      [...stored.keys()].sort(),
+      stage === 'unset'
+        ? []
+        : [
+            'northstar.ledger:role.accrued_liability',
+            'northstar.ledger:role.cost_of_sales',
+            'northstar.ledger:role.inventory_asset',
+          ],
+      stage + ': unexpected stored stock accounts',
+    );
+    if (stage !== 'returned') return;
+    // Another release cannot borrow these routes: its own read finds none,
+    // and this release's facts are stale for it.
+    const elsewhere = randomUUID();
+    const borrowed = await readPublishedStockBooksFacts(db, {
+      companyId: COMPANY,
+      releaseId: elsewhere,
+    });
+    assert.ok(borrowed.kind === 'facts');
+    assert.deepEqual(
+      borrowed.facts.enabledOperationIds,
+      [],
+      "another release read this release's routes",
+    );
+    for (const operationId of [
+      stock.issueOperationId,
+      stock.returnOperationId,
+    ]) {
+      const other = plan(operationId, elsewhere, borrowed.facts);
+      const stale = plan(operationId, elsewhere);
+      assert.deepEqual(
+        [
+          other.kind === 'setup' && other.ready,
+          other.kind === 'setup' && other.findings.map((f) => f.kind),
+          stale.kind === 'setup' && stale.ready,
+          stale.kind === 'setup' && stale.findings.map((f) => f.kind),
+        ],
+        [false, ['routeNotEnabled'], false, ['staleMap', 'currencyUnverified']],
+        'another release borrowed ' + operationId,
+      );
+    }
+  } finally {
+    await db.query('ROLLBACK').catch(() => undefined);
+    db.release();
+  }
+}
+
 function billingTest(valued: boolean, enrolled = false, race = false) {
   return async () => {
     const compiledApplication = application(valued, enrolled);
@@ -340,9 +502,13 @@ function billingTest(valued: boolean, enrolled = false, race = false) {
             recordId,
             expectedRevision: 1,
           });
+          // Only the plain enrolled run checks routes; the race case is unchanged.
+          const routes = enrolled && !race;
+          if (routes) await checkStockRoutes(pool, scope, 'unset');
           const books = enrolled
             ? await enrolBuilderBooks(pool, scope, race)
             : undefined;
+          if (routes) await checkStockRoutes(pool, scope, 'mapped');
           const { assertFulfilled, returnStock } = await fulfillRequest(
             world,
             pool,
@@ -359,6 +525,7 @@ function billingTest(valued: boolean, enrolled = false, race = false) {
             assert.equal(await returnStock(), undefined);
             return;
           }
+          if (routes) await checkStockRoutes(pool, scope, 'issued');
           // Include every company entry, even one without lines. Offsetting
           // entries could leave the role totals unchanged.
           const entries = async () =>
@@ -768,6 +935,7 @@ function billingTest(valued: boolean, enrolled = false, race = false) {
           if (valued) {
             const stockMirror = await returnStock();
             assert.equal(Boolean(stockMirror), enrolled);
+            if (routes) await checkStockRoutes(pool, scope, 'returned');
             assert.deepEqual(
               await checkSettlement(stockMirror),
               first,
