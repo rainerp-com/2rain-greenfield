@@ -12,18 +12,23 @@ preview, review and release process. A different person approves publication.
 No tenant scripts with posting or approval authority. Keep industry names in
 examples. Freeze the six existing AI authoring exceptions.
 
-**December 16 update.** [PR #328](https://github.com/rainerp-com/2rain-greenfield/pull/328) merged at `46b45ec01` with [queue verification](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49814564041).
+**December 16 update.** [PR #329](https://github.com/rainerp-com/2rain-greenfield/pull/329) merged at `3222d12b1` with [queue verification](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49844344377).
 A customer payout can draw on a deposit or receipt. An author can confirm the
 same guided proposal in Customize and send it for independent review.
-On the next branch, [the form opens with the saved choices](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49811113497/job/153468314046).
+In #329 [the form opens with the saved choices](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49811113497/job/153468314046).
 A [provisioned owner](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49818974277/job/153496002360) granted and revoked a newly
 published action. The first grantor still needs operator setup.
 [Approved stock bill issue](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49815354442/job/153483218007) cleared CAD 20 once.
 The [follow-up settlement test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49839435246/job/153569235183) reversed that bill,
 reissued the receipt cost, paid the replacement, removed the application and
 reversed payment. The open payable was CAD 20 and net cash movement was zero.
-Complete the signed-in form and prove a forced rollback after allocation before
-claiming the owner workflow. Verify both in a company without fixture access.
+On the next branch, [the signed-in form and rollback test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49846131157/job/153592676276)
+passed. Changing the order while the issuer waited on its lock refused the post.
+Interrupting the issuer after two allocations left the draft and books unchanged.
+Fresh approval posted once. The void form accepted the unchanged revision and
+a retry kept the original receipt. Confirmations depend on returning to the same
+pilot instance. Keep the cross-instance refusal explicit until deployment supports
+the same flow across servers. Verify both cycles without fixture access.
 
 1. **Unblock purchase first.** Issue a matched bill through the existing open-item
    operation. Recheck the approved draft and remaining receipt amounts under lock.
