@@ -1,6 +1,6 @@
 # BUILDER-RESERVE-SOURCE-1 — Resolve reservation sources from released demand and stock bindings
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #324](https://github.com/rainerp-com/2rain-greenfield/pull/324) at `bf741045a`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49701016432).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49667042507
 
 ## Claims
