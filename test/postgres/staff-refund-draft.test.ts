@@ -205,6 +205,20 @@ test('a signed-in author saves a refund draft of a live customer credit only thr
       await read('location_read', true);
       assert.deepEqual(await stored(), patches, 'a refused save wrote rows');
 
+      const { visit, builder } = session;
+      const initialPage = await visit(builder);
+      assert.equal(initialPage.status, 200);
+      assert.match(
+        initialPage.html,
+        /<summary>New customer refund<\/summary>/u,
+      );
+      assert.ok(
+        initialPage.html.includes(
+          `<option value="${credit}">Customer receipt · `,
+        ),
+        'the Builder did not offer the readable customer credit',
+      );
+
       // An explicit save of an unchanged preview records the exact refund
       // once, through the guarded draft service, and publishes nothing.
       const reviewed = await offered();
@@ -233,14 +247,25 @@ test('a signed-in author saves a refund draft of a live customer credit only thr
       // BUILDER-REFUND-SCREEN-1: the same refund through the signed-in
       // Builder. Preview shows the terms and a save offer and writes nothing;
       // an explicit save records it once and a retry reuses it.
-      const { visit, builder } = session;
       const opened = await visit(builder);
       assert.equal(opened.status, 200);
-      assert.match(opened.html, /<summary>New customer refund<\/summary>/u);
+      assert.match(opened.html, /<summary>Saved customer refund<\/summary>/u);
       assert.ok(
-        opened.html.includes(`<option value="${credit}">Customer receipt · `),
-        'the Builder did not offer the readable customer credit',
+        opened.html.includes(
+          `<option value="${credit}" selected>Customer receipt · `,
+        ),
+        'the saved Customize draft did not select its readable credit',
       );
+      assert.match(
+        opened.html,
+        /name="previewLabel"[^>]*value="Customer refund"/u,
+      );
+      assert.match(opened.html, /name="previewRefundPrefix"[^>]*value="RF"/u);
+      assert.match(
+        opened.html,
+        /name="previewRefundApplication"[^>]*value="Refund application"/u,
+      );
+      assert.deepEqual(await stored(), after, 'reopening saved another draft');
       const screen = (base: string, extra: Record<string, string> = {}) =>
         new URLSearchParams({
           _csrf: csrf(session.handle),
