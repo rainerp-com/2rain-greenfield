@@ -31,6 +31,10 @@ The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 r
 
 ## Recent results
 
+**[A supplier bill must still match what staff reviewed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49704373886/job/153109524534).** Four branch tests checked the bill again before allocating receipt costs. A missing review or a changed claim stopped the allocation. [Four more tests checked a proposed reversal](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49704977489/job/153111362050). It reverses each original share and rejects changes even when they cancel out in the total. Posting and reversing a real bill still need a signed-in test.
+
+**[The reservation check counted competing holds across multiple pages](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49705198440/job/153112166236).** Six branch tests used simulated stock records. An incomplete list, a restricted read or a balance that changed during the check left availability unknown. Reading live stock and placing a hold remain open.
+
 **[A signed-in refund preview used a published customer receipt type](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49702465596/job/153102992182).** In a PostgreSQL branch test, an owner published the billing and receipt types. The preview showed a debit to receivables and a credit to cash. It stopped offering the refund when staff lost access to either the receipt type or the customer. The test used the staff service directly. No refund was saved or paid.
 
 **[Reservation quantities account for shipments and existing holds](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49700105512/job/153095408058).** With ten units ordered, three shipped and two already held, the calculation allowed five more even though seven were free at the location. Eight tests used supplied quantities. Reading live balances and placing a hold remain open.
