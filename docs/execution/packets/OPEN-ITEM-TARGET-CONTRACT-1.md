@@ -1,0 +1,36 @@
+# OPEN-ITEM-TARGET-CONTRACT-1 — Declare an issue that consumes an existing credit
+
+Status: Integrated branch verification in progress.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49910604833
+
+## Claims
+
+The optional declaration replaces the target issue. The original source issue and older readers retain their prior contracts. A release using the new binding requires reader 126.
+
+## Decisions
+
+The declaration does not activate a customer release. The integrated change adds a further check that both operations are unconditional.
+
+## Slices
+
+[Implementation at `f56fca62a`](https://github.com/rainerp-com/2rain-greenfield/commit/f56fca62a55d61c48d592e8f8783fe42276b9f66). [Test evidence](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49898421061/job/153778361866).
+
+## Controls
+
+The tests cover a target without a posting rule, the wrong issue operation and a reader below the required version.
+
+## Gates
+
+All 15 [preflight steps](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49909658748) passed. The [combined matrix](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49910604833) checks the integrated tree at `175fa0ba7`.
+
+## Test it yourself
+
+Run `node --import tsx --test test/unit/open-item-issue-apply.test.ts` on the combined checkout with test dependencies installed.
+
+## Filed
+
+See the [delivery plan](../current-plan.md#active-delivery-plan-for-purchase-and-sale) for the remaining work.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"OPEN-ITEM-TARGET-CONTRACT-1","base":"d46d3f530f0e60431b3306aa8c804ca46690bcb1","head":"f56fca62a55d61c48d592e8f8783fe42276b9f66","changedPaths":["packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/engine-transition-moves.ts","packages/canonical-model/src/open-item-schema.ts","packages/canonical-model/src/open-item.ts","packages/canonical-model/src/reader-rungs.ts","test/unit/open-item-issue-apply.test.ts"],"symbols":[]}
+```
