@@ -33,6 +33,7 @@ import {
   type RegisteredCapabilityOperationAuthorizationRequest as Preparation,
   type RegisteredCapabilityOperationExecutionRequest as Execution,
   type RegisteredCapabilityOperationExecutor,
+  ReceiptCostRefusal,
   type IssueReviewRequest,
   type OperationReview,
   type SemanticOperationResultEnvelope,
@@ -59,7 +60,10 @@ import {
   recordTransitions,
 } from './record-creation-occurrences.js';
 import { serviceUseFence } from './service-use-fence.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import {
+  isStaffRequest,
+  withTrustedRequestTransaction,
+} from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
 /**
@@ -1262,7 +1266,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     );
     if (!authorized) return refused('openItem.unavailable');
     const item = this.#storage.item(binding.item);
-    return withTrustedRequestTransaction(
+    const review = withTrustedRequestTransaction(
       this.context.pool,
       context,
       async (client) => {
@@ -1415,6 +1419,59 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         };
       },
     );
+    // Only after the original posting refusal rolled back. No privileged
+    // comparison runs on a record GET and no result can reach grant issuance.
+    try {
+      return await review;
+    } catch (error) {
+      if (
+        !isStaffRequest(context) ||
+        !(error instanceof Error) ||
+        error.message !==
+          'openItemPost.stockLineExpense: northstar.ledger:role.expense' ||
+        binding.bindingVersion !== 'openItem.issue/v2' ||
+        !binding.item.posting?.counterRole.stockLines
+      )
+        throw error;
+      // SQL verifies the released reads. A live policy can narrow them
+      // further, so do not even request an aggregate unless explicitly safe.
+      if (this.context.unfilteredQueries !== true)
+        throw new ReceiptCostRefusal(error.message);
+      const cost = await withTrustedRequestTransaction(
+        this.context.pool,
+        context,
+        async (client) => {
+          const { rows } = await client.query<{
+            cost: {
+              currency: string;
+              amount: string;
+              minorUnit: number;
+              lines: number;
+            } | null;
+          }>(
+            'SELECT platform.open_item_receipt_cost($1,$2,$3,$4,$5,$6,$7) AS cost',
+            [
+              view.pointer.pointerId,
+              view.release.releaseId,
+              view.pointer.fence,
+              definition.operationId,
+              company,
+              recordId,
+              authorized.revision,
+            ],
+          );
+          const detail = rows[0]?.cost;
+          if (!detail) return undefined;
+          return {
+            currency: detail.currency,
+            amount: decimal(BigInt(detail.amount), detail.minorUnit),
+            lines: detail.lines,
+          };
+        },
+        'read committed',
+      );
+      throw new ReceiptCostRefusal(error.message, cost);
+    }
   }
 
   /** The core's one posting call for a confirmed issue or void. */

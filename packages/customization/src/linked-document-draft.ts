@@ -1193,9 +1193,9 @@ function openDocument(
   ];
 }
 
-/** Restrict payment targets to live, posted receivable types. Both ends
- * must also be available as record links in the staff member's catalog. */
-export function staffReceiptTargets(
+/** Both the document and its counterparty must be readable. Direction
+ * and counterparty are taken from the bound debit, never from form data. */
+export function staffSettlementTargets(
   authored: unknown,
   readable: readonly StaffLineReference[],
 ) {
@@ -1206,14 +1206,16 @@ export function staffReceiptTargets(
   const choices: {
     target: string;
     label: string;
-    customer: string;
-    customerLabel: string;
+    party: string;
+    partyLabel: string;
+    direction: 'receivable' | 'payable';
+    stock: boolean;
   }[] = [];
   for (const op of result.binding.operations.values()) {
     if (!isOpenItemIssue(op)) continue;
     const item = op.item;
     if (
-      item.direction !== 'receivable' ||
+      (item.direction !== 'receivable' && item.direction !== 'payable') ||
       item.side !== 'debit' ||
       !item.posting ||
       // A receivable debit crediting cash is a refund paid out, not an
@@ -1237,8 +1239,10 @@ export function staffReceiptTargets(
     choices.push({
       target: invoice.target,
       label: invoice.label,
-      customer: party.target,
-      customerLabel: party.label,
+      party: party.target,
+      partyLabel: party.label,
+      direction: item.direction,
+      stock: !!item.posting.counterRole.stockLines,
     });
   }
   const key = (label: string) =>
@@ -1249,14 +1253,40 @@ export function staffReceiptTargets(
   );
 }
 
+export function staffReceiptTargets(
+  authored: unknown,
+  readable: readonly StaffLineReference[],
+) {
+  return staffSettlementTargets(authored, readable)
+    .filter((choice) => choice.direction === 'receivable')
+    .map(({ target, label, party, partyLabel }) => ({
+      target,
+      label,
+      customer: party,
+      customerLabel: partyLabel,
+    }));
+}
+
+interface SettlementChoice {
+  readonly target: string;
+  readonly applicationLabel: string;
+  readonly prefix: string;
+}
+
+// Keep the customer-only builder restricted to incoming funds.
 export function draftCustomerReceipt(
   authored: unknown,
   label: string,
-  receipt: {
-    readonly target: string;
-    readonly applicationLabel: string;
-    readonly prefix: string;
-  },
+  receipt: SettlementChoice,
+) {
+  return draftSettlement(authored, label, receipt, 'receivable');
+}
+
+export function draftSettlement(
+  authored: unknown,
+  label: string,
+  receipt: SettlementChoice,
+  requiredDirection?: 'receivable' | 'payable',
 ) {
   const base = authored as V6AuthoredApplicationPackage;
   if (
@@ -1269,11 +1299,13 @@ export function draftCustomerReceipt(
     )
   )
     return null;
-  const target = staffReceiptTargets(
+  const target = staffSettlementTargets(
     authored,
     staffLineReferenceTargets(authored),
   ).find((t) => t.target === receipt.target);
-  if (!target) return null;
+  if (!target || (requiredDirection && target.direction !== requiredDirection))
+    return null;
+  const outgoing = target.direction === 'payable';
   const entity = recordTypeEntityId(base.package.namespace, label.trim());
   const application = recordTypeEntityId(
     base.package.namespace,
@@ -1286,17 +1318,18 @@ export function draftCustomerReceipt(
       ...openDocument(
         entity,
         label.trim(),
-        target.customer,
+        target.party,
         receipt.prefix,
         'credit',
+        target.direction,
       ),
       ...applicationDocument(
         application,
         receipt.applicationLabel.trim(),
         entity,
         target.target,
-        'Receipt',
-        'Invoice',
+        outgoing ? 'Payment' : 'Receipt',
+        outgoing ? 'Bill' : 'Invoice',
       ),
     ],
   };
@@ -1848,7 +1881,7 @@ export function matchesLinkedDocument(
     )
       return false;
     const expected = parseCustomizationPatch(
-      draftCustomerReceipt(authored, header.label, {
+      draftSettlement(authored, header.label, {
         target: invoice.target,
         applicationLabel: application.label,
         prefix: item.numbering.prefix,

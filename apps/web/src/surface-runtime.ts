@@ -122,6 +122,7 @@ import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
   requiresIssueReview,
+  ReceiptCostRefusal,
   type OperationReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -3573,6 +3574,26 @@ async function submitSurfaceRuntimeIntentInContext(
         changed,
       );
     } catch (error) {
+      if (error instanceof ReceiptCostRefusal) {
+        const cost = error.cost;
+        const detail = cost
+          ? '<p>The saved ' +
+            (cost.lines === 1
+              ? 'line matches '
+              : cost.lines + ' lines match ') +
+            escapeHtml(cost.currency) +
+            ' ' +
+            escapeHtml(cost.amount) +
+            ' of receipt cost. Check the supplier and order separately.</p>'
+          : '';
+        return {
+          statusCode: 422,
+          html:
+            '<main role="alert"><h1>Bill remains a draft</h1>' +
+            detail +
+            '<p>Received stock cannot be charged to expense again. Posting against the receipt is unavailable. Nothing was posted.</p></main>',
+        };
+      }
       if (
         error instanceof Error &&
         /^(?:openItem(?:Post)?|ledger|tax)\.[a-zA-Z]+$/u.test(error.message) &&

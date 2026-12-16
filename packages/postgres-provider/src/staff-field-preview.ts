@@ -20,7 +20,7 @@ import {
 import {
   applyCustomizationPatches,
   customizationTargets,
-  draftCustomerReceipt,
+  draftSettlement,
   draftChargeRecord,
   draftReceiptPayable,
   staffChargeTargets,
@@ -29,7 +29,7 @@ import {
   staffProgressTargets,
   draftSupplierSettlement,
   type StaffPayableChoice,
-  staffReceiptTargets,
+  staffSettlementTargets,
   draftLinkedDocument,
   receiptLineSource,
   linkedDocumentStock,
@@ -221,13 +221,15 @@ export function staffFieldPreview(
         if (eligible)
           referenceChoices.push({ target: choice.target, label: choice.label });
       }
-      const receiptChoices = staffReceiptTargets(
+      const receiptChoices = staffSettlementTargets(
         definition,
         referenceChoices,
-      ).map(({ target, label, customerLabel }) => ({
+      ).map(({ target, label, partyLabel, direction, stock }) => ({
         target,
         label,
-        customerLabel,
+        customerLabel: partyLabel,
+        direction,
+        stock,
       }));
       const chargeChoices: {
         comparisons?: { target: string; label: string; account: string }[];
@@ -409,11 +411,7 @@ export function staffFieldPreview(
                   target.payable,
                 )
               : target.receipt
-                ? draftCustomerReceipt(
-                    authored,
-                    target.label.trim(),
-                    target.receipt,
-                  )
+                ? draftSettlement(authored, target.label.trim(), target.receipt)
                 : target.document
                   ? draftLinkedDocument(
                       authored,

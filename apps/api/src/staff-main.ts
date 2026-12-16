@@ -193,6 +193,8 @@ async function main() {
     check(rateKey);
     const app = await createPilotApplication({
       realm,
+      // This server installs no additional per-query filters.
+      queryPolicyNarrowing: 'none',
       contactEntry: Boolean(process.env.CONTACT_ORIGIN),
       receiptRootKids: receiptRoots,
       rateKey,
