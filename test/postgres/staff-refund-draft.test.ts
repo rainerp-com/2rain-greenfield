@@ -512,12 +512,31 @@ test('a signed-in author saves a refund draft of a live customer credit only thr
       assert.equal(sent.status, 200, 'the Builder refund submission failed');
       assert.match(sent.html, /Sent for review/u);
       assert.equal(await proposals(), submitted + 1);
+      const pendingRefund = async () =>
+        (
+          await f.pool.query<{ preparation_id: string }>(
+            `SELECT preparation_id FROM platform.release_activation_preparations
+              WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+            [tenantId, environmentId, savedId],
+          )
+        ).rows;
+      const pending = await pendingRefund();
+      assert.equal(
+        pending.length,
+        1,
+        'the review did not reference the saved refund',
+      );
       const resent = await send();
       assert.equal(resent.status, 200, 'a refund submission retry failed');
       assert.equal(
         await proposals(),
         submitted + 1,
         'a refund submission retry prepared a second review',
+      );
+      assert.deepEqual(
+        await pendingRefund(),
+        pending,
+        'a retry replaced the refund review',
       );
       assert.deepEqual(await stored(), screenRows, 'submission saved a draft');
       assert.equal((await session.active()).release, paid.release);
