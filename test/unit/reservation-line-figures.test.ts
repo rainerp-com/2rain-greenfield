@@ -667,6 +667,148 @@ test('stale, changed or other-release facts withhold shipped', async () => {
   );
 });
 
+test('a return confirmed while counting, under a stable order and line, withholds shipped', async () => {
+  const s = await S();
+  const A = id(107);
+  const B = id(108);
+  const slip = (recordId: string): Stored => ({
+    entityId: s.slipEntityId,
+    recordId,
+    company: COMPANY,
+    archived: false,
+    revision: 1,
+    fields: { [s.slipStateFieldId]: s.takenState },
+    links: { [s.slipHostRelationId]: ORDER_ID },
+  });
+  const slipLine = (recordId: string, slipId: string, quantity: string) => ({
+    entityId: s.lineEntityId,
+    recordId,
+    company: COMPANY,
+    archived: false,
+    revision: 1,
+    fields: { [s.lineQuantityFieldId]: quantity, [UNIT]: 'EA' },
+    links: {
+      [s.lineParentRelationId]: slipId,
+      [s.lineOriginRelationId]: LINE_ID,
+      [s.lineItemRelationId]: ITEM_ID,
+    },
+  });
+  const back = (recordId: string, slipId: string, state: string) => ({
+    entityId: s.returnEntityId,
+    recordId,
+    company: COMPANY,
+    archived: false,
+    revision: 1,
+    fields: { [s.returnStateFieldId]: state },
+    links: {
+      [s.returnSlipRelationId]: slipId,
+      [s.returnHostRelationId]: ORDER_ID,
+    },
+  });
+  const draft = s.returnedState.replace(/_returned$/u, '_draft');
+  // Slips A (4) and B (2) issued; A's slip line is read first.
+  const issued = (f: Fixture, extra: Stored[] = []) => {
+    f.records = [
+      stored(f, ORDER_ID),
+      stored(f, LINE_ID),
+      slip(A),
+      slip(B),
+      slipLine(id(207), A, '4'),
+      slipLine(id(208), B, '2'),
+      ...extra,
+    ];
+  };
+  const listOf = (r: Row, slipId: string) =>
+    (r.listCoverage as Row | undefined)?.referenceScope !== undefined &&
+    ((r.listCoverage as Row).referenceScope as Row).recordId === slipId;
+  const shippedOnce = async (change: (f: Fixture) => void) => {
+    const { f, input } = await setup(change);
+    return { f, result: await readReservationLineFigures(input) };
+  };
+
+  // Stable, the two slips count 6 on both passes.
+  const stable = await shippedOnce((f) => issued(f));
+  assert.deepEqual(
+    stable.result.shipped,
+    { status: 'available', quantity: '6' },
+    'two issued slips: wrong shipped',
+  );
+
+  // Astra's case: A is read before its return; returns of A and then B are
+  // confirmed; B is then read. Only 6 -> 2 -> 0 ever existed; 4 never did.
+  // The order and line are never touched.
+  let confirmed = false;
+  const astra = await shippedOnce((f) => {
+    issued(f);
+    f.tamper = (queryId, r, _call, g) => {
+      if (confirmed || queryId !== s.returnQueryId || !listOf(r, A)) return;
+      confirmed = true;
+      g.records.push(back(id(307), A, s.returnedState));
+      g.records.push(back(id(308), B, s.returnedState));
+    };
+  });
+  assert.ok(confirmed, 'the returns were never confirmed mid-count');
+  assert.notDeepEqual(
+    astra.result.shipped,
+    { status: 'available', quantity: '4' },
+    'returns confirmed mid-count: stated a total that never existed',
+  );
+  assert.equal(stored(astra.f, ORDER_ID).revision, 2);
+  assert.equal(stored(astra.f, LINE_ID).revision, 1);
+  assert.deepEqual(
+    astra.result.shipped,
+    {
+      status: 'unavailable',
+      reason: 'changed',
+      message: 'What this line has taken changed while it was read.',
+    },
+    'returns confirmed mid-count: unavailable for',
+  );
+  assert.equal(astra.result.figures, null);
+
+  // A draft return of A already listed and read, then confirmed: only that
+  // return's state and revision move.
+  let flipped = false;
+  await unavailable(
+    'a listed draft return confirmed after it was read',
+    (f) => {
+      issued(f, [back(id(307), A, draft)]);
+      f.tamper = (_queryId, r, _call, g) => {
+        const [record] = (r.records as Row[] | undefined) ?? [];
+        if (
+          flipped ||
+          r.listCoverage !== undefined ||
+          record?.recordId !== id(307)
+        )
+          return;
+        flipped = true;
+        const read = stored(g, id(307));
+        read.fields = { [s.returnStateFieldId]: s.returnedState };
+        read.revision += 1;
+      };
+    },
+    'changed',
+  );
+  assert.ok(flipped, 'the draft return was never confirmed mid-count');
+
+  // A return added after A's returns were listed, still a draft: shipped
+  // itself would not move, but the facts did.
+  let added = false;
+  await unavailable(
+    'a draft return added after the returns were listed',
+    (f) => {
+      issued(f);
+      f.tamper = (queryId, r, _call, g) => {
+        if (added || queryId !== s.returnQueryId || !listOf(r, A)) return;
+        added = true;
+        g.records.push(back(id(307), A, draft));
+      };
+    },
+    'changed',
+  );
+  assert.ok(added, 'the draft return was never added mid-count');
+});
+
 test('mixed identity, missing and malformed facts are never counted', async () => {
   const s = await S();
   for (const [name, change, reason] of [

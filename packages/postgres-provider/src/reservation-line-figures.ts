@@ -40,9 +40,25 @@ import type { ReservationLineRead } from './reservation-line-read.js';
  * stated unavailable (`reservationsCannotReferenceLine`), and no
  * `ReservationLineFigures` is produced. It is never taken as zero.
  *
- * The order and line are read before and after, and must still be at the
- * read line's revisions. A denied, narrowed, incomplete, stale or mixed read
- * is unavailable, never a partial total.
+ * The order and line must be at the read line's revisions. A denied,
+ * narrowed, incomplete, stale or mixed read is unavailable, never a partial
+ * total.
+ *
+ * The count spans many separate reads, and confirming a return changes only
+ * the return and its slip's state, never the order or line. So the whole
+ * count is collected twice, the second pass strictly after the first, each
+ * pass reading every record afresh. Every record read (its id, revision and
+ * the values and links counted) and every list's members are fingerprinted,
+ * and the two passes must agree exactly, or the figure is unavailable
+ * (`changed`). Revisions only grow, so agreement shows each record unchanged
+ * from its first read to its second, hence every counted fact held together
+ * at the instant between the passes: the total existed. A line whose slips
+ * or returns keep changing is refused rather than retried.
+ *
+ * Limit: this is a double-collect consistency check, not a database
+ * snapshot. A single provider read snapshot (`withReadSnapshot` on the query
+ * gateway's own pool) is not reachable from here: the gateway does not
+ * expose its executor.
  *
  * Limit: as for the place figures, a list result does not state whether
  * current policy narrowed its rows, so the caller states the narrowing its
@@ -214,6 +230,9 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
       unavailable('binding', `The release does not link ${relationId}.`);
   };
 
+  /** What the current pass has read, record by record and list by list. */
+  let facts: string[] = [];
+
   /** One live record, its selected fields and requested links, or refuse. */
   const get = async (
     entityId: string,
@@ -260,6 +279,15 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
     }
     if (fields.some((f) => !Object.hasOwn(record!.values, f)))
       unavailable('incomplete', `A read of ${entityId} did not state a value.`);
+    facts.push(
+      JSON.stringify([
+        entityId,
+        recordId,
+        record!.revision,
+        fields.map((f) => record!.values[f]),
+        links.map((l) => stated[l]),
+      ]),
+    );
     return { record: record!, links: stated };
   };
 
@@ -327,6 +355,14 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
     } while (cursor !== null);
     if (records.length !== total)
       unavailable('incomplete', 'A list was not read completely.');
+    facts.push(
+      JSON.stringify([
+        queryId,
+        relationId,
+        recordId,
+        records.map((r) => r.recordId.toLowerCase()),
+      ]),
+    );
     return records;
   };
 
@@ -347,92 +383,103 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
     )
       unavailable('changed', 'The order changed since the line was read.');
   };
-  await versions();
 
-  // ---- every slip line taken from this line, and its slip
-  const slipLines = await referencing(
-    s.lineQueryId,
-    s.lineEntityId,
-    s.lineOriginRelationId,
-    line.lineId,
-  );
-  const unitFieldId = s.lineUnitFieldId;
-  const slipCancelled = new Map<string, Promise<boolean>>();
-  const counts = (slipId: string) => {
-    let known = slipCancelled.get(slipId);
-    if (!known) {
-      known = (async () => {
-        const slip = await get(
-          s.slipEntityId,
-          slipId,
-          [s.slipStateFieldId],
-          [s.slipHostRelationId],
-        );
-        if (slip.links[s.slipHostRelationId] !== line.orderId)
-          unavailable('identity', 'A slip of this line is on another order.');
-        if (slip.record.values[s.slipStateFieldId] !== s.takenState)
-          return false;
-        // A full return of the slip to this order cancels what it took.
-        for (const back of await referencing(
-          s.returnQueryId,
-          s.returnEntityId,
-          s.returnSlipRelationId,
-          slipId,
-        )) {
-          const read = await get(
-            s.returnEntityId,
-            back.recordId.toLowerCase(),
-            [s.returnStateFieldId],
-            [s.returnSlipRelationId, s.returnHostRelationId],
-          );
-          if (
-            read.links[s.returnSlipRelationId] !== slipId ||
-            read.links[s.returnHostRelationId] !== line.orderId
-          )
-            unavailable('identity', 'A return of this slip is elsewhere.');
-          if (read.record.values[s.returnStateFieldId] === s.returnedState)
-            return false;
-        }
-        return true;
-      })();
-      slipCancelled.set(slipId, known);
-    }
-    return known;
-  };
-  let shipped = 0n;
-  for (const listed of slipLines) {
-    const read = await get(
+  /** One full pass: every fact read afresh, nothing carried over. */
+  const collect = async () => {
+    facts = [];
+    await versions();
+    // ---- every slip line taken from this line, and its slip
+    const slipLines = await referencing(
+      s.lineQueryId,
       s.lineEntityId,
-      listed.recordId.toLowerCase(),
-      [s.lineQuantityFieldId, unitFieldId],
-      [s.lineOriginRelationId, s.lineParentRelationId, s.lineItemRelationId],
+      s.lineOriginRelationId,
+      line.lineId,
     );
-    if (
-      read.links[s.lineOriginRelationId] !== line.lineId ||
-      read.links[s.lineItemRelationId] !== line.itemId ||
-      read.record.values[unitFieldId] !== line.unit
-    )
-      unavailable('identity', 'A slip line of this line is of another item.');
-    const slipId = read.links[s.lineParentRelationId];
-    if (!slipId) unavailable('missing', 'A slip line has no slip.');
-    if (!(await counts(slipId!))) continue;
-    const raw = read.record.values[s.lineQuantityFieldId];
-    if (typeof raw !== 'string')
-      unavailable('quantity', 'A slip line has no exact quantity.');
-    let quantity: bigint;
-    try {
-      quantity = fulfillmentQuantity(raw as string);
-    } catch {
-      return unavailable('quantity', 'A slip line has no exact quantity.');
+    const unitFieldId = s.lineUnitFieldId;
+    const slipCancelled = new Map<string, Promise<boolean>>();
+    const counts = (slipId: string) => {
+      let known = slipCancelled.get(slipId);
+      if (!known) {
+        known = (async () => {
+          const slip = await get(
+            s.slipEntityId,
+            slipId,
+            [s.slipStateFieldId],
+            [s.slipHostRelationId],
+          );
+          if (slip.links[s.slipHostRelationId] !== line.orderId)
+            unavailable('identity', 'A slip of this line is on another order.');
+          if (slip.record.values[s.slipStateFieldId] !== s.takenState)
+            return false;
+          // A full return of the slip to this order cancels what it took.
+          for (const back of await referencing(
+            s.returnQueryId,
+            s.returnEntityId,
+            s.returnSlipRelationId,
+            slipId,
+          )) {
+            const read = await get(
+              s.returnEntityId,
+              back.recordId.toLowerCase(),
+              [s.returnStateFieldId],
+              [s.returnSlipRelationId, s.returnHostRelationId],
+            );
+            if (
+              read.links[s.returnSlipRelationId] !== slipId ||
+              read.links[s.returnHostRelationId] !== line.orderId
+            )
+              unavailable('identity', 'A return of this slip is elsewhere.');
+            if (read.record.values[s.returnStateFieldId] === s.returnedState)
+              return false;
+          }
+          return true;
+        })();
+        slipCancelled.set(slipId, known);
+      }
+      return known;
+    };
+    let shipped = 0n;
+    for (const listed of slipLines) {
+      const read = await get(
+        s.lineEntityId,
+        listed.recordId.toLowerCase(),
+        [s.lineQuantityFieldId, unitFieldId],
+        [s.lineOriginRelationId, s.lineParentRelationId, s.lineItemRelationId],
+      );
+      if (
+        read.links[s.lineOriginRelationId] !== line.lineId ||
+        read.links[s.lineItemRelationId] !== line.itemId ||
+        read.record.values[unitFieldId] !== line.unit
+      )
+        unavailable('identity', 'A slip line of this line is of another item.');
+      const slipId = read.links[s.lineParentRelationId];
+      if (!slipId) unavailable('missing', 'A slip line has no slip.');
+      if (!(await counts(slipId!))) continue;
+      const raw = read.record.values[s.lineQuantityFieldId];
+      if (typeof raw !== 'string')
+        unavailable('quantity', 'A slip line has no exact quantity.');
+      let quantity: bigint;
+      try {
+        quantity = fulfillmentQuantity(raw as string);
+      } catch {
+        return unavailable('quantity', 'A slip line has no exact quantity.');
+      }
+      if (quantity < 0n)
+        unavailable('quantity', 'A slip line takes less than nothing.');
+      shipped += quantity;
     }
-    if (quantity < 0n)
-      unavailable('quantity', 'A slip line takes less than nothing.');
-    shipped += quantity;
-  }
+    return { shipped, facts: facts.join('\n') };
+  };
 
-  // ---- nothing changed while it was read
-  await versions();
-  return shipped;
+  // ---- the same facts again, every second read after every first
+  const first = await collect();
+  const again = await collect();
+  if (again.facts !== first.facts)
+    unavailable(
+      'changed',
+      'What this line has taken changed while it was read.',
+    );
+  return first.shipped;
 }
 
 /** Whether the release can link a reservation to this line at all. */

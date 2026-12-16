@@ -167,18 +167,59 @@
     {
       "name": "line-reread",
       "file": "packages/postgres-provider/src/reservation-line-figures.ts",
-      "claim": "The order and line are read again after counting.",
-      "original": "// ---- nothing changed while it was read\n  await versions();",
-      "replacement": "// ---- nothing changed while it was read",
+      "claim": "The count is collected a second time, strictly after the first, and both passes must agree; a single pass states what was read across a moving count.",
+      "original": "  const again = await collect();\n  if (again.facts !== first.facts)",
+      "replacement": "  if (false)",
       "test": {
         "files": ["test/unit/reservation-line-figures.test.ts"],
-        "namePattern": "stale, changed or other-release facts withhold shipped"
+        "namePattern": "stale, changed or other-release facts withhold shipped|a return confirmed while counting, under a stable order and line, withholds shipped"
       },
       "kills": [
         {
           "file": "test/unit/reservation-line-figures.test.ts",
           "name": "stale, changed or other-release facts withhold shipped",
           "expected": "line changed while reading: stated shipped it should have withheld"
+        },
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "a return confirmed while counting, under a stable order and line, withholds shipped",
+          "expected": "returns confirmed mid-count: stated a total that never existed"
+        }
+      ]
+    },
+    {
+      "name": "line-fingerprint",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "Each record's fingerprint carries its revision and the values counted; without them a return confirmed after it was read passes the second pass unnoticed.",
+      "original": "        record!.revision,\n        fields.map((f) => record!.values[f]),",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "a return confirmed while counting, under a stable order and line, withholds shipped"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "a return confirmed while counting, under a stable order and line, withholds shipped",
+          "expected": "a listed draft return confirmed after it was read: stated shipped it should have withheld"
+        }
+      ]
+    },
+    {
+      "name": "line-fresh-pass",
+      "file": "packages/postgres-provider/src/reservation-line-figures.ts",
+      "claim": "Each pass reads every slip and return afresh; a slip cache carried into the second pass would compare nothing.",
+      "original": "    const slipCancelled = new Map<string, Promise<boolean>>();",
+      "replacement": "    const slipCancelled = ((globalThis as { slipCache?: Map<string, Promise<boolean>> }).slipCache ??= new Map<string, Promise<boolean>>());",
+      "test": {
+        "files": ["test/unit/reservation-line-figures.test.ts"],
+        "namePattern": "net shipped counts taken slips of this line, less full returns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-line-figures.test.ts",
+          "name": "net shipped counts taken slips of this line, less full returns",
+          "expected": "net shipped of the line"
         }
       ]
     },
