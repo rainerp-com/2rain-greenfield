@@ -4,7 +4,10 @@ import { documentGenerationsOf } from '../../packages/canonical-model/src/index.
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
-import { staffAppliedReceipt } from './staff-applied-receipt.js';
+import {
+  staffAppliedReceipt,
+  type ReleasedPayment,
+} from './staff-applied-receipt.js';
 import { staffIssuedInvoice } from './staff-issued-invoice.js';
 import { staffBookedIssue } from './staff-booked-issue.js';
 import { enrolBuilderBooks } from './builder-stock-books.js';
@@ -91,6 +94,13 @@ export async function staffFulfilledSale(
   opening: 'installed' | 'owner',
   amountLabel: 'Quote' | 'Charge',
   observation: Pick<TestContext, 'diagnostic'>,
+  // SALE-RETURN-REFUND-1 (opt-in): refund the returned sale's payment
+  // instead of the default void correction.
+  returnRefund?: (
+    f: BrowserStaffFixture,
+    session: Awaited<ReturnType<typeof planningSession>>,
+    released: ReleasedPayment,
+  ) => Promise<void>,
 ) {
   const session = await planningSession(f);
   const {
@@ -399,7 +409,13 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
         split.recordId,
         customer,
       );
-      correctSale = await staffAppliedReceipt(f, handle, invoice, customer);
+      correctSale = await staffAppliedReceipt(
+        f,
+        handle,
+        invoice,
+        customer,
+        returnRefund && ((released) => returnRefund(f, session, released)),
+      );
     },
     sourceLink: links[0]!.relationId,
     check,
