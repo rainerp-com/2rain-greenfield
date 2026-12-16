@@ -332,6 +332,29 @@ test('a fresh signed-in Builder confirmation of the identical guided refund reus
           return true;
         };
 
+        // BUILDER-SHARED-REOPEN-1: the Builder's refund form, as served.
+        const reopened = (html: string) =>
+          html.match(
+            /<summary>Saved customer refund<\/summary>([\s\S]*?)<\/details>/u,
+          )?.[1];
+        const filled = (section: string, key: string) => {
+          const value =
+            key === 'previewRefundCredit'
+              ? section.match(/<option value="([^"]+)" selected>/u)?.[1]
+              : section.match(
+                  new RegExp('name="' + key + '"[^>]*value="([^"]*)"', 'u'),
+                )?.[1];
+          assert.ok(value, 'reopen: the saved refund did not fill ' + key);
+          return value;
+        };
+        const blank = await visit(builder);
+        assert.equal(blank.status, 200);
+        assert.equal(
+          reopened(blank.html),
+          undefined,
+          'reopen: a refund was filled in before any was saved',
+        );
+
         // 1. The guided AI draft is saved for the signed-in author.
         const drafted = await entry.run({}, (view) =>
           opened.service.draftFromRequest(
@@ -439,19 +462,46 @@ test('a fresh signed-in Builder confirmation of the identical guided refund reus
         );
         assert.equal(await preparedFor(aiPatch), 0);
 
-        // 3. The author enters the identical choices on the Builder form:
-        // the save reuses the AI patch and offers its review token.
+        // 3. BUILDER-SHARED-REOPEN-1: the author opens the Builder and the
+        // saved proposal is filled in. The form posts back exactly what the
+        // page shows, never the test's own choices: preview, then save,
+        // which reuses the AI patch and offers its review token.
         const confirm = async () => {
           const page = await visit(builder);
           assert.equal(page.status, 200);
-          const form = (extra: Record<string, string> = {}) =>
-            new URLSearchParams({
-              _csrf: csrf(handle),
-              previewBase: field(page.html, 'previewBase'),
+          const section = reopened(page.html);
+          assert.ok(section, 'reopen: the saved AI refund was not filled in');
+          assert.match(section, /Your saved refund draft is filled in/u);
+          assert.doesNotMatch(
+            section,
+            /previewSave|previewRefundReview/u,
+            'reopen: the filled form offered a save or review token',
+          );
+          assert.ok(!section.includes(aiPatch), 'reopen: the patch ID leaked');
+          const shown = {
+            previewLabel: filled(section, 'previewLabel'),
+            previewRefundCredit: filled(section, 'previewRefundCredit'),
+            previewRefundPrefix: filled(section, 'previewRefundPrefix'),
+            previewRefundApplication: filled(
+              section,
+              'previewRefundApplication',
+            ),
+          };
+          assert.deepEqual(
+            shown,
+            {
               previewLabel: names.label,
               previewRefundCredit: credit,
               previewRefundPrefix: names.prefix,
               previewRefundApplication: names.application,
+            },
+            'reopen: the filled form differs from the saved proposal',
+          );
+          const form = (extra: Record<string, string> = {}) =>
+            new URLSearchParams({
+              _csrf: csrf(handle),
+              previewBase: field(page.html, 'previewBase'),
+              ...shown,
               ...extra,
             });
           const previewed = await visit(builder, form());
@@ -480,6 +530,19 @@ test('a fresh signed-in Builder confirmation of the identical guided refund reus
           }),
         );
         assert.equal(changed.status, 409, 'a changed choice submitted');
+        // A changed choice is a new preview that must be saved on its own:
+        // it offers a save, never the saved patch's review.
+        const repreview = await visit(
+          builder,
+          held.form({ previewRefundPrefix: 'GX' }),
+        );
+        assert.equal(repreview.status, 200);
+        assert.ok(field(repreview.html, 'previewSave'));
+        assert.doesNotMatch(
+          repreview.html,
+          /name="previewRefundReview"/u,
+          'reopen: a changed choice offered the saved patch for review',
+        );
         // A policy change makes the held confirmation stale.
         await planGrant(
           f,
@@ -491,6 +554,34 @@ test('a fresh signed-in Builder confirmation of the identical guided refund reus
         );
         assert.equal(old.status, 409, 'an older policy epoch submitted');
         assert.equal(await preparedFor(aiPatch), 0);
+        // Without the live read of the credit the saved refund is not
+        // reopened; restoring the read reopens it.
+        const receiptRead = async (enabled: boolean) => {
+          const result = await f.pool.query(
+            `UPDATE platform.current_policy_permission_grants AS g
+                SET revoked_at=CASE WHEN $3::boolean THEN NULL ELSE now() END
+               FROM platform.current_policy_roles AS r
+              WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+                AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+                AND g.permission_id=$4`,
+            [
+              tenantId,
+              environmentId,
+              enabled,
+              ns + 'permission.custom_customer_receipt_read',
+            ],
+          );
+          assert.equal(result.rowCount, 1);
+        };
+        await receiptRead(false);
+        const hidden = await visit(builder);
+        assert.equal(hidden.status, 200);
+        assert.equal(
+          reopened(hidden.html),
+          undefined,
+          'reopen: a refund of an unreadable credit was filled in',
+        );
+        await receiptRead(true);
 
         // 4. A fresh confirmation submits the same patch for review. It is
         // not live until a different staff member approves it.
@@ -513,6 +604,14 @@ test('a fresh signed-in Builder confirmation of the identical guided refund reus
         );
         const published = await activateReviewed(session, aiPatch);
         assert.notEqual(published.release, paid.release);
+        // A released refund is no longer a saved proposal to reopen.
+        const after = await visit(builder);
+        assert.equal(after.status, 200);
+        assert.equal(
+          reopened(after.html),
+          undefined,
+          'reopen: the released refund was filled in again',
+        );
 
         // 5. The released definition binds the refund to the credit.
         const definition = published.definition;

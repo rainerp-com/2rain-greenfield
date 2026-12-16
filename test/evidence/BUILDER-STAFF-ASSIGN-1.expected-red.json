@@ -18,6 +18,23 @@
           "expected": "the owner was offered company roles without grant authority"
         }
       ]
+    },
+    {
+      "name": "staff-assign-verified-revoke",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "claim": "A verified, passkey-signed revocation ends the member's company assignment, so the published stock action is no longer available to them.",
+      "original": "AND (proof.outcome='revoke' OR role_id<>version);",
+      "replacement": "AND (false AND role_id<>version);",
+      "test": {
+        "files": ["test/postgres/staff-published-assignment.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-published-assignment.test.ts",
+          "name": "a signed-in owner without grant authority cannot assign the role that covers a published stock action",
+          "expected": "the verified revocation left the company assignment"
+        }
+      ]
     }
   ]
 }

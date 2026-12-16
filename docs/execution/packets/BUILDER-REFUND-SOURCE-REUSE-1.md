@@ -1,6 +1,6 @@
 # BUILDER-REFUND-SOURCE-REUSE-1 — Refund either customer credit source
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #328](https://github.com/rainerp-com/2rain-greenfield/pull/328) at `46b45ec01`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49814564041).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49798651903
 
 ## Claims

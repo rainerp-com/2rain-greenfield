@@ -496,7 +496,7 @@ const REFUND_SHAPE = [
 ] as const;
 
 /**
- * BUILDER-REFUND-REPLAY-1: staff review of a saved refund. Only the three
+ * BUILDER-REFUND-REPLAY-1: staff review of a saved refund. Only the four
  * choices the draft takes are read from the proposal (the refund's label,
  * the credit it draws on and the application's label, plus the number
  * prefix); everything else, the customer, direction, side, cash counter,
@@ -510,15 +510,23 @@ export function matchesCustomerCreditRefund(
   authored: unknown,
   patch: unknown,
 ): boolean {
+  return savedCustomerCreditRefund(authored, patch) !== undefined;
+}
+
+/** Return editable choices only after replay verifies the entire saved change. */
+export function savedCustomerCreditRefund(
+  authored: unknown,
+  patch: unknown,
+): CustomerCreditRefundRequest | undefined {
   const parsed = parseCustomizationPatch(patch);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
-    return false;
+    return undefined;
   const members = parsed.patch.patches;
   if (
     members.length !== REFUND_SHAPE.length ||
     members.some((member, index) => member.kind !== REFUND_SHAPE[index])
   )
-    return false;
+    return undefined;
   const [header, , , item, application, credit] = members;
   if (
     header?.kind !== 'addRecordType' ||
@@ -526,11 +534,25 @@ export function matchesCustomerCreditRefund(
     application?.kind !== 'addRecordType' ||
     credit?.kind !== 'addLink'
   )
-    return false;
-  const drafted = draftCustomerCreditRefund(authored, header.label, {
+    return undefined;
+  const choices = {
+    label: header.label,
     credit: credit.target,
     applicationLabel: application.label,
     prefix: item.numbering.prefix,
+  };
+  return replayMatches(authored, patch, choices) ? choices : undefined;
+}
+
+function replayMatches(
+  authored: unknown,
+  patch: unknown,
+  { label, credit, applicationLabel, prefix }: CustomerCreditRefundRequest,
+): boolean {
+  const drafted = draftCustomerCreditRefund(authored, label, {
+    credit,
+    applicationLabel,
+    prefix,
   });
   if (drafted.status !== 'drafted') return false;
   const expected = parseCustomizationPatch(drafted.change);
