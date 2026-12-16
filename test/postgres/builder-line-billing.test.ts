@@ -458,8 +458,8 @@ async function checkStockRoutes(
       const ids = [randomUUID(), randomUUID()];
       for (const [i, id] of [...ids, randomUUID()].entries()) {
         await db.query(
-          'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$3,$5)',
-          [COMPANY, id, 'Candidate ' + i, role, i < ids.length],
+          'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,$4,$5,$6,$7,$5)',
+          [...scope, id, 'Candidate ' + i, role, i < ids.length],
         );
       }
       const available = await previewStockBooksChoices(db, {

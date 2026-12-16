@@ -24,7 +24,7 @@
       "claim": "Candidates are only active accounts whose stored role is exactly the slot role; widen the role filter and other accounts are refused as malformed, never offered.",
       "file": "packages/postgres-provider/src/published-stock-books-choices.ts",
       "original": "   AND a.active AND a.kind_role_id=ANY($2::text[])\n",
-      "replacement": "   AND a.active AND true\n",
+      "replacement": "   AND a.active AND $2::text[] IS NOT NULL\n",
       "test": {
         "files": ["test/postgres/builder-line-billing.test.ts"]
       },
