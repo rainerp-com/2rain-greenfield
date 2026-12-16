@@ -40,6 +40,9 @@ import { erpTransport, sessionCookie } from './staff-erp-transport.js';
 
 export async function createPilotApplication(options: {
   realm: StaffRealm;
+  queryPolicyNarrowing?: NonNullable<
+    Parameters<typeof composeServingGateways>[5]['queryPolicyNarrowing']
+  >;
   runtimeDatabaseUrl: string;
   approvalDatabaseUrl?: string;
   /** Draft capability only. The ERP listener has no release administration credentials. */
@@ -104,6 +107,9 @@ export async function createPilotApplication(options: {
       new ObservabilityMetrics(),
       {
         ...(approvalPool ? { approvalPool } : {}),
+        ...(options.queryPolicyNarrowing !== undefined
+          ? { queryPolicyNarrowing: options.queryPolicyNarrowing }
+          : {}),
         capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
         providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
         writeInvariants: INVENTORY_WRITE_INVARIANTS,

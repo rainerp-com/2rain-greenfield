@@ -73,6 +73,7 @@ export const MAPPED_OPERATION_ERROR_NAMES = Object.freeze([
   'MalformedSemanticOperationRequestError',
   'NoSuchRegisteredCapabilityError',
   'NoSuchRegisteredOperationError',
+  'ReceiptCostRefusal',
   'SemanticOperationConfirmationGrantError',
   'SemanticOperationConfirmationRequiredError',
   'SemanticOperationConfirmationStaleError',
@@ -126,6 +127,7 @@ const OPERATION_ERROR_MESSAGE_CODES: Readonly<
   // INACCURATE: an unregistered capability is unsupported, not unavailable.
   NoSuchRegisteredCapabilityError: 'OPERATION_UNAVAILABLE',
   NoSuchRegisteredOperationError: 'OPERATION_UNSUPPORTED',
+  ReceiptCostRefusal: 'OPERATION_UNAVAILABLE',
   SemanticOperationConfirmationGrantError: 'OPERATION_CONFIRMATION_STALE',
   // Reached only outside the submit path's own confirmation branch, which
   // answers this case before invoking.

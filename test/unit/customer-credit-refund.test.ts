@@ -1,0 +1,595 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import test from 'node:test';
+
+import {
+  bindOpenItems,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
+import {
+  checkCustomerCreditRefund,
+  customerCreditRefundPatches,
+  customerCreditRefundTargets,
+  draftCustomerCreditRefund,
+} from '../../packages/customization/src/customer-credit-refund.js';
+import {
+  applyCustomizationPatches,
+  draftCustomerReceipt,
+  draftLinkedDocument,
+  draftSupplierSettlement,
+  parseCustomizationPatch,
+  preparePatchForRecording,
+  staffLineReferenceTargets,
+  staffReceiptTargets,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import { applicationDocument } from '../../packages/customization/src/linked-document-draft.js';
+import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
+
+type Json = Record<string, unknown>;
+const authored = JSON.parse(
+  readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+) as Json;
+const CASH = 'northstar.ledger:role.cash';
+const invoice = 'northstar.app:entity.custom_customer_bill';
+const receipt = 'northstar.app:entity.custom_customer_receipt';
+const party = 'northstar.app:entity.party';
+const refund = 'northstar.app:entity.custom_customer_refund';
+const choice = {
+  credit: receipt,
+  applicationLabel: 'Refund allocation',
+  prefix: 'RF',
+};
+
+function patch(input: unknown): CustomizationPatch {
+  const parsed = parseCustomizationPatch(input);
+  if (parsed.status !== 'parsed')
+    throw new Error(`test patch did not parse: ${JSON.stringify(parsed)}`);
+  return preparePatchForRecording(parsed.patch);
+}
+function apply(base: Json, input: unknown): Json {
+  const result = applyCustomizationPatches(
+    base,
+    [patch(input)],
+    undefined,
+    true,
+  );
+  assert.ok(result.status === 'applied', JSON.stringify(result).slice(0, 800));
+  return result.authored as Json;
+}
+
+// A posted invoice type and a posted customer receipt applied to it: the
+// receipt is the customer credit a refund draws on.
+function receiptBase(): Json {
+  const withInvoice = apply(
+    authored,
+    draftLinkedDocument(
+      authored,
+      'northstar.app:entity.location',
+      'Dispatch orders',
+      'exactDecimal',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Requested',
+        stock: 'demandAndTake',
+        reference: { label: 'Goods', target: 'northstar.app:entity.item' },
+        headerReference: { label: 'Buyer', target: party },
+        columns: [{ label: 'Gross', format: 'money' }],
+        invoice: { label: 'Customer bill', prefix: 'CB', amountLabel: 'Gross' },
+      },
+    ),
+  );
+  return apply(
+    withInvoice,
+    draftCustomerReceipt(withInvoice, 'Customer receipt', {
+      target: invoice,
+      prefix: 'RC',
+      applicationLabel: 'Payment allocation',
+    }),
+  );
+}
+const base = receiptBase();
+
+// What the engine's binder accepts (the posting rule Customize cannot yet
+// author): the refund's own counter role, set on the compiled definition.
+function withRefundPosting(definition: Json, roles: readonly string[]): Json {
+  const next = structuredClone(definition) as Json & {
+    openItemPostings: Json[];
+  };
+  next.openItemPostings = [
+    ...next.openItemPostings,
+    {
+      id: 'northstar.app:posting.custom_refund_probe',
+      version: 1,
+      openItemEntityId: refund,
+      counterRole: { defaultRoleId: roles[0], allowedRoleIds: [...roles] },
+    },
+  ];
+  return next;
+}
+function unpostedRefund(): Json {
+  const drafted = customerCreditRefundPatches(base, 'Customer refund', choice);
+  assert.ok(drafted);
+  return apply(base, {
+    kind: 'changeSet',
+    patches: drafted.patches.filter(
+      (p) => (p as Json).kind !== 'declareOpenItemPosting',
+    ),
+  });
+}
+
+test('customer credit refund offers only posted receivable credits with a readable customer', () => {
+  const readable = staffLineReferenceTargets(base);
+  assert.deepEqual(
+    customerCreditRefundTargets(base, readable).map((c) => [
+      c.credit,
+      c.customer,
+    ]),
+    [[receipt, party]],
+    'refund offered a debit-side invoice as a customer credit',
+  );
+  for (const hidden of [receipt, party])
+    assert.deepEqual(
+      customerCreditRefundTargets(
+        base,
+        readable.filter((r) => r.target !== hidden),
+      ),
+      [],
+      'refund offered a credit whose record or customer is unreadable',
+    );
+  const unposted = structuredClone(base) as Json & { openItemPostings: Json[] };
+  unposted.openItemPostings = unposted.openItemPostings.filter(
+    (rule) => rule.openItemEntityId !== receipt,
+  );
+  assert.deepEqual(
+    customerCreditRefundTargets(unposted, readable),
+    [],
+    'refund offered a credit that never posted',
+  );
+  assert.equal(
+    draftCustomerCreditRefund(base, 'Customer refund', {
+      ...choice,
+      credit: invoice,
+    }).status,
+    'creditNotEligible',
+  );
+  // A posted supplier payment is a payable credit of the same party type:
+  // never a customer credit.
+  const supplier = apply(
+    base,
+    draftSupplierSettlement(base, 'Supplier bill', {
+      target: party,
+      prefix: 'SB',
+      paymentLabel: 'Supplier payment',
+      paymentPrefix: 'SP',
+      applicationLabel: 'Supplier allocation',
+    }),
+  );
+  assert.deepEqual(
+    customerCreditRefundTargets(
+      supplier,
+      staffLineReferenceTargets(supplier),
+    ).map((c) => c.credit),
+    [receipt],
+    'refund offered a payable credit as a customer credit',
+  );
+  assert.equal(
+    draftCustomerCreditRefund(supplier, 'Customer refund', {
+      ...choice,
+      credit: 'northstar.app:entity.custom_supplier_payment',
+    }).status,
+    'creditNotEligible',
+  );
+});
+
+test('customer credit refund draft posts Dr receivable / Cr cash and applies the credit to it', () => {
+  const drafted = draftCustomerCreditRefund(base, 'Customer refund', choice);
+  assert.ok(
+    drafted.status === 'drafted',
+    'refund draft did not apply: ' + JSON.stringify(drafted),
+  );
+  assert.equal(
+    (drafted.change.patches.at(-1) as Json).kind,
+    'declareOpenItemPosting',
+  );
+  const next = apply(base, drafted.change);
+  assert.deepEqual(checkCustomerCreditRefund(next, refund), {
+    status: 'ready',
+    refund,
+    credits: [receipt],
+    customer: party,
+  });
+  const result = bindOpenItems(normalizeApplicationPackage(next));
+  assert.ok(result.status === 'bound');
+  const ops = [...result.binding.operations.values()];
+  const issue = ops.find(
+    (op) =>
+      op.bindingVersion === 'openItem.issue/v2' && op.item.entityId === refund,
+  );
+  assert.ok(issue?.bindingVersion === 'openItem.issue/v2');
+  // The poster books the control on the item's side and every counter on
+  // the other (open_item_post_plan): a receivable debit is Dr receivable,
+  // so its only counter, cash, is credited. Cash leaves; the customer's
+  // receivable is restored.
+  assert.deepEqual(
+    [
+      issue.item.direction,
+      issue.item.side,
+      issue.item.lines,
+      issue.item.posting?.counterRole.allowedRoleIds,
+    ],
+    ['receivable', 'debit', undefined, [CASH]],
+  );
+  const move = ops.find(
+    (op) =>
+      op.bindingVersion === 'openItem.apply/v1' &&
+      op.target.entityId === refund,
+  );
+  assert.ok(move?.bindingVersion === 'openItem.apply/v1');
+  assert.deepEqual(
+    [
+      move.source.entityId,
+      move.source.side,
+      move.source.direction,
+      move.target.entityId,
+    ],
+    [receipt, 'credit', 'receivable', refund],
+  );
+  // The credit keeps its own posting and void, untouched.
+  for (const key of ['openItems', 'openItemPostings'] as const)
+    assert.deepEqual(
+      (next[key] as Json[]).find(
+        (i) => i.entityId === receipt || i.openItemEntityId === receipt,
+      ),
+      (base[key] as Json[]).find(
+        (i) => i.entityId === receipt || i.openItemEntityId === receipt,
+      ),
+    );
+  for (const invalid of [
+    { ...choice, prefix: 'rf' },
+    { ...choice, applicationLabel: '' },
+    { ...choice, applicationLabel: 'Customer refund' },
+    { ...choice, applicationLabel: 'Payment allocation' },
+  ])
+    assert.equal(
+      draftCustomerCreditRefund(base, 'Customer refund', invalid).status,
+      'invalidChoice',
+      'refund draft accepted an unusable label or prefix',
+    );
+  assert.equal(
+    draftCustomerCreditRefund(base, 'Customer receipt', choice).status,
+    'invalidChoice',
+    'refund draft reused an existing record type',
+  );
+});
+
+test('customer credit refund patches build a cash refund of the same customer and leave the credit untouched', () => {
+  const drafted = customerCreditRefundPatches(base, 'Customer refund', choice);
+  assert.ok(drafted);
+  const posting = drafted.patches.find(
+    (p) => (p as Json).kind === 'declareOpenItemPosting',
+  ) as Json;
+  assert.deepEqual(
+    [posting.entity, posting.defaultRoleId, posting.allowedRoleIds],
+    [refund, CASH, [CASH]],
+  );
+  const declared = drafted.patches.find(
+    (p) => (p as Json).kind === 'declareOpenItem',
+  ) as Json;
+  assert.deepEqual(
+    [declared.direction, declared.side, declared.lines],
+    ['receivable', 'debit', undefined],
+  );
+  // Nothing in the change voids, reverses or edits the credit.
+  for (const p of drafted.patches)
+    assert.notEqual((p as Json).entity, receipt, 'refund changed the credit');
+
+  const next = unpostedRefund();
+  const voidOf = (definition: Json) =>
+    (definition.openItems as Json[]).find((i) => i.entityId === receipt)?.void;
+  assert.deepEqual(voidOf(next), voidOf(base));
+  assert.deepEqual(
+    checkCustomerCreditRefund(next, refund),
+    {
+      status: 'refused',
+      reason: 'A refund must post: its issue pays cash out.',
+    },
+    'refund check accepted a refund that posts nothing',
+  );
+
+  const ready = withRefundPosting(next, [CASH]);
+  assert.deepEqual(checkCustomerCreditRefund(ready, refund), {
+    status: 'ready',
+    refund,
+    credits: [receipt],
+    customer: party,
+  });
+  const result = bindOpenItems(normalizeApplicationPackage(ready));
+  assert.ok(result.status === 'bound');
+  const ops = [...result.binding.operations.values()];
+  const move = ops.find(
+    (op) =>
+      op.bindingVersion === 'openItem.apply/v1' &&
+      op.target.entityId === refund,
+  );
+  assert.ok(move?.bindingVersion === 'openItem.apply/v1');
+  assert.deepEqual(
+    [move.source.entityId, move.source.side, move.source.direction],
+    [receipt, 'credit', 'receivable'],
+  );
+  assert.deepEqual(
+    [move.target.side, move.target.direction, move.target.lines],
+    ['debit', 'receivable', undefined],
+  );
+  assert.notEqual(move.target.currencyFieldId, move.source.currencyFieldId);
+  assert.deepEqual(move.target.posting?.counterRole.allowedRoleIds, [CASH]);
+  const relation = (id: string) =>
+    (ready.relations as Json[]).find((r) => r.relationId === id)
+      ?.targetEntity as Json | undefined;
+  assert.equal(relation(move.source.counterpartyRelationId)?.targetId, party);
+  assert.equal(relation(move.target.counterpartyRelationId)?.targetId, party);
+});
+
+test('customer credit refund check refuses every counter but cash', () => {
+  const next = unpostedRefund();
+  assert.equal(
+    checkCustomerCreditRefund(
+      withRefundPosting(next, ['northstar.ledger:role.revenue']),
+      refund,
+    ).status,
+    'refused',
+    'refund check accepted a revenue counter',
+  );
+  assert.equal(
+    checkCustomerCreditRefund(
+      withRefundPosting(next, [CASH, 'northstar.ledger:role.revenue']),
+      refund,
+    ).status,
+    'refused',
+    'refund check accepted a second counter',
+  );
+  const unpostedCredit = withRefundPosting(next, [CASH]) as Json & {
+    openItemPostings: Json[];
+  };
+  unpostedCredit.openItemPostings = unpostedCredit.openItemPostings.filter(
+    (rule) => rule.openItemEntityId !== receipt,
+  );
+  assert.equal(
+    checkCustomerCreditRefund(unpostedCredit, refund).status,
+    'refused',
+    'refund check accepted a credit that never posted',
+  );
+  assert.equal(
+    checkCustomerCreditRefund(withRefundPosting(next, [CASH]), invoice).status,
+    'refused',
+    'refund check accepted an invoice as a refund',
+  );
+  assert.deepEqual(
+    checkCustomerCreditRefund(withRefundPosting(next, [CASH]), receipt),
+    {
+      status: 'refused',
+      reason: 'A refund is a receivable debit: it pays the customer.',
+    },
+    'refund check accepted a customer credit as a refund',
+  );
+});
+
+// The refund patches with the posting moved or the structure changed.
+function refundPatches(definition: Json = base): Json[] {
+  const drafted = customerCreditRefundPatches(
+    definition,
+    'Customer refund',
+    choice,
+  );
+  assert.ok(drafted);
+  return drafted.patches as Json[];
+}
+function refusal(definition: Json, patches: readonly Json[]) {
+  const result = applyCustomizationPatches(
+    definition,
+    [patch({ kind: 'changeSet', patches })],
+    undefined,
+    true,
+  );
+  return result.status === 'applied'
+    ? 'applied'
+    : (result as { code?: string }).code;
+}
+const isPosting = (p: Json) => p.kind === 'declareOpenItemPosting';
+
+test('customer credit refund cash counter needs the application to a posted credit of the same customer', () => {
+  const patches = refundPatches();
+  const posting = patches.find(isPosting)!;
+  const document = patches.slice(0, 4);
+  assert.equal(
+    refusal(base, [...document, posting]),
+    'CUSTOMIZE_POSTING_CONFLICT',
+    'cash counter admitted without an application to a credit',
+  );
+  assert.equal(
+    refusal(base, [
+      ...document,
+      posting,
+      ...patches.slice(4).filter((p) => !isPosting(p)),
+    ]),
+    'CUSTOMIZE_POSTING_CONFLICT',
+    'cash counter admitted before its application was declared',
+  );
+  assert.equal(
+    refusal(
+      base,
+      patches.map((p) =>
+        isPosting(p)
+          ? { ...p, allowedRoleIds: [CASH, 'northstar.ledger:role.revenue'] }
+          : p,
+      ),
+    ),
+    'CUSTOMIZE_POSTING_CONFLICT',
+    'cash counter admitted beside an income role',
+  );
+  const unposted = structuredClone(base) as Json & { openItemPostings: Json[] };
+  unposted.openItemPostings = unposted.openItemPostings.filter(
+    (rule) => rule.openItemEntityId !== receipt,
+  );
+  assert.equal(
+    refusal(unposted, patches),
+    'CUSTOMIZE_POSTING_CONFLICT',
+    'cash counter admitted against a credit that never posted',
+  );
+  assert.equal(
+    refusal(
+      base,
+      patches.map((p) =>
+        p.kind === 'addLink' && p.entity === refund
+          ? { ...p, target: 'northstar.app:entity.item' }
+          : p,
+      ),
+    ),
+    'CUSTOMIZE_POSTING_CONFLICT',
+    'cash counter admitted for a refund naming another customer type',
+  );
+  // An ordinary line-less receivable charge keeps its income roles.
+  assert.equal(
+    refusal(
+      base,
+      patches.map((p) =>
+        isPosting(p)
+          ? {
+              ...p,
+              defaultRoleId: 'northstar.ledger:role.revenue',
+              allowedRoleIds: ['northstar.ledger:role.revenue'],
+            }
+          : p,
+      ),
+    ),
+    'applied',
+  );
+});
+
+test('customer credit refund cash counter stays closed to a payable debit', () => {
+  const supplier = apply(
+    base,
+    draftSupplierSettlement(base, 'Supplier bill', {
+      target: party,
+      prefix: 'SB',
+      paymentLabel: 'Supplier payment',
+      paymentPrefix: 'SP',
+      applicationLabel: 'Supplier allocation',
+    }),
+  );
+  const payment = 'northstar.app:entity.custom_supplier_payment';
+  const patches = refundPatches(supplier).map((p) =>
+    p.kind === 'declareOpenItem'
+      ? { ...p, direction: 'payable' }
+      : p.kind === 'addLink' && p.target === receipt
+        ? { ...p, target: payment }
+        : p,
+  );
+  assert.equal(
+    refusal(
+      supplier,
+      patches.filter((p) => !isPosting(p)),
+    ),
+    'applied',
+  );
+  assert.equal(
+    refusal(supplier, patches),
+    'CUSTOMIZE_POSTING_CONFLICT',
+    'cash counter admitted on a payable debit',
+  );
+});
+
+test('customer credit refund refuses a later application from an unposted credit, in one change, a later change and replay', () => {
+  const drafted = draftCustomerCreditRefund(base, 'Customer refund', choice);
+  assert.ok(drafted.status === 'drafted');
+  // A second receivable credit of the same customer type and scale; posted
+  // or not, it settles the invoice as before.
+  const second = (posted: boolean) =>
+    (
+      draftCustomerReceipt(base, 'Customer credit note', {
+        target: invoice,
+        prefix: 'CN',
+        applicationLabel: 'Credit allocation',
+      })!.patches as Json[]
+    ).filter((p) => posted || p.kind !== 'declareOpenItemPosting');
+  const note = 'northstar.app:entity.custom_customer_credit_note';
+  const extra = applicationDocument(
+    'northstar.app:entity.custom_second_refund_allocation',
+    'Second refund allocation',
+    note,
+    refund,
+    'Credit',
+    'Refund',
+  ) as Json[];
+  const unposted = { kind: 'changeSet', patches: second(false) };
+  // An unposted credit still settles the invoice as before.
+  const noteBase = apply(base, unposted);
+  assert.equal(
+    refusal(noteBase, [...(drafted.change.patches as Json[]), ...extra]),
+    'CUSTOMIZE_OPEN_ITEM_CONFLICT',
+    'refund accepted an unposted credit in the same change',
+  );
+  const refunded = apply(base, drafted.change);
+  const withNote = apply(refunded, unposted);
+  assert.equal(
+    refusal(withNote, extra),
+    'CUSTOMIZE_OPEN_ITEM_CONFLICT',
+    'refund accepted an unposted credit in a later change',
+  );
+  const chain = [
+    patch(drafted.change),
+    patch(unposted),
+    patch({ kind: 'changeSet', patches: extra }),
+  ];
+  assert.notEqual(
+    replayCustomizationPatches(base, chain).status,
+    'applied',
+    'replay accepted an unposted credit into a refund',
+  );
+  assert.equal(
+    replayCustomizationPatches(base, chain.slice(0, 2)).status,
+    'applied',
+  );
+  // A posted second credit still refunds through its own application.
+  const valid = apply(
+    apply(refunded, { kind: 'changeSet', patches: second(true) }),
+    { kind: 'changeSet', patches: extra },
+  );
+  assert.deepEqual(checkCustomerCreditRefund(valid, refund), {
+    status: 'ready',
+    refund,
+    credits: [note, receipt].sort(),
+    customer: party,
+  });
+});
+
+test('customer credit refund is never offered as an invoice for a new receipt', () => {
+  const drafted = draftCustomerCreditRefund(base, 'Customer refund', choice);
+  assert.ok(drafted.status === 'drafted');
+  const refunded = apply(base, drafted.change);
+  assert.deepEqual(
+    staffReceiptTargets(refunded, staffLineReferenceTargets(refunded)).map(
+      (t) => t.target,
+    ),
+    [invoice],
+    'a refund was offered as an invoice to settle',
+  );
+  assert.equal(
+    draftCustomerReceipt(refunded, 'Refund receipt', {
+      target: refund,
+      prefix: 'RR',
+      applicationLabel: 'Refund receipt allocation',
+    }),
+    null,
+    'a receipt was drafted against a refund',
+  );
+  // An ordinary posted invoice still takes a second receipt.
+  const receipt2 = draftCustomerReceipt(refunded, 'Second receipt', {
+    target: invoice,
+    prefix: 'SR',
+    applicationLabel: 'Second receipt allocation',
+  });
+  assert.ok(receipt2, 'the invoice lost its receipt');
+  apply(refunded, receipt2);
+});

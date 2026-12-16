@@ -1,6 +1,6 @@
 # BILL-ISSUE-REVIEW-1 — Propose both journal lines for an exact bill against a receipt
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #323](https://github.com/rainerp-com/2rain-greenfield/pull/323) at `a2969b6ab`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49656638686).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49628538904
 
 ## Claims
