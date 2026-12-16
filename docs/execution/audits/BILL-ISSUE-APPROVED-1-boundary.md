@@ -70,3 +70,39 @@ Normal (non-stock) issue semantics are unchanged by every step above.
 - One `ledger_write_entry` per transaction (R4); the claim, stage and entry share the xact.
 - A void still needs BC-2 (`openItem.void` claim negating the stored splits); out of scope here.
 - Price or tax variance stays refused (`RECEIPT_ISSUE_EXACT_REQUIRED`) until D3 is ruled.
+
+## BILL-CLAIM-ISSUE-EXACT-1 checkpoint (2026-12-16)
+
+Status: **0181 in progress, no design stop.** Not pushed: the migration, executor change
+and test are local only until the focused suite is green (no incomplete privileged path).
+
+Shape (static gate clean: `analyse()` from `expected-red-live-target.test.ts` reports
+0 superseded controls with 0181 applied):
+- Move, not replace: `open_item_post_facts`, `open_item_post_plan` and the v2
+  `platform.open_item_post` body are renamed (`ALTER FUNCTION … RENAME/SET SCHEMA`) and
+  wrapped, so every existing control's body still runs. The runtime keeps exactly the one
+  `platform.open_item_post(uuid,uuid,text,uuid)` grant; the moved body has none.
+- Facts add `billClaims` only for a full-quantity, exact-share, unretired, untaxed,
+  all-stock-line payable in an enrolled company; anything else plans and refuses as before.
+- Plan: claims (receipt, line, quantity, share, stored account, open balance) are inside
+  the confirmed `postingDigest`; legs are D stored clearing account(s), C payable.
+- Post wrapper: locks the entitlements, rebuilds claims, inserts the claim with
+  `ledger_entry_digest` of the confirmed body's provenance, calls the one writer via the
+  moved body, then stores the settlements. Void of a claimed bill raises
+  `billClaim.voidUnavailable`. Deferred `bill_claim_complete`: per account the entry net
+  equals settled cents, and each touched receipt ends exactly fully billed.
+- View arm for `bill_clearing_claims` added to `ledger_claimed_origins`.
+
+Focused run evidence so far (`staff-receipt-payable`): preserved controls on a partial
+(ineligible) bill, the swapped bill and review of the split bill as D 20.00 accrued
+liability / C 20.00 payable with both claims all pass. The confirmed issue currently
+returns `OPERATION_UNAVAILABLE`; diagnosing next.
+
+Deviation to rule on: the lock, claim and staging run inside the post call, after `#issue`
+in the same transaction, not before it: no runtime-reachable entry point exists between
+grant consumption and issue without a new grant.
+
+Known knock-on outside this lane's files: `test/postgres/staff-stored-charge.test.ts`
+("a configured payable cannot expense a linked receipt…", ~line 353) uses an exact full
+bill and asserts `stockLineExpense`; with 0181 it plans the clearing instead and needs
+its assertion updated by the file's owner.
