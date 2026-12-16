@@ -12,6 +12,14 @@ preview, review and release process. A different person approves publication.
 No tenant scripts with posting or approval authority. Keep industry names in
 examples. Freeze the six existing AI authoring exceptions.
 
+**December 16 update.** [PR #326](https://github.com/rainerp-com/2rain-greenfield/pull/326) merged at `3e6f71dce` with [queue verification](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49745037688).
+Both refund sources survived publication. On the next branch, a [scripted model](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49746569833)
+used current permissions to save a reviewable draft. An [owner-defined refund](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49745128988)
+posted and reversed. [Changing the invoice amount field](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49744658087)
+required no new engine code. The pilot still needs an authorized first
+grantor, independent approval and owner-selected accounts. The highest priority
+remains atomic issue of an approved stock bill.
+
 1. **Unblock purchase first.** Issue a matched bill through the existing open-item
    operation. Recheck the approved draft and remaining receipt amounts under lock.
    Commit the allocation, payable and balanced journal together or roll back all
@@ -210,7 +218,7 @@ The owner [published a payment type](packets/BUILDER-BILL-PAYMENT-1.md) against
 that existing bill. Issuing and then paying the bill remain separate checks.
 A [private claim test](packets/BILL-STAGE-ISSUE-1.md) used the exact receipt
 once and restored it on rollback. The issuer still needs to write the journal
-and the claim in one approved transaction and prove the corresponding reversal.
+and the claim in one approved transaction and prove the corresponding reversal. Merged in [PR #325](https://github.com/rainerp-com/2rain-greenfield/pull/325) at `3527a3fb3`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49722950834).
 The [database allocation](packets/BILL-CLEARING-RELIEF-1.md) agrees with the
 TypeScript engine on 41,165 partial splits including balances after simulated
 voids. The caller still supplies the open balance.

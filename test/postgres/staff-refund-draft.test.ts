@@ -17,7 +17,11 @@ import { openCustomizationService } from '../../packages/postgres-provider/src/c
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
-import { withReadSnapshot } from '../../packages/postgres-provider/src/request-context.js';
+import { readableRefundReferences } from '../../packages/postgres-provider/src/staff-field-preview.js';
+import {
+  ReadSnapshotPolicyChangedError,
+  withReadSnapshot,
+} from '../../packages/postgres-provider/src/request-context.js';
 import { staffRefundDraft } from '../../packages/postgres-provider/src/staff-refund-draft.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
@@ -674,6 +678,48 @@ test('a signed-in author drafts a listed customer refund in plain English, and a
         );
         assert.equal(offered(turns.at(-1)!), undefined);
         assert.deepEqual(await patches(), before);
+        await receiptRead(true);
+
+        // Keep a caller's old picker read open on the gateway pool. The
+        // service uses a second pool. Its newer epoch must never certify the
+        // older choices, even though finishing the caller also refuses.
+        const gatewayPool = f.review.runtime;
+        const live = await session.active();
+        script = [choose, ...thrice('Earlier view refund')];
+        await assert.rejects(
+          withReadSnapshot(
+            gatewayPool,
+            () =>
+              entry.run({}, async (view) => {
+                const eligible = await readableRefundReferences(
+                  queryGateway,
+                  view,
+                  canonicalAuthoredProjection(live.definition),
+                );
+                assert.ok(eligible.some((choice) => choice.target === credit));
+                await receiptRead(false);
+                await service.draftFromRequest(
+                  'Refund a customer their available credit in cash',
+                  undefined,
+                  trustedContextForRequestRuntimeView(view),
+                  { view, queries: queryGateway },
+                );
+              }),
+            { retry: false },
+          ),
+          ReadSnapshotPolicyChangedError,
+        );
+        assert.deepEqual(
+          await patches(),
+          before,
+          'live: an earlier picker read authorized a new draft',
+        );
+        assert.equal(
+          script.length,
+          0,
+          'the stale caller did not exercise drafting',
+        );
+        assert.equal(offered(turns.at(-1)!), undefined);
         await receiptRead(true);
 
         // With the read restored, one guided draft is saved as an AI draft
