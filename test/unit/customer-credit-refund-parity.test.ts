@@ -1,20 +1,15 @@
 /**
- * BUILDER-REFUND-PARITY-1: one cash-refund intent driven through the
- * Customize staff preview and through the AI drafter's real entry point
- * (draftPatchFromRequest, scripted model: no key, no spend), against the same
- * release and the same refund choices.
+ * BUILDER-REFUND-PARITY-1 / BUILDER-REFUND-CHOICE-1: one cash-refund intent
+ * through the Customize staff preview and through the AI drafter's real
+ * entry point (draftPatchFromRequest, scripted model: no key, no spend),
+ * against the same release and the same author's readable list.
  *
- * Proved: for two distinct credit sources, the change the AI entry point
- * returns normalizes to exactly the staff preview's change, and both pin to
- * the same reviewed change that staff review replay accepts.
- *
- * Boundary (docs/execution/audits/BUILDER-REFUND-PARITY-1-boundary.md): the
- * AI entry point has no listed refund choice. The model writes every ID of
- * the change set itself, so a credit outside the refund choices (a bill, an
- * unknown type, a credit the author cannot read) is still returned as a
- * parsed draft. Apply and review refuse the bill and the unknown type; only
- * the staff preview refuses the unreadable credit. The gap assertions below
- * pin today's behaviour so the bridge flips them deliberately.
+ * The drafter offers the customer credit refund as a typed changeSet
+ * selection only when the trusted caller passes `refundReadable` and a
+ * credit is eligible for that author. The scripted model answers with a
+ * listed credit, two labels and a prefix; the drafter rebuilds the members
+ * with customerCreditRefundPreview, so the staff change appears here only
+ * as the expected result, never as model output.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -43,6 +38,7 @@ import {
 } from '../../packages/customization/src/index.js';
 
 type Json = Record<string, unknown>;
+type Request = Parameters<DraftingModel['next']>[0];
 const ns = 'northstar.app:';
 const party = ns + 'entity.party';
 const bill = ns + 'entity.custom_customer_bill';
@@ -103,7 +99,8 @@ const base = (() => {
   return next;
 })();
 const readable = staffLineReferenceTargets(base);
-// The release context the AI drafter reads: the same definition.
+const withoutReceipt = readable.filter((t) => t.target !== receipt);
+// The release context both paths read: the same definition.
 const targets = customizationTargets(
   normalizeApplicationPackage(base) as unknown as Parameters<
     typeof customizationTargets
@@ -116,54 +113,76 @@ const intent = (credit: string) => ({
   applicationLabel: 'Refund allocation',
   prefix: 'RF',
 });
-function staffChange(
-  credit: string,
-  shown: typeof readable = readable,
-): { kind: 'changeSet'; patches: unknown[] } {
-  const preview = customerCreditRefundPreview(base, shown, intent(credit));
-  assert.equal(preview.status, 'preview', 'no staff preview of ' + credit);
-  assert.ok(preview.status === 'preview');
-  return preview.change;
-}
+const selection = (credit: string, extra: Json = {}) => ({
+  kind: 'changeSet',
+  selection: { kind: 'customerCreditRefund', ...intent(credit), ...extra },
+});
 
 /**
- * The AI entry point, scripted to choose the change's own member kinds and
- * then draft `change`. Returns what draftPatchFromRequest returns.
+ * The AI entry point, scripted to choose the open-item kinds the prompt
+ * names for a refund and then send `draft`. Records each request.
  */
-async function aiDraft(change: { patches: unknown[] }) {
-  const kinds = [
-    'changeSet',
-    ...new Set(change.patches.map((p) => (p as Json).kind as string)),
-  ];
+async function aiDraft(
+  draft: unknown,
+  refundReadable?: typeof readable,
+  given: typeof targets = targets,
+) {
+  const seen: Request[] = [];
   const answers = [
-    { name: CHOOSE_CUSTOMIZATION_KINDS_TOOL, input: { kinds } },
-    { name: DRAFT_CUSTOMIZATION_TOOL, input: change },
+    {
+      name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+      input: { kinds: ['declareOpenItem', 'declareOpenItemApplication'] },
+    },
+    { name: DRAFT_CUSTOMIZATION_TOOL, input: draft },
   ];
-  let turn = 0;
   const model: DraftingModel = {
-    modelId: 'refund-parity',
-    next() {
-      const answer = answers[turn];
-      turn += 1;
+    modelId: 'refund-choice',
+    next(request) {
+      seen.push(request);
+      const answer = answers[seen.length - 1];
       return Promise.resolve({
         text: answer ? '' : 'no tool',
-        toolCalls: answer ? [{ id: `c${String(turn)}`, ...answer }] : [],
+        toolCalls: answer ? [{ id: `c${String(seen.length)}`, ...answer }] : [],
       });
     },
   };
-  return draftPatchFromRequest(
+  const result = await draftPatchFromRequest(
     model,
     'Refund a customer their available credit in cash',
-    targets,
-    { definition: base, maximumRepairs: 0 },
+    given,
+    {
+      definition: base,
+      maximumRepairs: 0,
+      ...(refundReadable && { refundReadable }),
+    },
   );
+  return { result, seen };
 }
-function parsedPatch(result: Awaited<ReturnType<typeof aiDraft>>) {
+function parsedPatch(result: Awaited<ReturnType<typeof aiDraft>>['result']) {
   assert.ok(
     'status' in result && result.status === 'parsed',
     JSON.stringify(result).slice(0, 400),
   );
   return result.patch;
+}
+function issues(result: Awaited<ReturnType<typeof aiDraft>>['result']) {
+  assert.ok(
+    'status' in result && result.status === 'invalid',
+    'parity: the drafter accepted ' + JSON.stringify(result).slice(0, 200),
+  );
+  return result.issues.join(' ');
+}
+const offeredCredits = (request: Request) => {
+  const selection = (
+    request.tools[0]!.inputSchema.properties as Record<string, Json>
+  ).selection as
+    { properties: { credit: { enum: string[] }; kind: unknown } } | undefined;
+  return selection?.properties.credit.enum.toSorted();
+};
+function staffChange(credit: string) {
+  const preview = customerCreditRefundPreview(base, readable, intent(credit));
+  assert.ok(preview.status === 'preview', 'no staff preview of ' + credit);
+  return preview.change;
 }
 // The reviewed form: recorded, then posting pins compiled from the result.
 function reviewed(patch: CustomizationPatch) {
@@ -174,86 +193,184 @@ function reviewed(patch: CustomizationPatch) {
     normalizeApplicationPackage(result.authored as Json),
   );
 }
-const swapped = (change: unknown, from: string, to: string) =>
-  JSON.parse(JSON.stringify(change).replaceAll(from, to)) as {
-    kind: 'changeSet';
-    patches: unknown[];
-  };
 
-test('one cash-refund intent drafts the same reviewed change through Customize and the AI entry point, for two credit sources', async () => {
-  const offered = customerCreditRefundPreview(base, readable);
+test('the drafter offers the refund selection over exactly the credits the author may refund', async () => {
+  const { seen } = await aiDraft(selection(receipt), readable);
+  const [choose, draft] = seen;
+  assert.match(choose!.system, /guided change set/u);
+  const schema = draft!.tools[0]!.inputSchema;
+  const offered = (schema.properties as Record<string, Json>).selection as {
+    properties: Json;
+    required: string[];
+  };
   assert.deepEqual(
-    offered.choices.map((choice) => choice.credit).sort(),
-    [deposit, receipt],
-    'both credit sources are refund choices',
+    Object.keys(offered.properties).toSorted(),
+    ['applicationLabel', 'credit', 'kind', 'label', 'prefix'],
+    'parity: the refund selection takes other terms',
   );
-  const pinned = new Map<string, unknown>();
-  for (const credit of [receipt, deposit]) {
-    const change = staffChange(credit);
-    const staff = recorded(change);
-    const ai = preparePatchForRecording(parsedPatch(await aiDraft(change)));
-    assert.deepEqual(
-      ai,
-      staff,
-      'the AI entry point normalized another change for ' + credit,
-    );
-    const pins = reviewed(ai);
-    assert.deepEqual(pins, reviewed(staff));
-    assert.ok(
-      matchesCustomerCreditRefund(base, pins),
-      'staff review refuses the AI draft of ' + credit,
-    );
-    pinned.set(credit, pins);
-  }
-  // Two distinct source mappings: only the credit the application draws on
-  // differs between the two refunds.
-  assert.notDeepEqual(pinned.get(receipt), pinned.get(deposit));
+  assert.deepEqual(offered.required.toSorted(), [
+    'applicationLabel',
+    'credit',
+    'kind',
+    'label',
+    'prefix',
+  ]);
+  assert.deepEqual(offeredCredits(draft!), [deposit, receipt]);
+  assert.match(
+    draft!.tools[0]!.description,
+    /- changeSet selection customerCreditRefund: /u,
+  );
+  for (const credit of [receipt, deposit])
+    assert.ok(draft!.system.includes(JSON.stringify(credit)), credit);
+  // Raw members stay offered beside it.
+  assert.ok('patches' in (schema.properties as Json));
+
+  // An author who cannot read the receipt is offered only the deposit.
+  const narrowed = (await aiDraft(selection(deposit), withoutReceipt)).seen;
   assert.deepEqual(
-    swapped(pinned.get(receipt), receipt, deposit),
-    pinned.get(deposit),
-    'the two refunds differ in more than their credit source',
+    offeredCredits(narrowed[1]!),
+    [deposit],
+    'parity: an author who cannot read the receipt was offered it',
+  );
+  // Without the provider's readable list nothing is offered, even when the
+  // caller's targets already carry a refund choice.
+  const planted = {
+    ...targets,
+    customerCreditRefunds: customerCreditRefundPreview(base, readable).choices,
+  };
+  const absent = (await aiDraft(selection(receipt), undefined, planted)).seen;
+  assert.equal(
+    offeredCredits(absent[1]!),
+    undefined,
+    'parity: caller-planted refund choices were offered',
+  );
+  assert.doesNotMatch(absent[1]!.tools[0]!.description, /changeSet selection/u);
+  assert.doesNotMatch(absent[0]!.system, /guided change set/u);
+  assert.match(
+    issues((await aiDraft(selection(receipt), undefined, planted)).result),
+    /no customer credit can be refunded here/u,
   );
 });
 
-test('a credit outside the refund choices is refused by the staff preview, and by apply or review on the AI path', async () => {
-  const change = staffChange(receipt);
-  // A bill (debit side) and an unknown type are never refund choices; apply
-  // refuses each at its own check (a bill is not a credit; the type is not
-  // there), before the cash posting gate.
-  for (const [outside, code] of [
-    [bill, 'CUSTOMIZE_OPEN_ITEM_CONFLICT'],
-    [ns + 'entity.custom_unlisted_credit', 'CUSTOMIZE_TARGET_NOT_FOUND'],
-  ] as const) {
-    const preview = customerCreditRefundPreview(
-      base,
-      readable,
-      intent(outside),
+test('a refund selection of each credit source drafts exactly the staff change', async () => {
+  const pinned = new Map<string, unknown>();
+  for (const credit of [receipt, deposit]) {
+    const { result } = await aiDraft(selection(credit), readable);
+    const ai = preparePatchForRecording(parsedPatch(result));
+    assert.deepEqual(
+      ai,
+      recorded(staffChange(credit)),
+      'parity: the drafter rebuilt another change for ' + credit,
     );
-    assert.equal(
-      preview.status,
-      'invalid',
-      'parity: staff preview offered ' + outside,
+    const pins = reviewed(ai);
+    assert.ok(
+      matchesCustomerCreditRefund(base, pins),
+      'staff review refuses the drafted refund of ' + credit,
     );
-    const ai = parsedPatch(await aiDraft(swapped(change, receipt, outside)));
-    const result = applied(base, preparePatchForRecording(ai));
-    assert.equal(
-      result.status === 'refused' ? result.code : result.status,
-      code,
-      'parity: a refund drawing on ' + outside + ' was not refused as such',
-    );
+    pinned.set(credit, pins);
   }
-  // A posted credit the author cannot read is not a choice for them.
-  const hidden = readable.filter((t) => t.target !== receipt);
-  const preview = customerCreditRefundPreview(base, hidden, intent(receipt));
-  assert.equal(
-    preview.status,
-    'invalid',
-    'parity: staff preview offered a credit the author cannot read',
+  // Two distinct source mappings: only the credit drawn on differs.
+  assert.notDeepEqual(pinned.get(receipt), pinned.get(deposit));
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify(pinned.get(receipt)).replaceAll(receipt, deposit),
+    ) as unknown,
+    pinned.get(deposit),
   );
-  // GAP: the AI entry point takes no author reads, so the same change is
-  // still drafted and passes the definition-only review replay.
-  const ai = parsedPatch(await aiDraft(change));
-  assert.ok(
-    matchesCustomerCreditRefund(base, reviewed(preparePatchForRecording(ai))),
+});
+
+test('the drafter refuses a refund selection outside the choices or with altered terms', async () => {
+  const refused = async (draft: unknown, shown = readable) =>
+    issues((await aiDraft(draft, shown)).result);
+  // Unavailable sources: a bill, an unknown type, an unreadable credit, and
+  // any credit when the provider passed no readable list.
+  assert.match(await refused(selection(bill)), /not one you can refund/u);
+  assert.match(
+    await refused(selection(ns + 'entity.custom_unlisted_credit')),
+    /not one you can refund/u,
   );
+  assert.match(
+    await refused(selection(receipt), withoutReceipt),
+    /not one you can refund/u,
+    'parity: the drafter refunded a credit the author cannot read',
+  );
+  assert.match(
+    issues((await aiDraft(selection(receipt))).result),
+    /no customer credit can be refunded here/u,
+  );
+  // Altered terms.
+  assert.match(
+    await refused(selection(receipt, { refund: ns + 'entity.custom_x' })),
+    /Choose the credit, the two names and the number prefix/u,
+  );
+  assert.match(
+    await refused(selection(receipt, { prefix: 'rf' })),
+    /number prefix/u,
+  );
+  assert.match(
+    await refused(selection(receipt, { label: 'Customer receipt' })),
+    /new refund type/u,
+  );
+  assert.match(
+    await refused({
+      ...selection(receipt),
+      patches: [{ kind: 'declareOpenItem' }],
+    }),
+    /only kind and selection/u,
+  );
+  assert.match(
+    await refused({ kind: 'changeSet', selection: { kind: 'voidPayment' } }),
+    /selection\.kind/u,
+  );
+});
+
+test('a raw change set drafts as before beside the refund selection', async () => {
+  const raw = {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Equipment',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      {
+        kind: 'addRecordType',
+        label: 'Depot',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+    ],
+  };
+  const draft = async (refundReadable?: typeof readable) => {
+    const seen: Request[] = [];
+    const answers = [
+      {
+        name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+        input: { kinds: ['addRecordType'] },
+      },
+      { name: DRAFT_CUSTOMIZATION_TOOL, input: raw },
+    ];
+    const model: DraftingModel = {
+      modelId: 'raw-change-set',
+      next(request) {
+        seen.push(request);
+        const answer = answers[seen.length - 1];
+        return Promise.resolve({
+          text: '',
+          toolCalls: answer
+            ? [{ id: `r${String(seen.length)}`, ...answer }]
+            : [],
+        });
+      },
+    };
+    return draftPatchFromRequest(model, 'Add equipment and depots', targets, {
+      definition: base,
+      maximumRepairs: 0,
+      ...(refundReadable && { refundReadable }),
+    });
+  };
+  const plain = await draft();
+  assert.ok('status' in plain && plain.status === 'parsed');
+  assert.deepEqual(await draft(readable), plain);
 });

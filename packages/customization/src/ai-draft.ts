@@ -46,16 +46,22 @@ import {
   DRAFTER_CATALOG_KINDS,
   DRAFTER_KIND_NAMES,
   DRAFTER_SELECTION_SCHEMAS,
+  CHANGE_SET_SELECTION_KINDS,
   MAX_CHOSEN_DRAFTER_KINDS,
   NEED_KINDS,
+  changeSetSelectionLines,
   drafterCatalogLines,
   drafterKindLines,
   drafterKindsOf,
   drafterToolSchema,
   isDrafterKind,
+  offeredChangeSetSelections,
   offeredDrafterKinds,
+  type ChangeSetSelectionKind,
   type DrafterKindName,
 } from './ai-draft-kinds.js';
+import { customerCreditRefundPreview } from './customer-credit-refund.js';
+import type { StaffLineReference } from '../../canonical-model/src/record-members.js';
 import {
   ADD_LINK_LATER_CAPABILITY,
   REQUIRED_LINK_LATER_CAPABILITY,
@@ -171,7 +177,9 @@ const WORKFLOW_ID_PATTERN = String(
 function draftingTool(
   kinds: readonly DrafterKindName[] = DRAFTER_KIND_NAMES,
   askable: readonly DrafterKindName[] = [],
+  selections: ReturnType<typeof offeredChangeSetSelections> = {},
 ) {
+  const offered = kinds.includes('changeSet') ? selections : {};
   return Object.freeze({
     description: [
       'Draft one change as a single patch or as an ordered changeSet. Include only the keys of the chosen kind. Use kind "unsupported" with missingCapability if any part of the request cannot be drafted.',
@@ -182,6 +190,7 @@ function draftingTool(
         : []),
       'Kinds, with their exact keys (key? is optional):',
       ...drafterKindLines(kinds),
+      ...changeSetSelectionLines(offered),
       'Platform rules. A draft that breaks one is refused:',
       ...authoringRuleLines().map((rule) => `- ${rule}`),
       '- A calculated display needs its own draft. If a request combines it with another patch, report missingCapability "calculated displays in a grouped draft".',
@@ -193,7 +202,7 @@ function draftingTool(
       '- Draft exactly what the person asked for: add no board, view, card, field, link or lifecycle they did not ask for.',
       '- Write labels the way the person would read them, with an initial capital.',
     ].join('\n'),
-    inputSchema: drafterToolSchema(kinds, askable),
+    inputSchema: drafterToolSchema(kinds, askable, offered),
     name: DRAFT_CUSTOMIZATION_TOOL,
   });
 }
@@ -234,6 +243,18 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     `Answer ONLY by calling the ${DRAFT_CUSTOMIZATION_TOOL} tool, exactly once. Never answer in text.`,
     'The kinds and their exact keys are in the tool description. Use only the IDs listed below, or the predictable ID of a record type created earlier in the same change set.',
     '',
+    ...(targets.customerCreditRefunds?.length
+      ? [
+          'Customer credits that can be refunded in cash (changeSet selection customerCreditRefund; credit is the credit ID):',
+          ...targets.customerCreditRefunds.map((choice) =>
+            JSON.stringify({
+              credit: choice.credit,
+              label: choice.label,
+              customer: choice.customerLabel,
+            }),
+          ),
+        ]
+      : []),
     ...(targets.customerLinkTargets?.length
       ? [
           'Published customer update choices',
@@ -828,6 +849,14 @@ export interface DraftingOptions<T> {
    * Without it no signature slot or consent change is drafted (C10).
    */
   readonly consentRevisionFloor?: (consentId: string) => Promise<number | null>;
+  /**
+   * BUILDER-REFUND-CHOICE-1: the record types the signed-in author can read
+   * now, filled only by the trusted provider (the second argument of
+   * customerCreditRefundPreview). With `definition`, the drafter offers the
+   * customer credit refund selection over exactly the credits eligible for
+   * this author; absent, no refund selection is offered or accepted.
+   */
+  readonly refundReadable?: readonly StaffLineReference[];
   readonly signal?: AbortSignal;
 }
 
@@ -881,6 +910,25 @@ export function workflowPromptSection(
 }
 
 /**
+ * BUILDER-REFUND-CHOICE-1: the refund choices, recomputed for this author
+ * from the live definition and the provider's readable list; a list the
+ * caller put on the targets is never trusted.
+ */
+function withRefundChoices<T>(
+  targets: CustomizationTargets,
+  options: DraftingOptions<T>,
+): CustomizationTargets {
+  const { customerCreditRefunds: _ignored, ...rest } = targets;
+  void _ignored;
+  if (!options.definition || !options.refundReadable) return rest;
+  const choices = customerCreditRefundPreview(
+    options.definition,
+    options.refundReadable,
+  ).choices;
+  return choices.length ? { ...rest, customerCreditRefunds: choices } : rest;
+}
+
+/**
  * Two-stage drafting (DRAFT-BUDGET-1). The full tool describes every
  * Customize member and grows with each one, so a request first reads only the
  * compact catalog (a name and a one-line purpose per kind, generated from the
@@ -900,6 +948,7 @@ export async function draftPatchFromRequest<T = never>(
   if (text === '') {
     return { issues: ['the request is empty'], status: 'invalid' };
   }
+  targets = withRefundChoices(targets, options);
   const chosen = await chooseDrafterKinds(model, text, targets, options);
   if (chosen.status !== 'chosen') return chosen;
   let kinds = chosen.kinds;
@@ -966,6 +1015,11 @@ export function kindChoiceSystemPrompt(
     'List every kind any part of the request needs; listing an extra kind is harmless, missing one is not. If no kind fits, list the closest: the drafting step refuses what cannot be drafted.',
     'Kinds:',
     ...catalog,
+    ...(targets.customerCreditRefunds?.length
+      ? [
+          'A cash refund of a customer credit is drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for it.',
+        ]
+      : []),
     `Record types today: ${targets.recordTypes.map((entity) => entity.label).join(', ') || '(none)'}.`,
   ].join('\n');
 }
@@ -1094,7 +1148,11 @@ async function draftWithKinds<T>(
     }
 > {
   const offered = offeredDrafterKinds(kinds);
-  const tool = draftingTool(offered, askable);
+  const tool = draftingTool(
+    offered,
+    askable,
+    offeredChangeSetSelections(targets),
+  );
   const system =
     draftingSystemPrompt(targets) +
     (targets.workflowSdk && kinds.includes('saveWorkflow')
@@ -1165,6 +1223,7 @@ async function draftWithKinds<T>(
       : undefined,
     definition: options.definition,
     consentFloors: new Map(),
+    refundReadable: options.refundReadable,
   };
   const calls = 1 + (options.maximumRepairs ?? MAXIMUM_DRAFT_REPAIRS);
   const conversation: DraftingConversationEntry[] = [{ role: 'user', text }];
@@ -1285,6 +1344,8 @@ interface DraftContext {
   readonly definition?: Readonly<Record<string, unknown>> | undefined;
   /** S3: stored consent maxima read before this turn's selections expand. */
   readonly consentFloors?: Map<string, number | null>;
+  /** BUILDER-REFUND-CHOICE-1: DraftingOptions.refundReadable. */
+  readonly refundReadable?: readonly StaffLineReference[] | undefined;
 }
 
 /**
@@ -1975,6 +2036,74 @@ function consentChangeMembers(
   });
 }
 
+/**
+ * BUILDER-REFUND-CHOICE-1: a change set drafted as one typed selection. Kept
+ * apart from raw member parsing: the members are rebuilt here with the
+ * builder Customize uses, from the live definition and the author's readable
+ * list, and every ID the model named is checked against the recomputed
+ * choices, never taken from the input.
+ */
+function readChangeSetSelection(
+  input: Record<string, unknown>,
+  context: DraftContext,
+): DraftedRequest {
+  const invalid = (issue: string): DraftedRequest => ({
+    status: 'invalid',
+    issues: [issue],
+  });
+  if (Object.keys(input).sort().join() !== 'kind,selection')
+    return invalid(
+      'selection: a guided change set has only kind and selection, never patches.',
+    );
+  const selection = input.selection as Record<string, unknown> | null;
+  const kind = selection?.kind;
+  if (
+    typeof kind !== 'string' ||
+    !(CHANGE_SET_SELECTION_KINDS as readonly string[]).includes(kind)
+  )
+    return invalid(
+      `selection.kind: use one of ${CHANGE_SET_SELECTION_KINDS.join(', ')}.`,
+    );
+  return CHANGE_SET_SELECTION_READERS[kind as ChangeSetSelectionKind](
+    selection as Record<string, unknown>,
+    context,
+    invalid,
+  );
+}
+
+const CHANGE_SET_SELECTION_READERS: Readonly<
+  Record<
+    ChangeSetSelectionKind,
+    (
+      selection: Record<string, unknown>,
+      context: DraftContext,
+      invalid: (issue: string) => DraftedRequest,
+    ) => DraftedRequest
+  >
+> = {
+  customerCreditRefund(selection, context, invalid) {
+    if (!context.definition || !context.refundReadable)
+      return invalid(
+        'selection: no customer credit can be refunded here; draft another change or report unsupported.',
+      );
+    const { kind: _kind, ...request } = selection;
+    void _kind;
+    const preview = customerCreditRefundPreview(
+      context.definition,
+      context.refundReadable,
+      request,
+    );
+    if (preview.status !== 'preview')
+      return invalid(
+        `selection: ${preview.status === 'invalid' ? preview.reason : 'choose a listed customer credit, the two names and the prefix.'}`,
+      );
+    const parsed = parseCustomizationPatch(preview.change);
+    return parsed.status === 'parsed'
+      ? { status: 'parsed', patch: parsed.patch }
+      : invalid('selection: the refund does not parse.');
+  },
+};
+
 function readToolInput(
   input: unknown,
   targets: CustomizationTargets,
@@ -2018,6 +2147,11 @@ function readToolInput(
       `Drafting requires ${typeof missing === 'string' && missing.trim() !== '' ? missing.trim().slice(0, 80) : 'an unnamed capability'}, which is not supported yet.`,
     );
   }
+  if (
+    kindOf(input) === 'changeSet' &&
+    Object.hasOwn(input as object, 'selection')
+  )
+    return readChangeSetSelection(input as Record<string, unknown>, context);
   let change: unknown;
   try {
     const patches = (input as { patches?: unknown } | null)?.patches;
