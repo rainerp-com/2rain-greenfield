@@ -1,7 +1,6 @@
 import {
   DocumentPostingBinding,
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
-  STOCK_RETURN_BINDING_VERSION,
   STOCK_VALUED_BINDING_VERSION,
 } from '../../canonical-model/src/document-posting-schema.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
@@ -28,12 +27,16 @@ import routes from '../../canonical-model/src/stock-accounting-routes.json' with
  *   `stock_designate_cost_of_sales` (an active cost of sales other than both,
  *   0164) and `stock_enable_document_books` (actual-cost receive, or
  *   moving-average issue and return with cost of sales, per release, 0169).
- *   `DOCUMENT_STOCK_SLOTS` mirrors exactly that rule and nothing more.
+ *   `publishedPostingRoles` mirrors exactly that rule and nothing more, so
+ *   it can drift from those functions; the orchestrator's database check
+ *   is the authority.
  *
- * Outcomes stay distinct: `unsupported` posts no journal through this
- * operation at all; `unavailable` posts one whose accounts this binding does
- * not determine, and names the connection that would; `setup` lists every
- * required account with its state.
+ * Outcomes stay distinct: `unsupported` means this operation has no stock
+ * or document posting binding that posts a journal (an operation that posts
+ * through another rule, such as an open-item posting, carries no marker in
+ * the catalog and is outside this planner); `unavailable` posts one whose
+ * accounts this binding does not determine, and names the connection that
+ * would; `setup` lists every required account with its state.
  */
 
 const role = <T extends string>(name: T) =>
@@ -109,7 +112,7 @@ export interface SetupAsk {
 export type UnsupportedReason =
   | 'notPublished'
   | 'notActive'
-  | 'noPostingBinding'
+  | 'noStockOrDocumentBinding'
   | 'malformedBinding'
   | 'quantityOnly';
 
@@ -148,7 +151,9 @@ export type SetupFinding =
       readonly kind: 'routeNotEnabled';
       readonly establishedBy: 'stock_enable_document_books';
     }
-  | { readonly kind: 'currencyUnknown'; readonly currency: string };
+  | { readonly kind: 'currencyUnknown'; readonly currency: string }
+  /** A currency was asked for and the facts carry no currencies to check. */
+  | { readonly kind: 'currencyUnverified'; readonly currency: string };
 
 export type PostingSetupPlan =
   | {
@@ -205,7 +210,11 @@ export function publishedPostingRoles(
   const hasStock = Object.hasOwn(op, 'stockBinding');
   const hasDocument = Object.hasOwn(op, 'documentPosting');
   if (!hasStock && !hasDocument)
-    return { kind: 'unsupported', operationId, reason: 'noPostingBinding' };
+    return {
+      kind: 'unsupported',
+      operationId,
+      reason: 'noStockOrDocumentBinding',
+    };
   if (hasStock)
     return legacyRoles(op as Parameters<typeof stockAccountingProblem>[0]);
   const parsed = DocumentPostingBinding.safeParse(op.documentPosting);
@@ -243,8 +252,8 @@ export function publishedPostingRoles(
       currency: { kind: 'recordField', fieldId: block.roles.currency! },
     };
   if (
-    (block.bindingVersion === STOCK_VALUED_BINDING_VERSION ||
-      block.bindingVersion === STOCK_RETURN_BINDING_VERSION) &&
+    // documentStock/v2 is quantity-only by schema; only v3 values cost.
+    block.bindingVersion === STOCK_VALUED_BINDING_VERSION &&
     costing === 'movingAverage' &&
     (effect === 'issue' || effect === 'return')
   ) {
@@ -398,6 +407,8 @@ export function planPostingSetup(
     !usable.currencies.includes(ask.currency)
   )
     findings.push({ kind: 'currencyUnknown', currency: ask.currency });
+  if (ask.currency !== undefined && usable && usable.currencies === undefined)
+    findings.push({ kind: 'currencyUnverified', currency: ask.currency });
   return {
     kind: 'setup',
     operationId: ask.operationId,

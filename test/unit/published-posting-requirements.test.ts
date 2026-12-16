@@ -294,6 +294,19 @@ test('no map, a stale map and an undesignated route are missing setup, never rea
     false,
     'a currency the books do not know was ready',
   );
+  const unchecked = planPostingSetup(
+    catalog,
+    Object.fromEntries(
+      Object.entries(mapped()).filter(([key]) => key !== 'currencies'),
+    ) as unknown as CompanyBooksFacts,
+    { ...ask, currency: 'CAD' },
+  );
+  assert.ok(unchecked.kind === 'setup');
+  assert.deepEqual(
+    [unchecked.ready, unchecked.findings],
+    [false, [{ kind: 'currencyUnverified', currency: 'CAD' }]],
+    'a currency asked for and never checked was ready',
+  );
 });
 
 test('another company never satisfies a role', async () => {
@@ -533,6 +546,36 @@ test('a legacy stock binding names its own roles; a counter no setup maps is una
     adjustment.kind,
     'unsupported',
     'a binding whose route does not match its operation was planned',
+  );
+  const shipmentPost = 'northstar.app:operation.shipment_post';
+  const shipmentOp = ops.find((op) => op.operationId === shipmentPost)!;
+  const shipment = planPostingSetup(
+    {
+      releaseId: RELEASE,
+      operations: [
+        {
+          ...shipmentOp,
+          stockBinding: {
+            bindingVersion: 'stockAccounting/v1',
+            familyId: 'northstar.app:entity.shipment',
+            effect: 'shipment',
+            assetRole: role('inventory_asset'),
+            counterRole: role('cost_of_sales'),
+          },
+        },
+      ],
+    },
+    mapped({ costOfSalesAccountId: null }),
+    { companyId: COMPANY, operationId: shipmentPost },
+  );
+  assert.deepEqual(
+    statuses(shipment).map((s) => s.slice(0, 2)),
+    [
+      ['inventoryAsset', 'ready'],
+      ['receiptClearing', 'ready'],
+      ['costOfSales', 'missing'],
+    ],
+    'the legacy shipment did not ask for cost of sales',
   );
   const posting = 'northstar.app:operation.inventory_transaction_post';
   const transaction = ops.find((op) => op.operationId === posting)!;
