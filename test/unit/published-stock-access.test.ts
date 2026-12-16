@@ -56,7 +56,7 @@ function apply(authored: Row, draft: unknown): Row {
 
 function outgoing(
   authored: Row,
-  stock: 'demandAndTake' | 'demandAndTakeWithCost',
+  stock: 'demandAndTake' | 'demandAndTakeWithCost' | true | 'withCost',
   label = 'Dispatch orders',
 ) {
   return apply(
@@ -79,7 +79,10 @@ function outgoing(
 
 function incoming(
   authored: Row,
-  stock: 'receiveAgainstSupply' | 'receiveAgainstSupplyWithCost',
+  stock:
+    | 'receiveAgainstSupply'
+    | 'receiveAgainstSupplyWithCost'
+    | 'receiveAgainstLines',
 ) {
   const planned = apply(
     authored,
@@ -434,6 +437,42 @@ test('unrelated, missing, retired and mismatched bindings refuse instead of list
     'permission.missing ' + returnRead,
   );
 
+  // A retired link or type the stock views need.
+  const hostLine = (outModel.operations as Row[]).find(
+    (o) => o.operationId === TAKE,
+  )!.lineStock.slip.hostLine as string;
+  assert.equal(
+    refused(edit(outModel, retire('relations', 'relationId', hostLine)), TAKE),
+    'binding.mismatch ' + hostLine,
+  );
+  const returned = ns + 'entity.custom_dispatch_orders_lines_stock_return';
+  assert.equal(
+    refused(
+      edit(outModel, retire('entities', 'entityId', returned)),
+      TAKE,
+      'a retired return type',
+    ),
+    'entity.retired ' + returned,
+  );
+  // A preparation move that reads back another type.
+  const otherGet = ns + 'query.custom_source_requests_get';
+  assert.equal(
+    refused(
+      edit(inModel, (m) => {
+        find(
+          m,
+          'operations',
+          'operationId',
+          op('custom_arrivals_action_mark_ready'),
+        ).readBack.targetId = otherGet;
+      }),
+      RECEIVE,
+      'a preparation move reading back another type',
+    ),
+    'query.unbound ' + otherGet,
+    'a preparation read-back on another type was not refused as unbound',
+  );
+
   // Mismatched bindings.
   assert.equal(
     refused(
@@ -514,6 +553,7 @@ test('unrelated, missing, retired and mismatched bindings refuse instead of list
       'a draft running under the record permission',
     ),
     'permission.mismatch ' + p('custom_dispatch_orders_create'),
+    'a draft under the record permission was refused for another reason',
   );
   // A second put-back draft on the same return is ambiguous, never merged.
   assert.match(
@@ -536,6 +576,159 @@ test('unrelated, missing, retired and mismatched bindings refuse instead of list
     ),
     /^operation\.ambiguous /u,
   );
+  // The return needs its one put-back draft under the take's permission.
+  const putBack = op('custom_dispatch_orders_lines_stock_draft_put_back');
+  assert.equal(
+    refused(
+      edit(outModel, (m) => {
+        m.operations = (m.operations as Row[]).filter(
+          (o) => o.operationId !== putBack,
+        );
+      }),
+      TAKE,
+      'a removed put-back draft',
+    ),
+    'operation.missing ' + returned,
+  );
+  assert.equal(
+    refused(
+      edit(outModel, retire('operations', 'operationId', putBack)),
+      TAKE,
+      'a retired put-back draft',
+    ),
+    'operation.retired ' + putBack,
+  );
+  const slipCreate = p('custom_dispatch_orders_lines_stock_slip_create');
+  assert.equal(
+    refused(
+      edit(outModel, (m) => {
+        find(m, 'operations', 'operationId', putBack).permission.targetId =
+          slipCreate;
+      }),
+      TAKE,
+      'a put-back draft under another permission',
+    ),
+    'permission.mismatch ' + slipCreate,
+  );
+});
+
+test('a settlement list read under its own permission is listed and decided', () => {
+  for (const [model, action, queryLocal] of [
+    [outModel, TAKE, 'custom_dispatch_orders_lines_stock_slip_list'],
+    [outModel, TAKE, 'custom_dispatch_orders_lines_stock_slip_lines_list'],
+    [outModel, TAKE, 'custom_dispatch_orders_lines_stock_return_list'],
+    [inModel, RECEIVE, 'custom_arrivals_list'],
+    [inModel, RECEIVE, 'custom_arrivals_lines_list'],
+  ] as const) {
+    const before = listed(publishedStockAccess(model, action, []));
+    const queryId = ns + 'query.' + queryLocal;
+    const changed = structuredClone(model) as Row;
+    const query = (changed.queries as Row[]).find(
+      (q) => q.queryId === queryId,
+    )!;
+    const own = structuredClone(
+      (changed.permissions as Row[]).find(
+        (x) => x.permissionId === query.permission.targetId,
+      )!,
+    );
+    own.permissionId = p(queryLocal + '_read');
+    (changed.permissions as Row[]).push(own);
+    query.permission.targetId = own.permissionId;
+    const after = listed(publishedStockAccess(changed as Model, action, []));
+    const listedOwn = after.requirements.read.find(
+      (q) => q.permissionId === own.permissionId,
+    );
+    assert.deepEqual(
+      listedOwn?.because,
+      [queryId],
+      'a distinct settlement list permission was omitted',
+    );
+    const r = listed(
+      publishedStockAccess(changed as Model, action, allowAll(before)),
+    );
+    assert.deepEqual(
+      r.missing.read,
+      [own.permissionId],
+      'a distinct settlement list permission was not missing',
+    );
+    const denied = listed(
+      publishedStockAccess(changed as Model, action, [
+        ...allowAll(before),
+        {
+          permissionId: own.permissionId,
+          resourceId: listedOwn!.resourceId,
+          decision: 'DENY',
+          policyVersion: 'policy-1',
+        },
+      ]),
+    );
+    assert.deepEqual(
+      denied.missing.read,
+      [own.permissionId],
+      'a DENY on a distinct settlement list was allowed',
+    );
+  }
+});
+
+test('owner choices without a planning flow list the same access', () => {
+  for (const stock of [true, 'withCost'] as const) {
+    const model = normalized(outgoing(base, stock, 'Work orders'));
+    const action = ns + 'operation.custom_work_orders_lines_stock_draft_take';
+    assert.deepEqual(settledActions(model), []);
+    const r = listed(publishedStockAccess(model, action, []));
+    const swap = (list: string[]) =>
+      list.map((id) => id.replace('dispatch_orders', 'work_orders'));
+    const costs =
+      stock === 'withCost' ? costReads(model).map((c) => c.permissionId!) : [];
+    assert.deepEqual(
+      ids(r.requirements.read),
+      [...new Set([...swap(OUT_READ), ...costs])].sort(),
+      'flow-less outgoing reads differ',
+    );
+    assert.deepEqual(
+      ids(r.requirements.execute),
+      swap(OUT_EXECUTE),
+      'flow-less outgoing actions differ',
+    );
+    assert.deepEqual(
+      ids(r.requirements.return),
+      swap(OUT_RETURN),
+      'flow-less outgoing return actions differ',
+    );
+    assertProvenance(model, r);
+    // The record lines are reached only through the slip line's link, so
+    // their one read permission must be unambiguous.
+    const lines = ns + 'entity.custom_work_orders_lines';
+    const twin = structuredClone(
+      (model.queries as Row[]).find(
+        (q) => q.queryId === ns + 'query.custom_work_orders_lines_get',
+      )!,
+    );
+    twin.queryId = ns + 'query.custom_work_orders_lines_get_2';
+    twin.permission.targetId = p('custom_work_orders_read');
+    const ambiguous = structuredClone(model) as Row;
+    (ambiguous.queries as Row[]).push(twin);
+    assert.deepEqual(
+      publishedStockAccess(ambiguous as Model, action, []),
+      { status: 'refused', reason: 'read.ambiguous', nodeId: lines },
+      'an ambiguous record line read was listed',
+    );
+  }
+  const matched = normalized(incoming(base, 'receiveAgainstLines'));
+  assert.deepEqual(settledActions(matched), []);
+  const r = listed(publishedStockAccess(matched, RECEIVE, []));
+  assert.deepEqual(
+    ids(r.requirements.read),
+    IN_READ,
+    'flow-less incoming reads differ',
+  );
+  assert.deepEqual(
+    ids(r.requirements.execute),
+    IN_EXECUTE,
+    'flow-less incoming actions differ',
+  );
+  assert.equal('return' in r.requirements, false);
+  assertProvenance(matched, r);
 });
 
 test('removing each permission one by one reports exactly that one missing', () => {
