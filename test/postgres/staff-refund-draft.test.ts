@@ -287,7 +287,7 @@ test('a signed-in author saves a refund draft of a live customer credit only thr
         await (await offered()).draft.save(reviewed.draft.token),
         'saved',
       );
-      const after = await stored();
+      let after = await stored();
       assert.equal(after.length, patches.length + 1);
       const recorded = after.at(-1)!;
       assert.equal(recorded.channel, 'visualBuilder');
@@ -304,6 +304,116 @@ test('a signed-in author saves a refund draft of a live customer credit only thr
       const again = await offered();
       assert.equal(await again.draft.save(again.draft.token), 'reused');
       assert.deepEqual(await stored(), after);
+
+      // BUILDER-REFUND-SCREEN-1: the same refund through the signed-in
+      // Builder. Preview shows the terms and a save offer and writes nothing;
+      // an explicit save records it once and a retry reuses it.
+      const { visit, builder } = session;
+      const opened = await visit(builder);
+      assert.equal(opened.status, 200);
+      assert.match(opened.html, /<summary>New customer refund<\/summary>/u);
+      assert.ok(
+        opened.html.includes(`<option value="${credit}">Customer receipt · `),
+        'the Builder did not offer the readable customer credit',
+      );
+      const screen = (base: string, extra: Record<string, string> = {}) =>
+        new URLSearchParams({
+          _csrf: csrf(session.handle),
+          previewBase: base,
+          previewLabel: 'Screen refund',
+          previewRefundCredit: credit,
+          previewRefundPrefix: 'SR',
+          previewRefundApplication: 'Screen application',
+          ...extra,
+        });
+      const base = field(opened.html, 'previewBase');
+      const shown = await visit(builder, screen(base));
+      assert.equal(shown.status, 200, 'the Builder refused a refund preview');
+      assert.match(shown.html, /debits receivables and credits cash/u);
+      assert.match(shown.html, /<strong>Customer receipt<\/strong> credit/u);
+      assert.doesNotMatch(
+        shown.html,
+        /desired_state|changeSet|declareOpenItem|northstar\.ledger:role/u,
+        'the Builder exposed the refund change',
+      );
+      assert.doesNotMatch(shown.html, /name="previewReview"/u);
+      const token = field(shown.html, 'previewSave');
+      assert.deepEqual(await stored(), after, 'the refund screen saved early');
+      const escaped = await visit(
+        builder,
+        screen(base, { previewLabel: 'Refund <west>' }),
+      );
+      assert.equal(escaped.status, 200);
+      assert.match(escaped.html, /Refund &lt;west&gt;/u);
+      assert.doesNotMatch(
+        escaped.html,
+        /Refund <west>/u,
+        'the Builder rendered an unescaped refund name',
+      );
+      assert.equal(
+        (
+          await visit(
+            builder,
+            screen(base, {
+              previewReview: after.at(-1)!.patch_id + '.' + token,
+            }),
+          )
+        ).status,
+        400,
+        'the Builder accepted a refund with a review token',
+      );
+      assert.equal(
+        (
+          await visit(
+            builder,
+            screen(base, { previewRefundPrefix: 'SX', previewSave: token }),
+          )
+        ).status,
+        409,
+        'the Builder saved a refund with changed choices',
+      );
+      assert.deepEqual(await stored(), after);
+      const savedScreen = await visit(
+        builder,
+        screen(base, { previewSave: token }),
+      );
+      assert.equal(savedScreen.status, 200, 'the Builder refund save failed');
+      assert.match(savedScreen.html, /Draft saved for review/u);
+      const screenRows = await stored();
+      assert.equal(screenRows.length, after.length + 1);
+      const screenPatch = JSON.parse(screenRows.at(-1)!.payload);
+      assert.ok(
+        matchesCustomerCreditRefund(parent, screenPatch),
+        'the saved Builder refund would not pass staff review',
+      );
+      assert.match(screenRows.at(-1)!.payload, /Screen refund/u);
+      const retried = await visit(
+        builder,
+        screen(base, { previewSave: token }),
+      );
+      assert.equal(retried.status, 200, 'a refund save retry failed');
+      assert.match(retried.html, /Draft already saved/u);
+      assert.deepEqual(await stored(), screenRows, 'a retry saved twice');
+      assert.equal((await session.active()).release, paid.release);
+      assert.equal(await proposals(), submitted, 'the refund was submitted');
+      // Without a read of the credit, the Builder offers no refund.
+      await read('custom_customer_receipt_read', false);
+      const withheld = await visit(builder);
+      assert.equal(withheld.status, 200);
+      assert.doesNotMatch(
+        withheld.html,
+        /previewRefundCredit/u,
+        'the Builder offered a refund of an unreadable credit',
+      );
+      const refused = await visit(
+        builder,
+        screen(field(withheld.html, 'previewBase')),
+      );
+      assert.equal(refused.status, 422);
+      assert.doesNotMatch(refused.html, /name="previewSave"/u);
+      await read('custom_customer_receipt_read', true);
+      assert.deepEqual(await stored(), screenRows);
+      after = screenRows;
 
       // The draft service repeats the author check: a preview held across a
       // revoked author grant cannot save, and a new request sees nothing.
