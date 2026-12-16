@@ -6,7 +6,6 @@ import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composi
 import { reviewReceiptIssue } from '../../packages/postgres-provider/src/receipt-issue-review.js';
 import { stageReceiptIssue } from '../../packages/postgres-provider/src/receipt-issue-stage.js';
 import { recheckStoredPayable } from '../../packages/postgres-provider/src/stored-charge-preview.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { lowerQueryPredicate } from '../../packages/compiler/src/predicate-lowering.js';
 import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
@@ -1853,7 +1852,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         /<form[^>]*>(?:(?!<\/form>).)*name="confirmationGrant"(?:(?!<\/form>).)*<\/form>/su.exec(
           voided.html,
         )?.[0];
-      assert.ok(voidForm, voided.html.slice(0, 1500));
+      assert.ok(voidForm, 'missing void confirmation form');
       const fields = new URLSearchParams();
       for (const input of voidForm.matchAll(/<input[^>]*>/gu)) {
         const field = /name="([^"]+)"/u.exec(input[0])?.[1];
@@ -2062,20 +2061,15 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         [{ owed: '0' }],
         'the void left a payable balance',
       );
-      // A retry of the same approved void replays its one result; a new void
-      // of the void bill refuses. Neither changes the books.
-      const approvedVoid = {
-        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-        operationId: voidOperation.operation,
-        input: { recordId: parts.bill, expectedRevision: 2, arguments: {} },
-        confirmationGrant: fields.get('confirmationGrant')!,
-        idempotencyKey: fields.get('idempotencyKey')!,
-      } as const;
-      const replayed = await gateway.invoke(approvedVoid);
-      assert.deepEqual(
-        (await gateway.invoke(approvedVoid)).trust,
-        replayed.trust,
-        'a retried void did not replay its result',
+      // Retry through the same signed-in form that issued the approval.
+      // A new request for the voided bill must still refuse.
+      const replayed = await visit(detail(parts.bill), fields);
+      assert.equal(
+        replayed.status,
+        sentVoid.status,
+        'a retried void did not replay its result: ' +
+          (replayed.html.match(/data-diagnostic-code="([^"]+)"/u)?.[1] ??
+            replayed.status),
       );
       await assert.rejects(
         async () => gateway.invoke(await voidRequest(3)),
