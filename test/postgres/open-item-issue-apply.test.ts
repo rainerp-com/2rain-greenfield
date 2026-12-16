@@ -1730,7 +1730,7 @@ test(
                 // An issued target is no longer reviewed for issue.
                 await assert.rejects(
                   review(target, { source: source.recordId }),
-                  /openItem\.(notDraft|recordChanged|notOpen)/u,
+                  /^Error: openItem\.unavailable$/u,
                 );
                 // One issue entry, on the target only.
                 assert.equal(after.target.entries, 1);
