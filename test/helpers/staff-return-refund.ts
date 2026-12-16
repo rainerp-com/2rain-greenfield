@@ -399,8 +399,12 @@ export async function refundReturnedSale(
   await settled();
 
   // ---- 4. The payment cannot be refunded twice.
+  const cent = await draftRefund('0.01');
+  const centDraft = await refundRow(cent);
+  assert.equal(centDraft.length, 1);
+  assert.equal(centDraft[0].number, null);
   await assert.rejects(
-    reviewRefund(over, randomUUID()),
+    reviewRefund(cent, randomUUID()),
     /openItem\.(exceedsBalance|sourceNotOpen)/u,
     'a settled payment was reviewed for a second refund',
   );
@@ -421,6 +425,7 @@ export async function refundReturnedSale(
     'the payment was refunded twice',
   );
   await settled();
+  assert.deepEqual(await refundRow(cent), centDraft);
 
   // ---- 5. The payment stays recorded as received; no stock moved.
   const final = await ledger();

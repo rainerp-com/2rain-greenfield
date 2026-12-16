@@ -508,8 +508,7 @@ export async function settleRefund(
     1,
     'the credit and the payout used different receivable accounts',
   );
-  // A settled refund takes no more of the credit, and the CAD 50.01 draft
-  // still refuses at review against what the credit has left.
+  // A settled refund takes no more of the credit.
   const allocate = (
     id: string,
     amount: string,
@@ -527,11 +526,20 @@ export async function settleRefund(
     /openItem\./u,
     'a settled refund took more credit',
   );
+  // This amount fits the original credit but exceeds its remaining balance.
+  const overRemaining = await create(
+    refundType,
+    { name: 'Above the remaining balance', ...terms, amount: '20.01' },
+    { customer },
+  );
+  const remainingDraft = await header(refundType, overRemaining);
+  assert.equal(remainingDraft.number, null);
   await assert.rejects(
-    reviewRefund(over, randomUUID()),
+    reviewRefund(overRemaining, randomUUID()),
     /openItem\.exceedsBalance/u,
     'a second refund above the credit left was reviewed',
   );
+  assert.deepEqual(await header(refundType, overRemaining), remainingDraft);
   await check(
     '20',
     'partially_settled',
@@ -594,11 +602,49 @@ export async function settleRefund(
       refundRevision + 1,
     );
   }
+  // The separate application operation still works on a reopened payout.
+  const reappliedId = randomUUID();
+  const reapply = await allocate(reappliedId, '30', creditRow.revision + 2);
+  const reapplied = await invoke(reapply);
+  expected.push({ id: reappliedId, credit, refund, amount: '30' });
+  await check(
+    '20',
+    'partially_settled',
+    creditRow.revision + 3,
+    '0',
+    'settled',
+    refundRevision + 2,
+  );
+  assert.deepEqual((await invoke(reapply)).trust, reapplied.trust);
+  await check(
+    '20',
+    'partially_settled',
+    creditRow.revision + 3,
+    '0',
+    'settled',
+    refundRevision + 2,
+  );
+  await invoke(
+    await request(application + '_archive', {
+      recordId: credit,
+      expectedRevision: creditRow.revision + 3,
+      arguments: { applicationIds: [reappliedId] },
+    }),
+  );
+  expected.length = 0;
+  await check(
+    '50',
+    'open',
+    creditRow.revision + 4,
+    '30',
+    'open',
+    refundRevision + 3,
+  );
   // ...then void the payout, which mirrors its journal.
   await invoke(
     await request(refundType + '_action_void', {
       recordId: refund,
-      expectedRevision: refundRevision + 1,
+      expectedRevision: refundRevision + 3,
       arguments: {},
     }),
   );
