@@ -1,6 +1,6 @@
 diff --git a/test/helpers/staff-books-form.ts b/test/helpers/staff-books-form.ts
 new file mode 100644
-index 000000000..9d083b6c7
+index 000000000..6604d9413
 --- /dev/null
 +++ b/test/helpers/staff-books-form.ts
 @@ -0,0 +1,155 @@
@@ -106,9 +106,10 @@ index 000000000..9d083b6c7
 +
 +  /**
 +   * Runs `actionId` on `company`'s page with `values` typed into its
-+   * rendered inputs (keyed by the input's local name, as declared in the
-+   * workspace). Returns the confirmed page and the exact confirm form, so a
-+   * caller can send it again.
++   * rendered inputs, keyed by each input's declared local id (the part after
++   * `northstar.app:input.`, as packages/domain/src/bookkeeping/workspace.ts
++   * declares it). Returns the confirmed page and the exact confirm form, so
++   * a caller can send it again.
 +   */
 +  const run = async (
 +    company: string,
@@ -132,11 +133,10 @@ index 000000000..9d083b6c7
 +    );
 +    const entry = await visit(page(company), fieldsOf(start));
 +    assert.equal(entry.status, 200, 'the task did not open');
-+    const local = actionId.slice((NS + 'action.').length);
 +    const inputs = formWith(entry.html, 'name="taskToken"');
 +    const typed = fieldsOf(inputs);
 +    for (const [name, value] of Object.entries(values)) {
-+      const inputId = NS + 'input.' + local + '_' + name;
++      const inputId = NS + 'input.' + name;
 +      assert.ok(
 +        inputs.includes(`name="${inputId}"`),
 +        'the task does not render the input ' + inputId,
@@ -160,7 +160,7 @@ index 000000000..9d083b6c7
 +  return { page, run, resend };
 +}
 diff --git a/test/postgres/staff-books-start.test.ts b/test/postgres/staff-books-start.test.ts
-index d357e5410..e4a825ee8 100644
+index d357e5410..a5c353a9d 100644
 --- a/test/postgres/staff-books-start.test.ts
 +++ b/test/postgres/staff-books-start.test.ts
 @@ -27,6 +27,11 @@ import {
@@ -188,8 +188,8 @@ index d357e5410..e4a825ee8 100644
 +      // here. Without the ledger grant the page refuses and stores nothing.
 +      const form = staffBooksForm(f, handle);
 +      const pageRefused = await form.run(f.company, BOOKS_START_ACTION, {
-+        date: '2026-02-01',
-+        prior: '2026-01-01',
++        bookkeeping_books_start_date: '2026-02-01',
++        bookkeeping_books_start_prior: '2026-01-01',
 +      });
 +      assert.match(
 +        pageRefused.confirmed.html,
@@ -233,8 +233,8 @@ index d357e5410..e4a825ee8 100644
 +        // Set books start: a change from the stored start, typed as the
 +        // page asks (the current books start, then the new one).
 +        const moved = await form.run(f.company, BOOKS_START_ACTION, {
-+          date: '2026-02-01',
-+          prior: '2026-01-01',
++          bookkeeping_books_start_date: '2026-02-01',
++          bookkeeping_books_start_prior: '2026-01-01',
 +        });
 +        done(moved.confirmed, 'set books start');
 +        const afterStart = await storedBooks(pool, realm, f.company);
@@ -265,12 +265,12 @@ index d357e5410..e4a825ee8 100644
 +
 +        // Put account: a new code, with an owner-entered kind and name.
 +        const put = await form.run(f.company, ACCOUNT_PUT_ACTION, {
-+          code: '1330',
-+          kind: 'inventory_asset',
-+          label: 'Goods in transit',
-+          active: 'yes',
-+          prior_label: '',
-+          prior_active: '',
++          bookkeeping_account_put_code: '1330',
++          bookkeeping_account_put_kind: 'inventory_asset',
++          bookkeeping_account_put_label: 'Goods in transit',
++          bookkeeping_account_put_active: 'yes',
++          bookkeeping_account_put_prior_label: '',
++          bookkeeping_account_put_prior_active: '',
 +        });
 +        done(put.confirmed, 'put account');
 +        const afterPut = await storedBooks(pool, realm, f.company);
