@@ -50,9 +50,9 @@ on:
         required: false
         default: ''
       mode:
-        description: controls runs the expected-red controls; snapshots regenerates the schema snapshots and uploads them; files runs only the test files named in `files`
+        description: controls runs the expected-red controls; snapshots regenerates the schema snapshots and uploads them; files runs named tests; preflight checks a full SHA
         type: choice
-        options: [controls, snapshots, files]
+        options: [controls, snapshots, files, preflight]
         default: controls
 
 permissions:
@@ -73,6 +73,43 @@ defaults:
     shell: bash
 
 jobs:
+  preflight:
+    name: Check the proposed commit before full CI
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'preflight'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Require an immutable commit
+        env:
+          EXPECTED: ${{ inputs.ref }}
+        run: '[[ "$EXPECTED" =~ ^[0-9a-f]{40}$ ]]'
+      - name: Check out the commit under test
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the checkout and identify the comparison base
+        env:
+          EXPECTED: ${{ inputs.ref }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          echo "Preflight commit $(git rev-parse HEAD)"
+          echo "Comparison base $(git merge-base origin/main HEAD)"
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Run the repository preflight
+        env:
+          PREFLIGHT_CONCURRENCY: '2'
+          NODE_OPTIONS: --max-old-space-size=5380
+        run: node scripts/preflight.mjs
+
   select-controls:
     name: Select expected-red controls
     if: >-
