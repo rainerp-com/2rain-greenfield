@@ -6,6 +6,7 @@ import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composi
 import { reviewReceiptIssue } from '../../packages/postgres-provider/src/receipt-issue-review.js';
 import { stageReceiptIssue } from '../../packages/postgres-provider/src/receipt-issue-stage.js';
 import { recheckStoredPayable } from '../../packages/postgres-provider/src/stored-charge-preview.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { lowerQueryPredicate } from '../../packages/compiler/src/predicate-lowering.js';
 import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
@@ -1831,10 +1832,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         [{ consumed: 0 }],
         'a refused confirmation kept its grant',
       );
-      // BC-2: the approved void of the claimed bill. Observed limit: this
-      // released void's staff confirmation form is refused as stale
-      // (OPERATION_CONFIRMATION_STALE) before execution; the published void
-      // operation runs through the staff session's operation gateway below.
+      // Confirm the published void using the actual signed-in form.
       await grant(voidOperation.permission);
       const voidOf = (extra: Record<string, string> = {}) =>
         visit(
@@ -1848,29 +1846,32 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
             ...extra,
           }),
         );
-      let voided = await voidOf();
-      if (/name="confirmationGrant"/u.test(voided.html)) {
-        // Submit the confirmation form exactly as rendered.
-        const form =
-          /<form[^>]*>(?:(?!<\/form>).)*name="confirmationGrant"(?:(?!<\/form>).)*<\/form>/su.exec(
-            voided.html,
-          )?.[0];
-        assert.ok(form, voided.html.slice(0, 1500));
-        const fields = new URLSearchParams();
-        for (const input of form.matchAll(/<input[^>]*>/gu)) {
-          const field = /name="([^"]+)"/u.exec(input[0])?.[1];
-          const value = /value="([^"]*)"/u.exec(input[0])?.[1];
-          if (field !== undefined && value !== undefined)
-            fields.set(
-              field,
-              value.replaceAll('&amp;', '&').replaceAll('&quot;', '"'),
-            );
-        }
-        voided = await visit(detail(parts.bill), fields);
+      const voided = await voidOf();
+      assert.equal(voided.status, 200, 'the void did not offer confirmation');
+      // Submit the confirmation form exactly as rendered.
+      const form =
+        /<form[^>]*>(?:(?!<\/form>).)*name="confirmationGrant"(?:(?!<\/form>).)*<\/form>/su.exec(
+          voided.html,
+        )?.[0];
+      assert.ok(form, voided.html.slice(0, 1500));
+      const fields = new URLSearchParams();
+      for (const input of form.matchAll(/<input[^>]*>/gu)) {
+        const field = /name="([^"]+)"/u.exec(input[0])?.[1];
+        const value = /value="([^"]*)"/u.exec(input[0])?.[1];
+        if (field !== undefined && value !== undefined)
+          fields.set(
+            field,
+            value.replaceAll('&amp;', '&').replaceAll('&quot;', '"'),
+          );
       }
-      assert.equal(voided.status, 422, 'voided a claimed bill');
+      assert.equal(fields.get('recordId'), parts.bill);
+      assert.equal(fields.get('expectedRevision'), '2');
+      const altered = new URLSearchParams(fields);
+      altered.set('expectedRevision', '1');
+      const staleVoid = await visit(detail(parts.bill), altered);
+      assert.equal(staleVoid.status, 422, 'the changed void was accepted');
       assert.match(
-        voided.html,
+        staleVoid.html,
         /data-diagnostic-code="OPERATION_CONFIRMATION_STALE"/u,
       );
       const gateway = await staffBillingCommands(f, handle);
@@ -1891,8 +1892,13 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         { entries: 2, claims: 1, settlements: 2, issues: 1 },
         'a stale void changed the books',
       );
-      const approvedVoid = await voidRequest(2);
-      const voidResult = await gateway.invoke(approvedVoid);
+      const sentVoid = await visit(detail(parts.bill), fields);
+      assert.ok(
+        sentVoid.status < 400,
+        'the unchanged void form failed: ' +
+          (sentVoid.html.match(/data-diagnostic-code="([^"]+)"/u)?.[1] ??
+            sentVoid.status),
+      );
       const voidBooks = {
         entries: 3,
         claims: 2,
@@ -2058,9 +2064,17 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       );
       // A retry of the same approved void replays its one result; a new void
       // of the void bill refuses. Neither changes the books.
+      const approvedVoid = {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        operationId: voidOperation.operation,
+        input: { recordId: parts.bill, expectedRevision: 2, arguments: {} },
+        confirmationGrant: fields.get('confirmationGrant')!,
+        idempotencyKey: fields.get('idempotencyKey')!,
+      } as const;
+      const replayed = await gateway.invoke(approvedVoid);
       assert.deepEqual(
         (await gateway.invoke(approvedVoid)).trust,
-        voidResult.trust,
+        replayed.trust,
         'a retried void did not replay its result',
       );
       await assert.rejects(
