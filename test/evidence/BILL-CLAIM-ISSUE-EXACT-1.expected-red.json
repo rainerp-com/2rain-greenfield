@@ -5,9 +5,9 @@
     {
       "name": "exact-full-quantity",
       "file": "db/migrations/0181_bill_issue_exact.sql",
-      "claim": "A bill clears a receipt only when it takes all of its open quantity.",
-      "original": "OR grp.billed<>grp.open_quantity OR grp.cents<>grp.open_minor",
-      "replacement": "OR grp.cents<>grp.open_minor",
+      "claim": "A bill clears a receipt only when it takes all of its open quantity and cost.",
+      "original": "\n       OR grp.billed<>grp.open_quantity OR grp.cents<>grp.open_minor THEN",
+      "replacement": " THEN",
       "test": {
         "files": ["test/postgres/staff-receipt-payable.test.ts"],
         "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
