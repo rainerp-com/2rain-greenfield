@@ -19,6 +19,7 @@ import { field } from '../helpers/staff-preview-client.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
 import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
+import { staffReceiptPayment } from '../helpers/staff-receipt-payment.js';
 
 test('a signed-in owner publishes a payable against an existing priced receipt', async () => {
   const ns = 'northstar.app:';
@@ -1830,11 +1831,10 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         [{ consumed: 0 }],
         'a refused confirmation kept its grant',
       );
-      // Until BC-2 adds the void claim, a claimed bill must not be voided.
-      // Observed limit: this released void's staff confirmation is refused as
-      // stale (OPERATION_CONFIRMATION_STALE) before execution, so it does not
-      // reach platform.open_item_post's billClaim.voidUnavailable refusal or
-      // the writer's claim requirement; it proves only that the books stay put.
+      // BC-2: the approved void of the claimed bill. Observed limit: this
+      // released void's staff confirmation form is refused as stale
+      // (OPERATION_CONFIRMATION_STALE) before execution; the published void
+      // operation runs through the staff session's operation gateway below.
       await grant(voidOperation.permission);
       const voidOf = (extra: Record<string, string> = {}) =>
         visit(
@@ -1869,27 +1869,209 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         voided = await visit(detail(parts.bill), fields);
       }
       assert.equal(voided.status, 422, 'voided a claimed bill');
-      // The form's void mints no open-item approval grant, so it never reaches
-      // the post. The published void operation itself, through the staff
-      // session's operation gateway (as staff-applied-receipt does), reaches
-      // platform.open_item_post and is refused by billClaim.voidUnavailable.
+      assert.match(
+        voided.html,
+        /data-diagnostic-code="OPERATION_CONFIRMATION_STALE"/u,
+      );
       const gateway = await staffBillingCommands(f, handle);
+      const voidRequest = (expectedRevision: number) =>
+        gateway.request(name + '_action_void', {
+          recordId: parts.bill,
+          expectedRevision,
+          arguments: {},
+        });
+      // A void approved against an earlier revision refuses whole.
       await assert.rejects(
-        async () =>
-          gateway.invoke(
-            await gateway.request(name + '_action_void', {
-              recordId: parts.bill,
-              expectedRevision: 2,
-              arguments: {},
-            }),
-          ),
-        /billClaim\.voidUnavailable/u,
-        'a claimed bill reached the void writer',
+        async () => gateway.invoke(await voidRequest(1)),
+        /openItem\.recordChanged/u,
+        'voided a bill from a stale revision',
       );
       assert.deepEqual(
         await counts(),
         { entries: 2, claims: 1, settlements: 2, issues: 1 },
-        'a void of a claimed bill changed the books',
+        'a stale void changed the books',
+      );
+      const approvedVoid = await voidRequest(2);
+      const voidResult = await gateway.invoke(approvedVoid);
+      const voidBooks = {
+        entries: 3,
+        claims: 2,
+        settlements: 4,
+        issues: 2,
+      };
+      assert.deepEqual(await counts(), voidBooks, 'the void did not post once');
+      // The void entry mirrors every issue line on the same account.
+      const journal = async (reason: string) =>
+        (
+          await pool.query(
+            `SELECT x.entry_id::text AS entry,l.line_number::int AS n,l.account_id::text AS account,
+               l.role_id AS role,l.side,l.amount::text AS amount
+             FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
+             WHERE (x.tenant_id,x.environment_id,x.company_id,x.record_id,x.reason_code)=($1,$2,$3,$4,$5)
+             ORDER BY l.line_number`,
+            [tenantId, environmentId, f.company, parts.bill, reason],
+          )
+        ).rows;
+      const issueLines = await journal('openItem.issue');
+      const reversed = await journal('openItem.void');
+      assert.equal(issueLines.length, 2);
+      assert.deepEqual(
+        reversed.map((l) => [l.n, l.account, l.role, l.side, l.amount]),
+        issueLines.map((l) => [
+          l.n,
+          l.account,
+          l.role,
+          l.side === 'D' ? 'C' : 'D',
+          l.amount,
+        ]),
+        'the void is not the exact mirror of the issue entry',
+      );
+      assert.ok(
+        reversed.some(
+          (l) =>
+            l.account === clearing.clearing_account_id &&
+            l.side === 'C' &&
+            l.amount === '2000',
+        ),
+        'the void did not restore the receipt clearing credit',
+      );
+      // Each issue allocation is negated once, under the void's own claim.
+      const allocations = (
+        await pool.query(
+          `SELECT c.reason_code AS reason,c.original_entry_id::text AS original,s.settlement_id::text AS id,
+             s.reversal_of::text AS undoes,s.bill_line_id::text AS line,s.movement_id::text AS movement,
+             s.quantity::text,s.clearing_minor::text AS clearing,s.line_cost_minor::text AS cost,
+             s.price_variance_minor::text AS price,s.tax_variance_minor::text AS tax
+           FROM platform.bill_clearing_settlements s JOIN platform.bill_clearing_claims c
+             USING (tenant_id,environment_id,company_id,claim_id)
+           WHERE (s.tenant_id,s.environment_id,s.company_id)=($1,$2,$3)
+           ORDER BY c.reason_code,s.bill_line_id`,
+          [tenantId, environmentId, f.company],
+        )
+      ).rows;
+      const issueRows = allocations.filter(
+        (a) => a.reason === 'openItem.issue',
+      );
+      const voidRows = allocations.filter((a) => a.reason === 'openItem.void');
+      assert.deepEqual(
+        voidRows.map((a) => [
+          a.original,
+          a.undoes,
+          a.line,
+          a.movement,
+          a.quantity,
+          a.clearing,
+          a.cost,
+          a.price,
+          a.tax,
+        ]),
+        issueRows.map((a) => [
+          issueLines[0]!.entry,
+          a.id,
+          a.line,
+          a.movement,
+          '-' + a.quantity,
+          '-' + a.clearing,
+          '-' + a.cost,
+          '0',
+          '0',
+        ]),
+        'the void did not negate each issue allocation exactly once',
+      );
+      const byLine = (a: string[], b: string[]) => (a[0]! < b[0]! ? -1 : 1);
+      assert.deepEqual(
+        issueRows.map((a) => [a.line, a.quantity, a.clearing]).sort(byLine),
+        [0, 1]
+          .map((i) => [
+            parts.idsForLines[i]!,
+            ['2', '3'][i]!,
+            ['800', '1200'][i]!,
+          ])
+          .sort(byLine),
+        'the void changed the original allocations',
+      );
+      const voidDb = await pool.connect();
+      try {
+        await voidDb.query('BEGIN');
+        await voidDb.query(
+          `SELECT set_config('north_star.tenant_id',$1,true),
+            set_config('north_star.environment_id',$2,true)`,
+          [tenantId, environmentId],
+        );
+        // The receipt is open for billing again, in full.
+        assert.deepEqual(
+          (
+            await voidDb.query(
+              `SELECT trim_scale(open_quantity)::text AS units,open_minor::text AS cents
+               FROM north_star_internal.bill_lock_receipts($1,'CAD',ARRAY[$2::uuid])`,
+              [f.company, clearing.movement_id],
+            )
+          ).rows,
+          [{ units: '5', cents: '2000' }],
+          'the void did not release the receipt',
+        );
+        // Each journal line is explained once: the payable and clearing
+        // reconcile and nothing is netted twice.
+        assert.deepEqual(
+          (
+            await voidDb.query(
+              `SELECT ledger_minor::text AS ledger,billed_minor::text AS billed,netted_minor::text AS netted,
+                 settled_minor::text AS settled,unbilled_minor::text AS unbilled,difference::text,
+                 unmatched_count::text AS unmatched
+               FROM north_star_internal.bill_clearing_reconcile($1) WHERE account_id=$2 AND currency_code='CAD'`,
+              [f.company, clearing.clearing_account_id],
+            )
+          ).rows,
+          [
+            {
+              ledger: '2000',
+              billed: '0',
+              netted: '0',
+              settled: '0',
+              unbilled: '2000',
+              difference: '0',
+              unmatched: '0',
+            },
+          ],
+          'the voided bill does not reconcile',
+        );
+      } finally {
+        try {
+          await voidDb.query('ROLLBACK');
+        } finally {
+          voidDb.release();
+        }
+      }
+      // The payable is void with nothing owed; its original records remain.
+      assert.deepEqual(
+        (
+          await pool.query(
+            `SELECT sum(CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END)::text AS owed
+             FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
+             WHERE (x.tenant_id,x.environment_id,x.company_id,x.record_id)=($1,$2,$3,$4)
+               AND l.role_id='northstar.ledger:role.payable'`,
+            [tenantId, environmentId, f.company, parts.bill],
+          )
+        ).rows,
+        [{ owed: '0' }],
+        'the void left a payable balance',
+      );
+      // A retry of the same approved void replays its one result; a new void
+      // of the void bill refuses. Neither changes the books.
+      assert.deepEqual(
+        (await gateway.invoke(approvedVoid)).trust,
+        voidResult.trust,
+        'a retried void did not replay its result',
+      );
+      await assert.rejects(
+        async () => gateway.invoke(await voidRequest(3)),
+        /openItem\.notOpen/u,
+        'voided the bill twice',
+      );
+      assert.deepEqual(
+        await counts(),
+        voidBooks,
+        'a repeated void changed the books',
       );
       // A published bill is a design target, even while a particular
       // stock bill remains unposted. Do not create a second bill type.
@@ -2008,9 +2190,10 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
             [tenantId, environmentId, f.company],
           )
         ).rows[0].n,
-        2,
+        3,
         'publishing a payment posted money',
       );
+      await staffReceiptPayment(f, session, supplier, parent);
     },
     {
       drafts: true,
