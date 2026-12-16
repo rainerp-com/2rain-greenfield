@@ -8,6 +8,7 @@ import {
   isOpenItemIssue,
   isOpenItemCarryIn,
   isOpenItemIssueApply,
+  isOpenItemTargetIssue,
   OPEN_ITEM_APPLY_CAPABILITY,
   OPEN_ITEM_EVENT_SCHEMA_VERSION,
   OPEN_ITEM_ISSUE_CAPABILITY,
@@ -17,6 +18,7 @@ import {
   type OpenItemLedger,
   type OpenItemOperationBinding,
   type OpenItemTypeBinding,
+  type TARGET_ISSUE_BINDING_VERSION,
 } from '../../canonical-model/src/open-item.js';
 import {
   lineExemptions,
@@ -309,6 +311,15 @@ interface Prepared {
   }[];
   /** An unapply's application lines, by record ID. */
   readonly unapplied: readonly string[];
+  /**
+   * OPEN-ITEM-TARGET-EXECUTE-1: a target issue's one bound, existing posted
+   * source and the revision the person reviewed. Absent for every other
+   * binding.
+   */
+  readonly source?: {
+    readonly recordId: string;
+    readonly expectedRevision: number;
+  };
 }
 
 interface Change {
@@ -347,7 +358,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       // OO-2a: the carry-in binding is declared; its executor is OO-2b's.
       isOpenItemCarryIn(binding) ||
       (this.kind === 'issue'
-        ? !isOpenItemIssue(binding) && !isOpenItemIssueApply(binding)
+        ? !isOpenItemIssue(binding) &&
+          !isOpenItemIssueApply(binding) &&
+          !isOpenItemTargetIssue(binding)
         : binding.bindingVersion !== VERSION[this.kind]) ||
       request.definition.effect.capability.targetId !== this.capabilityId ||
       request.readBackDefinition.queryType !== 'get' ||
@@ -368,6 +381,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const recordId = input.recordId;
     let applications: Prepared['applications'] = [];
     let unapplied: readonly string[] = [];
+    let sourceEnd: Prepared['source'];
     let source: OpenItemTypeBinding;
     let readBackEntityId: string;
     if (binding.bindingVersion === 'openItem.void/v1') {
@@ -426,6 +440,62 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           amount: args.total,
         }),
       ];
+      source = issue.item;
+      readBackEntityId = issue.item.entityId;
+    } else if (isOpenItemTargetIssue(binding)) {
+      // OPEN-ITEM-TARGET-EXECUTE-1: the target's own reviewed issue
+      // arguments (always posted: the posting digest is required) plus the
+      // one existing source whose credit pays the target's whole total. The
+      // total is the review's canonical spelling, so the apply leg's amount
+      // is fixed by the bytes the person confirmed.
+      const issue = binding.issue;
+      const lines = issue.item.lines !== undefined;
+      const application = args.application;
+      const total = units(args.total, issue.item.scale);
+      if (
+        Object.keys(args).some(
+          (key) =>
+            ![
+              'total',
+              'application',
+              'postingDigest',
+              ...(lines ? ['lineSetDigest'] : []),
+            ].includes(key),
+        ) ||
+        typeof args.total !== 'string' ||
+        !AMOUNT.test(args.total) ||
+        total === null ||
+        total <= 0n ||
+        decimal(total, issue.item.scale) !== args.total ||
+        typeof args.postingDigest !== 'string' ||
+        !DIGEST.test(args.postingDigest) ||
+        (lines &&
+          (typeof args.lineSetDigest !== 'string' ||
+            !DIGEST.test(args.lineSetDigest))) ||
+        !object(application) ||
+        Object.keys(application).length !== 3 ||
+        typeof application.applicationId !== 'string' ||
+        !UUID.test(application.applicationId) ||
+        typeof application.source !== 'string' ||
+        !UUID.test(application.source) ||
+        application.source === recordId ||
+        typeof application.sourceRevision !== 'number' ||
+        !Number.isSafeInteger(application.sourceRevision) ||
+        application.sourceRevision < 1
+      )
+        return refused();
+      this.#targetIssueAuthority();
+      applications = [
+        Object.freeze({
+          applicationId: application.applicationId,
+          target: recordId,
+          amount: args.total,
+        }),
+      ];
+      sourceEnd = Object.freeze({
+        recordId: application.source,
+        expectedRevision: application.sourceRevision,
+      });
       source = issue.item;
       readBackEntityId = issue.item.entityId;
     } else if (isOpenItemIssue(binding)) {
@@ -492,12 +562,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // Amendment 4 at run time too: amounts move within one direction, from
     // a credit-side item to a debit-side one. Decided on the binding alone,
     // before any record is read; the combined binding's apply leg included.
-    const moved = isOpenItemIssueApply(binding)
-      ? binding.apply
-      : binding.bindingVersion === 'openItem.apply/v1' ||
-          binding.bindingVersion === 'openItem.unapply/v1'
-        ? binding
-        : undefined;
+    const moved =
+      isOpenItemIssueApply(binding) || isOpenItemTargetIssue(binding)
+        ? binding.apply
+        : binding.bindingVersion === 'openItem.apply/v1' ||
+            binding.bindingVersion === 'openItem.unapply/v1'
+          ? binding
+          : undefined;
     if (
       moved &&
       (moved.source.direction !== moved.target.direction ||
@@ -580,6 +651,18 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             if (targets.some((value) => value !== owner[0]))
               return refused('openItem.companyMismatch');
           }
+          if (isOpenItemTargetIssue(binding) && sourceEnd) {
+            // OPEN-ITEM-TARGET-EXECUTE-1: the bound source is live in the
+            // target's stored company. Its state, revision, counterparty,
+            // currency and balance are re-checked under the row locks.
+            const sources = await stored(
+              this.#storage.item(binding.apply.source),
+              [sourceEnd.recordId],
+            );
+            if (sources.length !== 1) return refused('openItem.recordMissing');
+            if (sources[0] !== owner[0])
+              return refused('openItem.companyMismatch');
+          }
           return owner[0]!;
         });
         if (typeof resolved === 'string') return resolved;
@@ -637,6 +720,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         arguments: args,
         applications,
         unapplied,
+        ...(sourceEnd ? { source: sourceEnd } : {}),
       }),
     );
     return authorization;
@@ -655,6 +739,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       prepared.request.view !== request.view
     )
       return refused();
+    // OPEN-ITEM-TARGET-EXECUTE-1: refused again before any attestation.
+    if (isOpenItemTargetIssue(prepared.binding)) this.#targetIssueAuthority();
     // The person's confirmation: the gateway grant, verified here and
     // attested for the core, which consumes it first in the transaction.
     const grant = this.context.verifyConfirmation?.(
@@ -703,7 +789,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             },
           },
         }
-      : undefined;
+      : isOpenItemTargetIssue(binding)
+        ? {
+            // OPEN-ITEM-TARGET-EXECUTE-1: the apply leg names the bound
+            // source at its reviewed revision and the one line paying the
+            // issued target its whole total, under the same operation.
+            grant: applyLegGrant(grant),
+            input: {
+              recordId: (prepared.source ?? refused()).recordId,
+              expectedRevision: (prepared.source ?? refused()).expectedRevision,
+              arguments: {
+                lines: prepared.applications.map((line) => ({ ...line })),
+              },
+            },
+          }
+        : undefined;
     if (leg)
       await this.context.approvalPool.query(
         'SELECT platform.open_item_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
@@ -722,12 +822,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           request.channel,
         ],
       );
-    const recordType = isOpenItemIssueApply(binding)
-      ? binding.issue.item.entityId
-      : isOpenItemIssue(binding) ||
-          binding.bindingVersion === 'openItem.void/v1'
-        ? binding.item.entityId
-        : binding.source.entityId;
+    const recordType =
+      isOpenItemIssueApply(binding) || isOpenItemTargetIssue(binding)
+        ? binding.issue.item.entityId
+        : isOpenItemIssue(binding) ||
+            binding.bindingVersion === 'openItem.void/v1'
+          ? binding.item.entityId
+          : binding.source.entityId;
     const trust = await new PostgresTrustService(
       this.context.pool,
     ).executeIdempotentAcceptedMutation<{
@@ -805,8 +906,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               grant,
               moves,
             )
-          : isOpenItemIssue(binding)
-            ? await this.#issue(
+          : isOpenItemTargetIssue(binding)
+            ? await this.#issueTarget(
                 client,
                 request,
                 prepared,
@@ -814,24 +915,33 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 grant,
                 moves,
               )
-            : binding.bindingVersion === 'openItem.apply/v1'
-              ? await this.#apply(client, request, prepared, binding, moves)
-              : binding.bindingVersion === 'openItem.void/v1'
-                ? await this.#void(
-                    client,
-                    request,
-                    prepared,
-                    binding,
-                    grant,
-                    moves,
-                  )
-                : await this.#unapply(
-                    client,
-                    request,
-                    prepared,
-                    binding,
-                    moves,
-                  );
+            : isOpenItemIssue(binding)
+              ? await this.#issue(
+                  client,
+                  request,
+                  prepared,
+                  binding,
+                  grant,
+                  moves,
+                )
+              : binding.bindingVersion === 'openItem.apply/v1'
+                ? await this.#apply(client, request, prepared, binding, moves)
+                : binding.bindingVersion === 'openItem.void/v1'
+                  ? await this.#void(
+                      client,
+                      request,
+                      prepared,
+                      binding,
+                      grant,
+                      moves,
+                    )
+                  : await this.#unapply(
+                      client,
+                      request,
+                      prepared,
+                      binding,
+                      moves,
+                    );
         if (
           isOpenItemIssue(binding) ||
           binding.bindingVersion === 'openItem.void/v1'
@@ -1560,6 +1670,191 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           : change,
       ),
       metadata: { ...issued.metadata, ...applied.metadata },
+    };
+  }
+
+  /**
+   * OPEN-ITEM-TARGET-EXECUTE-1, BLOCKED connection. The gateway decides only
+   * the invoked operation: the target's issue permission. A target issue
+   * also applies the bound source, so it needs the person's apply-create
+   * permission for `binding.applyOperationId` and a live read of the source,
+   * decided by current policy for this request. Neither the authorization
+   * request, the execution request nor this executor's context carries
+   * either decision, and the issue decision (or `mayPrepareInCompany`, which
+   * is bound to the invoked operation) must not stand in for them. Until the
+   * gateway supplies that evidence, every target issue refuses here, before
+   * any record is read or any grant attested.
+   */
+  #targetIssueAuthority(): void {
+    refused('openItem.targetIssueAuthorityUnavailable');
+  }
+
+  /**
+   * OPEN-ITEM-TARGET-EXECUTE-1: issue and post the target, then apply the
+   * bound, existing posted source to it for its whole total, in this
+   * transaction. Lock order, as every other posting path: the counterparty
+   * (read from the target), then both item rows in sorted order, then the
+   * journal writer's counter. Every end check refuses before the first
+   * write; the posting is required (a plan that would write no entry
+   * refuses), and the target must end settled. Any refusal rolls back both
+   * legs. The source's own posting is checked at commit (the apply leg's
+   * deferred end check, once the store resolves this binding's legs).
+   */
+  async #issueTarget(
+    client: PoolClient,
+    request: Execution,
+    prepared: Prepared,
+    binding: Bound<typeof TARGET_ISSUE_BINDING_VERSION>,
+    grant: string,
+    moves: ItemMove[],
+  ): Promise<Applied> {
+    const end = prepared.source ?? refused();
+    const { scale, states } = binding.issue.item;
+    const total = units(prepared.arguments.total, scale);
+    if (total === null || total <= 0n) return refused('openItem.amountInvalid');
+    const target = this.#storage.item(binding.issue.item);
+    const source = this.#storage.item(binding.apply.source);
+    const sourceStates = binding.apply.source.states;
+    await withModuleRuntimeRole(client, async () => {
+      const counterparty = await this.#counterparty(
+        client,
+        request,
+        target,
+        prepared,
+      );
+      const ends = [
+        { id: prepared.recordId, item: target },
+        { id: end.recordId, item: source },
+      ].sort((left, right) =>
+        left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+      );
+      const rows = new Map<string, Row>();
+      for (const { id, item } of ends)
+        rows.set(
+          id,
+          await this.#lock(client, request, item, prepared.company, id),
+        );
+      const targetRow = rows.get(prepared.recordId)!;
+      const sourceRow = rows.get(end.recordId)!;
+      const stateOf = (item: ItemStorage, row: Row) =>
+        row[unquote(item.column(item.binding.stateFieldId))];
+      const currencyOf = (item: ItemStorage, row: Row) =>
+        row[unquote(item.column(item.binding.currencyFieldId))];
+      const partyOf = (item: ItemStorage, row: Row) =>
+        String(row[unquote(item.counterparty)]);
+      if (Number(targetRow.revision) !== prepared.expectedRevision)
+        return refused('openItem.recordChanged');
+      if (stateOf(target, targetRow) !== states.draft)
+        return refused('openItem.notDraft');
+      if (partyOf(target, targetRow) !== counterparty)
+        return refused('openItem.recordChanged');
+      if (Number(sourceRow.revision) !== end.expectedRevision)
+        return refused('openItem.recordChanged');
+      const sourceState = stateOf(source, sourceRow);
+      if (
+        sourceState !== sourceStates.open &&
+        sourceState !== sourceStates.partiallySettled
+      )
+        return refused('openItem.sourceNotOpen');
+      if (partyOf(source, sourceRow) !== counterparty)
+        return refused('openItem.counterpartyMismatch');
+      const currency = currencyOf(target, targetRow);
+      if (typeof currency !== 'string' || currency === '')
+        return refused('openItem.currencyMissing');
+      if (currencyOf(source, sourceRow) !== currency)
+        return refused('openItem.currencyMismatch');
+      const available = units(
+        sourceRow[
+          unquote(source.column(binding.apply.source.balanceFieldId))
+        ] ?? null,
+        binding.apply.source.scale,
+      );
+      if (available === null) return refused('openItem.figureMissing');
+      if (available < total) return refused('openItem.exceedsBalance');
+    });
+    // The target always posts: a plan that would write no entry (books not
+    // started, or a zero total) refuses, and the plan must be the one the
+    // person reviewed. The store re-derives and re-compares it on posting.
+    const { plan } = (
+      await client.query<{
+        plan: { disposition: string; postingDigest: string };
+      }>('SELECT platform.open_item_post_preview($1,$2,$3,$4) AS plan', [
+        request.view.release.releaseId,
+        request.definition.operationId,
+        prepared.recordId,
+        prepared.company,
+      ])
+    ).rows[0]!;
+    if (plan.disposition !== 'posted')
+      return refused('openItem.postingRequired');
+    if (plan.postingDigest !== prepared.arguments.postingDigest)
+      return refused('openItemPost.previewChanged');
+    const issued = await this.#issue(
+      client,
+      request,
+      prepared,
+      binding.issue,
+      grant,
+      moves,
+    );
+    await this.#post(client, request, prepared, grant);
+    const applied = await this.#apply(
+      client,
+      request,
+      {
+        ...prepared,
+        recordId: end.recordId,
+        expectedRevision: end.expectedRevision,
+      },
+      binding.apply,
+      moves,
+    );
+    // Read back under the held lock: the target is settled by the source
+    // for exactly its issued total, or the whole command rolls back.
+    const settled = await withModuleRuntimeRole(
+      client,
+      async () =>
+        (
+          await client.query<Row>(
+            `SELECT * FROM ${target.table}
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+            [
+              request.context.tenantId,
+              request.context.environmentId,
+              prepared.recordId,
+            ],
+          )
+        ).rows[0],
+    );
+    const figure = (fieldId: string) =>
+      units(settled?.[unquote(target.column(fieldId))] ?? null, scale);
+    if (
+      !settled ||
+      figure(binding.issue.item.totalFieldId) !== total ||
+      figure(binding.issue.item.appliedFieldId) !== total ||
+      figure(binding.issue.item.balanceFieldId) !== 0n ||
+      settled[unquote(target.column(binding.issue.item.stateFieldId))] !==
+        states.settled
+    )
+      throw new Error('a target issue did not settle its target');
+    const after = new Map<string, string>([
+      [binding.issue.item.appliedFieldId, decimal(total, scale)],
+      [binding.issue.item.balanceFieldId, decimal(0n, scale)],
+      [binding.issue.item.stateFieldId, states.settled],
+    ]);
+    return {
+      revision: Number(settled.revision),
+      changes: issued.changes.map((change) =>
+        after.has(change.fieldId)
+          ? { ...change, after: after.get(change.fieldId)! }
+          : change,
+      ),
+      metadata: {
+        ...issued.metadata,
+        ...applied.metadata,
+        source: end.recordId,
+        sourceRevision: String(applied.revision),
+      },
     };
   }
 
