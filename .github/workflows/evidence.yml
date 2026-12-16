@@ -104,6 +104,8 @@ jobs:
         run: corepack enable
       - name: Install frozen dependencies
         run: bash scripts/ci-install.sh
+      - name: Check generated registries before the full matrix
+        run: node scripts/regen-shared.mjs --check
       - name: Run the repository preflight
         env:
           PREFLIGHT_CONCURRENCY: '2'
