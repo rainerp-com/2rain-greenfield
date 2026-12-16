@@ -23,9 +23,9 @@
     {
       "name": "target-review-isolated-label",
       "claim": "The picker also withholds a single label containing an explicit direction override.",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": ".filter(({ label }) => !/\\p{Bidi_Control}/u.test(label))",
-      "replacement": ".filter(() => true)",
+      "file": "packages/canonical-model/src/record-members.ts",
+      "original": "if (/\\p{Bidi_Control}/u.test(display(choice)))",
+      "replacement": "if (false)",
       "test": {
         "files": ["test/unit/open-item-issue-apply.test.ts"],
         "namePattern": "credit choices withhold duplicated references and keep unrelated ordinary names"

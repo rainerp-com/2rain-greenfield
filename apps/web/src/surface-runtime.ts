@@ -5710,10 +5710,9 @@ export function targetIssueSourceChoices(
         : (number ?? name);
     return label ? [{ target: record.recordId, label }] : [];
   });
-  // Give the shared guard the entire list before hiding direction controls.
-  // This also excludes an ordinary name that a reordered one could mimic.
+  // The shared guard needs the whole list to withhold both a reordered
+  // name and the ordinary reference it could mimic.
   const options = distinctStaffReferences(named)
-    .filter(({ label }) => !/\p{Bidi_Control}/u.test(label))
     .map(({ target, label }) => Object.freeze({ recordId: target, label }))
     .sort((left, right) => left.label.localeCompare(right.label));
   return Object.freeze({
