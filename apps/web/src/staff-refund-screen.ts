@@ -32,7 +32,14 @@ export interface StaffRefundTerms {
   readonly creditRoleId: string;
 }
 
-export type StaffRefundSaveOutcome = 'saved' | 'reused' | 'stale' | 'refused';
+export type StaffRefundSaveOutcome =
+  | 'saved'
+  | 'reused'
+  | 'stale'
+  | 'refused'
+  | { readonly status: 'saved' | 'reused'; readonly reviewToken: string };
+
+export type StaffRefundSubmitOutcome = 'submitted' | 'stale' | 'refused';
 
 /** The provider's answer for one signed-in Builder request. */
 export type StaffRefundResult =
@@ -49,6 +56,7 @@ export type StaffRefundResult =
       readonly draft?: {
         readonly token: string;
         save(token: string): Promise<StaffRefundSaveOutcome>;
+        submit?(token: string): Promise<StaffRefundSubmitOutcome>;
       };
     };
 
