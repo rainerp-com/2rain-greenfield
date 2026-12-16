@@ -71,6 +71,38 @@ test('an owner publishes independent supply and demand plans through signed-in d
         actor,
         active,
       } = session;
+      // BUILDER-STAFF-ROLE-LIVE-1: the verified staff role catalog, and the
+      // staff role versions and company assignments, before this test
+      // publishes anything.
+      const roleCatalog = async () =>
+        (
+          await pool.query<{
+            version: string;
+            role_key: string;
+            release_id: string;
+            fence: string;
+            grants: [string, string][];
+          }>(
+            `SELECT version::text, role_key, release_id::text, fence::text, grants
+               FROM north_star_internal.staff_role_catalog($1,$2)`,
+            [tenantId, environmentId],
+          )
+        ).rows;
+      const staffAssignments = async () =>
+        (
+          await pool.query<{ versions: number; assignments: number }>(
+            `SELECT (SELECT count(*)::int FROM platform.current_policy_roles
+                      WHERE tenant_id=$1 AND environment_id=$2 AND staff_role_version) AS versions,
+                    (SELECT count(*)::int FROM platform.current_policy_memberships
+                      WHERE tenant_id=$1 AND environment_id=$2 AND staff_company_assignment) AS assignments`,
+            [tenantId, environmentId],
+          )
+        ).rows[0];
+      const catalogBefore = await roleCatalog();
+      assert.deepEqual(await staffAssignments(), {
+        versions: 0,
+        assignments: 0,
+      });
       // Use a proposal with no line reference. Otherwise its grant check
       // could hide a missing policy binding for the header alone.
       const partyRead = async (enabled: boolean) => {
@@ -654,6 +686,61 @@ test('an owner publishes independent supply and demand plans through signed-in d
         assert.deepEqual(decisions(restored), granted);
         assert.deepEqual(restored.plan.missing, before.plan.missing);
         assert.deepEqual(restored.conditionalReads, before.conditionalReads);
+
+        // Compare the released permissions with the catalog before publication.
+        const catalogAfter = await roleCatalog();
+        const role = (rows: typeof catalogAfter, key: string) => {
+          const found = rows.filter((row) => row.role_key === key);
+          assert.equal(found.length, 1, 'catalog role ' + key);
+          return found[0]!;
+        };
+        const pairs = (row: (typeof catalogAfter)[number]) =>
+          row.grants.map(
+            ([permission, resource]) => permission + ' ' + resource,
+          );
+        const issuePair = stock.issuePermissionId + ' ' + stock.slipEntityId;
+        const stockPairs = [
+          stock.draftPermissionId + ' ' + stock.slipEntityId,
+          issuePair,
+          stock.returnPermissionId + ' ' + stock.returnEntityId,
+        ];
+        assert.deepEqual(
+          catalogAfter.map((row) => row.role_key).sort(),
+          catalogBefore.map((row) => row.role_key).sort(),
+        );
+        for (const row of catalogAfter) {
+          assert.equal(row.release_id, live.release);
+          assert.equal(row.fence, String(live.generation.fence));
+        }
+        for (const row of catalogBefore)
+          assert.notEqual(row.release_id, live.release);
+        const adminBefore = role(catalogBefore, 'admin');
+        const adminAfter = role(catalogAfter, 'admin');
+        assert.notEqual(
+          adminAfter.version,
+          adminBefore.version,
+          'publication kept the Admin role version',
+        );
+        for (const pair of stockPairs) {
+          assert.equal(
+            pairs(adminAfter).filter((p) => p === pair).length,
+            1,
+            'the new Admin version lacks ' + pair,
+          );
+          assert.ok(
+            !pairs(adminBefore).includes(pair),
+            'the earlier Admin version already held ' + pair,
+          );
+        }
+        const fieldBefore = role(catalogBefore, 'mechanic-driver');
+        const fieldAfter = role(catalogAfter, 'mechanic-driver');
+        assert.equal(fieldAfter.version, fieldBefore.version);
+        assert.ok(!pairs(fieldAfter).includes(issuePair));
+        // Publication made no role version and assigned no one.
+        assert.deepEqual(await staffAssignments(), {
+          versions: 0,
+          assignments: 0,
+        });
       }
       const invoke = async (local: string, input: ImmutableJsonValue) => {
         const operationId = ns + 'operation.' + local;
