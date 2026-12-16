@@ -10,6 +10,7 @@ import {
 import { staffBillingCommands } from './staff-issued-invoice.js';
 import { createMaterial } from './staff-preview-client.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
+import { checkStockChoices } from './staff-stock-choices.js';
 
 const ns = 'northstar.app:';
 const source = 'custom_source_requests';
@@ -30,7 +31,9 @@ export async function storePostedReceipt(
   owner?: string,
 ) {
   const item = await createMaterial(f, handle);
+  const operationId = ns + 'operation.' + receipt + '_action_receive_stock';
   let selected: { asset: string; clearing: string } | undefined;
+  let owned: Record<string, string> | undefined;
   if (owner) {
     const setup = await provisionStaffBookkeeper(
       f.pool,
@@ -59,12 +62,33 @@ export async function storePostedReceipt(
       asset: accounts.inventory_asset,
       clearing: accounts.accrued_liability,
     };
+    owned = accounts;
+    // BUILDER-STOCK-CHOICES-OWNER-1: the published receipt's slots offer
+    // exactly the accounts the owner just created, before any assignment.
+    await checkStockChoices(
+      f.pool,
+      f.realm,
+      f.company,
+      [operationId],
+      owned,
+      'unassigned',
+    );
   }
   const books = await actualReceiptBooks(
     f.pool,
     { t: f.realm.tenantId, e: f.realm.environmentId },
     selected,
   );
+  // After the privileged enrolment, the same slots are fixed on them.
+  if (owned)
+    await checkStockChoices(
+      f.pool,
+      f.realm,
+      f.company,
+      [operationId],
+      owned,
+      'assigned',
+    );
   const { create, invoke } = await staffStockCommands(f, handle);
   const order = await create(
     source,
@@ -129,7 +153,6 @@ export async function storePostedReceipt(
     expectedRevision: 1,
   });
 
-  const operationId = ns + 'operation.' + receipt + '_action_receive_stock';
   await books.enable(operationId);
   const {
     entry,

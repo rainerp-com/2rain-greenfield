@@ -15,6 +15,7 @@ import {
   staffStartBooks,
 } from './staff-books-start.js';
 import { enrolBuilderBooks } from './builder-stock-books.js';
+import { checkStockChoices } from './staff-stock-choices.js';
 import {
   staffStockCommands,
   staffPricedReceipt,
@@ -365,6 +366,18 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
       accounts.accrued_liability &&
       accounts.cost_of_sales,
   );
+  // BUILDER-STOCK-CHOICES-OWNER-1: the published issue and return offer
+  // exactly the owner's new stock accounts before the fixture assigns them,
+  // and are fixed on those same accounts after it does.
+  const saleStock = [stock.issueOperationId, stock.returnOperationId];
+  await checkStockChoices(
+    pool,
+    f.realm,
+    f.company,
+    saleStock,
+    accounts,
+    'unassigned',
+  );
   const books = await enrolBuilderBooks(
     pool,
     scope,
@@ -375,6 +388,14 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
       clearing: accounts.accrued_liability,
       expense: accounts.cost_of_sales,
     },
+  );
+  await checkStockChoices(
+    pool,
+    f.realm,
+    f.company,
+    saleStock,
+    accounts,
+    'assigned',
   );
   const item = await createMaterial(f, handle);
   const check = stockList(f, visit, item);
