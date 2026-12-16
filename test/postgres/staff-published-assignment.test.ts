@@ -14,7 +14,6 @@ import {
   type BrowserStaffFixture,
 } from '../helpers/staff-browser-fixture.js';
 import { planningSession } from '../helpers/staff-planning-session.js';
-import { stockList } from '../helpers/staff-fulfilled-sale.js';
 import {
   createMaterial,
   field,
@@ -641,11 +640,49 @@ test('a signed-in owner without grant authority cannot assign the role that cove
             'the verified grant did not make the published action available',
           );
 
-          const check = stockList(f, transport(f, memberSession.value), item);
-          const denySale = await sell();
-          await check(0, 6);
+          // Record both signed-in views before revocation. Report only the
+          // numeric stock cells or a public diagnostic code on failure.
+          const visit = transport(f, memberSession.value);
+          const figures = async () => {
+            const page = await visit(
+              '/?' +
+                new URLSearchParams({
+                  surface: ns + 'surface.item_stock_list',
+                  [ns + 'parameter.item_stock_list_legal_entity_scope']:
+                    f.company,
+                }),
+            );
+            assert.equal(page.status, 200);
+            const diagnostic = /data-diagnostic-code="([A-Z_]+)"/u.exec(
+              page.html,
+            )?.[1];
+            const rows = [
+              ...page.html.matchAll(
+                /<tr data-compact-card="true" data-record-id="([^"]+)">([\s\S]*?)<\/tr>/gu,
+              ),
+            ];
+            const row = rows.find((m) => m[1] === item);
+            if (!row) return { diagnostic, rowCount: rows.length };
+            const cells = new Map(
+              [
+                ...row[2]!.matchAll(
+                  /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
+                ),
+              ].map((m) => [m[1]!, m[2]!.replace(/<[^>]+>/gu, '').trim()]),
+            );
+            return ['On order', 'Committed', 'On hand', 'Projected'].map(
+              (label) => {
+                const amount = cells.get(label);
+                return amount && /^-?[\d,]+(?:\.\d+)?$/u.test(amount)
+                  ? Number(amount.replaceAll(',', ''))
+                  : null;
+              },
+            );
+          };
           const denyPurchase = await buy();
-          await check(10, 6);
+          const incoming = await figures();
+          const denySale = await sell();
+          const net = await figures();
 
           const revoked = await decide(() => fill('revoke'));
           assert.deepEqual(await available(), ['eligible', 'eligible']);
@@ -663,6 +700,14 @@ test('a signed-in owner without grant authority cannot assign the role that cove
           );
           await denySale();
           await denyPurchase();
+          assert.deepEqual(
+            [incoming, net],
+            [
+              [10, 0, 0, 10],
+              [10, 6, 0, 4],
+            ],
+            'signed-in stock projections before and after the sale',
+          );
         } finally {
           await verifier.end();
         }
