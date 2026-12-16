@@ -27,6 +27,11 @@ import {
   staffStartBooks,
   storedBooks,
 } from '../helpers/staff-books-start.js';
+import {
+  ACCOUNT_PUT_ACTION,
+  BOOKS_START_ACTION,
+  staffBooksForm,
+} from '../helpers/staff-books-form.js';
 
 const NS = 'northstar.app:';
 const BOOKS_START = NS + 'operation.bookkeeping_books_start_set';
@@ -331,6 +336,160 @@ test('a signed-in bookkeeper can start books and create stock accounts only with
         await storedBooks(pool, realm, f.company),
         provisioned,
         'a refused put after removal persisted',
+      );
+
+      // BUILDER-STAFF-BOOKS-FORM-1. The same owner on the released company
+      // record page (packages/domain/src/bookkeeping/workspace.ts), through
+      // the same pilot server: the rendered "Set books start" and "Put
+      // account" tasks, entered, reviewed and confirmed as rendered. The
+      // page issues its own confirmation; no grant or gateway call is made
+      // here. Without the ledger grant the page refuses and stores nothing.
+      const form = staffBooksForm(f, handle);
+      const pageRefused = await form.run(f.company, BOOKS_START_ACTION, {
+        date: '2026-02-01',
+        prior: '2026-01-01',
+      });
+      assert.match(
+        pageRefused.confirmed.html,
+        /data-diagnostic-code="OPERATION_UNAVAILABLE"/u,
+        'the page did not refuse books start without the ledger grant: ' +
+          (/data-diagnostic-code="([^"]+)"/u.exec(
+            pageRefused.confirmed.html,
+          )?.[1] ?? 'no diagnostic code'),
+      );
+      assert.doesNotMatch(pageRefused.confirmed.html, /data-task-result/u);
+      assert.deepEqual(
+        await storedBooks(pool, realm, f.company),
+        provisioned,
+        'a refused page books start persisted',
+      );
+
+      // The same disclosed fixture authority as above, provisioned again
+      // for this company only and removed when the page work ends.
+      const pageAccess = await provisionStaffBookkeeper(
+        pool,
+        realm,
+        actor.principalId,
+        f.company,
+      );
+      try {
+        const done = (page: { html: string }, what: string) => {
+          assert.match(
+            page.html,
+            /data-task-result/u,
+            what +
+              ' did not complete on the page: ' +
+              (/data-diagnostic-code="([^"]+)"/u.exec(page.html)?.[1] ??
+                'no diagnostic code'),
+          );
+          assert.doesNotMatch(
+            page.html,
+            /data-diagnostic-code="OPERATION_/u,
+            what + ' reported an operation refusal',
+          );
+        };
+        // Set books start: a change from the stored start, typed as the
+        // page asks (the current books start, then the new one).
+        const moved = await form.run(f.company, BOOKS_START_ACTION, {
+          date: '2026-02-01',
+          prior: '2026-01-01',
+        });
+        done(moved.confirmed, 'set books start');
+        const afterStart = await storedBooks(pool, realm, f.company);
+        assert.deepEqual(
+          afterStart,
+          {
+            companies: [{ start: '2026-02-01' }],
+            accounts: provisioned.accounts,
+            consumed: [
+              { operation: ACCOUNT_PUT, principal: actor.principalId, n: 3 },
+              { operation: BOOKS_START, principal: actor.principalId, n: 2 },
+            ],
+          },
+          'the page books start did not persist exactly once',
+        );
+        // Sending the same confirm form again posts nothing new.
+        const startAgain = await form.resend(
+          f.company,
+          moved.confirmed,
+          moved.confirm,
+        );
+        done(startAgain, 'the resent books start');
+        assert.deepEqual(
+          await storedBooks(pool, realm, f.company),
+          afterStart,
+          'a resent books start confirmation wrote again',
+        );
+
+        // Put account: a new code, with an owner-entered kind and name.
+        const put = await form.run(f.company, ACCOUNT_PUT_ACTION, {
+          code: '1330',
+          kind: 'inventory_asset',
+          label: 'Goods in transit',
+          active: 'yes',
+          prior_label: '',
+          prior_active: '',
+        });
+        done(put.confirmed, 'put account');
+        const afterPut = await storedBooks(pool, realm, f.company);
+        const added = afterPut.accounts.find((a) => a.account_code === '1330');
+        assert.ok(added, 'the page put stored no account 1330');
+        assert.deepEqual(
+          afterPut,
+          {
+            companies: [{ start: '2026-02-01' }],
+            accounts: [
+              provisioned.accounts[0]!,
+              {
+                account_id: added.account_id,
+                account_code: '1330',
+                kind_role_id: 'northstar.ledger:role.inventory_asset',
+                active: true,
+                label: 'Goods in transit',
+              },
+              ...provisioned.accounts.slice(1),
+            ],
+            consumed: [
+              { operation: ACCOUNT_PUT, principal: actor.principalId, n: 4 },
+              { operation: BOOKS_START, principal: actor.principalId, n: 2 },
+            ],
+          },
+          'the page account put did not persist exactly the typed account once',
+        );
+        assert.ok(
+          !provisioned.accounts.some((a) => a.account_id === added.account_id),
+          'the page put reused an existing account',
+        );
+        const putAgain = await form.resend(
+          f.company,
+          put.confirmed,
+          put.confirm,
+        );
+        done(putAgain, 'the resent account put');
+        assert.deepEqual(
+          await storedBooks(pool, realm, f.company),
+          afterPut,
+          'a resent account put confirmation wrote again',
+        );
+        // The second company is still outside the page work's scope.
+        assert.deepEqual(
+          await storedBooks(pool, realm, second),
+          secondBefore,
+          'the page work changed the second company',
+        );
+      } finally {
+        await pageAccess.revoke();
+      }
+      assert.equal(
+        await holdsFor(
+          pool,
+          realm,
+          actor.principalId,
+          BOOKS_CONFIGURE,
+          f.company,
+        ),
+        false,
+        'the page fixture access was not removed',
       );
     },
     { drafts: true },
