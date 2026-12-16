@@ -408,6 +408,10 @@ export async function refundReturnedSale(
     /openItem\.(exceedsBalance|sourceNotOpen)/u,
     'a settled payment was reviewed for a second refund',
   );
+  // The standalone application returns the application itself. Give this
+  // fixture its original read permission so a policy denial cannot stand
+  // in for the engine's exhausted-credit check.
+  await grant(ns + 'permission.' + application + '_read');
   await assert.rejects(
     async () =>
       invoke(
@@ -421,7 +425,7 @@ export async function refundReturnedSale(
           },
         }),
       ),
-    /openItem\./u,
+    /openItem\.sourceNotOpen/u,
     'the payment was refunded twice',
   );
   await settled();
