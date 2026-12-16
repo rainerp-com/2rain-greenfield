@@ -1,0 +1,521 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import type { BrowserStaffFixture } from './staff-browser-fixture.js';
+import { staffBillingCommands } from './staff-issued-invoice.js';
+import { planGrant, type planningSession } from './staff-planning-session.js';
+import { staffStockCommands } from './staff-priced-receipt.js';
+
+/**
+ * BILL-STOCK-PAYMENT-1. Call after the supplier payment is published and
+ * the voided split bill has released the CAD 20 receipt. `bill` is the
+ * saved exact CAD 20 draft against that receipt. Through the signed-in
+ * staff gateway and the current release only, it issues that draft as the
+ * receipt's claim, pays it with the published outgoing funds, applies it,
+ * refuses a void while applied, unapplies, and voids the payment. The bill
+ * stays open and owed. Only the assertions read stored rows directly; the
+ * two setup writes (the new operations' grants and the cash account) are
+ * explicit fixture steps, not product behaviour.
+ */
+export async function staffReceiptPayment(
+  f: BrowserStaffFixture,
+  session: Awaited<ReturnType<typeof planningSession>>,
+  supplier: string,
+  bill: string,
+): Promise<void> {
+  const ns = 'northstar.app:';
+  const billType = 'custom_supplier_bill';
+  const paymentType = 'custom_outgoing_funds';
+  const allocation = 'custom_allocate_funds';
+  const role = (name: string) => 'northstar.ledger:role.' + name;
+  const { handle, active, pool, tenantId, environmentId } = session;
+
+  // Fixture setup: the staff owner may use the newly published payment and
+  // application, and the company maps the payment's cash role.
+  const grant = planGrant(f, (await active()).permissions);
+  for (const permission of [
+    paymentType + '_read',
+    paymentType + '_create',
+    paymentType + '_action_issue',
+    paymentType + '_action_void',
+    allocation + '_read',
+    allocation + '_create',
+    allocation + '_archive',
+  ])
+    await grant(ns + 'permission.' + permission);
+  const {
+    entry,
+    operationGateway,
+    request,
+    invoke,
+    scope,
+    table,
+    link,
+    live,
+    ledger,
+  } = await staffBillingCommands(f, handle);
+  await pool.query(
+    `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
+     VALUES ($1,$2,$3,gen_random_uuid(),'1000',$4,true,'Cash')`,
+    [...scope, role('cash')],
+  );
+
+  const field = (local: string) =>
+    physicalNameFor('column', ns + 'field.' + local);
+  const header = async (type: string, id: string) => {
+    const column = (name: string) => field(type + '_' + name);
+    const state = physicalNameFor(
+      'column',
+      ns + 'derived_state_field.machine.' + type,
+    );
+    const { rows } = await pool.query(
+      `SELECT record_id AS id, revision::int, ${link(type + '_supplier')} AS supplier,
+          ${column('number')} AS number, ${column('currency')} AS currency, ${state} AS state,
+          trim_scale(${column('total')})::text AS total,
+          trim_scale(${column('applied')})::text AS applied,
+          trim_scale(${column('balance')})::text AS balance
+         FROM ${table(type)} WHERE ${live} AND record_id=$4`,
+      [...scope, id],
+    );
+    assert.equal(rows.length, 1, 'expected one ' + type + ' ' + id);
+    return rows[0]!;
+  };
+  const applications = async (archived: boolean) =>
+    (
+      await pool.query(
+        `SELECT record_id AS id, ${link(allocation + '_payment')} AS payment,
+          ${link(allocation + '_bill')} AS bill,
+          trim_scale(${field(allocation + '_amount')})::text AS amount
+         FROM ${table(allocation)}
+         WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3
+           AND (archived_at IS NOT NULL)=$4`,
+        [...scope, archived],
+      )
+    ).rows;
+  const books = async () =>
+    (
+      await pool.query(
+        `SELECT
+          (SELECT count(*)::int FROM platform.ledger_entries WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3) AS entries,
+          (SELECT count(*)::int FROM platform.bill_clearing_claims WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3) AS claims,
+          (SELECT count(*)::int FROM platform.bill_clearing_settlements WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3) AS settlements`,
+        scope,
+      )
+    ).rows[0];
+  const lines = async (id: string, reason: string) =>
+    (
+      await pool.query(
+        `SELECT x.entry_id::text AS entry,l.line_number::int AS n,l.account_id::text AS account,
+           l.role_id AS role,l.side,l.amount::text AS amount,x.currency_code AS currency
+         FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
+         WHERE (x.tenant_id,x.environment_id,x.company_id,x.record_id,x.reason_code)=($1,$2,$3,$4,$5)
+         ORDER BY l.line_number`,
+        [...scope, id, reason],
+      )
+    ).rows;
+  const net = async () =>
+    (
+      await pool.query(
+        `SELECT l.role_id AS role,
+           sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS net
+         FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
+         WHERE (x.tenant_id,x.environment_id,x.company_id)=($1,$2,$3)
+           AND l.role_id IN ($4,$5,$6)
+         GROUP BY l.role_id ORDER BY l.role_id`,
+        [...scope, role('accrued_liability'), role('cash'), role('payable')],
+      )
+    ).rows;
+  // The original stock: its movement, its clearing entitlement and the
+  // receipt's own journal entry, none of which a bill or payment may change.
+  const stock = async () => ({
+    movements: (
+      await pool.query(
+        `SELECT movement_id::text FROM platform.inventory_movement_facts
+         WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3 ORDER BY movement_id`,
+        scope,
+      )
+    ).rows,
+    entitlements: (
+      await pool.query(
+        `SELECT movement_id::text,clearing_account_id::text,original_entry_id::text,original_line_number
+         FROM platform.stock_clearing_entitlements
+         WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3`,
+        scope,
+      )
+    ).rows,
+  });
+  // The trusted reads the void proof uses, in a rolled-back transaction.
+  const clearingState = async (movement: string, account: string) => {
+    const db = await pool.connect();
+    try {
+      await db.query('BEGIN');
+      await db.query(
+        `SELECT set_config('north_star.tenant_id',$1,true),
+          set_config('north_star.environment_id',$2,true)`,
+        [tenantId, environmentId],
+      );
+      return {
+        open: (
+          await db.query(
+            `SELECT trim_scale(open_quantity)::text AS units,open_minor::text AS cents
+             FROM north_star_internal.bill_lock_receipts($1,'CAD',ARRAY[$2::uuid])`,
+            [f.company, movement],
+          )
+        ).rows,
+        reconciled: (
+          await db.query(
+            `SELECT ledger_minor::text AS ledger,billed_minor::text AS billed,netted_minor::text AS netted,
+               settled_minor::text AS settled,unbilled_minor::text AS unbilled,difference::text,
+               unmatched_count::text AS unmatched
+             FROM north_star_internal.bill_clearing_reconcile($1) WHERE account_id=$2 AND currency_code='CAD'`,
+            [f.company, account],
+          )
+        ).rows,
+      };
+    } finally {
+      try {
+        await db.query('ROLLBACK');
+      } finally {
+        db.release();
+      }
+    }
+  };
+
+  const original = await stock();
+  assert.equal(original.movements.length, 1, 'expected the one receipt');
+  assert.equal(original.entitlements.length, 1, 'expected one entitlement');
+  const receipt = original.entitlements[0]!;
+  // Starting point: the void released the receipt in full.
+  assert.deepEqual(
+    await clearingState(receipt.movement_id, receipt.clearing_account_id),
+    {
+      open: [{ units: '5', cents: '2000' }],
+      reconciled: [
+        {
+          ledger: '2000',
+          billed: '0',
+          netted: '0',
+          settled: '0',
+          unbilled: '2000',
+          difference: '0',
+          unmatched: '0',
+        },
+      ],
+    },
+    'the receipt was not free before the replacement bill',
+  );
+  const start = await books();
+  const draft = await header(billType, bill);
+  assert.deepEqual(
+    draft,
+    {
+      id: bill,
+      revision: draft.revision,
+      supplier,
+      number: null,
+      currency: 'CAD',
+      state: ns + 'state.' + billType + '_draft',
+      total: draft.total,
+      applied: draft.applied,
+      balance: draft.balance,
+    },
+    'the replacement bill is not a draft of this supplier',
+  );
+
+  // One reviewed, confirmed issue under the current release; a retry of the
+  // same command replays it.
+  const issue = async (
+    type: string,
+    id: string,
+    debit: string,
+    credit: string,
+  ) => {
+    const before = await ledger();
+    const operationId = ns + 'operation.' + type + '_action_issue';
+    const { review, grant: confirmation } = await entry.run({}, (view) =>
+      operationGateway.prepareIssueConfirmation(
+        view,
+        operationId,
+        id,
+        f.company,
+      ),
+    );
+    assert.match(review.summary, /^Total CAD 20\.00\./u);
+    assert.deepEqual(
+      review.rows.map((row) => row.slice(1)).sort(),
+      [
+        [debit.replaceAll('_', ' '), '', '20.00', ''],
+        [credit.replaceAll('_', ' '), '', '', '20.00'],
+      ].sort(),
+      'the ' + type + ' review did not show its two legs',
+    );
+    assert.deepEqual(await ledger(), before, 'a review posted a journal');
+    const command = {
+      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+      operationId,
+      input: review.input,
+      confirmationGrant: confirmation,
+      idempotencyKey: randomUUID(),
+    } as const;
+    const result = await invoke(command);
+    assert.equal(result.readBack?.recordId, id);
+    const posted = await lines(id, 'openItem.issue');
+    assert.equal(new Set(posted.map((l) => l.entry)).size, 1);
+    assert.deepEqual(
+      posted.map((l) => [l.role, l.side, l.amount, l.currency]).sort(),
+      [
+        [role(debit), 'D', '2000', 'CAD'],
+        [role(credit), 'C', '2000', 'CAD'],
+      ].sort(),
+      'the ' + type + ' issue did not post its two legs',
+    );
+    const after = await ledger();
+    assert.deepEqual(
+      after.filter((r) => r.record_id !== id),
+      before,
+      'the ' + type + ' issue changed other postings',
+    );
+    assert.deepEqual((await invoke(command)).trust, result.trust);
+    assert.deepEqual(await ledger(), after, 'an issue retry posted again');
+    const row = await header(type, id);
+    assert.deepEqual(row, {
+      id,
+      revision: result.readBack!.revision,
+      supplier,
+      number: row.number,
+      currency: 'CAD',
+      state: ns + 'state.' + type + '_open',
+      total: '20',
+      applied: '0',
+      balance: '20',
+    });
+    return { row, posted };
+  };
+
+  // The replacement bill is now the receipt's one claim: it clears the
+  // receipt's own account into the payable, and stores one allocation.
+  const billed = await issue(billType, bill, 'accrued_liability', 'payable');
+  assert.match(billed.row.number, /^SB-/u);
+  assert.equal(
+    billed.posted.find((l) => l.side === 'D')?.account,
+    receipt.clearing_account_id,
+    'the bill did not clear the receipt account',
+  );
+  assert.deepEqual(
+    await books(),
+    {
+      entries: start.entries + 1,
+      claims: start.claims + 1,
+      settlements: start.settlements + 1,
+    },
+    'the bill issue did not claim the receipt once',
+  );
+  const claimed = await clearingState(
+    receipt.movement_id,
+    receipt.clearing_account_id,
+  );
+  assert.deepEqual(
+    claimed.reconciled,
+    [
+      {
+        ledger: '0',
+        billed: '-2000',
+        netted: '0',
+        settled: '2000',
+        unbilled: '0',
+        difference: '0',
+        unmatched: '0',
+      },
+    ],
+    'the claimed receipt does not reconcile',
+  );
+  assert.deepEqual(
+    claimed.open,
+    [{ units: '0', cents: '0' }],
+    'the claimed receipt is still open for billing',
+  );
+
+  // The published payment, paid once against the bill's supplier.
+  const { create } = await staffStockCommands(f, handle);
+  const today = await pool.query<{ day: string }>(
+    'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
+    [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
+  );
+  const payment = await create(
+    paymentType,
+    {
+      name: 'Receipt bill payment',
+      currency: 'CAD',
+      amount: '20',
+      document_date: today.rows[0]!.day,
+    },
+    { supplier },
+  );
+  const paid = await issue(paymentType, payment, 'payable', 'cash');
+  assert.match(paid.row.number, /^OUT-/u);
+  assert.equal(
+    paid.posted.find((l) => l.role === role('payable'))?.account,
+    billed.posted.find((l) => l.role === role('payable'))?.account,
+    'the bill and payment used different payable accounts',
+  );
+  const settledBooks = await ledger();
+  const counted = await books();
+
+  // Apply in full: both are settled, no money moves, a retry replays.
+  const applied: {
+    id: string;
+    payment: string;
+    bill: string;
+    amount: string;
+  }[] = [];
+  const check = async (
+    state: string,
+    revisions: number,
+    figures: { applied: string; balance: string },
+  ) => {
+    assert.deepEqual(await applications(false), applied);
+    for (const prior of [billed.row, paid.row])
+      assert.deepEqual(
+        await header(prior.id === bill ? billType : paymentType, prior.id),
+        {
+          ...prior,
+          revision: prior.revision + revisions,
+          ...figures,
+          state:
+            ns +
+            'state.' +
+            (prior.id === bill ? billType : paymentType) +
+            '_' +
+            state,
+        },
+        'unexpected ' + state + ' figures on ' + prior.id,
+      );
+    assert.deepEqual(await ledger(), settledBooks, 'an application posted');
+  };
+  const apply = (id: string, amount: string) =>
+    request(allocation + '_create', {
+      recordId: payment,
+      expectedRevision: paid.row.revision,
+      arguments: { lines: [{ applicationId: id, target: bill, amount }] },
+    });
+  await assert.rejects(
+    async () => invoke(await apply(randomUUID(), '20.01')),
+    /openItem\.exceedsBalance/u,
+    'paid more than the bill',
+  );
+  await check('open', 0, { applied: '0', balance: '20' });
+  const applicationId = randomUUID();
+  const application = await apply(applicationId, '20');
+  const appliedResult = await invoke(application);
+  applied.push({ id: applicationId, payment, bill, amount: '20' });
+  await check('settled', 1, { applied: '20', balance: '0' });
+  assert.deepEqual((await invoke(application)).trust, appliedResult.trust);
+  await check('settled', 1, { applied: '20', balance: '0' });
+
+  // While applied, the payment cannot be voided.
+  const voidPayment = (expectedRevision: number) =>
+    request(paymentType + '_action_void', {
+      recordId: payment,
+      expectedRevision,
+      arguments: {},
+    });
+  await assert.rejects(
+    async () => invoke(await voidPayment(paid.row.revision + 1)),
+    /openItem\.notOpen/u,
+    'an applied payment was voided before its application was undone',
+  );
+  await check('settled', 1, { applied: '20', balance: '0' });
+
+  // Unapply: the application is retired, both reopen in full, no money
+  // moves; a retry replays and a new request finds nothing to undo.
+  const release = (expectedRevision: number) =>
+    request(allocation + '_archive', {
+      recordId: payment,
+      expectedRevision,
+      arguments: { applicationIds: [applicationId] },
+    });
+  const undo = await release(paid.row.revision + 1);
+  const undone = await invoke(undo);
+  applied.length = 0;
+  await check('open', 2, { applied: '0', balance: '20' });
+  assert.deepEqual((await invoke(undo)).trust, undone.trust);
+  await assert.rejects(
+    async () => invoke(await release(paid.row.revision + 2)),
+    /openItem\.recordMissing/u,
+    'unapplied the payment twice',
+  );
+  await check('open', 2, { applied: '0', balance: '20' });
+  assert.deepEqual(
+    await applications(true),
+    [{ id: applicationId, payment, bill, amount: '20' }],
+    'the original application was not retained',
+  );
+
+  // Reverse the payment: its issue is mirrored once on the same accounts;
+  // a retry replays and a second void refuses.
+  const reversal = await voidPayment(paid.row.revision + 2);
+  const reversed = await invoke(reversal);
+  const mirror = await lines(payment, 'openItem.void');
+  assert.equal(new Set(mirror.map((l) => l.entry)).size, 1);
+  assert.deepEqual(
+    mirror.map((l) => [l.n, l.account, l.role, l.side, l.amount, l.currency]),
+    paid.posted.map((l) => [
+      l.n,
+      l.account,
+      l.role,
+      l.side === 'D' ? 'C' : 'D',
+      l.amount,
+      l.currency,
+    ]),
+    'the payment void is not the exact mirror of its issue',
+  );
+  const reversedBooks = await ledger();
+  assert.deepEqual(
+    reversedBooks.filter((r) => r.entry_id !== mirror[0]!.entry),
+    settledBooks,
+    'the payment void changed other postings',
+  );
+  assert.deepEqual((await invoke(reversal)).trust, reversed.trust);
+  await assert.rejects(
+    async () => invoke(await voidPayment(paid.row.revision + 3)),
+    /openItem\.notOpen/u,
+    'voided the payment twice',
+  );
+  assert.deepEqual(await ledger(), reversedBooks, 'a void retry posted again');
+  assert.deepEqual(await header(paymentType, payment), {
+    ...paid.row,
+    revision: paid.row.revision + 3,
+    state: ns + 'state.' + paymentType + '_void',
+    balance: '0',
+  });
+  assert.deepEqual(await header(billType, bill), {
+    ...billed.row,
+    revision: billed.row.revision + 2,
+  });
+
+  // Reconcile: the payment left only its issue and reversal pair. Cash
+  // nets to zero, the payable owes exactly the open bill, the receipt
+  // stays claimed by the bill, and the original stock is untouched.
+  assert.deepEqual(
+    await books(),
+    { ...counted, entries: counted.entries + 1 },
+    'the payment changed the receipt claim',
+  );
+  assert.deepEqual(
+    await net(),
+    [
+      { role: role('accrued_liability'), net: '0' },
+      { role: role('cash'), net: '0' },
+      { role: role('payable'), net: '-2000' },
+    ],
+    'the books do not reconcile to the open bill',
+  );
+  assert.deepEqual(
+    await clearingState(receipt.movement_id, receipt.clearing_account_id),
+    claimed,
+    'the payment changed the receipt clearing',
+  );
+  assert.deepEqual(await stock(), original, 'the payment changed the stock');
+}
