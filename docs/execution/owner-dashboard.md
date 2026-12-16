@@ -31,7 +31,13 @@ The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 r
 
 ## Recent results
 
-**[The refund form saved a draft for a signed-in author](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49718209505/job/153157575916).** A branch test submitted the form to the server and checked the saved draft in PostgreSQL. A retry reused the same draft. Browser interaction, approval, publishing and payment remain unverified.
+**[The stock setup check caught a missing permission](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49720159624/job/153161621669).** In a signed-in branch test, removing the permission to issue stock blocked that action. Reads and returns kept their previous permissions. Restoring the grant made the action eligible again. The test changed the grant directly. Owner setup through the staff screen is still open.
+
+**[The accounting check followed the published stock actions](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49718808158/job/153158359141).** It identified missing accounts, then checked which actions could post after the test configured the accounts. Another release could not use those settings. The test reconciled stock cost after invoicing, payment and a full return. The owner still needs a way to choose the accounts.
+
+**[The bill reversal refused an absent claim without inserting entries](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49723011551/job/153171027501).** The database test counted rows before rollback and confirmed that neither runtime role could run the private queries. Reversal of a posted bill remains open.
+
+**[The refund form saved a draft for a signed-in author](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49721451495/job/153165859011).** A branch test submitted the form to the server and checked the saved draft in PostgreSQL. A retry reused the same draft. [Three checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49721444554) verified the refund uses its own save token, rejects a review request and displays the entered name safely. Browser interaction, approval, publishing and payment remain unverified.
 
 **[An owner published a supplier bill type against a priced receipt](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49714483480/job/153144320425).** A branch test checked two lines worth CAD 8 and CAD 12. It rejected a repeat claim on the same receipt and rolled back the test transaction. Approval and posting to the ledger are still open.
 
