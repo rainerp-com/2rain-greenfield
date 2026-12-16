@@ -546,7 +546,7 @@ REVOKE ALL ON FUNCTION north_star_internal.open_item_target_shape(jsonb,jsonb) F
 REVOKE ALL ON FUNCTION north_star_internal.open_item_target_projection(uuid,uuid,uuid,text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.open_item_target_operation(uuid,uuid,uuid,text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.open_item_target_row(jsonb,uuid,uuid,uuid,uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION north_star_internal.open_item_target_ledger(jsonb,jsonb,uuid,uuid,uuid,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.open_item_target_ledger(jsonb,jsonb,uuid,uuid,uuid,uuid,text,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.open_item_target_party(jsonb,jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.open_item_target_hold(platform.open_item_approval_grants,platform.open_item_approval_grants,jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.open_item_target_source_immutable() FROM PUBLIC;
