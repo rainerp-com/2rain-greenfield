@@ -39,6 +39,8 @@ import {
   applied as appliedField,
   note,
   openItemApplication,
+  openItemAuthored,
+  applicationFromFixture,
   receipt,
   type OpenItemOptions,
 } from '../helpers/open-item-fixture.js';
@@ -52,6 +54,34 @@ const role = (name: string) => `northstar.ledger:role.${name}`;
 const stateField = (local: string) =>
   `${ns}derived_state_field.machine.custom_${local}`;
 
+// Only the source issue read is narrowed. The source detail surface keeps
+// its original query. An authorized row does not authorize every field.
+function restrictedSource(
+  options: OpenItemOptions,
+  omitted: 'number' | 'balance',
+) {
+  const fixture = openItemAuthored(options);
+  const issue = fixture.authored.operations.find(
+    (op: { operationId: string }) => op.operationId === ISSUE_RECEIPT,
+  );
+  const read = structuredClone(
+    fixture.authored.queries.find(
+      (q: { queryId: string }) => q.queryId === issue.readBack.targetId,
+    ),
+  );
+  read.queryId += '_credit';
+  const count = read.selections.length;
+  read.selections = read.selections.filter(
+    (selection: { field: { targetId: string } }) =>
+      selection.field.targetId !== receipt(omitted),
+  );
+  assert.equal(read.selections.length, count - 1);
+  for (const selection of read.selections) selection.selectionId += '_credit';
+  fixture.authored.queries.push(read);
+  issue.readBack.targetId = read.queryId;
+  return applicationFromFixture(fixture);
+}
+
 /** One tenant on the shared database, its world and its stored-fact reads. */
 async function bench(
   connection: {
@@ -63,6 +93,7 @@ async function bench(
   pool: Pool,
   tenantSlug: string,
   options: OpenItemOptions,
+  omitted?: 'number' | 'balance',
 ) {
   const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
   const runtime = await createComposedApplicationRuntime({
@@ -71,7 +102,9 @@ async function bench(
       RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
       ...OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES,
     ],
-    compiledApplication: openItemApplication(options),
+    compiledApplication: omitted
+      ? restrictedSource(options, omitted)
+      : openItemApplication(options),
     databaseUrl,
     tenantSlug,
     migrationsDirectory,
@@ -1275,6 +1308,7 @@ test(
                 targetIssue: true,
                 ...(direction === 'payable' && { payable: true }),
               },
+              direction === 'payable' ? 'number' : undefined,
             );
           for (const direction of ['receivable', 'payable'] as const) {
             const b = benches[direction];
@@ -1329,6 +1363,7 @@ test(
                 application,
               );
               return {
+                summary: shown.summary,
                 input: shown.input as unknown as ReviewedTargetInput,
                 envelope: {
                   schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -1506,6 +1541,56 @@ test(
               return account;
             };
 
+            if (direction === 'receivable')
+              await t.test(
+                'a readable credit without a visible balance cannot produce a review',
+                async () => {
+                  const hidden = await bench(
+                    connection,
+                    pool,
+                    'open-item-target-hidden',
+                    { posting: true, targetIssue: true },
+                    'balance',
+                  );
+                  try {
+                    const source = await posted('10', COMPANY, {}, hidden);
+                    const target = await hidden.draft('fee_note', [
+                      ['4', hidden.counter],
+                    ]);
+                    const before = await side(
+                      hidden,
+                      'receipt',
+                      source.recordId,
+                    );
+                    assert.equal(before.row!.balance, '10.00');
+                    await assert.rejects(
+                      hidden.runtime.entry.run(manager, (view) =>
+                        hidden.runtime.operationGateway.prepareIssueConfirmation(
+                          view,
+                          ISSUE_NOTE,
+                          target.recordId,
+                          target.company,
+                          {
+                            source: source.recordId,
+                            applicationId: randomUUID(),
+                          },
+                        ),
+                      ),
+                      /openItem\.unavailable/u,
+                    );
+                    assert.deepEqual(
+                      await side(hidden, 'receipt', source.recordId),
+                      before,
+                    );
+                    assert.equal(
+                      (await side(hidden, 'fee_note', target.recordId)).entries,
+                      0,
+                    );
+                  } finally {
+                    await hidden.runtime.close();
+                  }
+                },
+              );
             await t.test(
               `${direction}: the reviewed confirmation issues the target and applies its whole total from a posted source, leaving the rest open; the exact retry replays it`,
               async () => {
@@ -1535,6 +1620,25 @@ test(
                   applicationId,
                   sourceRevision: 2,
                 });
+                const sourceNumber = fresh.source.row!.number;
+                assert.ok(sourceNumber);
+                assert.ok(
+                  explicit.summary.includes(
+                    'Available CAD 10.00. Remaining CAD 6.00.',
+                  ),
+                );
+                if (direction === 'payable') {
+                  assert.ok(
+                    explicit.summary.includes('from ' + source.recordId + '.'),
+                  );
+                  assert.ok(
+                    !explicit.summary.includes(sourceNumber),
+                    'the omitted number was disclosed',
+                  );
+                } else
+                  assert.ok(
+                    explicit.summary.includes('from ' + sourceNumber + '.'),
+                  );
                 assert.equal(
                   explicit.input.arguments.application.sourceRevision,
                   2,
@@ -1864,7 +1968,7 @@ test(
                 );
                 const lines = await b.storage(APPLICATION);
                 await pool.query(
-                  "CREATE SEQUENCE public.open_item_fault_observed; CREATE FUNCTION public.open_item_target_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('public.open_item_fault_observed'); RAISE EXCEPTION 'openItemTarget.faultInjected'; END $$",
+                  "CREATE SEQUENCE public.open_item_fault_observed; CREATE FUNCTION public.open_item_target_fault() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN PERFORM nextval('public.open_item_fault_observed'); RAISE EXCEPTION 'openItemTarget.faultInjected'; END $$",
                 );
                 await pool.query(
                   `CREATE TRIGGER open_item_target_fault BEFORE INSERT ON ${lines.table} FOR EACH ROW EXECUTE FUNCTION public.open_item_target_fault()`,
