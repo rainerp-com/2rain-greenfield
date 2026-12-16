@@ -6,8 +6,8 @@
       "name": "exact-full-quantity",
       "file": "db/migrations/0181_bill_issue_exact.sql",
       "claim": "A bill clears a receipt only when it takes all of its open quantity.",
-      "original": "OR grp.billed<>grp.open_quantity OR grp.cents<>grp.open_minor",
-      "replacement": "OR grp.cents<>grp.open_minor",
+      "original": "    IF grp.billed<>grp.open_quantity THEN",
+      "replacement": "    IF false THEN",
       "test": {
         "files": ["test/postgres/staff-receipt-payable.test.ts"],
         "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/staff-receipt-payable.test.ts",
           "name": "a signed-in owner publishes a payable against an existing priced receipt",
-          "expected": "expected a stock expense refusal"
+          "expected": "the full-quantity guard did not refuse a partial quantity"
         }
       ]
     },
@@ -34,16 +34,16 @@
         {
           "file": "test/postgres/staff-receipt-payable.test.ts",
           "name": "a signed-in owner publishes a payable against an existing priced receipt",
-          "expected": "offered to issue mismatched lines"
+          "expected": "the share guard did not refuse swapped lines"
         }
       ]
     },
     {
-      "name": "exact-claims-confirmed",
+      "name": "exact-supplier",
       "file": "db/migrations/0181_bill_issue_exact.sql",
-      "claim": "The approver's posting digest binds the receipts, splits and open balances.",
-      "original": "'legs',clearing || jsonb_build_array(control),'claims',claims)",
-      "replacement": "'legs',clearing || jsonb_build_array(control))",
+      "claim": "A bill clears only receipts ordered from its own supplier.",
+      "original": "    IF supplier IS NULL OR hit->>'orderSupplier' IS DISTINCT FROM supplier THEN",
+      "replacement": "    IF false THEN",
       "test": {
         "files": ["test/postgres/staff-receipt-payable.test.ts"],
         "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
@@ -52,7 +52,43 @@
         {
           "file": "test/postgres/staff-receipt-payable.test.ts",
           "name": "a signed-in owner publishes a payable against an existing priced receipt",
-          "expected": "the confirmed terms lost the receipt, split or open balance"
+          "expected": "issued a bill against another supplier's receipt"
+        }
+      ]
+    },
+    {
+      "name": "exact-claims-confirmed",
+      "file": "db/migrations/0181_bill_issue_exact.sql",
+      "claim": "The approver's posting digest binds the receipts, splits, balances and comparison.",
+      "original": "convert_to((plan || jsonb_build_object('claims',claims))::text,'UTF8')",
+      "replacement": "convert_to(plan::text,'UTF8')",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the posting digest does not bind the claims"
+        }
+      ]
+    },
+    {
+      "name": "exact-claims-hidden",
+      "file": "db/migrations/0181_bill_issue_exact.sql",
+      "claim": "The runtime review shows ledger legs, never the receipt claims behind them.",
+      "original": "  plan:=(plan-'postingDigest') || jsonb_build_object('legs',clearing || jsonb_build_array(control));",
+      "replacement": "  plan:=(plan-'postingDigest') || jsonb_build_object('legs',clearing || jsonb_build_array(control),'claims',claims);",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the runtime review exposed the receipt claims"
         }
       ]
     }
