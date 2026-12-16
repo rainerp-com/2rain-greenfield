@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 import { canonicalize } from './canonicalize.js';
+import { inspectPredicateForExecution } from './predicate-kernel.js';
 import { predicateFieldIds } from './line-totals.js';
 import { postedDeliveryPath, receiptOrderFields } from './posted-delivery.js';
 import { postingCounterRole } from './open-item-schema.js';
@@ -1452,6 +1453,19 @@ export function bindOpenItems(
         return reject(
           'Target issue is the target type’s own issue operation, which it replaces.',
         );
+      // The combined posting evaluates its business rules as one operation.
+      // Neither leg has an evaluator for an additional record predicate.
+      for (const id of [combined, application.applyOperationId]) {
+        const operation = operations.get(id);
+        if (
+          !operation ||
+          inspectPredicateForExecution(operation.precondition).outcome !==
+            'accepted'
+        )
+          return reject(
+            'Target issue requires unconditional issue and application operations.',
+          );
+      }
       if (
         pending.some(
           (other) =>

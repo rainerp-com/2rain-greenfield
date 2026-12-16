@@ -198,13 +198,32 @@ function postingTerms(
     const queryId = compiled
       ? op.readBackQueryId
       : record(op.readBack) && op.readBack.targetId;
-    const matchingReads = queryRows.filter((q) => q.queryId === queryId);
-    const query = matchingReads[0];
-    // The reviewed credit comes from the operation's published read. Keep
-    // the complete list of matches so an extra read cannot hide behind the
-    // first one. Field order and selection identity are part of that read.
+    const query = queryRows.find((q) => q.queryId === queryId);
+    // The picker lists the source before the review reads it. Compare every
+    // declared list for that entity, including plain enumeration fallbacks.
+    // Keep all matches of any selected ID so duplicates cannot hide.
+    const entityOf = (q: Record<string, unknown>) =>
+      compiled
+        ? q.sourceEntityId
+        : record(q.sourceEntity) && q.sourceEntity.targetId;
+    const listIds = new Set(
+      creditOperation && query
+        ? queryRows
+            .filter(
+              (q) => q.queryType === 'list' && entityOf(q) === entityOf(query),
+            )
+            .map((q) => q.queryId)
+        : [],
+    );
+    const matchingReads = creditOperation
+      ? queryRows.filter((q) => q.queryId === queryId || listIds.has(q.queryId))
+      : [];
     const creditReads = creditOperation
       ? matchingReads.map((read) => [
+          read.queryId,
+          read.lifecycle,
+          read.queryType,
+          entityOf(read),
           compiled
             ? read.permissionId
             : record(read.permission) && read.permission.targetId,
@@ -282,9 +301,7 @@ function postingTerms(
         query?.lifecycle,
         query?.queryType,
         creditReads,
-        compiled
-          ? query?.sourceEntityId
-          : query && record(query.sourceEntity) && query.sourceEntity.targetId,
+        query && entityOf(query),
         Object.hasOwn(op, 'stockBinding') ? [op.stockBinding] : [],
         Object.hasOwn(op, 'documentPosting') ? [op.documentPosting] : [],
         exclusions,

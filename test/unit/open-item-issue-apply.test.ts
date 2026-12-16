@@ -443,6 +443,25 @@ test('an unposted definition refuses both a substituted target issue and a targe
   );
 });
 
+for (const [leg, id] of [
+  ['issue', ISSUE_NOTE],
+  ['application', APPLY],
+] as const) {
+  test(`target issue requires an unconditional ${leg} operation`, () => {
+    const { authored } = targetIssued();
+    const entry = authored.operations.find(
+      (op: Authored) => op.operationId === id,
+    );
+    assert.ok(entry);
+    entry.precondition = {
+      kind: 'booleanPredicate',
+      schemaVersion: 'v6',
+      value: false,
+    };
+    assert.match(refusal(authored).message, /unconditional/u);
+  });
+}
+
 test('the target and application retain their declared posting terms', () => {
   const { authored, bindings } = targetIssued();
   const compiled = compileOpenItems(authored, bindings);
@@ -492,6 +511,18 @@ test('the target and application retain their declared posting terms', () => {
     'a duplicate credit read was accepted',
   );
   queries.queries.pop();
+  const list = queries.queries.find(
+    (q) => q.queryType === 'list' && q.sourceEntityId === RECEIPT,
+  );
+  assert.ok(list);
+  const listPermission = list.permissionId;
+  list.permissionId = 'different';
+  assert.equal(
+    check()?.reason,
+    'catalog',
+    'a changed credit list permission was accepted',
+  );
+  list.permissionId = listPermission;
   assert.equal(check(), undefined);
   for (const id of [APPLY, ISSUE_NOTE, ISSUE_RECEIPT]) {
     const entry = operations.operations.find((op) => op.operationId === id);

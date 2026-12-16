@@ -133,7 +133,7 @@
       "claim": "The credit read cannot be ambiguous.",
       "file": "packages/compiler/src/document-posting-admission.ts",
       "original": "matchingReads.map((read) => [",
-      "replacement": "matchingReads.slice(0, 1).map((read) => [",
+      "replacement": "matchingReads.filter((q,i)=>matchingReads.findIndex(r=>r.queryId===q.queryId)===i).map((read) => [",
       "test": {
         "files": ["test/unit/open-item-issue-apply.test.ts"],
         "namePattern": "the target and application retain their declared posting terms"
@@ -143,6 +143,60 @@
           "file": "test/unit/open-item-issue-apply.test.ts",
           "name": "the target and application retain their declared posting terms",
           "expected": "a duplicate credit read was accepted"
+        }
+      ]
+    },
+    {
+      "name": "target-review-list",
+      "claim": "The credit picker uses only the declared lists.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "q.queryId === queryId || listIds.has(q.queryId)",
+      "replacement": "q.queryId === queryId",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "the target and application retain their declared posting terms"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "the target and application retain their declared posting terms",
+          "expected": "a changed credit list permission was accepted"
+        }
+      ]
+    },
+    {
+      "name": "target-review-condition-issue",
+      "claim": "Refuse a combined posting with an unevaluated condition on the issue.",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "original": "for (const id of [combined, application.applyOperationId]) {",
+      "replacement": "for (const id of [application.applyOperationId]) {",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "target issue requires an unconditional issue operation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "target issue requires an unconditional issue operation",
+          "expected": "'bound' !== 'refused'"
+        }
+      ]
+    },
+    {
+      "name": "target-review-condition-application",
+      "claim": "Refuse a combined posting with an unevaluated condition on the application.",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "original": "for (const id of [combined, application.applyOperationId]) {",
+      "replacement": "for (const id of [combined]) {",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "target issue requires an unconditional application operation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "target issue requires an unconditional application operation",
+          "expected": "'bound' !== 'refused'"
         }
       ]
     }
