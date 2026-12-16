@@ -32,13 +32,29 @@ import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
-import { csrf } from '../../apps/api/src/staff-protocol.js';
+import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   planningSession,
   planGrant,
 } from '../helpers/staff-planning-session.js';
 import { field } from '../helpers/staff-preview-client.js';
+import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
+import { ObservabilityMetrics } from '../../packages/observability/src/index.js';
+import { SYSTEM_EXECUTION_PRINCIPAL } from '../../packages/platform-runtime/src/index.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import { AuthenticatedRequestRuntimeEntryAdapter } from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  composeServingGateways,
+  loadServingRelease,
+  readVerifiedServing,
+} from '../../packages/postgres-provider/src/serving-gateways.js';
+import { PostgresRequestRuntimeViewService } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
+import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
+import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import { readPublishedStockAccess } from '../../packages/postgres-provider/src/published-stock-access-read.js';
+import type { BrowserStaffFixture } from '../helpers/staff-browser-fixture.js';
 
 test('an owner publishes independent supply and demand plans through signed-in decisions', async () => {
   await withStaffBrowser(
@@ -521,6 +537,124 @@ test('an owner publishes independent supply and demand plans through signed-in d
       const item = await createMaterial(f, handle);
       const gateway = await staffDocumentGateway(f, handle);
       const { entry, operationGateway, operationMediation } = gateway;
+      // BUILDER-STAFF-ACCESS-LIVE-1: the stock setup plan for the released
+      // issue action, decided by the current-policy evaluator for this
+      // signed-in owner. It is advisory: the operation checks below still
+      // decide every command, and no decision promises a record.
+      {
+        const access = await stockAccessReader(f, handle);
+        const live = await active();
+        assert.equal(access.servingReleaseId, live.release);
+        const read = async () => {
+          const result = await access.read(stock.takeOperationId, f.company);
+          assert.equal(result.status, 'evaluated', JSON.stringify(result));
+          assert.equal(result.releaseId, live.release);
+          assert.equal(result.legalEntityId, f.company);
+          assert.equal(result.companyScope, 'ALLOW');
+          assert.equal(result.recordAccess, 'notGuaranteed');
+          assert.equal(result.plan.operationId, stock.takeOperationId);
+          assert.equal(result.plan.direction, 'demand');
+          assert.equal(result.plan.policyVersion, result.policyVersion);
+          assert.deepEqual(result.plan.unrelatedDecisions, []);
+          return result;
+        };
+        const decisions = (result: Awaited<ReturnType<typeof read>>) =>
+          Object.fromEntries(
+            Object.entries(result.plan.requirements).map(([group, list]) => [
+              group,
+              Object.fromEntries(
+                list.map((r) => [
+                  r.permissionId + ' ' + r.resourceId,
+                  r.decision,
+                ]),
+              ),
+            ]),
+          );
+        const before = await read();
+        const granted = decisions(before);
+        assert.deepEqual(
+          before.plan.missing,
+          { read: [], execute: [], return: [] },
+          'the granted owner lacks a stock requirement',
+        );
+        // Exactly the stock action's own operations, each allowed.
+        assert.deepEqual(granted.execute, {
+          [stock.draftPermissionId + ' ' + stock.slipEntityId]: 'allowed',
+          [stock.issuePermissionId + ' ' + stock.slipEntityId]: 'allowed',
+        });
+        assert.deepEqual(granted.return, {
+          [stock.draftPermissionId + ' ' + stock.slipEntityId]: 'allowed',
+          [stock.returnPermissionId + ' ' + stock.returnEntityId]: 'allowed',
+        });
+        for (const entity of [
+          ns + 'entity.' + issuePlan,
+          ns + 'entity.' + issuePlan + '_lines',
+          stock.slipEntityId,
+          stock.slipLineEntityId,
+          stock.returnEntityId,
+        ])
+          assert.equal(
+            granted.read![
+              entity.replace(':entity.', ':permission.') + '_read ' + entity
+            ],
+            'allowed',
+            'the plan omits the read of ' + entity,
+          );
+        assert.ok(
+          Object.values(granted.read!).every((d) => d === 'allowed'),
+          'a listed read was not allowed',
+        );
+        // A real change to one grant of the owner's role, outside any view.
+        const takeGrant = async (enabled: boolean) => {
+          const result = await pool.query(
+            `UPDATE platform.current_policy_permission_grants AS g
+                SET revoked_at=CASE WHEN $4::boolean THEN NULL ELSE now() END
+               FROM platform.current_policy_roles AS r
+              WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+                AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+                AND g.permission_id=$3`,
+            [tenantId, environmentId, stock.issuePermissionId, enabled],
+          );
+          assert.equal(result.rowCount, 1);
+        };
+        await takeGrant(false);
+        try {
+          const revoked = await read();
+          assert.notEqual(
+            revoked.policyVersion,
+            before.policyVersion,
+            'a revoked grant left the policy version unchanged',
+          );
+          const issue = stock.issuePermissionId + ' ' + stock.slipEntityId;
+          assert.deepEqual(
+            decisions(revoked),
+            { ...granted, execute: { ...granted.execute, [issue]: 'denied' } },
+            'revoking the issue grant changed another decision',
+          );
+          assert.deepEqual(revoked.plan.missing.execute, [
+            stock.issuePermissionId,
+          ]);
+          assert.deepEqual(revoked.plan.missing.read, []);
+          assert.deepEqual(revoked.plan.missing.return, []);
+          // The plan reports the gateway's own advisory eligibility check.
+          assert.equal(
+            await entry.run({}, (view) =>
+              operationGateway.previewTaskEligibility(
+                view,
+                [stock.issueOperationId],
+                f.company,
+              ),
+            ),
+            'ineligible',
+          );
+        } finally {
+          await takeGrant(true);
+        }
+        const restored = await read();
+        assert.deepEqual(decisions(restored), granted);
+        assert.deepEqual(restored.plan.missing, before.plan.missing);
+        assert.deepEqual(restored.conditionalReads, before.conditionalReads);
+      }
       const invoke = async (local: string, input: ImmutableJsonValue) => {
         const operationId = ns + 'operation.' + local;
         const result = await entry.run({}, (view) => {
@@ -1057,3 +1191,57 @@ test('a signed-in owner publishes a demand plan that posts and reverses its conf
     { drafts: true, initial },
   );
 });
+
+// The staff document gateways composed as `staffDocumentGateway` composes
+// them, keeping the serving release's current-policy evaluator. The stock
+// access read takes each view from the same signed-in entry.
+async function stockAccessReader(f: BrowserStaffFixture, handle: string) {
+  assert.ok(f.review);
+  const pool = f.review.runtime;
+  const { tenantId, environmentId } = f.realm;
+  const service = await new AuthenticatedRequestEntryAdapter(async () => ({
+    tenantId,
+    environmentId,
+    principalId: SYSTEM_EXECUTION_PRINCIPAL.principalId,
+  })).enter({});
+  const pointer = await readVerifiedServing(pool, service);
+  assert.ok(pointer);
+  const serving = await loadServingRelease(pool, service, pointer.releaseId);
+  const { policy, operationGateway } = composeServingGateways(
+    pool,
+    pool,
+    service,
+    serving,
+    new ObservabilityMetrics(),
+    {
+      approvalPool: f.review.approvals,
+      capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+      providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+      writeInvariants: INVENTORY_WRITE_INVARIANTS,
+    },
+  );
+  const entry = new AuthenticatedRequestRuntimeEntryAdapter(
+    staffRequestEntry(pool, () => ({
+      tenantId,
+      environmentId,
+      digest: digest(handle),
+      foreground: false,
+    })),
+    new PostgresRequestRuntimeViewService(pool),
+    policy,
+  );
+  return {
+    servingReleaseId: serving.releaseId,
+    // A fresh signed-in view per read: a view issued before a policy change
+    // is stale by design.
+    read: (operationId: string, legalEntityId: string) =>
+      entry.run({}, (view) =>
+        readPublishedStockAccess(
+          { pool, currentPolicy: policy, operations: operationGateway },
+          view,
+          operationId,
+          legalEntityId,
+        ),
+      ),
+  };
+}
