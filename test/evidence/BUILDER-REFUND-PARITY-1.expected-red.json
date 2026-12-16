@@ -23,7 +23,7 @@
     {
       "name": "refund-parity-credit-source",
       "file": "packages/customization/src/open-item-role.ts",
-      "claim": "An application draws only on a credit-side open item.",
+      "claim": "An application draws only on a credit-side open item, refused before the posting gate.",
       "original": "if (!source || source.side !== 'credit')",
       "replacement": "if (!source)",
       "test": {
@@ -34,7 +34,7 @@
         {
           "file": "test/unit/customer-credit-refund-parity.test.ts",
           "name": "a credit outside the refund choices is refused by the staff preview, and by apply or review on the AI path",
-          "expected": "parity: a refund drawing on northstar.app:entity.custom_customer_bill applied"
+          "expected": "parity: a refund drawing on northstar.app:entity.custom_customer_bill was not refused as such"
         }
       ]
     }

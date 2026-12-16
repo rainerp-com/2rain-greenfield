@@ -217,8 +217,13 @@ test('one cash-refund intent drafts the same reviewed change through Customize a
 
 test('a credit outside the refund choices is refused by the staff preview, and by apply or review on the AI path', async () => {
   const change = staffChange(receipt);
-  // A bill (debit side) and an unknown type are never refund choices.
-  for (const outside of [bill, ns + 'entity.custom_unlisted_credit']) {
+  // A bill (debit side) and an unknown type are never refund choices; apply
+  // refuses each at its own check (a bill is not a credit; the type is not
+  // there), before the cash posting gate.
+  for (const [outside, code] of [
+    [bill, 'CUSTOMIZE_OPEN_ITEM_CONFLICT'],
+    [ns + 'entity.custom_unlisted_credit', 'CUSTOMIZE_TARGET_NOT_FOUND'],
+  ] as const) {
     const preview = customerCreditRefundPreview(
       base,
       readable,
@@ -232,9 +237,9 @@ test('a credit outside the refund choices is refused by the staff preview, and b
     const ai = parsedPatch(await aiDraft(swapped(change, receipt, outside)));
     const result = applied(base, preparePatchForRecording(ai));
     assert.equal(
-      result.status,
-      'refused',
-      'parity: a refund drawing on ' + outside + ' applied',
+      result.status === 'refused' ? result.code : result.status,
+      code,
+      'parity: a refund drawing on ' + outside + ' was not refused as such',
     );
   }
   // A posted credit the author cannot read is not a choice for them.
