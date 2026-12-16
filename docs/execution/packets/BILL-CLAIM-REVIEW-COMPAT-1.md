@@ -1,7 +1,7 @@
 # BILL-CLAIM-REVIEW-COMPAT-1 — Keep a stock bill out of ordinary expenses
 
 Status: Integrated branch verification in progress.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49823142357
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49836876197
 
 ## Claims
 
@@ -21,7 +21,7 @@ This range also contains the first iteration of the issuer. Its price and curren
 
 ## Gates
 
-All 14 [preflight steps](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49821962259) passed. The [combined matrix](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49823142357) checks the integrated tree at `da06137bb`.
+All 14 [preflight steps](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49835694593) passed. The [combined matrix](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49836876197) checks the integrated tree at `640d8d98e`.
 
 ## Test it yourself
 

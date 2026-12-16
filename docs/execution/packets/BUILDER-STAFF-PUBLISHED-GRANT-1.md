@@ -1,7 +1,7 @@
 # BUILDER-STAFF-PUBLISHED-GRANT-1 — Verify access to a newly published stock action
 
 Status: Integrated branch verification in progress.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49823142357
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49836876197
 
 ## Claims
 
@@ -21,7 +21,7 @@ This test keeps the initial refusal. It gives the owner eligibility through a te
 
 ## Gates
 
-All 14 [preflight steps](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49821962259) passed. The [combined matrix](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49823142357) checks the integrated tree at `da06137bb`.
+All 14 [preflight steps](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49835694593) passed. The [combined matrix](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49836876197) checks the integrated tree at `640d8d98e`.
 
 ## Test it yourself
 
