@@ -88,6 +88,40 @@ test('failing test names are read from TAP output', () => {
   );
 });
 
+test('preflight checks gateway boundaries and tenant inventory only when their inputs change', () => {
+  const gateway = 'test/integration/semantic-gateways.test.ts';
+  const tables = 'test/architecture/tenant-completeness.test.ts';
+  const command = (...paths: string[]) =>
+    plan(paths).find((item) => item.id === 'gateway-and-tenant')?.command;
+  assert.equal(command('docs/notes.md'), undefined);
+  for (const file of [
+    'packages/runtime/src/semantic-operation-gateway.ts',
+    'packages/runtime/src/semantic-query-gateway.ts',
+    'packages/runtime/src/semantic-gateway-api-adapters.ts',
+    gateway,
+  ]) {
+    assert.deepEqual(command(file)?.slice(-1), [gateway], file);
+    assert.ok(!command(file)?.includes(tables));
+  }
+  for (const file of [
+    'db/schema.snapshot.json',
+    'db/migrations/1234_new.sql',
+    'packages/dev-tooling/src/tenant-completeness.ts',
+    'test/architecture/tenant-completeness.manifest.json',
+    tables,
+  ]) {
+    assert.deepEqual(command(file)?.slice(-1), [tables], file);
+    assert.ok(!command(file)?.includes(gateway));
+  }
+  const both = command(gateway, tables);
+  assert.deepEqual(both?.slice(-2), [gateway, tables]);
+  assert.ok(
+    both?.includes(
+      '--test-skip-pattern=^ADR-0011 enumeration discovers unclassified tables',
+    ),
+  );
+});
+
 test('preflight runs every check the lanes keep failing on, each with a remedy', () => {
   const list = plan(['a.ts'], ['a.ts']);
   assert.deepEqual(

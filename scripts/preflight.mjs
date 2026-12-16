@@ -132,6 +132,35 @@ export function steps(changed) {
     remedy,
     namedFailures: true,
   });
+  // Exercise the same fast checks as CI when the gateway or the inventory
+  // changes. Only the live migration replay needs a PostgreSQL instance.
+  const gateway = 'test/integration/semantic-gateways.test.ts';
+  const tables = 'test/architecture/tenant-completeness.test.ts';
+  const focused = [];
+  if (
+    changed.all.some((file) =>
+      [
+        'packages/runtime/src/semantic-operation-gateway.ts',
+        'packages/runtime/src/semantic-query-gateway.ts',
+        'packages/runtime/src/semantic-gateway-api-adapters.ts',
+        gateway,
+      ].includes(file),
+    )
+  )
+    focused.push(gateway);
+  if (
+    changed.all.some(
+      (file) =>
+        file.startsWith('db/migrations/') ||
+        [
+          'db/schema.snapshot.json',
+          'packages/dev-tooling/src/tenant-completeness.ts',
+          'test/architecture/tenant-completeness.manifest.json',
+          tables,
+        ].includes(file),
+    )
+  )
+    focused.push(tables);
   return [
     {
       id: 'base',
@@ -234,6 +263,19 @@ export function steps(changed) {
       remedy:
         'commit first (the gate needs a tracked tree identical to HEAD), then fix the manifest entry whose "original" text no longer appears exactly once in its file',
     },
+    ...(focused.length
+      ? [
+          architecture(
+            'gateway-and-tenant',
+            'gateway contracts and tenant table inventory',
+            focused,
+            'keep capability-specific terms in the domain binding and classify every new table in test/architecture/tenant-completeness.manifest.json',
+            [
+              '--test-skip-pattern=^ADR-0011 enumeration discovers unclassified tables',
+            ],
+          ),
+        ]
+      : []),
     architecture(
       'hygiene',
       'repository hygiene: test inventories, shard lists, PostgreSQL shard coverage',
