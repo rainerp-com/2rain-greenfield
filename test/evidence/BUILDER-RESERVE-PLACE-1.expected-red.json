@@ -271,6 +271,24 @@
           "expected": "inconsistent"
         }
       ]
+    },
+    {
+      "name": "place-changed-available",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "A place whose availability changed while reading withholds the figures.",
+      "original": "again.values[stock.reserved] !== balance.values[stock.reserved] ||\n    again.values[stock.available] !== balance.values[stock.available]",
+      "replacement": "again.values[stock.reserved] !== balance.values[stock.reserved]",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "a stale release or a balance changed while reading withholds the figures"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "a stale release or a balance changed while reading withholds the figures",
+          "expected": "place quarantined after its status was read: stated figures it should have withheld"
+        }
+      ]
     }
   ]
 }
