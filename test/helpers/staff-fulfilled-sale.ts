@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import type { TestContext } from 'node:test';
+import { documentGenerationsOf } from '../../packages/canonical-model/src/index.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
@@ -87,6 +89,8 @@ export async function grantStock(
 export async function staffFulfilledSale(
   f: BrowserStaffFixture,
   opening: 'installed' | 'owner',
+  amount: 'Quote' | 'Charge',
+  observation: Pick<TestContext, 'diagnostic'>,
 ) {
   const session = await planningSession(f);
   const {
@@ -113,6 +117,13 @@ export async function staffFulfilledSale(
     false,
     'stock issue permission existed before publication',
   );
+  // Same two editable money columns. The selected one must supply CAD
+  // 33.06 all the way to the journal. The other would bill CAD 1.23.
+  const prices =
+    amount === 'Quote'
+      ? { quote: '33.06', charge: '1.23' }
+      : { quote: '1.23', charge: '33.06' };
+  const started = performance.now();
   const form = new URLSearchParams({
     _csrf: csrf(handle),
     previewBase: field((await visit(builder)).html, 'previewBase'),
@@ -126,12 +137,12 @@ export async function staffFulfilledSale(
     previewType: 'exactDecimal',
     previewStock: 'demandAndTakeWithCost',
     previewStockLimit: 'Batch size',
-    previewColumn1: 'Discount',
+    previewColumn1: 'Quote',
     previewFormat1: 'money',
     previewColumn2: 'Charge',
     previewFormat2: 'money',
     previewInvoice: 'Customer bill',
-    previewInvoiceAmount: 'Charge',
+    previewInvoiceAmount: amount,
     previewInvoicePrefix: 'CB',
   });
   const proposal = await visit(builder, form);
@@ -139,7 +150,7 @@ export async function staffFulfilledSale(
   form.set('previewSave', field(proposal.html, 'previewSave'));
   const changedLimit = async () => {
     const other = new URLSearchParams(form);
-    other.set('previewInvoiceAmount', 'Discount');
+    other.set('previewInvoiceAmount', amount === 'Charge' ? 'Quote' : 'Charge');
     assert.equal(
       (await visit(builder, other)).status,
       409,
@@ -177,12 +188,34 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
   );
   assert.equal(decisionTerms.rowCount, 1);
   const terms = decisionTerms.rows[0].terms;
+  const submitted = performance.now();
   const decision = await review.approve(terms.preparation, actor.principalId);
   assert.notEqual(decision.approver, actor.principalId);
   assert.equal((await review.activate(patch)).status, 'activated');
   const model = await active();
   assert.equal(model.release, terms.candidate);
   assert.notEqual(model.release, before.release);
+  const published = performance.now();
+  const generations = documentGenerationsOf(model.definition).filter(
+    (g) =>
+      g.sourceEntityId === ns + 'entity.' + local && g.target.kind === 'bill',
+  );
+  assert.equal(generations.length, 1);
+  const target = generations[0]!.target;
+  assert.ok(target.kind === 'bill');
+  assert.equal(
+    target.lines.amountFieldId,
+    ns + 'field.' + local + '_lines_' + amount.toLowerCase(),
+    'the published invoice used another money column',
+  );
+  // Diagnostics only. Runner load varies, so elapsed time is never a gate.
+  observation.diagnostic(
+    JSON.stringify({
+      invoiceAmount: amount,
+      previewThroughSubmissionMs: Math.round(submitted - started),
+      approvalThroughPublicationMs: Math.round(published - submitted),
+    }),
+  );
   assert.deepEqual(
     model.flows.map((flow) => flow.settledStockOperationId),
     [stock.takeOperationId],
@@ -326,8 +359,7 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
         description: 'Six pieces',
         line_number: '1',
         requested: '6',
-        discount: '1.23',
-        charge: '33.06',
+        ...prices,
         batch_size: batch,
       },
       { parent: recordId, product: item },
@@ -393,8 +425,7 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
         description: 'Large batch',
         line_number: number,
         requested: '10000000000.000000002',
-        discount: '1.23',
-        charge: '33.06',
+        ...prices,
         batch_size: limit,
       },
       { parent: pair, product: item },

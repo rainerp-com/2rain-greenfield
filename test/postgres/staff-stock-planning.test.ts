@@ -1268,12 +1268,12 @@ test('an owner publishes independent supply and demand plans through signed-in d
 
 // Only the receipt binding and ledger setup are supplied. No outgoing document,
 // grant for its actions, or outgoing stock route exists in the initial release.
-test('a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost', async () => {
+test('a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost', async (t) => {
   const authored = withReceiptBooks(firstPartyAuthored);
   const initial = { authored, compiled: rentalApplication(authored, []) };
   await withStaffBrowser(
     async (f) => {
-      await staffFulfilledSale(f, 'installed');
+      await staffFulfilledSale(f, 'installed', 'Charge', t);
     },
     { drafts: true, initial },
   );
