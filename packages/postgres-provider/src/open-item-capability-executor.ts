@@ -484,7 +484,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         application.sourceRevision < 1
       )
         return refused();
-      this.#targetIssueAuthority();
+      if (!request.targetIssueSourceRead)
+        return refused('openItem.targetIssueAuthorityUnavailable');
       applications = [
         Object.freeze({
           applicationId: application.applicationId,
@@ -652,16 +653,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               return refused('openItem.companyMismatch');
           }
           if (isOpenItemTargetIssue(binding) && sourceEnd) {
-            // OPEN-ITEM-TARGET-EXECUTE-1: the bound source is live in the
-            // target's stored company. Its state, revision, counterparty,
-            // currency and balance are re-checked under the row locks.
-            const sources = await stored(
-              this.#storage.item(binding.apply.source),
-              [sourceEnd.recordId],
-            );
-            if (sources.length !== 1) return refused('openItem.recordMissing');
-            if (sources[0] !== owner[0])
-              return refused('openItem.companyMismatch');
+            // Only the target's company is resolved here. The source must
+            // be visible through its released query in that same company.
+            if (!request.targetIssueSourceRead) return refused();
           }
           return owner[0]!;
         });
@@ -695,6 +689,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         return original;
       },
     );
+    if (isOpenItemTargetIssue(binding)) {
+      if (!sourceEnd || !(await request.mayPrepareInCompany(company)))
+        return refused('openItem.unavailable');
+      await this.#visibleCredit(request, binding, company, sourceEnd.recordId);
+    }
     const readBackRecordId =
       binding.bindingVersion === 'openItem.apply/v1'
         ? applications[0]!.applicationId
@@ -739,8 +738,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       prepared.request.view !== request.view
     )
       return refused();
-    // OPEN-ITEM-TARGET-EXECUTE-1: refused again before any attestation.
-    if (isOpenItemTargetIssue(prepared.binding)) this.#targetIssueAuthority();
+    // Require both operation decisions and the live source read under the
+    // same epoch locked by the posting transaction, including on retries.
+    if (
+      isOpenItemTargetIssue(prepared.binding) &&
+      (!request.targetIssuePolicyVersion ||
+        request.targetIssuePolicyVersion !== request.policyVersion ||
+        request.policyVersion !== request.view.entryPolicyVersion)
+    )
+      return refused('openItem.targetIssueAuthorityUnavailable');
     // The person's confirmation: the gateway grant, verified here and
     // attested for the core, which consumes it first in the transaction.
     const grant = this.context.verifyConfirmation?.(
@@ -1355,7 +1361,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<OperationReview | undefined> {
     const { definition, view, recordId, company, readBackDefinition, context } =
       request;
-    const binding = definition.openItem;
+    const target = isOpenItemTargetIssue(definition.openItem)
+      ? definition.openItem
+      : undefined;
+    const binding = target ? target.issue : definition.openItem;
     const scope = readBackDefinition.legalEntityScope;
     if (
       !binding ||
@@ -1375,6 +1384,39 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       (record) => record.recordId === recordId,
     );
     if (!authorized) return refused('openItem.unavailable');
+    const application = request.application;
+    const reviewSource = async () => {
+      if (!target) return undefined;
+      if (
+        !application ||
+        typeof application.source !== 'string' ||
+        !UUID.test(application.source) ||
+        application.source === recordId ||
+        typeof application.applicationId !== 'string' ||
+        !UUID.test(application.applicationId) ||
+        Object.keys(application).some(
+          (key) => !['source', 'applicationId', 'sourceRevision'].includes(key),
+        )
+      )
+        return refused('openItem.unavailable');
+      const sourceRevision = await this.#visibleCredit(
+        request,
+        target,
+        company,
+        application.source,
+      );
+      if (
+        application.sourceRevision !== undefined &&
+        sourceRevision !== application.sourceRevision
+      )
+        return refused('openItem.recordChanged');
+      return {
+        source: application.source,
+        applicationId: application.applicationId,
+        sourceRevision,
+      };
+    };
+    const credit = await reviewSource();
     const item = this.#storage.item(binding.item);
     const review = withTrustedRequestTransaction(
       this.context.pool,
@@ -1442,6 +1484,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           ).rows[0]!;
           total = decimal(units(plan.total, scale)!, scale);
           postingDigest = plan.postingDigest;
+          if (target && (units(total, scale) ?? 0n) <= 0n)
+            return refused('openItem.amountInvalid');
+          if (target && plan.disposition !== 'posted')
+            return refused('openItem.postingRequired');
           detail = `Account map ${plan.mapVersion}. ${plan.disposition === 'booksNotStarted' ? 'Books have not started. No journal entry.' : plan.disposition === 'zeroTotal' ? 'Zero total. No journal entry.' : ''}`;
           columns = [
             'Account',
@@ -1511,11 +1557,61 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             decimal(units(c.recoverable, scale)!, scale),
           ]);
         }
+        if (target && credit) {
+          const source = this.#storage.item(target.apply.source);
+          const fields = target.apply.source;
+          // Read the just-authorized revision without a second lock. Execution
+          // locks both rows in record-id order and rechecks both revisions.
+          const row = await withModuleRuntimeRole(
+            client,
+            async () =>
+              (
+                await client.query<Row>(
+                  `SELECT * FROM ${source.table} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${source.company}=$4 AND archived_at IS NULL`,
+                  [
+                    context.tenantId,
+                    context.environmentId,
+                    credit.source,
+                    owner,
+                  ],
+                )
+              ).rows[0],
+          );
+          if (!row || Number(row.revision) !== credit.sourceRevision)
+            return undefined;
+          const state = row[unquote(source.column(fields.stateFieldId))];
+          if (
+            state !== fields.states.open &&
+            state !== fields.states.partiallySettled
+          )
+            return refused('openItem.sourceNotOpen');
+          if (
+            row[unquote(source.counterparty)] !==
+            draft.row[unquote(item.counterparty)]
+          )
+            return refused('openItem.counterpartyMismatch');
+          if (
+            row[unquote(source.column(fields.currencyFieldId))] !== currency ||
+            fields.scale !== scale
+          )
+            return refused('openItem.currencyMismatch');
+          const available = units(
+            row[unquote(source.column(fields.balanceFieldId))],
+            scale,
+          );
+          const amount = units(total, scale);
+          if (available === null || amount === null || amount <= 0n)
+            return refused('openItem.amountInvalid');
+          if (available < amount) return refused('openItem.exceedsBalance');
+          const number = row[unquote(source.column(fields.numberFieldId))];
+          detail += ` Apply ${currency} ${total} from ${String(number || credit.source)}. Available ${currency} ${decimal(available, scale)}. Remaining ${currency} ${decimal(available - amount, scale)}.`;
+        }
         return {
           input: {
             recordId,
             expectedRevision: Number(draft.row.revision),
             arguments: {
+              ...(credit ? { application: credit } : {}),
               total,
               ...(draft.lineSetDigest
                 ? { lineSetDigest: draft.lineSetDigest }
@@ -1673,20 +1769,31 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     };
   }
 
-  /**
-   * OPEN-ITEM-TARGET-EXECUTE-1, BLOCKED connection. The gateway decides only
-   * the invoked operation: the target's issue permission. A target issue
-   * also applies the bound source, so it needs the person's apply-create
-   * permission for `binding.applyOperationId` and a live read of the source,
-   * decided by current policy for this request. Neither the authorization
-   * request, the execution request nor this executor's context carries
-   * either decision, and the issue decision (or `mayPrepareInCompany`, which
-   * is bound to the invoked operation) must not stand in for them. Until the
-   * gateway supplies that evidence, every target issue refuses here, before
-   * any record is read or any grant attested.
-   */
-  #targetIssueAuthority(): void {
-    refused('openItem.targetIssueAuthorityUnavailable');
+  async #visibleCredit(
+    request: IssueReviewRequest | Preparation,
+    binding: Bound<typeof TARGET_ISSUE_BINDING_VERSION>,
+    company: string,
+    recordId: string,
+  ) {
+    const read = request.targetIssueSourceRead;
+    if (
+      !read ||
+      read.sourceEntityId !== binding.apply.source.entityId ||
+      read.queryType !== 'get' ||
+      read.legalEntityScope?.cardinality !== 'exactlyOne'
+    )
+      return refused('openItem.unavailable');
+    const result = await this.context.queryGateway.invoke(request.view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: read.queryId,
+      arguments: {
+        [read.legalEntityScope.operand.parameterId]: company,
+        recordId,
+      },
+    });
+    const record = result.records.find((row) => row.recordId === recordId);
+    if (!record) return refused('openItem.recordMissing');
+    return record.revision;
   }
 
   /**
