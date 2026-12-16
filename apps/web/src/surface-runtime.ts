@@ -5684,6 +5684,12 @@ export function targetIssueSourceChoices(
   displayFieldId: string | null,
   numberFieldId: string,
 ): TargetIssueSourceChoices {
+  const comparisonKey = (label: string) =>
+    label
+      .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+      .normalize('NFC')
+      .trim()
+      .replace(/\s+/gu, ' ');
   const visible = (
     record: (typeof records)[number],
     fieldId: string | null,
@@ -5691,10 +5697,10 @@ export function targetIssueSourceChoices(
     if (!fieldId) return null;
     const value =
       record.displayValues?.[fieldId] ?? record.values[fieldId] ?? null;
-    // Count what the person sees after HTML collapses whitespace.
-    return typeof value === 'string'
-      ? value.normalize('NFC').trim().replace(/\s+/gu, ' ') || null
-      : null;
+    // Treat an invisible field as absent. Keep joiners in displayed names
+    // where they shape text, but never rely on them to distinguish choices.
+    if (typeof value !== 'string' || !comparisonKey(value)) return null;
+    return value.normalize('NFC').trim().replace(/\s+/gu, ' ');
   };
   const named = records.map((record) => {
     const name = visible(record, displayFieldId);
@@ -5709,11 +5715,15 @@ export function targetIssueSourceChoices(
   });
   const counts = new Map<string, number>();
   for (const { label } of named)
-    if (label) counts.set(label, (counts.get(label) ?? 0) + 1);
+    if (label)
+      counts.set(
+        comparisonKey(label),
+        (counts.get(comparisonKey(label)) ?? 0) + 1,
+      );
   const options = named
     .filter(
       (option): option is SurfaceRelationPickerOption =>
-        option.label !== null && counts.get(option.label) === 1,
+        option.label !== null && counts.get(comparisonKey(option.label)) === 1,
     )
     .map((option) => Object.freeze({ ...option }))
     .sort((left, right) => left.label.localeCompare(right.label));

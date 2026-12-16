@@ -643,6 +643,7 @@ test('a target issue offers same-named credits by their visible numbers', () => 
 });
 
 for (const [kind, first, second] of [
+  ['zero width space', 'Advance', 'Ad\u200bvance'],
   ['repeated spaces', 'Advance Pay', 'Advance  Pay'],
   ['equivalent Unicode', 'Café', 'Cafe\u0301'],
 ] as const) {
@@ -659,3 +660,13 @@ for (const [kind, first, second] of [
     assert.deepEqual(choices.options, []);
   });
 }
+
+test('an invisible name is never a credit choice', () => {
+  const choices = targetIssueSourceChoices(
+    [{ recordId: randomUUID(), values: { 'demo:field.name': '\u200b' } }],
+    'demo:field.name',
+    'demo:field.number',
+  );
+  assert.deepEqual(choices.options, []);
+  assert.equal(choices.withheld, 1);
+});
