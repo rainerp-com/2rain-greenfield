@@ -148,21 +148,29 @@ DECLARE cells jsonb; BEGIN
   RETURN cells; END $$;
 
 -- An item's live application lines across its whole ledger (every application
--- type naming it at that end): their sum and their count.
+-- type naming it at that end): their sum, count and an ordered digest of
+-- each type's prior live rows. Only the exact newly confirmed row is excluded
+-- from that digest, never from the sum or count. Hash the full stored row so
+-- a reallocation of an old line cannot hide behind unchanged totals.
 CREATE FUNCTION north_star_internal.open_item_target_ledger(storage jsonb, ledger jsonb, tenant uuid, environment uuid,
-  company uuid, record uuid, OUT amount numeric, OUT lines bigint)
+  company uuid, record uuid, omit_type text, omit_id uuid, OUT amount numeric, OUT lines bigint, OUT allocation_hash bytea)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE l jsonb; entity jsonb; link text; part numeric; n bigint; BEGIN
-  amount := 0; lines := 0;
+DECLARE l jsonb; entity jsonb; link text; part numeric; n bigint; fingerprint bytea; BEGIN
+  amount := 0; lines := 0; allocation_hash := sha256(''::bytea);
   FOR l IN SELECT value FROM jsonb_array_elements(coalesce(ledger,'[]'::jsonb)) LOOP
     SELECT h INTO STRICT entity FROM jsonb_array_elements(storage->'entities') h
       WHERE h->>'entityId' = l->>'entityId' AND h ? 'legalEntity';
     SELECT r#>>'{relationColumn,physicalName}' INTO STRICT link FROM jsonb_array_elements(storage->'relations') r
       WHERE r->>'relationId' = l->>'relationId' AND r->>'sourceEntityId' = l->>'entityId';
-    EXECUTE format('SELECT coalesce(sum(a.%I::numeric),0), count(*) FROM north_star_module.%I a
+    EXECUTE format('SELECT coalesce(sum(a.%I::numeric),0), count(*),
+      sha256(convert_to(coalesce(string_agg(encode(sha256(convert_to(to_jsonb(a)::text,''UTF8'')),''hex''),'''' ORDER BY a.record_id)
+        FILTER (WHERE ($5::text,a.record_id) IS DISTINCT FROM ($6::text,$7::uuid)),''''),''UTF8''))
+      FROM north_star_module.%I a
       WHERE (a.tenant_id,a.environment_id,a.%I,a.%I)=($1,$2,$3,$4) AND a.archived_at IS NULL',
       north_star_internal.ledger_bound_column(entity, l->>'amountFieldId'), entity->>'physicalTableName',
-      entity#>>'{legalEntity,column}', link) INTO part, n USING tenant, environment, company, record;
+      entity#>>'{legalEntity,column}', link) INTO part, n, fingerprint USING tenant, environment, company, record,
+        l->>'entityId', omit_type, omit_id;
+    allocation_hash := sha256(allocation_hash || fingerprint);
     amount := amount + part; lines := lines + n; END LOOP; END $$;
 
 -- The counterparty column of an item end (its own relation), as the executor reads it.
@@ -194,6 +202,7 @@ CREATE TABLE platform.open_item_target_sources (
   counterparty text NOT NULL,
   ledger_amount numeric NOT NULL,
   ledger_lines bigint NOT NULL,
+  allocation_hash bytea NOT NULL,
   PRIMARY KEY (tenant_id, environment_id, grant_id),
   FOREIGN KEY (tenant_id, environment_id, grant_id) REFERENCES platform.open_item_approval_grants (tenant_id, environment_id, grant_id)
 );
@@ -221,10 +230,16 @@ DECLARE apply jsonb := op#>'{openItem,apply}'; app jsonb := lead.input#>'{argume
   amount numeric := (g.input#>>'{arguments,lines,0,amount}')::numeric; source_id uuid := (app->>'source')::uuid;
   storage jsonb; header jsonb; cells jsonb; credit platform.open_item_post_dispositions; party text;
   total numeric; applied numeric; balance numeric; state text; held record; minor smallint; posted numeric;
-  carried platform.open_item_carry_ins; BEGIN
+  carried platform.open_item_carry_ins; application_table text; occupied boolean; BEGIN
   storage := north_star_internal.open_item_target_projection(g.tenant_id, g.environment_id, g.release_id,
     'northstar.compiler:projection-family.storage-target');
   IF storage IS NULL THEN RAISE EXCEPTION 'openItemPost.bindingUnavailable'; END IF;
+  -- Reject any occupied identity, even archived or belonging to another company.
+  SELECT h->>'physicalTableName' INTO STRICT application_table FROM jsonb_array_elements(storage->'entities') h
+    WHERE h->>'entityId' = apply#>>'{application,entityId}' AND h ? 'legalEntity';
+  EXECUTE format('SELECT EXISTS (SELECT FROM north_star_module.%I WHERE (tenant_id, environment_id, record_id)=($1,$2,$3))',
+    application_table) INTO occupied USING g.tenant_id, g.environment_id, (app->>'applicationId')::uuid;
+  IF occupied THEN RAISE EXCEPTION 'openItemPost.applicationAlreadyExists'; END IF;
   SELECT d.* INTO credit FROM platform.open_item_post_dispositions d
     JOIN platform.open_item_approval_grants a USING (tenant_id, environment_id, grant_id)
     WHERE (d.tenant_id, d.environment_id, d.entity_id, d.record_id) = (g.tenant_id, g.environment_id, apply#>>'{source,entityId}', source_id)
@@ -258,7 +273,7 @@ DECLARE apply jsonb := op#>'{openItem,apply}'; app jsonb := lead.input#>'{argume
   -- most the outstanding its carry-in entry posted (never its original gross);
   -- a created carry-in's total is exactly that outstanding.
   SELECT * INTO held FROM north_star_internal.open_item_target_ledger(storage, apply->'sourceLedger',
-    g.tenant_id, g.environment_id, credit.company_id, source_id);
+    g.tenant_id, g.environment_id, credit.company_id, source_id, NULL, NULL);
   SELECT c.minor_unit INTO minor FROM platform.ledger_currencies c WHERE c.currency_code = credit.currency_code;
   SELECT sum(l.amount) INTO posted FROM platform.ledger_lines l
     JOIN platform.ledger_entries x USING (tenant_id, environment_id, entry_id)
@@ -279,12 +294,11 @@ DECLARE apply jsonb := op#>'{openItem,apply}'; app jsonb := lead.input#>'{argume
        OR posted IS DISTINCT FROM carried.outstanding::numeric
        OR balance * power(10::numeric, minor) > carried.outstanding
        OR (carried.mode = 'create' AND total * power(10::numeric, minor) IS DISTINCT FROM carried.outstanding::numeric) THEN
-      RAISE EXCEPTION 'openItemPost.creditUnavailable'; END IF;
-  END IF;
+      RAISE EXCEPTION 'openItemPost.creditUnavailable'; END IF; END IF;
   INSERT INTO platform.open_item_target_sources (tenant_id, environment_id, grant_id, consumed_xact, company_id,
-      entity_id, record_id, revision, total, applied, balance, state, currency_code, counterparty, ledger_amount, ledger_lines)
+      entity_id, record_id, revision, total, applied, balance, state, currency_code, counterparty, ledger_amount, ledger_lines, allocation_hash)
     VALUES (g.tenant_id, g.environment_id, g.grant_id, pg_current_xact_id(), credit.company_id, apply#>>'{source,entityId}',
-      source_id, (cells->>'revision')::bigint, total, applied, balance, state, credit.currency_code, party, held.amount, held.lines); END $$;
+      source_id, (cells->>'revision')::bigint, total, applied, balance, state, credit.currency_code, party, held.amount, held.lines, held.allocation_hash); END $$;
 
 -- 3. The apply leg's consumption. The operation is resolved in the request's
 -- scope first; when it cannot be read the leg refuses as v1 does. v1 (and any
@@ -433,7 +447,7 @@ DECLARE op jsonb; item jsonb; apply jsonb; storage jsonb; app jsonb; line jsonb;
   -- The one confirmed application, written live by this transaction, is the
   -- only live line on the target across its whole ledger.
   EXECUTE format('SELECT count(*) FROM north_star_module.%I a WHERE (a.tenant_id,a.environment_id,a.record_id,a.%I)=($1,$2,$3,$4)'
-    ' AND a.archived_at IS NULL AND a.xmin = pg_current_xact_id()::xid AND a.%I=$5 AND a.%I=$6 AND a.%I::numeric=$7',
+    ' AND a.archived_at IS NULL AND a.revision=1 AND a.xmin = pg_current_xact_id()::xid AND a.%I=$5 AND a.%I=$6 AND a.%I::numeric=$7',
     application->>'physicalTableName', application#>>'{legalEntity,column}',
     (SELECT r#>>'{relationColumn,physicalName}' FROM jsonb_array_elements(storage->'relations') r
       WHERE r->>'relationId' = apply#>>'{application,sourceRelationId}' AND r->>'sourceEntityId' = apply#>>'{application,entityId}'),
@@ -442,7 +456,18 @@ DECLARE op jsonb; item jsonb; apply jsonb; storage jsonb; app jsonb; line jsonb;
     north_star_internal.ledger_bound_column(application, apply#>>'{application,amountFieldId}'))
     INTO live USING g.tenant_id, g.environment_id, (app->>'applicationId')::uuid, issued.company_id, source_id, target_id, total;
   SELECT * INTO target_ledger FROM north_star_internal.open_item_target_ledger(storage, apply->'targetLedger',
-    g.tenant_id, g.environment_id, issued.company_id, target_id);
+    g.tenant_id, g.environment_id, issued.company_id, target_id, NULL, NULL);
+  -- The governed writer records each creation. A prior or concurrently created
+  -- identity cannot be repurposed by updating its endpoints in this transaction.
+  IF NOT EXISTS (SELECT FROM platform.record_creation_occurrences c
+      WHERE (c.tenant_id,c.environment_id,c.record_type,c.company_id,c.record_id,c.kind,c.writer_xid,c.action_id)
+        = (g.tenant_id,g.environment_id,apply#>>'{application,entityId}',issued.company_id,(app->>'applicationId')::uuid,
+           'created',pg_current_xact_id(),g.operation_id))
+     OR EXISTS (SELECT FROM platform.record_creation_occurrences c
+       WHERE (c.tenant_id,c.environment_id,c.record_type,c.record_id,c.kind)
+         = (g.tenant_id,g.environment_id,apply#>>'{application,entityId}',(app->>'applicationId')::uuid,'created')
+         AND c.writer_xid <> pg_current_xact_id()) THEN
+    RAISE EXCEPTION 'openItemPost.targetApplicationMissing'; END IF;
   IF live IS DISTINCT FROM 1 OR target_ledger.lines IS DISTINCT FROM 1 OR target_ledger.amount IS DISTINCT FROM total THEN
     RAISE EXCEPTION 'openItemPost.targetApplicationMissing'; END IF;
   -- The target: issued, then settled, by this transaction (expected + 2).
@@ -457,7 +482,7 @@ DECLARE op jsonb; item jsonb; apply jsonb; storage jsonb; app jsonb; line jsonb;
   -- and balance down by exactly the amount, which the held balance covered;
   -- its whole ledger gained exactly that one line.
   SELECT * INTO source_ledger FROM north_star_internal.open_item_target_ledger(storage, apply->'sourceLedger',
-    g.tenant_id, g.environment_id, issued.company_id, source_id);
+    g.tenant_id, g.environment_id, issued.company_id, source_id, apply#>>'{application,entityId}', (app->>'applicationId')::uuid);
   balance := held.balance - amount;
   IF (source_row->>'currentWrite')::boolean IS NOT TRUE
      OR (source_row->>'revision')::bigint IS DISTINCT FROM held.revision + 1
@@ -468,6 +493,7 @@ DECLARE op jsonb; item jsonb; apply jsonb; storage jsonb; app jsonb; line jsonb;
      OR (source_row->>north_star_internal.ledger_bound_column(source_header, apply#>>'{source,balanceFieldId}'))::numeric IS DISTINCT FROM balance
      OR source_row->>north_star_internal.ledger_bound_column(source_header, apply#>>'{source,stateFieldId}')
         IS DISTINCT FROM (CASE WHEN balance = 0 THEN apply#>>'{source,states,settled}' ELSE apply#>>'{source,states,partiallySettled}' END)
+     OR source_ledger.allocation_hash IS DISTINCT FROM held.allocation_hash
      OR source_ledger.amount IS DISTINCT FROM held.ledger_amount + amount OR source_ledger.lines IS DISTINCT FROM held.ledger_lines + 1 THEN
     RAISE EXCEPTION 'openItemPost.targetBalanceMismatch'; END IF; END $$;
 
@@ -496,8 +522,7 @@ DECLARE confirmed text := NEW.input->>'recordId'; BEGIN
       WHERE (a.tenant_id, a.environment_id, a.invocation_id, a.operation_id, a.release_id, a.principal_id, a.human_id,
              a.channel, a.request_key, a.consumed_xact, a.capability_id) =
             (NEW.tenant_id, NEW.environment_id, NEW.invocation_id, NEW.operation_id, NEW.release_id, NEW.principal_id,
-             NEW.human_id, NEW.channel, NEW.request_key, NEW.consumed_xact, 'northstar.openitem:capability.open_item_issue');
-  END IF;
+             NEW.human_id, NEW.channel, NEW.request_key, NEW.consumed_xact, 'northstar.openitem:capability.open_item_issue'); END IF;
   IF NEW.invocation_id IS NOT NULL AND NOT EXISTS (SELECT FROM platform.trust_action_invocations i
       JOIN platform.trust_business_change_documents d
         ON (d.tenant_id, d.environment_id, d.change_document_id, d.invocation_id) =
