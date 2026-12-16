@@ -2,10 +2,11 @@
 -- untaxed stock bill clears its receipts. One plan for preview and post; one
 -- claim per issue grant; one writer call. The bill must match its receipts
 -- under the release's installed receipt comparison: supplier, order line,
--- item and unit. Price or tax variance, partial quantity, mixed or charge
--- lines, a mismatched or undeclared comparison and a held receipt stay
--- refused by the ACCT-DOC-CORE stock expense guard, unchanged. Void of a claimed bill refuses
--- until BC-2 adds the void claim.
+-- item, unit, currency, saved amount and unit price. Price or tax variance,
+-- partial quantity, mixed or charge lines, a mismatched or undeclared
+-- comparison and a held receipt stay refused by the ACCT-DOC-CORE stock
+-- expense guard, unchanged. Void of a claimed bill refuses until BC-2 adds
+-- the void claim.
 --
 -- The three existing functions are moved, not replaced: each moved body still
 -- runs on every path, so its guards and their controls stay live. A wrapper
@@ -69,7 +70,10 @@ DECLARE
     RETURN NULL; END IF;
   SELECT l INTO link FROM jsonb_array_elements(def->'progressLinks') l WHERE l->>'targetLineType'=receipt_line;
   SELECT m INTO measure FROM jsonb_array_elements(def->'progressMeasures') m WHERE m->>'id'=link->>'measureId';
-  IF NOT link ? 'referenceMatch' OR link ? 'kind' OR measure#>>'{cap,kind}' IS DISTINCT FROM 'storedField' THEN
+  IF NOT link ? 'referenceMatch' OR link ? 'kind' OR measure#>>'{cap,kind}' IS DISTINCT FROM 'storedField'
+     OR NOT EXISTS (SELECT FROM jsonb_array_elements(def->'relations') r
+       WHERE r->>'relationId'=link->>'lineParentRelation' AND r#>>'{sourceEntity,targetId}'=receipt_line
+         AND r#>>'{targetEntity,targetId}'=link->>'targetHeaderType') THEN
     RETURN NULL; END IF;
   order_line:=measure->>'sourceLineType';
   SELECT r#>>'{targetEntity,targetId}' INTO order_head FROM jsonb_array_elements(def->'relations') r
@@ -95,14 +99,16 @@ DECLARE
       AND r->>'lifecycle'='active' AND r->>'ownership'='reference' AND r->>'required'='true'
       AND r->>'cardinality'='manyToOne';
   terms:=jsonb_build_object('measureId',measure->>'id','linkId',link->>'id',
+    'receiptEntity',link->>'targetHeaderType','receiptLineEntity',receipt_line,'orderEntity',order_head,
     'billTable',north_star_internal.bill_issue_storage_table(storage,bill),
     'billParty',north_star_internal.bill_issue_storage_relation(storage,binding#>>'{item,counterpartyRelationId}',bill),
     'lineTable',north_star_internal.bill_issue_storage_table(storage,bill_line),
     'lineParent',north_star_internal.bill_issue_storage_relation(storage,binding#>>'{item,lines,relationId}',bill_line),
     'lineOrder',north_star_internal.bill_issue_storage_relation(storage,bill_order,bill_line),
-    -- The bill's unit is the published charge column (editable-charge.ts
-    -- chargeColumns.unit), as the stored comparison reads it.
+    -- The bill's unit and unit price are the published charge columns
+    -- (editable-charge.ts chargeColumns), as the stored comparison reads them.
     'lineUnit',north_star_internal.bill_issue_storage_field(storage,bill_line,replace(bill_line,':entity.',':field.')||'_unit'),
+    'linePrice',north_star_internal.bill_issue_storage_field(storage,bill_line,replace(bill_line,':entity.',':field.')||'_price'),
     'receiptTable',north_star_internal.bill_issue_storage_table(storage,receipt_line),
     'receiptOrigin',north_star_internal.bill_issue_storage_relation(storage,link->>'sourceRelation',receipt_line),
     'receiptItem',north_star_internal.bill_issue_storage_relation(storage,link#>>'{referenceMatch,targetReference}',receipt_line),
@@ -112,6 +118,9 @@ DECLARE
     'orderLineItem',north_star_internal.bill_issue_storage_relation(storage,link#>>'{referenceMatch,sourceReference}',order_line),
     'orderLineUnit',north_star_internal.bill_issue_storage_field(storage,order_line,measure->>'unitField'),
     'orderTable',north_star_internal.bill_issue_storage_table(storage,order_head),
+    -- The order's currency is its published currency column
+    -- (posted-delivery.ts receiptOrderCurrency), as the matcher reads it.
+    'orderCurrency',north_star_internal.bill_issue_storage_field(storage,order_head,replace(order_head,':entity.',':field.')||'_currency'),
     'orderParty',north_star_internal.bill_issue_storage_relation(storage,posting#>>'{receiptComparison,orderAccountRelationId}',order_head));
   IF EXISTS (SELECT FROM jsonb_each(terms) x WHERE jsonb_typeof(x.value)<>'string') THEN RETURN NULL; END IF;
   RETURN terms; END $$;
@@ -128,7 +137,7 @@ DECLARE
   e uuid:=north_star_internal.trusted_environment_id();
   stock jsonb:=binding#>'{item,posting,counterRole,stockLines}';
   child jsonb; receipt_type text; quantity_column text; parent_column text; terms jsonb;
-  supplier text; matched jsonb; hit jsonb;
+  supplier text; matched jsonb; hit jsonb; saved_line jsonb; posted jsonb;
   quantities jsonb; cur text:=facts->>'currency'; scale smallint;
   saved jsonb; claims jsonb:='[]'; grp record; share record; BEGIN
   IF binding->>'bindingVersion' IS DISTINCT FROM 'openItem.issue/v2'
@@ -157,12 +166,14 @@ DECLARE
       ''billOrder'',bl.%2$I::text,''billUnit'',bl.%3$I::text,
       ''receiptOrigin'',rl.%6$I::text,''receiptItem'',rl.%7$I::text,''receiptUnit'',rl.%8$I::text,
       ''orderLineParent'',ol.%10$I::text,''orderItem'',ol.%11$I::text,''orderUnit'',ol.%12$I::text,
-      ''orderSupplier'',o.%14$I::text) ORDER BY l->>''lineId'')
+      ''orderSupplier'',o.%14$I::text,''receiptHeader'',a.header,''billPrice'',bl.%15$I::text,
+      ''orderCurrency'',o.%16$I::text) ORDER BY l->>''lineId'')
     FROM jsonb_array_elements($4) l
     LEFT JOIN north_star_module.%1$I bl
       ON (bl.tenant_id,bl.environment_id,bl.record_id,bl.legal_entity_id,bl.%4$I)=($1,$2,(l->>''lineId'')::uuid,$3,$5)
         AND bl.archived_at IS NULL
-    LEFT JOIN LATERAL (SELECT count(*) OVER () AS n,a.source_parent_id AS parent,a.source_line_id AS line
+    LEFT JOIN LATERAL (SELECT count(*) OVER () AS n,a.source_parent_id AS parent,a.source_line_id AS line,
+        a.target_header_id AS header
       FROM platform.progress_allocations a
       WHERE (a.tenant_id,a.environment_id,a.company_id,a.measure_id,a.link_id,a.target_line_id)=
             ($1,$2,$3,$6,$7,(l->>''receipt'')::uuid)
@@ -179,7 +190,7 @@ DECLARE
     terms->>'lineTable',terms->>'lineOrder',terms->>'lineUnit',terms->>'lineParent',
     terms->>'receiptTable',terms->>'receiptOrigin',terms->>'receiptItem',terms->>'receiptUnit',
     terms->>'orderLineTable',terms->>'orderLineParent',terms->>'orderLineItem',terms->>'orderLineUnit',
-    terms->>'orderTable',terms->>'orderParty')
+    terms->>'orderTable',terms->>'orderParty',terms->>'linePrice',terms->>'orderCurrency')
     INTO matched USING t,e,company,facts->'lines',item_id,terms->>'measureId',terms->>'linkId';
   FOR hit IN SELECT x FROM jsonb_array_elements(matched) x LOOP
     IF (hit->>'origins')::int<>1 THEN RETURN jsonb_build_object('refused','billClaim.originAmbiguous'); END IF;
@@ -191,7 +202,9 @@ DECLARE
     IF (hit->>'receiptItem',hit->>'orderItem') IS DISTINCT FROM (hit->>'item',hit->>'item') THEN
       RETURN jsonb_build_object('refused','billClaim.itemMismatch'); END IF;
     IF hit->>'billUnit' IS NULL OR (hit->>'receiptUnit',hit->>'orderUnit') IS DISTINCT FROM (hit->>'billUnit',hit->>'billUnit') THEN
-      RETURN jsonb_build_object('refused','billClaim.unitMismatch'); END IF; END LOOP;
+      RETURN jsonb_build_object('refused','billClaim.unitMismatch'); END IF;
+    IF cur IS NULL OR hit->>'orderCurrency' IS DISTINCT FROM cur THEN
+      RETURN jsonb_build_object('refused','billClaim.currencyMismatch'); END IF; END LOOP;
 
   SELECT c INTO child FROM jsonb_array_elements(storage->'entities') c
     WHERE c->>'entityId'=binding#>>'{item,lines,entityId}' AND c ? 'legalEntity';
@@ -274,6 +287,29 @@ DECLARE
         'receiptLineId',hit->>'receipt','unit',hit->>'billUnit')); END LOOP; END LOOP;
   IF jsonb_array_length(claims)<>jsonb_array_length(facts->'lines') THEN
     RETURN jsonb_build_object('refused','billClaim.linesChanged'); END IF;
+
+  -- The matcher's own read of each posted receipt (0171), then its line
+  -- checks (match-variance.ts): the posted currency and unit, the saved amount
+  -- as quantity x unit price rounded once at the currency scale, and no price
+  -- difference from the receipt's unit cost, so nothing can be held.
+  FOR hit IN SELECT x FROM jsonb_array_elements(matched) x LOOP
+    SELECT s INTO saved_line FROM jsonb_array_elements(saved) s WHERE s->>'id'=hit->>'id';
+    SELECT jsonb_agg(to_jsonb(p)) INTO posted FROM north_star_internal.match_posted_source(company,
+      terms->>'receiptEntity',terms->>'receiptLineEntity',(hit->>'receiptHeader')::uuid,(hit->>'receipt')::uuid,
+      terms->>'measureId',terms->>'linkId',terms->>'orderEntity',(hit->>'orderId')::uuid,
+      (hit->>'orderLineId')::uuid,(hit->>'item')::uuid) p;
+    IF jsonb_array_length(coalesce(posted,'[]'))<>1 OR posted->0->>'movement_id' IS DISTINCT FROM saved_line->>'movement' THEN
+      RETURN jsonb_build_object('refused','billClaim.sourceUnavailable'); END IF;
+    IF posted->0->>'currency' IS DISTINCT FROM cur THEN
+      RETURN jsonb_build_object('refused','billClaim.currencyMismatch'); END IF;
+    IF posted->0->>'unit_id' IS DISTINCT FROM hit->>'billUnit' THEN
+      RETURN jsonb_build_object('refused','billClaim.unitMismatch'); END IF;
+    IF hit->>'billPrice' IS NULL OR hit->>'billPrice' !~ '^[0-9]{1,24}([.][0-9]{1,18})?$'
+       OR posted->0->>'unit_cost' !~ '^[0-9]{1,24}([.][0-9]{1,18})?$'
+       OR round((saved_line->>'quantity')::numeric*(hit->>'billPrice')::numeric*power(10::numeric,scale)) IS DISTINCT FROM (saved_line->>'cents')::numeric THEN
+      RETURN jsonb_build_object('refused','billClaim.amountMismatch'); END IF;
+    IF (hit->>'billPrice')::numeric<>(posted->0->>'unit_cost')::numeric THEN
+      RETURN jsonb_build_object('refused','billClaim.priceVariance'); END IF; END LOOP;
   RETURN jsonb_build_object('claims',(SELECT jsonb_agg(c ORDER BY c->>'lineId') FROM jsonb_array_elements(claims) c)); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.bill_issue_exact_review(jsonb,jsonb,uuid,uuid,jsonb)
   FROM PUBLIC,north_star_runtime,north_star_module_runtime;

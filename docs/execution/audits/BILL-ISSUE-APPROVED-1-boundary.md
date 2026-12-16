@@ -71,7 +71,7 @@ Normal (non-stock) issue semantics are unchanged by every step above.
 - A void still needs BC-2 (`openItem.void` claim negating the stored splits); out of scope here.
 - Price or tax variance stays refused (`RECEIPT_ISSUE_EXACT_REQUIRED`) until D3 is ruled.
 
-## BILL-CLAIM-ISSUE-EXACT-1 checkpoint (2026-12-16)
+## BILL-CLAIM-ISSUE-EXACT-1 checkpoint (2026-12-16; superseded by the sections below)
 
 Status: **0181 in progress, no design stop.** Not pushed: the migration, executor change
 and test are local only until the focused suite is green (no incomplete privileged path).
@@ -144,11 +144,20 @@ its assertion updated by the file's owner.
      - supplier: another supplier's bill.
    - The digest mutant changes only the digest input.
    - A new mutant puts the claims back into the returned plan.
-4. **Rollback.** A test-only `AFTER INSERT` statement trigger on the settlements raises
-   inside the live confirmed issue and is dropped afterwards. Nothing is left behind:
-   the grant is unconsumed, the bill is still a draft at revision 1, and there are no
-   settlements, journal, claim or disposition. The success that follows uses a fresh
-   confirmation.
+4. **Rollback, revised.** A test-only trigger cannot run on the live path. Any test DDL
+   in a checked schema trips the server's schema drift guard (`assertSchemaMatchesSnapshot`):
+   - created before any request, it makes publishing the design return 403;
+   - created mid-test, every later confirmation is refused with
+     OPERATION_CONFIRMATION_REQUIRED before execution.
+
+   So the earlier fault control at d10e2470b never reached the post. Its "untouched"
+   assertion was vacuous, and it is removed. What remains is shown with data changes
+   only: if the order moves to another supplier, or to USD, after the page, the
+   confirmation is refused by the confirm-time review before any grant is attested, and
+   nothing is written. Two things stay unproved for want of a sanctioned test hook in the
+   provider:
+   - a fault after the settlement insert;
+   - the post's own recheck under its locks, which has no direct control.
 5. **Void: not proved live.** The released void's staff confirmation is refused before
    execution (OPERATION_CONFIRMATION_STALE) and mints no open-item approval grant. So
    `billClaim.voidUnavailable` in `platform.open_item_post` cannot be reached without
@@ -158,3 +167,36 @@ its assertion updated by the file's owner.
 Knock-on: `staff-stored-charge.test.ts` `wrongBill` (supplier B on supplier A's receipt)
 is now refused with `billClaim.supplierMismatch` in the internal review, and with the
 stock expense refusal at the route.
+
+## BILL-CLAIM-ISSUE-EXACT-1: price, amount and currency (Astra BLOCK on d10e2470b)
+
+Checked against the installed matcher (`matchPostedCharge`, `matchClearingVariance`,
+`match_posted_source`), line by line. The review now reuses `match_posted_source` (0171)
+for each receipt line instead of re-deriving the posted source. It then refuses unless
+all of these hold:
+- Its one posted movement is the entitlement's.
+- The posted currency and the order's published currency column
+  (`receiptOrderCurrency`) both equal the bill's currency (`MATCH_CURRENCY_MISMATCH`).
+- The posted base unit, the order line's unit and the receipt line's unit all equal the
+  bill line's unit (`MATCH_UNIT_MISMATCH`).
+- The saved amount is quantity × the published unit price, rounded once, half away from
+  zero, at the currency's minor scale (`MATCH_AMOUNT_MISMATCH`, `lineMinor`).
+- The unit price equals the receipt's unit cost exactly, so no tolerance hold can arise.
+  This is stricter than the matcher, which allows a difference within tolerance.
+
+Quantity over cap and the clearing share were already covered by full quantity and the
+line share. The payable rule declares no discount column, so discounts do not apply.
+
+Every one of these checks runs in preview and again in post, after the locks, on the same
+function. Changes made after approval are tested inside the confirming transaction: a
+test-only trigger on grant consumption moves the order to another supplier, or to USD.
+
+Columns found by published name, not by declaration: the bill line's unit and unit
+price, and the order's currency. The bill line's order reference is found as the single
+structural reference. Declaring these beside `stockLines` and `receiptComparison` is the
+next narrow change.
+
+A release with no published `receiptComparison` stays closed (`matchUndeclared`). That
+includes `test/helpers/staff-stored-charge.ts`'s fixture, which publishes none, so its
+exact review now refuses and the file's owner must add the comparison or flip that
+expectation.
