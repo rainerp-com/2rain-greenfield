@@ -7,6 +7,7 @@ import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import pg from 'pg';
 import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import {
   withStaffBrowser,
@@ -15,6 +16,8 @@ import {
 import { planningSession } from '../helpers/staff-planning-session.js';
 import { field } from '../helpers/staff-preview-client.js';
 import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
+import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 
 // BUILDER-STAFF-ASSIGN-1: the company role assignment path for an
 // owner-published stock action, driven by real passkey sign-ins. The only
@@ -32,6 +35,11 @@ import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
 // passkey, the verifier login applies each proof, and the invited member's
 // own signed-in session shows the published stock action available only
 // between the verified grant and the verified revocation.
+//
+// BUILDER-STAFF-ASSIGNED-WRITE-1: an invited member must be able to
+// create an order of the newly published type, using an existing customer.
+// The operator still supplies initial owner eligibility. The member receives
+// the published role only through the verified assignment above.
 
 const ns = 'northstar.app:';
 
@@ -117,7 +125,14 @@ async function publishStockAction(f: BrowserStaffFixture) {
     [stock.takeOperationId],
     'the issue action is not in the serving release',
   );
-  return { stock, live, owner: session.actor.principalId };
+  // The owner creates the customer. A company role need not include
+  // authority to create a new shared customer for an employee to use one.
+  const { create } = await staffStockCommands(f, handle);
+  const customer = await create('party', {
+    number: 'C-01',
+    name: 'Customer A',
+  });
+  return { stock, live, owner: session.actor.principalId, customer };
 }
 
 test('a signed-in owner without grant authority cannot assign the role that covers a published stock action', async () => {
@@ -142,7 +157,7 @@ test('a signed-in owner without grant authority cannot assign the role that cove
         await enroll(ownerPage, f, f.invitation);
         await signIn(ownerPage, f);
 
-        const { stock, live, owner } = await publishStockAction(f);
+        const { stock, live, owner, customer } = await publishStockAction(f);
         const issuePair = [stock.issuePermissionId, stock.slipEntityId];
         const admin = (
           await pool.query<{
@@ -328,6 +343,50 @@ test('a signed-in owner without grant authority cannot assign the role that cove
           ).rows.map((row) => row.role);
         assert.deepEqual(await available(), ['ineligible', 'ineligible']);
 
+        // Exercise the same order create used by the sale workflow without
+        // inserting grants for the new type. Each attempt uses a fresh ID.
+        const order = 'custom_dispatch_orders';
+        const entity = ns + 'entity.' + order;
+        const permission = ns + 'permission.' + order + '_create';
+        assert.equal(
+          admin[0]!.grants.filter(
+            ([p, res]) => p === permission && res === entity,
+          ).length,
+          1,
+        );
+        const memberCommands = await staffStockCommands(f, memberSession.value);
+        const createOrder = () =>
+          memberCommands.create(
+            order,
+            { name: 'Assigned order' },
+            { location: f.locationId, customer },
+          );
+        const stored = async () =>
+          (
+            await pool.query<{
+              record_id: string;
+              revision: string;
+              legal_entity_id: string;
+            }>(
+              `SELECT record_id::text, revision::text, legal_entity_id::text
+               FROM north_star_module.${physicalNameFor('table', entity)}
+              WHERE tenant_id=$1 AND environment_id=$2 ORDER BY record_id`,
+              [tenantId, environmentId],
+            )
+          ).rows;
+        const denied = {
+          code: 'SEMANTIC_OPERATION_POLICY_DENIED',
+          operationId: ns + 'operation.' + order + '_create',
+          pinnedReleaseId: live.release,
+        };
+        assert.deepEqual(await stored(), []);
+        await assert.rejects(
+          createOrder(),
+          denied,
+          'the member created an order before assignment',
+        );
+        assert.deepEqual(await stored(), []);
+
         // The owner decides on the decisions page and confirms with the
         // owner's passkey; the verifier login then applies the proof.
         const verifier = new pg.Pool({
@@ -404,6 +463,38 @@ test('a signed-in owner without grant authority cannot assign the role that cove
             'the verified grant did not make the published action available',
           );
 
+          const assigned = await createOrder();
+          const expected = [
+            { record_id: assigned, revision: '1', legal_entity_id: f.company },
+          ];
+          assert.deepEqual(
+            await stored(),
+            expected,
+            'the assigned member left no stored order',
+          );
+          const readBack = await signedIn.entry.run({}, (view) => {
+            assert.equal(view.principalId, subject);
+            assert.equal(view.release.releaseId, live.release);
+            return signedIn.queryGateway.invoke(view, {
+              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+              queryId: ns + 'query.' + order + '_get',
+              arguments: {
+                recordId: assigned,
+                [ns + 'parameter.' + order + '_get_legal_entity_scope']:
+                  f.company,
+              },
+            });
+          });
+          assert.equal(readBack.outcome, 'exact');
+          assert.deepEqual(
+            readBack.records.map((record) => [
+              record.recordId,
+              record.revision,
+              record.values[ns + 'field.' + order + '_name'],
+            ]),
+            [[assigned, 1, 'Assigned order']],
+          );
+
           const revoked = await decide(() => fill('revoke'));
           assert.deepEqual(await available(), ['eligible', 'eligible']);
           await verify(revoked);
@@ -417,6 +508,16 @@ test('a signed-in owner without grant authority cannot assign the role that cove
             await available(),
             ['ineligible', 'ineligible'],
             'the verified revocation left the published action available',
+          );
+          await assert.rejects(
+            createOrder(),
+            denied,
+            'the member created an order after revocation',
+          );
+          assert.deepEqual(
+            await stored(),
+            expected,
+            'a denied write changed the stored orders',
           );
         } finally {
           await verifier.end();
