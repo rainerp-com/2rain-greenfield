@@ -1079,6 +1079,56 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         [{ entries: 1, claims: 0, issues: 0 }],
         'a refused issue changed the ledger',
       );
+      // BILL-ISSUE-APPROVED-1 boundary: the approval review itself refuses
+      // the matched split bill, so no confirmation grant can be minted and no
+      // approved issue, claim, settlement or journal can follow. See
+      // docs/execution/audits/BILL-ISSUE-APPROVED-1-boundary.md.
+      const reviewDb = await pool.connect();
+      try {
+        await reviewDb.query('BEGIN');
+        await reviewDb.query(
+          `SELECT set_config('north_star.tenant_id',$1,true),
+            set_config('north_star.environment_id',$2,true),
+            set_config('north_star.principal_id',$3,true)`,
+          [tenantId, environmentId, actor.principalId],
+        );
+        await assert.rejects(
+          reviewDb.query(
+            'SELECT platform.open_item_issue_posting_review($1,$2,$3,$4) AS plan',
+            [
+              published.generation.releaseId,
+              operationId,
+              parts.bill,
+              f.company,
+            ],
+          ),
+          {
+            message:
+              'openItemPost.stockLineExpense: northstar.ledger:role.expense',
+          },
+          'the approval review planned a matched stock bill',
+        );
+      } finally {
+        try {
+          await reviewDb.query('ROLLBACK');
+        } finally {
+          reviewDb.release();
+        }
+      }
+      assert.deepEqual(
+        (
+          await pool.query(
+            `SELECT
+            (SELECT count(*)::int FROM platform.open_item_approval_grants
+              WHERE tenant_id=$1 AND environment_id=$2 AND input->>'recordId'=$3) AS grants,
+            (SELECT count(*)::int FROM platform.bill_clearing_settlements
+              WHERE tenant_id=$1 AND environment_id=$2) AS settlements`,
+            [tenantId, environmentId, parts.bill],
+          )
+        ).rows,
+        [{ grants: 0, settlements: 0 }],
+        'a refused review minted a grant or left a settlement',
+      );
       // A published bill is a design target, even while a particular
       // stock bill remains unposted. Do not create a second bill type.
       const billEntity = ns + 'entity.' + name;
