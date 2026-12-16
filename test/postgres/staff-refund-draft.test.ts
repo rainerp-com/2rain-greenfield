@@ -1,0 +1,352 @@
+// postgres-suite: postgres-96 (estimate 480 s)
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import test from 'node:test';
+import { csrf } from '../../apps/api/src/staff-protocol.js';
+import { canonicalAuthoredProjection } from '../../packages/canonical-model/src/index.js';
+import { matchesCustomerCreditRefund } from '../../packages/customization/src/index.js';
+import { withReadSnapshot } from '../../packages/postgres-provider/src/request-context.js';
+import { staffRefundDraft } from '../../packages/postgres-provider/src/staff-refund-draft.js';
+import {
+  withStaffBrowser,
+  type BrowserStaffFixture,
+} from '../helpers/staff-browser-fixture.js';
+import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
+import {
+  planGrant,
+  planningSession,
+} from '../helpers/staff-planning-session.js';
+import { field } from '../helpers/staff-preview-client.js';
+
+// BUILDER-REFUND-DRAFT-1: a customer credit refund through the staff draft
+// workflow. The provider rebuilds the refund from the active release for the
+// signed-in actor, shows only display fields with a token, and records the
+// exact change only on an explicit save that repeats every check. It never
+// submits, approves, activates or pays.
+
+async function publishThroughReview(
+  session: Awaited<ReturnType<typeof planningSession>>,
+  form: URLSearchParams,
+  what: string,
+) {
+  const { pool, review, visit, builder, tenantId, environmentId, actor } =
+    session;
+  const proposal = await visit(builder, form);
+  assert.equal(proposal.status, 200, 'expected a ' + what + ' preview');
+  form.set('previewSave', field(proposal.html, 'previewSave'));
+  const saved = await visit(builder, form);
+  assert.equal(saved.status, 200, 'expected a saved ' + what);
+  form.delete('previewSave');
+  const token = field(saved.html, 'previewReview');
+  form.set('previewReview', token);
+  const sent = await visit(builder, form);
+  assert.equal(sent.status, 200);
+  assert.match(sent.html, /Sent for review/u);
+  const patch = token.split('.')[0]!;
+  const pending = await pool.query(
+    `SELECT north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS terms
+       FROM platform.release_activation_preparations
+      WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+    [tenantId, environmentId, patch],
+  );
+  assert.equal(pending.rowCount, 1);
+  await review.approve(pending.rows[0].terms.preparation, actor.principalId);
+  assert.equal((await review.activate(patch)).status, 'activated');
+  return session.active();
+}
+
+// A priced customer bill, then a posted customer receipt applied to it.
+async function publishCustomerCredit(f: BrowserStaffFixture) {
+  const session = await planningSession(f);
+  const { handle, visit, builder } = session;
+  const ns = 'northstar.app:';
+  const order = await publishThroughReview(
+    session,
+    new URLSearchParams({
+      _csrf: csrf(handle),
+      previewBase: field((await visit(builder)).html, 'previewBase'),
+      previewLabel: 'Dispatch orders',
+      previewHeaderLink: ns + 'entity.party',
+      previewHeaderLinkLabel: 'Customer',
+      previewLink: ns + 'entity.item',
+      previewLinkLabel: 'Product',
+      previewLines: 'Entries',
+      previewValue: 'Requested',
+      previewType: 'exactDecimal',
+      previewStock: 'demandAndTakeWithCost',
+      previewStockLimit: 'Batch size',
+      previewColumn1: 'Discount',
+      previewFormat1: 'money',
+      previewColumn2: 'Charge',
+      previewFormat2: 'money',
+      previewInvoice: 'Customer bill',
+      previewInvoiceAmount: 'Charge',
+      previewInvoicePrefix: 'CB',
+    }),
+    'priced order',
+  );
+  await planGrant(
+    f,
+    order.permissions,
+  )(ns + 'permission.custom_customer_bill_read');
+  const paid = await publishThroughReview(
+    session,
+    new URLSearchParams({
+      _csrf: csrf(handle),
+      previewBase: field((await visit(builder)).html, 'previewBase'),
+      previewLabel: 'Customer receipt',
+      previewReceiptTarget: ns + 'entity.custom_customer_bill',
+      previewReceiptPrefix: 'RC',
+      previewApplication: 'Payment allocation',
+      previewType: 'text',
+    }),
+    'customer receipt',
+  );
+  await planGrant(
+    f,
+    paid.permissions,
+  )(ns + 'permission.custom_customer_receipt_read');
+  return { session, paid };
+}
+
+test('a signed-in author saves a refund draft of a live customer credit only through an unchanged preview', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      assert.ok(f.review);
+      const pool = f.review.runtime;
+      const { tenantId, environmentId } = f.realm;
+      const ns = 'northstar.app:';
+      const { session, paid } = await publishCustomerCredit(f);
+      const { entry, queryGateway } = await staffDocumentGateway(
+        f,
+        session.handle,
+      );
+      const draft = staffRefundDraft(pool, queryGateway, {
+        key: randomBytes(32),
+        write: f.review.draft,
+      });
+      const target = {
+        recordSurfaceId: ns + 'surface.location_detail',
+        builderSurfaceId: ns + 'surface.location_detail_preview',
+        queryId: ns + 'query.location_get',
+        entityId: ns + 'entity.location',
+      };
+      const credit = ns + 'entity.custom_customer_receipt';
+      const refund = {
+        credit,
+        label: 'Customer refund',
+        applicationLabel: 'Refund application',
+        prefix: 'RF',
+      };
+      // One signed-in request each, inside one read snapshot.
+      const call = (choice: unknown = refund, paired = target) =>
+        withReadSnapshot(pool, () =>
+          entry.run({}, (view) => draft(view, paired, choice)),
+        );
+      const offered = async (choice?: unknown) => {
+        const result = await call(choice);
+        assert.ok(result && 'draft' in result, 'no refund draft offered');
+        return result;
+      };
+      const stored = async () =>
+        (
+          await f.pool.query(
+            `SELECT patch_id, channel, patch_kind, convert_from(payload,'UTF8') AS payload
+               FROM platform.customization_patches
+              WHERE tenant_id=$1 AND environment_id=$2 ORDER BY created_at, patch_id`,
+            [tenantId, environmentId],
+          )
+        ).rows as {
+          patch_id: string;
+          channel: string;
+          patch_kind: string;
+          payload: string;
+        }[];
+      const proposals = async () =>
+        (
+          await f.pool.query(
+            'SELECT count(*)::int AS n FROM platform.release_activation_preparations WHERE tenant_id=$1 AND environment_id=$2',
+            [tenantId, environmentId],
+          )
+        ).rows[0].n as number;
+      const grantRead = async (permission: string, enabled: boolean) => {
+        const result = await f.pool.query(
+          `UPDATE platform.current_policy_permission_grants AS g
+              SET revoked_at=CASE WHEN $3::boolean THEN NULL ELSE now() END
+             FROM platform.current_policy_roles AS r
+            WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+              AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key=$5
+              AND g.permission_id=$4`,
+          [
+            tenantId,
+            environmentId,
+            enabled,
+            permission,
+            permission.endsWith('customize_author')
+              ? 'preview-author'
+              : 'staff-owner',
+          ],
+        );
+        assert.ok((result.rowCount ?? 0) >= 1, 'no grant of ' + permission);
+      };
+      const read = (local: string, enabled: boolean) =>
+        grantRead(ns + 'permission.' + local, enabled);
+
+      const patches = await stored();
+      const submitted = await proposals();
+
+      // The preview is display only: the credit, its customer, the cash
+      // direction and a token. It writes nothing.
+      const first = await offered();
+      assert.equal(first.status, 'preview');
+      assert.equal(first.entityLabel, 'Location');
+      assert.deepEqual(first.refund, {
+        label: 'Customer refund',
+        applicationLabel: 'Refund application',
+        prefix: 'RF',
+        credit,
+        creditLabel: 'Customer receipt',
+        customerLabel: first.choices[0]!.customerLabel,
+        debitRoleId: 'northstar.ledger:role.receivable',
+        creditRoleId: 'northstar.ledger:role.cash',
+      });
+      assert.match(first.draft.token, /^[a-f0-9]{64}$/u);
+      assert.doesNotMatch(
+        JSON.stringify(first),
+        /patch|desired_state|"change"|definition|postings/u,
+        'refund draft preview exposed the change',
+      );
+      assert.deepEqual(await stored(), patches, 'refund preview saved');
+
+      // Changed choices, a malformed token, or a request the actor cannot
+      // make are refused without a draft.
+      const other = await offered({ ...refund, label: 'Other refund' });
+      assert.equal(
+        await other.draft.save(first.draft.token),
+        'stale',
+        'refund draft saved with changed choices',
+      );
+      assert.equal(await other.draft.save('not-a-token'), 'refused');
+      assert.equal(
+        await call(refund, {
+          ...target,
+          recordSurfaceId: target.builderSurfaceId,
+          builderSurfaceId: target.recordSurfaceId,
+        }),
+        null,
+        'refund draft accepted a mismatched target',
+      );
+      assert.deepEqual(
+        await call({ ...refund, credit: ns + 'entity.custom_customer_bill' }),
+        {
+          status: 'invalid',
+          entityLabel: 'Location',
+          choices: first.choices,
+        },
+        'refund draft accepted a credit that is not one',
+      );
+      assert.deepEqual(await stored(), patches);
+
+      // Each picker read is checked at preview and again at save: a preview
+      // held across a change of the actor's reads is stale.
+      for (const local of ['custom_customer_receipt_read', 'party_read']) {
+        const held = await offered();
+        await read(local, false);
+        const hidden = await call();
+        assert.equal(
+          hidden?.status,
+          'invalid',
+          'refund draft offered without ' + local,
+        );
+        assert.ok(hidden && !('draft' in hidden));
+        assert.equal(
+          await held.draft.save(held.draft.token),
+          'stale',
+          'refund draft saved after ' + local + ' was withheld',
+        );
+        await read(local, true);
+        assert.equal(
+          await held.draft.save(held.draft.token),
+          'stale',
+          'refund draft saved across a change of ' + local,
+        );
+      }
+      await read('location_read', false);
+      assert.equal(
+        await call(),
+        null,
+        'refund draft opened without a read of the target record type',
+      );
+      await read('location_read', true);
+      assert.deepEqual(await stored(), patches, 'a refused save wrote rows');
+
+      // An explicit save of an unchanged preview records the exact refund
+      // once, through the guarded draft service, and publishes nothing.
+      const reviewed = await offered();
+      assert.equal(
+        await (await offered()).draft.save(reviewed.draft.token),
+        'saved',
+      );
+      const after = await stored();
+      assert.equal(after.length, patches.length + 1);
+      const recorded = after.at(-1)!;
+      assert.equal(recorded.channel, 'visualBuilder');
+      assert.equal(recorded.patch_kind, 'changeSet');
+      const parent = canonicalAuthoredProjection(
+        (await session.active()).definition,
+      ) as unknown as Record<string, unknown>;
+      assert.ok(
+        matchesCustomerCreditRefund(parent, JSON.parse(recorded.payload)),
+        'the saved refund would not pass staff review',
+      );
+      assert.equal((await session.active()).release, paid.release);
+      assert.equal(await proposals(), submitted, 'the refund was submitted');
+      const again = await offered();
+      assert.equal(await again.draft.save(again.draft.token), 'reused');
+      assert.deepEqual(await stored(), after);
+
+      // The draft service repeats the author check: a preview held across a
+      // revoked author grant cannot save, and a new request sees nothing.
+      const heldAuthor = await offered();
+      await grantRead('northstar.runtime:permission.customize_author', false);
+      assert.equal(await call(), null, 'revoked author reopened a refund');
+      await assert.rejects(
+        heldAuthor.draft.save(heldAuthor.draft.token),
+        /customization author grant required/u,
+      );
+      await grantRead('northstar.runtime:permission.customize_author', true);
+
+      // A pointer moved outside verified activation: a new request finds no
+      // active release, and a preview held from before cannot save.
+      const heldPointer = await offered();
+      await f.pool.query(
+        'ALTER TABLE platform.active_release_pointers DISABLE TRIGGER active_release_pointer_exact_swap',
+      );
+      try {
+        const moved = await f.pool.query(
+          `UPDATE platform.active_release_pointers SET fence = fence + 1
+            WHERE tenant_id = $1 AND environment_id = $2`,
+          [tenantId, environmentId],
+        );
+        assert.equal(moved.rowCount, 1);
+      } finally {
+        await f.pool.query(
+          'ALTER TABLE platform.active_release_pointers ENABLE TRIGGER active_release_pointer_exact_swap',
+        );
+      }
+      assert.equal(
+        await withReadSnapshot(pool, () =>
+          entry.run({}, (view) => draft(view, target, refund)),
+        ).catch(() => null),
+        null,
+        'refund draft offered over a moved pointer',
+      );
+      await assert.rejects(heldPointer.draft.save(heldPointer.draft.token), {
+        code: 'CUSTOMIZE_ACTIVATION_UNVERIFIED',
+      });
+      assert.deepEqual(await stored(), after);
+      assert.equal(await proposals(), submitted);
+    },
+    { drafts: true },
+  );
+});
