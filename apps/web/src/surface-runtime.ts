@@ -2274,7 +2274,11 @@ async function renderSurfaceRuntimeWithDataInContext(
               ...data,
               fieldPreview: {
                 ...data.fieldPreview,
-                refund: { choices: shown.choices },
+                refund: {
+                  choices: shown.choices,
+                  ...(shown.status === 'ready' &&
+                    shown.saved && { saved: shown.saved }),
+                },
               },
             };
           }

@@ -1,6 +1,10 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
-import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
+import {
+  canonicalAuthoredProjection,
+  parseNormalizedApplicationPackageJson,
+} from '@north-star/canonical-model';
+import { matchesCustomerCreditRefund } from '@north-star/customization';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -97,12 +101,41 @@ export function staffRefundDraft(
             view.release.contentHash,
           ],
         );
-        return rows.length === 1
-          ? {
-              definition: rows[0]!.desired_state,
-              policyEpoch: snapshot.policyVersion,
-            }
-          : null;
+        if (rows.length !== 1) return null;
+        // BUILDER-SHARED-REOPEN-1: a plain Builder visit reopens this
+        // author's own saved change sets on the active parent, whatever
+        // channel saved them, newest first. Only the payload is read here;
+        // it is trusted for nothing but a prefill rebuilt below.
+        const saved =
+          refund === undefined
+            ? (
+                await client.query<{ payload: Buffer; payload_digest: string }>(
+                  `SELECT saved.payload, saved.payload_digest
+                     FROM platform.customization_patches AS saved
+                     JOIN platform.tenant_releases AS parent
+                       ON parent.tenant_id = saved.tenant_id
+                      AND parent.environment_id = saved.environment_id
+                      AND parent.release_id = $3
+                      AND parent.app_package_revision_id = saved.parent_revision_id
+                    WHERE saved.tenant_id = $1 AND saved.environment_id = $2
+                      AND saved.authored_by = $4 AND saved.patch_kind = 'changeSet'
+                      AND saved.resulting_release_id <> $3
+                    ORDER BY saved.created_at DESC, saved.patch_id
+                    LIMIT 8`,
+                  [
+                    context.tenantId,
+                    context.environmentId,
+                    view.release.releaseId,
+                    context.principalId,
+                  ],
+                )
+              ).rows
+            : [];
+        return {
+          definition: rows[0]!.desired_state,
+          policyEpoch: snapshot.policyVersion,
+          saved,
+        };
       },
     );
     if (!source) return null;
@@ -116,6 +149,38 @@ export function staffRefundDraft(
       'eligible'
     )
       return null;
+    if (refund === undefined) {
+      // BUILDER-SHARED-REOPEN-1: the newest saved refund that the replay
+      // matcher rebuilds exactly from this parent, and that previews now
+      // with this actor's live credit and customer reads, fills the form.
+      // It returns choices only: no terms, token or patch ID. Preview, save
+      // and review then repeat every check, and the save reuses the saved
+      // patch only when its change is the same byte for byte.
+      const authored = canonicalAuthoredProjection(definition);
+      for (const row of source.saved) {
+        if (
+          createHash('sha256').update(row.payload).digest('hex') !==
+          row.payload_digest
+        )
+          continue;
+        const choice = savedRefundChoice(authored, row.payload);
+        if (!choice) continue;
+        const reopened = await staffRefundPreview(
+          queries,
+          view,
+          definition,
+          choice,
+        );
+        if (reopened.status !== 'preview') continue;
+        return {
+          ...staffRefundDisplay(
+            { status: 'ready', choices: reopened.choices },
+            paired.label,
+          ),
+          saved: choice,
+        };
+      }
+    }
     const result = await staffRefundPreview(queries, view, definition, refund);
     const display = staffRefundDisplay(result, paired.label);
     if (result.status !== 'preview') return display;
@@ -233,5 +298,34 @@ export function staffRefundDraft(
         },
       },
     };
+  };
+}
+
+/** The four choices of a saved refund, read the way the replay matcher
+ * reads them, and only when the matcher rebuilds it exactly. */
+function savedRefundChoice(authored: unknown, payload: Buffer) {
+  let patch: unknown;
+  try {
+    patch = JSON.parse(payload.toString('utf8'));
+  } catch {
+    return undefined;
+  }
+  if (!matchesCustomerCreditRefund(authored, patch)) return undefined;
+  const [header, , , item, application, credit] = (
+    patch as { patches: readonly Record<string, unknown>[] }
+  ).patches;
+  const prefix = (item?.numbering as { prefix?: unknown } | undefined)?.prefix;
+  if (
+    typeof header?.label !== 'string' ||
+    typeof credit?.target !== 'string' ||
+    typeof application?.label !== 'string' ||
+    typeof prefix !== 'string'
+  )
+    return undefined;
+  return {
+    credit: credit.target,
+    label: header.label,
+    applicationLabel: application.label,
+    prefix,
   };
 }
