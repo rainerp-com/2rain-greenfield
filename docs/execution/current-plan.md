@@ -12,7 +12,13 @@ preview, review and release process. A different person approves publication.
 No tenant scripts with posting or approval authority. Keep industry names in
 examples. Freeze the six existing AI authoring exceptions.
 
-**December 16 update.** [PR #329](https://github.com/rainerp-com/2rain-greenfield/pull/329) merged at `3222d12b1` with [queue verification](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49844344377).
+**December 16 update.** [PR #330](https://github.com/rainerp-com/2rain-greenfield/pull/330) merged at `807dcf69c` with [full queue checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49870228689).
+The supplier reversal and payment correction and the refund from the original
+receipt are on main. Keep the first role, stock designation and atomic credit
+limit open. The December 30 checkpoint tests both workflows from a blank
+company and measures repeat effort separately from engineering the first use.
+
+[PR #329](https://github.com/rainerp-com/2rain-greenfield/pull/329) merged at `3222d12b1` with [queue verification](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49844344377).
 A customer payout can draw on a deposit or receipt. An author can confirm the
 same guided proposal in Customize and send it for independent review.
 In #329 [the form opens with the saved choices](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49811113497/job/153468314046).
@@ -22,7 +28,7 @@ published action. The first grantor still needs operator setup.
 The [follow-up settlement test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49839435246/job/153569235183) reversed that bill,
 reissued the receipt cost, paid the replacement, removed the application and
 reversed payment. The open payable was CAD 20 and net cash movement was zero.
-On the next branch, [the signed-in form and rollback test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49846131157/job/153592676276)
+In #330 [the signed-in form and rollback test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49846131157/job/153592676276)
 passed. Changing the order while the issuer waited on its lock refused the post.
 Interrupting the issuer after two allocations left the draft and books unchanged.
 Fresh approval posted once. The void form accepted the unchanged revision and
@@ -30,15 +36,37 @@ a retry kept the original receipt. Confirmations depend on returning to the same
 pilot instance. Keep the cross-instance refusal explicit until deployment supports
 the same flow across servers. Verify both cycles without fixture access.
 
-**Next branch.** The [return and refund](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49851968075/job/153613586221) used the same
+**Sale in #330.** The [return and refund](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49851968075/job/153613586221) used the same
 customer receipt after the stock returned. Both open balances closed, the
 receipt stayed posted and the invoice reversed. No new engine code was needed.
-The credit limit was checked at allocation. A check before payout remains open.
+In [an isolated test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49866919666/job/153666641276) on main with only the test amount and assertion changed,
+a CAD 50.01 payout posted against a customer with CAD 50 available.
+The receipt was still open in full. The test checked the stored posting
+and retry before reporting the failure. There was no external payment.
+For an owner who selects a credit-backed payout, require the existing posted
+credit and issue the new document as the target of its application in the
+same transaction. The existing combined operation issues the source.
+Keep older releases unchanged. Check the source permission and revision,
+remaining credit under lock, retry, rollback, corrections and competing
+requests. No alternative standalone issue for this configuration. Keep
+the new declaration off the release path until the reader, provider,
+database checks and shared authoring route all work together.
 [The staff books test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49853549526/job/153619285429) found a separate setup constraint.
 The owner held the published actions but lacked the ledger configuration grant.
-Starting the books and creating the three accounts all refused. Preserve that
-refusal. Prove the supported steps with an explicitly provisioned bookkeeper.
-Do not count that fixture as self-service setup.
+Starting the books and creating the three accounts all refused. On the follow-up branch,
+[a provisioned bookkeeper](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49858473315/job/153638309346) started the books and created
+three accounts through published operations. The other company and revoked
+membership both refused. The posted [sale and return](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49859737671) and
+[purchase and supplier payment](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49861445913) then used accounts created with those commands.
+[Both bills and payment](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49863568309) used the new payable account. The payment also used
+the new cash account. The [signed-in company forms](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49870284504/job/153678546246)
+changed an existing start date and created an account. Both tasks refused
+without the scoped grant. Repeating each confirmed form preserved the stored
+result and approval count. The [purchase](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49872274353/job/153685562466) and
+[sale](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49872274353/job/153685562315) tests now start with no books date or accounts. The company forms
+created the initial accounts. [Supplier settlement](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49873874455/job/153691274033) also used the forms
+for the later payable and cash accounts. Keep the
+fixture role, first grantor and stock designation visible as operator steps.
 
 1. **Unblock purchase first.** Issue a matched bill through the existing open-item
    operation. Recheck the approved draft and remaining receipt amounts under lock.
