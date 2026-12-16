@@ -188,8 +188,16 @@ interface Stored {
   company: string | null;
   archived: boolean;
   revision: number;
-  values: Row;
+  /** Stored columns, keyed by field (the lifecycle state among them). */
+  fields: Row;
+  /** Stored link targets, keyed by relation; a get never puts them in values. */
+  links: Record<string, string | null>;
 }
+const PRODUCT = rel('dispatch_order_lines_product');
+const PLACE = rel('dispatch_order_lines_ship_from');
+const QTY = fld('dispatch_order_lines_requested');
+const MEASURE = fld('dispatch_order_lines_measure');
+const BASE_UNIT = `${NS}:field.item_base_unit`;
 /** One live order, line, item and location, as a person entered them. */
 function world(): Stored[] {
   return [
@@ -199,7 +207,8 @@ function world(): Stored[] {
       company: COMPANY,
       archived: false,
       revision: 3,
-      values: { [STATE]: RELEASED },
+      fields: { [fld('dispatch_order_name')]: 'D-1', [STATE]: RELEASED },
+      links: {},
     },
     {
       entityId: LINE,
@@ -207,13 +216,12 @@ function world(): Stored[] {
       company: COMPANY,
       archived: false,
       revision: 2,
-      values: {
-        [LINES]: ORDER_ID,
-        [rel('dispatch_order_lines_product')]: ITEM_ID,
-        [rel('dispatch_order_lines_ship_from')]: LOCATION_ID,
-        [fld('dispatch_order_lines_requested')]: '4.500',
-        [fld('dispatch_order_lines_measure')]: 'ea',
+      fields: {
+        [fld('dispatch_order_lines_line_number')]: 1,
+        [QTY]: '4.500',
+        [MEASURE]: 'ea',
       },
+      links: { [LINES]: ORDER_ID, [PRODUCT]: ITEM_ID, [PLACE]: LOCATION_ID },
     },
     {
       entityId: ITEM,
@@ -221,10 +229,12 @@ function world(): Stored[] {
       company: null,
       archived: false,
       revision: 1,
-      values: {
-        [`${NS}:field.item_base_unit`]: 'ea',
+      fields: {
+        [`${NS}:field.item_sku`]: 'SKU-1',
+        [BASE_UNIT]: 'ea',
         [`${NS}:field.item_inventory_policy`]: `${NS}:option.item_inventory_policy_stocked`,
       },
+      links: {},
     },
     {
       entityId: LOCATION,
@@ -232,9 +242,10 @@ function world(): Stored[] {
       company: null,
       archived: false,
       revision: 1,
-      values: {
+      fields: {
         [`${NS}:field.location_status`]: `${NS}:option.location_status_usable`,
       },
+      links: {},
     },
   ];
 }
@@ -244,6 +255,10 @@ interface Fixture {
   denied: Set<string>;
   calls: { queryId: string; arguments: Row }[];
   afterRead?: (count: number, f: Fixture) => void;
+  /** Requested links a faulty gateway leaves out of relationLabels. */
+  unstated?: Set<string>;
+  /** Change the pinned query catalog before reading. */
+  catalog?: (queries: Row[]) => void;
 }
 async function setup(change: (f: Fixture) => void = () => {}) {
   const { storage, projections } = await release();
@@ -260,6 +275,9 @@ async function setup(change: (f: Fixture) => void = () => {}) {
   } as unknown as View;
   const f: Fixture = { records: world(), denied: new Set(), calls: [] };
   change(f);
+  f.catalog?.(
+    (view.projections.query.payload as unknown as Row).queries as Row[],
+  );
   const gateway = {
     async invoke(v: View, request: { queryId: string; arguments: unknown }) {
       const args = request.arguments as Row;
@@ -267,6 +285,34 @@ async function setup(change: (f: Fixture) => void = () => {}) {
       const query = registeredSemanticQueryFromPinnedView(v, request.queryId)!;
       if (f.denied.has(query.permissionId))
         throw new SemanticQueryPolicyDeniedError(request.queryId, v);
+      // As the gateway and interpreter rule relationTargets: one to four
+      // distinct compiled relations whose source is the queried entity.
+      const targets = args.relationTargets;
+      if (
+        targets !== undefined &&
+        (!Array.isArray(targets) ||
+          targets.length === 0 ||
+          targets.length > 4 ||
+          new Set(targets).size !== targets.length ||
+          targets.some(
+            (t) =>
+              !storage.relations.some(
+                (r) =>
+                  r.relationId === t &&
+                  r.sourceEntityId === query.sourceEntityId,
+              ),
+          ))
+      )
+        throw new Error(
+          `malformed relation targets ${JSON.stringify(targets)}`,
+        );
+      // The pinned catalog row's selections are the only values a get states.
+      const row = ((v.projections.query.payload as Row).queries as Row[]).find(
+        (q) => q.queryId === request.queryId,
+      )!;
+      const selected = new Set(
+        (row.selections as Row[]).map((sel) => sel.fieldId as string),
+      );
       const scope = query.legalEntityScope?.operand.parameterId;
       const found = f.records.filter(
         (r) =>
@@ -285,7 +331,23 @@ async function setup(change: (f: Fixture) => void = () => {}) {
           recordId: r.recordId,
           archived: r.archived,
           revision: r.revision,
-          values: structuredClone(r.values),
+          values: Object.fromEntries(
+            Object.entries(structuredClone(r.fields)).filter(([k]) =>
+              selected.has(k),
+            ),
+          ),
+          ...(Array.isArray(targets)
+            ? {
+                relationLabels: Object.fromEntries(
+                  (targets as string[])
+                    .filter((t) => !f.unstated?.has(t))
+                    .map((t) => [
+                      t,
+                      { label: null, recordId: r.links[t] ?? null },
+                    ]),
+                ),
+              }
+            : {}),
         })),
         schemaVersion: 'northstar.semantic-query-result/v1',
         unsupportedReason: null,
@@ -361,8 +423,21 @@ test('a live released line reads as the subject of a proposed reservation', asyn
     for (const key of Object.keys(call.arguments))
       assert.match(
         key,
-        /^(?:recordId|includeArchived|northstar\.app:parameter\..+_legal_entity_scope)$/u,
+        /^(?:recordId|includeArchived|relationTargets|northstar\.app:parameter\..+_legal_entity_scope)$/u,
       );
+  // The line's get asks for its order, product and place links; the order
+  // (whose place is on the line), product and place gets ask for none.
+  assert.deepEqual(
+    f.calls.map((c) => c.arguments.relationTargets),
+    [
+      undefined,
+      [LINES, PRODUCT, PLACE],
+      undefined,
+      undefined,
+      undefined,
+      [LINES, PRODUCT, PLACE],
+    ],
+  );
   assert.ok(f.calls.every((c) => c.arguments.includeArchived === false));
   // Reading wrote nothing.
   assert.deepEqual(f.records, world());
@@ -423,7 +498,7 @@ test('the release, company and order must be the selected ones', async () => {
   );
   await refused(
     'line of another order',
-    (f) => (record(f, LINE).values[LINES] = OTHER_ORDER_ID),
+    (f) => (record(f, LINE).links[LINES] = OTHER_ORDER_ID),
     'order',
   );
   await refused(
@@ -434,7 +509,7 @@ test('the release, company and order must be the selected ones', async () => {
   await refused(
     'order not released',
     (f) =>
-      (record(f, ORDER).values[STATE] =
+      (record(f, ORDER).fields[STATE] =
         `${NS}:state.custom_dispatch_order_open`),
     'state',
   );
@@ -482,55 +557,51 @@ test('the release, company and order must be the selected ones', async () => {
 });
 
 test('product, place, quantity and unit must be complete and valid', async () => {
-  const product = rel('dispatch_order_lines_product');
-  const place = rel('dispatch_order_lines_ship_from');
-  const qty = fld('dispatch_order_lines_requested');
-  const measure = fld('dispatch_order_lines_measure');
   const cases: [string, (f: Fixture) => void, string][] = [
-    ['no product', (f) => delete record(f, LINE).values[product], 'item'],
+    ['no product', (f) => delete record(f, LINE).links[PRODUCT], 'item'],
     ['product gone', (f) => (record(f, ITEM).archived = true), 'missing'],
     [
       'product not stocked',
       (f) =>
-        (record(f, ITEM).values[`${NS}:field.item_inventory_policy`] =
+        (record(f, ITEM).fields[`${NS}:field.item_inventory_policy`] =
           `${NS}:option.item_inventory_policy_not_stocked`),
       'item',
     ],
     [
       'product without unit',
-      (f) => (record(f, ITEM).values[`${NS}:field.item_base_unit`] = ' '),
+      (f) => (record(f, ITEM).fields[BASE_UNIT] = ' '),
       'item',
     ],
-    ['no place', (f) => (record(f, LINE).values[place] = null), 'location'],
+    ['no place', (f) => (record(f, LINE).links[PLACE] = null), 'location'],
     [
       'place not usable',
       (f) =>
-        (record(f, LOCATION).values[`${NS}:field.location_status`] =
+        (record(f, LOCATION).fields[`${NS}:field.location_status`] =
           `${NS}:option.location_status_blocked`),
       'location',
     ],
     [
       'zero quantity',
-      (f) => (record(f, LINE).values[qty] = '0.000'),
+      (f) => (record(f, LINE).fields[QTY] = '0.000'),
       'quantity',
     ],
     [
       'negative quantity',
-      (f) => (record(f, LINE).values[qty] = '-1'),
+      (f) => (record(f, LINE).fields[QTY] = '-1'),
       'quantity',
     ],
     [
       'missing quantity',
-      (f) => (record(f, LINE).values[qty] = null),
+      (f) => (record(f, LINE).fields[QTY] = null),
       'quantity',
     ],
     [
       'inexact quantity',
-      (f) => (record(f, LINE).values[qty] = 4.5),
+      (f) => (record(f, LINE).fields[QTY] = 4.5),
       'quantity',
     ],
-    ['other unit', (f) => (record(f, LINE).values[measure] = 'box'), 'unit'],
-    ['missing unit', (f) => (record(f, LINE).values[measure] = null), 'unit'],
+    ['other unit', (f) => (record(f, LINE).fields[MEASURE] = 'box'), 'unit'],
+    ['missing unit', (f) => (record(f, LINE).fields[MEASURE] = null), 'unit'],
   ];
   for (const [name, change, reason] of cases)
     await refused(name, change, reason);
@@ -549,4 +620,76 @@ test('an order or line changed while it was read refuses', async () => {
         }),
       'changed',
     );
+});
+
+test('links come only from requested labels, fields only from selections', async () => {
+  // A value keyed by the link never stands in for the stated link.
+  await refused(
+    'link only in values',
+    (f) => {
+      record(f, LINE).fields[LINES] = ORDER_ID;
+      record(f, LINE).links[LINES] = OTHER_ORDER_ID;
+    },
+    'order',
+  );
+  for (const link of [LINES, PRODUCT, PLACE])
+    await refused(
+      `requested link ${link} not stated`,
+      (f) => (f.unstated = new Set([link])),
+      'binding',
+    );
+  const unselect = (query: string, field: string) => (f: Fixture) =>
+    (f.catalog = (queries) => {
+      const row = queries.find((q) => q.queryId === `${NS}:query.${query}`)!;
+      row.selections = (row.selections as Row[]).filter(
+        (s) => s.fieldId !== field,
+      );
+    });
+  for (const [name, query, field] of [
+    ['quantity not selected', 'custom_dispatch_order_lines_get', QTY],
+    ['unit not selected', 'custom_dispatch_order_lines_get', MEASURE],
+    ['state not selected', 'custom_dispatch_order_get', STATE],
+    ['base unit not selected', 'item_get', BASE_UNIT],
+    ['policy not selected', 'item_get', `${NS}:field.item_inventory_policy`],
+    ['status not selected', 'location_get', `${NS}:field.location_status`],
+  ] as const)
+    await refused(name, unselect(query, field), 'binding');
+  // Decided from the release before the line is read at all.
+  const { f, input } = await setup(
+    unselect('custom_dispatch_order_lines_get', QTY),
+  );
+  await assert.rejects(readReservationOrderLine(input), {
+    reason: 'binding',
+  });
+  assert.ok(
+    !f.calls.some(
+      (c) => c.queryId === `${NS}:query.custom_dispatch_order_lines_get`,
+    ),
+    'an unselected quantity was only found after reading the line',
+  );
+});
+
+test('the unit is compared exactly and the stored unit returned', async () => {
+  for (const [name, line, item] of [
+    ['line unit with trailing space', 'ea ', 'ea'],
+    ['product unit with trailing space', 'ea', 'ea '],
+    ['line unit in other case', 'EA', 'ea'],
+  ] as const)
+    await refused(
+      name,
+      (f) => {
+        record(f, LINE).fields[MEASURE] = line;
+        record(f, ITEM).fields[BASE_UNIT] = item;
+      },
+      'unit',
+    );
+  const { input } = await setup((f) => {
+    record(f, LINE).fields[MEASURE] = 'ea ';
+    record(f, ITEM).fields[BASE_UNIT] = 'ea ';
+  });
+  assert.equal(
+    (await readReservationOrderLine(input)).unit,
+    'ea ',
+    'the stored unit was not returned exactly',
+  );
 });

@@ -64,7 +64,7 @@ export interface ReservationLineRead {
   readonly lineRevision: number;
   readonly itemId: string;
   readonly locationId: string;
-  /** The item's base unit; a unit on the line must equal it. */
+  /** The item's stored base unit; a unit on the line must equal it exactly. */
   readonly unit: string;
   /** Exact decimal string, greater than zero. */
   readonly quantity: string;
@@ -141,18 +141,58 @@ function getQuery(
       : query.legalEntityScope !== undefined)
   )
     refuse('binding', `The release has no single read for ${entityId}.`);
-  return query!;
+  // The pinned catalog's selections: the fields this get states in values.
+  const selections = Array.isArray(only!.selections) ? only!.selections : [];
+  return {
+    query: query!,
+    selected: new Set(
+      selections.flatMap((selection) =>
+        isRow(selection) && typeof selection.fieldId === 'string'
+          ? [selection.fieldId]
+          : [],
+      ),
+    ),
+  };
 }
 
-/** Read one live record through current policy, or refuse. */
+interface Read {
+  readonly record: SemanticRecordDto;
+  /** Each requested link's stored target, as the get states it. */
+  readonly links: Readonly<Record<string, string | null>>;
+}
+
+/**
+ * Read one live record through current policy, or refuse. A get states the
+ * fields its query selects in `values`, and each link named in
+ * `relationTargets` as `relationLabels[relationId].recordId`; links are never
+ * in `values`. So every needed field must be one the release's query
+ * selects, and every needed link is requested and read from its label.
+ */
 async function readOne(
   input: ReservationLineReadInput,
   role: string,
   entityId: string,
   recordId: string,
   company: string | null,
-): Promise<SemanticRecordDto> {
-  const query = getQuery(input.view, entityId, company !== null);
+  fields: readonly string[],
+  links: readonly string[],
+): Promise<Read> {
+  const { query, selected } = getQuery(input.view, entityId, company !== null);
+  if (
+    fields.some((field) => !selected.has(field)) ||
+    links.length > 4 ||
+    new Set(links).size !== links.length ||
+    links.some(
+      (link) =>
+        input.release.storage.relations.filter(
+          (r) => r.relationId === link && r.sourceEntityId === entityId,
+        ).length !== 1,
+    )
+  )
+    refuse(
+      'binding',
+      `The release's read of the ${role} lacks a needed value.`,
+    );
   let result;
   try {
     result = await input.gateway.invoke(input.view, {
@@ -161,6 +201,7 @@ async function readOne(
       arguments: {
         recordId,
         includeArchived: false,
+        ...(links.length ? { relationTargets: [...links] } : {}),
         ...(company !== null
           ? { [query.legalEntityScope!.operand.parameterId]: company }
           : {}),
@@ -181,7 +222,19 @@ async function readOne(
     record.archived
   )
     refuse('missing', `The ${role} is not available in this company.`);
-  return record!;
+  const stated: Record<string, string | null> = {};
+  for (const link of links) {
+    const label = record!.relationLabels?.[link];
+    if (
+      !label ||
+      (label.recordId !== null && typeof label.recordId !== 'string')
+    )
+      refuse('binding', `The read of the ${role} did not state a link.`);
+    stated[link] = label!.recordId;
+  }
+  if (fields.some((field) => !Object.hasOwn(record!.values, field)))
+    refuse('binding', `The read of the ${role} did not state a value.`);
+  return { record: record!, links: Object.freeze(stated) };
 }
 
 const text = (value: ImmutableJsonValue | undefined) =>
@@ -235,30 +288,59 @@ export async function readReservationOrderLine(
   if (!bound || !flow) refuse('binding', 'The released binding is missing.');
   const { host } = bound!.binding;
   const ns = host.entity.split(':')[0]!;
+  const ITEM_UNIT = `${ns}:field.item_base_unit`;
+  const ITEM_POLICY = `${ns}:field.item_inventory_policy`;
+  const LOCATION_STATUS = `${ns}:field.location_status`;
+
+  // What each read must state: fields it selects, links it is asked for.
+  const onLine = host.location.on === 'line';
+  const orderFields = [flow!.stateFieldId];
+  const orderLinks = onLine ? [] : [host.location.relation];
+  const lineFields = [
+    host.quantity,
+    ...(host.unit === undefined ? [] : [host.unit]),
+  ];
+  const lineLinks = [
+    host.lines,
+    host.item,
+    ...(onLine ? [host.location.relation] : []),
+  ];
 
   // ---- the order and the line, in the selected company
   const company = input.legalEntityId;
-  const order = await readOne(
-    input,
-    'order',
-    host.entity,
-    input.orderId,
-    company,
-  );
-  const line = await readOne(
-    input,
-    'line',
-    host.lineEntity,
-    input.lineId,
-    company,
-  );
-  if (text(line.values[host.lines]) !== input.orderId)
+  const readOrder = () =>
+    readOne(
+      input,
+      'order',
+      host.entity,
+      input.orderId,
+      company,
+      orderFields,
+      orderLinks,
+    );
+  const readLine = () =>
+    readOne(
+      input,
+      'line',
+      host.lineEntity,
+      input.lineId,
+      company,
+      lineFields,
+      lineLinks,
+    );
+  const order = await readOrder();
+  const line = await readLine();
+  if (line.links[host.lines]?.toLowerCase() !== input.orderId)
     refuse('order', 'This line belongs to another order.');
-  if (!storage!.openStates.includes(String(order.values[flow!.stateFieldId])))
+  if (
+    !storage!.openStates.includes(
+      String(order.record.values[flow!.stateFieldId]),
+    )
+  )
     refuse('state', 'The order is not open for stock.');
 
   // ---- the item: stocked, with a base unit
-  const itemId = text(line.values[host.item]);
+  const itemId = line.links[host.item]?.toLowerCase();
   if (!itemId || !UUID.test(itemId))
     refuse('item', 'The line names no product.');
   const item = await readOne(
@@ -267,19 +349,23 @@ export async function readReservationOrderLine(
     `${ns}:entity.item`,
     itemId!,
     null,
+    [ITEM_UNIT, ITEM_POLICY],
+    [],
   );
-  const baseUnit = text(item.values[`${ns}:field.item_base_unit`])?.trim();
+  // The stored unit, exactly as fulfillment compares it; trim only to
+  // refuse a blank one.
+  const baseUnit = text(item.record.values[ITEM_UNIT]);
   if (
-    item.values[`${ns}:field.item_inventory_policy`] !==
+    item.record.values[ITEM_POLICY] !==
       `${ns}:option.item_inventory_policy_stocked` ||
-    !baseUnit
+    !baseUnit?.trim()
   )
     refuse('item', 'The product is not kept in stock.');
 
   // ---- the location: on the line or on the order, and usable
-  const locationId = text(
-    (host.location.on === 'line' ? line : order).values[host.location.relation],
-  );
+  const locationId = (onLine ? line : order).links[
+    host.location.relation
+  ]?.toLowerCase();
   if (!locationId || !UUID.test(locationId))
     refuse('location', 'The order names no place to take stock from.');
   const location = await readOne(
@@ -288,15 +374,17 @@ export async function readReservationOrderLine(
     `${ns}:entity.location`,
     locationId!,
     null,
+    [LOCATION_STATUS],
+    [],
   );
   if (
-    location.values[`${ns}:field.location_status`] !==
+    location.record.values[LOCATION_STATUS] !==
     `${ns}:option.location_status_usable`
   )
     refuse('location', 'Stock cannot be taken from this place.');
 
   // ---- quantity and unit
-  const raw = line.values[host.quantity];
+  const raw = line.record.values[host.quantity];
   const quantity =
     typeof raw === 'number' && Number.isSafeInteger(raw)
       ? String(raw)
@@ -304,8 +392,8 @@ export async function readReservationOrderLine(
   if (!quantity || !DECIMAL.test(quantity) || !/[1-9]/u.test(quantity))
     refuse('quantity', 'The line needs a quantity greater than zero.');
   if (host.unit !== undefined) {
-    const unit = text(line.values[host.unit])?.trim();
-    if (!unit || unit !== baseUnit)
+    const unit = text(line.record.values[host.unit]);
+    if (!unit?.trim() || unit !== baseUnit)
       refuse(
         'unit',
         `The line's unit must be the product's unit, ${baseUnit}.`,
@@ -313,23 +401,11 @@ export async function readReservationOrderLine(
   }
 
   // ---- nothing changed while it was read
-  const orderAgain = await readOne(
-    input,
-    'order',
-    host.entity,
-    input.orderId,
-    company,
-  );
-  const lineAgain = await readOne(
-    input,
-    'line',
-    host.lineEntity,
-    input.lineId,
-    company,
-  );
+  const orderAgain = await readOrder();
+  const lineAgain = await readLine();
   if (
-    orderAgain.revision !== order.revision ||
-    lineAgain.revision !== line.revision
+    orderAgain.record.revision !== order.record.revision ||
+    lineAgain.record.revision !== line.record.revision
   )
     refuse('changed', 'The order changed while it was read. Try again.');
 
@@ -337,9 +413,9 @@ export async function readReservationOrderLine(
     releaseId: release.releaseId,
     legalEntityId: company,
     orderId: input.orderId,
-    orderRevision: order.revision,
+    orderRevision: order.record.revision,
     lineId: input.lineId,
-    lineRevision: line.revision,
+    lineRevision: line.record.revision,
     itemId: itemId!,
     locationId: locationId!,
     unit: baseUnit!,
