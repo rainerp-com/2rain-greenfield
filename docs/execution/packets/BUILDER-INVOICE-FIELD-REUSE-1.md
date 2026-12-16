@@ -1,7 +1,7 @@
 # BUILDER-INVOICE-FIELD-REUSE-1 — Change the invoice amount field
 
 Status: Integrated branch verification in progress.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49766833407
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49774431929
 
 ## Claims
 
@@ -21,7 +21,7 @@ The two stock setups differ. The unit check changes only the binding. Timing cov
 
 ## Gates
 
-All 14 [preflight steps](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49765678205) passed. The [combined matrix](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49766833407) checks the integrated tree at `c9234acfd`.
+All 14 [preflight steps](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49773233576) passed. The [combined matrix](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49774431929) checks the integrated tree at `441a95a2a`.
 
 ## Test it yourself
 
