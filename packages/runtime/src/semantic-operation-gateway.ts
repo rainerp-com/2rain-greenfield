@@ -61,6 +61,9 @@ import {
   isOpenItemIssue,
   isOpenItemIssueApply,
   isOpenItemTargetIssue,
+  type TargetIssueApplication,
+  targetIssueCreditEntityId,
+  targetIssueCreditTerms,
   OPEN_ITEM_BINDING_CAPABILITY,
   OPEN_ITEM_CAPABILITIES,
   OpenItemOperationBinding,
@@ -671,11 +674,7 @@ export interface LinkedStepPreviewRequest {
 
 export interface IssueReviewRequest {
   readonly targetIssueSourceRead?: RegisteredQueryDefinition;
-  readonly application?: {
-    readonly source: string;
-    readonly applicationId: string;
-    readonly sourceRevision?: number;
-  };
+  readonly application?: TargetIssueApplication;
   readonly view: IssuedRequestRuntimeView;
   readonly context: TrustedRequestContext;
   readonly definition: RegisteredCapabilityOperationDefinition;
@@ -1300,17 +1299,19 @@ export class SemanticOperationGateway {
     const apply = catalog.find(
       (op) => op.operationId === binding.applyOperationId,
     );
+    const creditEntityId = targetIssueCreditEntityId(binding);
     const sources = catalog.filter(
       (op) =>
         op.lifecycle === 'active' &&
         isRegisteredCapabilityOperation(op) &&
         op.openItem &&
         isOpenItemIssue(op.openItem) &&
-        op.openItem.item.entityId === binding.apply.source.entityId,
+        op.openItem.item.entityId === creditEntityId,
     );
-    const source = sources[0];
+    const creditIssue = sources[0];
     const read =
-      source && registeredQueryFromPinnedView(view, source.readBackQueryId);
+      creditIssue &&
+      registeredQueryFromPinnedView(view, creditIssue.readBackQueryId);
     if (
       !apply ||
       !isRegisteredCapabilityOperation(apply) ||
@@ -1324,7 +1325,7 @@ export class SemanticOperationGateway {
       read.lifecycle !== 'active' ||
       read.queryType !== 'get' ||
       read.tier !== 'q0' ||
-      read.sourceEntityId !== binding.apply.source.entityId ||
+      read.sourceEntityId !== creditEntityId ||
       read.legalEntityScope?.cardinality !== 'exactlyOne'
     )
       throw new SemanticOperationPolicyDeniedError(
@@ -1967,16 +1968,16 @@ export class SemanticOperationGateway {
           const args = isRecord(request.input)
             ? request.input.arguments
             : undefined;
-          const app = isRecord(args) ? args.application : undefined;
+          const app =
+            isRecord(args) && isRecord(args.application)
+              ? targetIssueCreditTerms(args.application)
+              : undefined;
           const [company] = capabilityAuthorization.legalEntityReadScopeIds;
           if (
             !company ||
             capabilityAuthorization.legalEntityReadScopeIds.length !== 1 ||
             !read.legalEntityScope ||
-            !isRecord(app) ||
-            typeof app.source !== 'string' ||
-            typeof app.sourceRevision !== 'number' ||
-            typeof app.applicationId !== 'string' ||
+            !app ||
             !isRecord(request.input) ||
             typeof request.input.recordId !== 'string' ||
             !isRecord(args) ||
@@ -1995,7 +1996,7 @@ export class SemanticOperationGateway {
             ...applyPolicy,
             kind: 'semanticOperationPolicyInput',
             input: {
-              recordId: app.source,
+              recordId: app.creditId,
               expectedRevision: app.sourceRevision,
               arguments: {
                 lines: [
@@ -2019,7 +2020,7 @@ export class SemanticOperationGateway {
             schemaVersion: 'northstar.semantic-query-policy-input/v1',
             arguments: {
               [read.legalEntityScope.operand.parameterId]: company,
-              recordId: app.source,
+              recordId: app.creditId,
             },
           };
           await authorizeRequired(QUERY_BOUNDARY_PERMISSION_ID, {

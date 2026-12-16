@@ -448,6 +448,34 @@ export function isOpenItemTargetIssue(
   return binding?.bindingVersion === TARGET_ISSUE_BINDING_VERSION;
 }
 
+export interface TargetIssueApplication {
+  readonly source: string;
+  readonly applicationId: string;
+  readonly sourceRevision?: number;
+}
+
+export function targetIssueCreditEntityId(
+  binding: Extract<
+    OpenItemOperationBinding,
+    { bindingVersion: typeof TARGET_ISSUE_BINDING_VERSION }
+  >,
+): string {
+  return binding.apply.source.entityId;
+}
+
+// Project the reviewed application into the terms shared by its credit
+// read and its application policy. The executor checks the complete input.
+export function targetIssueCreditTerms(application: Record<string, unknown>) {
+  const { source, sourceRevision, applicationId } = application;
+  if (
+    typeof source !== 'string' ||
+    typeof sourceRevision !== 'number' ||
+    typeof applicationId !== 'string'
+  )
+    return undefined;
+  return { creditId: source, sourceRevision, applicationId };
+}
+
 export function isOpenItemCarryIn(
   binding: OpenItemOperationBinding | undefined,
 ): binding is Extract<
