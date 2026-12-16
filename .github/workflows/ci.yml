@@ -38,6 +38,8 @@ concurrency:
 
 env:
   CI: '1'
+  # Downloads from a retried run can see artifacts from earlier attempts.
+  # Scope the artifact names as well as the run ID inside each report.
   REACHABILITY_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
 
 defaults:
@@ -155,7 +157,7 @@ jobs:
       - name: Retain composed PostgreSQL executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-postgres-composed-${{ github.sha }}
+          name: reachability-postgres-composed-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/postgres-composed.json
           if-no-files-found: error
           retention-days: 7
@@ -185,7 +187,7 @@ jobs:
       - name: Retain composed PostgreSQL executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-postgres-composed-relation-install-${{ github.sha }}
+          name: reachability-postgres-composed-relation-install-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/postgres-composed-relation-install.json
           if-no-files-found: error
           retention-days: 7
@@ -215,7 +217,7 @@ jobs:
       - name: Retain composed PostgreSQL executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-postgres-composed-advancement-${{ github.sha }}
+          name: reachability-postgres-composed-advancement-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/postgres-composed-advancement.json
           if-no-files-found: error
           retention-days: 7
@@ -315,7 +317,7 @@ jobs:
       - name: Retain unit executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-unit-${{ github.sha }}
+          name: reachability-unit-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             test-results/reachability/unit.json
           if-no-files-found: error
@@ -323,7 +325,7 @@ jobs:
       - name: Retain language coverage receipts (unit)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: language-coverage-receipts-unit-${{ github.sha }}
+          name: language-coverage-receipts-unit-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/language-coverage/
           if-no-files-found: ignore
           retention-days: 7
@@ -363,7 +365,7 @@ jobs:
       - name: Retain walkthrough executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-unit-walkthroughs-${{ github.sha }}
+          name: reachability-unit-walkthroughs-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             test-results/reachability/unit-walkthroughs.json
           if-no-files-found: error
@@ -371,7 +373,7 @@ jobs:
       - name: Retain language coverage receipts (unit-walkthroughs)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: language-coverage-receipts-unit-walkthroughs-${{ github.sha }}
+          name: language-coverage-receipts-unit-walkthroughs-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/language-coverage/
           if-no-files-found: ignore
           retention-days: 7
@@ -431,7 +433,7 @@ jobs:
       - name: Retain node-suites executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-node-suites-${{ github.sha }}
+          name: reachability-node-suites-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             test-results/reachability/compiler.json
             test-results/reachability/integration.json
@@ -444,7 +446,7 @@ jobs:
       - name: Retain language coverage receipts (node-suites)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: language-coverage-receipts-node-suites-${{ github.sha }}
+          name: language-coverage-receipts-node-suites-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/language-coverage/
           if-no-files-found: ignore
           retention-days: 7
@@ -481,22 +483,22 @@ jobs:
       - name: Download unit executed-file evidence
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: reachability-unit-${{ github.sha }}
+          name: reachability-unit-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
       - name: Download walkthrough executed-file evidence
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: reachability-unit-walkthroughs-${{ github.sha }}
+          name: reachability-unit-walkthroughs-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
       - name: Download compiler, integration and agent executed-file evidence
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: reachability-node-suites-${{ github.sha }}
+          name: reachability-node-suites-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
       - name: Download language coverage receipts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: language-coverage-receipts-*-${{ github.sha }}
+          pattern: language-coverage-receipts-*-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/language-coverage
           merge-multiple: true
       - name: Check language coverage obligations
@@ -540,7 +542,7 @@ jobs:
       - name: Retain architecture executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-architecture-${{ github.sha }}
+          name: reachability-architecture-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/architecture.json
           if-no-files-found: error
           retention-days: 7
@@ -605,7 +607,7 @@ jobs:
       - name: Retain performance executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-performance-${{ github.sha }}
+          name: reachability-performance-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/performance.json
           if-no-files-found: error
           retention-days: 7
@@ -1146,7 +1148,7 @@ jobs:
       - name: Retain PostgreSQL executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-postgres-${{ matrix.shard }}-${{ github.sha }}
+          name: reachability-postgres-${{ matrix.shard }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/postgres-${{ matrix.shard }}.json
           if-no-files-found: error
           retention-days: 7
@@ -1182,7 +1184,7 @@ jobs:
       - name: Retain commercial PostgreSQL executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-postgres-commercial-${{ github.sha }}
+          name: reachability-postgres-commercial-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/postgres-commercial.json
           if-no-files-found: error
           retention-days: 7
@@ -1213,7 +1215,7 @@ jobs:
       - name: Retain commercial part 2 PostgreSQL executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-postgres-commercial-2-${{ github.sha }}
+          name: reachability-postgres-commercial-2-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/postgres-commercial-2.json
           if-no-files-found: error
           retention-days: 7
@@ -1246,7 +1248,7 @@ jobs:
       - name: Retain sales PostgreSQL executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-postgres-sales-${{ github.sha }}
+          name: reachability-postgres-sales-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/postgres-sales.json
           if-no-files-found: error
           retention-days: 7
@@ -1277,7 +1279,7 @@ jobs:
       - name: Retain inventory PostgreSQL executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-postgres-inventory-${{ github.sha }}
+          name: reachability-postgres-inventory-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/postgres-inventory.json
           if-no-files-found: error
           retention-days: 7
@@ -1310,7 +1312,7 @@ jobs:
       - name: Retain inventory stock count PostgreSQL executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-postgres-inventory-counts-${{ github.sha }}
+          name: reachability-postgres-inventory-counts-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/postgres-inventory-counts.json
           if-no-files-found: error
           retention-days: 7
@@ -1341,7 +1343,7 @@ jobs:
       - name: Retain inventory PostgreSQL executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-postgres-inventory-posting-${{ github.sha }}
+          name: reachability-postgres-inventory-posting-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/postgres-inventory-posting.json
           if-no-files-found: error
           retention-days: 7
@@ -1384,7 +1386,7 @@ jobs:
       - name: Retain browser executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-browser-${{ github.sha }}
+          name: reachability-browser-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/browser.json
           if-no-files-found: error
           retention-days: 7
@@ -1422,7 +1424,7 @@ jobs:
       - name: Retain operations browser executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-browser-operations-${{ github.sha }}
+          name: reachability-browser-operations-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/browser-operations.json
           if-no-files-found: error
           retention-days: 7
@@ -1458,7 +1460,7 @@ jobs:
       - name: Retain inventory browser executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-browser-inventory-${{ github.sha }}
+          name: reachability-browser-inventory-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/browser-inventory.json
           if-no-files-found: error
           retention-days: 7
@@ -1493,7 +1495,7 @@ jobs:
       - name: Retain surfaces browser executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-browser-surfaces-${{ github.sha }}
+          name: reachability-browser-surfaces-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/browser-surfaces.json
           if-no-files-found: error
           retention-days: 7
@@ -1538,7 +1540,7 @@ jobs:
       - name: Retain composed application browser executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-browser-composed-${{ github.sha }}
+          name: reachability-browser-composed-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/browser-composed.json
           if-no-files-found: error
           retention-days: 7
@@ -1573,7 +1575,7 @@ jobs:
       - name: Retain customization browser executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-browser-customization-${{ github.sha }}
+          name: reachability-browser-customization-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/browser-customization.json
           if-no-files-found: error
           retention-days: 7
@@ -1608,7 +1610,7 @@ jobs:
       - name: Retain customization browser executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-browser-customization-fields-${{ github.sha }}
+          name: reachability-browser-customization-fields-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/browser-customization-fields.json
           if-no-files-found: error
           retention-days: 7
@@ -1643,7 +1645,7 @@ jobs:
       - name: Retain customization browser executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-browser-customization-orders-${{ github.sha }}
+          name: reachability-browser-customization-orders-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/browser-customization-orders.json
           if-no-files-found: error
           retention-days: 7
@@ -1678,7 +1680,7 @@ jobs:
       - name: Retain customization rules browser executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-browser-rules-${{ github.sha }}
+          name: reachability-browser-rules-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/browser-rules.json
           if-no-files-found: error
           retention-days: 7
@@ -1752,7 +1754,7 @@ jobs:
       - name: Retain observability executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: reachability-observability-${{ github.sha }}
+          name: reachability-observability-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/observability.json
           if-no-files-found: error
           retention-days: 7
@@ -1833,37 +1835,37 @@ jobs:
       - name: Download executed-file evidence (nonnumeric endings)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: reachability-*[!0-9]-${{ github.sha }}
+          pattern: reachability-*[!0-9]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
       - name: Download executed-file evidence (0 or 1)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: reachability-*[01]-${{ github.sha }}
+          pattern: reachability-*[01]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
       - name: Download executed-file evidence (2 or 3)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: reachability-*[23]-${{ github.sha }}
+          pattern: reachability-*[23]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
       - name: Download executed-file evidence (4 or 5)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: reachability-*[45]-${{ github.sha }}
+          pattern: reachability-*[45]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
       - name: Download executed-file evidence (6 or 7)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: reachability-*[67]-${{ github.sha }}
+          pattern: reachability-*[67]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
       - name: Download executed-file evidence (8 or 9)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: reachability-*[89]-${{ github.sha }}
+          pattern: reachability-*[89]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
       - name: Compare executed files with repository discovery
