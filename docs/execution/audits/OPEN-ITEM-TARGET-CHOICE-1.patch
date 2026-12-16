@@ -1,0 +1,293 @@
+diff --git a/apps/web/src/surface-runtime.ts b/apps/web/src/surface-runtime.ts
+index f0b692d5a..6b60d3293 100644
+--- a/apps/web/src/surface-runtime.ts
++++ b/apps/web/src/surface-runtime.ts
+@@ -14,7 +14,12 @@ import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.
+ import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
+ import { hostedBindings, hostedReviewReason } from './hosted-card.js';
+ import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
+-import { OPEN_ITEM_VOID_CAPABILITY } from '../../../packages/canonical-model/src/open-item.js';
++import {
++  isOpenItemIssue,
++  isOpenItemTargetIssue,
++  OPEN_ITEM_VOID_CAPABILITY,
++  type OpenItemOperationBinding,
++} from '../../../packages/canonical-model/src/open-item.js';
+ import { openItemDetailQueryId } from '../../../packages/canonical-model/src/open-item-detail.js';
+ import { calendarSlots } from './calendar.js';
+ import {
+@@ -3565,11 +3570,84 @@ async function submitSurfaceRuntimeIntentInContext(
+   }
+   const intent = operation.intent;
+   const issue = requiresIssueReview(view, operation.operationId);
+-  const showIssue = async (changed = false) => {
++  // OPEN-ITEM-TARGET-CHOICE-1: an issue that also applies an existing credit
++  // to the issued record asks for that credit first, from the credits this
++  // person may list in the record's company. Every other issue is unchanged.
++  const targetIssue = issue
++    ? targetIssueSourceAuthority(
++        view,
++        selection.surfaces,
++        operation.operationId,
++      )
++    : null;
++  const showIssue = async (changed = false, rechoose?: string) => {
+     const company = legalEntitySelectionForSurface(
+       binding,
+       new URL(requestUrl, 'http://surface-runtime.local'),
+     )[0];
++    let application:
++      | {
++          readonly source: string;
++          readonly applicationId: string;
++          readonly sourceRevision: number;
++        }
++      | undefined;
++    let offered: RecordPickerEnumeration | null = null;
++    if (targetIssue) {
++      if (
++        !company ||
++        (await gateways.operationGateway.previewTaskEligibility(
++          view,
++          [operation.operationId, targetIssue.applyOperationId],
++          company,
++        )) !== 'eligible'
++      )
++        return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
++      offered = await recordPickerOptions(
++        view,
++        targetIssue.list,
++        gateways.queryGateway,
++        [company],
++      );
++      if (!offered || offered.hasMore)
++        return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
++      const chosen = rechoose
++        ? undefined
++        : offered.options.find(
++            (option) =>
++              option.recordId === submission[TARGET_ISSUE_SOURCE_FIELD],
++          );
++      const revision = chosen
++        ? await targetIssueSourceRevision(
++            view,
++            gateways.queryGateway,
++            targetIssue.readQueryId,
++            company,
++            chosen.recordId,
++          )
++        : null;
++      if (!chosen || revision === null)
++        return renderTargetIssueSourceChoice(
++          selection.selected,
++          operation,
++          submission,
++          requestUrl,
++          entityLabel(targetIssue.list.surface),
++          offered.options,
++          changed,
++          rechoose ??
++            (submission[TARGET_ISSUE_SOURCE_FIELD] && !chosen
++              ? 'That credit is no longer available. Choose another.'
++              : undefined),
++        );
++      // A fresh application per review; the reviewed input the grant binds
++      // carries it, so a confirmation can only apply what was reviewed.
++      application = Object.freeze({
++        source: chosen.recordId,
++        applicationId: randomUUID(),
++        sourceRevision: revision,
++      });
++    }
+     try {
+       const { review, grant } =
+         await gateways.operationGateway.prepareIssueConfirmation(
+@@ -3577,6 +3655,7 @@ async function submitSurfaceRuntimeIntentInContext(
+           operation.operationId,
+           submission.recordId ?? '',
+           company ?? '',
++          application,
+         );
+       return renderConfirmationTransition(
+         selection.selected,
+@@ -3614,6 +3693,22 @@ async function submitSurfaceRuntimeIntentInContext(
+             '<p>Received stock cannot be charged to expense again. Posting against the receipt is unavailable. Nothing was posted.</p></main>',
+         };
+       }
++      if (
++        targetIssue &&
++        offered &&
++        error instanceof Error &&
++        TARGET_ISSUE_SOURCE_REFUSALS.has(error.message)
++      )
++        return renderTargetIssueSourceChoice(
++          selection.selected,
++          operation,
++          submission,
++          requestUrl,
++          entityLabel(targetIssue.list.surface),
++          offered.options,
++          changed,
++          'That credit cannot pay this in full now. Choose another.',
++        );
+       if (
+         error instanceof Error &&
+         /^(?:openItem(?:Post)?|ledger|tax)\.[a-zA-Z]+$/u.test(error.message) &&
+@@ -3898,6 +3993,15 @@ async function submitSurfaceRuntimeIntentInContext(
+       ].includes(error.message)
+     )
+       return showIssue(true);
++    if (
++      targetIssue &&
++      error instanceof Error &&
++      TARGET_ISSUE_SOURCE_REFUSALS.has(error.message)
++    )
++      return showIssue(
++        true,
++        'That credit cannot pay this in full now. Choose another.',
++      );
+     if (
+       issue &&
+       error instanceof Error &&
+@@ -5492,6 +5596,141 @@ function operationDiagnostic(
+   return renderApplicationDiagnostic(statusCode, { code });
+ }
+ 
++/** OPEN-ITEM-TARGET-CHOICE-1: the posted field naming the chosen credit. */
++const TARGET_ISSUE_SOURCE_FIELD = 'targetIssueSource';
++
++/** Refusals that mean the chosen credit cannot pay the issued record now. */
++const TARGET_ISSUE_SOURCE_REFUSALS: ReadonlySet<string> = new Set([
++  'openItem.sourceNotOpen',
++  'openItem.exceedsBalance',
++  'openItem.counterpartyMismatch',
++  'openItem.currencyMismatch',
++  'openItem.companyMismatch',
++  'openItem.recordMissing',
++]);
++
++/**
++ * OPEN-ITEM-TARGET-CHOICE-1: where a target issue's credits are listed and
++ * read, all from this request's release: the apply operation the binding
++ * names, the one list surface for the credit type, and the credit type's own
++ * issue read. Null for every other operation, or when any is missing.
++ */
++function targetIssueSourceAuthority(
++  view: RuntimeViewContract.RequestRuntimeView,
++  surfaces: readonly CompiledSurfaceDefinition[],
++  operationId: string,
++): {
++  readonly applyOperationId: string;
++  readonly list: PickerListSurface;
++  readonly readQueryId: string;
++} | null {
++  const catalog = parsePinnedOperationCatalog(
++    view.projections.operation.payload,
++  );
++  // Only a registered capability operation carries an open-item binding.
++  const openItemOf = (op: (typeof catalog)[number]) =>
++    'openItem' in op
++      ? (op as { readonly openItem?: OpenItemOperationBinding }).openItem
++      : undefined;
++  const own = catalog.find((op) => op.operationId === operationId);
++  const binding = own ? openItemOf(own) : undefined;
++  if (!isOpenItemTargetIssue(binding)) return null;
++  const sourceEntityId = binding.apply.source.entityId;
++  const reads = catalog.filter((op) => {
++    const issue = openItemOf(op);
++    return (
++      op.lifecycle === 'active' &&
++      isOpenItemIssue(issue) &&
++      issue.item.entityId === sourceEntityId
++    );
++  });
++  const list = pickerListSurfaceFor(view, surfaces, sourceEntityId);
++  const read = reads.length === 1 ? reads[0] : undefined;
++  if (!list || !read || !('readBackQueryId' in read)) return null;
++  return {
++    applyOperationId: binding.applyOperationId,
++    list,
++    readQueryId: read.readBackQueryId,
++  };
++}
++
++/**
++ * The chosen credit's current revision, read under this person's own read
++ * of the credit in the company; null when the read shows no such credit.
++ */
++async function targetIssueSourceRevision(
++  view: RuntimeViewContract.RequestRuntimeView,
++  queryGateway: SemanticQueryGateway,
++  queryId: string,
++  company: string,
++  recordId: string,
++): Promise<number | null> {
++  const query = registeredSemanticQueryFromPinnedView(view, queryId);
++  const scope = query?.legalEntityScope;
++  if (!query || query.queryType !== 'get' || !scope) return null;
++  try {
++    const result = await queryGateway.invoke(view, {
++      arguments: { [scope.operand.parameterId]: company, recordId },
++      queryId,
++      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
++    });
++    const records = result.records.filter(
++      (record) => record.recordId === recordId && !record.archived,
++    );
++    return result.outcome === 'exact' && records.length === 1
++      ? records[0]!.revision
++      : null;
++  } catch {
++    return null;
++  }
++}
++
++/**
++ * The choice before a target issue's review: one credit, by its listed
++ * label, from this company. Posting it reviews again; no grant is minted
++ * here and nothing typed by the person reaches the operation.
++ */
++function renderTargetIssueSourceChoice(
++  surface: CompiledSurfaceDefinition,
++  operation: CompiledSurfaceDataBinding['operations'][number],
++  submission: SurfaceRuntimeSubmission,
++  requestUrl: string,
++  sourceLabel: string,
++  options: readonly SurfaceRelationPickerOption[],
++  changed: boolean,
++  notice?: string,
++): SurfaceRuntimeResponse {
++  const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
++  const action = `${requestLocation.pathname}${requestLocation.search}`;
++  const kept = {
++    operationId: submission.operationId ?? '',
++    recordId: submission.recordId ?? '',
++    idempotencyKey: changed
++      ? randomUUID()
++      : (submission.idempotencyKey ?? randomUUID()),
++  };
++  const preserved = Object.entries(kept)
++    .map(
++      ([key, value]) =>
++        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
++    )
++    .join('');
++  const label = escapeHtml(sourceLabel.toLowerCase());
++  const choices = options
++    .map(
++      (option) =>
++        `<li><label><input type="radio" name="${TARGET_ISSUE_SOURCE_FIELD}" value="${escapeHtml(option.recordId)}" required> ${escapeHtml(option.label)}</label></li>`,
++    )
++    .join('');
++  const body = options.length
++    ? `<form method="post" action="${escapeHtml(action)}">${preserved}<fieldset><legend>Choose a ${label}</legend><ul class="choice-list">${choices}</ul></fieldset><button class="primary-action" type="submit">Review</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form>`
++    : `<p>No ${label} in this company can be applied.</p><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a>`;
++  return Object.freeze({
++    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="choose-source"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${escapeHtml(operation.label)}</h1>${notice ? `<p role="alert">${escapeHtml(notice)}</p>` : ''}<p>The ${label} you choose pays this in full when you confirm. You review the amounts before anything is posted.</p>${body}</main></body></html>`,
++    statusCode: options.length ? 200 : 422,
++  });
++}
++
+ function renderConfirmationTransition(
+   surface: CompiledSurfaceDefinition,
+   operation: CompiledSurfaceDataBinding['operations'][number],
