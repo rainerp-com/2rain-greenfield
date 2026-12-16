@@ -100,8 +100,8 @@ export async function refundReturnedSale(
   assert.deepEqual(await headers(bill), [released.bill]);
   for (const row of [released.receipt, released.bill])
     assert.deepEqual(
-      { ...open, ...row },
       row,
+      { ...row, ...open },
       'the released payment left another balance',
     );
   assert.equal(released.receipt.state, ns + 'state.' + receiptType + '_open');
