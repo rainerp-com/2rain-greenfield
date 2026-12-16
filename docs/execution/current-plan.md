@@ -12,6 +12,10 @@ preview, review and release process. A different person approves publication.
 No tenant scripts with posting or approval authority. Keep industry names in
 examples. Freeze the six existing AI authoring exceptions.
 
+**December 16 follow-up on development branches.** The [employee order test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49923517466/job/153868299750) at `6c5174cb7` verified the persisted customer, line, quantity and draft to open transition. The invited employee could create the order after verified assignment. Creation failed before assignment and after revocation. No employee grant was inserted for the new order. The operator still supplied the first grantor and the owner supplied the customer and product.
+
+The [receipt](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49921242200/job/153860302241) and [deposit](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49921242200/job/153860302365) cases at `e9ce2bddf` now exercise the signed-in HTTP choice, review and confirmation for two credits with the same name. Both selected the second issued number and applied CAD 12 of CAD 25 exactly once. A different server refused the confirmation. Repeating it on the issuing server left the stored balances and journal unchanged. Test setup still supplies the initial permissions and books. These checks add no engine or authoring changes.
+
 **December 16 update.** [PR #331](https://github.com/rainerp-com/2rain-greenfield/pull/331) merged at `f4fc85482` with [full queue checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49890772441).
 An owner with a bookkeeping role can start the books and create accounts
 through company forms. An operator still grants the first role and assigns
