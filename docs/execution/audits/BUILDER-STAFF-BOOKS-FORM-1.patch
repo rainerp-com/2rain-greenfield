@@ -1,0 +1,338 @@
+diff --git a/test/helpers/staff-books-form.ts b/test/helpers/staff-books-form.ts
+new file mode 100644
+index 000000000..9d083b6c7
+--- /dev/null
++++ b/test/helpers/staff-books-form.ts
+@@ -0,0 +1,155 @@
++import assert from 'node:assert/strict';
++import type { BrowserStaffFixture } from './staff-browser-fixture.js';
++import { transport } from './staff-preview-client.js';
++
++const NS = 'northstar.app:';
++export const BOOKS_START_ACTION = NS + 'action.bookkeeping_books_start_set';
++export const ACCOUNT_PUT_ACTION = NS + 'action.bookkeeping_account_put';
++
++type Page = Awaited<ReturnType<ReturnType<typeof transport>>>;
++
++/** The one rendered form in `html` that contains `marker`. */
++function formWith(html: string, marker: string): string {
++  const forms = [...html.matchAll(/<form\b[^>]*>.*?<\/form>/gsu)]
++    .map((match) => match[0])
++    .filter((form) => form.includes(marker));
++  assert.equal(
++    forms.length,
++    1,
++    'expected one rendered form with ' + marker + ': ' + html.slice(-3000),
++  );
++  return forms[0]!;
++}
++
++const decoded = (value: string) =>
++  value
++    .replaceAll('&quot;', '"')
++    .replaceAll('&#39;', "'")
++    .replaceAll('&lt;', '<')
++    .replaceAll('&gt;', '>')
++    .replaceAll('&amp;', '&');
++
++/** Every named input of a rendered form with its rendered value. */
++function fieldsOf(form: string): URLSearchParams {
++  const fields = new URLSearchParams();
++  for (const input of form.matchAll(/<input\b[^>]*>/gu)) {
++    const name = /\bname="([^"]+)"/u.exec(input[0])?.[1];
++    if (name === undefined) continue;
++    fields.set(
++      decoded(name),
++      decoded(/\bvalue="([^"]*)"/u.exec(input[0])?.[1] ?? ''),
++    );
++  }
++  return fields;
++}
++
++/** The named submit button of a rendered form whose value is `value`. */
++function pressed(form: string, name: string, value: string) {
++  assert.ok(
++    form.includes(`name="${name}" value="${value}"`),
++    'the rendered form has no ' + name + '=' + value + ' button',
++  );
++  return [name, value] as const;
++}
++
++/**
++ * BUILDER-STAFF-BOOKS-FORM-1. The released company record page
++ * (`legal_entity_detail`, packages/domain/src/bookkeeping/workspace.ts)
++ * driven as a signed-in staff person would through the same pilot server:
++ * open the page, press the task's rendered button, fill the rendered inputs,
++ * review, and confirm. Every POST is built from the form the server rendered
++ * (its `_csrf`, `taskToken`, `compositionAction` and `preparedId`); only the
++ * typed values are the test's. The pilot server issues its own confirmation
++ * at the confirm step; this helper issues none.
++ *
++ * The test server alternates its two pilot instances on every page request.
++ * One page in between sends each step to the instance that served the
++ * previous one, and every step asserts that it did.
++ */
++export function staffBooksForm(f: BrowserStaffFixture, handle: string) {
++  const visit = transport(f, handle);
++  const page = (company: string) =>
++    '/?' +
++    new URLSearchParams({
++      surface: NS + 'surface.legal_entity_detail',
++      record: company,
++    });
++  const between = async (company: string, after: Page) => {
++    const other = await visit(page(company));
++    assert.equal(other.status, 200, 'the company page did not load');
++    assert.notEqual(
++      other.instance,
++      after.instance,
++      'the test server did not alternate its instances',
++    );
++  };
++  const onSame = async (
++    company: string,
++    after: Page,
++    form: URLSearchParams,
++  ) => {
++    await between(company, after);
++    const next = await visit(page(company), form);
++    assert.equal(
++      next.instance,
++      after.instance,
++      'a task step reached another instance',
++    );
++    return next;
++  };
++
++  /**
++   * Runs `actionId` on `company`'s page with `values` typed into its
++   * rendered inputs (keyed by the input's local name, as declared in the
++   * workspace). Returns the confirmed page and the exact confirm form, so a
++   * caller can send it again.
++   */
++  const run = async (
++    company: string,
++    actionId: string,
++    values: Readonly<Record<string, string>>,
++  ) => {
++    const opened = await visit(page(company));
++    assert.equal(opened.status, 200, 'the company record page did not load');
++    assert.match(
++      opened.html,
++      /data-surface-id="northstar\.app:surface\.legal_entity_detail"/u,
++      'not the released company record page',
++    );
++    const start = formWith(
++      opened.html,
++      `name="compositionAction" value="${actionId}"`,
++    );
++    assert.ok(
++      start.includes(`data-action-id="${actionId}"`),
++      'the page does not offer ' + actionId,
++    );
++    const entry = await visit(page(company), fieldsOf(start));
++    assert.equal(entry.status, 200, 'the task did not open');
++    const local = actionId.slice((NS + 'action.').length);
++    const inputs = formWith(entry.html, 'name="taskToken"');
++    const typed = fieldsOf(inputs);
++    for (const [name, value] of Object.entries(values)) {
++      const inputId = NS + 'input.' + local + '_' + name;
++      assert.ok(
++        inputs.includes(`name="${inputId}"`),
++        'the task does not render the input ' + inputId,
++      );
++      typed.set(inputId, value);
++    }
++    typed.set(...pressed(inputs, 'taskStage', 'prepare'));
++    const review = await onSame(company, entry, typed);
++    assert.equal(review.status, 200, 'the task review did not render');
++    const confirmForm = formWith(review.html, 'name="preparedId"');
++    const confirm = fieldsOf(confirmForm);
++    confirm.set(...pressed(confirmForm, 'taskStage', 'confirm'));
++    const confirmed = await onSame(company, review, confirm);
++    return { confirmed, confirm };
++  };
++
++  /** Sends the same confirm form again, to the instance that served it. */
++  const resend = (company: string, after: Page, confirm: URLSearchParams) =>
++    onSame(company, after, confirm);
++
++  return { page, run, resend };
++}
+diff --git a/test/postgres/staff-books-start.test.ts b/test/postgres/staff-books-start.test.ts
+index d357e5410..e4a825ee8 100644
+--- a/test/postgres/staff-books-start.test.ts
++++ b/test/postgres/staff-books-start.test.ts
+@@ -27,6 +27,11 @@ import {
+   staffStartBooks,
+   storedBooks,
+ } from '../helpers/staff-books-start.js';
++import {
++  ACCOUNT_PUT_ACTION,
++  BOOKS_START_ACTION,
++  staffBooksForm,
++} from '../helpers/staff-books-form.js';
+ 
+ const NS = 'northstar.app:';
+ const BOOKS_START = NS + 'operation.bookkeeping_books_start_set';
+@@ -332,6 +337,160 @@ test('a signed-in bookkeeper can start books and create stock accounts only with
+         provisioned,
+         'a refused put after removal persisted',
+       );
++
++      // BUILDER-STAFF-BOOKS-FORM-1. The same owner on the released company
++      // record page (packages/domain/src/bookkeeping/workspace.ts), through
++      // the same pilot server: the rendered "Set books start" and "Put
++      // account" tasks, entered, reviewed and confirmed as rendered. The
++      // page issues its own confirmation; no grant or gateway call is made
++      // here. Without the ledger grant the page refuses and stores nothing.
++      const form = staffBooksForm(f, handle);
++      const pageRefused = await form.run(f.company, BOOKS_START_ACTION, {
++        date: '2026-02-01',
++        prior: '2026-01-01',
++      });
++      assert.match(
++        pageRefused.confirmed.html,
++        /data-diagnostic-code="OPERATION_UNAVAILABLE"/u,
++        'the page did not refuse books start without the ledger grant: ' +
++          (/data-diagnostic-code="([^"]+)"/u.exec(
++            pageRefused.confirmed.html,
++          )?.[1] ?? pageRefused.confirmed.html.slice(-3000)),
++      );
++      assert.doesNotMatch(pageRefused.confirmed.html, /data-task-result/u);
++      assert.deepEqual(
++        await storedBooks(pool, realm, f.company),
++        provisioned,
++        'a refused page books start persisted',
++      );
++
++      // The same disclosed fixture authority as above, provisioned again
++      // for this company only and removed when the page work ends.
++      const pageAccess = await provisionStaffBookkeeper(
++        pool,
++        realm,
++        actor.principalId,
++        f.company,
++      );
++      try {
++        const done = (page: { html: string }, what: string) => {
++          assert.match(
++            page.html,
++            /data-task-result/u,
++            what +
++              ' did not complete on the page: ' +
++              (/data-diagnostic-code="([^"]+)"/u.exec(page.html)?.[1] ??
++                page.html.slice(-3000)),
++          );
++          assert.doesNotMatch(
++            page.html,
++            /data-diagnostic-code="OPERATION_/u,
++            what + ' reported an operation refusal',
++          );
++        };
++        // Set books start: a change from the stored start, typed as the
++        // page asks (the current books start, then the new one).
++        const moved = await form.run(f.company, BOOKS_START_ACTION, {
++          date: '2026-02-01',
++          prior: '2026-01-01',
++        });
++        done(moved.confirmed, 'set books start');
++        const afterStart = await storedBooks(pool, realm, f.company);
++        assert.deepEqual(
++          afterStart,
++          {
++            companies: [{ start: '2026-02-01' }],
++            accounts: provisioned.accounts,
++            consumed: [
++              { operation: ACCOUNT_PUT, principal: actor.principalId, n: 3 },
++              { operation: BOOKS_START, principal: actor.principalId, n: 2 },
++            ],
++          },
++          'the page books start did not persist exactly once',
++        );
++        // Sending the same confirm form again posts nothing new.
++        const startAgain = await form.resend(
++          f.company,
++          moved.confirmed,
++          moved.confirm,
++        );
++        done(startAgain, 'the resent books start');
++        assert.deepEqual(
++          await storedBooks(pool, realm, f.company),
++          afterStart,
++          'a resent books start confirmation wrote again',
++        );
++
++        // Put account: a new code, with an owner-entered kind and name.
++        const put = await form.run(f.company, ACCOUNT_PUT_ACTION, {
++          code: '1330',
++          kind: 'inventory_asset',
++          label: 'Goods in transit',
++          active: 'yes',
++          prior_label: '',
++          prior_active: '',
++        });
++        done(put.confirmed, 'put account');
++        const afterPut = await storedBooks(pool, realm, f.company);
++        const added = afterPut.accounts.find((a) => a.account_code === '1330');
++        assert.ok(added, 'the page put stored no account 1330');
++        assert.deepEqual(
++          afterPut,
++          {
++            companies: [{ start: '2026-02-01' }],
++            accounts: [
++              provisioned.accounts[0]!,
++              {
++                account_id: added.account_id,
++                account_code: '1330',
++                kind_role_id: 'northstar.ledger:role.inventory_asset',
++                active: true,
++                label: 'Goods in transit',
++              },
++              ...provisioned.accounts.slice(1),
++            ],
++            consumed: [
++              { operation: ACCOUNT_PUT, principal: actor.principalId, n: 4 },
++              { operation: BOOKS_START, principal: actor.principalId, n: 2 },
++            ],
++          },
++          'the page account put did not persist exactly the typed account once',
++        );
++        assert.ok(
++          !provisioned.accounts.some((a) => a.account_id === added.account_id),
++          'the page put reused an existing account',
++        );
++        const putAgain = await form.resend(
++          f.company,
++          put.confirmed,
++          put.confirm,
++        );
++        done(putAgain, 'the resent account put');
++        assert.deepEqual(
++          await storedBooks(pool, realm, f.company),
++          afterPut,
++          'a resent account put confirmation wrote again',
++        );
++        // The second company is still outside the page work's scope.
++        assert.deepEqual(
++          await storedBooks(pool, realm, second),
++          secondBefore,
++          'the page work changed the second company',
++        );
++      } finally {
++        await pageAccess.revoke();
++      }
++      assert.equal(
++        await holdsFor(
++          pool,
++          realm,
++          actor.principalId,
++          BOOKS_CONFIGURE,
++          f.company,
++        ),
++        false,
++        'the page fixture access was not removed',
++      );
+     },
+     { drafts: true },
+   );
