@@ -681,9 +681,17 @@ jobs:
         # open-item-issue-apply to shard 86, open-item-carry-in and its Customize test to
         # shard 87, ai-employee to shard 81.
         # TRAIN-9: item-flow (200 s) and learn-guide (150 s), shard 85 (81-84 are TRAIN-4/7's).
-        # LIST-SEARCH-TYPO-T1: list-search-vocabulary (300 s), shard 106; no shard had room.
+        # CI-POSTGRES-ORDER-1. Start long jobs early in the matrix. In
+        # 49733555031 shard 79 waited 639 s before its 1374 s of work.
+        # Keep the remaining shards in numerical order.
+        # LIST-SEARCH-TYPO-T1: list-search-vocabulary (300 s), shard 108; no shard had room.
         shard:
           [
+            79,
+            88,
+            89,
+            105,
+            34,
             1,
             2,
             3,
@@ -717,7 +725,6 @@ jobs:
             31,
             32,
             33,
-            34,
             35,
             36,
             37,
@@ -760,7 +767,6 @@ jobs:
             76,
             77,
             78,
-            79,
             80,
             81,
             83,
@@ -768,8 +774,6 @@ jobs:
             85,
             86,
             87,
-            88,
-            89,
             90,
             91,
             92,
@@ -785,8 +789,9 @@ jobs:
             102,
             103,
             104,
-            105,
             106,
+            107,
+            108,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1122,6 +1127,12 @@ jobs:
       - name: Run PostgreSQL shard 106
         if: matrix.shard == 106
         run: corepack pnpm test:postgres:106
+      - name: Run PostgreSQL shard 107
+        if: matrix.shard == 107
+        run: corepack pnpm test:postgres:107
+      - name: Run PostgreSQL shard 108
+        if: matrix.shard == 108
+        run: corepack pnpm test:postgres:108
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale

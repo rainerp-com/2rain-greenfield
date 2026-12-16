@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "BUILDER-REFUND-SETTLE-1",
+  "entries": [
+    {
+      "name": "refund-apply-target-balance",
+      "claim": "A customer credit applied to a refund never takes more than the refund still owes: an over-refund is refused and changes nothing.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        if (amount > figure(target, row, binding.target.balanceFieldId))\n          return refused('openItem.exceedsBalance');",
+      "replacement": "        if (false)\n          return refused('openItem.exceedsBalance');",
+      "test": {
+        "files": ["test/postgres/staff-refund-settlement.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-refund-settlement.test.ts",
+          "name": "a signed-in owner refunds a customer from their receipt credit in cash, once, within the credit",
+          "expected": "an over-refund was applied"
+        }
+      ]
+    }
+  ]
+}

@@ -481,6 +481,16 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
     /^ {2}REACHABILITY_RUN_ID: \$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}$/mu,
   );
 
+  // Preserve the full ordered comparison. Five slow jobs move to the front.
+  const priority = new Set([
+    'postgres-79',
+    'postgres-88',
+    'postgres-89',
+    'postgres-105',
+    'postgres-34',
+  ]);
+  for (const id of priority) assert.ok(postgresShardIds.includes(id), id);
+
   for (const producer of reachabilityProducers) {
     let job = extractWorkflowJob(workflow, producer.ciJob);
     if (producer.ciJob === 'postgres') {
@@ -491,7 +501,10 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
           ?.split(',')
           .map((entry) => entry.trim())
           .filter((entry) => entry !== ''),
-        postgresShardIds.map((id) => id.slice('postgres-'.length)),
+        [
+          ...priority,
+          ...postgresShardIds.filter((id) => !priority.has(id)),
+        ].map((id) => id.slice('postgres-'.length)),
         'the PostgreSQL matrix lists exactly the general shard producers',
       );
       assert.ok(

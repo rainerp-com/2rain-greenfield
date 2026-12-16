@@ -278,6 +278,226 @@ test(
             await checkItem('supplier_payment', payment.recordId, true);
             assert.deepEqual(await ledger(), posted, attempt);
           }
+          // BUILDER-PAYMENT-REVERSE-1: undo the settlement through the
+          // generic operations this fixture publishes (the allocation's
+          // archive is the core unapply, each lifecycle Void is the core
+          // void), then reverse the payment and the bill. This is the
+          // separately entered payable, not the stock bill route or a UI.
+          type Kind = 'supplier_bill' | 'supplier_payment';
+          const revision = async (kind: Kind, id: string) =>
+            (await world.read('custom_' + kind, id)).revision;
+          const figures = async (kind: Kind) =>
+            (
+              await pool.query(
+                `SELECT trim_scale(${column(kind + '_total')})::text AS total,
+           trim_scale(${column(kind + '_applied')})::text AS applied,
+           trim_scale(${column(kind + '_balance')})::text AS balance
+           FROM ${table(kind)} WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND archived_at IS NULL`,
+                scope,
+              )
+            ).rows;
+          const legs = async (id: string, reason: string) =>
+            (
+              await pool.query(
+                `SELECT x.entry_id AS entry,l.account_id AS account,l.role_id AS role,l.side,
+           l.amount::text AS cents,x.currency_code AS currency
+           FROM platform.ledger_entries x JOIN platform.ledger_lines l USING(tenant_id,environment_id,entry_id)
+           WHERE x.tenant_id=$1 AND x.environment_id=$2 AND x.company_id=$3 AND x.record_id=$4
+             AND x.reason_code=$5 ORDER BY l.role_id`,
+                [...scope, id, reason],
+              )
+            ).rows;
+          const net = async () =>
+            (
+              await pool.query(
+                `SELECT l.role_id AS role,
+           sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS cents
+           FROM platform.ledger_entries x JOIN platform.ledger_lines l USING(tenant_id,environment_id,entry_id)
+           WHERE x.tenant_id=$1 AND x.environment_id=$2 AND x.company_id=$3
+           GROUP BY l.role_id ORDER BY l.role_id`,
+                scope,
+              )
+            ).rows;
+          const leg = (row: Record<string, unknown>) =>
+            Object.fromEntries(
+              Object.entries(row).filter(([name]) => name !== 'entry'),
+            );
+          const mirror = (rows: Record<string, unknown>[]) =>
+            rows
+              .map(leg)
+              .map((row) => ({ ...row, side: row.side === 'D' ? 'C' : 'D' }));
+          const voidInput = async (kind: Kind, id: string) => ({
+            recordId: id,
+            expectedRevision: await revision(kind, id),
+            arguments: {},
+          });
+          // A refused void may be returned or thrown; either way its reason
+          // is read, and only a succeeded result reads as 'succeeded'.
+          const voidOf = async (kind: Kind, id: string): Promise<string> =>
+            world
+              .invoke(
+                'custom_' + kind + '_action_void',
+                await voidInput(kind, id),
+                { idempotencyKey: randomUUID() },
+              )
+              .then(
+                (result) =>
+                  result.outcome === 'succeeded'
+                    ? 'succeeded'
+                    : JSON.stringify(result),
+                (error: Error & { code?: string }) =>
+                  `${String(error.code)} ${error.message}`,
+              );
+          // While the payment is applied, neither item can be voided and
+          // nothing moves: the settlement must be undone first.
+          const settled = await ledger();
+          for (const [kind, id] of [
+            ['supplier_payment', payment.recordId],
+            ['supplier_bill', bill.recordId],
+          ] as const) {
+            const early = await voidOf(kind, id);
+            assert.match(
+              early,
+              /openItem\.notOpen/u,
+              'an applied ' +
+                kind +
+                ' was voided before its settlement was undone',
+            );
+          }
+          assert.deepEqual(
+            await ledger(),
+            settled,
+            'a refused void changed the books',
+          );
+          await checkItem('supplier_bill', bill.recordId, true);
+          await checkItem('supplier_payment', payment.recordId, true);
+          // Unapply: the allocation is retired, both balances are restored
+          // and no money moves. A same-key retry repeats nothing.
+          const unapplyKey = { idempotencyKey: randomUUID() };
+          const unapplyInput = {
+            recordId: payment.recordId,
+            expectedRevision: await revision(
+              'supplier_payment',
+              payment.recordId,
+            ),
+            arguments: { applicationIds: [allocation] },
+          };
+          for (const attempt of ['unapply', 'same-key unapply replay']) {
+            await invoke(
+              'custom_supplier_allocation_archive',
+              unapplyInput,
+              unapplyKey,
+            );
+            assert.deepEqual(
+              await applications(),
+              [],
+              attempt + ' left the allocation applied',
+            );
+            for (const kind of ['supplier_bill', 'supplier_payment'] as const)
+              assert.deepEqual(
+                await figures(kind),
+                [{ total, applied: '0', balance: total }],
+                attempt + ' did not restore the open ' + kind + ' balance',
+              );
+            await checkItem('supplier_bill', bill.recordId, false);
+            await checkItem('supplier_payment', payment.recordId, false);
+            assert.deepEqual(
+              await ledger(),
+              settled,
+              attempt + ' posted to the books',
+            );
+          }
+          // Void the payment: one entry mirrors its cash and payable issue
+          // legs exactly; a same-key retry and a fresh void post nothing.
+          const paymentIssue = await legs(payment.recordId, 'openItem.issue');
+          assert.deepEqual(
+            paymentIssue.map((r) => [r.role, r.side, r.cents, r.currency]),
+            [
+              [cash, 'C', '3247', 'CAD'],
+              [payable, 'D', '3247', 'CAD'],
+            ],
+          );
+          const paymentVoidInput = await voidInput(
+            'supplier_payment',
+            payment.recordId,
+          );
+          const paymentVoidKey = { idempotencyKey: randomUUID() };
+          await invoke(
+            'custom_supplier_payment_action_void',
+            paymentVoidInput,
+            paymentVoidKey,
+          );
+          const paymentVoid = await legs(payment.recordId, 'openItem.void');
+          assert.equal(new Set(paymentVoid.map((r) => r.entry)).size, 1);
+          assert.deepEqual(
+            paymentVoid.map(leg),
+            mirror(paymentIssue),
+            'the payment void did not mirror its cash and payable legs',
+          );
+          const afterVoid = await ledger();
+          await invoke(
+            'custom_supplier_payment_action_void',
+            paymentVoidInput,
+            paymentVoidKey,
+          );
+          const again = await voidOf('supplier_payment', payment.recordId);
+          assert.match(
+            again,
+            /openItem\.notOpen/u,
+            'a voided payment was voided again',
+          );
+          assert.deepEqual(
+            await ledger(),
+            afterVoid,
+            'a void retry posted a second reversal',
+          );
+          assert.deepEqual(
+            await figures('supplier_payment'),
+            [{ total, applied: '0', balance: '0' }],
+            'the voided payment still has a balance',
+          );
+          // The payable is restored to exactly the open bill balance.
+          await checkItem('supplier_bill', bill.recordId, false);
+          assert.deepEqual(
+            await net(),
+            [
+              { role: cash, cents: '0' },
+              { role: expense, cents: '3247' },
+              { role: payable, cents: '-3247' },
+            ],
+            'the payable did not return to the open bill balance',
+          );
+          // With the settlement undone the bill can be reversed too: its
+          // expense and payable legs mirror the issue and every role nets
+          // to zero.
+          const billIssue = await legs(bill.recordId, 'openItem.issue');
+          await invoke(
+            'custom_supplier_bill_action_void',
+            await voidInput('supplier_bill', bill.recordId),
+            { idempotencyKey: randomUUID() },
+          );
+          assert.deepEqual(
+            (await legs(bill.recordId, 'openItem.void')).map(leg),
+            mirror(billIssue),
+            'the bill void did not mirror its expense and payable legs',
+          );
+          assert.deepEqual(await figures('supplier_bill'), [
+            { total, applied: '0', balance: '0' },
+          ]);
+          assert.deepEqual(
+            await net(),
+            [
+              { role: cash, cents: '0' },
+              { role: expense, cents: '0' },
+              { role: payable, cents: '0' },
+            ],
+            'the reversed bill and payment left a balance',
+          );
+          assert.equal(
+            (await ledger()).length,
+            8,
+            'expected two issues and two voids of two legs each',
+          );
         } finally {
           await runtime.close();
         }

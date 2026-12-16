@@ -163,7 +163,16 @@ export function draftingToolInputSchema(): Readonly<Record<string, unknown>> {
 }
 
 export type DraftedRequest =
-  | { readonly patch: CustomizationPatch; readonly status: 'parsed' }
+  | {
+      readonly patch: CustomizationPatch;
+      readonly status: 'parsed';
+      /**
+       * BUILDER-REFUND-CHOICE-LIVE-1: set only when the drafter rebuilt the
+       * patch from a listed change-set selection, so the caller can save it
+       * against the generation those choices were offered from.
+       */
+      readonly guided?: ChangeSetSelectionKind;
+    }
   | { readonly draft: WorkflowDraft; readonly status: 'workflowDraft' }
   | UnsupportedCustomization
   | { readonly issues: readonly string[]; readonly status: 'invalid' };
@@ -2103,7 +2112,11 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       );
     const parsed = parseCustomizationPatch(preview.change);
     return parsed.status === 'parsed'
-      ? { status: 'parsed', patch: parsed.patch }
+      ? {
+          status: 'parsed',
+          patch: parsed.patch,
+          guided: 'customerCreditRefund',
+        }
       : invalid('selection: the refund does not parse.');
   },
 };

@@ -1,6 +1,6 @@
 # BUILDER-STAFF-ROLE-LIVE-1 — Verify the published role catalog
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #326](https://github.com/rainerp-com/2rain-greenfield/pull/326) at `3e6f71dce`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49745037688).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49739116030
 
 ## Claims
