@@ -1,6 +1,6 @@
 # BUILDER-BILL-PAYMENT-1 — Publish a supplier payment against an existing bill
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #325](https://github.com/rainerp-com/2rain-greenfield/pull/325) at `3527a3fb3`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49722950834).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49671878821
 
 ## Claims

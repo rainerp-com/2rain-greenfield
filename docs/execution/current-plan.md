@@ -1,5 +1,58 @@
 # Current plan — active execution state
 
+## Active delivery plan for purchase and sale
+
+**16 December 2026 · Owner direction.** This order supersedes the sequencing below.
+[Dashboard](owner-dashboard.md) · [Engineering evidence and alternatives](program-reviews/2026-12-16-reuse-and-delivery.md)
+
+Finish two owner-built workflows from an empty company. Keep the shared engines.
+AI may write reviewed platform code for a missing operation. At runtime, AI and
+Customize must propose the same editable change through the same permissions,
+preview, review and release process. A different person approves publication.
+No tenant scripts with posting or approval authority. Keep industry names in
+examples. Freeze the six existing AI authoring exceptions.
+
+**Branch evidence, December 16.** A signed-in author [published two distinct
+credit sources and refund designs](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49735373267/job/153211207202).
+[Scripted AI drafting](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49737134755) yielded the same editable changes
+and posting bindings as the form on both sources. The service still needs
+to supply current permissions. Independent approval used a fixture. The
+[private reconciliation tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49729966772) passed. An approved
+bill must still reach the journal before an owner can settle the purchase.
+
+1. **Unblock purchase first.** Issue a matched bill through the existing open-item
+   operation. Recheck the approved draft and remaining receipt amounts under lock.
+   Commit the allocation, payable and balanced journal together or roll back all
+   three. Prove CAD 8 plus CAD 12 clears CAD 20 once, including retry, stale
+   approval, overbilling and failure after allocation. Reverse exactly once,
+   excluding claimed issue and reversal pairs from duplicate netting. Apply and
+   reverse supplier payment through existing settlement. Defer further private
+   helper work unless the approved route requires it.
+2. **Prove reuse on sale in parallel.** Publish two refund designs against the
+   same credit type through one review path. Compare normalized changes from AI
+   and Customize for the same intent, with identical available choices. Vary the
+   source or field mapping next. A rename alone proves only coexistence.
+   Then exercise payment, refund, rejection, retry and reversal against real
+   balances. Reuse the same form and AI contract for the next document.
+3. **Remove setup shortcuts.** Exercise account selection, permissions and
+   independent approval while signed in. Repeat purchase and sale from blank.
+   Reconcile stock, open items and journals through returns and corrections.
+   Defer expanding reservation infrastructure until these basic cycles work.
+   Keep owner-defined reservations an explicit separate requirement for full
+   distribution coverage. Never substitute a supplied order line.
+4. **Expand only after measuring reuse.** For each variant record core changes,
+   authoring time, review time, queue wait and test time separately. Aim for zero
+   new engine branches or AI exceptions and measure the one-third effort target
+   in plan §15.7 against comparable hand-built work. Fix the shared contract
+   if the second design needs product code. Then repeat across businesses.
+
+Run focused checks before full CI, including learn-tour for component registry
+changes. Serialize shared files and heavy checks. Validate the latest combined
+change and retain all required integrated gates. Count a workflow only after a
+signed-in run without fixture setup. Report publication, posting and settlement
+separately. The two-week experiment suggested in planning is a measurement
+window, not a delivery estimate.
+
 ## Seven reusable capabilities — owner priority, 2026-12-12
 
 Judge coverage by what an owner or the AI can assemble through Customize. Count a
@@ -165,7 +218,7 @@ The owner [published a payment type](packets/BUILDER-BILL-PAYMENT-1.md) against
 that existing bill. Issuing and then paying the bill remain separate checks.
 A [private claim test](packets/BILL-STAGE-ISSUE-1.md) used the exact receipt
 once and restored it on rollback. The issuer still needs to write the journal
-and the claim in one approved transaction and prove the corresponding reversal.
+and the claim in one approved transaction and prove the corresponding reversal. Merged in [PR #325](https://github.com/rainerp-com/2rain-greenfield/pull/325) at `3527a3fb3`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49722950834).
 The [database allocation](packets/BILL-CLEARING-RELIEF-1.md) agrees with the
 TypeScript engine on 41,165 partial splits including balances after simulated
 voids. The caller still supplies the open balance.

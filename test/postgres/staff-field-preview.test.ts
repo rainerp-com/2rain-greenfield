@@ -27,6 +27,7 @@ import {
 import {
   grantPreview,
   previewPaths,
+  staffPreviewSnapshot as snapshot,
 } from '../helpers/staff-builder-preview.js';
 import { holding, settle, waiters } from '../helpers/write-fence-race.js';
 
@@ -65,36 +66,6 @@ async function insertEquivalentPatch(
 
 // Compare actual physical row identities and versions, including changed rows
 // whose values were put back. Exclude authentication activity and read audit.
-async function snapshot({ pool, locationTable }: BrowserStaffFixture) {
-  assert.match(locationTable, /^nsm_t_[a-z2-7]+$/u);
-  const result: Record<string, unknown[]> = {};
-  for (const name of [
-    'north_star_module.' + locationTable,
-    'platform.customization_patches',
-    'platform.app_package_revisions',
-    'platform.tenant_releases',
-    'platform.tenant_release_admissions',
-    'north_star_internal.module_storage_generations',
-    'platform.transition_preparation_receipts',
-    'platform.release_activation_preparations',
-    'platform.release_activation_attempts',
-    'platform.release_approvals',
-    'platform.release_activation_history',
-    'platform.active_release_pointers',
-    'platform.current_policy_permission_grants',
-    'platform.current_policy_memberships',
-  ]) {
-    result[name] = (
-      await pool.query(
-        `SELECT xmin::text, ctid::text FROM ${name} ORDER BY 1, 2`,
-      )
-    ).rows;
-  }
-  assert.ok(result['north_star_module.' + locationTable]!.length > 0);
-  assert.ok(result['platform.active_release_pointers']!.length > 0);
-  return result;
-}
-
 test('staff field preview requires a live environment author and a readable record and leaves no stored changes', async () => {
   await withStaffBrowser(async (f) => {
     const { pool, realm } = f;

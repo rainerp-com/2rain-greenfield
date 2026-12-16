@@ -1,0 +1,276 @@
+{
+  "version": 1,
+  "packet": "BUILDER-RESERVE-BIND-1",
+  "entries": [
+    {
+      "name": "reserve-bind-unique",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "Two released bindings for the same lines are refused, never chosen between.",
+      "original": "if (matches.length !== 1 || !only)",
+      "replacement": "if (!only)",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "second binding for the same lines"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-demand",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "The demand flow must count the bound quantity.",
+      "original": "flow.quantityFieldId !== host.quantity ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "binding quantity differs from the demand flow"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-company",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "The lines' parent key must carry the company.",
+      "original": "canonicalize(parent.foreignKey.sourceColumns) !==",
+      "replacement": "false && canonicalize(parent.foreignKey.sourceColumns) !==",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "parent key without the company"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-item",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "The item link must target the Item family.",
+      "original": "r.targetEntityId !== to.entityId ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "product link to a Location"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-forged",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "A link column must be the compiler's name for its relation.",
+      "original": "const column = physicalNameFor('column', relationId + '/target-record-id');",
+      "replacement": "const column = r?.relationColumn.physicalName ?? '';",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "forged product column"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-type",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "The quantity must be stored as a number.",
+      "original": "!kinds.includes(String(c.fieldContract.fieldKind))",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "quantity stored as text"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-column",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "A field column must be the compiler's name for its field.",
+      "original": "c.physicalName !== physicalNameFor('column', fieldId) ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "quantity column renamed in storage"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-table",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "Each resolved table is the compiler's own name for its entity.",
+      "original": "entity.physicalTableName !== physicalNameFor('table', entityId) ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "location table renamed to an unused name"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-state",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "The state column is the compiler's own name for the order's state.",
+      "original": "state.physicalName !== physicalNameFor('column', flow.stateFieldId)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "state descriptor pointing at the name column"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-order-alias",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "No other order column may alias the state column.",
+      "original": "orderNames.some((name) => owned(order)(name) !== 1)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "name column aliasing the state column"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-shared",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "Item and Location must be shared by the tenant.",
+      "original": "to.legalEntity !== undefined ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "location made company scoped"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-key-source",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "A shared link's key carries tenant and environment on the line.",
+      "original": "canonicalize(r.foreignKey.sourceColumns) !==",
+      "replacement": "false && canonicalize(r.foreignKey.sourceColumns) !==",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "item key without tenant_id on the source"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-key-target",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "A shared link's key carries tenant and environment on the target.",
+      "original": "canonicalize(['tenant_id', 'environment_id', to.recordIdentity.column])",
+      "replacement": "canonicalize(r.foreignKey.targetColumns)",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "item key without tenant_id on the target"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-key-name",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "A link's key is the compiler's constraint for that relation.",
+      "original": "r.foreignKey.physicalName !==",
+      "replacement": "false && r.foreignKey.physicalName !==",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "item key renamed"
+        }
+      ]
+    },
+    {
+      "name": "reserve-bind-identity",
+      "file": "packages/postgres-provider/src/reservation-order-line.ts",
+      "claim": "Each resolved table keeps the compiled record identity column.",
+      "original": "entity.recordIdentity.column !== 'record_id' ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/reservation-order-line.test.ts"],
+        "namePattern": "each conflicting, unscoped or mistyped fact refuses in its own words"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-order-line.test.ts",
+          "name": "each conflicting, unscoped or mistyped fact refuses in its own words",
+          "expected": "line identity renamed to the product link column"
+        }
+      ]
+    }
+  ]
+}

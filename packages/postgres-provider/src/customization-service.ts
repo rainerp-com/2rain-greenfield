@@ -44,6 +44,7 @@ import {
   type UpgradeCode,
   CUSTOMIZATION_PATCH_VERSION,
   parseCustomizationPatch,
+  matchesCustomerCreditRefund,
   matchesLinkedDocument,
   preparePatchForRecording,
   pinCompiledPostings,
@@ -2689,7 +2690,10 @@ export class PostgresCustomizationService {
             parent.normalizedDefinitionBytes,
           ),
         );
-        if (!matchesLinkedDocument(authored, patch)) throw unavailable();
+        // BUILDER-REFUND-REPLAY-1: a refund is rebuilt from the parent;
+        // every other change set keeps the linked-document replay.
+        if (!matchesCustomerCreditRefund(authored, patch))
+          if (!matchesLinkedDocument(authored, patch)) throw unavailable();
       }
       if (storageElements(candidate.compiled).length === 0) throw unavailable();
       const identity = await this.#identity(context, record.resultingReleaseId);
