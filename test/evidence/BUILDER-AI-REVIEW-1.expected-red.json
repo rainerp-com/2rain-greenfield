@@ -5,7 +5,7 @@
     {
       "name": "ai-review-builder-channel-only",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "claim": "Staff review admits only Builder-saved patches; this channel predicate alone keeps a saved guided AI refund out.",
+      "claim": "An AI draft identifier alone never suffices to submit the proposal for staff review.",
       "original": "AND authored_by=$4 AND channel='visualBuilder' AND patch_kind IN ('addField','changeSet')",
       "replacement": "AND authored_by=$4 AND channel IN ('visualBuilder','conversationalAi') AND patch_kind IN ('addField','changeSet')",
       "test": {
@@ -17,6 +17,60 @@
           "file": "test/postgres/staff-guided-refund-review.test.ts",
           "name": "a saved guided AI refund is refused by the signed-in staff review route, and nothing is prepared or published",
           "expected": "review: the guided AI refund crossed into staff review"
+        }
+      ]
+    },
+    {
+      "name": "shared-review-confirmation-required",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "A patch saved outside the Builder is admitted to staff review only with a screen's confirmation, never by its ID alone.",
+      "original": "      if (!confirmed) throw unavailable();",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-guided-refund-review.test.ts"],
+        "namePattern": "fresh signed-in Builder confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-guided-refund-review.test.ts",
+          "name": "a fresh signed-in Builder confirmation of the identical guided refund reuses it, submits it and publishes it after independent review",
+          "expected": "shared: the AI refund was submitted by its ID alone"
+        }
+      ]
+    },
+    {
+      "name": "shared-review-exact-bytes",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "A confirmation admits the saved patch only when re-recording and re-pinning it reproduces the stored bytes.",
+      "original": "      if (confirmed) {\n        // Record and pin",
+      "replacement": "      if (false) {\n        // Record and pin",
+      "test": {
+        "files": ["test/postgres/staff-guided-refund-review.test.ts"],
+        "namePattern": "fresh signed-in Builder confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-guided-refund-review.test.ts",
+          "name": "a fresh signed-in Builder confirmation of the identical guided refund reuses it, submits it and publishes it after independent review",
+          "expected": "shared: a different refund confirmed the AI patch"
+        }
+      ]
+    },
+    {
+      "name": "shared-review-screen-confirms",
+      "file": "packages/postgres-provider/src/staff-refund-draft.ts",
+      "claim": "The refund screen confirms the change it rebuilt once its own review token is verified.",
+      "original": "await submit(patchId, context, generation, {",
+      "replacement": "await submit(patchId, context, generation, undefined && {",
+      "test": {
+        "files": ["test/postgres/staff-guided-refund-review.test.ts"],
+        "namePattern": "fresh signed-in Builder confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-guided-refund-review.test.ts",
+          "name": "a fresh signed-in Builder confirmation of the identical guided refund reuses it, submits it and publishes it after independent review",
+          "expected": "the fresh confirmation was refused"
         }
       ]
     }

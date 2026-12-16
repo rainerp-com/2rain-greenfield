@@ -411,6 +411,20 @@ export interface StaffGuidedDraftContext {
   readonly queries: Pick<SemanticQueryGateway, 'previewEligibility'>;
 }
 
+/**
+ * BUILDER-SHARED-REVIEW-1: a signed-in staff screen's fresh confirmation
+ * that the change it just rebuilt from the active release and the author's
+ * live reads is the saved patch it submits. The provider builds it only
+ * after verifying its own signed review token for that patch. It grants
+ * nothing: the service admits the patch only if re-recording and re-pinning
+ * `change` against the parent reproduces the stored bytes exactly, for the
+ * same author, at the same generation and policy epoch, under the lock.
+ */
+export interface StaffPreviewConfirmation {
+  readonly patchId: string;
+  readonly change: unknown;
+}
+
 export interface StaffPreviewBase {
   /** The server snapshot that authorized a required line reference. */
   readonly policyEpoch?: string;
@@ -2763,6 +2777,8 @@ export class PostgresCustomizationService {
     patchId: string,
     actor: TrustedRequestContext,
     preview: StaffPreviewBase,
+    /** BUILDER-SHARED-REVIEW-1: only a signed-in screen's fresh rebuild. */
+    confirmed?: StaffPreviewConfirmation,
   ): Promise<{
     readonly status: 'prepared';
     readonly preparationId: MintedUuid;
@@ -2778,6 +2794,7 @@ export class PostgresCustomizationService {
         'Reopen the Builder and review this change again.',
       );
     if (!preview || !isStaffRequest(actor)) throw unavailable();
+    if (confirmed && confirmed.patchId !== patchId) throw unavailable();
     const epoch = preview.policyEpoch;
     const base = {
       pointerId: preview.pointerId,
@@ -2800,7 +2817,25 @@ export class PostgresCustomizationService {
                 AND u.candidate_release_id=owned.resulting_release_id)`,
         [actor.tenantId, actor.environmentId, patchId, actor.principalId],
       );
-      if (owned.rowCount !== 1) throw unavailable();
+      if (owned.rowCount === 1) return;
+      // BUILDER-SHARED-REVIEW-1: the same author's own patch saved through
+      // another channel (a guided AI draft) is admitted only with a screen's
+      // fresh confirmation, which the lock below proves byte for byte.
+      if (!confirmed) throw unavailable();
+      if (epoch === undefined) throw unavailable();
+      const confirmable = await client.query(
+        `SELECT 1 FROM platform.customization_patches AS owned
+          WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3
+            AND authored_by=$4 AND channel='conversationalAi' AND patch_kind='changeSet'
+            AND NOT EXISTS (SELECT FROM platform.customization_patches other
+              WHERE other.tenant_id=$1 AND other.environment_id=$2
+                AND other.resulting_release_id=owned.resulting_release_id AND other.patch_id<>$3)
+            AND NOT EXISTS (SELECT FROM platform.customization_upgrades u
+              WHERE u.tenant_id=$1 AND u.environment_id=$2
+                AND u.candidate_release_id=owned.resulting_release_id)`,
+        [actor.tenantId, actor.environmentId, patchId, actor.principalId],
+      );
+      if (confirmable.rowCount !== 1) throw unavailable();
     };
     await withTrustedRequestTransaction(pool, actor, authorize);
     return this.#locked(async (admin, context, active) => {
@@ -2816,6 +2851,33 @@ export class PostgresCustomizationService {
         active,
         record,
       );
+      if (confirmed) {
+        // Record and pin the confirmed change exactly as a draft would,
+        // against this parent and the saved candidate, then require the
+        // stored bytes and digest.
+        const parsed = parseCustomizationPatch(confirmed.change);
+        if (parsed.status !== 'parsed') throw unavailable();
+        const pinned = pinCompiledPostings(
+          preparePatchForRecording(
+            parsed.patch,
+            parseNormalizedApplicationPackageJson(
+              parent.normalizedDefinitionBytes,
+            ),
+          ),
+          parseNormalizedApplicationPackageJson(
+            candidate.normalizedDefinitionBytes,
+          ),
+        );
+        const [stored] = await this.#readPatches(context, [record]);
+        const bytes = pinned && canonicalize(pinned);
+        if (
+          !bytes ||
+          bytes !== canonicalize(stored) ||
+          createHash('sha256').update(bytes).digest('hex') !==
+            record.payloadDigest
+        )
+          throw unavailable();
+      }
       if (record.kind === 'changeSet') {
         const [patch] = await this.#readPatches(context, [record]);
         const authored = canonicalAuthoredProjection(
