@@ -29,7 +29,10 @@ import {
 } from '../../packages/customization/src/index.js';
 import { applicationDocument } from '../../packages/customization/src/linked-document-draft.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
-import { staffRefundPreview } from '../../packages/postgres-provider/src/staff-field-preview.js';
+import {
+  staffRefundDisplay,
+  staffRefundPreview,
+} from '../../packages/postgres-provider/src/staff-field-preview.js';
 
 type Json = Record<string, unknown>;
 const authored = JSON.parse(
@@ -895,4 +898,54 @@ test('staff refund preview refuses hidden, altered and stale choices', async () 
       'invalid',
       'staff refund preview accepted ' + what,
     );
+});
+
+// BUILDER-REFUND-ACTIVE-1: staff see display fields, never the change.
+test('staff refund display shows the cash refund of the chosen credit without the change', async () => {
+  const preview = await staffRefundPreview(
+    gateway(),
+    issued,
+    released(),
+    request,
+  );
+  const shown = staffRefundDisplay(preview, 'Location');
+  assert.equal(
+    'change' in shown,
+    false,
+    'staff refund display exposed the change',
+  );
+  assert.deepEqual(shown, {
+    status: 'preview',
+    entityLabel: 'Location',
+    choices: [
+      {
+        credit: receipt,
+        label: 'Customer receipt',
+        customerLabel: preview.choices[0]!.customerLabel,
+      },
+    ],
+    refund: {
+      label: 'Customer refund',
+      applicationLabel: 'Refund allocation',
+      prefix: 'RF',
+      credit: receipt,
+      creditLabel: 'Customer receipt',
+      customerLabel: preview.choices[0]!.customerLabel,
+      debitRoleId: 'northstar.ledger:role.receivable',
+      creditRoleId: CASH,
+    },
+  });
+  const refused = staffRefundDisplay(
+    await staffRefundPreview(gateway(), issued, released(), {
+      ...request,
+      credit: invoice,
+    }),
+    'Location',
+  );
+  assert.deepEqual(Object.keys(refused).sort(), [
+    'choices',
+    'entityLabel',
+    'status',
+  ]);
+  assert.equal(refused.status, 'invalid');
 });
