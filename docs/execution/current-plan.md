@@ -1,5 +1,50 @@
 # Current plan — active execution state
 
+## Active delivery plan for purchase and sale
+
+**16 December 2026 · Owner direction.** This order supersedes the sequencing below.
+[Dashboard](owner-dashboard.md) · [Engineering evidence and alternatives](program-reviews/2026-12-16-reuse-and-delivery.md)
+
+Finish two owner-built workflows from an empty company. Keep the shared engines.
+AI may write reviewed platform code for a missing operation. At runtime, AI and
+Customize must propose the same editable change through the same permissions,
+preview, review and release process. A different person approves publication.
+No tenant scripts with posting or approval authority. Keep industry names in
+examples. Freeze the six existing AI authoring exceptions.
+
+1. **Unblock purchase first.** Issue a matched bill through the existing open-item
+   operation. Recheck the approved draft and remaining receipt amounts under lock.
+   Commit the allocation, payable and balanced journal together or roll back all
+   three. Prove CAD 8 plus CAD 12 clears CAD 20 once, including retry, stale
+   approval, overbilling and failure after allocation. Reverse exactly once,
+   excluding claimed issue and reversal pairs from duplicate netting. Apply and
+   reverse supplier payment through existing settlement. Defer further private
+   helper work unless the approved route requires it.
+2. **Prove reuse on sale in parallel.** Publish two refund designs against the
+   same credit type through one review path. Compare normalized changes from AI
+   and Customize for the same intent, with identical available choices. Vary the
+   source or field mapping next. A rename alone proves only coexistence.
+   Then exercise payment, refund, rejection, retry and reversal against real
+   balances. Reuse the same form and AI contract for the next document.
+3. **Remove setup shortcuts.** Exercise account selection, permissions and
+   independent approval while signed in. Repeat purchase and sale from blank.
+   Reconcile stock, open items and journals through returns and corrections.
+   Defer expanding reservation infrastructure until these basic cycles work.
+   Keep owner-defined reservations an explicit separate requirement for full
+   distribution coverage. Never substitute a supplied order line.
+4. **Expand only after measuring reuse.** For each variant record core changes,
+   authoring time, review time, queue wait and test time separately. Aim for zero
+   new engine branches or AI exceptions and measure the one-third effort target
+   in plan §15.7 against comparable hand-built work. Fix the shared contract
+   if the second design needs product code. Then repeat across businesses.
+
+Run focused checks before full CI, including learn-tour for component registry
+changes. Serialize shared files and heavy checks. Validate the latest combined
+change and retain all required integrated gates. Count a workflow only after a
+signed-in run without fixture setup. Report publication, posting and settlement
+separately. The two-week experiment suggested in planning is a measurement
+window, not a delivery estimate.
+
 ## Seven reusable capabilities — owner priority, 2026-12-12
 
 Judge coverage by what an owner or the AI can assemble through Customize. Count a
