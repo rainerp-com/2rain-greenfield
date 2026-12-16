@@ -1,6 +1,6 @@
 # CI-POSTGRES-ORDER-1 — Run the longest PostgreSQL shards first
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #327](https://github.com/rainerp-com/2rain-greenfield/pull/327) at `850637258`. [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49779796683) passed.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49774431929
 
 ## Claims

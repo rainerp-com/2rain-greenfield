@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "BUILDER-AI-REVIEW-1",
+  "entries": [
+    {
+      "name": "ai-review-builder-channel-only",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "Staff review admits only Builder-saved patches; this channel predicate alone keeps a saved guided AI refund out.",
+      "original": "AND authored_by=$4 AND channel='visualBuilder' AND patch_kind IN ('addField','changeSet')",
+      "replacement": "AND authored_by=$4 AND channel IN ('visualBuilder','conversationalAi') AND patch_kind IN ('addField','changeSet')",
+      "test": {
+        "files": ["test/postgres/staff-guided-refund-review.test.ts"],
+        "namePattern": "a saved guided AI refund is refused by the signed-in staff review route"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-guided-refund-review.test.ts",
+          "name": "a saved guided AI refund is refused by the signed-in staff review route, and nothing is prepared or published",
+          "expected": "review: the guided AI refund crossed into staff review"
+        }
+      ]
+    }
+  ]
+}
