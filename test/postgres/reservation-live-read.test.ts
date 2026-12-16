@@ -12,9 +12,18 @@
  * grants are set the way the other signed-in staff cases set them
  * (`planGrant` on the owner's role); production grants are untouched.
  *
+ * BUILDER-RESERVE-PLACE-LIVE-1: the same line's place figures, through the
+ * same signed-in gateway. The owner receives ten of the item at the place
+ * through the existing purchase and receipt operations; the release's stock
+ * read model, reservation list and balance get then state what is on hand
+ * and held there, compared with the stored balance. The owner starts without
+ * the reservation read grant (the fixture's own exclusion), so the first
+ * read is refused; a narrowed gateway is never stated a total.
+ *
  * A dispatch order is a test case only.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { csrf } from '../../apps/api/src/staff-protocol.js';
@@ -27,6 +36,11 @@ import {
   readReservationOrderLine,
 } from '../../packages/postgres-provider/src/reservation-line-read.js';
 import {
+  fulfillmentDecimal,
+  fulfillmentQuantity,
+} from '../../packages/postgres-provider/src/fulfillment.js';
+import { readReservationPlaceFigures } from '../../packages/postgres-provider/src/reservation-place-figures.js';
+import {
   loadServingRelease,
   readVerifiedServing,
 } from '../../packages/postgres-provider/src/serving-gateways.js';
@@ -36,11 +50,15 @@ import {
   planGrant,
   planningSession,
 } from '../helpers/staff-planning-session.js';
-import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
+import {
+  staffPricedReceipt,
+  staffStockCommands,
+} from '../helpers/staff-priced-receipt.js';
 import { createMaterial, field } from '../helpers/staff-preview-client.js';
 
 const ns = 'northstar.app:';
 const local = 'custom_dispatch_orders';
+const RESERVATION_READ = ns + 'permission.reservation_read';
 
 test('a signed-in owner reads an open demand line as the subject of a proposed reservation', async () => {
   await withStaffBrowser(
@@ -282,7 +300,116 @@ test('a signed-in owner reads an open demand line as the subject of a proposed r
 
       // Reading reserved, held, moved and changed nothing.
       assert.deepEqual(await stored(), untouched);
+
+      // ---- BUILDER-RESERVE-PLACE-LIVE-1: ten of the item at the place
+      await staffPricedReceipt(f, handle, item);
+      const fieldColumn = (local_: string) =>
+        physicalNameFor('column', ns + 'field.' + local_);
+      const atPlace = async () => {
+        const balances = await pool.query(
+          `SELECT record_id, ${fieldColumn('posted_stock_balance_posted_quantity')}::text AS quantity,
+                  ${fieldColumn('posted_stock_balance_unit_id')} AS unit, legal_entity_id
+             FROM north_star_module.${physicalNameFor('table', ns + 'entity.posted_stock_balance')}
+            WHERE tenant_id=$1 AND environment_id=$2
+              AND ${fieldColumn('posted_stock_balance_item_id')}=$3
+              AND ${fieldColumn('posted_stock_balance_location_id')}=$4`,
+          [...scope, item, f.locationId],
+        );
+        const held = await pool.query(
+          `SELECT count(*)::int AS n
+             FROM north_star_module.${physicalNameFor('table', ns + 'entity.reservation')}
+            WHERE tenant_id=$1 AND environment_id=$2
+              AND ${fieldColumn('reservation_item_id')}=$3
+              AND ${fieldColumn('reservation_location_id')}=$4`,
+          [...scope, item, f.locationId],
+        );
+        return {
+          balances: balances.rows,
+          reservations: held.rows[0].n as number,
+          counts: await Promise.all(tables.map(countOf)),
+        };
+      };
+      const placeBefore = await atPlace();
+      assert.equal(placeBefore.balances.length, 1, 'one stored balance');
+      const [storedBalance] = placeBefore.balances;
+      assert.equal(storedBalance.legal_entity_id, f.company);
+      assert.equal(storedBalance.unit, 'EA');
+      assert.equal(placeBefore.reservations, 0, 'no stored reservation');
+
+      const figures = (narrowing: 'none' | 'configured') =>
+        entry.run({}, (view) =>
+          readReservationPlaceFigures({
+            gateway: queryGateway,
+            view,
+            line: result,
+            // staffDocumentGateway composes its gateway with no narrowing.
+            queryPolicyNarrowing: narrowing,
+          }),
+        );
+      // Without the reservation read grant, nothing is stated.
+      const denied = await figures('none');
+      assert.equal(denied.status, 'unavailable', JSON.stringify(denied));
+      assert.equal(
+        denied.status === 'unavailable' && denied.reason,
+        'access',
+        'refused without the reservation grant',
+      );
+      assert.ok(!('figures' in denied), 'a refusal stated stock');
+      await planGrant(f, (await active()).permissions)(RESERVATION_READ);
+
+      // A gateway that may narrow rows is never stated a total.
+      const narrowed = await figures('configured');
+      assert.deepEqual(
+        narrowed.status === 'unavailable' && [narrowed.status, narrowed.reason],
+        ['unavailable', 'narrowed'],
+        'a narrowed read stated stock',
+      );
+      assert.ok(!('figures' in narrowed), 'a narrowed read stated stock');
+
+      // The place's figures, as stored: ten on hand, nothing held.
+      const placed = await figures('none');
+      assert.deepEqual(
+        placed,
+        {
+          status: 'available',
+          figures: {
+            releaseId: model.release,
+            legalEntityId: f.company,
+            itemId: item,
+            locationId: f.locationId,
+            unit: 'EA',
+            usable: true,
+            onHand: fulfillmentDecimal(
+              fulfillmentQuantity(String(storedBalance.quantity)),
+            ),
+            held: '0',
+          },
+        },
+        'place figures differ from the stored stock',
+      );
+      assert.equal(
+        placed.status === 'available' && placed.figures.onHand,
+        '10',
+        'the received quantity',
+      );
+
+      // Reading the place changed nothing, and the line still reads the same.
+      assert.deepEqual(await atPlace(), placeBefore);
+      assert.deepEqual(await read(first.recordId, first.lineId), result);
     },
-    { drafts: true },
+    {
+      drafts: true,
+      // The owner's role is seeded with every released permission but this
+      // one, so the first place read meets current policy's refusal.
+      initial: {
+        authored: JSON.parse(
+          readFileSync('apps/web/release/app.authored.json', 'utf8'),
+        ),
+        compiled: JSON.parse(
+          readFileSync('apps/web/release/app.compiled.json', 'utf8'),
+        ),
+        excludePermissions: [RESERVATION_READ],
+      },
+    },
   );
 });
