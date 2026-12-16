@@ -170,8 +170,11 @@ export function staffRefundDraft(
         } catch {
           continue;
         }
-        const choice = savedCustomerCreditRefund(authored, patch);
-        if (!choice) continue;
+        const verified = savedCustomerCreditRefund(authored, patch);
+        if (!verified) continue;
+        // Only these editable fields cross the provider boundary.
+        const { label, credit, applicationLabel, prefix } = verified;
+        const choice = { label, credit, applicationLabel, prefix };
         const reopened = await staffRefundPreview(
           queries,
           view,
