@@ -1,6 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import {
   bindOpenItems,
   COMPANY_ACCESS_INDEX,
+  normalizeApplicationPackage,
   type OpenItemOperationBinding,
   type V6AuthoredApplicationPackage,
 } from '@north-star/canonical-model';
@@ -13,7 +16,11 @@ import {
   applicationDocument,
   staffLineReferenceTargets,
 } from './linked-document-draft.js';
-import { parseCustomizationPatch, preparePatchForRecording } from './patch.js';
+import {
+  parseCustomizationPatch,
+  pinCompiledPostings,
+  preparePatchForRecording,
+} from './patch.js';
 
 /**
  * BUILDER-CUSTOMER-REFUND-1: paying a customer back the credit they hold,
@@ -448,4 +455,72 @@ export function draftCustomerCreditRefund(
     refund: drafted.refund,
     application: drafted.application,
   };
+}
+
+/** The refund change's members, in the one order the draft writes them. */
+const REFUND_SHAPE = [
+  'addRecordType',
+  'declareLifecycle',
+  'addLink',
+  'declareOpenItem',
+  'addRecordType',
+  'addLink',
+  'addLink',
+  'declareOpenItemApplication',
+  'declareOpenItemPosting',
+] as const;
+
+/**
+ * BUILDER-REFUND-REPLAY-1: staff review of a saved refund. Only the three
+ * choices the draft takes are read from the proposal (the refund's label,
+ * the credit it draws on and the application's label, plus the number
+ * prefix); everything else, the customer, direction, side, cash counter,
+ * links and ids, is rebuilt from the active parent definition, applied
+ * there, its posting pinned against the result as save pins it, and the
+ * whole recorded change compared. A refund the parent cannot support (a
+ * credit no longer eligible, a name taken, a posting Customize would
+ * refuse) matches nothing.
+ */
+export function matchesCustomerCreditRefund(
+  authored: unknown,
+  patch: unknown,
+): boolean {
+  const parsed = parseCustomizationPatch(patch);
+  if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
+    return false;
+  const members = parsed.patch.patches;
+  if (
+    members.length !== REFUND_SHAPE.length ||
+    members.some((member, index) => member.kind !== REFUND_SHAPE[index])
+  )
+    return false;
+  const [header, , , item, application, credit] = members;
+  if (
+    header?.kind !== 'addRecordType' ||
+    item?.kind !== 'declareOpenItem' ||
+    application?.kind !== 'addRecordType' ||
+    credit?.kind !== 'addLink'
+  )
+    return false;
+  const drafted = draftCustomerCreditRefund(authored, header.label, {
+    credit: credit.target,
+    applicationLabel: application.label,
+    prefix: item.numbering.prefix,
+  });
+  if (drafted.status !== 'drafted') return false;
+  const expected = parseCustomizationPatch(drafted.change);
+  if (expected.status !== 'parsed') return false;
+  const recorded = preparePatchForRecording(expected.patch);
+  const applied = applyCustomizationPatches(
+    authored as Record<string, unknown>,
+    [recorded],
+    undefined,
+    true,
+  );
+  if (applied.status !== 'applied') return false;
+  const pinned = pinCompiledPostings(
+    recorded,
+    normalizeApplicationPackage(applied.authored),
+  );
+  return !!pinned && isDeepStrictEqual(pinned, patch);
 }
