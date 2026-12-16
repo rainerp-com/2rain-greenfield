@@ -5,7 +5,7 @@ import { csrf } from '../../apps/api/src/staff-protocol.js';
 import type { VersionedNormalizedApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   bindOpenItems,
-  isOpenItemIssue,
+  isOpenItemTargetIssue,
 } from '../../packages/canonical-model/src/open-item.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { planGrant } from '../helpers/staff-planning-session.js';
@@ -95,13 +95,13 @@ test('a reviewed signed-in customer refund publishes bound to its credit, and a 
         ];
         const issues = operations.filter(
           ([, binding]) =>
-            isOpenItemIssue(binding) &&
-            binding.item.entityId === entity.entityId,
+            isOpenItemTargetIssue(binding) &&
+            binding.issue.item.entityId === entity.entityId,
         );
         assert.equal(issues.length, 1, 'no single issue of ' + names.label);
         const [issueId, issue] = issues[0]!;
-        assert.ok(isOpenItemIssue(issue));
-        const item = issue.item;
+        assert.ok(isOpenItemTargetIssue(issue));
+        const item = issue.issue.item;
         assert.deepEqual(
           [item.direction, item.side, item.number.prefix, item.lines],
           ['receivable', 'debit', names.prefix, undefined],
@@ -123,6 +123,8 @@ test('a reviewed signed-in customer refund publishes bound to its credit, and a 
         assert.equal(applies.length, 1, 'no single application into refund');
         const [applyId, apply] = applies[0]!;
         assert.ok(apply.bindingVersion === 'openItem.apply/v1');
+        assert.equal(issue.applyOperationId, applyId);
+        assert.deepEqual(issue.apply, apply);
         assert.equal(
           apply.source.entityId,
           names.credit,

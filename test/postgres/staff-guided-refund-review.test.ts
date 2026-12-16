@@ -12,7 +12,7 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import {
   bindOpenItems,
-  isOpenItemIssue,
+  isOpenItemTargetIssue,
 } from '../../packages/canonical-model/src/open-item.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { staffRefundPreview } from '../../packages/postgres-provider/src/staff-field-preview.js';
@@ -624,17 +624,19 @@ test('a fresh signed-in Builder confirmation of the identical guided refund reus
         assert.ok(bound.status === 'bound');
         const operations = [...bound.binding.operations.values()];
         const issue = operations.find(
-          (b) => isOpenItemIssue(b) && b.item.entityId === refund.entityId,
+          (b) =>
+            isOpenItemTargetIssue(b) &&
+            b.issue.item.entityId === refund.entityId,
         );
-        assert.ok(issue && isOpenItemIssue(issue));
+        assert.ok(issue && isOpenItemTargetIssue(issue));
         assert.deepEqual(
           [
-            issue.item.direction,
-            issue.item.side,
-            issue.item.number.prefix,
-            issue.item.lines,
-            issue.item.posting?.counterRole.defaultRoleId,
-            issue.item.posting?.counterRole.allowedRoleIds,
+            issue.issue.item.direction,
+            issue.issue.item.side,
+            issue.issue.item.number.prefix,
+            issue.issue.item.lines,
+            issue.issue.item.posting?.counterRole.defaultRoleId,
+            issue.issue.item.posting?.counterRole.allowedRoleIds,
           ],
           [
             'receivable',
@@ -651,6 +653,11 @@ test('a fresh signed-in Builder confirmation of the identical guided refund reus
             b.target.entityId === refund.entityId,
         );
         assert.ok(apply && apply.bindingVersion === 'openItem.apply/v1');
+        assert.deepEqual(issue.apply, apply);
+        assert.equal(
+          bound.binding.operations.get(issue.applyOperationId),
+          apply,
+        );
         assert.equal(apply.source.entityId, credit);
         assert.equal(apply.application.entityId, application.entityId);
         // Provenance stays the AI draft's.

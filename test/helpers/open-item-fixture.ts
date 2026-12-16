@@ -554,6 +554,14 @@ export interface OpenItemOptions {
    * a second person-confirmed operation on the receipt.
    */
   readonly issueWithApplication?: boolean;
+  /**
+   * OPEN-ITEM-TARGET-TRANSACTION-1: the receipt application declares target
+   * issue (`openItem.issueApply/v2`). The fee note's own issue operation
+   * then issues the fee note and applies one named, already posted receipt
+   * to it for its whole total, in one transaction; the fee note has no bare
+   * issue left. Needs `posting` on both ends; not with `issueWithApplication`.
+   */
+  readonly targetIssue?: boolean;
   /** ACCT-DOC-CORE: every item payable and untaxed (a supplier's bill). */
   readonly payable?: boolean;
   /** ACCT-DOC-CORE: a yes/no "Stock" line field the fee note's rule declares. */
@@ -897,6 +905,9 @@ export function openItemAuthored(
       operationId: ISSUE_APPLY_RECEIPT,
     };
   }
+  if (options.targetIssue)
+    // The fee note's own issue becomes the combined operation it replaces.
+    authored.openItemApplications[0].targetIssue = { operationId: ISSUE_NOTE };
   if (options.carryIn) {
     // The fee note's issue, under its own operation on the carry-in capability.
     const issue = authored.operations.find(
