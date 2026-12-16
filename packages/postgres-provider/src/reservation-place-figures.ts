@@ -407,7 +407,8 @@ async function placeFigures(
     again.revision !== balance.revision ||
     again.values[`${ns}:field.posted_stock_balance_posted_quantity`] !==
       balance.values[`${ns}:field.posted_stock_balance_posted_quantity`] ||
-    again.values[stock.reserved] !== balance.values[stock.reserved]
+    again.values[stock.reserved] !== balance.values[stock.reserved] ||
+    again.values[stock.available] !== balance.values[stock.available]
   )
     unavailable('changed', 'The stock changed while it was read.');
 

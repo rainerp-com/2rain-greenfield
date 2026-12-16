@@ -574,6 +574,20 @@ test('a stale release or a balance changed while reading withholds the figures',
       }),
     'changed',
   );
+  // The place is quarantined just after the adapter's own status read (the
+  // read model made the first): only the stock read model's available moves.
+  await unavailable(
+    'place quarantined after its status was read',
+    (f) =>
+      (f.tamper = (queryId) => {
+        if (queryId !== `${NS}:query.location_get`) return;
+        const reads = f.calls.filter((c) => c.queryId === queryId).length;
+        if (reads === 2)
+          stored(f, 'location', PLACE).values[f_('location_status')] =
+            `${NS}:option.location_status_quarantine`;
+      }),
+    'changed',
+  );
 });
 
 test('an unusable place states its stock with nothing free', async () => {
