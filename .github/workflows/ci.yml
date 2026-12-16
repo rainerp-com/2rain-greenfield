@@ -681,8 +681,16 @@ jobs:
         # open-item-issue-apply to shard 86, open-item-carry-in and its Customize test to
         # shard 87, ai-employee to shard 81.
         # TRAIN-9: item-flow (200 s) and learn-guide (150 s), shard 85 (81-84 are TRAIN-4/7's).
+        # CI-POSTGRES-ORDER-1. Start long jobs early in the matrix. In
+        # 49733555031 shard 79 waited 639 s before its 1374 s of work.
+        # Keep the remaining shards in numerical order.
         shard:
           [
+            79,
+            88,
+            89,
+            105,
+            34,
             1,
             2,
             3,
@@ -716,7 +724,6 @@ jobs:
             31,
             32,
             33,
-            34,
             35,
             36,
             37,
@@ -759,7 +766,6 @@ jobs:
             76,
             77,
             78,
-            79,
             80,
             81,
             83,
@@ -767,8 +773,6 @@ jobs:
             85,
             86,
             87,
-            88,
-            89,
             90,
             91,
             92,
@@ -784,7 +788,6 @@ jobs:
             102,
             103,
             104,
-            105,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
