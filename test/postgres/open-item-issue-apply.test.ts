@@ -2231,6 +2231,96 @@ test(
             );
 
             await t.test(
+              `${direction}: an occupied ID or a reassigned earlier allocation refuses the whole issue`,
+              async () => {
+                const original = await posted('10');
+                const first = await b.draft('fee_note', [['3', b.counter]]);
+                const used = randomUUID();
+                await issueTarget(first, {
+                  source: original.recordId,
+                  applicationId: used,
+                });
+                const second = await b.draft('fee_note', [['4', b.counter]]);
+                const other = await posted('10');
+                const existing = await persisted(original.recordId);
+                assert.deepEqual(existing, [
+                  {
+                    id: used,
+                    source: original.recordId,
+                    target: first.recordId,
+                    amount: '3.00',
+                    archived: false,
+                  },
+                ]);
+                const snapshot = async () => ({
+                  targets: [
+                    await books(first, receiptSide(original.recordId)),
+                    await books(second, receiptSide(other.recordId)),
+                  ],
+                  prior: await persisted(original.recordId),
+                  other: await persisted(other.recordId),
+                });
+                const before = await snapshot();
+                const duplicate = await reviewed(second, {
+                  source: other.recordId,
+                  applicationId: used,
+                });
+                assert.match(
+                  await b.resultOf(confirm(duplicate.envelope)),
+                  /openItemPost\.applicationAlreadyExists/u,
+                );
+                assert.deepEqual(await snapshot(), before);
+                const lines = await b.storage(APPLICATION);
+                const link = escapeIdentifier(
+                  physicalNameFor(
+                    'column',
+                    APPLICATION_TARGET + '/target-record-id',
+                  ),
+                );
+                const spare = await b.draft('fee_note', [['3', b.counter]]);
+                const next = await reviewed(second, {
+                  source: original.recordId,
+                });
+                // Move only the earlier allocation to a different draft in
+                // the same company. Both the sum and line count still agree.
+                await pool.query(
+                  `CREATE FUNCTION public.open_item_move_prior() RETURNS trigger LANGUAGE plpgsql AS $$
+                     BEGIN
+                       UPDATE ${lines.table} SET ${link}=TG_ARGV[1]::uuid
+                         WHERE (tenant_id,environment_id,record_id)=(NEW.tenant_id,NEW.environment_id,TG_ARGV[0]::uuid);
+                       IF NOT FOUND THEN RAISE EXCEPTION 'test.priorRowAbsent'; END IF;
+                       RETURN NEW;
+                     END $$`,
+                );
+                await pool.query(
+                  `CREATE TRIGGER open_item_move_prior AFTER INSERT ON ${lines.table}
+                     FOR EACH ROW EXECUTE FUNCTION public.open_item_move_prior('${used}','${spare.recordId}')`,
+                );
+                try {
+                  assert.match(
+                    await b.resultOf(confirm(next.envelope)),
+                    /openItemPost\.targetBalanceMismatch/u,
+                  );
+                } finally {
+                  await pool.query(
+                    `DROP TRIGGER open_item_move_prior ON ${lines.table}`,
+                  );
+                  await pool.query(
+                    'DROP FUNCTION public.open_item_move_prior()',
+                  );
+                }
+                assert.deepEqual(await snapshot(), before);
+                await issueTarget(second, { source: original.recordId });
+                const rows = await persisted(original.recordId);
+                assert.equal(rows.length, 2);
+                assert.deepEqual(
+                  rows.find((row) => row.id === used),
+                  existing[0],
+                );
+              },
+            );
+
+            await t.test(
               `${direction}: no issued target is left without its application`,
               async () => {
                 const s = await b.storage(NOTE);
