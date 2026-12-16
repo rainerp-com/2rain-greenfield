@@ -1491,7 +1491,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       .catch((error: unknown) => {
         if (
           error instanceof Error &&
-          /^(openItemPost\.(previewChanged|unearnedSuppliedLine)|billClaim\.voidUnavailable)$/u.test(
+          /^(openItemPost\.(previewChanged|unearnedSuppliedLine)|billClaim\.(voidUnavailable|alreadyVoided|originChanged))$/u.test(
             error.message,
           )
         )

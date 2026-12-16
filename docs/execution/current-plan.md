@@ -12,15 +12,33 @@ preview, review and release process. A different person approves publication.
 No tenant scripts with posting or approval authority. Keep industry names in
 examples. Freeze the six existing AI authoring exceptions.
 
-**December 16 update.** [PR #328](https://github.com/rainerp-com/2rain-greenfield/pull/328) merged at `46b45ec01` with [queue verification](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49814564041).
+**December 16 update.** [PR #329](https://github.com/rainerp-com/2rain-greenfield/pull/329) merged at `3222d12b1` with [queue verification](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49844344377).
 A customer payout can draw on a deposit or receipt. An author can confirm the
 same guided proposal in Customize and send it for independent review.
-On the next branch, [the form opens with the saved choices](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49811113497/job/153468314046).
+In #329 [the form opens with the saved choices](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49811113497/job/153468314046).
 A [provisioned owner](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49818974277/job/153496002360) granted and revoked a newly
 published action. The first grantor still needs operator setup.
 [Approved stock bill issue](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49815354442/job/153483218007) cleared CAD 20 once.
-Next prove a forced rollback after allocation through that operation, connect the
-matching void, then pay the bill and undo payment through settlement.
+The [follow-up settlement test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49839435246/job/153569235183) reversed that bill,
+reissued the receipt cost, paid the replacement, removed the application and
+reversed payment. The open payable was CAD 20 and net cash movement was zero.
+On the next branch, [the signed-in form and rollback test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49846131157/job/153592676276)
+passed. Changing the order while the issuer waited on its lock refused the post.
+Interrupting the issuer after two allocations left the draft and books unchanged.
+Fresh approval posted once. The void form accepted the unchanged revision and
+a retry kept the original receipt. Confirmations depend on returning to the same
+pilot instance. Keep the cross-instance refusal explicit until deployment supports
+the same flow across servers. Verify both cycles without fixture access.
+
+**Next branch.** The [return and refund](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49851968075/job/153613586221) used the same
+customer receipt after the stock returned. Both open balances closed, the
+receipt stayed posted and the invoice reversed. No new engine code was needed.
+The credit limit was checked at allocation. A check before payout remains open.
+[The staff books test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49853549526/job/153619285429) found a separate setup constraint.
+The owner held the published actions but lacked the ledger configuration grant.
+Starting the books and creating the three accounts all refused. Preserve that
+refusal. Prove the supported steps with an explicitly provisioned bookkeeper.
+Do not count that fixture as self-service setup.
 
 1. **Unblock purchase first.** Issue a matched bill through the existing open-item
    operation. Recheck the approved draft and remaining receipt amounts under lock.
@@ -37,7 +55,11 @@ matching void, then pay the bill and undo payment through settlement.
    Then exercise payment, refund, rejection, retry and reversal against real
    balances. Reuse the same form and AI contract for the next document.
 3. **Remove setup shortcuts.** Exercise account selection, permissions and
-   independent approval while signed in. Repeat purchase and sale from blank.
+   independent approval while signed in. Verify starting the books and creating
+   the three accounts separately from assigning them to stock operations.
+   The latter still relies on database owner access. Reusing the existing books
+   permission for a new action would expand what that permission allows.
+   Keep that decision explicit. Repeat purchase and sale from blank.
    Reconcile stock, open items and journals through returns and corrections.
    Defer expanding reservation infrastructure until these basic cycles work.
    Keep owner-defined reservations an explicit separate requirement for full
