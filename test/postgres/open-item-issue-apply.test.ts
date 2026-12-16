@@ -1831,7 +1831,7 @@ test(
                   'another company',
                   '3',
                   receiptSide((await posted('10', b.second)).recordId),
-                  /openItem\.companyMismatch/u,
+                  /openItem\.recordMissing/u,
                 );
                 // A source in the other direction's tenant, read on its own bench.
                 await refusesReview(
