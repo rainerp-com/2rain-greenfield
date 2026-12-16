@@ -6,8 +6,8 @@
       "name": "staff-access-read-read-boundary",
       "file": "packages/postgres-provider/src/published-stock-access-read.ts",
       "claim": "A read is allowed only when the query boundary also allows.",
-      "original": "if (!decided(boundary) || !decided(own)) ok = false;",
-      "replacement": "decided(boundary);\n      if (!decided(own)) ok = false;",
+      "original": "if (!boundaryAllows || !ownAllows) ok = false;",
+      "replacement": "if (!ownAllows) ok = false;",
       "test": {
         "files": ["test/unit/published-stock-access-read.test.ts"]
       },
@@ -140,6 +140,23 @@
           "file": "test/unit/published-stock-access-read.test.ts",
           "name": "an unissued view is refused before the database is touched",
           "expected": "a forged caller reached the database or the evaluator"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-read-boundary-version",
+      "file": "packages/postgres-provider/src/published-stock-access-read.ts",
+      "claim": "Both decisions of a read are version-checked before a boundary denial combines them.",
+      "original": "const boundaryAllows = decided(boundary);\n      const ownAllows = decided(own);\n      if (!boundaryAllows || !ownAllows) ok = false;",
+      "replacement": "if (!decided(boundary) || !decided(own)) ok = false;",
+      "test": {
+        "files": ["test/unit/published-stock-access-read.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access-read.test.ts",
+          "name": "mixed policy versions and a mismatched pinned catalog refuse",
+          "expected": "a denied boundary hid a decision from another policy version"
         }
       ]
     }

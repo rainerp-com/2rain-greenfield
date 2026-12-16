@@ -423,6 +423,26 @@ test('mixed policy versions and a mismatched pinned catalog refuse', async () =>
     },
     'decisions from two policy versions were combined',
   );
+  const noBoundary = new Set(all);
+  noBoundary.delete(QUERY_BOUNDARY_PERMISSION_ID);
+  assert.deepEqual(
+    await evaluateStockAccess(
+      outModel,
+      TAKE,
+      COMPANY,
+      VERSION,
+      recorder(outModel, noBoundary, {
+        version: (id) =>
+          id === slipRead ? 'northstar.current-policy/8' : VERSION,
+      }).evaluator,
+    ),
+    {
+      status: 'refused',
+      reason: 'policy.mixed',
+      nodeId: 'northstar.current-policy/7 northstar.current-policy/8',
+    },
+    'a denied boundary hid a decision from another policy version',
+  );
   const slipGet = ns + 'query.custom_dispatch_orders_lines_stock_slip_get';
   const base = recorder(outModel, all).evaluator;
   assert.deepEqual(
