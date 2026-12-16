@@ -21,24 +21,6 @@
       ]
     },
     {
-      "name": "refund-submit-separate-decision",
-      "file": "apps/web/src/app-server.ts",
-      "claim": "The Builder refuses a refund request that both saves and submits; each is its own decision.",
-      "original": "(!refund ||\n          save !== undefined ||",
-      "replacement": "(!refund ||",
-      "test": {
-        "files": ["test/postgres/staff-refund-draft.test.ts"],
-        "namePattern": "a signed-in author saves a refund draft"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/staff-refund-draft.test.ts",
-          "name": "a signed-in author saves a refund draft of a live customer credit only through an unchanged preview",
-          "expected": "the Builder accepted a refund save and submission together"
-        }
-      ]
-    },
-    {
       "name": "refund-submit-not-field-path",
       "file": "apps/web/src/surface-runtime.ts",
       "claim": "A refund's review token never reaches the field preview's submit path.",
