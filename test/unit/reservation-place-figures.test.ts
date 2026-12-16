@@ -13,7 +13,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { parseNormalizedApplicationPackageJson } from '../../packages/canonical-model/src/index.js';
+import {
+  lowerQueryPredicate,
+  PROJECTION_FAMILY_IDS,
+} from '../../packages/compiler/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { fulfillmentProjectionIdentity } from '../../packages/postgres-provider/src/fulfillment.js';
 import { fulfillmentReadModel } from '../../packages/postgres-provider/src/fulfillment-read-model.js';
@@ -491,6 +495,48 @@ test('a denied or narrowed read states no figures', async () => {
       'narrowed',
       (i) => ({ ...i, queryPolicyNarrowing: narrowing }),
     );
+});
+
+test('a filtered reservation source cannot establish how much stock is free', async () => {
+  const { input, f } = setup();
+  const projections = structuredClone(catalogs);
+  const queries = projections.query.payload.queries as Row[];
+  const list = queries.find(
+    (q) => q.queryId === NS + ':query.workspace_stock_reservations',
+  )!;
+  assert.equal(list.tier, 'q0');
+  list.tier = 'q1';
+  const app = parseCompiledApplication(
+    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  ).application;
+  const filter = {
+    kind: 'booleanPredicate',
+    schemaVersion: 'v6',
+    value: false,
+  } as const;
+  list.filter = filter;
+  list.filterPlan = lowerQueryPredicate(
+    filter,
+    String(list.sourceEntityId),
+    parseNormalizedApplicationPackageJson(
+      app.normalizedDefinitionBytes,
+    ) as Parameters<typeof lowerQueryPredicate>[2],
+    projectionPayload(app.compiled, PROJECTION_FAMILY_IDS.storageTarget),
+  );
+  const view = { ...VIEW_BASE, projections } as unknown as View;
+  const filtered = registeredSemanticQueryFromPinnedView(
+    view,
+    String(list.queryId),
+  );
+  assert.equal(filtered?.tier, 'q1');
+  const result = await readReservationPlaceFigures({ ...input, view });
+  assert.equal(
+    result.status,
+    'unavailable',
+    'filtered reservations gave a stock total',
+  );
+  assert.equal(result.reason, 'narrowed');
+  assert.equal(f.calls.length, 0);
 });
 
 test('absent, duplicated or foreign facts are never counted as zero', async () => {

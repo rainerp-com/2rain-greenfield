@@ -289,6 +289,24 @@
           "expected": "place quarantined after its status was read: stated figures it should have withheld"
         }
       ]
+    },
+    {
+      "name": "place-released-filter",
+      "file": "packages/postgres-provider/src/reservation-place-figures.ts",
+      "claim": "An unrestricted policy cannot make a filtered reservation population complete.",
+      "original": "    if (id === undefined) continue;",
+      "replacement": "    if (id === undefined || id === stock.reservations) continue;",
+      "test": {
+        "files": ["test/unit/reservation-place-figures.test.ts"],
+        "namePattern": "a filtered reservation source cannot establish how much stock is free"
+      },
+      "kills": [
+        {
+          "file": "test/unit/reservation-place-figures.test.ts",
+          "name": "a filtered reservation source cannot establish how much stock is free",
+          "expected": "filtered reservations gave a stock total"
+        }
+      ]
     }
   ]
 }

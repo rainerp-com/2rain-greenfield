@@ -186,6 +186,25 @@ async function placeFigures(
       'Rows may be withheld from this reader, so no total is stated.',
     );
   const stock = stockReadModel(view);
+  // A released filter can hide the same holds from both the stock projection
+  // and our recount, independently of the current actor's policy.
+  for (const id of [
+    stock.query.queryId,
+    stock.reservations,
+    stock.balances,
+    stock.locations,
+  ]) {
+    if (id === undefined) continue;
+    const source = registeredSemanticQueryFromPinnedView(view, id);
+    if (!source || source.queryType === 'aggregate')
+      return unavailable('binding', 'A stock source is missing.');
+    if (
+      source.tier !== 'q0' ||
+      source.filter.kind !== 'booleanPredicate' ||
+      source.filter.value !== true
+    )
+      unavailable('narrowed', 'A released filter may hide stock or holds.');
+  }
   const ns = stock.query.sourceEntityId.split(':')[0]!;
   const company = line.legalEntityId;
 
