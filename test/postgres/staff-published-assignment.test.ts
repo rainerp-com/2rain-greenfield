@@ -363,14 +363,24 @@ test('a signed-in owner without grant authority cannot assign the role that cove
             { name: 'Assigned order' },
             { location: f.locationId, customer },
           );
+        const customerColumn = physicalNameFor(
+          'column',
+          ns + 'relation.' + order + '_customer/target-record-id',
+        );
+        const stateColumn = physicalNameFor(
+          'column',
+          ns + 'derived_state_field.machine.' + order,
+        );
         const stored = async () =>
           (
             await pool.query<{
               record_id: string;
               revision: string;
               legal_entity_id: string;
+              customer: string | null;
+              state: string;
             }>(
-              `SELECT record_id::text, revision::text, legal_entity_id::text
+              `SELECT record_id::text, revision::text, legal_entity_id::text, ${customerColumn} AS customer, ${stateColumn} AS state
                FROM north_star_module.${physicalNameFor('table', entity)}
               WHERE tenant_id=$1 AND environment_id=$2 ORDER BY record_id`,
               [tenantId, environmentId],
@@ -467,14 +477,20 @@ test('a signed-in owner without grant authority cannot assign the role that cove
           );
 
           const assigned = await createOrder();
-          const expected = (revision: string) =>
+          const expected = (revision: string, state: string) =>
             [
               ...baseline,
-              { record_id: assigned, revision, legal_entity_id: f.company },
+              {
+                record_id: assigned,
+                revision,
+                legal_entity_id: f.company,
+                customer,
+                state: ns + 'state.' + order + '_' + state,
+              },
             ].sort((a, b) => a.record_id.localeCompare(b.record_id));
           assert.deepEqual(
             await stored(),
-            expected('1'),
+            expected('1', 'draft'),
             'the assigned member left no stored order',
           );
           const readBack = await signedIn.entry.run({}, (view) => {
@@ -510,7 +526,7 @@ test('a signed-in owner without grant authority cannot assign the role that cove
             recordId: assigned,
             expectedRevision: 1,
           });
-          assert.deepEqual(await stored(), expected('2'));
+          assert.deepEqual(await stored(), expected('2', 'open'));
           const lines = entity + '_lines';
           const link = (name: string) =>
             physicalNameFor(
@@ -554,7 +570,7 @@ test('a signed-in owner without grant authority cannot assign the role that cove
           );
           assert.deepEqual(
             await stored(),
-            expected('2'),
+            expected('2', 'open'),
             'a denied write changed the stored orders',
           );
         } finally {
