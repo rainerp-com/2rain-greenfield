@@ -107,9 +107,10 @@ export function staffBooksForm(f: BrowserStaffFixture, handle: string) {
   ) => {
     const opened = await visit(page(company));
     assert.equal(opened.status, 200, 'the company record page did not load');
-    assert.match(
-      opened.html,
-      /data-surface-id="northstar\.app:surface\.legal_entity_detail"/u,
+    assert.ok(
+      /data-surface-id="northstar\.app:surface\.legal_entity_detail"/u.test(
+        opened.html,
+      ),
       'not the released company record page',
     );
     const start = formWith(

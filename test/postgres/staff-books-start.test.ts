@@ -345,24 +345,41 @@ test('a signed-in bookkeeper can start books and create stock accounts only with
       // page issues its own confirmation; no grant or gateway call is made
       // here. Without the ledger grant the page refuses and stores nothing.
       const form = staffBooksForm(f, handle);
-      const pageRefused = await form.run(f.company, BOOKS_START_ACTION, {
-        date: '2026-02-01',
-        prior: '2026-01-01',
-      });
-      assert.match(
-        pageRefused.confirmed.html,
-        /data-diagnostic-code="OPERATION_UNAVAILABLE"/u,
-        'the page did not refuse books start without the ledger grant: ' +
-          (/data-diagnostic-code="([^"]+)"/u.exec(
-            pageRefused.confirmed.html,
-          )?.[1] ?? 'no diagnostic code'),
-      );
-      assert.doesNotMatch(pageRefused.confirmed.html, /data-task-result/u);
-      assert.deepEqual(
-        await storedBooks(pool, realm, f.company),
-        provisioned,
-        'a refused page books start persisted',
-      );
+      const changeDate = { date: '2026-02-01', prior: '2026-01-01' };
+      const addAccount = {
+        code: '1330',
+        kind: 'inventory_asset',
+        label: 'Goods in transit',
+        active: 'yes',
+        prior_label: '',
+        prior_active: '',
+      };
+      // The shared page script also names data-task-result as a selector.
+      // Only a rendered result section is evidence of completion.
+      const completed = (html: string) =>
+        /<section\b[^>]*\sdata-task-result\srole="status"/u.test(html);
+      const diagnostic = (html: string) =>
+        /data-diagnostic-code="([A-Z_]+)"/u.exec(html)?.[1] ??
+        'no diagnostic code';
+      const refusedOnPage = async (
+        action: string,
+        values: Record<string, string>,
+      ) => {
+        const { confirmed } = await form.run(f.company, action, values);
+        assert.equal(
+          diagnostic(confirmed.html),
+          'OPERATION_UNAVAILABLE',
+          'missing ledger grant did not stop ' + action,
+        );
+        assert.ok(!completed(confirmed.html), 'a refused task showed a result');
+        assert.deepEqual(
+          await storedBooks(pool, realm, f.company),
+          provisioned,
+          'a refused task changed the books ' + action,
+        );
+      };
+      await refusedOnPage(BOOKS_START_ACTION, changeDate);
+      await refusedOnPage(ACCOUNT_PUT_ACTION, addAccount);
 
       // The same disclosed fixture authority as above, provisioned again
       // for this company only and removed when the page work ends.
@@ -374,26 +391,19 @@ test('a signed-in bookkeeper can start books and create stock accounts only with
       );
       try {
         const done = (page: { html: string }, what: string) => {
-          assert.match(
-            page.html,
-            /data-task-result/u,
+          assert.ok(
+            completed(page.html),
             what +
-              ' did not complete on the page: ' +
-              (/data-diagnostic-code="([^"]+)"/u.exec(page.html)?.[1] ??
-                'no diagnostic code'),
+              ' did not complete on the page (' +
+              diagnostic(page.html) +
+              ')',
           );
-          assert.doesNotMatch(
-            page.html,
-            /data-diagnostic-code="OPERATION_/u,
+          assert.ok(
+            !/data-diagnostic-code="OPERATION_/u.test(page.html),
             what + ' reported an operation refusal',
           );
         };
-        // Set books start: a change from the stored start, typed as the
-        // page asks (the current books start, then the new one).
-        const moved = await form.run(f.company, BOOKS_START_ACTION, {
-          date: '2026-02-01',
-          prior: '2026-01-01',
-        });
+        const moved = await form.run(f.company, BOOKS_START_ACTION, changeDate);
         done(moved.confirmed, 'set books start');
         const afterStart = await storedBooks(pool, realm, f.company);
         assert.deepEqual(
@@ -422,14 +432,7 @@ test('a signed-in bookkeeper can start books and create stock accounts only with
         );
 
         // Put account: a new code, with an owner-entered kind and name.
-        const put = await form.run(f.company, ACCOUNT_PUT_ACTION, {
-          code: '1330',
-          kind: 'inventory_asset',
-          label: 'Goods in transit',
-          active: 'yes',
-          prior_label: '',
-          prior_active: '',
-        });
+        const put = await form.run(f.company, ACCOUNT_PUT_ACTION, addAccount);
         done(put.confirmed, 'put account');
         const afterPut = await storedBooks(pool, realm, f.company);
         const added = afterPut.accounts.find((a) => a.account_code === '1330');
