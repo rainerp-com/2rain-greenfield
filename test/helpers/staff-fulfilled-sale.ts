@@ -89,7 +89,7 @@ export async function grantStock(
 export async function staffFulfilledSale(
   f: BrowserStaffFixture,
   opening: 'installed' | 'owner',
-  amount: 'Quote' | 'Charge',
+  amountLabel: 'Quote' | 'Charge',
   observation: Pick<TestContext, 'diagnostic'>,
 ) {
   const session = await planningSession(f);
@@ -120,7 +120,7 @@ export async function staffFulfilledSale(
   // Same two editable money columns. The selected one must supply CAD
   // 33.06 all the way to the journal. The other would bill CAD 1.23.
   const prices =
-    amount === 'Quote'
+    amountLabel === 'Quote'
       ? { quote: '33.06', charge: '1.23' }
       : { quote: '1.23', charge: '33.06' };
   const started = performance.now();
@@ -142,7 +142,7 @@ export async function staffFulfilledSale(
     previewColumn2: 'Charge',
     previewFormat2: 'money',
     previewInvoice: 'Customer bill',
-    previewInvoiceAmount: amount,
+    previewInvoiceAmount: amountLabel,
     previewInvoicePrefix: 'CB',
   });
   const proposal = await visit(builder, form);
@@ -150,7 +150,10 @@ export async function staffFulfilledSale(
   form.set('previewSave', field(proposal.html, 'previewSave'));
   const changedLimit = async () => {
     const other = new URLSearchParams(form);
-    other.set('previewInvoiceAmount', amount === 'Charge' ? 'Quote' : 'Charge');
+    other.set(
+      'previewInvoiceAmount',
+      amountLabel === 'Charge' ? 'Quote' : 'Charge',
+    );
     assert.equal(
       (await visit(builder, other)).status,
       409,
@@ -188,7 +191,7 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
   );
   assert.equal(decisionTerms.rowCount, 1);
   const terms = decisionTerms.rows[0].terms;
-  const submitted = performance.now();
+  const submittedAt = performance.now();
   const decision = await review.approve(terms.preparation, actor.principalId);
   assert.notEqual(decision.approver, actor.principalId);
   assert.equal((await review.activate(patch)).status, 'activated');
@@ -205,15 +208,15 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
   assert.ok(target.kind === 'bill');
   assert.equal(
     target.lines.amountFieldId,
-    ns + 'field.' + local + '_lines_' + amount.toLowerCase(),
+    ns + 'field.' + local + '_lines_' + amountLabel.toLowerCase(),
     'the published invoice used another money column',
   );
   // Diagnostics only. Runner load varies, so elapsed time is never a gate.
   observation.diagnostic(
     JSON.stringify({
-      invoiceAmount: amount,
-      previewThroughSubmissionMs: Math.round(submitted - started),
-      approvalThroughPublicationMs: Math.round(published - submitted),
+      invoiceAmount: amountLabel,
+      previewThroughSubmissionMs: Math.round(submittedAt - started),
+      approvalThroughPublicationMs: Math.round(published - submittedAt),
     }),
   );
   assert.deepEqual(
