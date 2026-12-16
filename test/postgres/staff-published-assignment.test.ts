@@ -37,7 +37,9 @@ import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/seman
 // between the verified grant and the verified revocation.
 //
 // BUILDER-STAFF-ASSIGNED-WRITE-1: an invited member must be able to
-// create an order of the newly published type, using an existing customer.
+// create both kinds of order against existing parties. Opening either
+// order must leave physical inventory unchanged. Stock list access is separate
+// from reading these two order types and remains an open issue.
 // The operator still supplies initial owner eligibility. The member receives
 // the published role only through the verified assignment above.
 
@@ -77,53 +79,81 @@ async function signIn(page: Page, f: BrowserStaffFixture) {
   );
 }
 
-/** The owner-built issue plan of `staffFulfilledSale`, published only. */
+/** Publish both directions before choosing the company role version. */
 async function publishStockAction(f: BrowserStaffFixture) {
   const session = await planningSession(f);
   const { pool, review, handle, visit, builder, tenantId, environmentId } =
     session;
   const stock = deriveLineStockIds(ns + 'entity.custom_dispatch_orders_lines');
-  const before = await session.active();
-  const form = new URLSearchParams({
-    _csrf: csrf(handle),
-    previewBase: field((await visit(builder)).html, 'previewBase'),
-    previewLabel: 'Dispatch orders',
-    previewHeaderLink: ns + 'entity.party',
-    previewHeaderLinkLabel: 'Customer',
-    previewLink: ns + 'entity.item',
-    previewLinkLabel: 'Product',
-    previewLines: 'Entries',
-    previewValue: 'Requested',
-    previewType: 'exactDecimal',
-    previewStock: 'demandAndTakeWithCost',
-  });
-  const proposal = await visit(builder, form);
-  assert.equal(proposal.status, 200, 'expected an issue proposal');
-  form.set('previewSave', field(proposal.html, 'previewSave'));
-  const saved = await visit(builder, form);
-  assert.equal(saved.status, 200, 'expected a saved plan');
-  form.delete('previewSave');
-  const token = field(saved.html, 'previewReview');
-  form.set('previewReview', token);
-  const sent = await visit(builder, form);
-  assert.match(sent.html, /Sent for review/u);
-  const patch = token.split('.')[0]!;
-  const terms = (
-    await pool.query(
-      `SELECT north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS terms
+  const publish = async (settings: Record<string, string>) => {
+    const before = await session.active();
+    const form = new URLSearchParams({
+      _csrf: csrf(handle),
+      previewBase: field((await visit(builder)).html, 'previewBase'),
+      previewHeaderLink: ns + 'entity.party',
+      previewLink: ns + 'entity.item',
+      previewLinkLabel: 'Product',
+      previewLines: 'Entries',
+      previewValue: 'Requested',
+      previewType: 'exactDecimal',
+      ...settings,
+    });
+    const proposal = await visit(builder, form);
+    assert.equal(proposal.status, 200, 'expected a stock proposal');
+    form.set('previewSave', field(proposal.html, 'previewSave'));
+    const saved = await visit(builder, form);
+    assert.equal(saved.status, 200, 'expected a saved plan');
+    form.delete('previewSave');
+    const token = field(saved.html, 'previewReview');
+    form.set('previewReview', token);
+    const sent = await visit(builder, form);
+    assert.ok(sent.html.includes('Sent for review'));
+    const patch = token.split('.')[0]!;
+    const terms = (
+      await pool.query(
+        `SELECT north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS terms
          FROM platform.release_activation_preparations
         WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
-      [tenantId, environmentId, patch],
-    )
-  ).rows[0].terms;
-  await review!.approve(terms.preparation, session.actor.principalId);
-  assert.equal((await review!.activate(patch)).status, 'activated');
-  const live = await session.active();
-  assert.notEqual(live.release, before.release);
+        [tenantId, environmentId, patch],
+      )
+    ).rows[0].terms;
+    await review!.approve(terms.preparation, session.actor.principalId);
+    assert.equal((await review!.activate(patch)).status, 'activated');
+    const live = await session.active();
+    assert.notEqual(live.release, before.release);
+    return live;
+  };
+  const outbound = await publish({
+    previewLabel: 'Dispatch orders',
+    previewHeaderLinkLabel: 'Customer',
+    previewStock: 'demandAndTakeWithCost',
+  });
   assert.deepEqual(
-    live.flows.map((flow) => flow.settledStockOperationId),
+    outbound.flows.map((flow) => flow.settledStockOperationId),
     [stock.takeOperationId],
-    'the issue action is not in the serving release',
+  );
+  const live = await publish({
+    previewLabel: 'Source requests',
+    previewHeaderLinkLabel: 'Supplier',
+    previewStock: 'supply',
+    previewColumn1: 'Unit',
+    previewFormat1: 'shortCode',
+    previewColumn2: 'Unit rate',
+    previewFormat2: 'exactDecimal',
+    previewColumn3: 'Amount',
+    previewFormat3: 'money',
+  });
+  const supply = live.flows.find(
+    (flow) =>
+      flow.quantityFieldId ===
+      ns + 'field.custom_source_requests_lines_requested',
+  );
+  assert.ok(supply && supply.direction === 'supply');
+  assert.deepEqual(supply.states, [ns + 'state.custom_source_requests_open']);
+  assert.deepEqual(
+    live.flows,
+    [...outbound.flows, supply],
+    'publishing supply must keep the demand plan',
   );
   // The owner creates the customer. A company role need not include
   // authority to create a new shared customer for an employee to use one.
@@ -132,8 +162,19 @@ async function publishStockAction(f: BrowserStaffFixture) {
     number: 'C-01',
     name: 'Customer A',
   });
+  const supplier = await create('party', {
+    number: 'S-01',
+    name: 'Supplier A',
+  });
   const item = await createMaterial(f, handle);
-  return { stock, live, owner: session.actor.principalId, customer, item };
+  return {
+    stock,
+    live,
+    owner: session.actor.principalId,
+    customer,
+    supplier,
+    item,
+  };
 }
 
 test('a signed-in owner without grant authority cannot assign the role that covers a published stock action', async () => {
@@ -158,7 +199,7 @@ test('a signed-in owner without grant authority cannot assign the role that cove
         await enroll(ownerPage, f, f.invitation);
         await signIn(ownerPage, f);
 
-        const { stock, live, owner, customer, item } =
+        const { stock, live, owner, customer, supplier, item } =
           await publishStockAction(f);
         const issuePair = [stock.issuePermissionId, stock.slipEntityId];
         const admin = (
@@ -345,61 +386,181 @@ test('a signed-in owner without grant authority cannot assign the role that cove
           ).rows.map((row) => row.role);
         assert.deepEqual(await available(), ['ineligible', 'ineligible']);
 
-        // Exercise the same order create used by the sale workflow without
-        // inserting grants for the new type. Each attempt uses a fresh ID.
-        const order = 'custom_dispatch_orders';
-        const entity = ns + 'entity.' + order;
-        const permission = ns + 'permission.' + order + '_create';
-        assert.equal(
-          admin[0]!.grants.filter(
-            ([p, res]) => p === permission && res === entity,
-          ).length,
-          1,
-        );
+        // One verified role, one pre-existing item and two independent
+        // designs. Exercise the same member session across all decisions.
         const memberCommands = await staffStockCommands(f, memberSession.value);
-        const createOrder = () =>
-          memberCommands.create(
-            order,
-            { name: 'Assigned order' },
-            { location: f.locationId, customer },
+        const prepareOrder = async (
+          order: string,
+          relation: string,
+          party: string,
+          header: Record<string, string>,
+          values: Record<string, string> & { requested: string },
+        ) => {
+          const entity = ns + 'entity.' + order;
+          const permission = ns + 'permission.' + order + '_create';
+          assert.equal(
+            admin[0]!.grants.filter(
+              ([p, res]) => p === permission && res === entity,
+            ).length,
+            1,
           );
-        const customerColumn = physicalNameFor(
-          'column',
-          ns + 'relation.' + order + '_customer/target-record-id',
-        );
-        const stateColumn = physicalNameFor(
-          'column',
-          ns + 'derived_state_field.machine.' + order,
-        );
-        const stored = async () =>
-          (
-            await pool.query<{
-              record_id: string;
-              revision: string;
-              legal_entity_id: string;
-              customer: string | null;
-              state: string;
-            }>(
-              `SELECT record_id::text, revision::text, legal_entity_id::text, ${customerColumn} AS customer, ${stateColumn} AS state
+
+          const createOrder = () =>
+            memberCommands.create(
+              order,
+              { name: 'Assigned order', ...header },
+              { location: f.locationId, [relation]: party },
+            );
+          const partyColumn = physicalNameFor(
+            'column',
+            ns + 'relation.' + order + '_' + relation + '/target-record-id',
+          );
+          const stateColumn = physicalNameFor(
+            'column',
+            ns + 'derived_state_field.machine.' + order,
+          );
+          const stored = async () =>
+            (
+              await pool.query<{
+                record_id: string;
+                revision: string;
+                legal_entity_id: string;
+                party: string | null;
+                state: string;
+              }>(
+                `SELECT record_id::text, revision::text, legal_entity_id::text, ${partyColumn} AS party, ${stateColumn} AS state
                FROM north_star_module.${physicalNameFor('table', entity)}
               WHERE tenant_id=$1 AND environment_id=$2 ORDER BY record_id`,
-              [tenantId, environmentId],
-            )
-          ).rows;
-        const denied = {
-          code: 'SEMANTIC_OPERATION_POLICY_DENIED',
-          operationId: ns + 'operation.' + order + '_create',
-          pinnedReleaseId: live.release,
-        };
-        // Compare with all existing rows, including any already archived.
-        const baseline = await stored();
-        await assert.rejects(
-          createOrder(),
-          denied,
-          'the member created an order before assignment',
-        );
-        assert.deepEqual(await stored(), baseline);
+                [tenantId, environmentId],
+              )
+            ).rows;
+          const denied = {
+            code: 'SEMANTIC_OPERATION_POLICY_DENIED',
+            operationId: ns + 'operation.' + order + '_create',
+            pinnedReleaseId: live.release,
+          };
+          // Compare with all existing rows, including any already archived.
+          const baseline = await stored();
+          await assert.rejects(
+            createOrder(),
+            denied,
+            'the member created an order before assignment',
+          );
+          assert.deepEqual(await stored(), baseline);
 
+          return async function openAssignedOrder() {
+            const assigned = await createOrder();
+            const expected = (revision: string, state: string) =>
+              [
+                ...baseline,
+                {
+                  record_id: assigned,
+                  revision,
+                  legal_entity_id: f.company,
+                  party,
+                  state: ns + 'state.' + order + '_' + state,
+                },
+              ].sort((a, b) => a.record_id.localeCompare(b.record_id));
+            assert.deepEqual(
+              await stored(),
+              expected('1', 'draft'),
+              'the assigned member left no stored order',
+            );
+            const readBack = await signedIn.entry.run({}, (view) => {
+              assert.equal(view.principalId, subject);
+              assert.equal(view.release.releaseId, live.release);
+              return signedIn.queryGateway.invoke(view, {
+                schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                queryId: ns + 'query.' + order + '_get',
+                arguments: {
+                  recordId: assigned,
+                  [ns + 'parameter.' + order + '_get_legal_entity_scope']:
+                    f.company,
+                },
+              });
+            });
+            assert.equal(readBack.outcome, 'exact');
+            assert.deepEqual(
+              readBack.records.map((record) => [
+                record.recordId,
+                record.revision,
+                record.values[ns + 'field.' + order + '_name'],
+              ]),
+              [[assigned, 1, 'Assigned order']],
+            );
+
+            // The member adds a product and opens the order before revocation.
+            const line = await memberCommands.create(
+              order + '_lines',
+              { description: 'Pieces', line_number: '1', ...values },
+              { parent: assigned, product: item },
+            );
+            await memberCommands.invoke(order + '_action_open', {
+              recordId: assigned,
+              expectedRevision: 1,
+            });
+            assert.deepEqual(await stored(), expected('2', 'open'));
+            const lines = entity + '_lines';
+            const link = (name: string) =>
+              physicalNameFor(
+                'column',
+                ns +
+                  'relation.' +
+                  order +
+                  '_lines_' +
+                  name +
+                  '/target-record-id',
+              );
+            const amount = physicalNameFor(
+              'column',
+              ns + 'field.' + order + '_lines_requested',
+            );
+            assert.deepEqual(
+              (
+                await pool.query(
+                  `SELECT ${link('parent')} AS parent, ${link('product')} AS product, trim_scale(${amount})::text AS requested
+             FROM north_star_module.${physicalNameFor('table', lines)}
+             WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4 AND archived_at IS NULL`,
+                  [tenantId, environmentId, f.company, line],
+                )
+              ).rows,
+              [
+                {
+                  parent: assigned,
+                  product: item,
+                  requested: values.requested,
+                },
+              ],
+            );
+
+            return async function checkRevoked() {
+              await assert.rejects(
+                createOrder(),
+                denied,
+                'the member created an order after revocation',
+              );
+              assert.deepEqual(
+                await stored(),
+                expected('2', 'open'),
+                'a denied write changed the stored orders',
+              );
+            };
+          };
+        };
+        const sell = await prepareOrder(
+          'custom_dispatch_orders',
+          'customer',
+          customer,
+          {},
+          { requested: '6' },
+        );
+        const buy = await prepareOrder(
+          'custom_source_requests',
+          'supplier',
+          supplier,
+          { currency: 'CAD' },
+          { requested: '10', unit: 'EA', unit_rate: '3', amount: '30' },
+        );
         // The owner decides on the decisions page and confirms with the
         // owner's passkey; the verifier login then applies the proof.
         const verifier = new pg.Pool({
@@ -476,78 +637,26 @@ test('a signed-in owner without grant authority cannot assign the role that cove
             'the verified grant did not make the published action available',
           );
 
-          const assigned = await createOrder();
-          const expected = (revision: string, state: string) =>
-            [
-              ...baseline,
-              {
-                record_id: assigned,
-                revision,
-                legal_entity_id: f.company,
-                customer,
-                state: ns + 'state.' + order + '_' + state,
-              },
-            ].sort((a, b) => a.record_id.localeCompare(b.record_id));
-          assert.deepEqual(
-            await stored(),
-            expected('1', 'draft'),
-            'the assigned member left no stored order',
-          );
-          const readBack = await signedIn.entry.run({}, (view) => {
-            assert.equal(view.principalId, subject);
-            assert.equal(view.release.releaseId, live.release);
-            return signedIn.queryGateway.invoke(view, {
-              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-              queryId: ns + 'query.' + order + '_get',
-              arguments: {
-                recordId: assigned,
-                [ns + 'parameter.' + order + '_get_legal_entity_scope']:
-                  f.company,
-              },
-            });
-          });
-          assert.equal(readBack.outcome, 'exact');
-          assert.deepEqual(
-            readBack.records.map((record) => [
-              record.recordId,
-              record.revision,
-              record.values[ns + 'field.' + order + '_name'],
-            ]),
-            [[assigned, 1, 'Assigned order']],
-          );
-
-          // The member adds a product and opens the order before revocation.
-          const line = await memberCommands.create(
-            order + '_lines',
-            { description: 'Six pieces', line_number: '1', requested: '6' },
-            { parent: assigned, product: item },
-          );
-          await memberCommands.invoke(order + '_action_open', {
-            recordId: assigned,
-            expectedRevision: 1,
-          });
-          assert.deepEqual(await stored(), expected('2', 'open'));
-          const lines = entity + '_lines';
-          const link = (name: string) =>
-            physicalNameFor(
-              'column',
-              ns + 'relation.' + order + '_lines_' + name + '/target-record-id',
+          // Opening an order is a commitment, not a receipt or an issue.
+          // Check directly against the movement journal, independently of
+          // the employee's permission to see aggregate stock figures.
+          const checkNoMovements = async () => {
+            const effects = await pool.query(
+              `SELECT movement_id FROM platform.inventory_movement_facts
+               WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3 AND item_id=$4`,
+              [tenantId, environmentId, f.company, item],
             );
-          const amount = physicalNameFor(
-            'column',
-            ns + 'field.' + order + '_lines_requested',
-          );
-          assert.deepEqual(
-            (
-              await pool.query(
-                `SELECT ${link('parent')} AS parent, ${link('product')} AS product, trim_scale(${amount})::text AS requested
-             FROM north_star_module.${physicalNameFor('table', lines)}
-             WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4 AND archived_at IS NULL`,
-                [tenantId, environmentId, f.company, line],
-              )
-            ).rows,
-            [{ parent: assigned, product: item, requested: '6' }],
-          );
+            assert.deepEqual(
+              effects.rows,
+              [],
+              'unexpected movement for the ordered item',
+            );
+          };
+          await checkNoMovements();
+          const denyPurchase = await buy();
+          await checkNoMovements();
+          const denySale = await sell();
+          await checkNoMovements();
 
           const revoked = await decide(() => fill('revoke'));
           assert.deepEqual(await available(), ['eligible', 'eligible']);
@@ -563,16 +672,9 @@ test('a signed-in owner without grant authority cannot assign the role that cove
             ['ineligible', 'ineligible'],
             'the verified revocation left the published action available',
           );
-          await assert.rejects(
-            createOrder(),
-            denied,
-            'the member created an order after revocation',
-          );
-          assert.deepEqual(
-            await stored(),
-            expected('2', 'open'),
-            'a denied write changed the stored orders',
-          );
+          await denySale();
+          await denyPurchase();
+          await checkNoMovements();
         } finally {
           await verifier.end();
         }
