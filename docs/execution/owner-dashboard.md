@@ -31,7 +31,11 @@ The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 r
 
 ## Recent results
 
-**[A signed-in author saved a refund design exactly once](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49712342695/job/153135838272).** The staff service rebuilt the design from the published customer receipt type and checked the preview before saving. A retry reused the same draft. Changed choices and revoked permissions prevented a save. The screen, approval, publishing and actual payout still need testing.
+**[The refund form saved a draft for a signed-in author](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49718209505/job/153157575916).** A branch test submitted the form to the server and checked the saved draft in PostgreSQL. A retry reused the same draft. Browser interaction, approval, publishing and payment remain unverified.
+
+**[An owner published a supplier bill type against a priced receipt](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49714483480/job/153144320425).** A branch test checked two lines worth CAD 8 and CAD 12. It rejected a repeat claim on the same receipt and rolled back the test transaction. Approval and posting to the ledger are still open.
+
+**[A signed-in author saved a refund design exactly once](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49712342695/job/153135838272).** The staff service rebuilt the design from the published customer receipt type and checked the preview before saving. A retry reused the same draft. Changed choices and revoked permissions prevented a save. This earlier test covered the staff service only.
 
 **[The account check distinguished an empty setup from a configured company](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49713582191/job/153140711441).** A PostgreSQL branch test compared the stock asset and clearing accounts with their stored roles and currency information. It rejected a different company’s mappings. The test used a privileged setup connection. Staff still need a way to complete that setup.
 
