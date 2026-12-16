@@ -1,6 +1,6 @@
 # Can an owner build the ERP from reusable blocks?
 
-**15 December 2026 · Engineering snapshot** · [Main at bf741045a](https://github.com/rainerp-com/2rain-greenfield/tree/bf741045a6459353940bfcf57dc6ff4b2af27867) · [Order and refund setup](https://github.com/rainerp-com/2rain-greenfield/pull/324) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49701016432)
+**16 December 2026 · Engineering snapshot** · [Main at 3527a3fb3](https://github.com/rainerp-com/2rain-greenfield/tree/3527a3fb33c70e83279dd0413bbc857353558901) · [Supplier bill and payment setup](https://github.com/rainerp-com/2rain-greenfield/pull/325) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49722950834)
 
 **0 of 2 commercial cycles complete from blank.** A signed-in owner has now [designed both sides in one company](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49478627827/job/152316891705). In that test, staff received ten units at CAD 2.50 each, shipped six, collected CAD 33.06 and reversed the sale after both returns. The test supplied permissions, accounts and a second approver.
 
@@ -30,6 +30,14 @@ The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 r
 | Documents and reports | Change the rental signature wording, configure a template or define a report. |
 
 ## Recent results
+
+[Why the second workflow should be cheaper and how we will measure it](program-reviews/2026-12-16-reuse-and-delivery.md)
+
+**[A signed-in author submitted a saved refund design for review](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49725561577/job/153179254131).** A retry kept the same review attached to the same draft. [Three checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49725568048) confirmed that saving and submitting are separate decisions. Approval, activation and paying a customer remain open.
+
+**[The account preview offered both active inventory accounts](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49725272682/job/153178274142).** It excluded an inactive account, chose no default and kept an existing assignment fixed. This is an internal branch test. A signed-in owner still needs a way to make the selection.
+
+**[Supplier bill setup merged](https://github.com/rainerp-com/2rain-greenfield/pull/325).** Staff can see receipt costs, an owner can define a linked payment and a private test can stage the allocation. Posting the approved bill and clearing the receipt together remains open.
 
 **[The stock setup check caught a missing permission](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49720159624/job/153161621669).** In a signed-in branch test, removing the permission to issue stock blocked that action. Reads and returns kept their previous permissions. Restoring the grant made the action eligible again. The test changed the grant directly. Owner setup through the staff screen is still open.
 
