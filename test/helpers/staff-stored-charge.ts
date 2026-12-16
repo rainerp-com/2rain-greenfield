@@ -46,6 +46,12 @@ export function stockBillInitial() {
     target: 'northstar.app:entity.custom_arrivals_lines',
     product: 'northstar.app:entity.item',
     prefix: 'SB',
+    comparison: {
+      orderAccountRelationId:
+        'northstar.app:relation.custom_source_requests_supplier',
+      orderUnitPriceFieldId:
+        'northstar.app:field.custom_source_requests_lines_unit_rate',
+    },
   });
   assert.ok(draft);
   const proposal = preparePatchForRecording(draft);

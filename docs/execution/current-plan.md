@@ -12,17 +12,15 @@ preview, review and release process. A different person approves publication.
 No tenant scripts with posting or approval authority. Keep industry names in
 examples. Freeze the six existing AI authoring exceptions.
 
-**December 16 update.** [PR #327](https://github.com/rainerp-com/2rain-greenfield/pull/327)
-merged at `850637258` with [queue verification](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49779796683).
-A [second payout configuration](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49782376404)
-settled and reversed a deposit while keeping an adjacent receipt intact.
-A signed-in author [confirmed a saved proposal](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49793794282/job/153408016904)
-through Customize by entering the same choices. Direct submission by ID stays
-closed. A separate test approver activated the change. The stock bill branch
-[refused another supplier and a different unit](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49798819317). Hold it
-out of integration until it checks the independently saved price and order
-currency under lock as well as the receipt share.
-The pilot still needs an authorized first grantor and independent approval.
+**December 16 update.** [PR #328](https://github.com/rainerp-com/2rain-greenfield/pull/328) merged at `46b45ec01` with [queue verification](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49814564041).
+A customer payout can draw on a deposit or receipt. An author can confirm the
+same guided proposal in Customize and send it for independent review.
+On the next branch, [the form opens with the saved choices](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49811113497/job/153468314046).
+A [provisioned owner](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49818974277/job/153496002360) granted and revoked a newly
+published action. The first grantor still needs operator setup.
+[Approved stock bill issue](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49815354442/job/153483218007) cleared CAD 20 once.
+Next prove a forced rollback after allocation through that operation, connect the
+matching void, then pay the bill and undo payment through settlement.
 
 1. **Unblock purchase first.** Issue a matched bill through the existing open-item
    operation. Recheck the approved draft and remaining receipt amounts under lock.
