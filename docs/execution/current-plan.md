@@ -36,9 +36,12 @@ receipt stayed posted and the invoice reversed. No new engine code was needed.
 The credit limit was checked at allocation. A check before payout remains open.
 [The staff books test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49853549526/job/153619285429) found a separate setup constraint.
 The owner held the published actions but lacked the ledger configuration grant.
-Starting the books and creating the three accounts all refused. Preserve that
-refusal. Prove the supported steps with an explicitly provisioned bookkeeper.
-Do not count that fixture as self-service setup.
+Starting the books and creating the three accounts all refused. On the follow-up branch,
+[a provisioned bookkeeper](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49858473315/job/153638309346) started the books and created
+three accounts through published operations. The other company and revoked
+membership both refused. Next use those account IDs throughout both commercial
+cycles. Keep role provisioning and privileged stock designation separate from
+the verified setup actions. Neither is self-service yet.
 
 1. **Unblock purchase first.** Issue a matched bill through the existing open-item
    operation. Recheck the approved draft and remaining receipt amounts under lock.
