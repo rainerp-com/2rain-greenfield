@@ -32,6 +32,7 @@ import {
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { planPostingSetup } from '../../packages/customization/src/published-posting-requirements.js';
 import { readPublishedStockBooksFacts } from '../../packages/postgres-provider/src/published-stock-books-facts.js';
+import { previewStockBooksChoices } from '../../packages/postgres-provider/src/published-stock-books-choices.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
@@ -362,6 +363,103 @@ async function checkStockRoutes(
             'northstar.ledger:role.inventory_asset',
           ],
       stage + ': unexpected stored stock accounts',
+    );
+    // BUILDER-BOOKS-CHOICES-1: the owner's account choices for each slot the
+    // published operation needs, against this company's own active accounts.
+    const activeByRole = async (roleId: string) =>
+      (
+        await db.query<{ id: string; company: string; role: string }>(
+          `SELECT account_id AS id,company_id AS company,kind_role_id AS role
+             FROM platform.ledger_accounts
+            WHERE (tenant_id,environment_id,company_id)=($1,$2,$3) AND active AND kind_role_id=$4
+            ORDER BY account_id`,
+          [...scope, roleId],
+        )
+      ).rows;
+    for (const operationId of [
+      stock.issueOperationId,
+      stock.returnOperationId,
+    ]) {
+      const choices = await previewStockBooksChoices(db, {
+        companyId: COMPANY,
+        releaseId: release,
+        operationId,
+      });
+      assert.ok(choices.kind === 'preview', JSON.stringify(choices));
+      assert.deepEqual(
+        choices.slots.map((x) => x.slot),
+        ['inventoryAsset', 'receiptClearing', 'costOfSales'],
+        stage + ': choices did not follow the planned slots',
+      );
+      for (const slot of choices.slots) {
+        const active = await activeByRole(slot.roleId);
+        const offered = [
+          ...slot.eligible,
+          ...slot.blocked.map((b) => b.candidate),
+        ];
+        assert.ok(
+          offered.every(
+            (c) => c.companyId === COMPANY && c.roleId === slot.roleId,
+          ),
+          stage + ': a choice crossed company or role',
+        );
+        if (stage === 'unset') {
+          // Nothing is mapped: every active account of the slot's role is
+          // offered, and this company has none, so the slot is truthfully empty.
+          assert.deepEqual(
+            [
+              slot.state,
+              slot.accountId,
+              offered.map((c) => c.accountId).sort(),
+            ],
+            [
+              active.length ? 'choose' : 'noEligibleAccount',
+              null,
+              active.map((a) => a.id),
+            ],
+            stage +
+              ': ' +
+              slot.slot +
+              ' choices differed from the active accounts',
+          );
+          assert.equal(
+            slot.waitsFor,
+            slot.slot === 'costOfSales' ? 'stock_enrol_company' : null,
+            'cost of sales did not wait for enrolment',
+          );
+        } else {
+          // The mapping fills the slot: it stays fixed and offers nothing.
+          const mapped = stored.get(slot.roleId);
+          assert.deepEqual(
+            [
+              slot.state,
+              slot.accountId,
+              offered,
+              active.find((a) => a.id === mapped),
+            ],
+            [
+              'fixed',
+              mapped,
+              [],
+              { id: mapped, company: COMPANY, role: slot.roleId },
+            ],
+            stage +
+              ': ' +
+              slot.slot +
+              ' did not stay fixed on its stored account',
+          );
+        }
+      }
+    }
+    const notPosting = await previewStockBooksChoices(db, {
+      companyId: COMPANY,
+      releaseId: release,
+      operationId: ns + 'operation.' + source + '_action_open',
+    });
+    assert.deepEqual(
+      [notPosting.kind, notPosting.kind === 'unsupported' && notPosting.reason],
+      ['unsupported', 'noStockOrDocumentBinding'],
+      'an operation that posts no stock offered account choices',
     );
     if (stage !== 'returned') return;
     // Another release cannot borrow these routes: its own read finds none,
