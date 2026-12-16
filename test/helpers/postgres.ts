@@ -68,6 +68,38 @@ export interface EphemeralPostgresOptions {
 export const LINEAGE_INSTALL_VOLUME: Readonly<EphemeralPostgresOptions> =
   Object.freeze({ dataSizeMegabytes: 1024 });
 
+/**
+ * If Docker Hub throttles a pull before the container exists, the public
+ * mirror can supply the exact same digest. Keep the container arguments,
+ * guardian and all readiness checks. Never retry a database or runtime error.
+ */
+export async function startTestPostgres(
+  options: readonly string[],
+  command: readonly string[] = [],
+  runDocker: DockerRunner = docker,
+): Promise<void> {
+  const start = (image: string) =>
+    runDocker(['run', ...options, image, ...command]);
+  try {
+    await start(postgresTestImage);
+  } catch (error) {
+    const cause = error instanceof Error ? error.cause : undefined;
+    const stderr =
+      cause && typeof cause === 'object' && 'stderr' in cause
+        ? cause.stderr
+        : undefined;
+    if (
+      typeof stderr !== 'string' ||
+      !stderr.includes(`Unable to find image '${postgresTestImage}' locally`) ||
+      !/docker: Error response from daemon: [^\n]*toomanyrequests:/iu.test(
+        stderr,
+      )
+    )
+      throw error;
+    await start('mirror.gcr.io/library/' + postgresTestImage);
+  }
+}
+
 export async function withEphemeralPostgres<T>(
   label: string,
   run: (database: EphemeralPostgres) => Promise<T>,
@@ -94,29 +126,29 @@ export async function withEphemeralPostgres<T>(
         readonly ok: false;
       };
   try {
-    await docker([
-      'run',
-      '--detach',
-      '--rm',
-      '--name',
-      containerName,
-      '--label',
-      'north-star.ephemeral-postgres=true',
-      '--label',
-      `north-star.owner-pid=${process.pid}`,
-      '--publish',
-      '127.0.0.1::5432',
-      '--tmpfs',
-      `/var/lib/postgresql/data:rw,noexec,nosuid,size=${String(dataSizeMegabytes)}m`,
-      '--env',
-      'POSTGRES_HOST_AUTH_METHOD=trust',
-      '--env',
-      'POSTGRES_INITDB_ARGS=--no-sync',
-      postgresTestImage,
-      ...(trackStatements
+    await startTestPostgres(
+      [
+        '--detach',
+        '--rm',
+        '--name',
+        containerName,
+        '--label',
+        'north-star.ephemeral-postgres=true',
+        '--label',
+        `north-star.owner-pid=${process.pid}`,
+        '--publish',
+        '127.0.0.1::5432',
+        '--tmpfs',
+        `/var/lib/postgresql/data:rw,noexec,nosuid,size=${String(dataSizeMegabytes)}m`,
+        '--env',
+        'POSTGRES_HOST_AUTH_METHOD=trust',
+        '--env',
+        'POSTGRES_INITDB_ARGS=--no-sync',
+      ],
+      trackStatements
         ? ['-c', 'shared_preload_libraries=pg_stat_statements']
-        : []),
-    ]);
+        : [],
+    );
     started = true;
 
     const { stdout } = await docker(['port', containerName, '5432/tcp']);

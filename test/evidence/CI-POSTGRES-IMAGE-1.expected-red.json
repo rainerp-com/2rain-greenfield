@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "CI-POSTGRES-IMAGE-1",
+  "entries": [
+    {
+      "name": "postgres-mirror-digest",
+      "claim": "The mirror must run the pinned digest.",
+      "file": "test/helpers/postgres.ts",
+      "original": "await start('mirror.gcr.io/library/' + postgresTestImage);",
+      "replacement": "await start('mirror.gcr.io/library/postgres:16');",
+      "test": {
+        "files": ["test/architecture/dependency-boundaries.test.ts"],
+        "namePattern": "PostgreSQL image fallback preserves the digest and command only for a throttled missing pull"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/dependency-boundaries.test.ts",
+          "name": "PostgreSQL image fallback preserves the digest and command only for a throttled missing pull",
+          "expected": "mirror must preserve the image digest and database command"
+        }
+      ]
+    },
+    {
+      "name": "postgres-mirror-pull-only",
+      "claim": "A throttle without a missing image cannot retry a database startup.",
+      "file": "test/helpers/postgres.ts",
+      "original": "!stderr.includes(`Unable to find image '${postgresTestImage}' locally`) ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/architecture/dependency-boundaries.test.ts"],
+        "namePattern": "PostgreSQL image fallback preserves the digest and command only for a throttled missing pull"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/dependency-boundaries.test.ts",
+          "name": "PostgreSQL image fallback preserves the digest and command only for a throttled missing pull",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}
