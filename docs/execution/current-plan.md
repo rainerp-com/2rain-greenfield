@@ -53,7 +53,10 @@ three accounts through published operations. The other company and revoked
 membership both refused. The posted [sale and return](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49859737671) and
 [purchase and supplier payment](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49861445913) then used accounts created with those commands.
 [Both bills and payment](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49863568309) used the new payable account. The payment also used
-the new cash account. Verify the signed-in company forms next. Keep the
+the new cash account. The [signed-in company forms](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49870284504/job/153678546246)
+changed an existing start date and created an account. Both tasks refused
+without the scoped grant. Repeating each confirmed form preserved the stored
+result and approval count. Next test the very first books start. Keep the
 fixture role, first grantor and stock designation visible as operator steps.
 
 1. **Unblock purchase first.** Issue a matched bill through the existing open-item
