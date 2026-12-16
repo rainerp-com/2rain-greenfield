@@ -320,6 +320,23 @@ test('a void plan refuses altered terms in the stored issue', () => {
     /RECEIPT_REVERSAL_DISPOSITION_MISMATCH/u,
     'accepted another grant',
   );
+  // The target and journal are untouched: only the stored rows name another bill.
+  refuses(
+    (h) => ({
+      ...h,
+      claims: h.claims.map((c) => ({ ...c, recordId: 'other' })),
+    }),
+    /RECEIPT_REVERSAL_IDENTITY_CHANGED/u,
+    'accepted an issue claim for another bill',
+  );
+  refuses(
+    (h) => ({
+      ...h,
+      dispositions: h.dispositions.map((d) => ({ ...d, entityId: 'other' })),
+    }),
+    /RECEIPT_REVERSAL_IDENTITY_CHANGED/u,
+    'accepted a posting of another record type',
+  );
   refuses(
     (h) => ({ ...h, target: { ...h.target, recordId: 'other' } }),
     /RECEIPT_REVERSAL_IDENTITY_CHANGED/u,

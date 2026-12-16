@@ -271,6 +271,60 @@
           "expected": "accepted a stale approved plan"
         }
       ]
+    },
+    {
+      "name": "reversal-same-record",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "Every stored claim and disposition names the target bill.",
+      "original": "row.entityId === entityId && row.recordId === recordId;",
+      "replacement": "true;",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses altered terms in the stored issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses altered terms in the stored issue",
+          "expected": "accepted an issue claim for another bill"
+        }
+      ]
+    },
+    {
+      "name": "reversal-disposition-grant",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "The posting disposition belongs to the issue claim grant.",
+      "original": "disposition.grantId !== claim.grantId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses altered terms in the stored issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses altered terms in the stored issue",
+          "expected": "accepted another grant"
+        }
+      ]
+    },
+    {
+      "name": "reversal-journal-entry",
+      "file": "packages/postgres-provider/src/receipt-issue-reversal.ts",
+      "claim": "The mirrored journal is the entry the disposition names.",
+      "original": "journal.entryId !== disposition.entryId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/receipt-issue-reversal.test.ts"],
+        "namePattern": "a void plan refuses altered terms in the stored issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/receipt-issue-reversal.test.ts",
+          "name": "a void plan refuses altered terms in the stored issue",
+          "expected": "accepted a journal with another entryId"
+        }
+      ]
     }
   ]
 }
