@@ -47,6 +47,9 @@ export type StaffRefundResult =
       readonly status: 'ready' | 'invalid';
       readonly entityLabel: string;
       readonly choices: readonly StaffRefundCredit[];
+      /** BUILDER-SHARED-REOPEN-1: the author's own saved refund, rebuilt
+       * and previewable now; choices to fill in, never a token or patch. */
+      readonly saved?: StaffRefundChoice;
     }
   | {
       readonly status: 'preview';
@@ -65,6 +68,7 @@ export type StaffRefundResult =
 export interface StaffRefundScreen {
   readonly choices: readonly StaffRefundCredit[];
   readonly request?: StaffRefundChoice;
+  readonly saved?: StaffRefundChoice;
   readonly terms?: StaffRefundTerms;
   readonly offer?: string;
 }

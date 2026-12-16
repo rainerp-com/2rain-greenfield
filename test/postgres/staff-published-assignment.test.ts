@@ -1,8 +1,11 @@
 // postgres-suite: postgres-107 (estimate 280 s)
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { chromium, type BrowserContext, type Page } from '@playwright/test';
+import pg from 'pg';
+import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import {
@@ -11,13 +14,24 @@ import {
 } from '../helpers/staff-browser-fixture.js';
 import { planningSession } from '../helpers/staff-planning-session.js';
 import { field } from '../helpers/staff-preview-client.js';
+import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
 
 // BUILDER-STAFF-ASSIGN-1: the company role assignment path for an
 // owner-published stock action, driven by real passkey sign-ins. The only
 // staff member who could assign the role is the owner, and a staff owner may
 // grant only with a release approver eligibility (0118 staff_membership_
 // authority). This owner has none, so the signed-in owner is refused before
-// any decision exists. Nothing here grants, signs a decision or assigns.
+// any decision exists.
+//
+// BUILDER-STAFF-PUBLISHED-GRANT-1: only after that refusal, the test supplies
+// the missing first grantor with the test-only operator setup of
+// staff-company-memberships.test.ts (release approver eligibility for the
+// owner). This is not an onboarding path; blank owner onboarding still has no
+// authorized grantor. The rest is the supported workflow: the owner assigns
+// and later removes the published Admin version on the decisions page with a
+// passkey, the verifier login applies each proof, and the invited member's
+// own signed-in session shows the published stock action available only
+// between the verified grant and the verified revocation.
 
 const ns = 'northstar.app:';
 
@@ -270,6 +284,143 @@ test('a signed-in owner without grant authority cannot assign the role that cove
           assignments: 0,
         });
         assert.equal(await holdsIssue(), 0);
+
+        // BUILDER-STAFF-PUBLISHED-GRANT-1: the rest of the signed-in path,
+        // once the missing first grantor is provided. This is NOT a product
+        // path: it is the test-only operator setup of
+        // staff-company-memberships.test.ts (the platform administrator's
+        // release approver eligibility for the owner), applied only after
+        // the refusal above. Everything after it is the supported workflow.
+        await pool.query(
+          'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
+          [tenantId, owner, randomUUID(), randomUUID()],
+        );
+
+        // The member signs in to the ERP with their own passkey. Their
+        // eligibility is read through that issued session.
+        await signIn(memberPage, f);
+        const memberSession = (await memberContext.cookies(r.erpOrigin)).find(
+          (c) => c.name === '__Host-erp-session',
+        );
+        assert.ok(memberSession, 'the member has no signed-in ERP session');
+        const signedIn = await staffDocumentGateway(f, memberSession.value);
+        const available = () =>
+          Promise.all(
+            [stock.takeOperationId, stock.issueOperationId].map((operation) =>
+              signedIn.entry.run({}, (view) => {
+                assert.equal(view.principalId, subject);
+                return signedIn.operationGateway.previewTaskEligibility(
+                  view,
+                  [operation],
+                  f.company,
+                );
+              }),
+            ),
+          );
+        const assignedRole = async () =>
+          (
+            await pool.query<{ role: string }>(
+              `SELECT role_id::text AS role FROM platform.current_policy_memberships
+                WHERE (tenant_id,environment_id,principal_id,legal_entity_id)=($1,$2,$3,$4)
+                  AND staff_company_assignment AND revoked_at IS NULL`,
+              [tenantId, environmentId, subject, f.company],
+            )
+          ).rows.map((row) => row.role);
+        assert.deepEqual(await available(), ['ineligible', 'ineligible']);
+
+        // The owner decides on the decisions page and confirms with the
+        // owner's passkey; the verifier login then applies the proof.
+        const verifier = new pg.Pool({
+          ...pool.options,
+          user: 'north_star_activation_verifier',
+        });
+        try {
+          const decide = async (choose: () => Promise<void>) => {
+            await ownerPage.goto(r.identityOrigin + '/decisions');
+            await choose();
+            await ownerPage
+              .getByRole('button', { name: 'Review terms' })
+              .click();
+            const confirm = ownerPage.getByRole('button', {
+              name: 'Confirm with passkey',
+            });
+            await ownerPage.waitForFunction(
+              () =>
+                !(
+                  document.querySelector(
+                    'button[value=decision]',
+                  ) as HTMLButtonElement
+                ).disabled,
+            );
+            await confirm.click();
+            const confirmed = ownerPage.getByText(
+              /Confirmed\. Decision reference /u,
+            );
+            await confirmed.waitFor();
+            const proof = (await confirmed.textContent())!
+              .split('Decision reference ')[1]!
+              .trim();
+            return proof;
+          };
+          const verify = async (proof: string) => {
+            const results = await runDecisionVerifier(verifier, r);
+            assert.deepEqual(
+              results
+                .filter((row) => 'proof' in row && row.proof === proof)
+                .map((row) => row.status),
+              ['recorded'],
+              'the verifier did not record the signed decision',
+            );
+          };
+          const fill = async (kind: string) => {
+            await ownerPage.locator('select[name=kind]').selectOption(kind);
+            await ownerPage.locator('textarea[name=targets]').fill(subject);
+            await ownerPage.locator('input[name=company]').fill(f.company);
+          };
+          const granted = await decide(async () => {
+            await fill('grant');
+            await ownerPage
+              .getByRole('button', { name: 'Find company staff roles' })
+              .click();
+            await ownerPage
+              .getByRole('button', { name: 'Admin', exact: true })
+              .click();
+            assert.deepEqual(
+              (
+                await ownerPage.locator('textarea[name=targets]').inputValue()
+              ).split('\n'),
+              [subject, adminVersion],
+              'the offered Admin role is not the published version',
+            );
+          });
+          assert.deepEqual(await available(), ['ineligible', 'ineligible']);
+          assert.deepEqual(await assignedRole(), []);
+          await verify(granted);
+          assert.deepEqual(await assignedRole(), [adminVersion]);
+          assert.equal(await holdsIssue(), 1);
+          assert.deepEqual(
+            await available(),
+            ['eligible', 'eligible'],
+            'the verified grant did not make the published action available',
+          );
+
+          const revoked = await decide(() => fill('revoke'));
+          assert.deepEqual(await available(), ['eligible', 'eligible']);
+          await verify(revoked);
+          assert.deepEqual(
+            await assignedRole(),
+            [],
+            'the verified revocation left the company assignment',
+          );
+          assert.equal(await holdsIssue(), 0);
+          assert.deepEqual(
+            await available(),
+            ['ineligible', 'ineligible'],
+            'the verified revocation left the published action available',
+          );
+        } finally {
+          await verifier.end();
+        }
       } finally {
         await browser.close();
       }

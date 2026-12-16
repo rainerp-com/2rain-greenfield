@@ -10,6 +10,7 @@ export {
   customerCreditRefundPreview,
   refundReferenceTargets,
   matchesCustomerCreditRefund,
+  savedCustomerCreditRefund,
   type CustomerCreditRefundPreview,
 } from './customer-credit-refund.js';
 export * from './upgrade-diagnostics.js';
