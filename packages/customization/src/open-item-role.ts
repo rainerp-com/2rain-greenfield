@@ -444,6 +444,25 @@ export function applyDeclareOpenItemApplication(
   // A payable-side document never settles a receivable one.
   if (source.direction !== target.direction)
     return 'An application stays within one direction: a payable never settles a receivable.';
+  // BUILDER-CUSTOMER-REFUND-1: a receivable debit crediting cash pays the
+  // customer back. Every credit applied to it must already have posted, or
+  // the refund would pay out a credit the books never recorded. Checked at
+  // each application, so a later change or a replay cannot append one.
+  const postings = rows(authored, 'openItemPostings');
+  const cashRefund = postings.some(
+    (rule) =>
+      rule.openItemEntityId === target.entityId &&
+      target.direction === 'receivable' &&
+      (
+        (rule.counterRole as Json | undefined)?.allowedRoleIds as
+          unknown[] | undefined
+      )?.includes('northstar.ledger:role.cash'),
+  );
+  if (
+    cashRefund &&
+    !postings.some((rule) => rule.openItemEntityId === source.entityId)
+  )
+    return 'A refund pays out only a customer credit that has posted.';
   const other = relations.find(
     (relation) =>
       targetOf(relation.sourceEntity) === patch.entity &&

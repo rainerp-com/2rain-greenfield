@@ -241,6 +241,10 @@ import {
   type ApprovalPlan,
   type WorkflowApprovalsData,
 } from './workflow-approvals.js';
+import type {
+  StaffRefundChoice,
+  StaffRefundResult,
+} from './staff-refund-screen.js';
 
 /** Session transport for the forms emitted by the existing ERP renderer. */
 export function withStaffSession(
@@ -351,6 +355,7 @@ type FieldPreviewRequest = {
   chain?: StaffChainChoice;
   receipt?: StaffReceiptChoice;
   payable?: StaffPayableChoice;
+  refund?: StaffRefundChoice;
   base: string;
   label: string;
   save?: string;
@@ -365,6 +370,17 @@ export interface SurfaceRuntimeGateways {
     line: SemanticRecordDto,
     visibleLines: readonly SemanticRecordDto[],
   ) => Promise<ChargeSourceValues | null>;
+  // BUILDER-REFUND-SCREEN-1: the customer credit refund draft provider.
+  readonly refundDraft?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    target: {
+      recordSurfaceId: string;
+      builderSurfaceId: string;
+      queryId: string;
+      entityId: string;
+    },
+    refund?: StaffRefundChoice,
+  ) => Promise<StaffRefundResult | null>;
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
     target?: {
@@ -1897,16 +1913,20 @@ async function renderSurfaceRuntimeWithDataInContext(
           builderSurfaceId: pair.builder.surfaceId,
           queryId: binding.query.queryId,
           entityId: record.entityId,
-          ...(reads.preview && {
-            label: reads.preview.label,
-            ...(reads.preview.document && { document: reads.preview.document }),
-            ...(reads.preview.charge && { charge: reads.preview.charge }),
-            ...(reads.preview.chain && { chain: reads.preview.chain }),
-            ...(reads.preview.receipt && { receipt: reads.preview.receipt }),
-            ...(reads.preview.payable && { payable: reads.preview.payable }),
-            previewBase: base,
-            fieldType: reads.preview.fieldType ?? 'text',
-          }),
+          // A refund previews no field: the field gateway checks access only.
+          ...(reads.preview &&
+            !reads.preview.refund && {
+              label: reads.preview.label,
+              ...(reads.preview.document && {
+                document: reads.preview.document,
+              }),
+              ...(reads.preview.charge && { charge: reads.preview.charge }),
+              ...(reads.preview.chain && { chain: reads.preview.chain }),
+              ...(reads.preview.receipt && { receipt: reads.preview.receipt }),
+              ...(reads.preview.payable && { payable: reads.preview.payable }),
+              previewBase: base,
+              fieldType: reads.preview.fieldType ?? 'text',
+            }),
         });
         if (result && result.status !== 'eligible') {
           const fieldType = reads.preview?.fieldType ?? 'text';
@@ -2098,7 +2118,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               code: 'FIELD_PREVIEW_STALE',
             });
           const draft = result.status === 'preview' ? result.draft : undefined;
-          const save = reads.preview?.save;
+          const save = reads.preview?.refund ? undefined : reads.preview?.save;
           const review = reads.preview?.review;
           if (review !== undefined) {
             const submit = draft?.submit;
@@ -2175,6 +2195,74 @@ async function renderSurfaceRuntimeWithDataInContext(
             },
           };
           if (result.status === 'invalid') statusCode = 422;
+        }
+        // BUILDER-REFUND-SCREEN-1: the refund is rebuilt by its provider for
+        // this record's active Builder pair, after the record read and the
+        // stale-page check above. Only its own token can save it.
+        const refundRequest = reads.preview?.refund;
+        if (
+          gateways.refundDraft &&
+          data.status === 'READY' &&
+          data.fieldPreview &&
+          (!reads.preview || refundRequest)
+        ) {
+          const shown = await gateways.refundDraft(
+            view,
+            {
+              recordSurfaceId: pair.record.surfaceId,
+              builderSurfaceId: pair.builder.surfaceId,
+              queryId: binding.query.queryId,
+              entityId: record.entityId,
+            },
+            refundRequest,
+          );
+          if (refundRequest) {
+            if (
+              !shown ||
+              (shown.status === 'preview' &&
+                (shown.refund.credit !== refundRequest.credit ||
+                  shown.refund.label !== refundRequest.label ||
+                  shown.refund.applicationLabel !==
+                    refundRequest.applicationLabel ||
+                  shown.refund.prefix !== refundRequest.prefix))
+            )
+              return renderApplicationDiagnostic(409, {
+                code: 'FIELD_PREVIEW_STALE',
+              });
+            const refundSave = reads.preview?.save;
+            const refundDraft =
+              shown.status === 'preview' ? shown.draft : undefined;
+            if (refundSave !== undefined) {
+              if (!refundDraft)
+                return renderApplicationDiagnostic(403, {
+                  code: 'OPERATION_PERMISSION_DENIED',
+                });
+              writeDraft = () => refundDraft.save(refundSave);
+            }
+            data = {
+              ...data,
+              fieldPreview: {
+                ...data.fieldPreview,
+                invalid: shown.status === 'invalid',
+                refund: {
+                  choices: shown.choices,
+                  request: refundRequest,
+                  ...(shown.status === 'preview' && { terms: shown.refund }),
+                  ...(refundDraft &&
+                    refundSave === undefined && { offer: refundDraft.token }),
+                },
+              },
+            };
+            statusCode = shown.status === 'invalid' ? 422 : statusCode;
+          } else if (shown?.choices.length) {
+            data = {
+              ...data,
+              fieldPreview: {
+                ...data.fieldPreview,
+                refund: { choices: shown.choices },
+              },
+            };
+          }
         }
       } else if ((await gateways.fieldPreview(view))?.status === 'eligible') {
         data = { ...data, customizeHref: link };

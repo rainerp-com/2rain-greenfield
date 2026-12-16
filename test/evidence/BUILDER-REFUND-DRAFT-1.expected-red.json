@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "BUILDER-REFUND-DRAFT-1",
+  "entries": [
+    {
+      "name": "refund-draft-target-read",
+      "file": "packages/postgres-provider/src/staff-refund-draft.ts",
+      "claim": "Offer or save a refund draft only while the actor can read the Builder's target record type environment-wide.",
+      "original": "(await queries.previewEligibility(view, target.queryId, null)) !==\n      'eligible'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-refund-draft.test.ts"],
+        "namePattern": "a signed-in author saves a refund draft"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-refund-draft.test.ts",
+          "name": "a signed-in author saves a refund draft of a live customer credit only through an unchanged preview",
+          "expected": "refund draft opened without a read of the target record type"
+        }
+      ]
+    },
+    {
+      "name": "refund-draft-exact-preview",
+      "file": "packages/postgres-provider/src/staff-refund-draft.ts",
+      "claim": "Save only the change the actor previewed: changed choices make the earlier token stale.",
+      "original": "if (!timingSafeEqual(Buffer.from(supplied, 'hex'), token))\n            return 'stale' as const;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-refund-draft.test.ts"],
+        "namePattern": "a signed-in author saves a refund draft"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-refund-draft.test.ts",
+          "name": "a signed-in author saves a refund draft of a live customer credit only through an unchanged preview",
+          "expected": "refund draft saved with changed choices"
+        }
+      ]
+    },
+    {
+      "name": "refund-draft-policy-epoch",
+      "file": "packages/postgres-provider/src/staff-refund-draft.ts",
+      "claim": "Bind the save to the policy epoch of the preview's reads, so a withheld credit or customer read makes a held preview stale.",
+      "original": "policyEpoch: source.policyEpoch,",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-refund-draft.test.ts"],
+        "namePattern": "a signed-in author saves a refund draft"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-refund-draft.test.ts",
+          "name": "a signed-in author saves a refund draft of a live customer credit only through an unchanged preview",
+          "expected": "refund draft saved after custom_customer_receipt_read was withheld"
+        }
+      ]
+    }
+  ]
+}
