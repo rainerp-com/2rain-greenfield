@@ -9,12 +9,12 @@
       "original": "if (entity === null) return null;",
       "replacement": "if (entity === null) return staffRefundDisplay(await staffRefundPreview(queries, view, definition, refund), '');",
       "test": {
-        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "files": ["test/postgres/staff-refund-preview.test.ts"],
         "namePattern": "staff refund preview reads the active release"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-field-preview.test.ts",
+          "file": "test/postgres/staff-refund-preview.test.ts",
           "name": "staff refund preview reads the active release for a live author over a paired target and saves nothing",
           "expected": "refund preview accepted a mismatched target: swapped surfaces"
         }
@@ -27,12 +27,12 @@
       "original": "if (!snapshot) return null;\n        const { rows }",
       "replacement": "const { rows }",
       "test": {
-        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "files": ["test/postgres/staff-refund-preview.test.ts"],
         "namePattern": "staff refund preview reads the active release"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-field-preview.test.ts",
+          "file": "test/postgres/staff-refund-preview.test.ts",
           "name": "staff refund preview reads the active release for a live author over a paired target and saves nothing",
           "expected": "refund preview read outside a request snapshot"
         }

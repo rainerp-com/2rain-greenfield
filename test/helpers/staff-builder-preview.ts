@@ -245,3 +245,36 @@ export async function previewJourney(page: Page, f: PreviewFixture) {
   assert.equal(await field.count(), 0);
   await grant.retireMembership();
 }
+
+export async function staffPreviewSnapshot({
+  pool,
+  locationTable,
+}: BrowserStaffFixture) {
+  assert.match(locationTable, /^nsm_t_[a-z2-7]+$/u);
+  const result: Record<string, unknown[]> = {};
+  for (const name of [
+    'north_star_module.' + locationTable,
+    'platform.customization_patches',
+    'platform.app_package_revisions',
+    'platform.tenant_releases',
+    'platform.tenant_release_admissions',
+    'north_star_internal.module_storage_generations',
+    'platform.transition_preparation_receipts',
+    'platform.release_activation_preparations',
+    'platform.release_activation_attempts',
+    'platform.release_approvals',
+    'platform.release_activation_history',
+    'platform.active_release_pointers',
+    'platform.current_policy_permission_grants',
+    'platform.current_policy_memberships',
+  ]) {
+    result[name] = (
+      await pool.query(
+        `SELECT xmin::text, ctid::text FROM ${name} ORDER BY 1, 2`,
+      )
+    ).rows;
+  }
+  assert.ok(result['north_star_module.' + locationTable]!.length > 0);
+  assert.ok(result['platform.active_release_pointers']!.length > 0);
+  return result;
+}
