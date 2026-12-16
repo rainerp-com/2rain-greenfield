@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "CI-PREFLIGHT-DECLARATIONS-1",
+  "entries": [
+    {
+      "name": "preflight-declarations-public-types",
+      "claim": "Emit the public declarations with the build compiler settings.",
+      "file": "scripts/preflight.mjs",
+      "original": "'--emitDeclarationOnly',",
+      "replacement": "'--noEmit',",
+      "test": {
+        "files": ["test/architecture/preflight.test.ts"],
+        "namePattern": "preflight runs every check the lanes keep failing on, each with a remedy"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/preflight.test.ts",
+          "name": "preflight runs every check the lanes keep failing on, each with a remedy",
+          "expected": "preflight must emit public declarations with the build configuration"
+        }
+      ]
+    },
+    {
+      "name": "preflight-declarations-active",
+      "claim": "Do not silently skip declaration emission.",
+      "file": "scripts/preflight.mjs",
+      "original": "id: 'declarations',",
+      "replacement": "id: 'declarations', skip: true,",
+      "test": {
+        "files": ["test/architecture/preflight.test.ts"],
+        "namePattern": "preflight runs every check the lanes keep failing on, each with a remedy"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/preflight.test.ts",
+          "name": "preflight runs every check the lanes keep failing on, each with a remedy",
+          "expected": "preflight skipped declaration emission"
+        }
+      ]
+    }
+  ]
+}
