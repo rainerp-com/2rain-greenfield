@@ -4,7 +4,18 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
-import { canonicalAuthoredProjection } from '../../packages/canonical-model/src/index.js';
+import {
+  canonicalAuthoredProjection,
+  type VersionedNormalizedApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
+import {
+  bindOpenItems,
+  isOpenItemIssue,
+} from '../../packages/canonical-model/src/open-item.js';
+import { csrf } from '../../apps/api/src/staff-protocol.js';
+import { staffRefundPreview } from '../../packages/postgres-provider/src/staff-field-preview.js';
+import { planGrant } from '../helpers/staff-planning-session.js';
+import { field } from '../helpers/staff-preview-client.js';
 import {
   CHOOSE_CUSTOMIZATION_KINDS_TOOL,
   DRAFT_CUSTOMIZATION_TOOL,
@@ -20,7 +31,10 @@ import {
 } from '../../packages/postgres-provider/src/request-context.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
-import { publishCustomerCredit } from '../helpers/staff-customer-credit.js';
+import {
+  activateReviewed,
+  publishCustomerCredit,
+} from '../helpers/staff-customer-credit.js';
 import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
 
 // BUILDER-AI-REVIEW-1: can a saved guided AI refund cross into the signed-in
@@ -198,6 +212,315 @@ test('a saved guided AI refund is refused by the signed-in staff review route, a
           paid.release,
           'the guided refund was published',
         );
+      } finally {
+        await opened.close();
+      }
+    },
+    { drafts: true },
+  );
+});
+
+// BUILDER-SHARED-REVIEW-1: the same saved guided AI refund reaches review
+// only through the person's own fresh signed-in Builder confirmation. They
+// enter the identical choices on the existing refund form; the save reuses
+// the AI patch (same parent and digest); the refund screen verifies its own
+// signed review token and confirms the change it rebuilt, which the service
+// proves byte for byte against the stored patch. Submission by ID alone, a
+// different change, a changed choice and an older policy epoch are refused.
+// A different staff member then approves, and activation publishes it.
+test('a fresh signed-in Builder confirmation of the identical guided refund reuses it, submits it and publishes it after independent review', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      assert.ok(f.review);
+      const review = f.review;
+      const pool = review.runtime;
+      const { tenantId, environmentId } = f.realm;
+      const ns = 'northstar.app:';
+      const credit = ns + 'entity.custom_customer_receipt';
+      const names = {
+        label: 'Guided refund',
+        application: 'Guided refund application',
+        prefix: 'GR',
+      };
+      const { session, paid } = await publishCustomerCredit(f);
+      const { visit, builder, handle } = session;
+      const { entry, queryGateway } = await staffDocumentGateway(
+        f,
+        session.handle,
+      );
+      const answers = [
+        {
+          name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+          input: { kinds: ['declareOpenItem', 'declareOpenItemApplication'] },
+        },
+        {
+          name: DRAFT_CUSTOMIZATION_TOOL,
+          input: {
+            kind: 'changeSet',
+            selection: {
+              kind: 'customerCreditRefund',
+              credit,
+              label: names.label,
+              applicationLabel: names.application,
+              prefix: names.prefix,
+            },
+          },
+        },
+      ];
+      let turn = 0;
+      const model: DraftingModel = {
+        modelId: 'guided-refund-shared-review',
+        next() {
+          const answer = answers[turn];
+          turn += 1;
+          assert.ok(answer, 'the drafter asked the model once too often');
+          return Promise.resolve({
+            text: '',
+            toolCalls: [{ id: `s${String(turn)}`, ...answer }],
+          });
+        },
+      };
+      const authoredPath = 'apps/web/release/app.authored.json';
+      const authored = JSON.parse(await readFile(authoredPath, 'utf8')) as {
+        package: { packageId: string };
+      };
+      const port = (f.pool as unknown as { options: { port: number } }).options
+        .port;
+      const opened = await openCustomizationService({
+        acknowledgement: readUnboundPermissionAcknowledgementFor(
+          authoredPath,
+          authored.package.packageId,
+        ),
+        firstPartyAuthored: authored,
+        compiledApplication: JSON.parse(
+          await readFile('apps/web/release/app.compiled.json', 'utf8'),
+        ),
+        databaseUrl: `postgresql://postgres@127.0.0.1:${String(port)}/postgres`,
+        tenantSlug: 'staff-browser',
+        migrationsDirectory: 'db/migrations',
+        capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+        providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+        writeInvariants: INVENTORY_WRITE_INVARIANTS,
+        draftingModel: () => Promise.resolve(model),
+      });
+      try {
+        const stored = async (patchId: string) =>
+          (
+            await f.pool.query(
+              `SELECT channel, authored_by FROM platform.customization_patches
+                WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3`,
+              [tenantId, environmentId, patchId],
+            )
+          ).rows[0] as { channel: string; authored_by: string };
+        const preparedFor = async (patchId: string) =>
+          (
+            await f.pool.query(
+              `SELECT count(*)::int AS n FROM platform.release_activation_preparations
+                WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+              [tenantId, environmentId, patchId],
+            )
+          ).rows[0].n as number;
+        const unavailable = (message: string) => (error: unknown) => {
+          assert.ok(
+            error instanceof Error &&
+              'code' in error &&
+              error.code === 'CUSTOMIZE_CHANGE_NOT_FOUND',
+            message,
+          );
+          return true;
+        };
+
+        // 1. The guided AI draft is saved for the signed-in author.
+        const drafted = await entry.run({}, (view) =>
+          opened.service.draftFromRequest(
+            'Refund a customer their available credit in cash',
+            undefined,
+            trustedContextForRequestRuntimeView(view),
+            { view, queries: queryGateway },
+          ),
+        );
+        assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+        const aiPatch = drafted.patchId;
+        assert.deepEqual(await stored(aiPatch), {
+          channel: 'conversationalAi',
+          authored_by: session.actor.principalId,
+        });
+
+        // 2. The review service call, with the author's own generation,
+        // refuses the AI patch by its ID alone and with a confirmation of
+        // a different refund the same screen would build.
+        const generation = async (
+          view: Parameters<Parameters<typeof entry.run>[1]>[0],
+        ) => {
+          const actor = trustedContextForRequestRuntimeView(view);
+          const policyEpoch = await withReadSnapshot(pool, () =>
+            withTrustedRequestRead(pool, actor, (_client, snapshot) =>
+              Promise.resolve(snapshot?.policyVersion),
+            ),
+          );
+          assert.ok(policyEpoch, 'no policy epoch for the signed-in view');
+          return {
+            actor,
+            base: {
+              pointerId: view.pointer.pointerId,
+              releaseId: view.release.releaseId,
+              fence: view.pointer.fence,
+              policyEpoch,
+            },
+          };
+        };
+        await assert.rejects(
+          entry.run({}, async (view) => {
+            const { actor, base } = await generation(view);
+            return review.prepare(aiPatch, actor, base);
+          }),
+          unavailable('shared: the AI refund was submitted by its ID alone'),
+        );
+        await assert.rejects(
+          entry.run({}, async (view) => {
+            const { actor, base } = await generation(view);
+            const other = await staffRefundPreview(
+              queryGateway,
+              view,
+              (await session.active())
+                .definition as unknown as VersionedNormalizedApplicationPackage,
+              {
+                credit,
+                label: names.label,
+                applicationLabel: names.application,
+                prefix: 'GX',
+              },
+            );
+            assert.ok(other.status === 'preview');
+            return review.prepare(aiPatch, actor, base, {
+              patchId: aiPatch,
+              change: other.change,
+            });
+          }),
+          unavailable('shared: a different refund confirmed the AI patch'),
+        );
+        assert.equal(await preparedFor(aiPatch), 0);
+
+        // 3. The author enters the identical choices on the Builder form:
+        // the save reuses the AI patch and offers its review token.
+        const confirm = async () => {
+          const page = await visit(builder);
+          assert.equal(page.status, 200);
+          const form = (extra: Record<string, string> = {}) =>
+            new URLSearchParams({
+              _csrf: csrf(handle),
+              previewBase: field(page.html, 'previewBase'),
+              previewLabel: names.label,
+              previewRefundCredit: credit,
+              previewRefundPrefix: names.prefix,
+              previewRefundApplication: names.application,
+              ...extra,
+            });
+          const previewed = await visit(builder, form());
+          assert.equal(previewed.status, 200, 'no Builder preview');
+          const saved = await visit(
+            builder,
+            form({ previewSave: field(previewed.html, 'previewSave') }),
+          );
+          assert.equal(saved.status, 200, 'no Builder save');
+          assert.match(saved.html, /Draft already saved/u);
+          const token = field(saved.html, 'previewRefundReview');
+          assert.equal(
+            token.split('.')[0],
+            aiPatch,
+            'shared: the Builder saved another patch than the AI refund',
+          );
+          return { form, token };
+        };
+        const held = await confirm();
+        // A changed choice cannot use this confirmation.
+        const changed = await visit(
+          builder,
+          held.form({
+            previewRefundPrefix: 'GX',
+            previewRefundReview: held.token,
+          }),
+        );
+        assert.equal(changed.status, 409, 'a changed choice submitted');
+        // A policy change makes the held confirmation stale.
+        await planGrant(
+          f,
+          paid.permissions,
+        )(ns + 'permission.custom_payment_allocation_read');
+        const old = await visit(
+          builder,
+          held.form({ previewRefundReview: held.token }),
+        );
+        assert.equal(old.status, 409, 'an older policy epoch submitted');
+        assert.equal(await preparedFor(aiPatch), 0);
+
+        // 4. A fresh confirmation submits the same patch for review. It is
+        // not live until a different staff member approves it.
+        const fresh = await confirm();
+        const sent = await visit(
+          builder,
+          fresh.form({ previewRefundReview: fresh.token }),
+        );
+        assert.equal(sent.status, 200, 'the fresh confirmation was refused');
+        assert.match(sent.html, /Sent for review/u);
+        assert.equal(
+          await preparedFor(aiPatch),
+          1,
+          'shared: the confirmed AI refund was not prepared for review',
+        );
+        assert.equal(
+          (await session.active()).release,
+          paid.release,
+          'the refund went live without approval',
+        );
+        const published = await activateReviewed(session, aiPatch);
+        assert.notEqual(published.release, paid.release);
+
+        // 5. The released definition binds the refund to the credit.
+        const definition = published.definition;
+        const refund = definition.entities.find((e) => e.label === names.label);
+        const application = definition.entities.find(
+          (e) => e.label === names.application,
+        );
+        assert.ok(refund && application, 'the refund was not published');
+        const bound = bindOpenItems(definition);
+        assert.ok(bound.status === 'bound');
+        const operations = [...bound.binding.operations.values()];
+        const issue = operations.find(
+          (b) => isOpenItemIssue(b) && b.item.entityId === refund.entityId,
+        );
+        assert.ok(issue && isOpenItemIssue(issue));
+        assert.deepEqual(
+          [
+            issue.item.direction,
+            issue.item.side,
+            issue.item.number.prefix,
+            issue.item.lines,
+            issue.item.posting?.counterRole.defaultRoleId,
+            issue.item.posting?.counterRole.allowedRoleIds,
+          ],
+          [
+            'receivable',
+            'debit',
+            names.prefix,
+            undefined,
+            'northstar.ledger:role.cash',
+            ['northstar.ledger:role.cash'],
+          ],
+        );
+        const apply = operations.find(
+          (b) =>
+            b.bindingVersion === 'openItem.apply/v1' &&
+            b.target.entityId === refund.entityId,
+        );
+        assert.ok(apply && apply.bindingVersion === 'openItem.apply/v1');
+        assert.equal(apply.source.entityId, credit);
+        assert.equal(apply.application.entityId, application.entityId);
+        // Provenance stays the AI draft's.
+        assert.deepEqual(await stored(aiPatch), {
+          channel: 'conversationalAi',
+          authored_by: session.actor.principalId,
+        });
       } finally {
         await opened.close();
       }

@@ -144,7 +144,14 @@ export function staffRefundDraft(
             )
               return 'stale' as const;
             try {
-              await submit(patchId, context, generation);
+              // BUILDER-SHARED-REVIEW-1: only now, with this request's
+              // review token verified for this patch, confirm the change
+              // this request rebuilt; the service proves it is the saved
+              // patch byte for byte before admitting it.
+              await submit(patchId, context, generation, {
+                patchId,
+                change: result.change,
+              });
               return 'submitted' as const;
             } catch (error) {
               if (
