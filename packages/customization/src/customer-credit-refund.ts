@@ -48,6 +48,12 @@ import {
  * So this change declares its posting last, after the application. The
  * draft still fails closed (`postingUnavailable`) if that gate refuses, and
  * never returns a refund that would issue without posting.
+ * Target issue (OPEN-ITEM-TARGET-AUTHOR-1): a new refund is always drafted
+ * with its application's explicit `targetIssue: true`, so the refund's own
+ * issue becomes `openItem.issueApply/v2`: one person-confirmed operation
+ * that issues the refund and applies the named posted credit to it for its
+ * whole total. The refund is never posted alone (no bare payout). A refund
+ * saved before this choice existed replays exactly as it was saved.
  * Remaining connection: register this draft in the Customize form, the AI
  * drafter and staged-change approval (`matchesLinkedDocument`), and keep
  * the refund out of `staffSettlementTargets`, which would otherwise offer
@@ -64,6 +70,10 @@ type ItemBinding = Extract<
 type ApplyBinding = Extract<
   OpenItemOperationBinding,
   { bindingVersion: 'openItem.apply/v1' }
+>;
+type TargetIssueBinding = Extract<
+  OpenItemOperationBinding,
+  { bindingVersion: 'openItem.issueApply/v2' }
 >;
 
 export interface CustomerCreditChoice {
@@ -82,6 +92,12 @@ export interface CustomerCreditRefundChoice {
   readonly applicationLabel: string;
   /** The refund's number series prefix. */
   readonly prefix: string;
+  /**
+   * The refund issues only with its credit applied (`targetIssue`). Every
+   * new draft writes it; only `false` (a replay of a refund saved before
+   * the choice existed) drafts the earlier form.
+   */
+  readonly targetIssue?: boolean;
 }
 
 export type CustomerCreditRefundDraft =
@@ -111,6 +127,9 @@ export type CustomerCreditRefundCheck =
       /** Each credit type an application moves into this refund. */
       readonly credits: readonly string[];
       readonly customer: string;
+      /** The refund's issue applies `targetIssueCredit` to it (v2). */
+      readonly targetIssue: boolean;
+      readonly targetIssueCredit?: string;
     }
   | { readonly status: 'refused'; readonly reason: string };
 
@@ -321,6 +340,12 @@ export function customerCreditRefundPatches(
     )
   )
     return null;
+  if (
+    choice.targetIssue !== undefined &&
+    typeof choice.targetIssue !== 'boolean'
+  )
+    return null;
+  const targetIssue = choice.targetIssue !== false;
   return {
     refund,
     application,
@@ -333,6 +358,11 @@ export function customerCreditRefundPatches(
         refund,
         'Credit',
         'Refund',
+      ).map((member) =>
+        // Persisted explicitly: the refund's issue applies the credit.
+        targetIssue && member.kind === 'declareOpenItemApplication'
+          ? { ...member, targetIssue: true as const }
+          : member,
       ),
       // Last: Customize admits the cash counter only once an application
       // ties the refund to a posted customer credit.
@@ -362,14 +392,42 @@ export function checkCustomerCreditRefund(
   if (!found) return refuse('The definition does not bind its open items.');
   const { model, binding } = found;
   const ops = [...binding.operations.values()];
-  const issue = ops.find(
-    (op) =>
-      (op.bindingVersion === 'openItem.issue/v1' ||
-        op.bindingVersion === 'openItem.issue/v2') &&
-      op.item.entityId === refund,
+  // With target issue the refund's own issue is the combined operation.
+  const combined = ops.filter(
+    (op): op is TargetIssueBinding =>
+      op.bindingVersion === 'openItem.issueApply/v2' &&
+      (op.issue.item.entityId === refund ||
+        op.apply.target.entityId === refund),
   );
-  if (!issue || !('item' in issue))
+  const issue =
+    combined.length === 1
+      ? combined[0]!.issue
+      : ops.find(
+          (op) =>
+            (op.bindingVersion === 'openItem.issue/v1' ||
+              op.bindingVersion === 'openItem.issue/v2') &&
+            op.item.entityId === refund,
+        );
+  if (
+    combined.length > 1 ||
+    !issue ||
+    !('item' in issue) ||
+    issue.item.entityId !== refund
+  )
     return refuse('The refund is not an issued open-item type.');
+  const targetIssue = combined[0];
+  if (
+    targetIssue &&
+    (targetIssue.apply.target.entityId !== refund ||
+      !ops.some(
+        (op) =>
+          op.bindingVersion === 'openItem.apply/v1' &&
+          op.target.entityId === refund &&
+          op.source.entityId === targetIssue.apply.source.entityId &&
+          isDeepStrictEqual(op.application, targetIssue.apply.application),
+      ))
+  )
+    return refuse('The refund’s issue applies no credit of its own.');
   const item = issue.item;
   if (item.direction !== 'receivable' || item.side !== 'debit')
     return refuse('A refund is a receivable debit: it pays the customer.');
@@ -412,6 +470,10 @@ export function checkCustomerCreditRefund(
     refund,
     credits: [...new Set(applies.map((a) => a.source.entityId))].sort(),
     customer,
+    targetIssue: targetIssue !== undefined,
+    ...(targetIssue
+      ? { targetIssueCredit: targetIssue.apply.source.entityId }
+      : {}),
   };
 }
 
@@ -469,7 +531,13 @@ export function draftCustomerCreditRefund(
     return { status: 'refused', reason: refusal.message ?? 'Refused.' };
   }
   const check = checkCustomerCreditRefund(result.authored, drafted.refund);
-  if (check.status !== 'ready' || !check.credits.includes(choice.credit))
+  const targetIssue = choice.targetIssue !== false;
+  if (
+    check.status !== 'ready' ||
+    !check.credits.includes(choice.credit) ||
+    check.targetIssue !== targetIssue ||
+    (targetIssue && check.targetIssueCredit !== choice.credit)
+  )
     return {
       status: 'refused',
       reason: check.status === 'refused' ? check.reason : 'Unbound credit.',
@@ -527,32 +595,41 @@ export function savedCustomerCreditRefund(
     members.some((member, index) => member.kind !== REFUND_SHAPE[index])
   )
     return undefined;
-  const [header, , , item, application, credit] = members;
+  const [header, , , item, application, credit, , declared] = members;
   if (
     header?.kind !== 'addRecordType' ||
     item?.kind !== 'declareOpenItem' ||
     application?.kind !== 'addRecordType' ||
-    credit?.kind !== 'addLink'
+    credit?.kind !== 'addLink' ||
+    declared?.kind !== 'declareOpenItemApplication'
   )
     return undefined;
+  // The saved choice: present only as `true`; absent is a refund saved
+  // before target issue existed, which replays in its own earlier form.
+  const targetIssue = declared.targetIssue === true;
   const choices = {
     label: header.label,
     credit: credit.target,
     applicationLabel: application.label,
     prefix: item.numbering.prefix,
+    ...(targetIssue ? { targetIssue: true as const } : {}),
   };
-  return replayMatches(authored, patch, choices) ? choices : undefined;
+  return replayMatches(authored, patch, choices, targetIssue)
+    ? choices
+    : undefined;
 }
 
 function replayMatches(
   authored: unknown,
   patch: unknown,
   { label, credit, applicationLabel, prefix }: CustomerCreditRefundRequest,
+  targetIssue: boolean,
 ): boolean {
   const drafted = draftCustomerCreditRefund(authored, label, {
     credit,
     applicationLabel,
     prefix,
+    targetIssue,
   });
   if (drafted.status !== 'drafted') return false;
   const expected = parseCustomizationPatch(drafted.change);
@@ -572,12 +649,17 @@ function replayMatches(
   return !!pinned && isDeepStrictEqual(pinned, patch);
 }
 
-/** The four choices a signed-in author makes; nothing else is read. */
+/**
+ * The four choices a signed-in author makes; nothing else is read. A new
+ * refund always issues with its credit applied: `targetIssue` may be sent
+ * only as `true`, and a saved refund reports it only when it was saved so.
+ */
 export interface CustomerCreditRefundRequest {
   readonly label: string;
   readonly credit: string;
   readonly applicationLabel: string;
   readonly prefix: string;
+  readonly targetIssue?: true;
 }
 
 export type CustomerCreditRefundPreview =
@@ -614,10 +696,16 @@ export type CustomerCreditRefundPreview =
           readonly debitRoleId: 'northstar.ledger:role.receivable';
           readonly creditRoleId: typeof CASH;
         };
+        /**
+         * The refund issues only with one posted `credit` applied to it for
+         * its whole total, in the same confirmation (`openItem.issueApply/v2`).
+         */
+        readonly targetIssue: true;
       };
     };
 
 const REQUEST_KEYS = ['applicationLabel', 'credit', 'label', 'prefix'];
+const TARGET_ISSUE_KEYS = [...REQUEST_KEYS, 'targetIssue'].sort();
 
 /**
  * BUILDER-REFUND-STAFF-1: the staff preview of a refund. `readable` is the
@@ -642,7 +730,9 @@ export function customerCreditRefundPreview(
     !input ||
     typeof input !== 'object' ||
     Array.isArray(input) ||
-    Object.keys(input).sort().join() !== REQUEST_KEYS.join() ||
+    (Object.keys(input).sort().join() !== REQUEST_KEYS.join() &&
+      (Object.keys(input).sort().join() !== TARGET_ISSUE_KEYS.join() ||
+        input.targetIssue !== true)) ||
     REQUEST_KEYS.some((key) => typeof input[key] !== 'string')
   )
     return invalid('Choose the credit, the two names and the number prefix.');
@@ -654,6 +744,7 @@ export function customerCreditRefundPreview(
     credit,
     applicationLabel,
     prefix,
+    targetIssue: true,
   });
   if (drafted.status !== 'drafted') return invalid(drafted.reason);
   const parsed = parseCustomizationPatch(drafted.change);
@@ -676,6 +767,8 @@ export function customerCreditRefundPreview(
     check.status !== 'ready' ||
     check.customer !== chosen.customer ||
     !check.credits.includes(credit) ||
+    !check.targetIssue ||
+    check.targetIssueCredit !== credit ||
     !matchesCustomerCreditRefund(authored, reviewed)
   )
     return invalid('The refund would not pass review.');
@@ -697,6 +790,7 @@ export function customerCreditRefundPreview(
         debitRoleId: 'northstar.ledger:role.receivable',
         creditRoleId: CASH,
       },
+      targetIssue: true,
     },
   };
 }

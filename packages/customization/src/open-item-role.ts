@@ -83,6 +83,14 @@ export const DeclareOpenItemApplicationSchema = z.strictObject({
   /** Its required link to the debit-side item the amount settles. */
   target: id,
   amountField: id,
+  /**
+   * OPEN-ITEM-TARGET-AUTHOR-1 (opt-in, written only as `true`): the target
+   * type's own issue becomes the one person-confirmed operation that issues
+   * the target and applies one named, already posted source to it for its
+   * whole total (`targetIssue`, `openItem.issueApply/v2`), so the target is
+   * never posted alone. Absent, the declaration is exactly as before.
+   */
+  targetIssue: z.literal(true).optional(),
 });
 
 /**
@@ -479,6 +487,28 @@ export function applyDeclareOpenItemApplication(
   const archive = operationOf(authored, operationId('archive'));
   if (!create || !archive)
     return 'The record type keeps its generated create and archive.';
+  // OPEN-ITEM-TARGET-AUTHOR-1: the target's own issue is the combined
+  // operation. The binder checks the rest (both postings, the unapply, the
+  // target's void, no carry-in) on the finished definition.
+  const targetIssue =
+    patch.targetIssue === true
+      ? String((target.issue as Json | undefined)?.operationId ?? '')
+      : undefined;
+  if (targetIssue !== undefined) {
+    if (!targetIssue || !operationOf(authored, targetIssue))
+      return 'Target issue needs the target type’s own issue action.';
+    if (!target.void)
+      return 'Target issue needs the target type’s void, so a mistaken target can be corrected.';
+    if (target.carryIn !== undefined)
+      return 'A target issued with its application has no carry-in: it would post alone.';
+    if (
+      rows(authored, 'openItemApplications').some(
+        (other) =>
+          (other.targetIssue as Json | undefined)?.operationId === targetIssue,
+      )
+    )
+      return 'One application issues each target type.';
+  }
 
   // Only the core writes an application: every field but the amount is
   // optional (the record type's name included).
@@ -511,6 +541,9 @@ export function applyDeclareOpenItemApplication(
       amountFieldId: patch.amountField,
       applyOperationId: String(create.operationId),
       unapplyOperationId: String(archive.operationId),
+      ...(targetIssue === undefined
+        ? {}
+        : { targetIssue: { operationId: targetIssue } }),
     },
   ];
   return null;
