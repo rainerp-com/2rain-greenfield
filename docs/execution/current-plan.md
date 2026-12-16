@@ -33,15 +33,28 @@ the same flow across servers. Verify both cycles without fixture access.
 **Next branch.** The [return and refund](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49851968075/job/153613586221) used the same
 customer receipt after the stock returned. Both open balances closed, the
 receipt stayed posted and the invoice reversed. No new engine code was needed.
-The credit limit was checked at allocation. A check before payout remains open.
+In [an isolated test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49866919666/job/153666641276) on main with only the test amount and assertion changed,
+a CAD 50.01 payout posted against a customer with CAD 50 available.
+The receipt was still open in full. The test checked the stored posting
+and retry before reporting the failure. There was no external payment.
+For an owner who selects a credit-backed payout, require the existing posted
+credit and issue the new document as the target of its application in the
+same transaction. The existing combined operation issues the source.
+Keep older releases unchanged. Check the source permission and revision,
+remaining credit under lock, retry, rollback, corrections and competing
+requests. No alternative standalone issue for this configuration. Keep
+the new declaration off the release path until the reader, provider,
+database checks and shared authoring route all work together.
 [The staff books test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49853549526/job/153619285429) found a separate setup constraint.
 The owner held the published actions but lacked the ledger configuration grant.
 Starting the books and creating the three accounts all refused. On the follow-up branch,
 [a provisioned bookkeeper](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49858473315/job/153638309346) started the books and created
 three accounts through published operations. The other company and revoked
-membership both refused. Next use those account IDs throughout both commercial
-cycles. Keep role provisioning and privileged stock designation separate from
-the verified setup actions. Neither is self-service yet.
+membership both refused. The posted [sale and return](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49859737671) and
+[purchase and supplier payment](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49861445913) then used accounts created with those commands.
+[Both bills and payment](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49863568309) used the new payable account. The payment also used
+the new cash account. Verify the signed-in company forms next. Keep the
+fixture role, first grantor and stock designation visible as operator steps.
 
 1. **Unblock purchase first.** Issue a matched bill through the existing open-item
    operation. Recheck the approved draft and remaining receipt amounts under lock.
