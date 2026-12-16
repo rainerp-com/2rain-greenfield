@@ -15,7 +15,7 @@ import type { Pool } from 'pg';
 import {
   canonicalAuthoredProjection,
   parseNormalizedApplicationPackageJson,
-  type NormalizedApplicationPackage,
+  type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import {
   applyCustomizationPatches,
@@ -44,6 +44,74 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
 import { servingPointersSql } from './verified-release-generation.js';
+
+// The active, verified release an environment author may build on: the
+// pointer, fence and content the issued view pins, under the same snapshot.
+const ACTIVE_STAFF_DEFINITION_SQL = `SELECT revision.desired_state
+           FROM ${servingPointersSql} AS pointer
+           JOIN platform.tenant_releases AS release
+             ON release.tenant_id = pointer.tenant_id
+            AND release.environment_id = pointer.environment_id
+            AND release.release_id = pointer.release_id
+           JOIN platform.tenant_release_admissions AS admission
+             ON admission.tenant_id = release.tenant_id
+            AND admission.environment_id = release.environment_id
+            AND admission.release_id = release.release_id
+            AND admission.verification_evidence_id = release.verification_evidence_id
+           JOIN platform.app_package_revisions AS revision
+             ON revision.tenant_id = release.tenant_id
+            AND revision.revision_id = release.app_package_revision_id
+          WHERE pointer.tenant_id = $1 AND pointer.environment_id = $2
+            AND pointer.pointer_id = $3 AND pointer.fence = $4
+            AND pointer.release_id = $5 AND release.content_hash = $6
+            AND pointer.physical_release_id = pointer.release_id
+            AND pointer.physical_fence = pointer.fence
+            AND EXISTS (SELECT FROM platform.customization_permission_roles())`;
+
+type PairedTarget = {
+  readonly recordSurfaceId: string;
+  readonly builderSurfaceId: string;
+  readonly queryId: string;
+  readonly entityId: string;
+};
+
+// The builder and record surfaces are an active pair over one get query of
+// the target record type in one module, and the type is one you can customize.
+function pairedBuilderEntity(
+  definition: VersionedNormalizedApplicationPackage,
+  target: PairedTarget,
+) {
+  const paired = definition.surfaces.filter(
+    (surface) =>
+      surface.lifecycle === 'active' &&
+      surface.dataSource.targetId === target.queryId,
+  );
+  const builder = paired.find(
+    (surface) => surface.surfaceId === target.builderSurfaceId,
+  );
+  const record = paired.find(
+    (surface) => surface.surfaceId === target.recordSurfaceId,
+  );
+  // Module references are on the normalized surfaces, not on the contextual
+  // entries in the compiled manifest. Check them here before any preview.
+  if (
+    builder?.archetype !== 'builder' ||
+    record?.surfaceRole !== 'record' ||
+    !builder.module ||
+    builder.module.targetId !== record.module?.targetId ||
+    !definition.queries.some(
+      (query) =>
+        query.queryId === target.queryId &&
+        query.queryType === 'get' &&
+        query.sourceEntity.targetId === target.entityId,
+    )
+  )
+    return null;
+  const entity = customizationTargets(
+    definition as unknown as Parameters<typeof customizationTargets>[0],
+  ).recordTypes.find((candidate) => candidate.entityId === target.entityId);
+  return entity ?? null;
+}
 
 // Same permission predicate as staff_propose_customization. The switch checks
 // eligibility only. On opening the Builder, match the active, verified revision
@@ -108,26 +176,7 @@ export function staffFieldPreview(
           return result.rowCount === 1 ? { status: 'eligible' as const } : null;
         }
         const { rows } = await client.query<{ desired_state: Buffer }>(
-          `SELECT revision.desired_state
-           FROM ${servingPointersSql} AS pointer
-           JOIN platform.tenant_releases AS release
-             ON release.tenant_id = pointer.tenant_id
-            AND release.environment_id = pointer.environment_id
-            AND release.release_id = pointer.release_id
-           JOIN platform.tenant_release_admissions AS admission
-             ON admission.tenant_id = release.tenant_id
-            AND admission.environment_id = release.environment_id
-            AND admission.release_id = release.release_id
-            AND admission.verification_evidence_id = release.verification_evidence_id
-           JOIN platform.app_package_revisions AS revision
-             ON revision.tenant_id = release.tenant_id
-            AND revision.revision_id = release.app_package_revision_id
-          WHERE pointer.tenant_id = $1 AND pointer.environment_id = $2
-            AND pointer.pointer_id = $3 AND pointer.fence = $4
-            AND pointer.release_id = $5 AND release.content_hash = $6
-            AND pointer.physical_release_id = pointer.release_id
-            AND pointer.physical_fence = pointer.fence
-            AND EXISTS (SELECT FROM platform.customization_permission_roles())`,
+          ACTIVE_STAFF_DEFINITION_SQL,
           [
             context.tenantId,
             context.environmentId,
@@ -149,35 +198,7 @@ export function staffFieldPreview(
       const definition = parseNormalizedApplicationPackageJson(
         source.definition,
       );
-      const paired = definition.surfaces.filter(
-        (surface) =>
-          surface.lifecycle === 'active' &&
-          surface.dataSource.targetId === target.queryId,
-      );
-      const builder = paired.find(
-        (surface) => surface.surfaceId === target.builderSurfaceId,
-      );
-      const record = paired.find(
-        (surface) => surface.surfaceId === target.recordSurfaceId,
-      );
-      // Module references are on the normalized surfaces, not on the contextual
-      // entries in the compiled manifest. Check them here before any preview.
-      if (
-        builder?.archetype !== 'builder' ||
-        record?.surfaceRole !== 'record' ||
-        !builder.module ||
-        builder.module.targetId !== record.module?.targetId ||
-        !definition.queries.some(
-          (query) =>
-            query.queryId === target.queryId &&
-            query.queryType === 'get' &&
-            query.sourceEntity.targetId === target.entityId,
-        )
-      )
-        return null;
-      const entity = customizationTargets(
-        definition as unknown as Parameters<typeof customizationTargets>[0],
-      ).recordTypes.find((candidate) => candidate.entityId === target.entityId);
+      const entity = pairedBuilderEntity(definition, target);
       if (!entity) return null;
       const entityLabel = entity.label;
       const authored = canonicalAuthoredProjection(
@@ -651,7 +672,7 @@ export function staffFieldPreview(
 export async function staffRefundPreview(
   queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
   view: RequestRuntimeView,
-  definition: NormalizedApplicationPackage,
+  definition: VersionedNormalizedApplicationPackage,
   request?: unknown,
 ) {
   const authored = canonicalAuthoredProjection(definition) as unknown as Record<
@@ -669,4 +690,90 @@ export async function staffRefundPreview(
     if (eligible) readable.push({ target: choice.target, label: choice.label });
   }
   return customerCreditRefundPreview(authored, readable, request);
+}
+
+/**
+ * What staff see of a refund preview: the offered credits by label, and the
+ * refund's names, the credit it draws on and the cash it pays out. Never
+ * the customization change, the definition or record type IDs beyond the
+ * credit a form posts back.
+ */
+export function staffRefundDisplay(
+  result: Awaited<ReturnType<typeof staffRefundPreview>>,
+  entityLabel: string,
+) {
+  const choices = result.choices.map((choice) => ({
+    credit: choice.credit,
+    label: choice.label,
+    customerLabel: choice.customerLabel,
+  }));
+  if (result.status !== 'preview')
+    return { status: result.status, entityLabel, choices };
+  const { refund } = result;
+  return {
+    status: 'preview' as const,
+    entityLabel,
+    choices,
+    refund: {
+      label: refund.label,
+      applicationLabel: refund.applicationLabel,
+      prefix: refund.prefix,
+      credit: refund.credit,
+      creditLabel: refund.creditLabel,
+      customerLabel: refund.customerLabel,
+      debitRoleId: refund.issue.debitRoleId,
+      creditRoleId: refund.issue.creditRoleId,
+    },
+  };
+}
+
+/**
+ * BUILDER-REFUND-ACTIVE-1: the signed-in, read-only refund preview. It takes
+ * the actor's issued view, the paired builder and record target the Builder
+ * already names, and the refund input. The definition is the active,
+ * verified release the view pins, read under the same author predicate as
+ * `staffFieldPreview`; the pair must be an active builder and record over
+ * one get query of the target type; the credit and its customer must be
+ * readable now. It returns display fields only, and saves, submits and
+ * applies nothing.
+ */
+export function staffRefundActivePreview(
+  pool: Pool,
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+) {
+  return async (
+    view: RequestRuntimeView,
+    target: PairedTarget,
+    refund?: unknown,
+  ) => {
+    const context = trustedContextForRequestRuntimeView(view);
+    if (!isStaffRequest(context)) return null;
+    const bytes = await withTrustedRequestRead(
+      pool,
+      context,
+      async (client, snapshot) => {
+        if (!snapshot) return null;
+        const { rows } = await client.query<{ desired_state: Buffer }>(
+          ACTIVE_STAFF_DEFINITION_SQL,
+          [
+            context.tenantId,
+            context.environmentId,
+            view.pointer.pointerId,
+            view.pointer.fence,
+            view.release.releaseId,
+            view.release.contentHash,
+          ],
+        );
+        return rows.length === 1 ? rows[0]!.desired_state : null;
+      },
+    );
+    if (!bytes) return null;
+    const definition = parseNormalizedApplicationPackageJson(bytes);
+    const entity = target ? pairedBuilderEntity(definition, target) : null;
+    if (entity === null) return null;
+    return staffRefundDisplay(
+      await staffRefundPreview(queries, view, definition, refund),
+      entity.label,
+    );
+  };
 }
