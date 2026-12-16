@@ -187,7 +187,7 @@ export async function settleRefund(
   );
   const refund = await create(
     refundType,
-    { name: 'Refund of overpayment', ...terms, amount: '30' },
+    { name: 'Refund of overpayment', ...terms, amount: '50.01' },
     { customer },
   );
   assert.deepEqual(await ledger(), initial, 'drafts posted a journal');
@@ -299,11 +299,19 @@ export async function settleRefund(
   const payout = await issue(
     refundType,
     refund,
-    '30',
-    '3000',
+    '50.01',
+    '5001',
     'receivable',
     'cash',
     new RegExp('^' + source.prefix + '-0*1$', 'u'),
+  );
+  // Diagnostic branch only. issue() has checked the confirmed operation,
+  // both 5001-cent legs, the persisted open document and the retry.
+  assert.deepEqual(await header(creditType), creditRow);
+  assert.deepEqual(await applications(), []);
+  assert.equal(creditRow.balance, '50');
+  assert.fail(
+    'credit-bound refund limit: issued and replayed CAD 50.01 against only CAD 50 of unapplied receipt credit',
   );
   const posted = await ledger();
   // The credit and the payout use the one receivable control account.
