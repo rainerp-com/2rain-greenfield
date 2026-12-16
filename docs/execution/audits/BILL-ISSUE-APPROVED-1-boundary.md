@@ -158,11 +158,11 @@ its assertion updated by the file's owner.
    provider:
    - a fault after the settlement insert;
    - the post's own recheck under its locks, which has no direct control.
-5. **Void: not proved live.** The released void's staff confirmation is refused before
-   execution (OPERATION_CONFIRMATION_STALE) and mints no open-item approval grant. So
-   `billClaim.voidUnavailable` in `platform.open_item_post` cannot be reached without
-   fabricating a grant, which this lane does not do. The test pins that no void grant
-   exists and that the books do not move.
+5. **Void: proved live through the gateway.** The staff form void is still refused
+   before execution (422, books unchanged). The published void operation, requested and
+   invoked through the staff operation gateway with its own confirmation, reaches
+   `platform.open_item_post` and is refused with `billClaim.voidUnavailable`; no grant is
+   fabricated.
 
 Knock-on: `staff-stored-charge.test.ts` `wrongBill` (supplier B on supplier A's receipt)
 is now refused with `billClaim.supplierMismatch` in the internal review, and with the
