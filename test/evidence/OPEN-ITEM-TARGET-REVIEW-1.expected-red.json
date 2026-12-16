@@ -60,8 +60,8 @@
       "name": "target-review-admission",
       "claim": "The posting catalog retains the declared application permission.",
       "file": "packages/compiler/src/document-posting-admission.ts",
-      "original": "creditOperations.add(application.applyOperationId);",
-      "replacement": "void application.applyOperationId;",
+      "original": "compiled\n          ? op.permissionId\n          : record(op.permission) && op.permission.targetId,",
+      "replacement": "creditOperation ? null : compiled\n          ? op.permissionId\n          : record(op.permission) && op.permission.targetId,",
       "test": {
         "files": ["test/unit/open-item-issue-apply.test.ts"],
         "namePattern": "the target and application retain their declared posting terms"
