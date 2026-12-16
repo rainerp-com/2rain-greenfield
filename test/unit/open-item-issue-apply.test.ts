@@ -641,3 +641,21 @@ test('a target issue offers same-named credits by their visible numbers', () => 
   const text = page.html.replace(/<[^>]*>/gu, ' ');
   for (const id of [first, second]) assert.ok(!text.includes(id));
 });
+
+for (const [kind, first, second] of [
+  ['repeated spaces', 'Advance Pay', 'Advance  Pay'],
+  ['equivalent Unicode', 'Café', 'Cafe\u0301'],
+] as const) {
+  test(`credit choices with visually identical names withhold both IDs for ${kind}`, () => {
+    const choices = targetIssueSourceChoices(
+      [first, second].map((name) => ({
+        recordId: randomUUID(),
+        values: { 'demo:field.name': name },
+      })),
+      'demo:field.name',
+      'demo:field.number',
+    );
+    assert.equal(choices.withheld, 2);
+    assert.deepEqual(choices.options, []);
+  });
+}

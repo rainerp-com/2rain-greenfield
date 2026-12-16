@@ -5691,8 +5691,9 @@ export function targetIssueSourceChoices(
     if (!fieldId) return null;
     const value =
       record.displayValues?.[fieldId] ?? record.values[fieldId] ?? null;
-    return typeof value === 'string' && value.trim() !== ''
-      ? value.trim()
+    // Count what the person sees after HTML collapses whitespace.
+    return typeof value === 'string'
+      ? value.normalize('NFC').trim().replace(/\s+/gu, ' ') || null
       : null;
   };
   const named = records.map((record) => {
