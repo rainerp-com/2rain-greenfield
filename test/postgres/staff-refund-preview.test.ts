@@ -1,6 +1,7 @@
 // postgres-suite: postgres-94 (estimate 120 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { randomUUID } from 'node:crypto';
 import { ownerSession } from '../helpers/staff-preview-client.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
@@ -107,8 +108,29 @@ test('staff refund preview reads the active release for a live author over a pai
           null,
           'refund preview accepted a mismatched target: ' + reason,
         );
+      assert.deepEqual(
+        await snapshot(f),
+        before,
+        'refund preview changed persistent business, grant or release rows',
+      );
       // A service request, not a signed-in staff member, is refused before
-      // any release read.
+      // any release read, even when its principal holds a live author grant.
+      const serviceRole = [tenantId, environmentId, randomUUID()];
+      await f.pool.query(
+        "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'service-author')",
+        serviceRole,
+      );
+      await f.pool.query(
+        `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id,legal_entity_id)
+          VALUES($1,$2,$3,gen_random_uuid(),$4,NULL)`,
+        [...serviceRole, SYSTEM_EXECUTION_PRINCIPAL.principalId],
+      );
+      await f.pool.query(
+        `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+          VALUES($1,$2,$3,'northstar.runtime:permission.customize_author','northstar.runtime:customization.application')`,
+        serviceRole,
+      );
+      const granted = await snapshot(f);
       const service = await new AuthenticatedRequestEntryAdapter(async () => ({
         tenantId,
         environmentId,
@@ -150,11 +172,7 @@ test('staff refund preview reads the active release for a live author over a pai
         null,
         'a non-staff request saw a refund preview',
       );
-      assert.deepEqual(
-        await snapshot(f),
-        before,
-        'refund preview changed persistent business, grant or release rows',
-      );
+      assert.deepEqual(await snapshot(f), granted);
 
       // A withheld author grant or a retired membership closes the preview.
       assert.equal((await grant.revoke()).rowCount, 1);

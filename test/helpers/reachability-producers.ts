@@ -332,6 +332,7 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-92', 'postgres', 'test:postgres:92'),
   postgresSuiteProducer('postgres-93', 'postgres', 'test:postgres:93'),
   postgresSuiteProducer('postgres-94', 'postgres', 'test:postgres:94'),
+  postgresSuiteProducer('postgres-95', 'postgres', 'test:postgres:95'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
