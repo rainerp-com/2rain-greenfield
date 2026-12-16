@@ -203,7 +203,13 @@ async function checkBooksFacts(
     assert.ok(crossed.kind === 'setup');
     assert.deepEqual(
       [crossed.ready, crossed.findings],
-      [false, [{ kind: 'wrongCompany', mappedCompanyId: COMPANY }]],
+      [
+        false,
+        [
+          { kind: 'wrongCompany', mappedCompanyId: COMPANY },
+          { kind: 'currencyUnverified', currency: 'CAD' },
+        ],
+      ],
       "this company's facts satisfied another company",
     );
   });
