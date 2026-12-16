@@ -1,4 +1,4 @@
-import { FULFILLMENT_READ_MODEL_BINDINGS } from '../../domain/src/sales/workspace.js';
+import { isStockAvailabilityBinding } from './fulfillment-read-model.js';
 import {
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
@@ -113,7 +113,7 @@ function stockReadModel(view: IssuedRequestRuntimeView) {
       isRow(q) &&
       q.lifecycle === 'active' &&
       isRow(q.readModel) &&
-      q.readModel.binding === FULFILLMENT_READ_MODEL_BINDINGS.stock,
+      isStockAvailabilityBinding(q.readModel.binding),
   );
   if (found.length !== 1)
     unavailable('binding', 'The release states no single stock read.');
