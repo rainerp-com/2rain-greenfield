@@ -1,0 +1,137 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import type { Pool } from 'pg';
+import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import type { PostgresCustomizationService } from './customization-service.js';
+import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
+import {
+  ACTIVE_STAFF_DEFINITION_SQL,
+  pairedBuilderEntity,
+  staffRefundDisplay,
+  staffRefundPreview,
+  type PairedTarget,
+} from './staff-field-preview.js';
+
+/**
+ * BUILDER-REFUND-DRAFT-1: the customer credit refund in the staff draft
+ * workflow. Each call is one signed-in request: it takes the actor's issued
+ * view, the paired Builder and record target and the refund choices, never a
+ * change, posting or authority. It reads the active, verified release the
+ * view pins under the author predicate, checks the pair, the actor's read of
+ * the target record type, and the live reads of the credit and its customer,
+ * then rebuilds the refund. The result is the display only, plus a token for
+ * the exact change, actor, target and generation. Nothing is written unless
+ * the caller saves; a save is a later request that repeats every check above
+ * and passes the token from the preview. The draft service then checks the
+ * live author grant at the same policy epoch and the same release, pointer
+ * and fence under the release lock. It neither submits, approves nor
+ * activates.
+ */
+export function staffRefundDraft(
+  pool: Pool,
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  drafts: {
+    readonly key: Buffer;
+    readonly write: PostgresCustomizationService['draftStaffPreview'];
+  },
+) {
+  return async (
+    view: RequestRuntimeView,
+    target: PairedTarget,
+    refund: unknown,
+  ) => {
+    const context = trustedContextForRequestRuntimeView(view);
+    if (!isStaffRequest(context)) return null;
+    const source = await withTrustedRequestRead(
+      pool,
+      context,
+      async (client, snapshot) => {
+        if (!snapshot) return null;
+        const { rows } = await client.query<{ desired_state: Buffer }>(
+          ACTIVE_STAFF_DEFINITION_SQL,
+          [
+            context.tenantId,
+            context.environmentId,
+            view.pointer.pointerId,
+            view.pointer.fence,
+            view.release.releaseId,
+            view.release.contentHash,
+          ],
+        );
+        return rows.length === 1
+          ? {
+              definition: rows[0]!.desired_state,
+              policyEpoch: snapshot.policyVersion,
+            }
+          : null;
+      },
+    );
+    if (!source) return null;
+    const definition = parseNormalizedApplicationPackageJson(source.definition);
+    const paired = pairedBuilderEntity(definition, target);
+    if (!paired) return null;
+    // The Builder opens on a record the actor reads. A company-only read
+    // is not enough for an environment-wide refund type.
+    if (
+      (await queries.previewEligibility(view, target.queryId, null)) !==
+      'eligible'
+    )
+      return null;
+    const result = await staffRefundPreview(queries, view, definition, refund);
+    const display = staffRefundDisplay(result, paired.label);
+    if (result.status !== 'preview') return display;
+
+    const generation = {
+      policyEpoch: source.policyEpoch,
+      pointerId: view.pointer.pointerId,
+      releaseId: view.release.releaseId,
+      fence: view.pointer.fence,
+    };
+    // The token grants nothing. It binds the server-built change to this
+    // actor, target and generation, so changed choices, another target or
+    // a newer release or policy epoch cannot reuse an earlier preview.
+    const token = createHmac('sha256', drafts.key)
+      .update('northstar.staff-refund-draft/v1\0')
+      .update(
+        JSON.stringify([
+          context.tenantId,
+          context.environmentId,
+          context.principalId,
+          generation,
+          [
+            target.recordSurfaceId,
+            target.builderSurfaceId,
+            target.queryId,
+            target.entityId,
+          ],
+          result.change,
+        ]),
+      )
+      .digest();
+    return {
+      ...display,
+      draft: {
+        token: token.toString('hex'),
+        async save(supplied: string) {
+          if (!/^[a-f0-9]{64}$/u.test(supplied)) return 'refused' as const;
+          if (!timingSafeEqual(Buffer.from(supplied, 'hex'), token))
+            return 'stale' as const;
+          const outcome = await drafts.write(
+            result.change,
+            context,
+            generation,
+          );
+          if (outcome.status === 'drafted')
+            return outcome.reused ? ('reused' as const) : ('saved' as const);
+          return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
+            ? ('stale' as const)
+            : ('refused' as const);
+        },
+      },
+    };
+  };
+}

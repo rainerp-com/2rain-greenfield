@@ -47,7 +47,7 @@ import { servingPointersSql } from './verified-release-generation.js';
 
 // The active, verified release an environment author may build on: the
 // pointer, fence and content the issued view pins, under the same snapshot.
-const ACTIVE_STAFF_DEFINITION_SQL = `SELECT revision.desired_state
+export const ACTIVE_STAFF_DEFINITION_SQL = `SELECT revision.desired_state
            FROM ${servingPointersSql} AS pointer
            JOIN platform.tenant_releases AS release
              ON release.tenant_id = pointer.tenant_id
@@ -68,7 +68,7 @@ const ACTIVE_STAFF_DEFINITION_SQL = `SELECT revision.desired_state
             AND pointer.physical_fence = pointer.fence
             AND EXISTS (SELECT FROM platform.customization_permission_roles())`;
 
-type PairedTarget = {
+export type PairedTarget = {
   readonly recordSurfaceId: string;
   readonly builderSurfaceId: string;
   readonly queryId: string;
@@ -77,7 +77,7 @@ type PairedTarget = {
 
 // The builder and record surfaces are an active pair over one get query of
 // the target record type in one module, and the type is one you can customize.
-function pairedBuilderEntity(
+export function pairedBuilderEntity(
   definition: VersionedNormalizedApplicationPackage,
   target: PairedTarget,
 ) {
