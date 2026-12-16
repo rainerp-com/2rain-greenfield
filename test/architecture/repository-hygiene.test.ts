@@ -173,6 +173,7 @@ const suiteDefinitions = [
       'test/unit/reservation-capacity.test.ts',
       'test/unit/reservation-line-read.test.ts',
       'test/unit/reservation-order-line.test.ts',
+      'test/unit/reservation-place-figures.test.ts',
       'test/unit/reservation-source.test.ts',
       'test/unit/resolved-values.test.ts',
       'test/unit/reverse-on-surface.test.ts',
