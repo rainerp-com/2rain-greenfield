@@ -148,19 +148,28 @@ test('the read is one scoped, read-only statement', () => {
     /\$3|\b(INSERT|UPDATE|DELETE|TRUNCATE|FOR UPDATE|FOR SHARE|set_config)\b/iu,
     'the read takes tenant from a parameter or can write or lock',
   );
-  for (const table of [
-    'stock_accounting_companies',
-    'stock_cost_of_sales_accounts',
-    'ledger_accounts',
-  ])
+  // Each table is read once, and its own WHERE, on its own alias, directly
+  // after its FROM, binds the trusted scope and the asked company. Only
+  // whitespace may separate them, so a later statement cannot stand in.
+  for (const [table, alias, cross] of [
+    ['stock_accounting_companies', 's', ', scope'],
+    ['stock_cost_of_sales_accounts', 'c', ', scope'],
+    ['ledger_accounts', 'a', ''],
+  ] as const) {
+    assert.equal(
+      sql.split('platform.' + table + ' ').length - 1,
+      1,
+      table + ' was read more than once',
+    );
     assert.match(
       sql,
       new RegExp(
-        String.raw`FROM platform\.${table} \w+[^]*?\(\w+\.tenant_id,\w+\.environment_id,\w+\.company_id\)=\(scope\.t,scope\.e,\$1::uuid\)`,
+        String.raw`FROM platform\.${table} ${alias}${cross}\s+WHERE \(${alias}\.tenant_id,${alias}\.environment_id,${alias}\.company_id\)=\(scope\.t,scope\.e,\$1::uuid\)`,
         'u',
       ),
       table + ' was read outside the trusted scope and company',
     );
+  }
   assert.match(
     sql,
     /\(r\.tenant_id,r\.environment_id,r\.company_id,r\.release_id\)=\(scope\.t,scope\.e,\$1::uuid,\$2::uuid\)/u,
