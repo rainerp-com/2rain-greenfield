@@ -300,7 +300,7 @@ export function planReceiptIssueReversal(history: ReversalHistory) {
     currencyCode,
     issueClaimId: claim.claimId,
     issueGrantId: claim.grantId,
-    releaseId: claim.releaseId,
+    issueReleaseId: claim.releaseId,
     issueEntryId: journal.entryId,
     ruleId: journal.ruleId,
     ruleVersion: journal.ruleVersion,
