@@ -354,7 +354,7 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
     ? await incoming(books, item, check)
     : await staffPricedReceipt(f, handle, item);
   await books.check('receipt', movement);
-  const { create, invoke } = await staffStockCommands(f, handle);
+  let { create, invoke } = await staffStockCommands(f, handle);
   const customer = await create('party', {
     number: 'C-01',
     name: 'Customer A',
@@ -427,10 +427,11 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
   await check(0, 0, 10);
 
   assert.ok(correctSale);
-  if (!returnRefund) {
-    await correctSale();
-    await check(0, 0, 10);
-  }
+  await correctSale();
+  await check(0, 0, 10);
+  // The refund path published another release. Open the stock gateway on
+  // that release before starting a different order.
+  if (returnRefund) ({ create, invoke } = await staffStockCommands(f, handle));
 
   // Identical product, location and requested quantity. Only the source
   // line distinguishes these two limits. Inspect the draft before posting.
@@ -485,10 +486,4 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
     ],
     'the draft reused a limit from another line of the same product',
   );
-  // Publication changes the active release. Finish using the stock gateway
-  // pinned to the previous release before the owner publishes the refund.
-  if (returnRefund) {
-    await correctSale();
-    await check(0, 0, 10);
-  }
 }
