@@ -8,6 +8,7 @@ export {
 export * from './linked-document-draft.js';
 export {
   customerCreditRefundPreview,
+  refundReferenceTargets,
   matchesCustomerCreditRefund,
   type CustomerCreditRefundPreview,
 } from './customer-credit-refund.js';

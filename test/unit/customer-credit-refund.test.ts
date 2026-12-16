@@ -949,3 +949,36 @@ test('staff refund display shows the cash refund of the chosen credit without th
   ]);
   assert.equal(refused.status, 'invalid');
 });
+
+test('refund preview checks only the picker queries needed for a posted credit and its customer', async () => {
+  const checked: string[] = [];
+  const queries = {
+    async previewEligibility(view: unknown, queryId: string, scope: unknown) {
+      assert.equal(view, issued);
+      assert.equal(scope, null);
+      checked.push(queryId);
+      return 'eligible' as const;
+    },
+  };
+  const preview = await staffRefundPreview(queries, issued, released());
+  const required = [...queriesOf(receipt), ...queriesOf(party)];
+  assert.ok(required.length > 0);
+  assert.deepEqual(
+    preview.choices.map((c) => c.credit),
+    [receipt],
+  );
+  assert.equal(
+    checked.length,
+    required.length,
+    'refund preview checked unrelated pickers',
+  );
+  assert.deepEqual(checked.sort(), required.sort());
+  checked.length = 0;
+  const empty = await staffRefundPreview(queries, issued, released(authored));
+  assert.deepEqual(empty.choices, []);
+  assert.deepEqual(
+    checked,
+    [],
+    'a company without posted credits needs no picker checks',
+  );
+});
