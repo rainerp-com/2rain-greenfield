@@ -1,4 +1,4 @@
-// postgres-suite: postgres-inventory-counts
+// postgres-suite: postgres-102 (estimate 265 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';

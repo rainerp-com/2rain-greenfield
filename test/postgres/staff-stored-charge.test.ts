@@ -350,15 +350,39 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
         },
       ]);
       assert.equal(before.movements.length, 1);
-      await assert.rejects(
+      const review = (id: string) =>
         entry.run({}, (view) =>
           operationGateway.prepareIssueConfirmation(
             view,
             operationId,
-            recordId,
+            id,
             f.company,
           ),
-        ),
+        );
+      // An explicitly partial linked bill (four of the five received units)
+      // is not an exact claim on the receipt, so it still cannot be reviewed
+      // as an ordinary expense.
+      const ineligible = await create(
+        bill,
+        {
+          name: 'Partial receipt charge',
+          currency: 'CAD',
+          document_date: today.rows[0]!.day,
+        },
+        { supplier: account },
+      );
+      await create(
+        lines,
+        { line_number: '1', billed: '4', unit: 'EA', price: '4', amount: '16' },
+        {
+          parent: ineligible,
+          request: ids.orderLine,
+          delivery: ids.deliveryLine,
+          product: ids.item,
+        },
+      );
+      await assert.rejects(
+        review(ineligible),
         /openItemPost\.stockLineExpense: northstar\.ledger:role\.expense/u,
         'the configured receipt could be reviewed as an ordinary expense',
       );
@@ -368,6 +392,71 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
         'refusal changed the bill or stock',
       );
       assert.deepEqual(await ledger(), books, 'the receipt was expensed twice');
+
+      // The full exact CAD 20 bill for the same receipt is reviewed as a
+      // claim on it: the receipt's own clearing credit is debited and the
+      // payable credited, with no expense. The review stores nothing.
+      const clearing = (
+        await pool.query<{ code: string; label: string }>(
+          `SELECT a.account_code AS code,a.label
+           FROM platform.ledger_entries x
+           JOIN platform.ledger_lines l USING(tenant_id,environment_id,entry_id)
+           JOIN platform.ledger_accounts a
+             ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=
+                (x.tenant_id,x.environment_id,x.company_id,l.account_id)
+           WHERE x.tenant_id=$1 AND x.environment_id=$2 AND x.company_id=$3
+             AND l.role_id='northstar.ledger:role.accrued_liability' AND l.side='C'`,
+          scope,
+        )
+      ).rows;
+      assert.equal(clearing.length, 1, 'the receipt has one clearing credit');
+      const claims = async () =>
+        (
+          await pool.query(
+            `SELECT (SELECT count(*) FROM platform.bill_clearing_claims WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3)::int AS claims,
+              (SELECT count(*) FROM platform.bill_clearing_settlements WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3)::int AS settlements`,
+            scope,
+          )
+        ).rows;
+      assert.deepEqual(await claims(), [{ claims: 0, settlements: 0 }]);
+      const exact = await review(recordId);
+      assert.deepEqual(
+        exact.review.rows,
+        [
+          [
+            clearing[0]!.code + ' ' + clearing[0]!.label,
+            'accrued liability',
+            '',
+            '20.00',
+            '',
+          ],
+          ['2000 2000', 'payable', '', '', '20.00'],
+        ],
+        'the exact bill was not reviewed as clearing its receipt against payable',
+      );
+      assert.match(
+        exact.review.summary,
+        /^Total CAD 20\.00\. Account map \d+\.$/u,
+      );
+      assert.equal(exact.review.input.recordId, recordId);
+      assert.equal(exact.review.input.expectedRevision, 1);
+      const reviewed = exact.review.input.arguments as {
+        total: string;
+        postingDigest: string;
+      };
+      assert.equal(reviewed.total, '20.00');
+      assert.match(reviewed.postingDigest, /^[0-9a-f]{64}$/u);
+      assert.deepEqual(
+        await stored(),
+        before,
+        'the exact review changed the bill or stock',
+      );
+      assert.deepEqual(
+        await claims(),
+        [{ claims: 0, settlements: 0 }],
+        'the exact review stored a claim on the receipt',
+      );
+      assert.deepEqual(await ledger(), books, 'the exact review posted');
 
       // Exercise matching only after the independent expense refusal.
       // Dropping the posting binding must still fail at issue review.
@@ -464,6 +553,44 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
         evaluate({ recordId: wrongBill }),
         /MATCH_ACCOUNT_MISMATCH/u,
         'accepted a different supplier on a configured stock bill',
+      );
+      // Exercise the same operation that accepted the exact CAD 20 bill
+      // above. Matching privately does not protect the approval route.
+      const refuseLinkedMismatch = async (id: string, reason: string) => {
+        await assert.rejects(
+          review(id),
+          /openItemPost\.stockLineExpense: northstar\.ledger:role\.expense/u,
+          reason,
+        );
+        assert.deepEqual(await claims(), [{ claims: 0, settlements: 0 }]);
+        assert.deepEqual(await ledger(), books, 'a mismatched review posted');
+      };
+      await refuseLinkedMismatch(
+        wrongBill,
+        'issue review accepted another supplier for this receipt',
+      );
+      const wrongUnit = await create(
+        bill,
+        {
+          name: 'Different unit',
+          currency: 'CAD',
+          document_date: today.rows[0]!.day,
+        },
+        { supplier: account },
+      );
+      await create(
+        lines,
+        { line_number: '1', billed: '5', unit: 'BOX', price: '4', amount: '20' },
+        {
+          parent: wrongUnit,
+          request: ids.orderLine,
+          delivery: ids.deliveryLine,
+          product: ids.item,
+        },
+      );
+      await refuseLinkedMismatch(
+        wrongUnit,
+        'issue review accepted another unit for this receipt',
       );
       const partial = await create(
         bill,

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "BUILDER-STAFF-ASSIGN-1",
+  "entries": [
+    {
+      "name": "staff-assign-owner-eligibility",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "claim": "A staff owner without a release approver eligibility cannot list or review company role assignments, even with a real passkey session.",
+      "original": "RETURN kind='revoke' OR COALESCE((SELECT eligible FROM platform.release_approver_eligibility_events",
+      "replacement": "RETURN true OR COALESCE((SELECT eligible FROM platform.release_approver_eligibility_events",
+      "test": {
+        "files": ["test/postgres/staff-published-assignment.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-published-assignment.test.ts",
+          "name": "a signed-in owner without grant authority cannot assign the role that covers a published stock action",
+          "expected": "the owner was offered company roles without grant authority"
+        }
+      ]
+    }
+  ]
+}

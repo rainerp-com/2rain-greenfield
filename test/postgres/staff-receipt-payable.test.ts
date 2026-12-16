@@ -4,6 +4,7 @@ import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { reviewReceiptIssue } from '../../packages/postgres-provider/src/receipt-issue-review.js';
+import { stageReceiptIssue } from '../../packages/postgres-provider/src/receipt-issue-stage.js';
 import { recheckStoredPayable } from '../../packages/postgres-provider/src/stored-charge-preview.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { lowerQueryPredicate } from '../../packages/compiler/src/predicate-lowering.js';
@@ -17,6 +18,7 @@ import {
 import { field } from '../helpers/staff-preview-client.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
+import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
 
 test('a signed-in owner publishes a payable against an existing priced receipt', async () => {
   const ns = 'northstar.app:';
@@ -706,6 +708,109 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           [],
           'runtime gained access to private settlement staging',
         );
+        // BILL-ISSUE-RECHECK-LIVE-1: the real provider helper against the
+        // fixture claim. The fixture models a preexisting claim inserted in
+        // this transaction; it proves no real approval grant or journal.
+        const fixtureGrant = (
+          await db.query<{ grant_id: string }>(
+            `SELECT grant_id::text FROM platform.bill_clearing_claims
+             WHERE (tenant_id,environment_id,company_id,claim_id)=($1,$2,$3,$4)`,
+            [tenantId, environmentId, f.company, claim],
+          )
+        ).rows[0]!.grant_id;
+        const live = {
+          ...target,
+          recordId: parts.bill,
+          expectedReviewDigest: splitReview.reviewDigest,
+          claimId: claim,
+          grantId: fixtureGrant,
+        };
+        const rejectLive = async (
+          candidate: Parameters<typeof stageReceiptIssue>[1],
+          reason: RegExp,
+          message: string,
+        ) => {
+          await db.query('SAVEPOINT invalid_live_stage');
+          try {
+            await assert.rejects(
+              stageReceiptIssue(db, candidate),
+              reason,
+              message,
+            );
+            assert.deepEqual(await settlementRows(), [], message);
+          } finally {
+            await db.query('ROLLBACK TO SAVEPOINT invalid_live_stage');
+          }
+        };
+        await rejectLive(
+          { ...live, expectedReviewDigest: '' },
+          /RECEIPT_ISSUE_REVIEW_REQUIRED/u,
+          'the live helper staged without a review digest',
+        );
+        await rejectLive(
+          {
+            ...live,
+            expectedReviewDigest: splitReview.reviewDigest.replace(
+              /^./u,
+              (c) => (c === '0' ? '1' : '0'),
+            ),
+          },
+          /RECEIPT_ISSUE_REVIEW_STALE/u,
+          'the live helper staged a changed review digest',
+        );
+        await rejectLive(
+          { ...live, grantId: randomUUID() },
+          /RECEIPT_ISSUE_CLAIM_APPROVAL/u,
+          'the live helper staged under another approval',
+        );
+        // A valid review of the parent bill must still not use this claim.
+        await db.query('SAVEPOINT parent_review');
+        const parentDigest = (await reviewReceiptIssue(db, target))
+          .reviewDigest;
+        await db.query('ROLLBACK TO SAVEPOINT parent_review');
+        await rejectLive(
+          { ...live, recordId: parent, expectedReviewDigest: parentDigest },
+          /RECEIPT_ISSUE_CLAIM_DRAFT/u,
+          'the live helper staged a claim for another bill',
+        );
+        await db.query('SAVEPOINT live_stage');
+        const liveStaged = await stageReceiptIssue(db, live);
+        assert.equal(liveStaged.staged, 2);
+        assert.equal(liveStaged.reviewDigest, splitReview.reviewDigest);
+        assert.deepEqual(
+          await settlementRows(),
+          ['800', '1200'].map((cost, i) => ({
+            bill_line_id: parts.idsForLines[i],
+            movement_id: splitReview.lines[0]!.movementId,
+            quantity: String(i + 2),
+            clearing_minor: cost,
+            line_cost_minor: cost,
+            price_variance_minor: '0',
+            tax_variance_minor: '0',
+            currency_code: 'CAD',
+          })),
+          'the live helper did not stage the two reviewed shares',
+        );
+        // A repeat is refused by the locked review first: the staged shares
+        // already consume the receipt, so the claim check is never reached.
+        await db.query('SAVEPOINT repeat_live_stage');
+        await assert.rejects(
+          stageReceiptIssue(db, live),
+          /RECEIPT_ISSUE_UNAVAILABLE/u,
+          'the live helper staged one claim twice',
+        );
+        await db.query('ROLLBACK TO SAVEPOINT repeat_live_stage');
+        assert.equal(
+          (await settlementRows()).length,
+          2,
+          'the live helper staged one claim twice',
+        );
+        await db.query('ROLLBACK TO SAVEPOINT live_stage');
+        assert.deepEqual(
+          await settlementRows(),
+          [],
+          'the live helper left a split after rollback',
+        );
         const [debit, credit] = splitReview.legs;
         const [first, secondLine] = splitReview.lines;
         assert.ok(first && secondLine);
@@ -924,11 +1029,94 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         'missing the staff issue action',
       );
       assert.doesNotMatch(ready.html, /of receipt cost/u);
-      const blocked = await attemptIssue(parts.bill);
+      // BILL-CLAIM-ISSUE-EXACT-1. The old stock expense controls now run on
+      // an explicitly ineligible bill: two of the five received units at
+      // their exact cost (partial quantity). It still reads its receipt cost.
+      const partial = await splitBill(['8']);
+      // Two more ineligible bills: two units at the full receipt cost (the
+      // quantity alone differs), and the full receipt billed by another
+      // supplier of the same company.
+      const quantityOnly = {
+        bill: await create(
+          name,
+          {
+            name: 'Two units at full cost',
+            currency: 'CAD',
+            document_date: today.day,
+          },
+          { supplier },
+        ),
+      };
+      await create(
+        name + '_lines',
+        {
+          line_number: '1',
+          billed: '2',
+          unit: 'EA',
+          price: '10',
+          amount: '20',
+        },
+        {
+          parent: quantityOnly.bill,
+          request: ids.orderLine,
+          delivery: ids.deliveryLine,
+          product: ids.item,
+        },
+      );
+      const otherSupplier = await (
+        await staffStockCommands(f, handle)
+      ).create('party', { number: 'S-05', name: 'Supplier E' });
+      const wrongSupplier = {
+        bill: await create(
+          name,
+          {
+            name: 'Another supplier',
+            currency: 'CAD',
+            document_date: today.day,
+          },
+          { supplier: otherSupplier },
+        ),
+      };
+      await create(
+        name + '_lines',
+        { line_number: '1', billed: '5', unit: 'EA', price: '4', amount: '20' },
+        {
+          parent: wrongSupplier.bill,
+          request: ids.orderLine,
+          delivery: ids.deliveryLine,
+          product: ids.item,
+        },
+      );
+      // The full receipt quantity and saved amount, so the cost shares are
+      // equal, but the unit price differs: 5 EA at 9 against a saved CAD 20
+      // (the amount is not quantity x price), and 5 EA at 4.0009, whose
+      // amount rounds once to CAD 20 at the currency scale but whose price is
+      // not the receipt's unit cost of 4.
+      const pricedBill = async (title: string, price: string) => {
+        const bill = await create(
+          name,
+          { name: title, currency: 'CAD', document_date: today.day },
+          { supplier },
+        );
+        await create(
+          name + '_lines',
+          { line_number: '1', billed: '5', unit: 'EA', price, amount: '20' },
+          {
+            parent: bill,
+            request: ids.orderLine,
+            delivery: ids.deliveryLine,
+            product: ids.item,
+          },
+        );
+        return { bill };
+      };
+      const overpriced = await pricedBill('Five at nine', '9');
+      const nearPrice = await pricedBill('Five near four', '4.0009');
+      const blocked = await attemptIssue(partial.bill);
       assert.equal(blocked.status, 422, 'expected a stock expense refusal');
       assert.match(
         blocked.html,
-        /The saved 2 lines match CAD 20\.00 of receipt cost/u,
+        /The saved line matches CAD 8\.00 of receipt cost/u,
         'the refusal lost the exact saved receipt cost',
       );
       assert.match(
@@ -942,7 +1130,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         'offered confirmation or exposed private data on a refusal',
       );
       filterReceipts = true;
-      const restricted = await attemptIssue(parts.bill);
+      const restricted = await attemptIssue(partial.bill);
       filterReceipts = false;
       assert.equal(restricted.status, 422);
       assert.ok(
@@ -956,24 +1144,752 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         'exposed a cost under live line filtering',
       );
       const invalid = await attemptIssue(swapped.bill);
-      assert.equal(invalid.status, 422);
+      assert.equal(invalid.status, 422, 'offered to issue mismatched lines');
       assert.match(invalid.html, /Bill remains a draft/u);
       assert.doesNotMatch(
         invalid.html,
         /of receipt cost|confirmationGrant/u,
         'offered a cost on mismatched lines',
       );
-      const posted = await pool.query(
-        `SELECT
-        (SELECT count(*)::int FROM platform.ledger_entries WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3) AS entries,
-        (SELECT count(*)::int FROM platform.bill_clearing_claims WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3) AS claims,
-        (SELECT count(*)::int FROM platform.open_item_post_dispositions WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3) AS issues`,
+      const counts = async () =>
+        (
+          await pool.query(
+            `SELECT
+            (SELECT count(*)::int FROM platform.ledger_entries WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3) AS entries,
+            (SELECT count(*)::int FROM platform.bill_clearing_claims WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3) AS claims,
+            (SELECT count(*)::int FROM platform.bill_clearing_settlements WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3) AS settlements,
+            (SELECT count(*)::int FROM platform.open_item_post_dispositions WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3) AS issues`,
+            [tenantId, environmentId, f.company],
+          )
+        ).rows[0];
+      assert.deepEqual(
+        await counts(),
+        { entries: 1, claims: 0, settlements: 0, issues: 0 },
+        'a refused issue changed the ledger',
+      );
+      // Chart setup, as in staff-stored-charge: the company's payable account.
+      // Only the receipt journal exists so far, and no expense account.
+      await pool.query(
+        `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
+         VALUES ($1,$2,$3,gen_random_uuid(),'2000','northstar.ledger:role.payable',true,'Payables')`,
         [tenantId, environmentId, f.company],
       );
+      // The approval review: the matched split bill plans its receipt
+      // clearing; the ineligible bills keep the stock expense refusal.
+      const reviewDb = await pool.connect();
+      let voidOperation: { operation: string; permission: string };
+      let compared: {
+        orderTable: string;
+        orderParty: string;
+        orderCurrency: string;
+        order: string;
+      };
+      let clearing: {
+        movement_id: string;
+        clearing_account_id: string;
+        original_entry_id: string;
+        original_line_number: number;
+      };
+      try {
+        await reviewDb.query('BEGIN');
+        await reviewDb.query(
+          `SELECT set_config('north_star.tenant_id',$1,true),
+            set_config('north_star.environment_id',$2,true),
+            set_config('north_star.principal_id',$3,true)`,
+          [tenantId, environmentId, actor.principalId],
+        );
+        const reviewOf = (recordId: string) =>
+          reviewDb.query<{
+            plan: {
+              legs: { roleId: string; side: string; amount: string }[];
+              postingDigest: string;
+            };
+          }>(
+            'SELECT platform.open_item_issue_posting_review($1,$2,$3,$4) AS plan',
+            [published.generation.releaseId, operationId, recordId, f.company],
+          );
+        // The owner's view of the internal comparison: the first guard that
+        // refuses, or the claims the posting digest binds.
+        const internalOf = async (recordId: string) =>
+          (
+            await reviewDb.query<{
+              review: { refused?: string; claims?: Record<string, unknown>[] };
+              terms: {
+                orderTable: string;
+                orderParty: string;
+                orderCurrency: string;
+              } | null;
+            }>(
+              `SELECT north_star_internal.bill_issue_exact_review(b,s,$3,$4,
+                   north_star_internal.open_item_post_facts(b,s,$3,$4)) AS review,
+                 north_star_internal.bill_issue_exact_terms(b,s) AS terms
+               FROM (SELECT north_star_internal.open_item_post_binding($1,$2,
+                   'northstar.openitem:capability.open_item_issue') AS b,
+                 north_star_internal.ledger_release_projection($1,
+                   'northstar.compiler:projection-family.storage-target') AS s) x`,
+              [
+                published.generation.releaseId,
+                operationId,
+                recordId,
+                f.company,
+              ],
+            )
+          ).rows[0]!;
+        const credits = (
+          await reviewDb.query(
+            `SELECT movement_id::text,clearing_account_id::text,original_entry_id::text,original_line_number
+             FROM platform.stock_clearing_entitlements
+             WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3`,
+            [tenantId, environmentId, f.company],
+          )
+        ).rows;
+        assert.equal(credits.length, 1, 'expected the one booked receipt');
+        clearing = credits[0]!;
+        const { plan } = (await reviewOf(parts.bill)).rows[0]!;
+        assert.deepEqual(
+          plan.legs.map((l) => [l.roleId, l.side, l.amount]),
+          [
+            ['northstar.ledger:role.accrued_liability', 'D', '2000'],
+            ['northstar.ledger:role.payable', 'C', '2000'],
+          ],
+          'the review did not clear the receipt into the payable',
+        );
+        // The runtime review has no receipt-cost read: it shows ledger legs,
+        // never the receipt, movement, split or open balance behind them.
+        const shown = JSON.stringify(plan);
+        assert.ok(
+          !('claims' in plan) &&
+            ![
+              clearing.movement_id,
+              clearing.original_entry_id,
+              ids.deliveryLine,
+              ids.order,
+              'openMinor',
+              'openQuantity',
+              'billClaims',
+            ].some((hidden) => shown.includes(hidden)),
+          'the runtime review exposed the receipt claims: ' + shown,
+        );
+        const exact = await internalOf(parts.bill);
+        assert.ok(
+          exact.terms,
+          'the installed receipt comparison is undeclared',
+        );
+        compared = { ...exact.terms, order: ids.order };
+        assert.deepEqual(
+          exact.review,
+          {
+            claims: [0, 1]
+              .map((i) => ({
+                lineId: parts.idsForLines[i],
+                movementId: clearing.movement_id,
+                quantity: ['2', '3'][i],
+                clearingMinor: ['800', '1200'][i],
+                clearingAccountId: clearing.clearing_account_id,
+                originalEntryId: clearing.original_entry_id,
+                originalLine: clearing.original_line_number,
+                openQuantity: '5',
+                openMinor: '2000',
+                supplierId: supplier,
+                orderId: ids.order,
+                orderLineId: ids.orderLine,
+                receiptLineId: ids.deliveryLine,
+                unit: 'EA',
+              }))
+              .sort((a, b) => (a.lineId! < b.lineId! ? -1 : 1)),
+          },
+          'the confirmed terms lost the receipt, split or open balance',
+        );
+        // The approver's digest covers those claims, though it shows none.
+        const preview = (
+          await reviewDb.query<{ plan: Record<string, unknown> }>(
+            'SELECT platform.open_item_post_preview($1,$2,$3,$4) AS plan',
+            [
+              published.generation.releaseId,
+              operationId,
+              parts.bill,
+              f.company,
+            ],
+          )
+        ).rows[0]!.plan;
+        assert.equal(preview.postingDigest, plan.postingDigest);
+        assert.equal(
+          (
+            await reviewDb.query(
+              `SELECT encode(sha256(convert_to((($1::jsonb-'postingDigest')
+                 || jsonb_build_object('claims',$2::jsonb))::text,'UTF8')),'hex') AS digest`,
+              [JSON.stringify(preview), JSON.stringify(exact.review.claims)],
+            )
+          ).rows[0].digest,
+          plan.postingDigest,
+          'the posting digest does not bind the claims',
+        );
+        // Each ineligible bill is refused by its own guard.
+        assert.equal(
+          (await internalOf(partial.bill)).review.refused,
+          'billClaim.partialQuantity',
+          'the full-quantity guard did not refuse a partial quantity',
+        );
+        assert.equal(
+          (await internalOf(quantityOnly.bill)).review.refused,
+          'billClaim.partialQuantity',
+          'the full-quantity guard did not refuse a partial quantity',
+        );
+        assert.equal(
+          (await internalOf(swapped.bill)).review.refused,
+          'billClaim.lineShare',
+          'the share guard did not refuse swapped lines',
+        );
+        assert.equal(
+          (await internalOf(wrongSupplier.bill)).review.refused,
+          'billClaim.supplierMismatch',
+          "issued a bill against another supplier's receipt",
+        );
+        assert.equal(
+          (await internalOf(overpriced.bill)).review.refused,
+          'billClaim.amountMismatch',
+          'the amount guard did not refuse an amount that is not quantity x price',
+        );
+        assert.equal(
+          (await internalOf(nearPrice.bill)).review.refused,
+          'billClaim.priceVariance',
+          "the price guard did not refuse a price off the receipt's unit cost",
+        );
+        // A USD order behind a CAD bill and CAD receipt, inside a savepoint.
+        await reviewDb.query('SAVEPOINT order_currency');
+        await reviewDb.query(
+          `UPDATE north_star_module."${exact.terms.orderTable}" SET "${exact.terms.orderCurrency}"='USD'
+           WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+          [tenantId, environmentId, ids.order],
+        );
+        assert.equal(
+          (await internalOf(parts.bill)).review.refused,
+          'billClaim.currencyMismatch',
+          'the currency guard did not refuse a USD order',
+        );
+        await reviewDb.query('ROLLBACK TO SAVEPOINT order_currency');
+        // The installed matcher agrees on each ineligible bill.
+        for (const recordId of [
+          wrongSupplier.bill,
+          overpriced.bill,
+          nearPrice.bill,
+        ]) {
+          await reviewDb.query('SAVEPOINT matcher');
+          const outcome = await recheckStoredPayable(reviewDb, {
+            ...published.generation,
+            companyId: f.company,
+            recordId,
+            expectedRevision: 1,
+            payable: { entityId: ns + 'entity.' + name },
+          }).then(
+            (r) => (r.ok ? r.outcome : 'refused'),
+            (e: Error) => e.message,
+          );
+          await reviewDb.query('ROLLBACK TO SAVEPOINT matcher');
+          assert.notEqual(
+            outcome,
+            'within',
+            'the installed matcher passed ' + recordId,
+          );
+        }
+        for (const recordId of [
+          partial.bill,
+          quantityOnly.bill,
+          swapped.bill,
+          wrongSupplier.bill,
+          overpriced.bill,
+          nearPrice.bill,
+        ]) {
+          await reviewDb.query('SAVEPOINT ineligible_review');
+          await assert.rejects(
+            reviewOf(recordId),
+            {
+              message:
+                'openItemPost.stockLineExpense: northstar.ledger:role.expense',
+            },
+            'the approval review planned an ineligible stock bill',
+          );
+          await reviewDb.query('ROLLBACK TO SAVEPOINT ineligible_review');
+        }
+        // The released void of this bill, exercised after the issue below.
+        const voids = (
+          await reviewDb.query<{ operation: string; permission: string }>(
+            `SELECT o->>'operationId' AS operation,o->>'permissionId' AS permission
+             FROM jsonb_array_elements(north_star_internal.ledger_release_projection(
+               $1,'northstar.compiler:projection-family.operation-catalog')->'operations') o
+             WHERE o#>>'{effect,capability,targetId}'='northstar.openitem:capability.open_item_void'
+               AND o#>>'{openItem,item,entityId}'=$2 AND o->>'lifecycle'='active'`,
+            [published.generation.releaseId, ns + 'entity.' + name],
+          )
+        ).rows;
+        assert.equal(voids.length, 1, 'expected the one released void');
+        voidOperation = voids[0]!;
+      } finally {
+        try {
+          await reviewDb.query('ROLLBACK');
+        } finally {
+          reviewDb.release();
+        }
+      }
       assert.deepEqual(
-        posted.rows,
-        [{ entries: 1, claims: 0, issues: 0 }],
-        'a refused issue changed the ledger',
+        (
+          await pool.query(
+            `SELECT
+            (SELECT count(*)::int FROM platform.open_item_approval_grants
+              WHERE tenant_id=$1 AND environment_id=$2 AND input->>'recordId'=$3) AS grants,
+            (SELECT count(*)::int FROM platform.bill_clearing_settlements
+              WHERE tenant_id=$1 AND environment_id=$2) AS settlements`,
+            [tenantId, environmentId, parts.bill],
+          )
+        ).rows,
+        [{ grants: 0, settlements: 0 }],
+        'a review minted a grant or left a settlement',
+      );
+
+      // The real approved issue, through the staff form.
+      const confirmationOf = (html: string) => {
+        const confirmationGrant =
+          /name="confirmationGrant" value="([^"]+)"/u.exec(html)?.[1];
+        const idempotencyKey = /name="idempotencyKey" value="([^"]+)"/u.exec(
+          html,
+        )?.[1];
+        assert.ok(confirmationGrant && idempotencyKey, html.slice(0, 1500));
+        return { confirmationGrant, idempotencyKey };
+      };
+      const legsShown = (html: string) =>
+        [
+          ...(/<tbody>(.*?)<\/tbody>/su.exec(html)?.[1] ?? '').matchAll(
+            /<tr>(.*?)<\/tr>/gsu,
+          ),
+        ].map((row) =>
+          [...row[1]!.matchAll(/<td>(.*?)<\/td>/gsu)].map((c) => c[1]).slice(1),
+        );
+      const confirmIssue = (
+        recordId: string,
+        terms: { confirmationGrant: string; idempotencyKey: string },
+      ) =>
+        visit(
+          detail(recordId),
+          new URLSearchParams({
+            _csrf: csrf(handle),
+            operationId,
+            recordId,
+            expectedRevision: '1',
+            ...terms,
+          }),
+        );
+      // The bill's own state and the grants of its issue, with the books.
+      const effects = async (recordId: string) => {
+        const db = await pool.connect();
+        try {
+          await db.query('BEGIN');
+          await db.query(
+            `SELECT set_config('north_star.tenant_id',$1,true),
+              set_config('north_star.environment_id',$2,true)`,
+            [tenantId, environmentId],
+          );
+          const meta = (
+            await db.query(
+              `SELECT north_star_internal.open_item_post_binding($1,$2,'northstar.openitem:capability.open_item_issue')->'item' AS item,
+                 north_star_internal.ledger_release_projection($1,'northstar.compiler:projection-family.storage-target') AS storage`,
+              [published.generation.releaseId, operationId],
+            )
+          ).rows[0];
+          const entity = meta.storage.entities.find(
+            (e: { entityId: string; legalEntity?: unknown }) =>
+              e.entityId === meta.item.entityId && e.legalEntity,
+          );
+          const state = entity.columns.find(
+            (c: { canonicalFieldId: string }) =>
+              c.canonicalFieldId === meta.item.stateFieldId,
+          ).physicalName;
+          const bill = (
+            await db.query(
+              `SELECT revision::int,"${state}"::text=$4 AS draft
+               FROM north_star_module."${entity.physicalTableName}"
+               WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+              [tenantId, environmentId, recordId, meta.item.states.draft],
+            )
+          ).rows[0];
+          const consumed = (
+            await db.query(
+              `SELECT count(*) FILTER (WHERE consumed_xact IS NOT NULL)::int AS n
+               FROM platform.open_item_approval_grants
+               WHERE tenant_id=$1 AND environment_id=$2 AND input->>'recordId'=$3`,
+              [tenantId, environmentId, recordId],
+            )
+          ).rows[0].n;
+          return { ...bill, consumed, ...(await counts()) };
+        } finally {
+          try {
+            await db.query('ROLLBACK');
+          } finally {
+            db.release();
+          }
+        }
+      };
+      const untouched = {
+        revision: 1,
+        draft: true,
+        consumed: 0,
+        entries: 1,
+        claims: 0,
+        settlements: 0,
+        issues: 0,
+      };
+      // Another supplier's bill, an amount that is not quantity x price, and
+      // a price off the receipt's unit cost are each not offered.
+      for (const [recordId, message] of [
+        [
+          wrongSupplier.bill,
+          "issued a bill against another supplier's receipt",
+        ],
+        [
+          overpriced.bill,
+          'the amount guard did not refuse an amount that is not quantity x price',
+        ],
+        [
+          nearPrice.bill,
+          "the price guard did not refuse a price off the receipt's unit cost",
+        ],
+      ] as const) {
+        const page = await attemptIssue(recordId);
+        assert.equal(page.status, 422, message);
+        assert.doesNotMatch(page.html, /confirmationGrant/u);
+      }
+      const setOrder = (column: string, value: string) =>
+        pool.query(
+          `UPDATE north_star_module."${compared.orderTable}" SET "${column}"=$4
+           WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+          [tenantId, environmentId, compared.order, value],
+        );
+      // A USD order behind the CAD bill and CAD receipt is not offered.
+      await setOrder(compared.orderCurrency, 'USD');
+      try {
+        const page = await attemptIssue(parts.bill);
+        assert.equal(
+          page.status,
+          422,
+          'the currency guard did not refuse a USD order',
+        );
+        assert.doesNotMatch(page.html, /confirmationGrant/u);
+      } finally {
+        await setOrder(compared.orderCurrency, 'CAD');
+      }
+
+      // Changes after approval: the order moves to another supplier, or to
+      // USD, between the confirmation page and its confirmation. The
+      // confirmation is refused (observed: by the confirm-time review, before
+      // a grant is attested) and nothing is written. No test-only trigger is
+      // used: the server's schema drift guard refuses every request once test
+      // DDL touches a checked schema.
+      for (const [column, value, restore, message] of [
+        [
+          compared.orderParty,
+          otherSupplier,
+          supplier,
+          "issued a bill against another supplier's receipt",
+        ],
+        [
+          compared.orderCurrency,
+          'USD',
+          'CAD',
+          'the currency guard did not refuse a USD order',
+        ],
+      ] as const) {
+        const approved = await attemptIssue(parts.bill);
+        assert.equal(approved.status, 200, approved.html.slice(0, 1500));
+        await setOrder(column, value);
+        try {
+          const changed = await confirmIssue(
+            parts.bill,
+            confirmationOf(approved.html),
+          );
+          assert.equal(changed.status, 422, message);
+          assert.doesNotMatch(changed.html, /confirmationGrant/u);
+        } finally {
+          await setOrder(column, restore);
+        }
+        assert.deepEqual(
+          await effects(parts.bill),
+          untouched,
+          'a refused confirmation after a change wrote something',
+        );
+      }
+
+      const offered = await attemptIssue(parts.bill);
+      assert.equal(offered.status, 200, offered.html.slice(0, 1500));
+      assert.deepEqual(
+        legsShown(offered.html),
+        [
+          ['accrued liability', '', '20.00', ''],
+          ['payable', '', '', '20.00'],
+        ],
+        'the confirmation did not show the receipt clearing',
+      );
+      const issueTerms = confirmationOf(offered.html);
+      // A second full bill for the same receipt is offered the same terms.
+      const rival = await attemptIssue(parent);
+      assert.equal(rival.status, 200, rival.html.slice(0, 1500));
+      const rivalTerms = confirmationOf(rival.html);
+      assert.deepEqual(
+        await counts(),
+        { entries: 1, claims: 0, settlements: 0, issues: 0 },
+        'a confirmation page posted',
+      );
+
+      const issued = await confirmIssue(parts.bill, issueTerms);
+      assert.ok(issued.status < 400, issued.html.slice(0, 1500));
+      assert.deepEqual(
+        await counts(),
+        { entries: 2, claims: 1, settlements: 2, issues: 1 },
+        'the approved issue did not post exactly one claimed entry',
+      );
+      const stored = (
+        await pool.query(
+          `SELECT g.grant_id::text, g.consumed_xact IS NOT NULL AS consumed,
+             c.inputs_digest=e.inputs_digest AS digest_matches, c.release_id::text,
+             c.claimed_xact=g.consumed_xact AS one_transaction, e.entry_id::text
+           FROM platform.bill_clearing_claims c
+           JOIN platform.open_item_approval_grants g USING (tenant_id,environment_id,grant_id)
+           JOIN platform.open_item_post_dispositions d
+             USING (tenant_id,environment_id,company_id,entity_id,record_id,reason_code,grant_id)
+           JOIN platform.ledger_entries e USING (tenant_id,environment_id,company_id,entry_id)
+           WHERE c.tenant_id=$1 AND c.environment_id=$2 AND c.record_id=$3`,
+          [tenantId, environmentId, parts.bill],
+        )
+      ).rows;
+      assert.equal(stored.length, 1, 'no claim tied to the posted entry');
+      assert.equal(
+        stored[0].grant_id,
+        JSON.parse(
+          Buffer.from(
+            issueTerms.confirmationGrant.split('.')[0]!,
+            'base64url',
+          ).toString('utf8'),
+        ).grantId,
+        'the claim is not the confirmed grant',
+      );
+      assert.deepEqual(
+        [
+          stored[0].consumed,
+          stored[0].digest_matches,
+          stored[0].one_transaction,
+          stored[0].release_id,
+        ],
+        [true, true, true, published.generation.releaseId],
+        'the claim is not the consumed grant and entry of one transaction',
+      );
+      assert.deepEqual(
+        (
+          await pool.query(
+            `SELECT l.account_id::text,a.kind_role_id,l.side,l.amount::text
+             FROM platform.ledger_lines l JOIN platform.ledger_accounts a
+               USING (tenant_id,environment_id,company_id,account_id)
+             WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.entry_id=$3 ORDER BY l.side DESC`,
+            [tenantId, environmentId, stored[0].entry_id],
+          )
+        ).rows.map((r) => [
+          r.kind_role_id === 'northstar.ledger:role.accrued_liability'
+            ? r.account_id === clearing.clearing_account_id
+            : r.kind_role_id,
+          r.side,
+          r.amount,
+        ]),
+        [
+          [true, 'D', '2000'],
+          ['northstar.ledger:role.payable', 'C', '2000'],
+        ],
+        'the journal did not debit the stored clearing account to the payable',
+      );
+      assert.deepEqual(
+        (
+          await pool.query(
+            `SELECT bill_line_id::text,movement_id::text,quantity::text,clearing_minor::text,
+               line_cost_minor::text,price_variance_minor::text,tax_variance_minor::text,currency_code
+             FROM platform.bill_clearing_settlements
+             WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3 ORDER BY quantity`,
+            [tenantId, environmentId, f.company],
+          )
+        ).rows.map(Object.values),
+        [0, 1].map((i) => [
+          parts.idsForLines[i],
+          clearing.movement_id,
+          ['2', '3'][i],
+          ['800', '1200'][i],
+          ['800', '1200'][i],
+          '0',
+          '0',
+          'CAD',
+        ]),
+        'the settlements are not the reviewed splits',
+      );
+      const ledgerDb = await pool.connect();
+      try {
+        await ledgerDb.query('BEGIN');
+        await ledgerDb.query(
+          `SELECT set_config('north_star.tenant_id',$1,true),
+            set_config('north_star.environment_id',$2,true)`,
+          [tenantId, environmentId],
+        );
+        const meta = (
+          await ledgerDb.query(
+            `SELECT north_star_internal.open_item_post_binding($1,$2,'northstar.openitem:capability.open_item_issue')->'item' AS item,
+               north_star_internal.ledger_release_projection($1,'northstar.compiler:projection-family.storage-target') AS storage`,
+            [published.generation.releaseId, operationId],
+          )
+        ).rows[0];
+        const entity = meta.storage.entities.find(
+          (e: { entityId: string; legalEntity?: unknown }) =>
+            e.entityId === meta.item.entityId && e.legalEntity,
+        );
+        const column = (fieldId: string) =>
+          '"' +
+          entity.columns.find(
+            (c: { canonicalFieldId: string }) => c.canonicalFieldId === fieldId,
+          ).physicalName +
+          '"';
+        assert.deepEqual(
+          (
+            await pool.query(
+              `SELECT revision::int,${column(meta.item.stateFieldId)}::text AS state,
+                 trim_scale(${column(meta.item.totalFieldId)}::numeric)::text AS total,
+                 trim_scale(${column(meta.item.balanceFieldId)}::numeric)::text AS balance
+               FROM north_star_module."${entity.physicalTableName}"
+               WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+              [tenantId, environmentId, parts.bill],
+            )
+          ).rows,
+          [
+            {
+              revision: 2,
+              state: meta.item.states.open,
+              total: '20',
+              balance: '20',
+            },
+          ],
+          'the bill is not open for CAD 20',
+        );
+        const reconciled = (
+          await ledgerDb.query(
+            `SELECT ledger_minor::text AS ledger,billed_minor::text AS billed,settled_minor::text AS settled,unbilled_minor::text AS unbilled,difference::text,unmatched_count::text
+             FROM north_star_internal.bill_clearing_reconcile($1) WHERE account_id=$2 AND currency_code='CAD'`,
+            [f.company, clearing.clearing_account_id],
+          )
+        ).rows;
+        assert.equal(reconciled.length, 1, JSON.stringify(reconciled));
+        assert.deepEqual(
+          reconciled[0],
+          {
+            ledger: '0',
+            billed: '-2000',
+            settled: '2000',
+            unbilled: '0',
+            difference: '0',
+            unmatched_count: '0',
+          },
+          'the clearing account does not reconcile to zero: ' +
+            JSON.stringify(reconciled),
+        );
+      } finally {
+        try {
+          await ledgerDb.query('ROLLBACK');
+        } finally {
+          ledgerDb.release();
+        }
+      }
+      // A used confirmation cannot be replayed, and a new request cannot
+      // issue the open bill again.
+      const replay = await confirmIssue(parts.bill, issueTerms);
+      assert.match(
+        replay.html,
+        /OPERATION_CONFIRMATION_REQUIRED/u,
+        'a used confirmation was accepted again',
+      );
+      const again = await attemptIssue(parts.bill);
+      assert.ok(again.status >= 400, 'offered to issue an open bill');
+      // The rival's confirmed terms named the receipt's open balance, which
+      // is now billed: its confirmation refuses and rolls back whole.
+      const stale = await confirmIssue(parent, rivalTerms);
+      assert.equal(stale.status, 422, 'billed one receipt twice');
+      assert.doesNotMatch(stale.html, /confirmationGrant/u);
+      assert.deepEqual(
+        await counts(),
+        { entries: 2, claims: 1, settlements: 2, issues: 1 },
+        'a replay, retry or stale confirmation changed the books',
+      );
+      assert.deepEqual(
+        (
+          await pool.query(
+            `SELECT count(*) FILTER (WHERE consumed_xact IS NOT NULL)::int AS consumed
+             FROM platform.open_item_approval_grants
+             WHERE tenant_id=$1 AND environment_id=$2 AND input->>'recordId'=$3`,
+            [tenantId, environmentId, parent],
+          )
+        ).rows,
+        [{ consumed: 0 }],
+        'a refused confirmation kept its grant',
+      );
+      // Until BC-2 adds the void claim, a claimed bill must not be voided.
+      // Observed limit: this released void's staff confirmation is refused as
+      // stale (OPERATION_CONFIRMATION_STALE) before execution, so it does not
+      // reach platform.open_item_post's billClaim.voidUnavailable refusal or
+      // the writer's claim requirement; it proves only that the books stay put.
+      await grant(voidOperation.permission);
+      const voidOf = (extra: Record<string, string> = {}) =>
+        visit(
+          detail(parts.bill),
+          new URLSearchParams({
+            _csrf: csrf(handle),
+            operationId: voidOperation.operation,
+            recordId: parts.bill,
+            expectedRevision: '2',
+            idempotencyKey: randomUUID(),
+            ...extra,
+          }),
+        );
+      let voided = await voidOf();
+      if (/name="confirmationGrant"/u.test(voided.html)) {
+        // Submit the confirmation form exactly as rendered.
+        const form =
+          /<form[^>]*>(?:(?!<\/form>).)*name="confirmationGrant"(?:(?!<\/form>).)*<\/form>/su.exec(
+            voided.html,
+          )?.[0];
+        assert.ok(form, voided.html.slice(0, 1500));
+        const fields = new URLSearchParams();
+        for (const input of form.matchAll(/<input[^>]*>/gu)) {
+          const field = /name="([^"]+)"/u.exec(input[0])?.[1];
+          const value = /value="([^"]*)"/u.exec(input[0])?.[1];
+          if (field !== undefined && value !== undefined)
+            fields.set(
+              field,
+              value.replaceAll('&amp;', '&').replaceAll('&quot;', '"'),
+            );
+        }
+        voided = await visit(detail(parts.bill), fields);
+      }
+      assert.equal(voided.status, 422, 'voided a claimed bill');
+      // The form's void mints no open-item approval grant, so it never reaches
+      // the post. The published void operation itself, through the staff
+      // session's operation gateway (as staff-applied-receipt does), reaches
+      // platform.open_item_post and is refused by billClaim.voidUnavailable.
+      const gateway = await staffBillingCommands(f, handle);
+      await assert.rejects(
+        async () =>
+          gateway.invoke(
+            await gateway.request(name + '_action_void', {
+              recordId: parts.bill,
+              expectedRevision: 2,
+              arguments: {},
+            }),
+          ),
+        /billClaim\.voidUnavailable/u,
+        'a claimed bill reached the void writer',
+      );
+      assert.deepEqual(
+        await counts(),
+        { entries: 2, claims: 1, settlements: 2, issues: 1 },
+        'a void of a claimed bill changed the books',
       );
       // A published bill is a design target, even while a particular
       // stock bill remains unposted. Do not create a second bill type.
@@ -1092,7 +2008,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
             [tenantId, environmentId, f.company],
           )
         ).rows[0].n,
-        1,
+        2,
         'publishing a payment posted money',
       );
     },

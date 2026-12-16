@@ -84,7 +84,7 @@ test('bill claim and settlement history stays private and append only', async ()
 // issue, and a settlement needs a posted receipt. It runs the real history
 // statement against the migrated tables, as the trusted internal caller (the
 // migration owner), inside the caller's own READ COMMITTED transaction.
-test('the bill void history read runs on stored rows, writes nothing and refuses what it cannot see', async () => {
+test('the bill reversal read refuses an absent issue and denies runtime roles', async () => {
   await withEphemeralPostgres('bill-reversal-history', async ({ pool }) => {
     const db = await pool.connect();
     const tenantId = randomUUID();
@@ -162,7 +162,7 @@ test('the bill void history read runs on stored rows, writes nothing and refuses
       );
       await db.query('COMMIT');
 
-      // Without trusted context no row matches, so nothing can be planned.
+      // Repeat without scope on empty tables. This cannot prove isolation of populated rows.
       await db.query('BEGIN ISOLATION LEVEL READ COMMITTED');
       await assert.rejects(
         planStoredReceiptReversal(db, target),
@@ -328,7 +328,7 @@ test('bill void staging runs its real statements, refuses what is absent and cha
         ],
         'the stage statement no longer returns what the stage compares',
       );
-      // Absent issue and absent or mismatched void claims all refuse at the
+      // On this empty ledger every request must refuse at the
       // real claim read, before any history or insert.
       for (const attempt of [
         request,
@@ -341,8 +341,9 @@ test('bill void staging runs its real statements, refuses what is absent and cha
           /RECEIPT_REVERSAL_STAGE_CLAIM_ABSENT/u,
           'staged without a stored void claim',
         );
-      await db.query('ROLLBACK');
       assert.deepEqual(await counts(), before, 'a refused stage changed rows');
+      await db.query('ROLLBACK');
+      assert.deepEqual(await counts(), before, 'the rollback left changes');
 
       // Without trusted context the claim read sees nothing.
       await db.query('BEGIN ISOLATION LEVEL READ COMMITTED');

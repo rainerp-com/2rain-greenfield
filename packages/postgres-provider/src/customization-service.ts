@@ -20,7 +20,7 @@ import {
 import { compileWorkflowUnattendedOperations } from './workflow-verification.js';
 import { verifiedGenerationsSql } from './verified-release-generation.js';
 import { createHash, randomUUID } from 'node:crypto';
-import { getSystemErrorMap } from 'node:util';
+import { getSystemErrorMap, isDeepStrictEqual } from 'node:util';
 
 import { RECEIPT_POSTED_EVENT } from '../../domain/src/purchasing/receipt-posted-event.js';
 import {
@@ -44,6 +44,7 @@ import {
   type UpgradeCode,
   CUSTOMIZATION_PATCH_VERSION,
   parseCustomizationPatch,
+  matchesCustomerCreditRefund,
   matchesLinkedDocument,
   preparePatchForRecording,
   pinCompiledPostings,
@@ -152,8 +153,19 @@ import {
   assertStaffCustomizationAuthor,
   isStaffRequest,
   recordStaffCustomizationProposal,
+  withReadSnapshot,
+  withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
+import {
+  ACTIVE_STAFF_DEFINITION_SQL,
+  readableRefundReferences,
+} from './staff-field-preview.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { PostgresWorkflowGateway } from './workflow-gateway.js';
 import { generateWorkflowSdk } from './workflow-sdk.js';
@@ -386,6 +398,17 @@ export interface ActivationOutcome {
   readonly releaseId: MintedUuid;
   readonly releaseRoot: string;
   readonly status: 'activated' | 'rolledBack';
+}
+
+/**
+ * BUILDER-REFUND-CHOICE-LIVE-1: what a signed-in staff request lends a
+ * plain-English draft so the drafter may offer listed refund choices: the
+ * actor's issued view and the live query gateway that judges its reads.
+ * It authorizes nothing; the service re-reads the release the view pins.
+ */
+export interface StaffGuidedDraftContext {
+  readonly view: RequestRuntimeView;
+  readonly queries: Pick<SemanticQueryGateway, 'previewEligibility'>;
 }
 
 export interface StaffPreviewBase {
@@ -1622,6 +1645,8 @@ export class PostgresCustomizationService {
     request: string,
     signal?: AbortSignal,
     actor?: TrustedRequestContext,
+    /** BUILDER-REFUND-CHOICE-LIVE-1: a signed-in staff request only. */
+    guided?: StaffGuidedDraftContext,
   ): Promise<DraftOutcome> {
     if (!this.options.draftingModel) {
       return Object.freeze({
@@ -1675,6 +1700,7 @@ export class PostgresCustomizationService {
       )
       .map(({ queryId }) => queryId);
     const { targets, definition } = await this.#targetsAndDefinition(actor);
+    const refund = await this.#guidedRefund(actor, guided, definition);
     // The draft, its compile and its verification are one loop: a draft the
     // compiler or the workflow verifier refuses goes back to the model with
     // the diagnostics for at most two repair turns (AI-BUILD-1 slice 2,
@@ -1742,6 +1768,39 @@ export class PostgresCustomizationService {
           signal,
           actor,
         );
+      } else if (drafted.guided) {
+        // A patch rebuilt from listed refund choices is saved only against
+        // the generation they were offered from: the same release, pointer
+        // and fence, and the same author policy epoch, rechecked under the
+        // release lock. A grant or release change during the model turn
+        // refuses it as stale; nothing is saved.
+        outcome = {
+          status: 'refused',
+          code: 'CUSTOMIZE_DRAFT_STALE',
+          message: 'Ask again: these choices are no longer offered.',
+        };
+        if (refund)
+          try {
+            outcome = await this.#draft(
+              drafted.patch,
+              'conversationalAi',
+              signal,
+              actor,
+              refund.base,
+            );
+          } catch (error) {
+            // As draftStaffPreview: a stale generation is a refusal.
+            if (
+              !(error instanceof CustomizationServiceRefusal) ||
+              error.code !== 'CUSTOMIZE_DRAFT_STALE'
+            )
+              throw error;
+            outcome = {
+              status: 'refused',
+              code: error.code,
+              message: error.message,
+            };
+          }
       } else {
         outcome = await this.draft(
           drafted.patch,
@@ -1814,6 +1873,7 @@ export class PostgresCustomizationService {
       {
         check,
         definition,
+        ...(refund && { refundReadable: refund.readable }),
         workflowRules: workflowAuthoringRules(),
         // SIGN-SLOT-CUSTOMIZE S3: the next consent revision is the server's.
         consentRevisionFloor: async (consentId: string) => {
@@ -1839,6 +1899,80 @@ export class PostgresCustomizationService {
       });
     // Unreachable: with a check every well-formed draft is checked.
     throw new Error('a well-formed draft was not checked');
+  }
+
+  /**
+   * BUILDER-REFUND-CHOICE-LIVE-1: the credit and customer types this signed-in
+   * staff author may refund, for the drafter to list, and the generation a
+   * guided result must save against. Offered only when the issued view is
+   * this actor's, it pins the active verified release under the author
+   * predicate, that release is exactly the definition the model drafts
+   * against, and the live pointer and fence still match. Reads are judged by
+   * the same live picker check as the staff refund preview. Otherwise no
+   * refund choice is offered.
+   */
+  async #guidedRefund(
+    actor: TrustedRequestContext | undefined,
+    guided: StaffGuidedDraftContext | undefined,
+    definition: Readonly<Record<string, unknown>>,
+  ) {
+    if (!guided || !actor || !isStaffRequest(actor)) return undefined;
+    const { view, queries } = guided;
+    const issued = trustedContextForRequestRuntimeView(view);
+    if (
+      !isStaffRequest(issued) ||
+      issued.tenantId !== actor.tenantId ||
+      issued.environmentId !== actor.environmentId ||
+      issued.principalId !== actor.principalId
+    )
+      return undefined;
+    // Keep the picker in this private read scope too. A gateway backed by
+    // another pool must not reuse the caller's older eligibility snapshot.
+    return withReadSnapshot(this.connection.runtimePool, async () => {
+      const source = await withTrustedRequestRead(
+        this.connection.runtimePool,
+        issued,
+        async (client, snapshot) => {
+          if (!snapshot) return null;
+          const { rows } = await client.query<{ desired_state: Buffer }>(
+            ACTIVE_STAFF_DEFINITION_SQL,
+            [
+              issued.tenantId,
+              issued.environmentId,
+              view.pointer.pointerId,
+              view.pointer.fence,
+              view.release.releaseId,
+              view.release.contentHash,
+            ],
+          );
+          return rows.length === 1
+            ? {
+                definition: rows[0]!.desired_state,
+                policyEpoch: snapshot.policyVersion,
+              }
+            : null;
+        },
+      );
+      if (!source) return undefined;
+      const released = parseNormalizedApplicationPackageJson(source.definition);
+      const base: StaffPreviewBase = {
+        pointerId: view.pointer.pointerId,
+        releaseId: view.release.releaseId,
+        fence: view.pointer.fence,
+        policyEpoch: source.policyEpoch,
+      };
+      if (
+        !isDeepStrictEqual(released, definition) ||
+        !matchesStaffPreview(await this.#active(actor), base)
+      )
+        return undefined;
+      const readable = await readableRefundReferences(
+        queries,
+        view,
+        canonicalAuthoredProjection(released),
+      );
+      return { readable, base };
+    });
   }
 
   async workflows(actor?: TrustedRequestContext) {
@@ -2689,7 +2823,10 @@ export class PostgresCustomizationService {
             parent.normalizedDefinitionBytes,
           ),
         );
-        if (!matchesLinkedDocument(authored, patch)) throw unavailable();
+        // BUILDER-REFUND-REPLAY-1: a refund is rebuilt from the parent;
+        // every other change set keeps the linked-document replay.
+        if (!matchesCustomerCreditRefund(authored, patch))
+          if (!matchesLinkedDocument(authored, patch)) throw unavailable();
       }
       if (storageElements(candidate.compiled).length === 0) throw unavailable();
       const identity = await this.#identity(context, record.resultingReleaseId);

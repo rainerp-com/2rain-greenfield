@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "BUILDER-INVOICE-FIELD-REUSE-1",
+  "entries": [
+    {
+      "name": "order-bill-rebind",
+      "claim": "Changing only the selected money column changes the generated invoice binding.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "const amount = lineAmountId(entity, invoice.amountLabel);",
+      "replacement": "const amount = lineAmountId(entity, 'Charge');",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "a demand document bills only the chosen money column into a new receivable"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "a demand document bills only the chosen money column into a new receivable",
+          "expected": "the invoice ignored the first money column"
+        }
+      ]
+    }
+  ]
+}

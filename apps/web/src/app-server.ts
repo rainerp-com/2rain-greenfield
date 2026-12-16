@@ -410,12 +410,17 @@ async function handleRequest(
   ) {
     const save = form.previewSave;
     const review = form.previewReview;
-    const previewOnly = save === undefined && review === undefined;
+    // BUILDER-REFUND-SUBMIT-1: a saved refund is sent for review with its
+    // own control, never previewReview, so the two review tokens never meet.
+    const refundReview = form.previewRefundReview;
+    const previewOnly =
+      save === undefined && review === undefined && refundReview === undefined;
     const fieldType = form.previewType ?? 'text';
     const extra = previewColumns(form, previewOnly);
     const charge = previewCharge(form);
     const chain = previewChain(form);
     const receipt = previewReceipt(form);
+    const refund = previewRefund(form);
     const payable = previewPayable(form);
     const stock = form.previewStock;
     const progressLabel = form.previewProgress?.trim();
@@ -456,8 +461,17 @@ async function handleRequest(
       chain === null ||
       payable === null ||
       receipt === null ||
+      refund === null ||
+      (refund && review !== undefined) ||
+      (refundReview !== undefined &&
+        (!refund ||
+          save !== undefined ||
+          !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.[a-f0-9]{64}$/u.test(
+            refundReview,
+          ))) ||
       [charge, chain, receipt, payable].filter(Boolean).length > 1 ||
-      ((charge || chain || receipt || payable) &&
+      (refund && (charge || chain || receipt || payable)) ||
+      ((charge || chain || receipt || payable || refund) &&
         (document || fieldType !== 'text' || !form.previewLabel?.trim())) ||
       ((extra.pairs > 0 || extra.invoiceFields) && !document) ||
       (form.previewStockLimit !== undefined &&
@@ -505,6 +519,7 @@ async function handleRequest(
           (form.chargeComparison === undefined ? 0 : 1) +
           (chain ? 2 : 0) +
           (receipt ? 3 : 0) +
+          (refund ? 3 : 0) +
           (payable ? payableControls.length : 0) +
           2 * extra.pairs ||
       (document &&
@@ -540,6 +555,10 @@ async function handleRequest(
       ...(charge && { charge }),
       ...(chain && { chain }),
       ...(receipt && { receipt }),
+      ...(refund && {
+        refund: { ...refund, label: form.previewLabel.trim() },
+      }),
+      ...(refundReview !== undefined && { review: refundReview }),
       ...(payable && { payable }),
       fieldType,
       ...(save !== undefined && { save }),
@@ -1388,6 +1407,10 @@ const lineControlNames = [
   'previewReceiptTarget',
   'previewReceiptPrefix',
   'previewApplication',
+  'previewRefundCredit',
+  'previewRefundPrefix',
+  'previewRefundApplication',
+  'previewRefundReview',
 ];
 function previewCharge(form: Readonly<Record<string, string>>) {
   const target = form.chargeTarget;
@@ -1530,6 +1553,31 @@ function previewReceipt(form: Readonly<Record<string, string>>) {
   )
     return null;
   return { target, applicationLabel: applicationLabel.trim(), prefix };
+}
+
+// BUILDER-REFUND-SCREEN-1: the customer credit and two refund controls.
+// The record name is previewLabel. The provider checks every choice again.
+function previewRefund(form: Readonly<Record<string, string>>) {
+  const credit = form.previewRefundCredit;
+  const applicationLabel = form.previewRefundApplication;
+  const prefix = form.previewRefundPrefix;
+  if (
+    credit === undefined &&
+    applicationLabel === undefined &&
+    prefix === undefined
+  )
+    return undefined;
+  if (
+    !credit ||
+    !CanonicalIdSchema.safeParse(credit).success ||
+    !credit.includes(':entity.') ||
+    !applicationLabel?.trim() ||
+    applicationLabel.length > 80 ||
+    !prefix ||
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix)
+  )
+    return null;
+  return { credit, applicationLabel: applicationLabel.trim(), prefix };
 }
 
 function previewColumns(
