@@ -30,6 +30,16 @@ a retry kept the original receipt. Confirmations depend on returning to the same
 pilot instance. Keep the cross-instance refusal explicit until deployment supports
 the same flow across servers. Verify both cycles without fixture access.
 
+**Next branch.** The [return and refund](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49851968075/job/153613586221) used the same
+customer receipt after the stock returned. Both open balances closed, the
+receipt stayed posted and the invoice reversed. No new engine code was needed.
+The credit limit was checked at allocation. A check before payout remains open.
+[The staff books test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49853549526/job/153619285429) found a separate setup constraint.
+The owner held the published actions but lacked the ledger configuration grant.
+Starting the books and creating the three accounts all refused. Preserve that
+refusal. Prove the supported steps with an explicitly provisioned bookkeeper.
+Do not count that fixture as self-service setup.
+
 1. **Unblock purchase first.** Issue a matched bill through the existing open-item
    operation. Recheck the approved draft and remaining receipt amounts under lock.
    Commit the allocation, payable and balanced journal together or roll back all
