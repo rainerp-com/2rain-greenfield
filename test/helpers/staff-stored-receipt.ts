@@ -1,7 +1,12 @@
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { actualReceiptBooks } from './actual-receipt-books.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
+import {
+  provisionStaffBookkeeper,
+  staffStartBooks,
+} from './staff-books-start.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
 import { createMaterial } from './staff-preview-client.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
@@ -12,16 +17,53 @@ const receipt = 'custom_arrivals';
 
 // Keep the order rate distinct from the receipt cost so the match can
 // distinguish the ordered amount from the posted clearing entitlement.
+//
+// With `owner` (the signed-in principal), the owner starts the books and
+// creates the stock accounts through the published bookkeeping operations
+// under a temporary, company-scoped bookkeeping role that is revoked before
+// any stock moves. Only the stock designation and route enablement stay
+// privileged fixture steps. Without `owner` the older fixture path is kept.
 export async function storePostedReceipt(
   f: BrowserStaffFixture,
   handle: string,
   supplier?: string,
+  owner?: string,
 ) {
   const item = await createMaterial(f, handle);
-  const books = await actualReceiptBooks(f.pool, {
-    t: f.realm.tenantId,
-    e: f.realm.environmentId,
-  });
+  let selected: { asset: string; clearing: string } | undefined;
+  if (owner) {
+    const setup = await provisionStaffBookkeeper(
+      f.pool,
+      f.realm,
+      owner,
+      f.company,
+    );
+    const accounts = await staffStartBooks(
+      f,
+      handle,
+      owner,
+      f.company,
+      '2020-01-01',
+      [
+        { code: '1200', kind: 'inventory_asset', label: 'Goods on hand' },
+        {
+          code: '2100',
+          kind: 'accrued_liability',
+          label: 'Goods received not billed',
+        },
+      ],
+    ).finally(() => setup.revoke());
+    assert.ok(accounts.inventory_asset && accounts.accrued_liability);
+    selected = {
+      asset: accounts.inventory_asset,
+      clearing: accounts.accrued_liability,
+    };
+  }
+  const books = await actualReceiptBooks(
+    f.pool,
+    { t: f.realm.tenantId, e: f.realm.environmentId },
+    selected,
+  );
   const { create, invoke } = await staffStockCommands(f, handle);
   const order = await create(
     source,

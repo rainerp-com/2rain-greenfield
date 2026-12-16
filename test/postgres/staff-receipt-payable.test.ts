@@ -18,6 +18,10 @@ import {
 import { field } from '../helpers/staff-preview-client.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
+import {
+  provisionStaffBookkeeper,
+  staffPutAccounts,
+} from '../helpers/staff-books-start.js';
 import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
 import { staffReceiptPayment } from '../helpers/staff-receipt-payment.js';
 
@@ -75,7 +79,14 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       const supplier = await (
         await staffStockCommands(f, handle)
       ).create('party', { number: 'S-04', name: 'Supplier D' });
-      const ids = await storePostedReceipt(f, handle, supplier);
+      // The owner starts the books and creates the stock accounts through
+      // the signed-in bookkeeping operations (see storePostedReceipt).
+      const ids = await storePostedReceipt(
+        f,
+        handle,
+        supplier,
+        actor.principalId,
+      );
       const opened = await visit(builder);
       assert.equal(opened.status, 200);
       assert.match(
@@ -1168,13 +1179,24 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         { entries: 1, claims: 0, settlements: 0, issues: 0 },
         'a refused issue changed the ledger',
       );
-      // Chart setup, as in staff-stored-charge: the company's payable account.
+      // Chart setup: only now, after the refusals above, the owner adds the
+      // company's payable account through the signed-in account put, under a
+      // temporary company-scoped bookkeeping role revoked straight after.
       // Only the receipt journal exists so far, and no expense account.
-      await pool.query(
-        `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
-         VALUES ($1,$2,$3,gen_random_uuid(),'2000','northstar.ledger:role.payable',true,'Payables')`,
-        [tenantId, environmentId, f.company],
+      const payableSetup = await provisionStaffBookkeeper(
+        pool,
+        f.realm,
+        actor.principalId,
+        f.company,
       );
+      const payableAccount = await staffPutAccounts(
+        f,
+        handle,
+        actor.principalId,
+        f.company,
+        [{ code: '2000', kind: 'payable', label: 'Payables' }],
+      ).finally(() => payableSetup.revoke());
+      assert.ok(payableAccount.payable);
       // The approval review: the matched split bill plans its receipt
       // clearing; the ineligible bills keep the stock expense refusal.
       const reviewDb = await pool.connect();

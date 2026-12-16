@@ -5,6 +5,10 @@ import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
+import {
+  provisionStaffBookkeeper,
+  staffPutAccounts,
+} from './staff-books-start.js';
 import { planGrant, type planningSession } from './staff-planning-session.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
 
@@ -15,9 +19,10 @@ import { staffStockCommands } from './staff-priced-receipt.js';
  * staff gateway and the current release only, it issues that draft as the
  * receipt's claim, pays it with the published outgoing funds, applies it,
  * refuses a void while applied, unapplies, and voids the payment. The bill
- * stays open and owed. Only the assertions read stored rows directly; the
- * two setup writes (the new operations' grants and the cash account) are
- * explicit fixture steps, not product behaviour.
+ * stays open and owed. Only the assertions read stored rows directly. The
+ * new operations' grants and a temporary, company-scoped bookkeeping role are
+ * explicit fixture steps; the owner creates the cash account through the
+ * signed-in account put.
  */
 export async function staffReceiptPayment(
   f: BrowserStaffFixture,
@@ -56,11 +61,23 @@ export async function staffReceiptPayment(
     live,
     ledger,
   } = await staffBillingCommands(f, handle);
-  await pool.query(
-    `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
-     VALUES ($1,$2,$3,gen_random_uuid(),'1000',$4,true,'Cash')`,
-    [...scope, role('cash')],
+  // The owner creates the cash account with the published account put,
+  // under a temporary bookkeeping role scoped to this company and revoked
+  // straight after (disclosed fixture authority, provisionStaffBookkeeper).
+  const setup = await provisionStaffBookkeeper(
+    pool,
+    f.realm,
+    session.actor.principalId,
+    f.company,
   );
+  const cash = await staffPutAccounts(
+    f,
+    handle,
+    session.actor.principalId,
+    f.company,
+    [{ code: '1000', kind: 'cash', label: 'Cash' }],
+  ).finally(() => setup.revoke());
+  assert.ok(cash.cash);
 
   const field = (local: string) =>
     physicalNameFor('column', ns + 'field.' + local);

@@ -224,6 +224,19 @@ export async function staffStartBooks(
   date: string,
   accounts: readonly StaffAccountChoice[],
 ): Promise<Record<string, string>> {
+  return staffPutAccounts(f, handle, principal, company, accounts, date);
+}
+
+/** Without a new start date, add accounts to an existing set of books.
+ * Both paths confirm each operation and check its retry against stored facts. */
+export async function staffPutAccounts(
+  f: BrowserStaffFixture,
+  handle: string,
+  principal: string,
+  company: string,
+  accounts: readonly StaffAccountChoice[],
+  startDate?: string,
+): Promise<Record<string, string>> {
   const { pool } = f;
   const realm = f.realm;
   const { prepare, send } = await staffLedgerCommands(f, handle);
@@ -250,22 +263,28 @@ export async function staffStartBooks(
     rows.find((r) => r.operation === operationId && r.principal === principal)
       ?.n ?? 0;
 
-  const started = await run(STAFF_BOOKS_START, {
-    recordId: company,
-    expectedRevision: await companyRevision(pool, realm, company),
-    arguments: {
-      date,
-      expectedPrior: before.companies[0]?.start ?? null,
-    },
-  });
-  assert.deepEqual(started.companies, [{ start: date }]);
-  assert.deepEqual(started.accounts, before.accounts);
-  assert.equal(
-    spent(started.consumed, STAFF_BOOKS_START),
-    spent(before.consumed, STAFF_BOOKS_START) + 1,
-    'books start did not spend exactly one approval',
-  );
-
+  let started = before;
+  if (startDate === undefined) {
+    assert.equal(before.companies.length, 1, 'missing company books');
+    assert.notEqual(before.companies[0]!.start, null, 'books not started');
+  } else {
+    const date = startDate;
+    started = await run(STAFF_BOOKS_START, {
+      recordId: company,
+      expectedRevision: await companyRevision(pool, realm, company),
+      arguments: {
+        date,
+        expectedPrior: before.companies[0]?.start ?? null,
+      },
+    });
+    assert.deepEqual(started.companies, [{ start: date }]);
+    assert.deepEqual(started.accounts, before.accounts);
+    assert.equal(
+      spent(started.consumed, STAFF_BOOKS_START),
+      spent(before.consumed, STAFF_BOOKS_START) + 1,
+      'books start did not spend exactly one approval',
+    );
+  }
   let current = started;
   const ids: Record<string, string> = {};
   for (const { code, kind, label } of accounts) {
