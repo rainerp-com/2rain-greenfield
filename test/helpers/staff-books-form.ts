@@ -48,6 +48,22 @@ function pressed(form: string, name: string, value: string) {
   return [name, value] as const;
 }
 
+// The shared script names data-task-result even on a refusal page.
+export const booksTaskCompleted = (html: string) =>
+  /<section\b[^>]*\sdata-task-result\srole="status"/u.test(html);
+
+export function assertBooksTaskDone(html: string, action: string) {
+  const code = /data-diagnostic-code="([A-Z_]+)"/u.exec(html)?.[1];
+  assert.ok(
+    booksTaskCompleted(html),
+    action + ' did not complete (' + (code ?? 'no diagnostic code') + ')',
+  );
+  assert.ok(
+    !/data-diagnostic-code="OPERATION_/u.test(html),
+    action + ' reported an operation refusal',
+  );
+}
+
 /**
  * BUILDER-STAFF-BOOKS-FORM-1. The released company record page
  * (`legal_entity_detail`, packages/domain/src/bookkeeping/workspace.ts)

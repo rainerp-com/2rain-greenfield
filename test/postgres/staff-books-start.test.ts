@@ -31,6 +31,8 @@ import {
   ACCOUNT_PUT_ACTION,
   BOOKS_START_ACTION,
   staffBooksForm,
+  assertBooksTaskDone,
+  booksTaskCompleted,
 } from '../helpers/staff-books-form.js';
 
 const NS = 'northstar.app:';
@@ -354,10 +356,6 @@ test('a signed-in bookkeeper can start books and create stock accounts only with
         prior_label: '',
         prior_active: '',
       };
-      // The shared page script also names data-task-result as a selector.
-      // Only a rendered result section is evidence of completion.
-      const completed = (html: string) =>
-        /<section\b[^>]*\sdata-task-result\srole="status"/u.test(html);
       const diagnostic = (html: string) =>
         /data-diagnostic-code="([A-Z_]+)"/u.exec(html)?.[1] ??
         'no diagnostic code';
@@ -371,7 +369,10 @@ test('a signed-in bookkeeper can start books and create stock accounts only with
           'OPERATION_UNAVAILABLE',
           'missing ledger grant did not stop ' + action,
         );
-        assert.ok(!completed(confirmed.html), 'a refused task showed a result');
+        assert.ok(
+          !booksTaskCompleted(confirmed.html),
+          'a refused task showed a result',
+        );
         assert.deepEqual(
           await storedBooks(pool, realm, f.company),
           provisioned,
@@ -390,21 +391,8 @@ test('a signed-in bookkeeper can start books and create stock accounts only with
         f.company,
       );
       try {
-        const done = (page: { html: string }, what: string) => {
-          assert.ok(
-            completed(page.html),
-            what +
-              ' did not complete on the page (' +
-              diagnostic(page.html) +
-              ')',
-          );
-          assert.ok(
-            !/data-diagnostic-code="OPERATION_/u.test(page.html),
-            what + ' reported an operation refusal',
-          );
-        };
         const moved = await form.run(f.company, BOOKS_START_ACTION, changeDate);
-        done(moved.confirmed, 'set books start');
+        assertBooksTaskDone(moved.confirmed.html, 'set books start');
         const afterStart = await storedBooks(pool, realm, f.company);
         assert.deepEqual(
           afterStart,
@@ -424,7 +412,7 @@ test('a signed-in bookkeeper can start books and create stock accounts only with
           moved.confirmed,
           moved.confirm,
         );
-        done(startAgain, 'the resent books start');
+        assertBooksTaskDone(startAgain.html, 'the resent books start');
         assert.deepEqual(
           await storedBooks(pool, realm, f.company),
           afterStart,
@@ -433,7 +421,7 @@ test('a signed-in bookkeeper can start books and create stock accounts only with
 
         // Put account: a new code, with an owner-entered kind and name.
         const put = await form.run(f.company, ACCOUNT_PUT_ACTION, addAccount);
-        done(put.confirmed, 'put account');
+        assertBooksTaskDone(put.confirmed.html, 'put account');
         const afterPut = await storedBooks(pool, realm, f.company);
         const added = afterPut.accounts.find((a) => a.account_code === '1330');
         assert.ok(added, 'the page put stored no account 1330');
@@ -468,7 +456,7 @@ test('a signed-in bookkeeper can start books and create stock accounts only with
           put.confirmed,
           put.confirm,
         );
-        done(putAgain, 'the resent account put');
+        assertBooksTaskDone(putAgain.html, 'the resent account put');
         assert.deepEqual(
           await storedBooks(pool, realm, f.company),
           afterPut,

@@ -19,9 +19,9 @@ const receipt = 'custom_arrivals';
 // distinguish the ordered amount from the posted clearing entitlement.
 //
 // With `owner` (the signed-in principal), the owner starts the books and
-// creates the stock accounts through the published bookkeeping operations
-// under a temporary, company-scoped bookkeeping role that is revoked before
-// any stock moves. Only the stock designation and route enablement stay
+// creates the stock accounts on the released company record page ("Set
+// books start" and "Put account") under a temporary, company-scoped
+// bookkeeping role that is revoked before any stock moves. Only the stock designation and route enablement stay
 // privileged fixture steps. Without `owner` the older fixture path is kept.
 export async function storePostedReceipt(
   f: BrowserStaffFixture,
@@ -52,6 +52,7 @@ export async function storePostedReceipt(
           label: 'Goods received not billed',
         },
       ],
+      'form',
     ).finally(() => setup.revoke());
     assert.ok(accounts.inventory_asset && accounts.accrued_liability);
     selected = {

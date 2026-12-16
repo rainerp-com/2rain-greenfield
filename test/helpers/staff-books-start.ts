@@ -8,6 +8,12 @@ import {
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffDocumentGateway } from './staff-document-stock.js';
+import {
+  ACCOUNT_PUT_ACTION,
+  BOOKS_START_ACTION,
+  staffBooksForm,
+  assertBooksTaskDone,
+} from './staff-books-form.js';
 
 const NS = 'northstar.app:';
 export const STAFF_BOOKS_START = NS + 'operation.bookkeeping_books_start_set';
@@ -210,11 +216,20 @@ export interface StaffAccountChoice {
 }
 
 /**
+ * How the signed-in owner sends each bookkeeping operation: 'gateway' sends
+ * the confirmed request to the signed-in operation gateway and retries it
+ * under its key; 'form' uses the released company record page's "Set books
+ * start" and "Put account" tasks (staff-books-form.ts) and sends the same
+ * rendered confirm form again.
+ */
+export type StaffBooksTransport = 'gateway' | 'form';
+
+/**
  * Starts `company`'s books on `date` and puts each owner-entered account
  * through the published bookkeeping operations, each confirmed and retried
- * once under its key. Requires an existing `books_configure` holding for the
- * signed-in principal (see `provisionStaffBookkeeper`). Returns the stored
- * account ID for each kind.
+ * once. Requires an existing `books_configure` holding for the signed-in
+ * principal (see `provisionStaffBookkeeper`). Returns the stored account ID
+ * for each kind.
  */
 export async function staffStartBooks(
   f: BrowserStaffFixture,
@@ -223,8 +238,9 @@ export async function staffStartBooks(
   company: string,
   date: string,
   accounts: readonly StaffAccountChoice[],
+  via: StaffBooksTransport = 'gateway',
 ): Promise<Record<string, string>> {
-  return staffPutAccounts(f, handle, principal, company, accounts, date);
+  return staffPutAccounts(f, handle, principal, company, accounts, date, via);
 }
 
 /** Without a new start date, add accounts to an existing set of books.
@@ -236,19 +252,52 @@ export async function staffPutAccounts(
   company: string,
   accounts: readonly StaffAccountChoice[],
   startDate?: string,
+  via: StaffBooksTransport = 'gateway',
 ): Promise<Record<string, string>> {
   const { pool } = f;
   const realm = f.realm;
-  const { prepare, send } = await staffLedgerCommands(f, handle);
   const before = await storedBooks(pool, realm, company);
-  const run = async (operationId: string, input: ImmutableJsonValue) => {
-    const command = await prepare(operationId, input);
-    const first = await send(command);
-    assert.equal(first.text, 'succeeded', operationId + ': ' + first.text);
+  const gateway =
+    via === 'gateway' ? await staffLedgerCommands(f, handle) : undefined;
+  const form = via === 'form' ? staffBooksForm(f, handle) : undefined;
+  const run = async (
+    operationId: typeof STAFF_BOOKS_START | typeof STAFF_ACCOUNT_PUT,
+    args: ImmutableJsonValue,
+    values: Readonly<Record<string, string>>,
+  ) => {
+    let retry: () => Promise<void>;
+    if (gateway) {
+      const command = await gateway.prepare(operationId, {
+        recordId: company,
+        expectedRevision: await companyRevision(pool, realm, company),
+        arguments: args,
+      });
+      const first = await gateway.send(command);
+      assert.equal(first.text, 'succeeded', operationId + ': ' + first.text);
+      retry = async () => {
+        const second = await gateway.send(command);
+        assert.equal(second.text, 'succeeded', 'retry: ' + second.text);
+        assert.deepEqual(
+          second.trust,
+          first.trust,
+          'the retry was not a replay',
+        );
+      };
+    } else {
+      assert.ok(form);
+      const action =
+        operationId === STAFF_BOOKS_START
+          ? BOOKS_START_ACTION
+          : ACCOUNT_PUT_ACTION;
+      const sent = await form.run(company, action, values);
+      assertBooksTaskDone(sent.confirmed.html, action);
+      retry = async () => {
+        const again = await form.resend(company, sent.confirmed, sent.confirm);
+        assertBooksTaskDone(again.html, 'retry of ' + action);
+      };
+    }
     const after = await storedBooks(pool, realm, company);
-    const retry = await send(command);
-    assert.equal(retry.text, 'succeeded', 'retry: ' + retry.text);
-    assert.deepEqual(retry.trust, first.trust, 'the retry was not a replay');
+    await retry();
     assert.deepEqual(
       await storedBooks(pool, realm, company),
       after,
@@ -269,14 +318,24 @@ export async function staffPutAccounts(
     assert.notEqual(before.companies[0]!.start, null, 'books not started');
   } else {
     const date = startDate;
-    started = await run(STAFF_BOOKS_START, {
-      recordId: company,
-      expectedRevision: await companyRevision(pool, realm, company),
-      arguments: {
-        date,
-        expectedPrior: before.companies[0]?.start ?? null,
-      },
-    });
+    const prior = before.companies[0]?.start ?? null;
+    if (form) {
+      assert.equal(
+        prior,
+        null,
+        'the commercial flow already had a books start',
+      );
+      assert.deepEqual(
+        before.accounts,
+        [],
+        'the commercial flow already had accounts',
+      );
+    }
+    started = await run(
+      STAFF_BOOKS_START,
+      { date, expectedPrior: prior },
+      { date, prior: prior ?? '' },
+    );
     assert.deepEqual(started.companies, [{ start: date }]);
     assert.deepEqual(started.accounts, before.accounts);
     assert.equal(
@@ -289,18 +348,12 @@ export async function staffPutAccounts(
   const ids: Record<string, string> = {};
   for (const { code, kind, label } of accounts) {
     const prior = current;
-    current = await run(STAFF_ACCOUNT_PUT, {
-      recordId: company,
-      expectedRevision: await companyRevision(pool, realm, company),
-      arguments: {
-        code,
-        kind,
-        label,
-        active: 'yes',
-        expectedLabel: null,
-        expectedActive: null,
-      },
-    });
+    const account = { code, kind, label, active: 'yes' };
+    current = await run(
+      STAFF_ACCOUNT_PUT,
+      { ...account, expectedLabel: null, expectedActive: null },
+      { ...account, prior_label: '', prior_active: '' },
+    );
     const added = current.accounts.filter(
       (a) => !prior.accounts.some((p) => p.account_id === a.account_id),
     );

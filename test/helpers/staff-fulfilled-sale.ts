@@ -330,8 +330,9 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
       : null;
   const scope = [tenantId, environmentId, f.company];
   // The fixture supplies one temporary, company-scoped bookkeeping role.
-  // The owner starts the books and creates the accounts via the signed-in
-  // operations. Revoke the setup role before any stock or payment activity.
+  // The owner starts the books and creates the accounts on the released
+  // company record page's signed-in "Set books start" and "Put account"
+  // tasks. Revoke the setup role before any stock or payment activity.
   const setup = await provisionStaffBookkeeper(
     pool,
     f.realm,
@@ -357,6 +358,7 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
       { code: '5000', kind: 'cost_of_sales', label: 'Cost of goods sold' },
       ...(returnRefund ? [{ code: '1000', kind: 'cash', label: 'Cash' }] : []),
     ],
+    'form',
   ).finally(() => setup.revoke());
   assert.ok(
     accounts.inventory_asset &&
