@@ -170,6 +170,7 @@ const suiteDefinitions = [
       'test/unit/report-field-bindings.test.ts',
       'test/unit/report-pivot.test.ts',
       'test/unit/request-work-meter.test.ts',
+      'test/unit/reservation-capacity.test.ts',
       'test/unit/reservation-line-read.test.ts',
       'test/unit/reservation-order-line.test.ts',
       'test/unit/reservation-source.test.ts',

@@ -203,6 +203,7 @@ export const reachabilityProducers = [
     'test/unit/customer-credit-refund.test.ts',
     'test/unit/reservation-order-line.test.ts',
     'test/unit/reservation-line-read.test.ts',
+    'test/unit/reservation-capacity.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
