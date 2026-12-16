@@ -166,6 +166,7 @@ const suiteDefinitions = [
       'test/unit/receipt-issue-reversal.test.ts',
       'test/unit/receipt-issue-stage.test.ts',
       'test/unit/receipt-reversal-history.test.ts',
+      'test/unit/receipt-reversal-stage.test.ts',
       'test/unit/record-import-csv.test.ts',
       'test/unit/record-import-task.test.ts',
       'test/unit/record-writer-request-key.test.ts',
