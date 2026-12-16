@@ -149,6 +149,7 @@ import type {
   EntityRelationAuthority,
   SurfaceOperationIntent,
 } from './surface-contract.js';
+import type { StaffRefundScreen } from './staff-refund-screen.js';
 
 export interface SurfaceRelationPickerOption {
   readonly label: string;
@@ -353,6 +354,7 @@ export type SurfaceDataRenderState =
           readonly label: string;
         };
         readonly outcome?: 'saved' | 'reused' | 'submitted';
+        readonly refund?: StaffRefundScreen;
       };
       readonly importTask?: { company: string; state: ImportTaskState };
       readonly reportHtml?: string;
@@ -1998,6 +2000,94 @@ function referenceControls(
   );
 }
 
+// BUILDER-REFUND-SCREEN-1: a refund of a published customer credit. The
+// Builder offers only credits the provider found readable with their
+// customer; preview and save repeat every check on the server.
+function refundForm(base: string, refund: StaffRefundScreen): string {
+  const request = refund.request;
+  return (
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
+    `<label>Refund record name<input name="previewLabel" maxlength="80" required value="${escapeHtml(request?.label ?? '')}"></label>` +
+    '<label>Customer credit<select name="previewRefundCredit" required><option value="">Choose a credit type</option>' +
+    refund.choices
+      .map(
+        (choice) =>
+          `<option value="${escapeHtml(choice.credit)}"${choice.credit === request?.credit ? ' selected' : ''}>${escapeHtml(choice.label)} · ${escapeHtml(choice.customerLabel)}</option>`,
+      )
+      .join('') +
+    '</select></label>' +
+    `<label>Refund number prefix<input name="previewRefundPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${escapeHtml(request?.prefix ?? '')}"></label>` +
+    '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>' +
+    `<label>Refund application record name<input name="previewRefundApplication" maxlength="80" required value="${escapeHtml(request?.applicationLabel ?? '')}"></label>` +
+    '<button type="submit">Preview refund</button></form>'
+  );
+}
+
+function refundTerms(refund: StaffRefundScreen): string {
+  const terms = refund.terms;
+  if (!terms) return '';
+  return (
+    `<p>Issuing a refund in <strong>${escapeHtml(terms.label)}</strong> with number prefix <strong>${escapeHtml(terms.prefix)}</strong> debits receivables and credits cash. Each refund names the <strong>${escapeHtml(terms.customerLabel)}</strong> on the credit it repays.</p>` +
+    `<p>Apply a <strong>${escapeHtml(terms.creditLabel)}</strong> credit to a refund separately using <strong>${escapeHtml(terms.applicationLabel)}</strong>. The company, customer and currency must match.</p>` +
+    '<p>This draft does not pay anyone or move money through a bank.</p>'
+  );
+}
+
+function renderRefundSlot(
+  slot: string,
+  base: string,
+  invalid: boolean,
+  refund: StaffRefundScreen,
+  reviewToken?: string,
+): string | undefined {
+  const request = refund.request;
+  if (!request) return undefined;
+  const chosen =
+    `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
+    `<input type="hidden" name="previewLabel" value="${escapeHtml(request.label)}">` +
+    `<input type="hidden" name="previewRefundCredit" value="${escapeHtml(request.credit)}">` +
+    `<input type="hidden" name="previewRefundPrefix" value="${escapeHtml(request.prefix)}">` +
+    `<input type="hidden" name="previewRefundApplication" value="${escapeHtml(request.applicationLabel)}">`;
+  switch (slot) {
+    case 'selection':
+      return refund.terms
+        ? `<section class="panel"><h2>Customer refund</h2>${refundTerms(refund)}</section>`
+        : '';
+    case 'properties':
+      return (
+        '<aside class="panel">' +
+        (invalid
+          ? '<p role="alert">Choose a customer credit you can read and two distinct, unused record names.</p>'
+          : '') +
+        '<h2>New customer refund</h2>' +
+        refundForm(base, refund) +
+        (refund.offer && refund.terms
+          ? `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
+            `<input type="hidden" name="previewLabel" value="${escapeHtml(request.label)}">` +
+            `<input type="hidden" name="previewRefundCredit" value="${escapeHtml(request.credit)}">` +
+            `<input type="hidden" name="previewRefundPrefix" value="${escapeHtml(request.prefix)}">` +
+            `<input type="hidden" name="previewRefundApplication" value="${escapeHtml(request.applicationLabel)}">` +
+            `<input type="hidden" name="previewSave" value="${escapeHtml(refund.offer)}">` +
+            `<p>Save the preview for the refund <strong>${escapeHtml(request.label)}</strong>.</p>${refundTerms(refund)}<button type="submit">Save draft</button></form>`
+          : '') +
+        // BUILDER-REFUND-SUBMIT-1: a separate decision on the saved refund.
+        (reviewToken && refund.terms
+          ? `<form method="post">${chosen}` +
+            `<input type="hidden" name="previewRefundReview" value="${escapeHtml(reviewToken)}">` +
+            `<p>Ask another person to review the refund <strong>${escapeHtml(request.label)}</strong>.</p>${refundTerms(refund)}<button type="submit">Send for review</button></form>`
+          : '') +
+        '</aside>' +
+        '<p class="panel">Open Customize on a larger screen to edit the record type.</p>'
+      );
+    case 'publishDiff':
+      return refund.terms
+        ? `<section class="panel"><h2>Proposed change</h2>${refundTerms(refund)}</section>`
+        : '';
+    default:
+      return undefined;
+  }
+}
+
 function renderFieldPreview(context: SurfaceComponentContext): string {
   const data = context.data;
   if (data?.status !== 'READY' || !data.fieldPreview || !data.records[0])
@@ -2025,6 +2115,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     offer,
     reviewOffer,
     outcome,
+    refund,
   } = data.fieldPreview;
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
@@ -2289,6 +2380,18 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     }));
   const money =
     pricedReceipt || requiredFields.some((column) => column.format === 'money');
+  if (refund?.request) {
+    const refundSlot = renderRefundSlot(
+      context.slot.slot,
+      base,
+      invalid,
+      refund,
+      outcome === 'saved' || outcome === 'reused'
+        ? reviewOffer?.token
+        : undefined,
+    );
+    if (refundSlot !== undefined) return refundSlot;
+  }
   switch (context.slot.slot) {
     case 'modeSwitch':
       return (
@@ -2687,6 +2790,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '') +
             (chainForm
               ? `<details class="draft-more"><summary>Follow-up quantities</summary>${chainForm}</details>`
+              : '') +
+            (refund?.choices.length
+              ? `<details class="draft-more"><summary>New customer refund</summary>${refundForm(base, refund)}</details>`
               : '')
           : '') +
         (offer && (!standalone || standaloneTerms)

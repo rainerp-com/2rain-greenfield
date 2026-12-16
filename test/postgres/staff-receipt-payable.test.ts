@@ -4,6 +4,7 @@ import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { reviewReceiptIssue } from '../../packages/postgres-provider/src/receipt-issue-review.js';
+import { stageReceiptIssue } from '../../packages/postgres-provider/src/receipt-issue-stage.js';
 import { recheckStoredPayable } from '../../packages/postgres-provider/src/stored-charge-preview.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { lowerQueryPredicate } from '../../packages/compiler/src/predicate-lowering.js';
@@ -705,6 +706,109 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           ).rows,
           [],
           'runtime gained access to private settlement staging',
+        );
+        // BILL-ISSUE-RECHECK-LIVE-1: the real provider helper against the
+        // fixture claim. The fixture models a preexisting claim inserted in
+        // this transaction; it proves no real approval grant or journal.
+        const fixtureGrant = (
+          await db.query<{ grant_id: string }>(
+            `SELECT grant_id::text FROM platform.bill_clearing_claims
+             WHERE (tenant_id,environment_id,company_id,claim_id)=($1,$2,$3,$4)`,
+            [tenantId, environmentId, f.company, claim],
+          )
+        ).rows[0]!.grant_id;
+        const live = {
+          ...target,
+          recordId: parts.bill,
+          expectedReviewDigest: splitReview.reviewDigest,
+          claimId: claim,
+          grantId: fixtureGrant,
+        };
+        const rejectLive = async (
+          candidate: Parameters<typeof stageReceiptIssue>[1],
+          reason: RegExp,
+          message: string,
+        ) => {
+          await db.query('SAVEPOINT invalid_live_stage');
+          try {
+            await assert.rejects(
+              stageReceiptIssue(db, candidate),
+              reason,
+              message,
+            );
+            assert.deepEqual(await settlementRows(), [], message);
+          } finally {
+            await db.query('ROLLBACK TO SAVEPOINT invalid_live_stage');
+          }
+        };
+        await rejectLive(
+          { ...live, expectedReviewDigest: '' },
+          /RECEIPT_ISSUE_REVIEW_REQUIRED/u,
+          'the live helper staged without a review digest',
+        );
+        await rejectLive(
+          {
+            ...live,
+            expectedReviewDigest: splitReview.reviewDigest.replace(
+              /^./u,
+              (c) => (c === '0' ? '1' : '0'),
+            ),
+          },
+          /RECEIPT_ISSUE_REVIEW_STALE/u,
+          'the live helper staged a changed review digest',
+        );
+        await rejectLive(
+          { ...live, grantId: randomUUID() },
+          /RECEIPT_ISSUE_CLAIM_APPROVAL/u,
+          'the live helper staged under another approval',
+        );
+        // A valid review of the parent bill must still not use this claim.
+        await db.query('SAVEPOINT parent_review');
+        const parentDigest = (await reviewReceiptIssue(db, target))
+          .reviewDigest;
+        await db.query('ROLLBACK TO SAVEPOINT parent_review');
+        await rejectLive(
+          { ...live, recordId: parent, expectedReviewDigest: parentDigest },
+          /RECEIPT_ISSUE_CLAIM_DRAFT/u,
+          'the live helper staged a claim for another bill',
+        );
+        await db.query('SAVEPOINT live_stage');
+        const liveStaged = await stageReceiptIssue(db, live);
+        assert.equal(liveStaged.staged, 2);
+        assert.equal(liveStaged.reviewDigest, splitReview.reviewDigest);
+        assert.deepEqual(
+          await settlementRows(),
+          ['800', '1200'].map((cost, i) => ({
+            bill_line_id: parts.idsForLines[i],
+            movement_id: splitReview.lines[0]!.movementId,
+            quantity: String(i + 2),
+            clearing_minor: cost,
+            line_cost_minor: cost,
+            price_variance_minor: '0',
+            tax_variance_minor: '0',
+            currency_code: 'CAD',
+          })),
+          'the live helper did not stage the two reviewed shares',
+        );
+        // A repeat is refused by the locked review first: the staged shares
+        // already consume the receipt, so the claim check is never reached.
+        await db.query('SAVEPOINT repeat_live_stage');
+        await assert.rejects(
+          stageReceiptIssue(db, live),
+          /RECEIPT_ISSUE_UNAVAILABLE/u,
+          'the live helper staged one claim twice',
+        );
+        await db.query('ROLLBACK TO SAVEPOINT repeat_live_stage');
+        assert.equal(
+          (await settlementRows()).length,
+          2,
+          'the live helper staged one claim twice',
+        );
+        await db.query('ROLLBACK TO SAVEPOINT live_stage');
+        assert.deepEqual(
+          await settlementRows(),
+          [],
+          'the live helper left a split after rollback',
         );
         const [debit, credit] = splitReview.legs;
         const [first, secondLine] = splitReview.lines;

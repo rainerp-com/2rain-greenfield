@@ -876,7 +876,14 @@ export function drafterToolSchema(
   kinds: readonly DrafterKindName[] = DRAFTER_KIND_NAMES,
   /** Kinds not offered that the model may ask for instead (kind "needKinds"). */
   askable: readonly DrafterKindName[] = [],
+  /** Change-set selections with listed choices (offeredChangeSetSelections). */
+  selections: Readonly<
+    Partial<Record<ChangeSetSelectionKind, readonly [string, ...string[]]>>
+  > = {},
 ): Readonly<Record<string, unknown>> {
+  const selection = kinds.includes('changeSet')
+    ? changeSetSelectionSchema(selections)
+    : undefined;
   const schemaOf = (kind: DrafterKindName) => {
     const spec: DrafterKind = DRAFTER_KINDS[kind];
     const schema = sanitize(jsonSchema(spec.input)) as Json;
@@ -918,6 +925,7 @@ export function drafterToolSchema(
             },
           }
         : {}),
+      ...(selection ? { selection: sanitize(jsonSchema(selection)) } : {}),
       missingCapability: { type: 'string' },
       ...(askable.length
         ? {
@@ -931,6 +939,87 @@ export function drafterToolSchema(
     },
     required: ['kind'],
   });
+}
+
+/**
+ * BUILDER-REFUND-CHOICE-1: a change set may be drafted as one typed
+ * selection instead of raw members. The drafter rebuilds the members from
+ * the selection with the same builder Customize uses, so the model names
+ * only a listed choice and its own words. Each entry is offered only when
+ * the caller's targets list a choice for it; add an entry to add a selection.
+ */
+export const CHANGE_SET_SELECTIONS = {
+  customerCreditRefund: {
+    /** The listed choices this selection draws on, or none (not offered). */
+    choices: (targets: {
+      customerCreditRefunds?: readonly { credit: string }[];
+    }) => (targets.customerCreditRefunds ?? []).map((choice) => choice.credit),
+    input: (credits: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('customerCreditRefund'),
+        credit: z
+          .enum(credits)
+          .meta({ description: 'A listed refundable customer credit ID' }),
+        label: name.meta({ description: 'The new refund record type' }),
+        applicationLabel: name.meta({
+          description: 'The new record type applying the credit to the refund',
+        }),
+        prefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({
+            description: 'Refund number prefix in capitals, such as RF',
+          }),
+      }),
+    guidance:
+      'To refund a customer their available credit in cash, draft {kind: "changeSet", selection: {kind: "customerCreditRefund", credit, label, applicationLabel, prefix}} with no patches: credit is a listed refundable customer credit ID, label names the new refund record type, applicationLabel the record type that applies the credit to it, prefix its number prefix. Issuing a refund debits the customer’s receivable and credits cash; nothing is paid by drafting it. Never void a payment to refund it.',
+  },
+} as const;
+export type ChangeSetSelectionKind = keyof typeof CHANGE_SET_SELECTIONS;
+export const CHANGE_SET_SELECTION_KINDS = Object.freeze(
+  Object.keys(CHANGE_SET_SELECTIONS) as ChangeSetSelectionKind[],
+);
+/** The selection kinds with at least one listed choice in these targets. */
+export function offeredChangeSetSelections(targets: {
+  customerCreditRefunds?: readonly { credit: string }[];
+}): Readonly<
+  Partial<Record<ChangeSetSelectionKind, readonly [string, ...string[]]>>
+> {
+  const offered: Partial<
+    Record<ChangeSetSelectionKind, readonly [string, ...string[]]>
+  > = {};
+  for (const kind of CHANGE_SET_SELECTION_KINDS) {
+    const choices = CHANGE_SET_SELECTIONS[kind].choices(targets);
+    if (choices.length) offered[kind] = choices as [string, ...string[]];
+  }
+  return offered;
+}
+/** The selection a change set may carry, over exactly the offered choices. */
+export function changeSetSelectionSchema(
+  offered: Readonly<
+    Partial<Record<ChangeSetSelectionKind, readonly [string, ...string[]]>>
+  >,
+): z.ZodType | undefined {
+  const variants = CHANGE_SET_SELECTION_KINDS.flatMap((kind) => {
+    const choices = offered[kind];
+    return choices ? [CHANGE_SET_SELECTIONS[kind].input(choices)] : [];
+  });
+  if (!variants.length) return undefined;
+  return variants.length === 1
+    ? variants[0]
+    : z.discriminatedUnion(
+        'kind',
+        variants as unknown as [z.ZodObject, z.ZodObject, ...z.ZodObject[]],
+      );
+}
+/** Description lines for the offered selections only. */
+export function changeSetSelectionLines(
+  offered: Readonly<Partial<Record<ChangeSetSelectionKind, unknown>>>,
+): readonly string[] {
+  return CHANGE_SET_SELECTION_KINDS.filter((kind) => offered[kind]).map(
+    (kind) =>
+      `- changeSet selection ${kind}: ${CHANGE_SET_SELECTIONS[kind].guidance}`,
+  );
 }
 
 /** Coverage for the fail-closed test: every patch kind is drafted or excepted. */

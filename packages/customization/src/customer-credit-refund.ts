@@ -1,6 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import {
   bindOpenItems,
   COMPANY_ACCESS_INDEX,
+  normalizeApplicationPackage,
   type OpenItemOperationBinding,
   type V6AuthoredApplicationPackage,
 } from '@north-star/canonical-model';
@@ -13,7 +16,11 @@ import {
   applicationDocument,
   staffLineReferenceTargets,
 } from './linked-document-draft.js';
-import { parseCustomizationPatch, preparePatchForRecording } from './patch.js';
+import {
+  parseCustomizationPatch,
+  pinCompiledPostings,
+  preparePatchForRecording,
+} from './patch.js';
 
 /**
  * BUILDER-CUSTOMER-REFUND-1: paying a customer back the credit they hold,
@@ -131,19 +138,14 @@ function counterpartyEntity(
   )?.targetEntity.targetId;
 }
 
-/**
- * Customer credits a refund can draw on: issued receivable credit-side types
- * you built that post (their issue already credited the receivable control),
- * at money scale, whose record type and customer type the author can read.
- */
-export function customerCreditRefundTargets(
-  authored: unknown,
-  readable: readonly StaffLineReference[],
-): CustomerCreditChoice[] {
+// Use one eligibility rule for selecting the pickers to check and for
+// constructing the choices after those live reads. Labels may collide,
+// so disambiguation must wait until unreadable sources are excluded.
+function refundSources(authored: unknown) {
   const found = bound(authored);
   if (!found) return [];
   const { model, binding } = found;
-  const choices: CustomerCreditChoice[] = [];
+  const sources: { credit: string; customer: string }[] = [];
   for (const op of binding.operations.values()) {
     if (
       op.bindingVersion !== 'openItem.issue/v1' &&
@@ -155,8 +157,38 @@ export function customerCreditRefundTargets(
     if (item.side !== 'credit') continue;
     if (!item.posting) continue;
     if (!isTenantId(item.entityId) || item.scale !== 2) continue;
-    const credit = readable.find((r) => r.target === item.entityId);
     const customer = counterpartyEntity(model, item);
+    if (customer) sources.push({ credit: item.entityId, customer });
+  }
+  return sources;
+}
+
+/** Candidate picker metadata only. The caller still checks every query. */
+export function refundReferenceTargets(authored: unknown) {
+  const needed = new Set(
+    refundSources(authored).flatMap(({ credit, customer }) => [
+      credit,
+      customer,
+    ]),
+  );
+  if (!needed.size) return [];
+  return staffLineReferenceTargets(authored).filter(({ target }) =>
+    needed.has(target),
+  );
+}
+
+/**
+ * Customer credits a refund can draw on: issued receivable credit-side types
+ * you built that post (their issue already credited the receivable control),
+ * at money scale, whose record type and customer type the author can read.
+ */
+export function customerCreditRefundTargets(
+  authored: unknown,
+  readable: readonly StaffLineReference[],
+): CustomerCreditChoice[] {
+  const choices: CustomerCreditChoice[] = [];
+  for (const { credit: id, customer } of refundSources(authored)) {
+    const credit = readable.find((r) => r.target === id);
     const party = readable.find((r) => r.target === customer);
     if (!credit || !party) continue;
     choices.push({
@@ -447,5 +479,202 @@ export function draftCustomerCreditRefund(
     change,
     refund: drafted.refund,
     application: drafted.application,
+  };
+}
+
+/** The refund change's members, in the one order the draft writes them. */
+const REFUND_SHAPE = [
+  'addRecordType',
+  'declareLifecycle',
+  'addLink',
+  'declareOpenItem',
+  'addRecordType',
+  'addLink',
+  'addLink',
+  'declareOpenItemApplication',
+  'declareOpenItemPosting',
+] as const;
+
+/**
+ * BUILDER-REFUND-REPLAY-1: staff review of a saved refund. Only the three
+ * choices the draft takes are read from the proposal (the refund's label,
+ * the credit it draws on and the application's label, plus the number
+ * prefix); everything else, the customer, direction, side, cash counter,
+ * links and ids, is rebuilt from the active parent definition, applied
+ * there, its posting pinned against the result as save pins it, and the
+ * whole recorded change compared. A refund the parent cannot support (a
+ * credit no longer eligible, a name taken, a posting Customize would
+ * refuse) matches nothing.
+ */
+export function matchesCustomerCreditRefund(
+  authored: unknown,
+  patch: unknown,
+): boolean {
+  const parsed = parseCustomizationPatch(patch);
+  if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
+    return false;
+  const members = parsed.patch.patches;
+  if (
+    members.length !== REFUND_SHAPE.length ||
+    members.some((member, index) => member.kind !== REFUND_SHAPE[index])
+  )
+    return false;
+  const [header, , , item, application, credit] = members;
+  if (
+    header?.kind !== 'addRecordType' ||
+    item?.kind !== 'declareOpenItem' ||
+    application?.kind !== 'addRecordType' ||
+    credit?.kind !== 'addLink'
+  )
+    return false;
+  const drafted = draftCustomerCreditRefund(authored, header.label, {
+    credit: credit.target,
+    applicationLabel: application.label,
+    prefix: item.numbering.prefix,
+  });
+  if (drafted.status !== 'drafted') return false;
+  const expected = parseCustomizationPatch(drafted.change);
+  if (expected.status !== 'parsed') return false;
+  const recorded = preparePatchForRecording(expected.patch);
+  const applied = applyCustomizationPatches(
+    authored as Record<string, unknown>,
+    [recorded],
+    undefined,
+    true,
+  );
+  if (applied.status !== 'applied') return false;
+  const pinned = pinCompiledPostings(
+    recorded,
+    normalizeApplicationPackage(applied.authored),
+  );
+  return !!pinned && isDeepStrictEqual(pinned, patch);
+}
+
+/** The four choices a signed-in author makes; nothing else is read. */
+export interface CustomerCreditRefundRequest {
+  readonly label: string;
+  readonly credit: string;
+  readonly applicationLabel: string;
+  readonly prefix: string;
+}
+
+export type CustomerCreditRefundPreview =
+  | {
+      readonly status: 'ready';
+      readonly choices: readonly CustomerCreditChoice[];
+    }
+  | {
+      readonly status: 'invalid';
+      readonly choices: readonly CustomerCreditChoice[];
+      readonly reason: string;
+    }
+  | {
+      readonly status: 'preview';
+      readonly choices: readonly CustomerCreditChoice[];
+      /** The change a save records (the service pins its posting). */
+      readonly change: {
+        readonly kind: 'changeSet';
+        readonly patches: unknown[];
+      };
+      readonly refund: {
+        readonly entityId: string;
+        readonly label: string;
+        readonly applicationEntityId: string;
+        readonly applicationLabel: string;
+        readonly prefix: string;
+        /** The credit the refund draws on; the application's source. */
+        readonly credit: string;
+        readonly creditLabel: string;
+        readonly customer: string;
+        readonly customerLabel: string;
+        /** Issuing the refund books Dr receivable / Cr cash: cash leaves. */
+        readonly issue: {
+          readonly debitRoleId: 'northstar.ledger:role.receivable';
+          readonly creditRoleId: typeof CASH;
+        };
+      };
+    };
+
+const REQUEST_KEYS = ['applicationLabel', 'credit', 'label', 'prefix'];
+
+/**
+ * BUILDER-REFUND-STAFF-1: the staff preview of a refund. `readable` is the
+ * caller's list of record types the signed-in actor can read now (both the
+ * credit and its customer must be on it). Altered input, a credit the actor
+ * cannot see or that is no longer eligible, and a refund the definition
+ * cannot hold all return `invalid`; a preview is offered only when the
+ * change applies, binds as a cash refund of that credit, and would pass
+ * staff review replay against the same definition.
+ */
+export function customerCreditRefundPreview(
+  authored: unknown,
+  readable: readonly StaffLineReference[],
+  request?: unknown,
+): CustomerCreditRefundPreview {
+  const choices = customerCreditRefundTargets(authored, readable);
+  if (request === undefined) return { status: 'ready', choices };
+  const invalid = (reason: string) =>
+    ({ status: 'invalid', choices, reason }) as const;
+  const input = request as Record<string, unknown> | null;
+  if (
+    !input ||
+    typeof input !== 'object' ||
+    Array.isArray(input) ||
+    Object.keys(input).sort().join() !== REQUEST_KEYS.join() ||
+    REQUEST_KEYS.some((key) => typeof input[key] !== 'string')
+  )
+    return invalid('Choose the credit, the two names and the number prefix.');
+  const { label, credit, applicationLabel, prefix } =
+    input as unknown as CustomerCreditRefundRequest;
+  const chosen = choices.find((choice) => choice.credit === credit);
+  if (!chosen) return invalid('This credit is not one you can refund here.');
+  const drafted = draftCustomerCreditRefund(authored, label, {
+    credit,
+    applicationLabel,
+    prefix,
+  });
+  if (drafted.status !== 'drafted') return invalid(drafted.reason);
+  const parsed = parseCustomizationPatch(drafted.change);
+  if (parsed.status !== 'parsed') return invalid('The refund does not parse.');
+  const recorded = preparePatchForRecording(parsed.patch);
+  const applied = applyCustomizationPatches(
+    authored as Record<string, unknown>,
+    [recorded],
+    undefined,
+    true,
+  );
+  if (applied.status !== 'applied')
+    return invalid('The refund does not apply.');
+  const check = checkCustomerCreditRefund(applied.authored, drafted.refund);
+  const reviewed = pinCompiledPostings(
+    recorded,
+    normalizeApplicationPackage(applied.authored),
+  );
+  if (
+    check.status !== 'ready' ||
+    check.customer !== chosen.customer ||
+    !check.credits.includes(credit) ||
+    !matchesCustomerCreditRefund(authored, reviewed)
+  )
+    return invalid('The refund would not pass review.');
+  return {
+    status: 'preview',
+    choices,
+    change: drafted.change,
+    refund: {
+      entityId: drafted.refund,
+      label: label.trim(),
+      applicationEntityId: drafted.application,
+      applicationLabel: applicationLabel.trim(),
+      prefix,
+      credit,
+      creditLabel: chosen.label,
+      customer: chosen.customer,
+      customerLabel: chosen.customerLabel,
+      issue: {
+        debitRoleId: 'northstar.ledger:role.receivable',
+        creditRoleId: CASH,
+      },
+    },
   };
 }

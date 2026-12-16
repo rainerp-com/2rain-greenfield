@@ -1,6 +1,6 @@
 # BILL-STAFF-COST-1 — Show receipt cost on a refused stock expense
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #325](https://github.com/rainerp-com/2rain-greenfield/pull/325) at `3527a3fb3`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49722950834).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49689793844
 
 ## Claims
@@ -29,8 +29,10 @@ Run `node --import tsx --test test/postgres/staff-receipt-payable.test.ts`.
 
 ## Filed
 
+The record checker reads top-level declarations. The frozen [prepareIssueReview method](https://github.com/rainerp-com/2rain-greenfield/blob/a3d87df7f43599c75ec03963d2f32d4454010922/packages/postgres-provider/src/open-item-capability-executor.ts#L1231) belongs to OpenItemCapabilityExecutor. The symbol entry identifies that class.
+
 This explains the cost on a refused issue. It can neither establish approval nor settle the bill. The posting transaction must independently verify the supplier and order, bind the confirmation to the actual journal, clear the original credit once and support exact reversal.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"BILL-STAFF-COST-1","base":"f27c73327b94738e609556d3a7c488cd219205f4","head":"a3d87df7f43599c75ec03963d2f32d4454010922","changedPaths":["apps/api/src/pilot-composition-root.ts","apps/api/src/staff-main.ts","apps/web/src/gateway-error-codes.ts","apps/web/src/surface-runtime.ts","db/migrations/0178_staff_receipt_cost.sql","db/schema.snapshot.json","packages/postgres-provider/src/capability-operation-executor-factory.ts","packages/postgres-provider/src/open-item-capability-executor.ts","packages/postgres-provider/src/serving-gateways.ts","packages/runtime/src/semantic-operation-gateway.ts","test/architecture/expected-red-live-target.test.ts","test/evidence/BILL-STAFF-COST-1.expected-red.json","test/helpers/staff-browser-fixture.ts","test/postgres/staff-receipt-payable.test.ts"],"symbols":[{"path":"packages/runtime/src/semantic-operation-gateway.ts","name":"ReceiptCostRefusal"},{"path":"packages/postgres-provider/src/open-item-capability-executor.ts","name":"prepareIssueReview"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"BILL-STAFF-COST-1","base":"f27c73327b94738e609556d3a7c488cd219205f4","head":"a3d87df7f43599c75ec03963d2f32d4454010922","changedPaths":["apps/api/src/pilot-composition-root.ts","apps/api/src/staff-main.ts","apps/web/src/gateway-error-codes.ts","apps/web/src/surface-runtime.ts","db/migrations/0178_staff_receipt_cost.sql","db/schema.snapshot.json","packages/postgres-provider/src/capability-operation-executor-factory.ts","packages/postgres-provider/src/open-item-capability-executor.ts","packages/postgres-provider/src/serving-gateways.ts","packages/runtime/src/semantic-operation-gateway.ts","test/architecture/expected-red-live-target.test.ts","test/evidence/BILL-STAFF-COST-1.expected-red.json","test/helpers/staff-browser-fixture.ts","test/postgres/staff-receipt-payable.test.ts"],"symbols":[{"path":"packages/runtime/src/semantic-operation-gateway.ts","name":"ReceiptCostRefusal"},{"path":"packages/postgres-provider/src/open-item-capability-executor.ts","name":"OpenItemCapabilityExecutor"}]}
 ```

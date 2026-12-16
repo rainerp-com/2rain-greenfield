@@ -20,6 +20,11 @@ import {
 } from '../../runtime/src/list-behavior/index.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 
+/** Stock readers and the executor must select the same released projection. */
+export function isStockAvailabilityBinding(binding: unknown): boolean {
+  return binding === FULFILLMENT_READ_MODEL_BINDINGS.stock;
+}
+
 /** Read model uses only declared dependency queries; each re-enters current policy and scope. */
 export const fulfillmentReadModel: SemanticQueryReadModelExecutor = async ({
   view,
@@ -438,7 +443,7 @@ export const fulfillmentReadModel: SemanticQueryReadModelExecutor = async ({
       emit('reserved', reserved);
       // Nothing is available at a location whose stock is not usable.
       emit('available', (await usableAt(location)) ? onHand - reserved : 0n);
-    } else if (model.binding === FULFILLMENT_READ_MODEL_BINDINGS.stock) {
+    } else if (isStockAvailabilityBinding(model.binding)) {
       // One posted balance of an item at a location, as the item page shows
       // it: what reservations still hold there and what is left -- nothing
       // at a location whose stock is not usable (LOCATIONS). Reads only.

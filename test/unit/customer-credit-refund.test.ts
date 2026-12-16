@@ -12,13 +12,16 @@ import {
   customerCreditRefundPatches,
   customerCreditRefundTargets,
   draftCustomerCreditRefund,
+  matchesCustomerCreditRefund,
 } from '../../packages/customization/src/customer-credit-refund.js';
 import {
   applyCustomizationPatches,
   draftCustomerReceipt,
   draftLinkedDocument,
   draftSupplierSettlement,
+  matchesLinkedDocument,
   parseCustomizationPatch,
+  pinCompiledPostings,
   preparePatchForRecording,
   staffLineReferenceTargets,
   staffReceiptTargets,
@@ -26,6 +29,10 @@ import {
 } from '../../packages/customization/src/index.js';
 import { applicationDocument } from '../../packages/customization/src/linked-document-draft.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
+import {
+  staffRefundDisplay,
+  staffRefundPreview,
+} from '../../packages/postgres-provider/src/staff-field-preview.js';
 
 type Json = Record<string, unknown>;
 const authored = JSON.parse(
@@ -592,4 +599,386 @@ test('customer credit refund is never offered as an invoice for a new receipt', 
   });
   assert.ok(receipt2, 'the invoice lost its receipt');
   apply(refunded, receipt2);
+});
+
+// BUILDER-REFUND-REPLAY-1: what save records, and what staff review accepts.
+function savedRefund(definition: Json = base) {
+  const drafted = draftCustomerCreditRefund(
+    definition,
+    'Customer refund',
+    choice,
+  );
+  assert.ok(drafted.status === 'drafted');
+  const recorded = preparePatchForRecording(
+    (parseCustomizationPatch(drafted.change) as { patch: CustomizationPatch })
+      .patch,
+  );
+  const saved = pinCompiledPostings(
+    recorded,
+    normalizeApplicationPackage(apply(definition, drafted.change)),
+  );
+  assert.ok(saved?.kind === 'changeSet');
+  return { recorded, saved };
+}
+type Members = Json[];
+const edit = (
+  saved: { patches: unknown[] },
+  change: (m: Members) => Members,
+) => ({ ...saved, patches: change(structuredClone(saved.patches) as Members) });
+const at = (members: Members, index: number, value: Json) =>
+  members.map((m, i) => (i === index ? { ...m, ...value } : m));
+
+test('staff review replays a saved refund only from the active parent, posting pins included', () => {
+  const { recorded, saved } = savedRefund();
+  assert.ok(
+    matchesCustomerCreditRefund(base, saved),
+    'staff review refused a saved refund',
+  );
+  assert.equal(
+    matchesCustomerCreditRefund(base, recorded),
+    false,
+    'staff review accepted a refund without its posting pin',
+  );
+  const posting = saved.patches.length - 1;
+  const credit = 5;
+  for (const [what, tampered] of [
+    [
+      'a revenue counter',
+      edit(saved, (m) =>
+        at(m, posting, {
+          defaultRoleId: 'northstar.ledger:role.revenue',
+          allowedRoleIds: ['northstar.ledger:role.revenue'],
+        }),
+      ),
+    ],
+    [
+      'a second counter',
+      edit(saved, (m) =>
+        at(m, posting, {
+          allowedRoleIds: [CASH, 'northstar.ledger:role.revenue'],
+        }),
+      ),
+    ],
+    [
+      'an edited posting pin',
+      edit(saved, (m) =>
+        at(m, posting, {
+          shape: { ...(m[posting]!.shape as Json), side: 'credit' },
+        }),
+      ),
+    ],
+    [
+      'a payable direction',
+      edit(saved, (m) => at(m, 3, { direction: 'payable' })),
+    ],
+    ['a credit side', edit(saved, (m) => at(m, 3, { side: 'credit' }))],
+    [
+      'another customer type',
+      edit(saved, (m) => at(m, 2, { target: 'northstar.app:entity.item' })),
+    ],
+    [
+      'the invoice as the credit',
+      edit(saved, (m) => at(m, credit, { target: invoice })),
+    ],
+    [
+      'the credit linked twice',
+      edit(saved, (m) => at(m, 6, { target: receipt })),
+    ],
+    [
+      'an edited field',
+      edit(saved, (m) =>
+        at(m, 0, { fields: [...(m[0]!.fields as Json[]).slice(0, -1)] }),
+      ),
+    ],
+    ['an optional customer', edit(saved, (m) => at(m, 2, { required: false }))],
+    [
+      'a hidden extra edit',
+      edit(saved, (m) => [
+        ...m,
+        {
+          kind: 'addField',
+          entity: receipt,
+          field: { type: 'text', label: 'Note' },
+        },
+      ]),
+    ],
+    [
+      'a reordered change',
+      edit(saved, (m) => [
+        m[0]!,
+        m[1]!,
+        m[2]!,
+        m[3]!,
+        m[8]!,
+        m[4]!,
+        m[5]!,
+        m[6]!,
+        m[7]!,
+      ]),
+    ],
+    ['a single patch', saved.patches[0]],
+  ] as const)
+    assert.equal(
+      matchesCustomerCreditRefund(base, tampered),
+      false,
+      'staff review accepted ' + what,
+    );
+  // A stale or invalid parent rebuilds nothing.
+  const refunded = apply(base, saved);
+  const unposted = structuredClone(base) as Json & { openItemPostings: Json[] };
+  unposted.openItemPostings = unposted.openItemPostings.filter(
+    (rule) => rule.openItemEntityId !== receipt,
+  );
+  for (const [what, parent] of [
+    ['a parent that already holds the refund', refunded],
+    ['a parent whose credit never posted', unposted],
+    ['an empty parent', {}],
+  ] as const)
+    assert.equal(
+      matchesCustomerCreditRefund(parent, saved),
+      false,
+      'staff review accepted ' + what,
+    );
+});
+
+test('staff review keeps other saved proposals apart from refunds', () => {
+  const { saved } = savedRefund();
+  assert.equal(
+    matchesLinkedDocument(base, saved),
+    false,
+    'the linked-document matcher accepted a refund',
+  );
+  const receiptDraft = draftCustomerReceipt(base, 'Second receipt', {
+    target: invoice,
+    prefix: 'SR',
+    applicationLabel: 'Second receipt allocation',
+  });
+  const change = preparePatchForRecording(
+    (parseCustomizationPatch(receiptDraft) as { patch: CustomizationPatch })
+      .patch,
+  );
+  const receiptSaved = pinCompiledPostings(
+    change,
+    normalizeApplicationPackage(apply(base, receiptDraft)),
+  );
+  assert.ok(
+    matchesLinkedDocument(base, receiptSaved),
+    'a receipt lost its review',
+  );
+  assert.equal(
+    matchesCustomerCreditRefund(base, receiptSaved),
+    false,
+    'the refund matcher accepted a receipt',
+  );
+});
+
+// BUILDER-REFUND-STAFF-1: the signed-in preview, under the actor's live reads.
+function gateway(hidden: ReadonlySet<string> = new Set()) {
+  return {
+    async previewEligibility(_view: unknown, queryId: string) {
+      return hidden.has(queryId)
+        ? ('ineligible' as const)
+        : ('eligible' as const);
+    },
+  };
+}
+const issued = {} as Parameters<typeof staffRefundPreview>[1];
+const released = (definition: Json = base) =>
+  normalizeApplicationPackage(definition);
+const queriesOf = (entityId: string) =>
+  staffLineReferenceTargets(base).find((t) => t.target === entityId)!.queries;
+const request = {
+  label: 'Customer refund',
+  credit: receipt,
+  applicationLabel: 'Refund allocation',
+  prefix: 'RF',
+};
+
+test('staff refund preview offers a readable posted credit and shows cash leaving against it', async () => {
+  const ready = await staffRefundPreview(gateway(), issued, released());
+  assert.ok(ready.status === 'ready');
+  assert.deepEqual(
+    ready.choices.map((c) => [c.credit, c.customer]),
+    [[receipt, party]],
+  );
+  const preview = await staffRefundPreview(
+    gateway(),
+    issued,
+    released(),
+    request,
+  );
+  assert.ok(
+    preview.status === 'preview',
+    'staff refund preview refused a readable credit: ' +
+      JSON.stringify(preview),
+  );
+  assert.deepEqual(
+    [
+      preview.refund.entityId,
+      preview.refund.credit,
+      preview.refund.customer,
+      preview.refund.issue,
+    ],
+    [
+      refund,
+      receipt,
+      party,
+      {
+        debitRoleId: 'northstar.ledger:role.receivable',
+        creditRoleId: CASH,
+      },
+    ],
+  );
+  // The previewed change is the one save records and review replays.
+  const next = apply(base, preview.change);
+  assert.deepEqual(checkCustomerCreditRefund(next, refund).status, 'ready');
+  const saved = pinCompiledPostings(
+    patch(preview.change),
+    normalizeApplicationPackage(next),
+  );
+  assert.ok(matchesCustomerCreditRefund(base, saved));
+});
+
+test('staff refund preview refuses hidden, altered and stale choices', async () => {
+  for (const [what, hidden] of [
+    ['an unreadable credit', queriesOf(receipt)],
+    ['an unreadable customer', queriesOf(party)],
+    ['a credit with one unreadable query', queriesOf(receipt).slice(-1)],
+  ] as const) {
+    const result = await staffRefundPreview(
+      gateway(new Set(hidden)),
+      issued,
+      released(),
+      request,
+    );
+    assert.equal(
+      result.status,
+      'invalid',
+      'staff refund preview accepted ' + what,
+    );
+    assert.deepEqual(result.choices, [], 'staff refund preview listed ' + what);
+  }
+  for (const [what, altered] of [
+    ['an extra term', { ...request, customer: 'northstar.app:entity.item' }],
+    ['a missing term', { label: request.label, credit: receipt, prefix: 'RF' }],
+    ['a non-text prefix', { ...request, prefix: 7 }],
+    ['the invoice as the credit', { ...request, credit: invoice }],
+    [
+      'an unknown credit',
+      { ...request, credit: 'northstar.app:entity.custom_nothing' },
+    ],
+    ['a taken name', { ...request, label: 'Customer receipt' }],
+    ['an invalid prefix', { ...request, prefix: 'rf' }],
+    ['a list', [request]],
+    ['nothing', null],
+  ] as const)
+    assert.equal(
+      (await staffRefundPreview(gateway(), issued, released(), altered)).status,
+      'invalid',
+      'staff refund preview accepted ' + what,
+    );
+  const unposted = structuredClone(base) as Json & { openItemPostings: Json[] };
+  unposted.openItemPostings = unposted.openItemPostings.filter(
+    (rule) => rule.openItemEntityId !== receipt,
+  );
+  const refunded = apply(base, savedRefund().saved);
+  for (const [what, definition] of [
+    ['a credit that no longer posts', unposted],
+    ['a refund already released', refunded],
+  ] as const)
+    assert.equal(
+      (
+        await staffRefundPreview(
+          gateway(),
+          issued,
+          released(definition),
+          request,
+        )
+      ).status,
+      'invalid',
+      'staff refund preview accepted ' + what,
+    );
+});
+
+// BUILDER-REFUND-ACTIVE-1: staff see display fields, never the change.
+test('staff refund display shows the cash refund of the chosen credit without the change', async () => {
+  const preview = await staffRefundPreview(
+    gateway(),
+    issued,
+    released(),
+    request,
+  );
+  const shown = staffRefundDisplay(preview, 'Location');
+  assert.equal(
+    'change' in shown,
+    false,
+    'staff refund display exposed the change',
+  );
+  assert.deepEqual(shown, {
+    status: 'preview',
+    entityLabel: 'Location',
+    choices: [
+      {
+        credit: receipt,
+        label: 'Customer receipt',
+        customerLabel: preview.choices[0]!.customerLabel,
+      },
+    ],
+    refund: {
+      label: 'Customer refund',
+      applicationLabel: 'Refund allocation',
+      prefix: 'RF',
+      credit: receipt,
+      creditLabel: 'Customer receipt',
+      customerLabel: preview.choices[0]!.customerLabel,
+      debitRoleId: 'northstar.ledger:role.receivable',
+      creditRoleId: CASH,
+    },
+  });
+  const refused = staffRefundDisplay(
+    await staffRefundPreview(gateway(), issued, released(), {
+      ...request,
+      credit: invoice,
+    }),
+    'Location',
+  );
+  assert.deepEqual(Object.keys(refused).sort(), [
+    'choices',
+    'entityLabel',
+    'status',
+  ]);
+  assert.equal(refused.status, 'invalid');
+});
+
+test('refund preview checks only the picker queries needed for a posted credit and its customer', async () => {
+  const checked: string[] = [];
+  const queries = {
+    async previewEligibility(view: unknown, queryId: string, scope: unknown) {
+      assert.equal(view, issued);
+      assert.equal(scope, null);
+      checked.push(queryId);
+      return 'eligible' as const;
+    },
+  };
+  const preview = await staffRefundPreview(queries, issued, released());
+  const required = [...queriesOf(receipt), ...queriesOf(party)];
+  assert.ok(required.length > 0);
+  assert.deepEqual(
+    preview.choices.map((c) => c.credit),
+    [receipt],
+  );
+  assert.equal(
+    checked.length,
+    required.length,
+    'refund preview checked unrelated pickers',
+  );
+  assert.deepEqual(checked.sort(), required.sort());
+  checked.length = 0;
+  const empty = await staffRefundPreview(queries, issued, released(authored));
+  assert.deepEqual(empty.choices, []);
+  assert.deepEqual(
+    checked,
+    [],
+    'a company without posted credits needs no picker checks',
+  );
 });
