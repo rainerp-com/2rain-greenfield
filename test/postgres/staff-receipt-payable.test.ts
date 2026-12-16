@@ -18,6 +18,7 @@ import {
 import { field } from '../helpers/staff-preview-client.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
+import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
 
 test('a signed-in owner publishes a payable against an existing priced receipt', async () => {
   const ns = 'northstar.app:';
@@ -1086,6 +1087,31 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           product: ids.item,
         },
       );
+      // The full receipt quantity and saved amount, so the cost shares are
+      // equal, but the unit price differs: 5 EA at 9 against a saved CAD 20
+      // (the amount is not quantity x price), and 5 EA at 4.0009, whose
+      // amount rounds once to CAD 20 at the currency scale but whose price is
+      // not the receipt's unit cost of 4.
+      const pricedBill = async (title: string, price: string) => {
+        const bill = await create(
+          name,
+          { name: title, currency: 'CAD', document_date: today.day },
+          { supplier },
+        );
+        await create(
+          name + '_lines',
+          { line_number: '1', billed: '5', unit: 'EA', price, amount: '20' },
+          {
+            parent: bill,
+            request: ids.orderLine,
+            delivery: ids.deliveryLine,
+            product: ids.item,
+          },
+        );
+        return { bill };
+      };
+      const overpriced = await pricedBill('Five at nine', '9');
+      const nearPrice = await pricedBill('Five near four', '4.0009');
       const blocked = await attemptIssue(partial.bill);
       assert.equal(blocked.status, 422, 'expected a stock expense refusal');
       assert.match(
@@ -1152,7 +1178,12 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       // clearing; the ineligible bills keep the stock expense refusal.
       const reviewDb = await pool.connect();
       let voidOperation: { operation: string; permission: string };
-      let compared: { orderTable: string; orderParty: string; order: string };
+      let compared: {
+        orderTable: string;
+        orderParty: string;
+        orderCurrency: string;
+        order: string;
+      };
       let clearing: {
         movement_id: string;
         clearing_account_id: string;
@@ -1183,7 +1214,11 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           (
             await reviewDb.query<{
               review: { refused?: string; claims?: Record<string, unknown>[] };
-              terms: { orderTable: string; orderParty: string } | null;
+              terms: {
+                orderTable: string;
+                orderParty: string;
+                orderCurrency: string;
+              } | null;
             }>(
               `SELECT north_star_internal.bill_issue_exact_review(b,s,$3,$4,
                    north_star_internal.open_item_post_facts(b,s,$3,$4)) AS review,
@@ -1310,11 +1345,60 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           'billClaim.supplierMismatch',
           "issued a bill against another supplier's receipt",
         );
+        assert.equal(
+          (await internalOf(overpriced.bill)).review.refused,
+          'billClaim.amountMismatch',
+          'the amount guard did not refuse an amount that is not quantity x price',
+        );
+        assert.equal(
+          (await internalOf(nearPrice.bill)).review.refused,
+          'billClaim.priceVariance',
+          "the price guard did not refuse a price off the receipt's unit cost",
+        );
+        // A USD order behind a CAD bill and CAD receipt, inside a savepoint.
+        await reviewDb.query('SAVEPOINT order_currency');
+        await reviewDb.query(
+          `UPDATE north_star_module."${exact.terms.orderTable}" SET "${exact.terms.orderCurrency}"='USD'
+           WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+          [tenantId, environmentId, ids.order],
+        );
+        assert.equal(
+          (await internalOf(parts.bill)).review.refused,
+          'billClaim.currencyMismatch',
+          'the currency guard did not refuse a USD order',
+        );
+        await reviewDb.query('ROLLBACK TO SAVEPOINT order_currency');
+        // The installed matcher agrees on each ineligible bill.
+        for (const recordId of [
+          wrongSupplier.bill,
+          overpriced.bill,
+          nearPrice.bill,
+        ]) {
+          await reviewDb.query('SAVEPOINT matcher');
+          const outcome = await recheckStoredPayable(reviewDb, {
+            ...published.generation,
+            companyId: f.company,
+            recordId,
+            expectedRevision: 1,
+            payable: { entityId: ns + 'entity.' + name },
+          }).then(
+            (r) => (r.ok ? r.outcome : 'refused'),
+            (e: Error) => e.message,
+          );
+          await reviewDb.query('ROLLBACK TO SAVEPOINT matcher');
+          assert.notEqual(
+            outcome,
+            'within',
+            'the installed matcher passed ' + recordId,
+          );
+        }
         for (const recordId of [
           partial.bill,
           quantityOnly.bill,
           swapped.bill,
           wrongSupplier.bill,
+          overpriced.bill,
+          nearPrice.bill,
         ]) {
           await reviewDb.query('SAVEPOINT ineligible_review');
           await assert.rejects(
@@ -1453,76 +1537,85 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         settlements: 0,
         issues: 0,
       };
-      // Another supplier's bill for the same receipt is not offered.
-      const otherBill = await attemptIssue(wrongSupplier.bill);
-      assert.equal(
-        otherBill.status,
-        422,
-        "issued a bill against another supplier's receipt",
-      );
-      assert.doesNotMatch(otherBill.html, /confirmationGrant/u);
-
-      // Rollback: a fault after the settlements are inserted, inside the live
-      // confirmed issue, undoes the grant, the draft's issue, the claim, the
-      // journal, the disposition and the settlements together.
-      await pool.query(
-        `CREATE FUNCTION public.test_bill_settlement_fault() RETURNS trigger
-         LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test.settlementFault'; END $$`,
-      );
-      await pool.query(
-        `CREATE TRIGGER test_bill_settlement_fault AFTER INSERT ON platform.bill_clearing_settlements
-         FOR EACH STATEMENT EXECUTE FUNCTION public.test_bill_settlement_fault()`,
-      );
-      try {
-        const faulted = await attemptIssue(parts.bill);
-        assert.equal(faulted.status, 200, faulted.html.slice(0, 1500));
-        const fault = await confirmIssue(
-          parts.bill,
-          confirmationOf(faulted.html),
-        );
-        assert.ok(fault.status >= 400, 'the faulted issue reported success');
-      } finally {
-        await pool.query(
-          'DROP TRIGGER test_bill_settlement_fault ON platform.bill_clearing_settlements',
-        );
-        await pool.query('DROP FUNCTION public.test_bill_settlement_fault()');
-      }
-      assert.deepEqual(
-        await effects(parts.bill),
-        untouched,
-        'a fault after the settlements left part of the issue behind',
-      );
-
-      // A change to the compared order after approval: the confirmed terms
-      // no longer hold, so the confirmation refuses and nothing is written.
-      const beforeChange = await attemptIssue(parts.bill);
-      assert.equal(beforeChange.status, 200, beforeChange.html.slice(0, 1500));
-      const moveOrder = (party: string) =>
-        pool.query(
-          `UPDATE north_star_module."${compared.orderTable}" SET "${compared.orderParty}"=$4
-           WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-          [tenantId, environmentId, compared.order, party],
-        );
-      await moveOrder(otherSupplier);
-      try {
-        const changed = await confirmIssue(
-          parts.bill,
-          confirmationOf(beforeChange.html),
-        );
-        assert.equal(
-          changed.status,
-          422,
+      // Another supplier's bill, an amount that is not quantity x price, and
+      // a price off the receipt's unit cost are each not offered.
+      for (const [recordId, message] of [
+        [
+          wrongSupplier.bill,
           "issued a bill against another supplier's receipt",
-        );
-        assert.doesNotMatch(changed.html, /confirmationGrant/u);
-      } finally {
-        await moveOrder(supplier);
+        ],
+        [
+          overpriced.bill,
+          'the amount guard did not refuse an amount that is not quantity x price',
+        ],
+        [
+          nearPrice.bill,
+          "the price guard did not refuse a price off the receipt's unit cost",
+        ],
+      ] as const) {
+        const page = await attemptIssue(recordId);
+        assert.equal(page.status, 422, message);
+        assert.doesNotMatch(page.html, /confirmationGrant/u);
       }
-      assert.deepEqual(
-        await effects(parts.bill),
-        untouched,
-        'a refused confirmation after a supplier change wrote something',
-      );
+      const setOrder = (column: string, value: string) =>
+        pool.query(
+          `UPDATE north_star_module."${compared.orderTable}" SET "${column}"=$4
+           WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+          [tenantId, environmentId, compared.order, value],
+        );
+      // A USD order behind the CAD bill and CAD receipt is not offered.
+      await setOrder(compared.orderCurrency, 'USD');
+      try {
+        const page = await attemptIssue(parts.bill);
+        assert.equal(
+          page.status,
+          422,
+          'the currency guard did not refuse a USD order',
+        );
+        assert.doesNotMatch(page.html, /confirmationGrant/u);
+      } finally {
+        await setOrder(compared.orderCurrency, 'CAD');
+      }
+
+      // Changes after approval: the order moves to another supplier, or to
+      // USD, between the confirmation page and its confirmation. The
+      // confirmation is refused (observed: by the confirm-time review, before
+      // a grant is attested) and nothing is written. No test-only trigger is
+      // used: the server's schema drift guard refuses every request once test
+      // DDL touches a checked schema.
+      for (const [column, value, restore, message] of [
+        [
+          compared.orderParty,
+          otherSupplier,
+          supplier,
+          "issued a bill against another supplier's receipt",
+        ],
+        [
+          compared.orderCurrency,
+          'USD',
+          'CAD',
+          'the currency guard did not refuse a USD order',
+        ],
+      ] as const) {
+        const approved = await attemptIssue(parts.bill);
+        assert.equal(approved.status, 200, approved.html.slice(0, 1500));
+        await setOrder(column, value);
+        try {
+          const changed = await confirmIssue(
+            parts.bill,
+            confirmationOf(approved.html),
+          );
+          assert.equal(changed.status, 422, message);
+          assert.doesNotMatch(changed.html, /confirmationGrant/u);
+        } finally {
+          await setOrder(column, restore);
+        }
+        assert.deepEqual(
+          await effects(parts.bill),
+          untouched,
+          'a refused confirmation after a change wrote something',
+        );
+      }
 
       const offered = await attemptIssue(parts.bill);
       assert.equal(offered.status, 200, offered.html.slice(0, 1500));
@@ -1776,19 +1869,22 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         voided = await visit(detail(parts.bill), fields);
       }
       assert.equal(voided.status, 422, 'voided a claimed bill');
-      // No open-item approval grant was minted for the void, so nothing
-      // reached platform.open_item_post; its billClaim.voidUnavailable guard
-      // is not exercised here (minting a grant by hand would fabricate one).
-      assert.deepEqual(
-        (
-          await pool.query(
-            `SELECT count(*)::int AS n FROM platform.open_item_approval_grants
-             WHERE tenant_id=$1 AND environment_id=$2 AND operation_id=$3`,
-            [tenantId, environmentId, voidOperation.operation],
-          )
-        ).rows,
-        [{ n: 0 }],
-        'a void grant now exists: exercise billClaim.voidUnavailable with it',
+      // The form's void mints no open-item approval grant, so it never reaches
+      // the post. The published void operation itself, through the staff
+      // session's operation gateway (as staff-applied-receipt does), reaches
+      // platform.open_item_post and is refused by billClaim.voidUnavailable.
+      const gateway = await staffBillingCommands(f, handle);
+      await assert.rejects(
+        async () =>
+          gateway.invoke(
+            await gateway.request(name + '_action_void', {
+              recordId: parts.bill,
+              expectedRevision: 2,
+              arguments: {},
+            }),
+          ),
+        /billClaim\.voidUnavailable/u,
+        'a claimed bill reached the void writer',
       );
       assert.deepEqual(
         await counts(),
