@@ -19,8 +19,11 @@ On the next branch, [the form opens with the saved choices](https://github.com/r
 A [provisioned owner](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49818974277/job/153496002360) granted and revoked a newly
 published action. The first grantor still needs operator setup.
 [Approved stock bill issue](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49815354442/job/153483218007) cleared CAD 20 once.
-Next prove a forced rollback after allocation through that operation, connect the
-matching void, then pay the bill and undo payment through settlement.
+The [follow-up settlement test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49839435246/job/153569235183) reversed that bill,
+reissued the receipt cost, paid the replacement, removed the application and
+reversed payment. The open payable was CAD 20 and net cash movement was zero.
+Complete the signed-in form and prove a forced rollback after allocation before
+claiming the owner workflow. Verify both in a company without fixture access.
 
 1. **Unblock purchase first.** Issue a matched bill through the existing open-item
    operation. Recheck the approved draft and remaining receipt amounts under lock.
