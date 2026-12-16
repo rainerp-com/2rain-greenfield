@@ -2038,9 +2038,16 @@ function renderRefundSlot(
   base: string,
   invalid: boolean,
   refund: StaffRefundScreen,
+  reviewToken?: string,
 ): string | undefined {
   const request = refund.request;
   if (!request) return undefined;
+  const chosen =
+    `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
+    `<input type="hidden" name="previewLabel" value="${escapeHtml(request.label)}">` +
+    `<input type="hidden" name="previewRefundCredit" value="${escapeHtml(request.credit)}">` +
+    `<input type="hidden" name="previewRefundPrefix" value="${escapeHtml(request.prefix)}">` +
+    `<input type="hidden" name="previewRefundApplication" value="${escapeHtml(request.applicationLabel)}">`;
   switch (slot) {
     case 'selection':
       return refund.terms
@@ -2062,6 +2069,12 @@ function renderRefundSlot(
             `<input type="hidden" name="previewRefundApplication" value="${escapeHtml(request.applicationLabel)}">` +
             `<input type="hidden" name="previewSave" value="${escapeHtml(refund.offer)}">` +
             `<p>Save the preview for the refund <strong>${escapeHtml(request.label)}</strong>.</p>${refundTerms(refund)}<button type="submit">Save draft</button></form>`
+          : '') +
+        // BUILDER-REFUND-SUBMIT-1: a separate decision on the saved refund.
+        (reviewToken && refund.terms
+          ? `<form method="post">${chosen}` +
+            `<input type="hidden" name="previewRefundReview" value="${escapeHtml(reviewToken)}">` +
+            `<p>Ask another person to review the refund <strong>${escapeHtml(request.label)}</strong>.</p>${refundTerms(refund)}<button type="submit">Send for review</button></form>`
           : '') +
         '</aside>' +
         '<p class="panel">Open Customize on a larger screen to edit the record type.</p>'
@@ -2373,6 +2386,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       base,
       invalid,
       refund,
+      outcome === 'saved' || outcome === 'reused'
+        ? reviewOffer?.token
+        : undefined,
     );
     if (refundSlot !== undefined) return refundSlot;
   }

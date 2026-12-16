@@ -168,6 +168,9 @@ export async function createPilotApplication(options: {
           refundDraft: staffRefundDraft(pool, queryGateway, {
             key: options.rateKey,
             write: options.draftStaffPreview,
+            ...(options.prepareStaffReview && {
+              submit: options.prepareStaffReview,
+            }),
           }),
         }),
         receiptRootKids: options.receiptRootKids ?? [],

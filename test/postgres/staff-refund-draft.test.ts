@@ -193,7 +193,7 @@ test('a signed-in author saves a refund draft of a live customer credit only thr
         grantRead(ns + 'permission.' + local, enabled);
 
       const patches = await stored();
-      const submitted = await proposals();
+      let submitted = await proposals();
 
       // The preview is display only: the credit, its customer, the cash
       // direction and a token. It writes nothing.
@@ -414,6 +414,110 @@ test('a signed-in author saves a refund draft of a live customer credit only thr
       await read('custom_customer_receipt_read', true);
       assert.deepEqual(await stored(), screenRows);
       after = screenRows;
+
+      // BUILDER-REFUND-SUBMIT-1: a saved refund is sent for review only with
+      // its own review token, on a request that rebuilds the same refund from
+      // the same release, record, choices and access. A retry adds nothing.
+      const resave = async () => {
+        const page = await visit(builder);
+        const pageBase = field(page.html, 'previewBase');
+        const previewed = await visit(builder, screen(pageBase));
+        const saveToken = field(previewed.html, 'previewSave');
+        const resaved = await visit(
+          builder,
+          screen(pageBase, { previewSave: saveToken }),
+        );
+        assert.equal(resaved.status, 200);
+        assert.match(resaved.html, /Draft already saved/u);
+        assert.doesNotMatch(resaved.html, /name="previewReview"/u);
+        return {
+          base: pageBase,
+          save: saveToken,
+          review: field(resaved.html, 'previewRefundReview'),
+        };
+      };
+      let current = await resave();
+      const send = (extra: Record<string, string> = {}, at = current.base) =>
+        visit(
+          builder,
+          screen(at, { previewRefundReview: current.review, ...extra }),
+        );
+      const savedId = current.review.split('.')[0]!;
+      assert.equal(savedId, screenRows.at(-1)!.patch_id);
+      assert.equal(
+        (await send({ previewRefundReview: savedId + '.' + current.save }))
+          .status,
+        409,
+        'a refund save token submitted the refund',
+      );
+      const fieldSubmit = await visit(
+        builder,
+        new URLSearchParams({
+          _csrf: csrf(session.handle),
+          previewBase: current.base,
+          previewLabel: 'Dock instructions',
+          previewReview: current.review,
+        }),
+      );
+      assert.ok(
+        [403, 409].includes(fieldSubmit.status),
+        'a refund review token submitted a field: ' + fieldSubmit.status,
+      );
+      assert.equal(
+        (
+          await visit(
+            builder,
+            screen(current.base, { previewReview: current.review }),
+          )
+        ).status,
+        400,
+        'the Builder accepted a refund with the field review control',
+      );
+      assert.equal(
+        (await send({ previewSave: current.save })).status,
+        400,
+        'the Builder accepted a refund save and submission together',
+      );
+      assert.equal(
+        (await send({ previewRefundPrefix: 'SX' })).status,
+        409,
+        'the Builder submitted a refund with changed choices',
+      );
+      assert.equal(
+        await proposals(),
+        submitted,
+        'a refused refund submission prepared a review',
+      );
+      await read('custom_customer_receipt_read', false);
+      const lost = await visit(builder);
+      assert.equal(
+        (await send({}, field(lost.html, 'previewBase'))).status,
+        403,
+        'the Builder submitted a refund without a read of the credit',
+      );
+      await read('custom_customer_receipt_read', true);
+      const regained = await visit(builder);
+      assert.equal(
+        (await send({}, field(regained.html, 'previewBase'))).status,
+        409,
+        'a refund review token survived a change of access',
+      );
+      assert.equal(await proposals(), submitted);
+      current = await resave();
+      const sent = await send();
+      assert.equal(sent.status, 200, 'the Builder refund submission failed');
+      assert.match(sent.html, /Sent for review/u);
+      assert.equal(await proposals(), submitted + 1);
+      const resent = await send();
+      assert.equal(resent.status, 200, 'a refund submission retry failed');
+      assert.equal(
+        await proposals(),
+        submitted + 1,
+        'a refund submission retry prepared a second review',
+      );
+      assert.deepEqual(await stored(), screenRows, 'submission saved a draft');
+      assert.equal((await session.active()).release, paid.release);
+      submitted += 1;
 
       // The draft service repeats the author check: a preview held across a
       // revoked author grant cannot save, and a new request sees nothing.
