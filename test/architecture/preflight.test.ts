@@ -97,6 +97,7 @@ test('preflight runs every check the lanes keep failing on, each with a remedy',
       'format',
       'lint',
       'typecheck',
+      'declarations',
       'language-coverage',
       'schema-snapshot',
       'records',
@@ -146,6 +147,27 @@ test('preflight runs every check the lanes keep failing on, each with a remedy',
   const commandOf = (id: string) => commands.get(id) ?? '';
   assert.match(commandOf('format'), /prettier --check a\.ts$/u);
   assert.match(commandOf('typecheck'), /pnpm typecheck$/u);
+  const declarations = list.find((step) => step.id === 'declarations');
+  assert.notEqual(
+    declarations?.skip,
+    true,
+    'preflight skipped declaration emission',
+  );
+  assert.deepEqual(
+    declarations?.command,
+    [
+      'corepack',
+      'pnpm',
+      'exec',
+      'tsc',
+      '--project',
+      'tsconfig.build.json',
+      '--emitDeclarationOnly',
+      '--outDir',
+      'test-results/preflight-declarations',
+    ],
+    'preflight must emit public declarations with the build configuration',
+  );
   assert.match(
     commandOf('lock-observability'),
     /test-lock-observability\.test\.ts/u,

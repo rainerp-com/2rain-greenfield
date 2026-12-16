@@ -14,6 +14,7 @@ import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.
 import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
 import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
+import { OPEN_ITEM_VOID_CAPABILITY } from '../../../packages/canonical-model/src/open-item.js';
 import { openItemDetailQueryId } from '../../../packages/canonical-model/src/open-item-detail.js';
 import { calendarSlots } from './calendar.js';
 import {
@@ -5096,6 +5097,13 @@ function operationInput(
     submission.expectedRevision ?? '',
     10,
   );
+  // The open-item void contract takes an explicit empty argument object.
+  // Construct the same command for preview and confirmation.
+  if (
+    intent === 'command' &&
+    operation.capabilityId === OPEN_ITEM_VOID_CAPABILITY
+  )
+    return { expectedRevision, recordId, arguments: {} };
   return intent === 'update'
     ? { expectedRevision, patch: values, recordId }
     : { expectedRevision, recordId };

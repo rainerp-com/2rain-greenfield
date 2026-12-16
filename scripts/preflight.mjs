@@ -171,6 +171,26 @@ export function steps(changed) {
       remedy: 'fix the type errors printed above (corepack pnpm typecheck)',
     },
     {
+      // A no-emit check accepts inferred public types that the declaration
+      // writer cannot name (TS2742). Use the release compiler settings and
+      // keep these outputs away from dist so a real build stays independent.
+      id: 'declarations',
+      title: 'emit portable TypeScript declarations',
+      command: [
+        'corepack',
+        'pnpm',
+        'exec',
+        'tsc',
+        '--project',
+        'tsconfig.build.json',
+        '--emitDeclarationOnly',
+        '--outDir',
+        'test-results/preflight-declarations',
+      ],
+      remedy:
+        'run corepack pnpm build and give exported values portable public types where indicated',
+    },
+    {
       id: 'language-coverage',
       title: 'language-coverage ledger digest and decisions',
       command: [node, ...tsx, 'test/helpers/preflight-language-coverage.ts'],

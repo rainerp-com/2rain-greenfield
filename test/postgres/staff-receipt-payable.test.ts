@@ -19,6 +19,7 @@ import { field } from '../helpers/staff-preview-client.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
 import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
+import { staffReceiptPayment } from '../helpers/staff-receipt-payment.js';
 
 test('a signed-in owner publishes a payable against an existing priced receipt', async () => {
   const ns = 'northstar.app:';
@@ -1478,6 +1479,21 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
             ...terms,
           }),
         );
+      // The test server alternates its two pilot instances on every page
+      // request, and each signs confirmations with its own key. One page in
+      // between sends the confirmation to the instance that issued it, and
+      // each confirmation below asserts that it did.
+      const alignTo = async (recordId: string, page: { instance: string }) => {
+        const between = await visit(detail(recordId));
+        assert.equal(between.status, 200, 'the detail page did not load');
+        assert.notEqual(
+          between.instance,
+          page.instance,
+          'the test server did not alternate its instances',
+        );
+      };
+      const messageOf = (html: string) =>
+        /data-message="([^"]+)"/u.exec(html)?.[1] ?? null;
       // The bill's own state and the grants of its issue, with the books.
       const effects = async (recordId: string) => {
         const db = await pool.connect();
@@ -1578,11 +1594,10 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       }
 
       // Changes after approval: the order moves to another supplier, or to
-      // USD, between the confirmation page and its confirmation. The
-      // confirmation is refused (observed: by the confirm-time review, before
-      // a grant is attested) and nothing is written. No test-only trigger is
-      // used: the server's schema drift guard refuses every request once test
-      // DDL touches a checked schema.
+      // USD, between the confirmation page and its confirmation, which is sent
+      // to the instance that signed it. It is refused and nothing is written.
+      // No test-only trigger is used: the server's schema drift guard refuses
+      // every request once test DDL touches a checked schema.
       for (const [column, value, restore, message] of [
         [
           compared.orderParty,
@@ -1599,13 +1614,19 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       ] as const) {
         const approved = await attemptIssue(parts.bill);
         assert.equal(approved.status, 200, approved.html.slice(0, 1500));
+        await alignTo(parts.bill, approved);
         await setOrder(column, value);
         try {
           const changed = await confirmIssue(
             parts.bill,
             confirmationOf(approved.html),
           );
-          assert.equal(changed.status, 422, message);
+          assert.equal(changed.instance, approved.instance);
+          assert.deepEqual(
+            [changed.status, messageOf(changed.html)],
+            [422, 'OPERATION_UNAVAILABLE'],
+            message,
+          );
           assert.doesNotMatch(changed.html, /confirmationGrant/u);
         } finally {
           await setOrder(column, restore);
@@ -1616,6 +1637,269 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           'a refused confirmation after a change wrote something',
         );
       }
+
+      // BILL-CLAIM-ISSUE-CUT-1: the real approved issuer, paused inside its
+      // own trusted transaction by a lock this test holds (row lock, LOCK
+      // TABLE, DML and pg_cancel_backend only: no DDL, flag, hook or grant).
+      // The pilot serves the request; the test sees the waiting backend
+      // through pg_stat_activity and pg_locks. Limits: the cut lands before
+      // the deferred commit-time checks run; the recheck shows a changed-
+      // preview refusal from the post, not which of its rechecks raised it;
+      // the retry is a new confirmation, not the cut one's key.
+      const grantOf = (terms: { confirmationGrant: string }) =>
+        JSON.parse(
+          Buffer.from(
+            terms.confirmationGrant.split('.')[0]!,
+            'base64url',
+          ).toString('utf8'),
+        ).grantId as string;
+      const grantRow = async (grantId: string) =>
+        (
+          await pool.query<{ consumed: boolean }>(
+            `SELECT consumed_xact IS NOT NULL AS consumed
+             FROM platform.open_item_approval_grants
+             WHERE tenant_id=$1 AND environment_id=$2 AND grant_id=$3`,
+            [tenantId, environmentId, grantId],
+          )
+        ).rows;
+      // The one backend waiting on the holder, once it waits in `statement`.
+      const blockedBehind = async (
+        holderPid: number,
+        statement: RegExp,
+        pending: Promise<{ status: number; html: string }>,
+      ) => {
+        let answered: { status: number; html: string } | undefined;
+        void pending.then((page) => (answered = page)).catch(() => {});
+        for (let tries = 0; tries < 3000; tries++) {
+          const { rows } = await pool.query<{ pid: number; query: string }>(
+            `SELECT pid, query FROM pg_stat_activity
+             WHERE $1 = ANY(pg_blocking_pids(pid))`,
+            [holderPid],
+          );
+          const hit = rows.filter((row) => statement.test(row.query));
+          if (hit.length > 1) assert.fail('more than one writer waited');
+          if (hit[0]) return hit[0];
+          if (answered)
+            assert.fail(
+              'the issuer answered before waiting: ' +
+                String(answered.status) +
+                ' ' +
+                String(messageOf(answered.html)),
+            );
+          await new Promise((done) => setTimeout(done, 10));
+        }
+        return assert.fail('the issuer never reached ' + String(statement));
+      };
+      const holder = await pool.connect();
+      try {
+        const holderPid = (
+          await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+        ).rows[0]!.pid;
+
+        // The post's own recheck under its locks. The order row is held while
+        // the confirmation passes its confirm-time review and reaches the
+        // post; the order then moves to USD and commits. The post's lock
+        // returns the new row, its fresh review no longer offers the claims,
+        // and the whole transaction rolls back.
+        const approved = await attemptIssue(parts.bill);
+        assert.equal(approved.status, 200, 'missing recheck preview');
+        const recheckTerms = confirmationOf(approved.html);
+        await alignTo(parts.bill, approved);
+        await holder.query('BEGIN');
+        await holder.query(
+          `SELECT 1 FROM north_star_module."${compared.orderTable}"
+           WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR UPDATE`,
+          [tenantId, environmentId, compared.order],
+        );
+        const rechecked = confirmIssue(parts.bill, recheckTerms);
+        try {
+          const waiting = await blockedBehind(
+            holderPid,
+            /platform\.open_item_post\(/u,
+            rechecked,
+          );
+          assert.match(waiting.query, /open_item_post/u);
+          await holder.query(
+            `UPDATE north_star_module."${compared.orderTable}" SET "${compared.orderCurrency}"='USD'
+             WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+            [tenantId, environmentId, compared.order],
+          );
+          await holder.query('COMMIT');
+        } catch (error) {
+          await holder.query('ROLLBACK');
+          throw error;
+        }
+        try {
+          const refused = await rechecked;
+          assert.equal(refused.instance, approved.instance);
+          // Only a changed-preview refusal from the post (previewChanged and
+          // its kin) makes the page re-review the bill, which now meets the
+          // USD order and keeps it a draft.
+          assert.equal(
+            refused.status,
+            422,
+            'the post did not recheck the order under its lock',
+          );
+          assert.match(
+            refused.html,
+            /Bill remains a draft/u,
+            'the post did not recheck the order under its lock',
+          );
+          assert.doesNotMatch(refused.html, /confirmationGrant/u);
+        } finally {
+          await setOrder(compared.orderCurrency, 'CAD');
+        }
+        // The executor reached the post (its grant is attested) and nothing
+        // it wrote survived, the grant's consumption included.
+        assert.deepEqual(
+          await grantRow(grantOf(recheckTerms)),
+          [{ consumed: false }],
+          'the recheck refusal did not reach the post, or kept its grant',
+        );
+        assert.deepEqual(
+          await effects(parts.bill),
+          untouched,
+          'the refused post under its lock wrote something',
+        );
+
+        // The cut. The receipts table is held in SHARE mode, so the issuer
+        // runs its whole post (claim, journal, issue, settlements, transition,
+        // evidence) and waits on its last statement, the idempotency receipt,
+        // before COMMIT. Its locks show what that transaction has written; the
+        // test then cancels the statement, as a failure before COMMIT.
+        const cutOffer = await attemptIssue(parts.bill);
+        assert.equal(cutOffer.status, 200, 'missing rollback preview');
+        const cutTerms = confirmationOf(cutOffer.html);
+        await alignTo(parts.bill, cutOffer);
+        await holder.query('BEGIN');
+        await holder.query(
+          'LOCK TABLE platform.semantic_operation_receipts IN SHARE MODE',
+        );
+        const inserted = async () =>
+          (
+            await pool.query<{ claims: number; settlements: number }>(
+              `SELECT pg_stat_clear_snapshot(),
+                 pg_stat_get_tuples_inserted('platform.bill_clearing_claims'::regclass)::int AS claims,
+                 pg_stat_get_tuples_inserted('platform.bill_clearing_settlements'::regclass)::int AS settlements`,
+            )
+          ).rows[0]!;
+        const insertedBefore = await inserted();
+        const cut = confirmIssue(parts.bill, cutTerms);
+        let failed: Awaited<typeof cut>;
+        try {
+          const waiting = await blockedBehind(
+            holderPid,
+            /INSERT INTO platform\.semantic_operation_receipts/u,
+            cut,
+          );
+          const written = (
+            await pool.query<{ rel: string }>(
+              `SELECT relation::regclass::text AS rel FROM pg_locks
+               WHERE pid=$1 AND granted AND mode='RowExclusiveLock'
+                 AND relation = ANY(ARRAY[
+                   'platform.bill_clearing_claims','platform.bill_clearing_settlements',
+                   'platform.ledger_entries','platform.open_item_post_dispositions',
+                   'platform.record_creation_occurrences']::regclass[])
+               ORDER BY 1`,
+              [waiting.pid],
+            )
+          ).rows.map((row) => row.rel);
+          assert.deepEqual(
+            written,
+            [
+              'platform.bill_clearing_claims',
+              'platform.bill_clearing_settlements',
+              'platform.ledger_entries',
+              'platform.open_item_post_dispositions',
+              'platform.record_creation_occurrences',
+            ].sort(),
+            'the issuer had not posted, claimed and settled before its receipt',
+          );
+          assert.deepEqual(
+            (
+              await pool.query<{ cancelled: boolean }>(
+                'SELECT pg_cancel_backend($1) AS cancelled',
+                [waiting.pid],
+              )
+            ).rows,
+            [{ cancelled: true }],
+          );
+          // The issuer's answer arrives while the receipts are still held, so
+          // its last insert never completed and it never reached COMMIT.
+          let timer: NodeJS.Timeout | undefined;
+          try {
+            failed = await Promise.race([
+              cut,
+              new Promise<never>((_, fail) => {
+                timer = setTimeout(
+                  () => fail(new Error('the cut never answered')),
+                  60_000,
+                );
+              }),
+            ]);
+          } finally {
+            clearTimeout(timer);
+          }
+        } finally {
+          await holder.query('ROLLBACK');
+        }
+        assert.equal(failed.instance, cutOffer.instance);
+        assert.deepEqual(
+          [failed.status, messageOf(failed.html)],
+          [422, 'OPERATION_UNAVAILABLE'],
+          'a cancelled issue reported success',
+        );
+        assert.doesNotMatch(failed.html, /Bill remains a draft/u);
+        // Statistics count rows the transaction inserted, rolled back or not:
+        // one claim and two settlements were stored before the cut.
+        let insertedAfter = await inserted();
+        for (
+          let tries = 0;
+          tries < 600 &&
+          insertedAfter.settlements - insertedBefore.settlements < 2;
+          tries++
+        ) {
+          await new Promise((done) => setTimeout(done, 100));
+          insertedAfter = await inserted();
+        }
+        assert.deepEqual(
+          {
+            claims: insertedAfter.claims - insertedBefore.claims,
+            settlements: insertedAfter.settlements - insertedBefore.settlements,
+          },
+          { claims: 1, settlements: 2 },
+          'the cut transaction did not store one claim and two settlements',
+        );
+        assert.deepEqual(
+          await grantRow(grantOf(cutTerms)),
+          [{ consumed: false }],
+          'the cut kept its grant consumed',
+        );
+        assert.deepEqual(
+          await effects(parts.bill),
+          untouched,
+          'the cut left a claim, settlement, issue or journal',
+        );
+        assert.deepEqual(
+          (
+            await pool.query(
+              `SELECT
+               (SELECT count(*)::int FROM platform.semantic_operation_receipts
+                 WHERE tenant_id=$1 AND environment_id=$2 AND idempotency_key=$3) AS receipts,
+               (SELECT count(*)::int FROM platform.record_creation_occurrences
+                 WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$4
+                   AND kind='transitioned') AS transitions`,
+              [tenantId, environmentId, cutTerms.idempotencyKey, parts.bill],
+            )
+          ).rows,
+          [{ receipts: 0, transitions: 0 }],
+          'the cut left its receipt or transition',
+        );
+      } finally {
+        holder.release();
+      }
+      // The fresh retry is the approved issue below: a new confirmation of
+      // the same bill, which posts exactly once.
 
       const offered = await attemptIssue(parts.bill);
       assert.equal(offered.status, 200, offered.html.slice(0, 1500));
@@ -1639,7 +1923,8 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       );
 
       const issued = await confirmIssue(parts.bill, issueTerms);
-      assert.ok(issued.status < 400, issued.html.slice(0, 1500));
+      assert.equal(issued.instance, offered.instance);
+      assert.ok(issued.status < 400, 'the fresh approval did not post');
       assert.deepEqual(
         await counts(),
         { entries: 2, claims: 1, settlements: 2, issues: 1 },
@@ -1798,19 +2083,30 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           ledgerDb.release();
         }
       }
-      // A used confirmation cannot be replayed, and a new request cannot
-      // issue the open bill again.
+      // Another pilot instance cannot verify this confirmation. A retry
+      // on the issuing instance must return the one accepted result.
       const replay = await confirmIssue(parts.bill, issueTerms);
+      assert.notEqual(replay.instance, offered.instance);
       assert.match(
         replay.html,
         /OPERATION_CONFIRMATION_REQUIRED/u,
-        'a used confirmation was accepted again',
+        'another pilot accepted this confirmation',
+      );
+      const retriedIssue = await confirmIssue(parts.bill, issueTerms);
+      assert.equal(retriedIssue.instance, offered.instance);
+      assert.equal(
+        retriedIssue.status,
+        issued.status,
+        'same-instance issue replay failed: ' +
+          String(messageOf(retriedIssue.html)),
       );
       const again = await attemptIssue(parts.bill);
       assert.ok(again.status >= 400, 'offered to issue an open bill');
       // The rival's confirmed terms named the receipt's open balance, which
       // is now billed: its confirmation refuses and rolls back whole.
+      await alignTo(parent, rival);
       const stale = await confirmIssue(parent, rivalTerms);
+      assert.equal(stale.instance, rival.instance);
       assert.equal(stale.status, 422, 'billed one receipt twice');
       assert.doesNotMatch(stale.html, /confirmationGrant/u);
       assert.deepEqual(
@@ -1830,11 +2126,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         [{ consumed: 0 }],
         'a refused confirmation kept its grant',
       );
-      // Until BC-2 adds the void claim, a claimed bill must not be voided.
-      // Observed limit: this released void's staff confirmation is refused as
-      // stale (OPERATION_CONFIRMATION_STALE) before execution, so it does not
-      // reach platform.open_item_post's billClaim.voidUnavailable refusal or
-      // the writer's claim requirement; it proves only that the books stay put.
+      // Confirm the published void using the actual signed-in form.
       await grant(voidOperation.permission);
       const voidOf = (extra: Record<string, string> = {}) =>
         visit(
@@ -1848,48 +2140,269 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
             ...extra,
           }),
         );
-      let voided = await voidOf();
-      if (/name="confirmationGrant"/u.test(voided.html)) {
-        // Submit the confirmation form exactly as rendered.
-        const form =
-          /<form[^>]*>(?:(?!<\/form>).)*name="confirmationGrant"(?:(?!<\/form>).)*<\/form>/su.exec(
-            voided.html,
-          )?.[0];
-        assert.ok(form, voided.html.slice(0, 1500));
-        const fields = new URLSearchParams();
-        for (const input of form.matchAll(/<input[^>]*>/gu)) {
-          const field = /name="([^"]+)"/u.exec(input[0])?.[1];
-          const value = /value="([^"]*)"/u.exec(input[0])?.[1];
-          if (field !== undefined && value !== undefined)
-            fields.set(
-              field,
-              value.replaceAll('&amp;', '&').replaceAll('&quot;', '"'),
-            );
-        }
-        voided = await visit(detail(parts.bill), fields);
+      const voided = await voidOf();
+      assert.equal(voided.status, 200, 'the void did not offer confirmation');
+      // Submit the confirmation form exactly as rendered.
+      const voidForm =
+        /<form[^>]*>(?:(?!<\/form>).)*name="confirmationGrant"(?:(?!<\/form>).)*<\/form>/su.exec(
+          voided.html,
+        )?.[0];
+      assert.ok(voidForm, 'missing void confirmation form');
+      const fields = new URLSearchParams();
+      for (const input of voidForm.matchAll(/<input[^>]*>/gu)) {
+        const field = /name="([^"]+)"/u.exec(input[0])?.[1];
+        const value = /value="([^"]*)"/u.exec(input[0])?.[1];
+        if (field !== undefined && value !== undefined)
+          fields.set(
+            field,
+            value.replaceAll('&amp;', '&').replaceAll('&quot;', '"'),
+          );
       }
-      assert.equal(voided.status, 422, 'voided a claimed bill');
-      // The form's void mints no open-item approval grant, so it never reaches
-      // the post. The published void operation itself, through the staff
-      // session's operation gateway (as staff-applied-receipt does), reaches
-      // platform.open_item_post and is refused by billClaim.voidUnavailable.
+      assert.equal(fields.get('recordId'), parts.bill);
+      assert.equal(fields.get('expectedRevision'), '2');
+      const alteredVoid = new URLSearchParams(fields);
+      alteredVoid.set('expectedRevision', '1');
+      await alignTo(parts.bill, voided);
+      const staleVoid = await visit(detail(parts.bill), alteredVoid);
+      assert.equal(staleVoid.instance, voided.instance);
+      assert.equal(staleVoid.status, 422, 'the changed void was accepted');
+      assert.match(
+        staleVoid.html,
+        /data-diagnostic-code="OPERATION_CONFIRMATION_STALE"/u,
+      );
       const gateway = await staffBillingCommands(f, handle);
+      const voidRequest = (expectedRevision: number) =>
+        gateway.request(name + '_action_void', {
+          recordId: parts.bill,
+          expectedRevision,
+          arguments: {},
+        });
+      // A void approved against an earlier revision refuses whole.
       await assert.rejects(
-        async () =>
-          gateway.invoke(
-            await gateway.request(name + '_action_void', {
-              recordId: parts.bill,
-              expectedRevision: 2,
-              arguments: {},
-            }),
-          ),
-        /billClaim\.voidUnavailable/u,
-        'a claimed bill reached the void writer',
+        async () => gateway.invoke(await voidRequest(1)),
+        /openItem\.recordChanged/u,
+        'voided a bill from a stale revision',
       );
       assert.deepEqual(
         await counts(),
         { entries: 2, claims: 1, settlements: 2, issues: 1 },
-        'a void of a claimed bill changed the books',
+        'a stale void changed the books',
+      );
+      await alignTo(parts.bill, voided);
+      const sentVoid = await visit(detail(parts.bill), fields);
+      assert.equal(sentVoid.instance, voided.instance);
+      assert.ok(
+        sentVoid.status < 400,
+        'the unchanged void form failed: ' +
+          (sentVoid.html.match(/data-diagnostic-code="([^"]+)"/u)?.[1] ??
+            sentVoid.status),
+      );
+      const voidBooks = {
+        entries: 3,
+        claims: 2,
+        settlements: 4,
+        issues: 2,
+      };
+      assert.deepEqual(await counts(), voidBooks, 'the void did not post once');
+      // The void entry mirrors every issue line on the same account.
+      const journal = async (reason: string) =>
+        (
+          await pool.query(
+            `SELECT x.entry_id::text AS entry,l.line_number::int AS n,l.account_id::text AS account,
+               l.role_id AS role,l.side,l.amount::text AS amount
+             FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
+             WHERE (x.tenant_id,x.environment_id,x.company_id,x.record_id,x.reason_code)=($1,$2,$3,$4,$5)
+             ORDER BY l.line_number`,
+            [tenantId, environmentId, f.company, parts.bill, reason],
+          )
+        ).rows;
+      const issueLines = await journal('openItem.issue');
+      const reversed = await journal('openItem.void');
+      assert.equal(issueLines.length, 2);
+      assert.deepEqual(
+        reversed.map((l) => [l.n, l.account, l.role, l.side, l.amount]),
+        issueLines.map((l) => [
+          l.n,
+          l.account,
+          l.role,
+          l.side === 'D' ? 'C' : 'D',
+          l.amount,
+        ]),
+        'the void is not the exact mirror of the issue entry',
+      );
+      assert.ok(
+        reversed.some(
+          (l) =>
+            l.account === clearing.clearing_account_id &&
+            l.side === 'C' &&
+            l.amount === '2000',
+        ),
+        'the void did not restore the receipt clearing credit',
+      );
+      // Each issue allocation is negated once, under the void's own claim.
+      const allocations = (
+        await pool.query(
+          `SELECT c.reason_code AS reason,c.original_entry_id::text AS original,s.settlement_id::text AS id,
+             s.reversal_of::text AS undoes,s.bill_line_id::text AS line,s.movement_id::text AS movement,
+             s.quantity::text,s.clearing_minor::text AS clearing,s.line_cost_minor::text AS cost,
+             s.price_variance_minor::text AS price,s.tax_variance_minor::text AS tax
+           FROM platform.bill_clearing_settlements s JOIN platform.bill_clearing_claims c
+             USING (tenant_id,environment_id,company_id,claim_id)
+           WHERE (s.tenant_id,s.environment_id,s.company_id)=($1,$2,$3)
+           ORDER BY c.reason_code,s.bill_line_id`,
+          [tenantId, environmentId, f.company],
+        )
+      ).rows;
+      const issueRows = allocations.filter(
+        (a) => a.reason === 'openItem.issue',
+      );
+      const voidRows = allocations.filter((a) => a.reason === 'openItem.void');
+      assert.deepEqual(
+        voidRows.map((a) => [
+          a.original,
+          a.undoes,
+          a.line,
+          a.movement,
+          a.quantity,
+          a.clearing,
+          a.cost,
+          a.price,
+          a.tax,
+        ]),
+        issueRows.map((a) => [
+          issueLines[0]!.entry,
+          a.id,
+          a.line,
+          a.movement,
+          '-' + a.quantity,
+          '-' + a.clearing,
+          '-' + a.cost,
+          '0',
+          '0',
+        ]),
+        'the void did not negate each issue allocation exactly once',
+      );
+      const byLine = (a: string[], b: string[]) => (a[0]! < b[0]! ? -1 : 1);
+      assert.deepEqual(
+        issueRows.map((a) => [a.line, a.quantity, a.clearing]).sort(byLine),
+        [0, 1]
+          .map((i) => [
+            parts.idsForLines[i]!,
+            ['2', '3'][i]!,
+            ['800', '1200'][i]!,
+          ])
+          .sort(byLine),
+        'the void changed the original allocations',
+      );
+      const voidDb = await pool.connect();
+      try {
+        await voidDb.query('BEGIN');
+        await voidDb.query(
+          `SELECT set_config('north_star.tenant_id',$1,true),
+            set_config('north_star.environment_id',$2,true)`,
+          [tenantId, environmentId],
+        );
+        // The receipt is open for billing again, in full.
+        assert.deepEqual(
+          (
+            await voidDb.query(
+              `SELECT trim_scale(open_quantity)::text AS units,open_minor::text AS cents
+               FROM north_star_internal.bill_lock_receipts($1,'CAD',ARRAY[$2::uuid])`,
+              [f.company, clearing.movement_id],
+            )
+          ).rows,
+          [{ units: '5', cents: '2000' }],
+          'the void did not release the receipt',
+        );
+        // Each journal line is explained once: the payable and clearing
+        // reconcile and nothing is netted twice.
+        assert.deepEqual(
+          (
+            await voidDb.query(
+              `SELECT ledger_minor::text AS ledger,billed_minor::text AS billed,netted_minor::text AS netted,
+                 settled_minor::text AS settled,unbilled_minor::text AS unbilled,difference::text,
+                 unmatched_count::text AS unmatched
+               FROM north_star_internal.bill_clearing_reconcile($1) WHERE account_id=$2 AND currency_code='CAD'`,
+              [f.company, clearing.clearing_account_id],
+            )
+          ).rows,
+          [
+            {
+              ledger: '2000',
+              billed: '0',
+              netted: '0',
+              settled: '0',
+              unbilled: '2000',
+              difference: '0',
+              unmatched: '0',
+            },
+          ],
+          'the voided bill does not reconcile',
+        );
+      } finally {
+        try {
+          await voidDb.query('ROLLBACK');
+        } finally {
+          voidDb.release();
+        }
+      }
+      // The payable is void with nothing owed; its original records remain.
+      assert.deepEqual(
+        (
+          await pool.query(
+            `SELECT sum(CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END)::text AS owed
+             FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
+             WHERE (x.tenant_id,x.environment_id,x.company_id,x.record_id)=($1,$2,$3,$4)
+               AND l.role_id='northstar.ledger:role.payable'`,
+            [tenantId, environmentId, f.company, parts.bill],
+          )
+        ).rows,
+        [{ owed: '0' }],
+        'the void left a payable balance',
+      );
+      // Retry through the same signed-in form that issued the approval.
+      // A new request for the voided bill must still refuse.
+      const voidReceipts = async () =>
+        (
+          await pool.query(
+            `SELECT invocation_id::text FROM platform.semantic_operation_receipts
+           WHERE tenant_id=$1 AND environment_id=$2 AND action_id=$3 AND idempotency_key=$4
+             AND mutation_result->>'recordId'=$5`,
+            [
+              tenantId,
+              environmentId,
+              voidOperation.operation,
+              fields.get('idempotencyKey'),
+              parts.bill,
+            ],
+          )
+        ).rows;
+      const acceptedVoid = await voidReceipts();
+      assert.equal(acceptedVoid.length, 1, 'missing accepted void receipt');
+      await alignTo(parts.bill, voided);
+      const replayed = await visit(detail(parts.bill), fields);
+      assert.equal(replayed.instance, voided.instance);
+      assert.deepEqual(
+        await voidReceipts(),
+        acceptedVoid,
+        'void retry replaced its receipt',
+      );
+      assert.equal(
+        replayed.status,
+        sentVoid.status,
+        'a retried void did not replay its result: ' +
+          (replayed.html.match(/data-diagnostic-code="([^"]+)"/u)?.[1] ??
+            replayed.status),
+      );
+      await assert.rejects(
+        async () => gateway.invoke(await voidRequest(3)),
+        /openItem\.notOpen/u,
+        'voided the bill twice',
+      );
+      assert.deepEqual(
+        await counts(),
+        voidBooks,
+        'a repeated void changed the books',
       );
       // A published bill is a design target, even while a particular
       // stock bill remains unposted. Do not create a second bill type.
@@ -2008,9 +2521,10 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
             [tenantId, environmentId, f.company],
           )
         ).rows[0].n,
-        2,
+        3,
         'publishing a payment posted money',
       );
+      await staffReceiptPayment(f, session, supplier, parent);
     },
     {
       drafts: true,

@@ -7,13 +7,26 @@ import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
 
+/** SALE-RETURN-REFUND-1: the paid sale after its stock came back and its
+ * CAD 33.06 allocation was released: the posted invoice and receipt, both
+ * open again, and the journal at that point. */
+export interface ReleasedPayment {
+  readonly invoice: string;
+  readonly payment: string;
+  readonly receipt: Record<string, unknown> & { id: string; revision: number };
+  readonly bill: Record<string, unknown> & { id: string; revision: number };
+  readonly books: readonly Record<string, unknown>[];
+}
+
 // Two distinct decisions. Posting the receipt must not pay the invoice.
-// Applying it must not create another journal.
+// Applying it must not create another journal. With `refund` (opt-in), the
+// released payment is handed to the caller instead of the void correction.
 export async function staffAppliedReceipt(
   f: BrowserStaffFixture,
   handle: string,
   invoice: string,
   customer: string,
+  refund?: (released: ReleasedPayment) => Promise<void>,
 ) {
   const ns = 'northstar.app:';
   const receipt = 'custom_customer_receipt';
@@ -344,6 +357,16 @@ export async function staffAppliedReceipt(
       returned,
       'releasing the payment changed the journal',
     );
+    // SALE-RETURN-REFUND-1: the customer paid; their money goes back as a
+    // refund, never by voiding the receipt as if it had not been paid.
+    if (refund)
+      return refund({
+        invoice,
+        payment,
+        receipt: reopenedReceipt,
+        bill: reopenedBill,
+        books: returned,
+      });
 
     const entries = async () =>
       (

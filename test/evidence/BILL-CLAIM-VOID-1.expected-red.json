@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "BILL-CLAIM-VOID-1",
+  "entries": [
+    {
+      "name": "void-route",
+      "file": "db/migrations/0182_bill_void_exact.sql",
+      "claim": "An approved void of a claimed bill takes the exact void path instead of refusing.",
+      "original": "    PERFORM north_star_internal.bill_void_exact(grant_key,released,operation,item_id,binding);",
+      "replacement": "    RAISE EXCEPTION 'billClaim.voidUnavailable';",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the unchanged void form failed"
+        }
+      ]
+    },
+    {
+      "name": "void-claim-digest",
+      "file": "db/migrations/0182_bill_void_exact.sql",
+      "claim": "The void claim names the digest of the exact mirror the writer posts.",
+      "original": "'sourceHeaderRevision',revision,",
+      "replacement": "'sourceHeaderRevision',revision+1,",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the unchanged void form failed"
+        }
+      ]
+    },
+    {
+      "name": "void-negation",
+      "file": "db/migrations/0182_bill_void_exact.sql",
+      "claim": "Each issue allocation is undone by its own exact negation.",
+      "original": "-o.quantity,-o.clearing_minor,",
+      "replacement": "-o.quantity,o.clearing_minor,",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the unchanged void form failed"
+        }
+      ]
+    },
+    {
+      "name": "void-netted",
+      "file": "db/migrations/0182_bill_void_exact.sql",
+      "claim": "A claimed bill's issue and void lines are explained once, not also netted.",
+      "original": "THEN array_remove(k.links,'netted') ELSE k.links END",
+      "replacement": "THEN k.links ELSE k.links END",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"],
+        "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "the voided bill does not reconcile"
+        }
+      ]
+    }
+  ]
+}
