@@ -553,6 +553,7 @@ test('unrelated, missing, retired and mismatched bindings refuse instead of list
       'a draft running under the record permission',
     ),
     'permission.mismatch ' + p('custom_dispatch_orders_create'),
+    'a draft under the record permission was refused for another reason',
   );
   // A second put-back draft on the same return is ambiguous, never merged.
   assert.match(
@@ -575,6 +576,98 @@ test('unrelated, missing, retired and mismatched bindings refuse instead of list
     ),
     /^operation\.ambiguous /u,
   );
+  // The return needs its one put-back draft under the take's permission.
+  const putBack = op('custom_dispatch_orders_lines_stock_draft_put_back');
+  assert.equal(
+    refused(
+      edit(outModel, (m) => {
+        m.operations = (m.operations as Row[]).filter(
+          (o) => o.operationId !== putBack,
+        );
+      }),
+      TAKE,
+      'a removed put-back draft',
+    ),
+    'operation.missing ' + returned,
+  );
+  assert.equal(
+    refused(
+      edit(outModel, retire('operations', 'operationId', putBack)),
+      TAKE,
+      'a retired put-back draft',
+    ),
+    'operation.retired ' + putBack,
+  );
+  const slipCreate = p('custom_dispatch_orders_lines_stock_slip_create');
+  assert.equal(
+    refused(
+      edit(outModel, (m) => {
+        find(m, 'operations', 'operationId', putBack).permission.targetId =
+          slipCreate;
+      }),
+      TAKE,
+      'a put-back draft under another permission',
+    ),
+    'permission.mismatch ' + slipCreate,
+  );
+});
+
+test('a settlement list read under its own permission is listed and decided', () => {
+  for (const [model, action, queryLocal] of [
+    [outModel, TAKE, 'custom_dispatch_orders_lines_stock_slip_list'],
+    [outModel, TAKE, 'custom_dispatch_orders_lines_stock_slip_lines_list'],
+    [outModel, TAKE, 'custom_dispatch_orders_lines_stock_return_list'],
+    [inModel, RECEIVE, 'custom_arrivals_list'],
+    [inModel, RECEIVE, 'custom_arrivals_lines_list'],
+  ] as const) {
+    const before = listed(publishedStockAccess(model, action, []));
+    const queryId = ns + 'query.' + queryLocal;
+    const changed = structuredClone(model) as Row;
+    const query = (changed.queries as Row[]).find(
+      (q) => q.queryId === queryId,
+    )!;
+    const own = structuredClone(
+      (changed.permissions as Row[]).find(
+        (x) => x.permissionId === query.permission.targetId,
+      )!,
+    );
+    own.permissionId = p(queryLocal + '_read');
+    (changed.permissions as Row[]).push(own);
+    query.permission.targetId = own.permissionId;
+    const after = listed(publishedStockAccess(changed as Model, action, []));
+    const listedOwn = after.requirements.read.find(
+      (q) => q.permissionId === own.permissionId,
+    );
+    assert.deepEqual(
+      listedOwn?.because,
+      [queryId],
+      'a distinct settlement list permission was omitted',
+    );
+    const r = listed(
+      publishedStockAccess(changed as Model, action, allowAll(before)),
+    );
+    assert.deepEqual(
+      r.missing.read,
+      [own.permissionId],
+      'a distinct settlement list permission was not missing',
+    );
+    const denied = listed(
+      publishedStockAccess(changed as Model, action, [
+        ...allowAll(before),
+        {
+          permissionId: own.permissionId,
+          resourceId: listedOwn!.resourceId,
+          decision: 'DENY',
+          policyVersion: 'policy-1',
+        },
+      ]),
+    );
+    assert.deepEqual(
+      denied.missing.read,
+      [own.permissionId],
+      'a DENY on a distinct settlement list was allowed',
+    );
+  }
 });
 
 test('owner choices without a planning flow list the same access', () => {
@@ -629,7 +722,11 @@ test('owner choices without a planning flow list the same access', () => {
     IN_READ,
     'flow-less incoming reads differ',
   );
-  assert.deepEqual(ids(r.requirements.execute), IN_EXECUTE);
+  assert.deepEqual(
+    ids(r.requirements.execute),
+    IN_EXECUTE,
+    'flow-less incoming actions differ',
+  );
   assert.equal('return' in r.requirements, false);
   assertProvenance(matched, r);
 });

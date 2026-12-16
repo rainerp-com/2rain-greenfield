@@ -269,7 +269,7 @@ function listAccess(
       return refuse('query.unbound', queryId);
     const permissionId = target(q!.permission);
     add('read', permissionId, entityId, 'read', queryId);
-    readable.set(entityId, permissionId);
+    if (!readable.has(entityId)) readable.set(entityId, permissionId);
   };
   // An operation runs under its permission and reads back one known type.
   const runs = (
@@ -334,7 +334,7 @@ function listAccess(
       if (r.resourceId !== r.entityId)
         refuse('permission.mismatch', r.permissionId);
       add('read', r.permissionId, r.entityId, 'read', r.queryId);
-      readable.set(r.entityId, r.permissionId);
+      if (!readable.has(r.entityId)) readable.set(r.entityId, r.permissionId);
     }
   };
   const lineEntity = (block: { header: { entity: string } }, rel: string) => {
@@ -384,20 +384,29 @@ function listAccess(
     preparation('execute', slip, issue.state.from);
     runs('return', returnOp, returned, returned);
     preparation('return', returned, back.state.from);
-    const putBack = operations.filter((op) => {
+    // The return needs exactly one active put-back draft, and the runtime
+    // pairs it with this take only under the take's own permission.
+    const drafts = operations.filter((op) => {
       const effect = isRow(op.effect) ? op.effect : {};
       const q = queries.find((x) => x.queryId === target(op.readBack));
       return (
         op !== selected &&
-        op.lifecycle === 'active' &&
         effect.kind === 'registeredCapabilityEffect' &&
         target(effect.capability) === LINE_STOCK_DRAFT_CAPABILITY &&
         target(q?.sourceEntity) === returned
       );
     });
+    const putBack = drafts.filter((op) => op.lifecycle === 'active');
+    if (putBack.length === 0)
+      refuse(
+        drafts.length ? 'operation.retired' : 'operation.missing',
+        drafts.length ? String(drafts[0]!.operationId) : returned,
+      );
     if (putBack.length > 1)
       refuse('operation.ambiguous', String(putBack[1]!.operationId));
-    for (const op of putBack) draft(op, returned);
+    if (target(putBack[0]!.permission) !== target(selected.permission))
+      refuse('permission.mismatch', target(putBack[0]!.permission));
+    draft(putBack[0]!, returned);
     engineReads(issueOp.operationId as string);
     engineReads(returnOp.operationId as string);
     links.push(
@@ -435,6 +444,11 @@ function listAccess(
     view(flow.recordQueryId, host);
     view(flow.lineQueryId, hostLines);
   }
+  // The settlement list reads the query gateway checks on their own.
+  view(read.lineQueryId, read.lineEntityId);
+  view(read.slipQueryId, read.slipEntityId);
+  if (read.direction === 'demand')
+    view(read.returnQueryId, read.returnEntityId);
   // Every link a stock view follows must reach a listed, readable type.
   const item = linkTo(read.lineItemRelationId, read.lineEntityId);
   for (const [relationId, from, expected] of links) {
