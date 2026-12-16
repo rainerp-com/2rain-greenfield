@@ -55,6 +55,42 @@
           "expected": "a refund above the credit was reviewed"
         }
       ]
+    },
+    {
+      "name": "target-review-admission",
+      "claim": "The posting catalog retains the declared application permission.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "creditOperations.add(application.applyOperationId);",
+      "replacement": "void application.applyOperationId;",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "the target and application retain their declared posting terms"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "the target and application retain their declared posting terms",
+          "expected": "a changed posting permission was accepted"
+        }
+      ]
+    },
+    {
+      "name": "target-review-role",
+      "claim": "The posting catalog retains role exclusions for a combined issue.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "creditOperation || Object.hasOwn(op, 'orderAction')",
+      "replacement": "Object.hasOwn(op, 'orderAction')",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"],
+        "namePattern": "the target and application retain their declared posting terms"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "the target and application retain their declared posting terms",
+          "expected": "a missing role exclusion was accepted"
+        }
+      ]
     }
   ]
 }

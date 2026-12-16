@@ -20,6 +20,7 @@ import {
   normalizeApplicationPackage,
   OPEN_ITEM_ISSUE_CAPABILITY,
 } from '../../packages/canonical-model/src/index.js';
+import { documentPostingReleaseProblem } from '../../packages/compiler/src/document-posting-admission.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import type { PostgresCapabilityOperationExecutorContext } from '../../packages/postgres-provider/src/capability-operation-executor-factory.js';
 import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
@@ -440,6 +441,52 @@ test('an unposted definition refuses both a substituted target issue and a targe
     false,
     'accepted a target declaration without posting rules',
   );
+});
+
+test('the target and application retain their declared posting terms', () => {
+  const { authored, bindings } = targetIssued();
+  const compiled = compileOpenItems(authored, bindings);
+  assert.equal(compiled.status, 'compiled');
+  if (compiled.status !== 'compiled') return;
+  const revision = normalizeApplicationPackage(authored);
+  const operations = projectionPayload<{ operations: Authored[] }>(
+    compiled,
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  const queries = projectionPayload<unknown>(
+    compiled,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  const check = () =>
+    documentPostingReleaseProblem(revision, operations, queries);
+  assert.equal(check(), undefined);
+  for (const id of [APPLY, ISSUE_NOTE, ISSUE_RECEIPT]) {
+    const entry = operations.operations.find((op) => op.operationId === id);
+    assert.ok(entry);
+    const permission = entry.permissionId;
+    entry.permissionId = 'different';
+    assert.equal(
+      check()?.reason,
+      'catalog',
+      'a changed posting permission was accepted',
+    );
+    entry.permissionId = permission;
+    const narrowed = Object.assign({}, revision, {
+      operationRoleNarrowings: [{ operationId: id, roleKey: 'bookkeeper' }],
+    });
+    assert.equal(
+      documentPostingReleaseProblem(narrowed, operations, queries)?.reason,
+      'catalog',
+      'a missing role exclusion was accepted',
+    );
+    entry.excludedRoleKeys = ['bookkeeper'];
+    assert.equal(
+      documentPostingReleaseProblem(narrowed, operations, queries),
+      undefined,
+    );
+    delete entry.excludedRoleKeys;
+  }
+  assert.equal(check(), undefined);
 });
 
 test('target issue floors new releases at reader 126 and leaves others as they were', () => {
