@@ -1849,13 +1849,13 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       const voided = await voidOf();
       assert.equal(voided.status, 200, 'the void did not offer confirmation');
       // Submit the confirmation form exactly as rendered.
-      const form =
+      const voidForm =
         /<form[^>]*>(?:(?!<\/form>).)*name="confirmationGrant"(?:(?!<\/form>).)*<\/form>/su.exec(
           voided.html,
         )?.[0];
-      assert.ok(form, voided.html.slice(0, 1500));
+      assert.ok(voidForm, voided.html.slice(0, 1500));
       const fields = new URLSearchParams();
-      for (const input of form.matchAll(/<input[^>]*>/gu)) {
+      for (const input of voidForm.matchAll(/<input[^>]*>/gu)) {
         const field = /name="([^"]+)"/u.exec(input[0])?.[1];
         const value = /value="([^"]*)"/u.exec(input[0])?.[1];
         if (field !== undefined && value !== undefined)
@@ -1866,9 +1866,9 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       }
       assert.equal(fields.get('recordId'), parts.bill);
       assert.equal(fields.get('expectedRevision'), '2');
-      const altered = new URLSearchParams(fields);
-      altered.set('expectedRevision', '1');
-      const staleVoid = await visit(detail(parts.bill), altered);
+      const alteredVoid = new URLSearchParams(fields);
+      alteredVoid.set('expectedRevision', '1');
+      const staleVoid = await visit(detail(parts.bill), alteredVoid);
       assert.equal(staleVoid.status, 422, 'the changed void was accepted');
       assert.match(
         staleVoid.html,
