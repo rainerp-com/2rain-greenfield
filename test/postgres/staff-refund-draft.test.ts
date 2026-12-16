@@ -4,7 +4,19 @@ import { randomBytes } from 'node:crypto';
 import test from 'node:test';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { canonicalAuthoredProjection } from '../../packages/canonical-model/src/index.js';
-import { matchesCustomerCreditRefund } from '../../packages/customization/src/index.js';
+import { readFile } from 'node:fs/promises';
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
+import {
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+  DRAFT_CUSTOMIZATION_TOOL,
+  matchesCustomerCreditRefund,
+  type DraftingModel,
+} from '../../packages/customization/src/index.js';
+import { openCustomizationService } from '../../packages/postgres-provider/src/customization-service.js';
+import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
+import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { withReadSnapshot } from '../../packages/postgres-provider/src/request-context.js';
 import { staffRefundDraft } from '../../packages/postgres-provider/src/staff-refund-draft.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
@@ -492,6 +504,209 @@ test('a signed-in author saves a refund draft of a live customer credit only thr
       });
       assert.deepEqual(await stored(), after);
       assert.equal(await proposals(), submitted);
+    },
+    { drafts: true },
+  );
+});
+
+// BUILDER-REFUND-CHOICE-LIVE-1: the plain-English drafter offers the listed
+// refund choice to a signed-in staff author only through the real service,
+// with the author's issued view and the live query gateway. The scripted
+// model sees the credit the author may refund, never chooses an ID that was
+// not listed, and a guided result saves only against the generation its
+// choices were offered from.
+test('a signed-in author drafts a listed customer refund in plain English, and a mid-turn revocation saves nothing', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      assert.ok(f.review);
+      const { tenantId, environmentId } = f.realm;
+      const ns = 'northstar.app:';
+      const credit = ns + 'entity.custom_customer_receipt';
+      const { session, paid } = await publishCustomerCredit(f);
+      const { entry, queryGateway } = await staffDocumentGateway(
+        f,
+        session.handle,
+      );
+      // One model turn is a scripted function per call: the kind choice,
+      // then the draft, which may first change the world.
+      type Turn = Parameters<DraftingModel['next']>[0];
+      let script: ((turn: Turn) => Promise<unknown>)[] = [];
+      const turns: Turn[] = [];
+      const model: DraftingModel = {
+        modelId: 'refund-choice-live',
+        async next(turn) {
+          turns.push(turn);
+          const step = script.shift();
+          assert.ok(step, 'the drafter asked the model once too often');
+          const input = (await step(turn)) as { name: string; input: unknown };
+          return {
+            text: '',
+            toolCalls: [{ id: `t${String(turns.length)}`, ...input }],
+          };
+        },
+      };
+      const authoredPath = 'apps/web/release/app.authored.json';
+      const authored = JSON.parse(await readFile(authoredPath, 'utf8')) as {
+        package: { packageId: string };
+      };
+      const port = (f.pool as unknown as { options: { port: number } }).options
+        .port;
+      const opened = await openCustomizationService({
+        acknowledgement: readUnboundPermissionAcknowledgementFor(
+          authoredPath,
+          authored.package.packageId,
+        ),
+        firstPartyAuthored: authored,
+        compiledApplication: JSON.parse(
+          await readFile('apps/web/release/app.compiled.json', 'utf8'),
+        ),
+        databaseUrl: `postgresql://postgres@127.0.0.1:${String(port)}/postgres`,
+        tenantSlug: 'staff-browser',
+        migrationsDirectory: 'db/migrations',
+        capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+        providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+        writeInvariants: INVENTORY_WRITE_INVARIANTS,
+        draftingModel: () => Promise.resolve(model),
+      });
+      try {
+        const { service } = opened;
+        const choose = () =>
+          Promise.resolve({
+            name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+            input: { kinds: ['declareOpenItem', 'declareOpenItemApplication'] },
+          });
+        const refund = (label: string) => ({
+          name: DRAFT_CUSTOMIZATION_TOOL,
+          input: {
+            kind: 'changeSet',
+            selection: {
+              kind: 'customerCreditRefund',
+              credit,
+              label,
+              applicationLabel: label + ' application',
+              prefix: 'RF',
+            },
+          },
+        });
+        const offered = (turn: Turn) =>
+          (
+            turn.tools[0]!.inputSchema.properties as {
+              selection?: { properties: { credit: { enum: string[] } } };
+            }
+          ).selection?.properties.credit.enum;
+        // One signed-in request each. The service holds its own read
+        // snapshot for the release and epoch; the model turn runs outside it.
+        const ask = (guided: boolean) =>
+          entry.run({}, (view) =>
+            service.draftFromRequest(
+              'Refund a customer their available credit in cash',
+              undefined,
+              trustedContextForRequestRuntimeView(view),
+              guided ? { view, queries: queryGateway } : undefined,
+            ),
+          );
+        const patches = async () =>
+          (
+            await f.pool.query(
+              `SELECT channel, convert_from(payload,'UTF8') AS payload
+                 FROM platform.customization_patches
+                WHERE tenant_id=$1 AND environment_id=$2 ORDER BY created_at, patch_id`,
+              [tenantId, environmentId],
+            )
+          ).rows as { channel: string; payload: string }[];
+        const receiptRead = async (enabled: boolean) => {
+          const result = await f.pool.query(
+            `UPDATE platform.current_policy_permission_grants AS g
+                SET revoked_at=CASE WHEN $3::boolean THEN NULL ELSE now() END
+               FROM platform.current_policy_roles AS r
+              WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+                AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+                AND g.permission_id=$4`,
+            [
+              tenantId,
+              environmentId,
+              enabled,
+              ns + 'permission.custom_customer_receipt_read',
+            ],
+          );
+          assert.ok((result.rowCount ?? 0) >= 1, 'no receipt read grant');
+        };
+        const before = await patches();
+
+        // Without the signed-in view nothing is offered, and a selection
+        // the model sends anyway is refused.
+        // An invalid draft gets the service's two repair turns.
+        const thrice = (label: string) =>
+          [1, 2, 3].map(() => () => Promise.resolve(refund(label)));
+        script = [choose, ...thrice('Plain refund')];
+        const closed = await ask(false);
+        assert.equal(offered(turns.at(-1)!), undefined);
+        assert.doesNotMatch(turns.at(-1)!.system, /refunded in cash/u);
+        assert.equal(closed.status, 'invalid');
+        assert.deepEqual(await patches(), before, 'a closed request saved');
+
+        // The author sees the credit they may refund. The receipt read is
+        // revoked while the model drafts: the guided result is stale and
+        // nothing is saved.
+        script = [
+          choose,
+          async (turn) => {
+            assert.deepEqual(offered(turn), [credit]);
+            assert.match(turn.system, /refunded in cash/u);
+            assert.ok(turn.system.includes(JSON.stringify(credit)));
+            await receiptRead(false);
+            return refund('Revoked refund');
+          },
+        ];
+        const revoked = await ask(true);
+        assert.equal(
+          revoked.status === 'refused' ? revoked.code : revoked.status,
+          'CUSTOMIZE_DRAFT_STALE',
+          'live: a guided refund saved after the author lost the credit read',
+        );
+        assert.deepEqual(await patches(), before, 'a revoked refund saved');
+        // The next request no longer offers it.
+        script = [choose, ...thrice('Hidden refund')];
+        assert.equal(
+          (await ask(true)).status,
+          'invalid',
+          'live: a revoked credit was offered again',
+        );
+        assert.equal(offered(turns.at(-1)!), undefined);
+        assert.deepEqual(await patches(), before);
+        await receiptRead(true);
+
+        // With the read restored, one guided draft is saved as an AI draft
+        // that staff review would replay; nothing is submitted or activated.
+        script = [
+          choose,
+          (turn) => {
+            assert.deepEqual(offered(turn), [credit]);
+            return Promise.resolve(refund('Customer refund'));
+          },
+        ];
+        const saved = await ask(true);
+        assert.equal(saved.status, 'drafted', JSON.stringify(saved));
+        assert.ok(saved.status === 'drafted' && !saved.reused);
+        const after = await patches();
+        assert.equal(after.length, before.length + 1);
+        assert.equal(after.at(-1)!.channel, 'conversationalAi');
+        const active = await session.active();
+        assert.equal(active.release, paid.release, 'the refund was activated');
+        assert.ok(
+          matchesCustomerCreditRefund(
+            canonicalAuthoredProjection(active.definition) as unknown as Record<
+              string,
+              unknown
+            >,
+            JSON.parse(after.at(-1)!.payload),
+          ),
+          'the guided refund would not pass staff review',
+        );
+        assert.equal(script.length, 0);
+      } finally {
+        await opened.close();
+      }
     },
     { drafts: true },
   );
