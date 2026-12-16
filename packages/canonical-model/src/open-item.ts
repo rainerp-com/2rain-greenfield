@@ -1842,17 +1842,20 @@ export function openItemPostingCatalogMatches(
           .filter(isRecord)
           .filter((op) => isRecord(op.openItem))
       : [];
-  if (!hasOpenItemPostings(definition))
+  if (!hasOpenItemPostings(definition)) {
+    if (declaresTargetIssue(definition)) return false;
     return operations.every((op) => {
       const binding = op.openItem as Record<string, unknown>;
       return (
         binding.bindingVersion !== 'openItem.issue/v2' &&
+        binding.bindingVersion !== TARGET_ISSUE_BINDING_VERSION &&
         !('cardCollection' in binding) &&
         [binding.item, binding.source, binding.target].every(
           (item) => !isRecord(item) || !('posting' in item),
         )
       );
     });
+  }
   const expected = bindOpenItems(definition, postingFloor);
   if (
     expected.status !== 'bound' ||

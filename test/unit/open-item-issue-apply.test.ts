@@ -10,6 +10,7 @@ import test from 'node:test';
 
 import {
   bindOpenItems,
+  openItemPostingCatalogMatches,
   isOpenItemIssue,
   isOpenItemIssueApply,
   isOpenItemTargetIssue,
@@ -406,6 +407,34 @@ test('target issue replaces the target’s own issue with openItem.issueApply/v2
   ).operations.get(ISSUE_APPLY_RECEIPT);
   assert.equal(v1?.bindingVersion, 'openItem.issueApply/v1');
   assert.equal(isOpenItemTargetIssue(v1), false);
+});
+
+test('an unposted definition refuses both a substituted target issue and a target declaration', () => {
+  const plain = openItemAuthored({ posting: false }).authored;
+  const model = normalizeApplicationPackage(plain);
+  const operations = [...bound(plain).operations].map(
+    ([operationId, openItem]) => ({ operationId, openItem }),
+  );
+  assert.ok(openItemPostingCatalogMatches(model, { operations }));
+  const combined = bound(targetIssued().authored).operations.get(ISSUE_NOTE);
+  assert.ok(isOpenItemTargetIssue(combined));
+  const replaced = operations.map((op) =>
+    op.operationId === ISSUE_NOTE ? { ...op, openItem: combined } : op,
+  );
+  assert.equal(replaced.filter((op) => op.openItem === combined).length, 1);
+  assert.equal(
+    openItemPostingCatalogMatches(model, { operations: replaced }),
+    false,
+    'admitted a posted target into an unposted catalog',
+  );
+  const declared = targetIssued({ posting: false }).authored;
+  assert.equal(
+    openItemPostingCatalogMatches(normalizeApplicationPackage(declared), {
+      operations,
+    }),
+    false,
+    'accepted a target declaration without posting rules',
+  );
 });
 
 test('target issue floors new releases at reader 126 and leaves others as they were', () => {
