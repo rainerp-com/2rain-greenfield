@@ -19,6 +19,7 @@ import { field } from '../helpers/staff-preview-client.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
 import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
+import { staffReceiptPayment } from '../helpers/staff-receipt-payment.js';
 
 test('a signed-in owner publishes a payable against an existing priced receipt', async () => {
   const ns = 'northstar.app:';
@@ -2192,6 +2193,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         3,
         'publishing a payment posted money',
       );
+      await staffReceiptPayment(f, session, supplier, parent);
     },
     {
       drafts: true,
