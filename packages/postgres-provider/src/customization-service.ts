@@ -1926,10 +1926,10 @@ export class PostgresCustomizationService {
       issued.principalId !== actor.principalId
     )
       return undefined;
-    // A snapshot of its own: the epoch is the one this read saw, whatever
-    // the caller holds, and a policy change mid-read re-reads only this.
-    const source = await withReadSnapshot(this.connection.runtimePool, () =>
-      withTrustedRequestRead(
+    // Keep the picker in this private read scope too. A gateway backed by
+    // another pool must not reuse the caller's older eligibility snapshot.
+    return withReadSnapshot(this.connection.runtimePool, async () => {
+      const source = await withTrustedRequestRead(
         this.connection.runtimePool,
         issued,
         async (client, snapshot) => {
@@ -1952,27 +1952,27 @@ export class PostgresCustomizationService {
               }
             : null;
         },
-      ),
-    );
-    if (!source) return undefined;
-    const released = parseNormalizedApplicationPackageJson(source.definition);
-    const base: StaffPreviewBase = {
-      pointerId: view.pointer.pointerId,
-      releaseId: view.release.releaseId,
-      fence: view.pointer.fence,
-      policyEpoch: source.policyEpoch,
-    };
-    if (
-      !isDeepStrictEqual(released, definition) ||
-      !matchesStaffPreview(await this.#active(actor), base)
-    )
-      return undefined;
-    const readable = await readableRefundReferences(
-      queries,
-      view,
-      canonicalAuthoredProjection(released),
-    );
-    return { readable, base };
+      );
+      if (!source) return undefined;
+      const released = parseNormalizedApplicationPackageJson(source.definition);
+      const base: StaffPreviewBase = {
+        pointerId: view.pointer.pointerId,
+        releaseId: view.release.releaseId,
+        fence: view.pointer.fence,
+        policyEpoch: source.policyEpoch,
+      };
+      if (
+        !isDeepStrictEqual(released, definition) ||
+        !matchesStaffPreview(await this.#active(actor), base)
+      )
+        return undefined;
+      const readable = await readableRefundReferences(
+        queries,
+        view,
+        canonicalAuthoredProjection(released),
+      );
+      return { readable, base };
+    });
   }
 
   async workflows(actor?: TrustedRequestContext) {

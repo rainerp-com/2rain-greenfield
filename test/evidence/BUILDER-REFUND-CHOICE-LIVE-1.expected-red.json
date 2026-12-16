@@ -24,8 +24,8 @@
       "name": "refund-choice-live-reads",
       "file": "packages/postgres-provider/src/customization-service.ts",
       "claim": "Refund choices are judged by the author's live credit and customer reads.",
-      "original": "    const readable = await readableRefundReferences(\n      queries,\n      view,",
-      "replacement": "    const readable = await readableRefundReferences(\n      { previewEligibility: () => Promise.resolve('eligible' as const) },\n      view,",
+      "original": "    const readable = await readableRefundReferences(\n        queries,\n        view,",
+      "replacement": "    const readable = await readableRefundReferences(\n        { previewEligibility: () => Promise.resolve('eligible' as const) },\n        view,",
       "test": {
         "files": ["test/postgres/staff-refund-draft.test.ts"],
         "namePattern": "drafts a listed customer refund in plain English"
