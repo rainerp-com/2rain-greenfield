@@ -1,7 +1,7 @@
 # CI-POSTGRES-IMAGE-1 — Recover a throttled public PostgreSQL test image pull
 
 Status: Integrated branch verification in progress.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49917708992
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49926978870
 
 ## Claims
 
@@ -21,7 +21,7 @@ Controls change the digest and permit retry without a missing image. Both failed
 
 ## Gates
 
-All 16 [preflight steps](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49916390238) passed. The [combined matrix](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49917708992) checks the integrated tree at `37fa78b7a`.
+All 16 [preflight steps](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49916390238) passed. The [combined matrix](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49926978870) checks the integrated tree at `37fa78b7a`.
 
 ## Test it yourself
 
