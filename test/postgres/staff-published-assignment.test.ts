@@ -5,6 +5,8 @@ import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import pg from 'pg';
+import { figuresArgument } from '../../apps/web/src/list-declaration.js';
+import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
@@ -729,6 +731,22 @@ test('a signed-in owner without grant authority cannot assign the role that cove
                 if (error.queryId === flow.lineQueryId)
                   return flow.direction + ' line denied';
               }
+              for (const name of [
+                'legal_entity_list',
+                'location_list',
+                'posted_stock_balance_list',
+                'workspace_stock_reservations',
+                'reservation_balance_list',
+                'purchase_order_line_list',
+                'purchase_order_received_list',
+                'purchase_order_list',
+                'sales_order_list',
+                'sales_order_line_list',
+                'sales_order_fulfilled_list',
+              ]) {
+                if (error.queryId === ns + 'query.' + name)
+                  return name + ' denied';
+              }
               return 'other dependency denied';
             }
           };
@@ -759,6 +777,21 @@ test('a signed-in owner without grant authority cannot assign the role that cove
             ];
             readings[flow.direction] = await observe({ sums });
           }
+          const declared = await signedIn.entry.run({}, async (view) => {
+            const list = readCompiledSurfaceManifest(view).surfaces.find(
+              (s) => s.surfaceId === ns + 'surface.item_stock_list',
+            )?.list;
+            assert.ok(list);
+            return figuresArgument(list, undefined);
+          });
+          assert.ok(declared);
+          const all = await observe(declared);
+          const quantities = await observe({ sums: declared.sums });
+          assert.deepEqual(
+            { all, quantities },
+            { all: 'visible', quantities: 'visible' },
+            'stock page declaration compared with the same quantity sums',
+          );
           assert.deepEqual(
             readings,
             { base: 'visible', demand: 'visible', supply: 'visible' },
