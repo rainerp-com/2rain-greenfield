@@ -1,0 +1,248 @@
+diff --git a/test/postgres/staff-published-assignment.test.ts b/test/postgres/staff-published-assignment.test.ts
+index 0d3054a0a..1ee59ed8f 100644
+--- a/test/postgres/staff-published-assignment.test.ts
++++ b/test/postgres/staff-published-assignment.test.ts
+@@ -7,6 +7,7 @@ import { chromium, type BrowserContext, type Page } from '@playwright/test';
+ import pg from 'pg';
+ import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
+ import { csrf } from '../../apps/api/src/staff-protocol.js';
++import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+ import { deriveLineStockIds } from '../../packages/customization/src/index.js';
+ import {
+   withStaffBrowser,
+@@ -15,6 +16,12 @@ import {
+ import { planningSession } from '../helpers/staff-planning-session.js';
+ import { field } from '../helpers/staff-preview-client.js';
+ import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
++import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
++import {
++  parsePinnedOperationCatalog,
++  SEMANTIC_OPERATION_REQUEST_VERSION,
++} from '../../packages/runtime/src/semantic-operation-gateway.js';
++import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+ 
+ // BUILDER-STAFF-ASSIGN-1: the company role assignment path for an
+ // owner-published stock action, driven by real passkey sign-ins. The only
+@@ -32,6 +39,14 @@ import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
+ // passkey, the verifier login applies each proof, and the invited member's
+ // own signed-in session shows the published stock action available only
+ // between the verified grant and the verified revocation.
++//
++// BUILDER-STAFF-ASSIGNED-WRITE-1: the same signed-in member also writes. Only
++// through the verified assignment does the member store a new draft stock
++// adjustment in that company on that release; the same new draft before the
++// grant and after the verified revocation is denied by current policy and
++// stores nothing. No fixture grant is involved. A Dispatch orders draft is not
++// reachable this way: it requires a customer, a company-less party, and the
++// company assignment does not decide that create (asserted below).
+ 
+ const ns = 'northstar.app:';
+ 
+@@ -328,6 +343,124 @@ test('a signed-in owner without grant authority cannot assign the role that cove
+           ).rows.map((row) => row.role);
+         assert.deepEqual(await available(), ['ineligible', 'ineligible']);
+ 
++        // BUILDER-STAFF-ASSIGNED-WRITE-1: one durable write by the member's
++        // own session, through the same staff gateways: a new draft stock
++        // adjustment in the assigned company on this release. Every attempt
++        // sends the same draft under a new record ID.
++        const transaction = ns + 'entity.inventory_transaction';
++        const transactionCreate = ns + 'operation.inventory_transaction_create';
++        const partyCreate = ns + 'operation.party_create';
++        const covers = (permission: string, resource: string) =>
++          admin[0]!.grants.filter(
++            ([p, res]) => p === permission && res === resource,
++          ).length;
++        assert.equal(
++          covers(ns + 'permission.inventory_transaction_create', transaction),
++          1,
++          'the published Admin version does not cover a draft adjustment',
++        );
++        assert.equal(
++          covers(ns + 'permission.party_create', ns + 'entity.party'),
++          1,
++        );
++        const write = (operationId: string, input: ImmutableJsonValue) =>
++          signedIn.entry.run({}, (view) => {
++            assert.equal(view.principalId, subject);
++            assert.equal(view.release.releaseId, live.release);
++            const operation = parsePinnedOperationCatalog(
++              view.projections.operation.payload,
++            ).find((op) => op.operationId === operationId);
++            assert.ok(operation, 'missing operation ' + operationId);
++            return signedIn.operationGateway.invoke(
++              view,
++              {
++                operationId,
++                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
++                idempotencyKey: randomUUID(),
++                input,
++                confirmationGrant:
++                  operation.confirmation === 'humanRequired'
++                    ? signedIn.operationMediation.issueConfirmationGrant(
++                        view,
++                        operationId,
++                        input,
++                      )
++                    : null,
++              },
++              signedIn.operationMediation.issueInvocation(view, 'UI'),
++            );
++          });
++        const effective = new Date().toISOString();
++        const draft = (recordId: string) =>
++          write(transactionCreate, {
++            recordId,
++            legalEntityId: f.company,
++            values: Object.fromEntries(
++              Object.entries({
++                actor_id: 'assigned member',
++                effective_at: effective,
++                recorded_at: effective,
++                reason_code: 'COUNT',
++                reason_narrative: 'Assigned count',
++                source_id: recordId,
++                source_type: 'inventoryTransaction',
++                state: ns + 'option.inventory_transaction_state_draft',
++                type: ns + 'option.inventory_transaction_type_adjustment',
++              }).map(([name, value]) => [
++                ns + 'field.inventory_transaction_' + name,
++                value,
++              ]),
++            ),
++            relations: {},
++          });
++        const stored = async (recordId?: string) =>
++          (
++            await pool.query<{ record_id: string; revision: string }>(
++              `SELECT record_id::text, revision::text
++                 FROM north_star_module.${physicalNameFor('table', transaction)}
++                WHERE tenant_id=$1 AND environment_id=$2
++                  AND ($3::uuid IS NULL OR record_id=$3::uuid)`,
++              [tenantId, environmentId, recordId ?? null],
++            )
++          ).rows;
++        const attempts = async () =>
++          (
++            await pool.query<{
++              action_id: string;
++              outcome: string;
++              policy_decision: string;
++            }>(
++              `SELECT action_id, outcome, policy_decision
++                 FROM platform.trust_action_invocations
++                WHERE tenant_id=$1 AND environment_id=$2
++                  AND execution_principal_id=$3 AND action_id = ANY($4)
++                ORDER BY recorded_at`,
++              [
++                tenantId,
++                environmentId,
++                subject,
++                [transactionCreate, partyCreate],
++              ],
++            )
++          ).rows.map((row) => [
++            row.action_id,
++            row.outcome,
++            row.policy_decision,
++          ]);
++        const storedBefore = (await stored()).length;
++        const denied = { code: 'SEMANTIC_OPERATION_POLICY_DENIED' };
++        const beforeGrant = randomUUID();
++        await assert.rejects(
++          draft(beforeGrant),
++          denied,
++          'the member wrote a draft before the verified grant',
++        );
++        assert.deepEqual(await stored(beforeGrant), []);
++        assert.equal((await stored()).length, storedBefore);
++        assert.deepEqual(await attempts(), [
++          [transactionCreate, 'DENIED', 'DENY'],
++        ]);
++
+         // The owner decides on the decisions page and confirms with the
+         // owner's passkey; the verifier login then applies the proof.
+         const verifier = new pg.Pool({
+@@ -404,6 +537,61 @@ test('a signed-in owner without grant authority cannot assign the role that cove
+             'the verified grant did not make the published action available',
+           );
+ 
++          // The member's own durable write, only now, and its stored result.
++          const assigned = randomUUID();
++          const created = await draft(assigned);
++          assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
++          assert.deepEqual(
++            (await stored(assigned)).map((row) => row.revision),
++            ['1'],
++            'the assigned member left no stored draft',
++          );
++          assert.equal((await stored()).length, storedBefore + 1);
++          const readBack = await signedIn.entry.run({}, (view) =>
++            signedIn.queryGateway.invoke(view, {
++              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
++              queryId: ns + 'query.inventory_transaction_get',
++              arguments: {
++                recordId: assigned,
++                [ns + 'parameter.inventory_transaction_get_legal_entity_scope']:
++                  f.company,
++              },
++            }),
++          );
++          assert.equal(readBack.outcome, 'exact');
++          assert.deepEqual(
++            readBack.records.map((record) => [
++              record.recordId,
++              record.revision,
++              record.values[
++                ns + 'field.inventory_transaction_reason_narrative'
++              ],
++              record.values[ns + 'field.inventory_transaction_state'],
++            ]),
++            [
++              [
++                assigned,
++                1,
++                'Assigned count',
++                ns + 'option.inventory_transaction_state_draft',
++              ],
++            ],
++          );
++          // The boundary that keeps this from being a Dispatch orders draft:
++          // its required customer is a company-less party, and a company
++          // assignment does not decide a company-less create.
++          await assert.rejects(
++            write(partyCreate, {
++              recordId: randomUUID(),
++              values: {
++                [ns + 'field.party_number']: 'C-ASSIGNED',
++                [ns + 'field.party_name']: 'Assigned customer',
++              },
++              relations: {},
++            }),
++            denied,
++          );
++
+           const revoked = await decide(() => fill('revoke'));
+           assert.deepEqual(await available(), ['eligible', 'eligible']);
+           await verify(revoked);
+@@ -418,6 +606,20 @@ test('a signed-in owner without grant authority cannot assign the role that cove
+             ['ineligible', 'ineligible'],
+             'the verified revocation left the published action available',
+           );
++          const afterRevocation = randomUUID();
++          await assert.rejects(
++            draft(afterRevocation),
++            denied,
++            'the member wrote a draft after the verified revocation',
++          );
++          assert.deepEqual(await stored(afterRevocation), []);
++          assert.equal((await stored()).length, storedBefore + 1);
++          assert.deepEqual(await attempts(), [
++            [transactionCreate, 'DENIED', 'DENY'],
++            [transactionCreate, 'SUCCEEDED', 'ALLOW'],
++            [partyCreate, 'DENIED', 'DENY'],
++            [transactionCreate, 'DENIED', 'DENY'],
++          ]);
+         } finally {
+           await verifier.end();
+         }
