@@ -26,6 +26,11 @@ import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres
 import type { RegisteredCapabilityOperationAuthorizationRequest } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { projectionPayload } from '../compiler/helpers.js';
 import {
+  renderTargetIssueSourceChoice,
+  targetIssueSourceChoices,
+} from '../../apps/web/src/surface-runtime.js';
+import type { CompiledSurfaceDefinition } from '../../apps/web/src/surface-contract.js';
+import {
   APPLY,
   APPLY_CREDIT,
   compileOpenItems,
@@ -560,4 +565,79 @@ test('target issue records the target settled at issue and the source settled do
       [source.entityId, source.states.partiallySettled, source.states.settled],
     ],
   );
+});
+
+// OPEN-ITEM-TARGET-CHOICE-1 fix: two credits with the same name are told
+// apart by their visible issued number, never by a record ID; credits that
+// stay identical are left out rather than offered as look-alikes.
+test('a target issue offers same-named credits by their visible numbers', () => {
+  const first = randomUUID();
+  const second = randomUUID();
+  const twinA = randomUUID();
+  const twinB = randomUUID();
+  const unnamed = randomUUID();
+  const record = (
+    recordId: string,
+    name: string | null,
+    number: string | null,
+    shown = true,
+  ) => ({
+    recordId,
+    values: {
+      'demo:field.name': name,
+      ...(shown ? { 'demo:field.number': number } : {}),
+    },
+  });
+  const choices = targetIssueSourceChoices(
+    [
+      record(first, 'Deposit', 'CR-0001'),
+      record(second, 'Deposit', 'CR-0002'),
+      // Same name, number not visible to this person: indistinguishable.
+      record(twinA, 'Advance', 'CR-0003', false),
+      record(twinB, 'Advance', 'CR-0004', false),
+      record(unnamed, null, null),
+    ],
+    'demo:field.name',
+    'demo:field.number',
+  );
+  assert.deepEqual(
+    choices.options.map((option) => option.label),
+    ['Deposit · CR-0001', 'Deposit · CR-0002'],
+  );
+  assert.equal(choices.withheld, 3);
+  for (const option of choices.options)
+    assert.ok(!option.label.includes(option.recordId));
+
+  // The second credit stays chosen when the picker is shown again.
+  const page = renderTargetIssueSourceChoice(
+    { label: 'Invoice detail' } as CompiledSurfaceDefinition,
+    { label: 'Issue invoice' },
+    {
+      operationId: 'demo:operation.issue',
+      recordId: randomUUID(),
+      idempotencyKey: randomUUID(),
+      targetIssueSource: second,
+    },
+    '/surface?company=x',
+    'Credit',
+    choices,
+    true,
+    'That credit could not be read just now. Choose it again or choose another.',
+  );
+  assert.equal(page.statusCode, 200);
+  const radios = [
+    ...page.html.matchAll(/<input type="radio"[^>]*>\s*([^<]*)</gu),
+  ];
+  assert.equal(radios.length, 2);
+  const checked = radios.filter(([tag]) => tag.includes(' checked'));
+  assert.equal(checked.length, 1);
+  assert.ok(checked[0]![0].includes(`value="${second}"`));
+  assert.equal(checked[0]![1]!.trim(), 'Deposit · CR-0002');
+  assert.match(page.html, /role="alert">That credit could not be read/u);
+  assert.match(page.html, /3 more are not listed/u);
+  for (const hidden of [twinA, twinB, unnamed])
+    assert.ok(!page.html.includes(hidden));
+  // The visible text never carries a record ID.
+  const text = page.html.replace(/<[^>]*>/gu, ' ');
+  for (const id of [first, second]) assert.ok(!text.includes(id));
 });

@@ -3592,7 +3592,8 @@ async function submitSurfaceRuntimeIntentInContext(
           readonly sourceRevision: number;
         }
       | undefined;
-    let offered: RecordPickerEnumeration | null = null;
+    let offered: TargetIssueSourceChoices | null = null;
+    const chosenId = submission[TARGET_ISSUE_SOURCE_FIELD];
     if (targetIssue) {
       if (
         !company ||
@@ -3603,20 +3604,16 @@ async function submitSurfaceRuntimeIntentInContext(
         )) !== 'eligible'
       )
         return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
-      offered = await recordPickerOptions(
+      offered = await targetIssueSourceOptions(
         view,
-        targetIssue.list,
+        targetIssue,
         gateways.queryGateway,
-        [company],
+        company,
       );
-      if (!offered || offered.hasMore)
-        return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+      if (!offered) return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
       const chosen = rechoose
         ? undefined
-        : offered.options.find(
-            (option) =>
-              option.recordId === submission[TARGET_ISSUE_SOURCE_FIELD],
-          );
+        : offered.options.find((option) => option.recordId === chosenId);
       const revision = chosen
         ? await targetIssueSourceRevision(
             view,
@@ -3633,12 +3630,16 @@ async function submitSurfaceRuntimeIntentInContext(
           submission,
           requestUrl,
           entityLabel(targetIssue.list.surface),
-          offered.options,
+          offered,
           changed,
           rechoose ??
-            (submission[TARGET_ISSUE_SOURCE_FIELD] && !chosen
-              ? 'That credit is no longer available. Choose another.'
-              : undefined),
+            (chosen
+              ? 'That credit could not be read just now. Choose it again or choose another.'
+              : chosenId
+                ? 'That credit is no longer available to choose. Choose another.'
+                : changed
+                  ? 'Something changed since you chose a credit. Choose one again.'
+                  : undefined),
         );
       // A fresh application per review; the reviewed input the grant binds
       // carries it, so a confirmation can only apply what was reviewed.
@@ -3666,6 +3667,11 @@ async function submitSurfaceRuntimeIntentInContext(
           idempotencyKey: changed
             ? randomUUID()
             : (submission.idempotencyKey ?? randomUUID()),
+          // The chosen credit rides along so a changed review returns to
+          // it; the confirmation itself posts only the grant-bound input.
+          ...(application
+            ? { [TARGET_ISSUE_SOURCE_FIELD]: application.source }
+            : {}),
         },
         grant,
         requestUrl,
@@ -3705,7 +3711,7 @@ async function submitSurfaceRuntimeIntentInContext(
           submission,
           requestUrl,
           entityLabel(targetIssue.list.surface),
-          offered.options,
+          offered,
           changed,
           'That credit cannot pay this in full now. Choose another.',
         );
@@ -5622,6 +5628,7 @@ function targetIssueSourceAuthority(
 ): {
   readonly applyOperationId: string;
   readonly list: PickerListSurface;
+  readonly numberFieldId: string;
   readonly readQueryId: string;
 } | null {
   const catalog = parsePinnedOperationCatalog(
@@ -5650,8 +5657,118 @@ function targetIssueSourceAuthority(
   return {
     applyOperationId: binding.applyOperationId,
     list,
+    numberFieldId: binding.apply.source.numberFieldId,
     readQueryId: read.readBackQueryId,
   };
+}
+
+/** OPEN-ITEM-TARGET-CHOICE-1: credits the picker can tell apart. */
+export interface TargetIssueSourceChoices {
+  readonly options: readonly SurfaceRelationPickerOption[];
+  /** Credits left out because nothing visible tells them apart. */
+  readonly withheld: number;
+}
+
+/**
+ * One distinct visible reference per credit, from the list's own visible
+ * values only: its name with its issued number when the list shows the
+ * number, else the name alone. Two credits whose references still match
+ * cannot be told apart, so neither is offered; a credit with no visible
+ * name or number is not offered either (no record ID stands in).
+ */
+export function targetIssueSourceChoices(
+  records: readonly Pick<
+    SemanticRecordDto,
+    'recordId' | 'values' | 'displayValues'
+  >[],
+  displayFieldId: string | null,
+  numberFieldId: string,
+): TargetIssueSourceChoices {
+  const visible = (
+    record: (typeof records)[number],
+    fieldId: string | null,
+  ) => {
+    if (!fieldId) return null;
+    const value =
+      record.displayValues?.[fieldId] ?? record.values[fieldId] ?? null;
+    return typeof value === 'string' && value.trim() !== ''
+      ? value.trim()
+      : null;
+  };
+  const named = records.map((record) => {
+    const name = visible(record, displayFieldId);
+    const number = visible(record, numberFieldId);
+    return {
+      recordId: record.recordId,
+      label:
+        name && number && name !== number
+          ? `${name} · ${number}`
+          : (number ?? name),
+    };
+  });
+  const counts = new Map<string, number>();
+  for (const { label } of named)
+    if (label) counts.set(label, (counts.get(label) ?? 0) + 1);
+  const options = named
+    .filter(
+      (option): option is SurfaceRelationPickerOption =>
+        option.label !== null && counts.get(option.label) === 1,
+    )
+    .map((option) => Object.freeze({ ...option }))
+    .sort((left, right) => left.label.localeCompare(right.label));
+  return Object.freeze({
+    options: Object.freeze(options),
+    withheld: records.length - options.length,
+  });
+}
+
+/**
+ * The credits of one company, in one list read under this person's own list
+ * access (no read per credit). Null when the list cannot be read whole.
+ */
+async function targetIssueSourceOptions(
+  view: RuntimeViewContract.RequestRuntimeView,
+  authority: NonNullable<ReturnType<typeof targetIssueSourceAuthority>>,
+  queryGateway: SemanticQueryGateway,
+  company: string,
+): Promise<TargetIssueSourceChoices | null> {
+  const target = authority.list;
+  if (target.binding.query.queryType === 'aggregate') return null;
+  const query = pickerEnumerationQuery(
+    view,
+    target.surface,
+    target.binding.query,
+  );
+  const scope = query.legalEntityScope;
+  try {
+    const result = await queryGateway.invoke(view, {
+      arguments: {
+        includeArchived: false,
+        list: {
+          cursor: null,
+          matchMode: 'substring',
+          pageSize: query.maximumResultCount,
+          relationLabels: [],
+          schemaVersion: SHARED_LIST_QUERY_VERSION,
+          search: '',
+          sort: [],
+        },
+        ...(scope ? { [scope.operand.parameterId]: company } : {}),
+      },
+      queryId: query.queryId,
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    });
+    if (result.outcome !== 'exact') return null;
+    const shared = requireSharedListResult(result);
+    if (shared.listCoverage.hasMore) return null;
+    return targetIssueSourceChoices(
+      shared.records,
+      target.binding.displayFieldId ?? null,
+      authority.numberFieldId,
+    );
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -5690,16 +5807,18 @@ async function targetIssueSourceRevision(
  * label, from this company. Posting it reviews again; no grant is minted
  * here and nothing typed by the person reaches the operation.
  */
-function renderTargetIssueSourceChoice(
+export function renderTargetIssueSourceChoice(
   surface: CompiledSurfaceDefinition,
-  operation: CompiledSurfaceDataBinding['operations'][number],
+  operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
   submission: SurfaceRuntimeSubmission,
   requestUrl: string,
   sourceLabel: string,
-  options: readonly SurfaceRelationPickerOption[],
+  choices: TargetIssueSourceChoices,
   changed: boolean,
   notice?: string,
 ): SurfaceRuntimeResponse {
+  const { options, withheld } = choices;
+  const previous = submission[TARGET_ISSUE_SOURCE_FIELD];
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = `${requestLocation.pathname}${requestLocation.search}`;
   const kept = {
@@ -5716,17 +5835,20 @@ function renderTargetIssueSourceChoice(
     )
     .join('');
   const label = escapeHtml(sourceLabel.toLowerCase());
-  const choices = options
+  const radios = options
     .map(
       (option) =>
-        `<li><label><input type="radio" name="${TARGET_ISSUE_SOURCE_FIELD}" value="${escapeHtml(option.recordId)}" required> ${escapeHtml(option.label)}</label></li>`,
+        `<li><label><input type="radio" name="${TARGET_ISSUE_SOURCE_FIELD}" value="${escapeHtml(option.recordId)}" required${option.recordId === previous ? ' checked' : ''}> ${escapeHtml(option.label)}</label></li>`,
     )
     .join('');
+  const hidden = withheld
+    ? `<p>${withheld === 1 ? 'One more is' : `${String(withheld)} more are`} not listed: nothing you can see tells ${withheld === 1 ? 'it' : 'them'} apart. Give each a distinct name to choose it here.</p>`
+    : '';
   const body = options.length
-    ? `<form method="post" action="${escapeHtml(action)}">${preserved}<fieldset><legend>Choose a ${label}</legend><ul class="choice-list">${choices}</ul></fieldset><button class="primary-action" type="submit">Review</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form>`
+    ? `<form method="post" action="${escapeHtml(action)}">${preserved}<fieldset><legend>Choose a ${label}</legend><ul class="choice-list">${radios}</ul></fieldset><button class="primary-action" type="submit">Review</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form>`
     : `<p>No ${label} in this company can be applied.</p><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a>`;
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="choose-source"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${escapeHtml(operation.label)}</h1>${notice ? `<p role="alert">${escapeHtml(notice)}</p>` : ''}<p>The ${label} you choose pays this in full when you confirm. You review the amounts before anything is posted.</p>${body}</main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="choose-source"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${escapeHtml(operation.label)}</h1>${notice ? `<p role="alert">${escapeHtml(notice)}</p>` : ''}<p>The ${label} you choose pays this in full when you confirm. You review the amounts before anything is posted.</p>${body}${hidden}</main></body></html>`,
     statusCode: options.length ? 200 : 422,
   });
 }
