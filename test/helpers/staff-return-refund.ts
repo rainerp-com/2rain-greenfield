@@ -33,8 +33,8 @@ export const SALE_REFUND: RefundSource = {
  * customer refund published in the Builder (reviewed by another person),
  * issued as a cash payout and settled from that same receipt with the
  * release's own application. Every write is a published operation under the
- * staff session; only assertions read stored rows. Grants and the cash
- * account are fixture setup only.
+ * staff session. The owner created the cash account before receiving
+ * stock. The test fixture supplies the permissions and stock designations.
  */
 export async function refundReturnedSale(
   f: BrowserStaffFixture,
@@ -189,11 +189,6 @@ export async function refundReturnedSale(
     application + '_create',
   ])
     await grant(ns + 'permission.' + id);
-  // Setup only: the company's cash account for the payout.
-  await f.pool.query(
-    "INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),'1000',$4,true,'1000')",
-    [...scope, role + 'cash'],
-  );
   // Reopen once on the newly published release. Review and submission
   // must use the same confirmation authority.
   const published = await commands();

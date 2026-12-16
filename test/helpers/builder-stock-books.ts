@@ -43,10 +43,13 @@ export async function enrolBuilderBooks(
   scope: string[],
   race: boolean,
   receiptEffect: 'receipt' | 'receive' = 'receipt',
+  selected?: { asset: string; clearing: string; expense: string },
 ) {
-  const asset = randomUUID(),
-    clearing = randomUUID(),
-    expense = randomUUID();
+  const { asset, clearing, expense } = selected ?? {
+    asset: randomUUID(),
+    clearing: randomUUID(),
+    expense: randomUUID(),
+  };
   // Setup and reconciliation run as the owner in their own scoped transaction.
   // Every movement and entry is made through the released operations.
   const scoped = async <T>(run: (db: PoolClient) => Promise<T>) => {
@@ -68,15 +71,20 @@ export async function enrolBuilderBooks(
     }
   };
   await scoped(async (db) => {
-    for (const [account, role, code] of [
-      [asset, assetRole, '1200'],
-      [clearing, clearingRole, '2100'],
-      [expense, expenseRole, '5000'],
-    ])
-      await db.query(
-        'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$3,true)',
-        [COMPANY, account, code, role],
-      );
+    // Existing account IDs come from the authenticated bookkeeping writes.
+    // Only the legacy fixture without a selection creates accounts here.
+    if (!selected) {
+      for (const [account, role, code] of [
+        [asset, assetRole, '1200'],
+        [clearing, clearingRole, '2100'],
+        [expense, expenseRole, '5000'],
+      ])
+        await db.query(
+          'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$3,true)',
+          [COMPANY, account, code, role],
+        );
+    }
+    // Designating accounts still requires the database setup operator.
     await db.query('SELECT north_star_internal.stock_enrol_company($1,$2,$3)', [
       COMPANY,
       asset,
