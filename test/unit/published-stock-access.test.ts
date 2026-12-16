@@ -56,7 +56,7 @@ function apply(authored: Row, draft: unknown): Row {
 
 function outgoing(
   authored: Row,
-  stock: 'demandAndTake' | 'demandAndTakeWithCost',
+  stock: 'demandAndTake' | 'demandAndTakeWithCost' | true | 'withCost',
   label = 'Dispatch orders',
 ) {
   return apply(
@@ -79,7 +79,10 @@ function outgoing(
 
 function incoming(
   authored: Row,
-  stock: 'receiveAgainstSupply' | 'receiveAgainstSupplyWithCost',
+  stock:
+    | 'receiveAgainstSupply'
+    | 'receiveAgainstSupplyWithCost'
+    | 'receiveAgainstLines',
 ) {
   const planned = apply(
     authored,
@@ -434,6 +437,42 @@ test('unrelated, missing, retired and mismatched bindings refuse instead of list
     'permission.missing ' + returnRead,
   );
 
+  // A retired link or type the stock views need.
+  const hostLine = (outModel.operations as Row[]).find(
+    (o) => o.operationId === TAKE,
+  )!.lineStock.slip.hostLine as string;
+  assert.equal(
+    refused(edit(outModel, retire('relations', 'relationId', hostLine)), TAKE),
+    'binding.mismatch ' + hostLine,
+  );
+  const returned = ns + 'entity.custom_dispatch_orders_lines_stock_return';
+  assert.equal(
+    refused(
+      edit(outModel, retire('entities', 'entityId', returned)),
+      TAKE,
+      'a retired return type',
+    ),
+    'entity.retired ' + returned,
+  );
+  // A preparation move that reads back another type.
+  const otherGet = ns + 'query.custom_source_requests_get';
+  assert.equal(
+    refused(
+      edit(inModel, (m) => {
+        find(
+          m,
+          'operations',
+          'operationId',
+          op('custom_arrivals_action_mark_ready'),
+        ).readBack.targetId = otherGet;
+      }),
+      RECEIVE,
+      'a preparation move reading back another type',
+    ),
+    'query.unbound ' + otherGet,
+    'a preparation read-back on another type was not refused as unbound',
+  );
+
   // Mismatched bindings.
   assert.equal(
     refused(
@@ -536,6 +575,55 @@ test('unrelated, missing, retired and mismatched bindings refuse instead of list
     ),
     /^operation\.ambiguous /u,
   );
+});
+
+test('owner choices without a planning flow list the same access', () => {
+  for (const stock of [true, 'withCost'] as const) {
+    const model = normalized(outgoing(base, stock, 'Work orders'));
+    const action = ns + 'operation.custom_work_orders_lines_stock_draft_take';
+    assert.deepEqual(settledActions(model), []);
+    const r = listed(publishedStockAccess(model, action, []));
+    const swap = (list: string[]) =>
+      list.map((id) => id.replace('dispatch_orders', 'work_orders'));
+    const costs =
+      stock === 'withCost' ? costReads(model).map((c) => c.permissionId!) : [];
+    assert.deepEqual(
+      ids(r.requirements.read),
+      [...new Set([...swap(OUT_READ), ...costs])].sort(),
+      'flow-less outgoing reads differ',
+    );
+    assert.deepEqual(ids(r.requirements.execute), swap(OUT_EXECUTE));
+    assert.deepEqual(ids(r.requirements.return), swap(OUT_RETURN));
+    assertProvenance(model, r);
+    // The record lines are reached only through the slip line's link, so
+    // their one read permission must be unambiguous.
+    const lines = ns + 'entity.custom_work_orders_lines';
+    const twin = structuredClone(
+      (model.queries as Row[]).find(
+        (q) => q.queryId === ns + 'query.custom_work_orders_lines_get',
+      )!,
+    );
+    twin.queryId = ns + 'query.custom_work_orders_lines_get_2';
+    twin.permission.targetId = p('custom_work_orders_read');
+    const ambiguous = structuredClone(model) as Row;
+    (ambiguous.queries as Row[]).push(twin);
+    assert.deepEqual(
+      publishedStockAccess(ambiguous as Model, action, []),
+      { status: 'refused', reason: 'read.ambiguous', nodeId: lines },
+      'an ambiguous record line read was listed',
+    );
+  }
+  const matched = normalized(incoming(base, 'receiveAgainstLines'));
+  assert.deepEqual(settledActions(matched), []);
+  const r = listed(publishedStockAccess(matched, RECEIVE, []));
+  assert.deepEqual(
+    ids(r.requirements.read),
+    IN_READ,
+    'flow-less incoming reads differ',
+  );
+  assert.deepEqual(ids(r.requirements.execute), IN_EXECUTE);
+  assert.equal('return' in r.requirements, false);
+  assertProvenance(matched, r);
 });
 
 test('removing each permission one by one reports exactly that one missing', () => {

@@ -65,6 +65,11 @@
           "file": "test/unit/published-stock-access.test.ts",
           "name": "valued choices add exactly the posting engine cost inputs",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "owner choices without a planning flow list the same access",
+          "expected": "flow-less outgoing reads differ"
         }
       ]
     },
@@ -72,8 +77,8 @@
       "name": "staff-access-return-group",
       "file": "packages/customization/src/published-stock-access.ts",
       "claim": "The put-back draft is listed under return, not execute.",
-      "original": "runs(op === selected ? 'execute' : 'return', op, slip);",
-      "replacement": "runs('execute', op, slip);",
+      "original": "runs(op === selected ? 'execute' : 'return', op, slip, readsEntity);",
+      "replacement": "runs('execute', op, slip, readsEntity);",
       "test": {
         "files": ["test/unit/published-stock-access.test.ts"]
       },
@@ -150,6 +155,57 @@
           "file": "test/unit/published-stock-access.test.ts",
           "name": "unrelated, missing, retired and mismatched bindings refuse instead of listing",
           "expected": "listed despite a draft running under the record permission"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-readback",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "A read-back on another type is refused, never listed.",
+      "original": "target(q!.sourceEntity) !== entityId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "unrelated, missing, retired and mismatched bindings refuse instead of listing",
+          "expected": "a preparation read-back on another type was not refused as unbound"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-entity",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "A retired type is refused, never listed.",
+      "original": "entity.length !== 1 || entity[0]!.lifecycle !== 'active'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "unrelated, missing, retired and mismatched bindings refuse instead of listing",
+          "expected": "listed despite a retired return type"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-ambiguous",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "A type reached by a link needs one unambiguous read permission.",
+      "original": "if (found.size > 1) refuse('read.ambiguous', entityId);",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "owner choices without a planning flow list the same access",
+          "expected": "an ambiguous record line read was listed"
         }
       ]
     }

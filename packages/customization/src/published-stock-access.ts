@@ -14,16 +14,17 @@ import {
  * BUILDER-STAFF-ACCESS-1: a read-only preflight for owner setup from blank.
  *
  * From a normalized published design and one stock action the owner chose
- * (the action a planning flow settles on), it lists the permissions that
- * action needs, in three groups:
+ * (a line-stock button, or a receipt's receive action matched to its source
+ * lines), it lists the permissions that action needs, in three groups:
  *
  * - execute: the posting operation, the draft or preparation moves that put a
  *   document into the posting's starting state, all from released bindings;
  * - return: for an issue, the return posting and the put-back draft;
  * - read: the read-back of every listed operation, the posting engine's own
  *   read set (`documentStockDependencies`: document, lines, item, location,
- *   cost object and, when valued, cost inputs) and the flow's record and
- *   lines views, plus the links between them.
+ *   cost object and, when valued, cost inputs), the record and lines a
+ *   stock document links to and, when a planning flow settles on the
+ *   action, that flow's record and lines views.
  *
  * Every ID is read from the model's bindings; nothing is derived from a
  * label or an ID's spelling. Record authoring (create, open, close) and
@@ -69,7 +70,9 @@ export type StockAccessRefusal =
   | 'permission.missing'
   | 'permission.retired'
   | 'permission.mismatch'
-  | 'read.unbound';
+  | 'entity.retired'
+  | 'read.unbound'
+  | 'read.ambiguous';
 
 export type PublishedStockAccess =
   | {
@@ -152,6 +155,7 @@ function listAccess(
   const permissions = rows(application, 'permissions');
   const relations = rows(application, 'relations');
   const machines = rows(application, 'stateMachines');
+  const entities = rows(application, 'entities');
 
   const one = (list: Row[], key: string, id: string, kind: 'operation') => {
     const found = list.filter((row) => row[key] === id);
@@ -181,20 +185,33 @@ function listAccess(
     return parsed.data;
   };
 
-  // The chosen action is the one a published planning flow settles on.
+  // The chosen action is a released stock button on a record's lines (the
+  // draft that fills an issue slip) or a receipt's receive action.
   const selected = operation(operationId);
+  const read = stockSettlementRead(application, operationId);
+  if (!read) {
+    const block = isRow(selected.documentPosting)
+      ? selected.documentPosting
+      : {};
+    return refuse(
+      Object.hasOwn(selected, 'lineStock') || block.effect === 'receive'
+        ? 'binding.unreadable'
+        : 'choice.notStockAction',
+      operationId,
+    );
+  }
+  // A planning flow that settles on the action must count the same lines.
   const flows = itemFlowsOf(application).filter(
     (flow) => flow.settledStockOperationId === operationId,
   );
-  if (flows.length !== 1) refuse('choice.notStockAction', operationId);
-  const flow = flows[0]!;
-  const read = stockSettlementRead(application, operationId);
-  if (!read) return refuse('binding.unreadable', operationId);
+  if (flows.length > 1) refuse('binding.mismatch', operationId);
+  const flow = flows[0];
   if (
-    flow.direction !== read.direction ||
-    flow.parentRelationId !== read.hostParentRelationId ||
-    flow.itemRelationId !== read.hostItemRelationId ||
-    flow.quantityFieldId !== read.hostQuantityFieldId
+    flow &&
+    (flow.direction !== read.direction ||
+      flow.parentRelationId !== read.hostParentRelationId ||
+      flow.itemRelationId !== read.hostItemRelationId ||
+      flow.quantityFieldId !== read.hostQuantityFieldId)
   )
     refuse('binding.mismatch', flow.figureId);
   const host = read.hostEntityId;
@@ -215,6 +232,9 @@ function listAccess(
     action: 'read' | null,
     because: string,
   ) => {
+    const entity = entities.filter((e) => e.entityId === resourceId);
+    if (entity.length !== 1 || entity[0]!.lifecycle !== 'active')
+      refuse('entity.retired', resourceId);
     const found = permissions.filter((p) => p.permissionId === permissionId);
     if (found.length !== 1)
       refuse('permission.missing', permissionId || because);
@@ -251,11 +271,29 @@ function listAccess(
     add('read', permissionId, entityId, 'read', queryId);
     readable.set(entityId, permissionId);
   };
-  const runs = (group: StockAccessGroup, op: Row, resourceId: string) => {
-    const id = String(op.operationId);
-    add(group, target(op.permission), resourceId, null, id);
-    const readBack = queries.find((q) => q.queryId === target(op.readBack));
-    view(target(op.readBack), target(readBack?.sourceEntity) || resourceId);
+  // An operation runs under its permission and reads back one known type.
+  const runs = (
+    group: StockAccessGroup,
+    op: Row,
+    resourceId: string,
+    readsEntity: string,
+  ) => {
+    add(group, target(op.permission), resourceId, null, String(op.operationId));
+    view(target(op.readBack), readsEntity);
+  };
+  // A type reached only by a link: the one read permission of its queries.
+  const entityRead = (entityId: string) => {
+    const found = new Set(
+      queries
+        .filter(
+          (q) =>
+            q.lifecycle === 'active' && target(q.sourceEntity) === entityId,
+        )
+        .map((q) => target(q.permission)),
+    );
+    if (found.size === 0) refuse('read.unbound', entityId);
+    if (found.size > 1) refuse('read.ambiguous', entityId);
+    return [...found][0]!;
   };
   // Moves into the posting's starting state, on the document's own machine.
   const preparation = (
@@ -279,7 +317,7 @@ function listAccess(
         effect.kind === 'transitionStateEffect' &&
         into.has(target(effect.transition))
       )
-        runs(group, op, entityId);
+        runs(group, op, entityId, entityId);
     }
   };
   // The posting engine's own read set for one posting operation.
@@ -334,19 +372,17 @@ function listAccess(
     // Both drafts run on the line-stock capability and fill a slip.
     const draft = (op: Row, readsEntity: string) => {
       const effect = isRow(op.effect) ? op.effect : {};
-      const q = queries.find((x) => x.queryId === target(op.readBack));
       if (
         effect.kind !== 'registeredCapabilityEffect' ||
-        target(effect.capability) !== LINE_STOCK_DRAFT_CAPABILITY ||
-        target(q?.sourceEntity) !== readsEntity
+        target(effect.capability) !== LINE_STOCK_DRAFT_CAPABILITY
       )
         refuse('binding.mismatch', String(op.operationId));
-      runs(op === selected ? 'execute' : 'return', op, slip);
+      runs(op === selected ? 'execute' : 'return', op, slip, readsEntity);
     };
     draft(selected, slip);
-    runs('execute', issueOp, slip);
+    runs('execute', issueOp, slip, slip);
     preparation('execute', slip, issue.state.from);
-    runs('return', returnOp, returned);
+    runs('return', returnOp, returned, returned);
     preparation('return', returned, back.state.from);
     const putBack = operations.filter((op) => {
       const effect = isRow(op.effect) ? op.effect : {};
@@ -385,28 +421,30 @@ function listAccess(
       lineEntity(receipt, receipt.lines.relation) !== read.lineEntityId
     )
       refuse('binding.mismatch', operationId);
-    runs('execute', selected, receipt.header.entity);
+    runs('execute', selected, receipt.header.entity, receipt.header.entity);
     preparation('execute', receipt.header.entity, receipt.state.from);
     engineReads(operationId);
     links.push(
       [read.slipHostRelationId, receipt.header.entity, host],
       [read.lineOriginRelationId, read.lineEntityId, hostLines],
-      [flow.itemRelationId, hostLines, ''],
+      [read.hostItemRelationId, hostLines, ''],
     );
   }
-  // The planning flow's own record and lines views.
-  view(flow.recordQueryId, host);
-  view(flow.lineQueryId, hostLines);
+  // The planning flow's own record and lines views, when one is published.
+  if (flow) {
+    view(flow.recordQueryId, host);
+    view(flow.lineQueryId, hostLines);
+  }
   // Every link a stock view follows must reach a listed, readable type.
   const item = linkTo(read.lineItemRelationId, read.lineEntityId);
   for (const [relationId, from, expected] of links) {
     const to = linkTo(relationId, from);
     if (expected && to !== expected) refuse('binding.mismatch', relationId);
-    if (relationId === flow.itemRelationId && to !== item)
+    if (relationId === read.hostItemRelationId && to !== item)
       refuse('binding.mismatch', relationId);
-    const permissionId = readable.get(to);
-    if (!permissionId) return refuse('read.unbound', to);
+    const permissionId = readable.get(to) ?? entityRead(to);
     add('read', permissionId, to, 'read', relationId);
+    readable.set(to, permissionId);
   }
   return decide(
     read.direction,
