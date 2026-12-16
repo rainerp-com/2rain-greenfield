@@ -208,7 +208,7 @@
     {
       "name": "line-fresh-pass",
       "file": "packages/postgres-provider/src/reservation-line-figures.ts",
-      "claim": "Each pass reads every slip and return afresh; a slip cache carried into the second pass would compare nothing.",
+      "claim": "Each pass reads every slip and return afresh; a slip cache carried into the second pass leaves its reads out of that pass, so the passes disagree and even a stable count refuses.",
       "original": "    const slipCancelled = new Map<string, Promise<boolean>>();",
       "replacement": "    const slipCancelled = ((globalThis as { slipCache?: Map<string, Promise<boolean>> }).slipCache ??= new Map<string, Promise<boolean>>());",
       "test": {
