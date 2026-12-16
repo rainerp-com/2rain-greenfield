@@ -5820,7 +5820,10 @@ async function targetIssueSourceRevision(
  */
 export function renderTargetIssueSourceChoice(
   surface: CompiledSurfaceDefinition,
-  operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
+  operation: Pick<
+    CompiledSurfaceDataBinding['operations'][number],
+    'label' | 'operationId'
+  >,
   submission: SurfaceRuntimeSubmission,
   requestUrl: string,
   sourceLabel: string,
@@ -5833,7 +5836,7 @@ export function renderTargetIssueSourceChoice(
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = `${requestLocation.pathname}${requestLocation.search}`;
   const kept = {
-    operationId: submission.operationId ?? '',
+    operationId: operation.operationId,
     recordId: submission.recordId ?? '',
     idempotencyKey: changed
       ? randomUUID()

@@ -91,8 +91,8 @@
       "name": "open-item-s1-currency",
       "claim": "An application stays within one currency.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "          return refused('openItem.currencyMismatch');",
-      "replacement": "          void 0;",
+      "original": "        if (currencyOf(target, row) !== currencyOf(source, sourceRow))\n          return refused('openItem.currencyMismatch');",
+      "replacement": "        if (currencyOf(target, row) !== currencyOf(source, sourceRow))\n          void 0;",
       "test": {
         "files": ["test/postgres/open-items.test.ts"]
       },
@@ -108,8 +108,8 @@
       "name": "open-item-s1-counterparty",
       "claim": "An application stays within one counterparty.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "          return refused('openItem.counterpartyMismatch');",
-      "replacement": "          void 0;",
+      "original": "        if (partyOf(target, row) !== counterparty)\n          return refused('openItem.counterpartyMismatch');",
+      "replacement": "        if (partyOf(target, row) !== counterparty)\n          void 0;",
       "test": {
         "files": ["test/postgres/open-items.test.ts"]
       },

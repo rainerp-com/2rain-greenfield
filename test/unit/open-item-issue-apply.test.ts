@@ -611,9 +611,9 @@ test('a target issue offers same-named credits by their visible numbers', () => 
   // The second credit stays chosen when the picker is shown again.
   const page = renderTargetIssueSourceChoice(
     { label: 'Invoice detail' } as CompiledSurfaceDefinition,
-    { label: 'Issue invoice' },
+    { label: 'Issue invoice', operationId: 'demo:operation.issue' },
     {
-      operationId: 'demo:operation.issue',
+      operationId: 'demo:operation.untrusted',
       recordId: randomUUID(),
       idempotencyKey: randomUUID(),
       targetIssueSource: second,
@@ -625,6 +625,8 @@ test('a target issue offers same-named credits by their visible numbers', () => 
     'That credit could not be read just now. Choose it again or choose another.',
   );
   assert.equal(page.statusCode, 200);
+  assert.match(page.html, /name="operationId" value="demo:operation\.issue"/u);
+  assert.ok(!page.html.includes('demo:operation.untrusted'));
   const radios = [
     ...page.html.matchAll(/<input type="radio"[^>]*>\s*([^<]*)</gu),
   ];
