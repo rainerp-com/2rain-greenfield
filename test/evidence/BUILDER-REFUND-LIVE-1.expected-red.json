@@ -9,12 +9,12 @@
       "original": "if (!isStaffRequest(context)) return null;\n    const bytes",
       "replacement": "const bytes",
       "test": {
-        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "files": ["test/postgres/staff-refund-preview.test.ts"],
         "namePattern": "staff refund preview reads the active release"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-field-preview.test.ts",
+          "file": "test/postgres/staff-refund-preview.test.ts",
           "name": "staff refund preview reads the active release for a live author over a paired target and saves nothing",
           "expected": "a non-staff request saw a refund preview"
         }
@@ -27,12 +27,12 @@
       "original": "if ((await queries.previewEligibility(view, id, null)) !== 'eligible') {",
       "replacement": "if (false) {",
       "test": {
-        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "files": ["test/postgres/staff-refund-credit.test.ts"],
         "namePattern": "staff refund preview offers a posted customer credit"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-field-preview.test.ts",
+          "file": "test/postgres/staff-refund-credit.test.ts",
           "name": "staff refund preview offers a posted customer credit of the active release only while both reads are live",
           "expected": "refund offered a credit without custom_customer_receipt_read"
         }

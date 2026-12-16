@@ -37,6 +37,7 @@ import {
   staffLineReferenceTargets,
   parseCustomizationPatch,
   customerCreditRefundPreview,
+  refundReferenceTargets,
 } from '@north-star/customization';
 import {
   trustedContextForRequestRuntimeView,
@@ -679,8 +680,17 @@ export async function staffRefundPreview(
     string,
     unknown
   >;
+  const readable = await readableRefundReferences(queries, view, authored);
+  return customerCreditRefundPreview(authored, readable, request);
+}
+
+export async function readableRefundReferences(
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  view: RequestRuntimeView,
+  authored: unknown,
+) {
   const readable: StaffLineReference[] = [];
-  for (const choice of staffLineReferenceTargets(authored)) {
+  for (const choice of refundReferenceTargets(authored)) {
     let eligible = choice.queries.length > 0;
     for (const id of choice.queries)
       if ((await queries.previewEligibility(view, id, null)) !== 'eligible') {
@@ -689,7 +699,7 @@ export async function staffRefundPreview(
       }
     if (eligible) readable.push({ target: choice.target, label: choice.label });
   }
-  return customerCreditRefundPreview(authored, readable, request);
+  return readable;
 }
 
 /**

@@ -4,6 +4,7 @@ import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { reviewReceiptIssue } from '../../packages/postgres-provider/src/receipt-issue-review.js';
+import { stageReceiptIssue } from '../../packages/postgres-provider/src/receipt-issue-stage.js';
 import { recheckStoredPayable } from '../../packages/postgres-provider/src/stored-charge-preview.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { lowerQueryPredicate } from '../../packages/compiler/src/predicate-lowering.js';
@@ -404,31 +405,42 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
             SELECT o AS op, north_star_internal.ledger_release_projection(
               $1,'northstar.compiler:projection-family.operation-catalog')->'operations' AS ops,
               north_star_internal.ledger_release_projection(
-              $1,'northstar.compiler:projection-family.query-catalog') AS catalog
+              $1,'northstar.compiler:projection-family.query-catalog') AS catalog,
+              north_star_internal.inventory_stock_plan(
+                north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),$1) AS plan
             FROM jsonb_array_elements(north_star_internal.ledger_release_projection(
               $1,'northstar.compiler:projection-family.operation-catalog')->'operations') o
             WHERE o->>'operationId'=$2
           )
           SELECT
-            north_star_internal.bill_cost_authorized($3,op,catalog,$4,ops) AS allowed,
-            north_star_internal.bill_cost_authorized($3,op || '{"excludedRoleKeys":["staff-owner"]}'::jsonb,catalog,$4,ops) AS excluded,
-            north_star_internal.bill_cost_authorized($3,op || '{"readBackQueryId":"other"}'::jsonb,catalog,$4,ops) AS other,
+            north_star_internal.bill_cost_authorized($3,op,catalog,$4,ops,plan) AS allowed,
+            north_star_internal.bill_cost_authorized($3,op || '{"excludedRoleKeys":["staff-owner"]}'::jsonb,catalog,$4,ops,plan) AS excluded,
+            north_star_internal.bill_cost_authorized($3,op || '{"readBackQueryId":"other"}'::jsonb,catalog,$4,ops,plan) AS other,
             north_star_internal.bill_cost_authorized($3,op,
               jsonb_build_object('queries',(SELECT jsonb_agg(CASE WHEN q->>'sourceEntityId'=$4
                 THEN jsonb_set(q,'{filter,value}','false'::jsonb) ELSE q END)
-                FROM jsonb_array_elements(catalog->'queries') q)), $4,ops) AS disabled,
+                FROM jsonb_array_elements(catalog->'queries') q)), $4,ops,plan) AS disabled,
             north_star_internal.bill_cost_authorized($3,op,catalog,$4,
               ops || (SELECT jsonb_agg(op || jsonb_build_object(
                 'operationId','another','permissionId',q->>'permissionId',
                 'excludedRoleKeys',jsonb_build_array('another-role')))
                 FROM jsonb_array_elements(catalog->'queries') q
-                WHERE q->>'sourceEntityId'=$4 AND q->>'queryType'='get')) AS shared
+                WHERE q->>'sourceEntityId'=$4 AND q->>'queryType'='get'),plan) AS shared,
+            north_star_internal.bill_cost_authorized($3,op,catalog,$4,ops,'{}') AS unpriced,
+            (SELECT jsonb_object_agg(removed,north_star_internal.bill_cost_authorized($3,op,
+              jsonb_build_object('queries',(SELECT jsonb_agg(jsonb_set(q,'{selections}',
+                coalesce((SELECT jsonb_agg(s) FROM jsonb_array_elements(q->'selections') s
+                 WHERE s->>'fieldId'<>removed),'[]'::jsonb))) FROM jsonb_array_elements(catalog->'queries') q)),
+              $4,ops,plan))
+             FROM unnest(ARRAY[op#>>'{openItem,item,lines,amountFieldId}',
+               op#>>'{openItem,item,posting,counterRole,stockLines,quantityFieldId}',$5::text]) removed) AS hidden
           FROM live`,
           [
             published.generation.releaseId,
             operationId,
             f.company,
             ns + 'entity.custom_arrivals_lines',
+            ns + 'field.custom_arrivals_lines_unit_cost',
           ],
         );
         assert.equal(access.rowCount, 1);
@@ -456,6 +468,22 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           access.rows[0].shared,
           false,
           'accepted a receipt read restricted to an operation',
+        );
+        assert.equal(
+          access.rows[0].unpriced,
+          false,
+          'accepted a missing actual cost route',
+        );
+        const hidden = access.rows[0].hidden;
+        assert.equal(Object.keys(hidden).length, 3);
+        assert.equal(
+          hidden[ns + 'field.custom_arrivals_lines_unit_cost'],
+          false,
+          'revealed a receipt price hidden by selections',
+        );
+        assert.ok(
+          Object.values(hidden).every((x) => x === false),
+          'revealed a bill field hidden by selections',
         );
         assert.equal(
           await summary(parent, 1, published.generation.fence + 1),
@@ -585,6 +613,42 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         });
         assert.equal(splitReview.lines.length, 2);
         assert.equal(splitReview.legs[0].amountMinor, '2000');
+        // The stock receipt predates the bill release. Preserve its binding
+        // across publication, then substitute a different price in memory.
+        const origin = await db.query(
+          `WITH live AS (
+            SELECT north_star_internal.inventory_stock_plan($1,$2,$3) AS plan
+          ), swapped AS (
+            SELECT plan,jsonb_set(plan,'{documentStock,operations}',(
+              SELECT jsonb_agg(CASE WHEN r#>>'{block,effect}'='receive'
+                THEN jsonb_set(r,'{block,roles,unitCost}',to_jsonb('other.price'::text))
+                ELSE r END)
+              FROM jsonb_array_elements(plan#>'{documentStock,operations}') r)) AS changed
+            FROM live
+          )
+          SELECT a.release_id<>$3 AS earlier,
+            north_star_internal.bill_cost_origin_matches($4,$5,$6,plan) AS unchanged,
+            north_star_internal.bill_cost_origin_matches($4,$5,$6,changed) AS repriced,
+            north_star_internal.bill_cost_origin_matches($4,$5,$6,'{}') AS missing
+          FROM platform.inventory_movement_facts m
+          JOIN platform.inventory_document_grants a USING(tenant_id,environment_id,company_id,transaction_id)
+          CROSS JOIN swapped
+          WHERE (m.tenant_id,m.environment_id,m.company_id,m.movement_id)=($1,$2,$4,$5)
+            AND a.consumed_at IS NOT NULL`,
+          [
+            tenantId,
+            environmentId,
+            target.releaseId,
+            f.company,
+            splitReview.lines[0]!.movementId,
+            ns + 'entity.custom_arrivals_lines',
+          ],
+        );
+        assert.deepEqual(
+          origin.rows,
+          [{ earlier: true, unchanged: true, repriced: false, missing: false }],
+          'accepted a different receipt price field across releases',
+        );
         // Exercise the private issue step inside a rollback boundary. The
         // test grants no writer authority and the database must refuse commit.
         await db.query('SAVEPOINT before_staging');
@@ -642,6 +706,109 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           ).rows,
           [],
           'runtime gained access to private settlement staging',
+        );
+        // BILL-ISSUE-RECHECK-LIVE-1: the real provider helper against the
+        // fixture claim. The fixture models a preexisting claim inserted in
+        // this transaction; it proves no real approval grant or journal.
+        const fixtureGrant = (
+          await db.query<{ grant_id: string }>(
+            `SELECT grant_id::text FROM platform.bill_clearing_claims
+             WHERE (tenant_id,environment_id,company_id,claim_id)=($1,$2,$3,$4)`,
+            [tenantId, environmentId, f.company, claim],
+          )
+        ).rows[0]!.grant_id;
+        const live = {
+          ...target,
+          recordId: parts.bill,
+          expectedReviewDigest: splitReview.reviewDigest,
+          claimId: claim,
+          grantId: fixtureGrant,
+        };
+        const rejectLive = async (
+          candidate: Parameters<typeof stageReceiptIssue>[1],
+          reason: RegExp,
+          message: string,
+        ) => {
+          await db.query('SAVEPOINT invalid_live_stage');
+          try {
+            await assert.rejects(
+              stageReceiptIssue(db, candidate),
+              reason,
+              message,
+            );
+            assert.deepEqual(await settlementRows(), [], message);
+          } finally {
+            await db.query('ROLLBACK TO SAVEPOINT invalid_live_stage');
+          }
+        };
+        await rejectLive(
+          { ...live, expectedReviewDigest: '' },
+          /RECEIPT_ISSUE_REVIEW_REQUIRED/u,
+          'the live helper staged without a review digest',
+        );
+        await rejectLive(
+          {
+            ...live,
+            expectedReviewDigest: splitReview.reviewDigest.replace(
+              /^./u,
+              (c) => (c === '0' ? '1' : '0'),
+            ),
+          },
+          /RECEIPT_ISSUE_REVIEW_STALE/u,
+          'the live helper staged a changed review digest',
+        );
+        await rejectLive(
+          { ...live, grantId: randomUUID() },
+          /RECEIPT_ISSUE_CLAIM_APPROVAL/u,
+          'the live helper staged under another approval',
+        );
+        // A valid review of the parent bill must still not use this claim.
+        await db.query('SAVEPOINT parent_review');
+        const parentDigest = (await reviewReceiptIssue(db, target))
+          .reviewDigest;
+        await db.query('ROLLBACK TO SAVEPOINT parent_review');
+        await rejectLive(
+          { ...live, recordId: parent, expectedReviewDigest: parentDigest },
+          /RECEIPT_ISSUE_CLAIM_DRAFT/u,
+          'the live helper staged a claim for another bill',
+        );
+        await db.query('SAVEPOINT live_stage');
+        const liveStaged = await stageReceiptIssue(db, live);
+        assert.equal(liveStaged.staged, 2);
+        assert.equal(liveStaged.reviewDigest, splitReview.reviewDigest);
+        assert.deepEqual(
+          await settlementRows(),
+          ['800', '1200'].map((cost, i) => ({
+            bill_line_id: parts.idsForLines[i],
+            movement_id: splitReview.lines[0]!.movementId,
+            quantity: String(i + 2),
+            clearing_minor: cost,
+            line_cost_minor: cost,
+            price_variance_minor: '0',
+            tax_variance_minor: '0',
+            currency_code: 'CAD',
+          })),
+          'the live helper did not stage the two reviewed shares',
+        );
+        // A repeat is refused by the locked review first: the staged shares
+        // already consume the receipt, so the claim check is never reached.
+        await db.query('SAVEPOINT repeat_live_stage');
+        await assert.rejects(
+          stageReceiptIssue(db, live),
+          /RECEIPT_ISSUE_UNAVAILABLE/u,
+          'the live helper staged one claim twice',
+        );
+        await db.query('ROLLBACK TO SAVEPOINT repeat_live_stage');
+        assert.equal(
+          (await settlementRows()).length,
+          2,
+          'the live helper staged one claim twice',
+        );
+        await db.query('ROLLBACK TO SAVEPOINT live_stage');
+        assert.deepEqual(
+          await settlementRows(),
+          [],
+          'the live helper left a split after rollback',
         );
         const [debit, credit] = splitReview.legs;
         const [first, secondLine] = splitReview.lines;

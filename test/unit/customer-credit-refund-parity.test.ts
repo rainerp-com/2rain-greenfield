@@ -151,7 +151,7 @@ async function aiDraft(
     'Refund a customer their available credit in cash',
     given,
     {
-      definition: base,
+      definition: normalizeApplicationPackage(base) as unknown as Json,
       maximumRepairs: 0,
       ...(refundReadable && { refundReadable }),
     },

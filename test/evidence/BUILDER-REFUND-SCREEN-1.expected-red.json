@@ -34,7 +34,7 @@
         {
           "file": "test/postgres/staff-refund-draft.test.ts",
           "name": "a signed-in author saves a refund draft of a live customer credit only through an unchanged preview",
-          "expected": "the Builder refund save failed"
+          "expected": "the Builder denied the refund token before checking changed choices"
         }
       ]
     },

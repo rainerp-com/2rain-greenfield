@@ -773,6 +773,18 @@ jobs:
             91,
             92,
             93,
+            94,
+            95,
+            96,
+            97,
+            98,
+            99,
+            100,
+            101,
+            102,
+            103,
+            104,
+            105,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1069,6 +1081,42 @@ jobs:
       - name: Run PostgreSQL shard 93
         if: matrix.shard == 93
         run: corepack pnpm test:postgres:93
+      - name: Run PostgreSQL shard 94
+        if: matrix.shard == 94
+        run: corepack pnpm test:postgres:94
+      - name: Run PostgreSQL shard 95
+        if: matrix.shard == 95
+        run: corepack pnpm test:postgres:95
+      - name: Run PostgreSQL shard 96
+        if: matrix.shard == 96
+        run: corepack pnpm test:postgres:96
+      - name: Run PostgreSQL shard 97
+        if: matrix.shard == 97
+        run: corepack pnpm test:postgres:97
+      - name: Run PostgreSQL shard 98
+        if: matrix.shard == 98
+        run: corepack pnpm test:postgres:98
+      - name: Run PostgreSQL shard 99
+        if: matrix.shard == 99
+        run: corepack pnpm test:postgres:99
+      - name: Run PostgreSQL shard 100
+        if: matrix.shard == 100
+        run: corepack pnpm test:postgres:100
+      - name: Run PostgreSQL shard 101
+        if: matrix.shard == 101
+        run: corepack pnpm test:postgres:101
+      - name: Run PostgreSQL shard 102
+        if: matrix.shard == 102
+        run: corepack pnpm test:postgres:102
+      - name: Run PostgreSQL shard 103
+        if: matrix.shard == 103
+        run: corepack pnpm test:postgres:103
+      - name: Run PostgreSQL shard 104
+        if: matrix.shard == 104
+        run: corepack pnpm test:postgres:104
+      - name: Run PostgreSQL shard 105
+        if: matrix.shard == 105
+        run: corepack pnpm test:postgres:105
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale

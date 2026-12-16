@@ -1,0 +1,296 @@
+{
+  "version": 1,
+  "packet": "BUILDER-STAFF-ACCESS-1",
+  "entries": [
+    {
+      "name": "staff-access-deny",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "A DENY decision is never reported as allowed.",
+      "original": "applies.some((d) => d.decision === 'DENY')",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "a settlement list read under its own permission is listed and decided",
+          "expected": "a DENY on a distinct settlement list was allowed"
+        },
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "removing each permission one by one reports exactly that one missing",
+          "expected": "missing was not exactly the removed "
+        },
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "decisions are only read: unrelated, mismatched, conflicting and mixed ones",
+          "expected": "a conflicting DENY did not win"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-resource",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "A decision counts only for the exact permission and resource.",
+      "original": "d.resourceId === r.resourceId,",
+      "replacement": "true,",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "decisions are only read: unrelated, mismatched, conflicting and mixed ones",
+          "expected": "a decision for another resource counted"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-engine-reads",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "List every read the posting engine checks.",
+      "original": "add('read', r.permissionId, r.entityId, 'read', r.queryId);",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "an owner-built incoming stock action lists its receipt access and no return",
+          "expected": "incoming reads differ"
+        },
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "valued choices add exactly the posting engine cost inputs",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "owner choices without a planning flow list the same access",
+          "expected": "flow-less outgoing reads differ"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-return-group",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "The put-back draft is listed under return, not execute.",
+      "original": "runs(op === selected ? 'execute' : 'return', op, slip, readsEntity);",
+      "replacement": "runs('execute', op, slip, readsEntity);",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "an owner-built outgoing stock action lists exactly its own access by group",
+          "expected": "outgoing return actions differ"
+        },
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "owner choices without a planning flow list the same access",
+          "expected": "flow-less outgoing return actions differ"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-flow-match",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "Refuse a stock action that counts another quantity than its plan.",
+      "original": "flow.quantityFieldId !== read.hostQuantityFieldId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "unrelated, missing, retired and mismatched bindings refuse instead of listing",
+          "expected": "listed despite a stock action counting another quantity than its plan"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-prepare",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "List the released move into the receipt posting start state.",
+      "original": "preparation('execute', receipt.header.entity, receipt.state.from);",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "an owner-built incoming stock action lists its receipt access and no return",
+          "expected": "incoming actions differ"
+        },
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "unrelated, missing, retired and mismatched bindings refuse instead of listing",
+          "expected": "listed despite a preparation move reading back another type"
+        },
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "owner choices without a planning flow list the same access",
+          "expected": "flow-less incoming actions differ"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-mixed-policy",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "Refuse decisions from more than one policy version.",
+      "original": "if (versions.size > 1)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "decisions are only read: unrelated, mismatched, conflicting and mixed ones",
+          "expected": "decisions from two policy versions were combined"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-permission-resource",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "Refuse an operation whose permission is on another resource.",
+      "original": "target(p.resource) !== resourceId ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "unrelated, missing, retired and mismatched bindings refuse instead of listing",
+          "expected": "a draft under the record permission was refused for another reason"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-readback",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "A read-back on another type is refused, never listed.",
+      "original": "target(q!.sourceEntity) !== entityId",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "unrelated, missing, retired and mismatched bindings refuse instead of listing",
+          "expected": "a preparation read-back on another type was not refused as unbound"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-entity",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "A retired type is refused, never listed.",
+      "original": "entity.length !== 1 || entity[0]!.lifecycle !== 'active'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "unrelated, missing, retired and mismatched bindings refuse instead of listing",
+          "expected": "listed despite a retired return type"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-ambiguous",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "A type reached by a link needs one unambiguous read permission.",
+      "original": "if (found.size > 1) refuse('read.ambiguous', entityId);",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "owner choices without a planning flow list the same access",
+          "expected": "an ambiguous record line read was listed"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-putback-retired",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "A retired put-back draft never stands in for the required one.",
+      "original": "const putBack = drafts.filter((op) => op.lifecycle === 'active');",
+      "replacement": "const putBack = drafts;",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "unrelated, missing, retired and mismatched bindings refuse instead of listing",
+          "expected": "listed despite a retired put-back draft"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-putback-permission",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "The put-back draft must run under the take draft permission.",
+      "original": "if (target(putBack[0]!.permission) !== target(selected.permission))",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "unrelated, missing, retired and mismatched bindings refuse instead of listing",
+          "expected": "listed despite a put-back draft under another permission"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-settlement-views",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "List the settlement list reads the query gateway checks.",
+      "original": "view(read.slipQueryId, read.slipEntityId);",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "a settlement list read under its own permission is listed and decided",
+          "expected": "a distinct settlement list permission was omitted"
+        }
+      ]
+    },
+    {
+      "name": "staff-access-host-get",
+      "file": "packages/customization/src/published-stock-access.ts",
+      "claim": "Refuse record gets that need different read permissions, since the drafts read one the binding does not name.",
+      "original": "if (hostReads.size > 1) refuse('read.ambiguous', host);",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/published-stock-access.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-stock-access.test.ts",
+          "name": "a record get under its own permission is refused, not missed",
+          "expected": "a denied record get the drafts use was missed"
+        }
+      ]
+    }
+  ]
+}

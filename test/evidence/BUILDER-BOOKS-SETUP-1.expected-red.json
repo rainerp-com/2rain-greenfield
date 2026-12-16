@@ -1,0 +1,232 @@
+{
+  "version": 1,
+  "packet": "BUILDER-BOOKS-SETUP-1",
+  "entries": [
+    {
+      "name": "books-setup-stale-map",
+      "claim": "A map verified for another release never satisfies the published one; drop the release comparison and a stale map reads ready.",
+      "file": "packages/customization/src/published-posting-requirements.ts",
+      "original": "    facts !== null && !wrongCompany && facts.releaseId !== catalog.releaseId;\n",
+      "replacement": "    facts !== null && !wrongCompany && facts.releaseId !== catalog.releaseId && false;\n",
+      "test": {
+        "files": ["test/unit/published-posting-requirements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-posting-requirements.test.ts",
+          "name": "no map, a stale map and an undesignated route are missing setup, never ready",
+          "expected": "a map verified for another release satisfied the published one"
+        }
+      ]
+    },
+    {
+      "name": "books-setup-wrong-company",
+      "claim": "Facts for another company never satisfy a role; drop the company comparison and another company’s map reads ready.",
+      "file": "packages/customization/src/published-posting-requirements.ts",
+      "original": "  const wrongCompany = facts !== null && facts.companyId !== ask.companyId;\n",
+      "replacement": "  const wrongCompany = facts !== null && facts.companyId !== ask.companyId && false;\n",
+      "test": {
+        "files": ["test/unit/published-posting-requirements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-posting-requirements.test.ts",
+          "name": "another company never satisfies a role",
+          "expected": "another company's map satisfied this company"
+        }
+      ]
+    },
+    {
+      "name": "books-setup-account-company",
+      "claim": "An account row of another company is incompatible; read every row as this company’s and it satisfies the role.",
+      "file": "packages/customization/src/published-posting-requirements.ts",
+      "original": "  const own = rows.filter((a) => a.companyId === companyId);\n",
+      "replacement": "  const own = rows;\n",
+      "test": {
+        "files": ["test/unit/published-posting-requirements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-posting-requirements.test.ts",
+          "name": "another company never satisfies a role",
+          "expected": "another company's account satisfied this company"
+        }
+      ]
+    },
+    {
+      "name": "books-setup-route-enabled",
+      "claim": "The per-release document route designation is required; skip it and an unenabled receipt reads ready.",
+      "file": "packages/customization/src/published-posting-requirements.ts",
+      "original": "    derived.routed &&\n",
+      "replacement": "    false &&\n",
+      "test": {
+        "files": ["test/unit/published-posting-requirements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-posting-requirements.test.ts",
+          "name": "no map, a stale map and an undesignated route are missing setup, never ready",
+          "expected": "a receipt the company never enabled was ready"
+        }
+      ]
+    },
+    {
+      "name": "books-setup-shared-account",
+      "claim": "Distinct required accounts: one account cannot serve two roles; drop the check and it is accepted.",
+      "file": "packages/customization/src/published-posting-requirements.ts",
+      "original": "  if (shared) problems.push('shared');\n",
+      "replacement": "  if (false) problems.push('shared');\n",
+      "test": {
+        "files": ["test/unit/published-posting-requirements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-posting-requirements.test.ts",
+          "name": "a wrong, inactive, reversed or shared account is incompatible",
+          "expected": "one account served two required roles"
+        }
+      ]
+    },
+    {
+      "name": "books-setup-role-kind",
+      "claim": "A mapped account must carry the required ledger role; drop the check and an expense account serves as cost of sales.",
+      "file": "packages/customization/src/published-posting-requirements.ts",
+      "original": "    if (account.kindRoleId !== roleId) {\n",
+      "replacement": "    if (false) {\n",
+      "test": {
+        "files": ["test/unit/published-posting-requirements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-posting-requirements.test.ts",
+          "name": "a wrong, inactive, reversed or shared account is incompatible",
+          "expected": "an expense account served as cost of sales"
+        }
+      ]
+    },
+    {
+      "name": "books-setup-role-direction",
+      "claim": "A mapped account of the opposite normal balance is reported against its direction; drop it and swapped accounts lose that finding.",
+      "file": "packages/customization/src/published-posting-requirements.ts",
+      "original": "      if (side !== undefined && side !== NORMAL_SIDE[roleId])\n",
+      "replacement": "      if (side !== undefined && false)\n",
+      "test": {
+        "files": ["test/unit/published-posting-requirements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-posting-requirements.test.ts",
+          "name": "a wrong, inactive, reversed or shared account is incompatible",
+          "expected": "swapped accounts were accepted against their direction"
+        }
+      ]
+    },
+    {
+      "name": "books-setup-inactive-account",
+      "claim": "An inactive account never satisfies a role; drop the check and it reads ready.",
+      "file": "packages/customization/src/published-posting-requirements.ts",
+      "original": "    if (!account.active) problems.push('inactive');\n",
+      "replacement": "    if (false) problems.push('inactive');\n",
+      "test": {
+        "files": ["test/unit/published-posting-requirements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-posting-requirements.test.ts",
+          "name": "a wrong, inactive, reversed or shared account is incompatible",
+          "expected": "an inactive account was ready"
+        }
+      ]
+    },
+    {
+      "name": "books-setup-cost-of-sales",
+      "claim": "A moving-average issue or return needs cost of sales, as stock_enable_document_books requires; drop the slot and it is never asked for.",
+      "file": "packages/customization/src/published-posting-requirements.ts",
+      "original": "        { slot: 'costOfSales', postingSide: issue ? 'D' : 'C' },\n",
+      "replacement": "        \n",
+      "test": {
+        "files": ["test/unit/published-posting-requirements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-posting-requirements.test.ts",
+          "name": "the owner-built issue and its return also need cost of sales",
+          "expected": "the moving-average stock route lost a required account"
+        },
+        {
+          "file": "test/unit/published-posting-requirements.test.ts",
+          "name": "a wrong, inactive, reversed or shared account is incompatible",
+          "expected": "an expense account served as cost of sales"
+        }
+      ]
+    },
+    {
+      "name": "books-setup-quantity-only",
+      "claim": "A quantity-only stock binding is unsupported, not missing setup; drop the distinction and it is misreported.",
+      "file": "packages/customization/src/published-posting-requirements.ts",
+      "original": "  if (costing === 'quantityOnly')\n",
+      "replacement": "  if (false)\n",
+      "test": {
+        "files": ["test/unit/published-posting-requirements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-posting-requirements.test.ts",
+          "name": "unsupported operations and unavailable roles are not missing setup",
+          "expected": "a quantity-only receipt asked for accounts"
+        }
+      ]
+    },
+    {
+      "name": "books-setup-currency-unverified",
+      "claim": "An explicitly asked currency with no currency fact is unverified, never ready; drop the check and an unknown code such as ZZZ reads ready.",
+      "file": "packages/customization/src/published-posting-requirements.ts",
+      "original": "  if (ask.currency !== undefined && usable?.currencies === undefined)\n",
+      "replacement": "  if (ask.currency !== undefined && usable?.currencies === undefined && false)\n",
+      "test": {
+        "files": ["test/unit/published-posting-requirements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-posting-requirements.test.ts",
+          "name": "no map, a stale map and an undesignated route are missing setup, never ready",
+          "expected": "a currency asked for and never checked was ready"
+        }
+      ]
+    },
+    {
+      "name": "books-setup-neutral-transfer",
+      "claim": "A stockAccounting/v1 transfer records neutralTransfer without a journal (0164) and is unsupported; drop that and it is misreported as an unmapped counter.",
+      "file": "packages/customization/src/published-posting-requirements.ts",
+      "original": "  if (b.effect === 'transfer')\n",
+      "replacement": "  if (false)\n",
+      "test": {
+        "files": ["test/unit/published-posting-requirements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-posting-requirements.test.ts",
+          "name": "a legacy stock binding names its own roles; a counter no setup maps is unavailable",
+          "expected": "a neutral transfer, which posts no journal, asked for accounts"
+        }
+      ]
+    },
+    {
+      "name": "books-setup-return-currency",
+      "claim": "A return mirrors its original issue’s frozen cost currency (0169); point it at the current moving-average currency and the guidance is wrong.",
+      "file": "packages/customization/src/published-posting-requirements.ts",
+      "original": "          : 'the frozen cost currency of the original issue this return mirrors',\n",
+      "replacement": "          : 'the moving-average cost currency of each item at the posting instant',\n",
+      "test": {
+        "files": ["test/unit/published-posting-requirements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-posting-requirements.test.ts",
+          "name": "the owner-built issue and its return also need cost of sales",
+          "expected": "a return was told to read the current moving-average currency"
+        }
+      ]
+    }
+  ]
+}

@@ -138,19 +138,14 @@ function counterpartyEntity(
   )?.targetEntity.targetId;
 }
 
-/**
- * Customer credits a refund can draw on: issued receivable credit-side types
- * you built that post (their issue already credited the receivable control),
- * at money scale, whose record type and customer type the author can read.
- */
-export function customerCreditRefundTargets(
-  authored: unknown,
-  readable: readonly StaffLineReference[],
-): CustomerCreditChoice[] {
+// Use one eligibility rule for selecting the pickers to check and for
+// constructing the choices after those live reads. Labels may collide,
+// so disambiguation must wait until unreadable sources are excluded.
+function refundSources(authored: unknown) {
   const found = bound(authored);
   if (!found) return [];
   const { model, binding } = found;
-  const choices: CustomerCreditChoice[] = [];
+  const sources: { credit: string; customer: string }[] = [];
   for (const op of binding.operations.values()) {
     if (
       op.bindingVersion !== 'openItem.issue/v1' &&
@@ -162,8 +157,38 @@ export function customerCreditRefundTargets(
     if (item.side !== 'credit') continue;
     if (!item.posting) continue;
     if (!isTenantId(item.entityId) || item.scale !== 2) continue;
-    const credit = readable.find((r) => r.target === item.entityId);
     const customer = counterpartyEntity(model, item);
+    if (customer) sources.push({ credit: item.entityId, customer });
+  }
+  return sources;
+}
+
+/** Candidate picker metadata only. The caller still checks every query. */
+export function refundReferenceTargets(authored: unknown) {
+  const needed = new Set(
+    refundSources(authored).flatMap(({ credit, customer }) => [
+      credit,
+      customer,
+    ]),
+  );
+  if (!needed.size) return [];
+  return staffLineReferenceTargets(authored).filter(({ target }) =>
+    needed.has(target),
+  );
+}
+
+/**
+ * Customer credits a refund can draw on: issued receivable credit-side types
+ * you built that post (their issue already credited the receivable control),
+ * at money scale, whose record type and customer type the author can read.
+ */
+export function customerCreditRefundTargets(
+  authored: unknown,
+  readable: readonly StaffLineReference[],
+): CustomerCreditChoice[] {
+  const choices: CustomerCreditChoice[] = [];
+  for (const { credit: id, customer } of refundSources(authored)) {
+    const credit = readable.find((r) => r.target === id);
     const party = readable.find((r) => r.target === customer);
     if (!credit || !party) continue;
     choices.push({

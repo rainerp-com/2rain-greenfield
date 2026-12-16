@@ -60,6 +60,8 @@ import {
   type ChangeSetSelectionKind,
   type DrafterKindName,
 } from './ai-draft-kinds.js';
+import { canonicalAuthoredProjection } from '@north-star/canonical-model';
+import { catalogDefinition } from './document-generation-draft.js';
 import { customerCreditRefundPreview } from './customer-credit-refund.js';
 import type { StaffLineReference } from '../../canonical-model/src/record-members.js';
 import {
@@ -2088,8 +2090,10 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       );
     const { kind: _kind, ...request } = selection;
     void _kind;
+    // The provider reads a normalized release. Like the form, apply the
+    // generated members to its editable definition, without compiled pins.
     const preview = customerCreditRefundPreview(
-      context.definition,
+      canonicalAuthoredProjection(catalogDefinition(context.definition)),
       context.refundReadable,
       request,
     );

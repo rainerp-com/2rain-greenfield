@@ -1,4 +1,4 @@
-// postgres-suite: postgres-composed-advancement
+// postgres-suite: postgres-104 (estimate 271 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';

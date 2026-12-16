@@ -193,7 +193,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button class="secondary-action bulk-ready" type="reset">': 1,
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
     anchored: 3,
-    '<button type="submit">': 12, // Includes receipt, expense and charge previews, Save draft and Send for review.
+    '<button type="submit">': 15, // Includes separate refund preview, draft and review controls.
     '<button class="secondary-action" type="submit">': 1,
     '<button type="button" data-documents-more hidden>': 1,
     '<button type="button">': 1,
@@ -299,6 +299,17 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
   const registry = readFileSync(
     resolve('apps/web/src/component-registry.ts'),
     'utf8',
+  );
+  const refund = registry.slice(
+    registry.indexOf('function refundForm('),
+    registry.indexOf('function renderFieldPreview('),
+  );
+  assert.deepEqual(
+    [...refund.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
+      (match) => match[1],
+    ),
+    ['Preview refund', 'Save draft', 'Send for review'],
+    'the Builder must list three distinct refund decisions',
   );
   assert.match(
     registry,
