@@ -383,7 +383,10 @@ export async function settleRefund(
         invoke(
           await allocate(randomUUID(), '30', neighbourRow.revision, nearby),
         ),
-      new RegExp(application + '_create', 'u'),
+      {
+        code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+        message: 'openItem.recordMissing',
+      },
       'a neighbouring receipt paid the refund',
     );
     await check('50', 'open', '30', 'open', 0);
