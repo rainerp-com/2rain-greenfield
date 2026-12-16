@@ -77,6 +77,14 @@ export interface OpenItemApplicationDeclaration {
    * transaction. One grant per leg, one journal entry, one application.
    */
   readonly issueWithApplication?: { readonly operationId: string } | undefined;
+  /**
+   * OPEN-ITEM-TARGET-CONTRACT-1 (opt-in): the target type's own issue
+   * operation becomes one person-confirmed operation that issues the target
+   * and applies one named, already posted source to it for the target's
+   * whole total, in the same transaction (`openItem.issueApply/v2`). It
+   * replaces the target's issue, so the target is never posted alone.
+   */
+  readonly targetIssue?: { readonly operationId: string } | undefined;
 }
 
 export function postingCounterRole(id: z.ZodType<string>) {
@@ -161,6 +169,7 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
       issueWithApplication: z
         .strictObject({ operationId: canonicalId })
         .optional(),
+      targetIssue: z.strictObject({ operationId: canonicalId }).optional(),
     },
   );
   return {

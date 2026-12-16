@@ -16,7 +16,9 @@ import {
   CARRY_IN_OPERATION_READER,
   declaresCarryIn,
   declaresIssueApplyContract,
+  declaresTargetIssue,
   ISSUE_APPLY_OPERATION_READER,
+  TARGET_ISSUE_OPERATION_READER,
   openItemPostingReaderFloors,
 } from './open-item.js';
 import {
@@ -204,6 +206,10 @@ export function postingOperationReaderFloors(
   // application or post a declared stock line to expense.
   if (declaresIssueApplyContract(revision))
     declared.push(ISSUE_APPLY_OPERATION_READER);
+  // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
+  // target without applying its source.
+  if (declaresTargetIssue(revision))
+    declared.push(TARGET_ISSUE_OPERATION_READER);
   // OO-2a: a runtime below rung 115 does not know the carry-in binding.
   if (declaresCarryIn(revision)) declared.push(CARRY_IN_OPERATION_READER);
   // P2P-2: a runtime below rung 112 cannot read a chained cap or reduce link.
