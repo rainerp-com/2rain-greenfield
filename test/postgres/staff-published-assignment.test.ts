@@ -14,7 +14,7 @@ import {
   type BrowserStaffFixture,
 } from '../helpers/staff-browser-fixture.js';
 import { planningSession } from '../helpers/staff-planning-session.js';
-import { field } from '../helpers/staff-preview-client.js';
+import { createMaterial, field } from '../helpers/staff-preview-client.js';
 import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
@@ -132,7 +132,8 @@ async function publishStockAction(f: BrowserStaffFixture) {
     number: 'C-01',
     name: 'Customer A',
   });
-  return { stock, live, owner: session.actor.principalId, customer };
+  const item = await createMaterial(f, handle);
+  return { stock, live, owner: session.actor.principalId, customer, item };
 }
 
 test('a signed-in owner without grant authority cannot assign the role that covers a published stock action', async () => {
@@ -157,7 +158,8 @@ test('a signed-in owner without grant authority cannot assign the role that cove
         await enroll(ownerPage, f, f.invitation);
         await signIn(ownerPage, f);
 
-        const { stock, live, owner, customer } = await publishStockAction(f);
+        const { stock, live, owner, customer, item } =
+          await publishStockAction(f);
         const issuePair = [stock.issuePermissionId, stock.slipEntityId];
         const admin = (
           await pool.query<{
@@ -379,13 +381,14 @@ test('a signed-in owner without grant authority cannot assign the role that cove
           operationId: ns + 'operation.' + order + '_create',
           pinnedReleaseId: live.release,
         };
-        assert.deepEqual(await stored(), []);
+        // Compare with all existing rows, including any already archived.
+        const baseline = await stored();
         await assert.rejects(
           createOrder(),
           denied,
           'the member created an order before assignment',
         );
-        assert.deepEqual(await stored(), []);
+        assert.deepEqual(await stored(), baseline);
 
         // The owner decides on the decisions page and confirms with the
         // owner's passkey; the verifier login then applies the proof.
@@ -464,12 +467,14 @@ test('a signed-in owner without grant authority cannot assign the role that cove
           );
 
           const assigned = await createOrder();
-          const expected = [
-            { record_id: assigned, revision: '1', legal_entity_id: f.company },
-          ];
+          const expected = (revision: string) =>
+            [
+              ...baseline,
+              { record_id: assigned, revision, legal_entity_id: f.company },
+            ].sort((a, b) => a.record_id.localeCompare(b.record_id));
           assert.deepEqual(
             await stored(),
-            expected,
+            expected('1'),
             'the assigned member left no stored order',
           );
           const readBack = await signedIn.entry.run({}, (view) => {
@@ -495,6 +500,39 @@ test('a signed-in owner without grant authority cannot assign the role that cove
             [[assigned, 1, 'Assigned order']],
           );
 
+          // The member adds a product and opens the order before revocation.
+          const line = await memberCommands.create(
+            order + '_lines',
+            { description: 'Six pieces', line_number: '1', requested: '6' },
+            { parent: assigned, product: item },
+          );
+          await memberCommands.invoke(order + '_action_open', {
+            recordId: assigned,
+            expectedRevision: 1,
+          });
+          assert.deepEqual(await stored(), expected('2'));
+          const lines = entity + '_lines';
+          const link = (name: string) =>
+            physicalNameFor(
+              'column',
+              ns + 'relation.' + order + '_lines_' + name + '/target-record-id',
+            );
+          const amount = physicalNameFor(
+            'column',
+            ns + 'field.' + order + '_lines_requested',
+          );
+          assert.deepEqual(
+            (
+              await pool.query(
+                `SELECT ${link('parent')} AS parent, ${link('product')} AS product, trim_scale(${amount})::text AS requested
+             FROM north_star_module.${physicalNameFor('table', lines)}
+             WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4 AND archived_at IS NULL`,
+                [tenantId, environmentId, f.company, line],
+              )
+            ).rows,
+            [{ parent: assigned, product: item, requested: '6' }],
+          );
+
           const revoked = await decide(() => fill('revoke'));
           assert.deepEqual(await available(), ['eligible', 'eligible']);
           await verify(revoked);
@@ -516,7 +554,7 @@ test('a signed-in owner without grant authority cannot assign the role that cove
           );
           assert.deepEqual(
             await stored(),
-            expected,
+            expected('2'),
             'a denied write changed the stored orders',
           );
         } finally {
