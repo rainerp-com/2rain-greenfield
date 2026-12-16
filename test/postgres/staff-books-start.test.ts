@@ -116,7 +116,7 @@ test('a signed-in bookkeeper can start books and create stock accounts only with
         expectedRevision: revision,
         arguments: {
           date: '2026-01-01',
-          expectedPrior: before.companies[0]?.start ?? null,
+          expectedPrior: before.company.companies[0]?.start ?? null,
         },
       });
       assert.match(
