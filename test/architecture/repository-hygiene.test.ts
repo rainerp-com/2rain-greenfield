@@ -159,6 +159,7 @@ const suiteDefinitions = [
       'test/unit/purchasing-definition.test.ts',
       'test/unit/query-catalog-memo.test.ts',
       'test/unit/reader-rung-registry.test.ts',
+      'test/unit/receipt-issue-reversal.test.ts',
       'test/unit/receipt-issue-stage.test.ts',
       'test/unit/record-import-csv.test.ts',
       'test/unit/record-import-task.test.ts',

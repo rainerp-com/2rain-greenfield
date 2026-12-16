@@ -200,6 +200,7 @@ export const reachabilityProducers = [
     'test/unit/time-totals.test.ts',
     'test/unit/match-clearing.test.ts',
     'test/unit/receipt-issue-stage.test.ts',
+    'test/unit/receipt-issue-reversal.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
