@@ -106,3 +106,55 @@ Known knock-on outside this lane's files: `test/postgres/staff-stored-charge.tes
 ("a configured payable cannot expense a linked receipt…", ~line 353) uses an exact full
 bill and asserts `stockLineExpense`; with 0181 it plans the clearing instead and needs
 its assertion updated by the file's owner.
+
+## BILL-CLAIM-ISSUE-EXACT-1: fixes for the Astra BLOCK on eb20e7994 (2026-12-16)
+
+1. **Supplier and order match on the live route.** `bill_issue_exact_terms` reads the
+   active release's installed definition, and only when the caller's binding and storage
+   are that release's. It takes from that definition the published `receiptComparison`
+   (the supplier relation on the order), the receipt line's one matched progress link
+   (origin order line, item references and units), and the bill line's one reference to
+   the order line. `bill_issue_exact_review` then checks each line against the saved
+   records:
+   - the receipt line has exactly one live origin;
+   - the order's supplier is the bill's supplier;
+   - the bill line names that order line;
+   - the item matches on the receipt line and the order line;
+   - the unit matches on the bill, receipt and order lines.
+
+   Anything missing, ambiguous or mismatched returns no claims, so the ACCT-DOC-CORE
+   stock expense refusal applies unchanged. The post wrapper share-locks the compared
+   rows (bill lines, order lines, orders, receipt lines), then the receipts, then
+   rebuilds the claims. The claims carry supplier, order, order line, receipt line and
+   unit, so a change after approval no longer matches the confirmed digest.
+   - **Narrow residue:** the bill line's unit column is found by the published charge
+     column name (`chargeColumns.unit`), as `editable-charge.ts` does. No declaration
+     names it. The next safe change is to declare the unit field beside `quantityFieldId`
+     in `stockLines`.
+   - **Price:** exactness is to the receipt's own cost (`deliveryCostElseOrder`), so the
+     order's unit price is not compared.
+2. **Claims stay internal.** The plan returned to the runtime shows ledger legs only.
+   The claims are in the `postingDigest` input but not in its output. The post settles
+   from its own locked facts.
+3. **Controls.**
+   - An owner-only review returns the first guard that refuses. The test asserts the
+     guard per bill after chart setup:
+     - partial quantity: the 2-unit bill at 8, and a 2-unit bill at the full 20;
+     - line share: the swapped bill;
+     - supplier: another supplier's bill.
+   - The digest mutant changes only the digest input.
+   - A new mutant puts the claims back into the returned plan.
+4. **Rollback.** A test-only `AFTER INSERT` statement trigger on the settlements raises
+   inside the live confirmed issue and is dropped afterwards. Nothing is left behind:
+   the grant is unconsumed, the bill is still a draft at revision 1, and there are no
+   settlements, journal, claim or disposition. The success that follows uses a fresh
+   confirmation.
+5. **Void: not proved live.** The released void's staff confirmation is refused before
+   execution (OPERATION_CONFIRMATION_STALE) and mints no open-item approval grant. So
+   `billClaim.voidUnavailable` in `platform.open_item_post` cannot be reached without
+   fabricating a grant, which this lane does not do. The test pins that no void grant
+   exists and that the books do not move.
+
+Knock-on: `staff-stored-charge.test.ts` `wrongBill` (supplier B on supplier A's receipt)
+is now refused with `billClaim.supplierMismatch` in the internal review, and with the
+stock expense refusal at the route.

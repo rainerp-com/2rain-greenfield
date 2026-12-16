@@ -1,24 +1,134 @@
 -- BILL-CLAIM-ISSUE-EXACT-1: the approved issue of an exact, full-quantity,
 -- untaxed stock bill clears its receipts. One plan for preview and post; one
--- claim per issue grant; one writer call. Price or tax variance, partial
--- quantity, mixed or charge lines and a held receipt stay refused by the
--- ACCT-DOC-CORE stock expense guard, unchanged. Void of a claimed bill refuses
+-- claim per issue grant; one writer call. The bill must match its receipts
+-- under the release's installed receipt comparison: supplier, order line,
+-- item and unit. Price or tax variance, partial quantity, mixed or charge
+-- lines, a mismatched or undeclared comparison and a held receipt stay
+-- refused by the ACCT-DOC-CORE stock expense guard, unchanged. Void of a claimed bill refuses
 -- until BC-2 adds the void claim.
 --
 -- The three existing functions are moved, not replaced: each moved body still
 -- runs on every path, so its guards and their controls stay live. A wrapper
 -- takes the old name and only adds the claim.
 
--- 1. The receipt claims an exact bill makes, from the saved lines only. NULL
--- means "not this route": the caller's plan then refuses or posts as before.
-CREATE FUNCTION north_star_internal.bill_issue_exact_claims(
+-- 1. The installed receipt comparison (BILL-CLAIM §10). Every role comes from
+-- the active release's own definition and storage, and only when the caller's
+-- binding and storage are that release's: the published receipt comparison
+-- (supplier on the order), the receipt's one matched progress link (origin
+-- order line, item references, units) and the bill line's one reference to
+-- the order line. Anything missing or ambiguous is NULL: "not this route".
+CREATE FUNCTION north_star_internal.bill_issue_storage_table(storage jsonb, entity text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT x->>'physicalTableName' FROM jsonb_array_elements(storage->'entities') x
+  WHERE x->>'entityId'=entity AND x ? 'legalEntity' $$;
+CREATE FUNCTION north_star_internal.bill_issue_storage_relation(storage jsonb, relation text, source text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT x#>>'{relationColumn,physicalName}' FROM jsonb_array_elements(storage->'relations') x
+  WHERE x->>'relationId'=relation AND x->>'sourceEntityId'=source $$;
+CREATE FUNCTION north_star_internal.bill_issue_storage_field(storage jsonb, entity text, field text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT c->>'physicalName' FROM jsonb_array_elements(storage->'entities') x, jsonb_array_elements(x->'columns') c
+  WHERE x->>'entityId'=entity AND x ? 'legalEntity' AND c->>'canonicalFieldId'=field $$;
+REVOKE ALL ON FUNCTION north_star_internal.bill_issue_storage_table(jsonb,text),
+  north_star_internal.bill_issue_storage_relation(jsonb,text,text),
+  north_star_internal.bill_issue_storage_field(jsonb,text,text)
+  FROM PUBLIC,north_star_runtime,north_star_module_runtime;
+
+CREATE FUNCTION north_star_internal.bill_issue_exact_terms(binding jsonb, storage jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE
+  t uuid:=north_star_internal.trusted_tenant_id();
+  e uuid:=north_star_internal.trusted_environment_id();
+  stock jsonb:=binding#>'{item,posting,counterRole,stockLines}';
+  bill text:=binding#>>'{item,entityId}'; bill_line text:=binding#>>'{item,lines,entityId}';
+  released uuid; def jsonb; posting jsonb; link jsonb; measure jsonb;
+  receipt_line text; order_line text; order_head text; party text; bill_order text; terms jsonb; BEGIN
+  IF stock IS NULL OR bill_line IS NULL THEN RETURN NULL; END IF;
+  SELECT p.release_id,convert_from(v.desired_state,'UTF8')::jsonb INTO released,def
+    FROM platform.active_release_pointers p
+    JOIN platform.tenant_releases r ON (r.tenant_id,r.environment_id,r.release_id)=(p.tenant_id,p.environment_id,p.release_id)
+    JOIN platform.app_package_revisions v ON (v.tenant_id,v.revision_id)=(r.tenant_id,r.app_package_revision_id)
+    WHERE (p.tenant_id,p.environment_id)=(t,e);
+  IF def->>'languageVersion' IS DISTINCT FROM 'v6'
+     OR NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
+          'northstar.compiler:projection-family.operation-catalog')->'operations') op
+        WHERE op->>'lifecycle'='active' AND binding IN (op->'openItem',op#>'{openItem,issue}'))
+     OR north_star_internal.ledger_release_projection(released,
+          'northstar.compiler:projection-family.storage-target') IS DISTINCT FROM storage THEN
+    RETURN NULL; END IF;
+  SELECT p INTO posting FROM jsonb_array_elements(def->'openItemPostings') p
+    WHERE p->>'openItemEntityId'=bill AND p->>'id'=binding#>>'{item,posting,id}';
+  IF posting->'receiptComparison' IS NULL
+     OR (posting#>>'{counterRole,stockLines,receiptLink}',posting#>>'{counterRole,stockLines,itemFieldId}',
+         posting#>>'{counterRole,stockLines,quantityFieldId}')
+        IS DISTINCT FROM (stock->>'receiptLink',stock->>'itemFieldId',stock->>'quantityFieldId') THEN
+    RETURN NULL; END IF;
+  SELECT r#>>'{targetEntity,targetId}' INTO receipt_line FROM jsonb_array_elements(def->'relations') r
+    WHERE r->>'relationId'=stock->>'receiptLink' AND r#>>'{sourceEntity,targetId}'=bill_line;
+  IF (SELECT count(*) FROM jsonb_array_elements(def->'progressLinks') l WHERE l->>'targetLineType'=receipt_line)<>1 THEN
+    RETURN NULL; END IF;
+  SELECT l INTO link FROM jsonb_array_elements(def->'progressLinks') l WHERE l->>'targetLineType'=receipt_line;
+  SELECT m INTO measure FROM jsonb_array_elements(def->'progressMeasures') m WHERE m->>'id'=link->>'measureId';
+  IF NOT link ? 'referenceMatch' OR link ? 'kind' OR measure#>>'{cap,kind}' IS DISTINCT FROM 'storedField' THEN
+    RETURN NULL; END IF;
+  order_line:=measure->>'sourceLineType';
+  SELECT r#>>'{targetEntity,targetId}' INTO order_head FROM jsonb_array_elements(def->'relations') r
+    WHERE r->>'relationId'=measure->>'sourceParentRelation' AND r#>>'{sourceEntity,targetId}'=order_line
+      AND r->>'ownership'='parentScopedChild';
+  SELECT r#>>'{targetEntity,targetId}' INTO party FROM jsonb_array_elements(def->'relations') r
+    WHERE r->>'relationId'=binding#>>'{item,counterpartyRelationId}' AND r#>>'{sourceEntity,targetId}'=bill
+      AND r->>'ownership'='reference';
+  -- The supplier on the order is the published comparison's, never inferred.
+  IF party IS NULL OR NOT EXISTS (SELECT FROM jsonb_array_elements(def->'relations') r
+      WHERE r->>'relationId'=posting#>>'{receiptComparison,orderAccountRelationId}'
+        AND r#>>'{sourceEntity,targetId}'=order_head AND r#>>'{targetEntity,targetId}'=party
+        AND r->>'lifecycle'='active' AND r->>'required'='true' AND r->>'ownership'='reference'
+        AND r->>'cardinality'='manyToOne') THEN
+    RETURN NULL; END IF;
+  -- The bill line names its order line through exactly one reference.
+  IF (SELECT count(*) FROM jsonb_array_elements(def->'relations') r
+      WHERE r#>>'{sourceEntity,targetId}'=bill_line AND r#>>'{targetEntity,targetId}'=order_line
+        AND r->>'lifecycle'='active' AND r->>'ownership'='reference')<>1 THEN
+    RETURN NULL; END IF;
+  SELECT r->>'relationId' INTO bill_order FROM jsonb_array_elements(def->'relations') r
+    WHERE r#>>'{sourceEntity,targetId}'=bill_line AND r#>>'{targetEntity,targetId}'=order_line
+      AND r->>'lifecycle'='active' AND r->>'ownership'='reference' AND r->>'required'='true'
+      AND r->>'cardinality'='manyToOne';
+  terms:=jsonb_build_object('measureId',measure->>'id','linkId',link->>'id',
+    'billTable',north_star_internal.bill_issue_storage_table(storage,bill),
+    'billParty',north_star_internal.bill_issue_storage_relation(storage,binding#>>'{item,counterpartyRelationId}',bill),
+    'lineTable',north_star_internal.bill_issue_storage_table(storage,bill_line),
+    'lineParent',north_star_internal.bill_issue_storage_relation(storage,binding#>>'{item,lines,relationId}',bill_line),
+    'lineOrder',north_star_internal.bill_issue_storage_relation(storage,bill_order,bill_line),
+    -- The bill's unit is the published charge column (editable-charge.ts
+    -- chargeColumns.unit), as the stored comparison reads it.
+    'lineUnit',north_star_internal.bill_issue_storage_field(storage,bill_line,replace(bill_line,':entity.',':field.')||'_unit'),
+    'receiptTable',north_star_internal.bill_issue_storage_table(storage,receipt_line),
+    'receiptOrigin',north_star_internal.bill_issue_storage_relation(storage,link->>'sourceRelation',receipt_line),
+    'receiptItem',north_star_internal.bill_issue_storage_relation(storage,link#>>'{referenceMatch,targetReference}',receipt_line),
+    'receiptUnit',north_star_internal.bill_issue_storage_field(storage,receipt_line,link->>'unitField'),
+    'orderLineTable',north_star_internal.bill_issue_storage_table(storage,order_line),
+    'orderLineParent',north_star_internal.bill_issue_storage_relation(storage,measure->>'sourceParentRelation',order_line),
+    'orderLineItem',north_star_internal.bill_issue_storage_relation(storage,link#>>'{referenceMatch,sourceReference}',order_line),
+    'orderLineUnit',north_star_internal.bill_issue_storage_field(storage,order_line,measure->>'unitField'),
+    'orderTable',north_star_internal.bill_issue_storage_table(storage,order_head),
+    'orderParty',north_star_internal.bill_issue_storage_relation(storage,posting#>>'{receiptComparison,orderAccountRelationId}',order_head));
+  IF EXISTS (SELECT FROM jsonb_each(terms) x WHERE jsonb_typeof(x.value)<>'string') THEN RETURN NULL; END IF;
+  RETURN terms; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.bill_issue_exact_terms(jsonb,jsonb)
+  FROM PUBLIC,north_star_runtime,north_star_module_runtime;
+
+-- 2. The receipt claims an exact bill makes, from the saved lines only, with
+-- the first guard that refuses. Owner-only: it names receipts and balances.
+CREATE FUNCTION north_star_internal.bill_issue_exact_review(
   binding jsonb, storage jsonb, item_id uuid, company uuid, facts jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE
   t uuid:=north_star_internal.trusted_tenant_id();
   e uuid:=north_star_internal.trusted_environment_id();
   stock jsonb:=binding#>'{item,posting,counterRole,stockLines}';
-  child jsonb; receipt_type text; quantity_column text; parent_column text;
+  child jsonb; receipt_type text; quantity_column text; parent_column text; terms jsonb;
+  supplier text; matched jsonb; hit jsonb;
   quantities jsonb; cur text:=facts->>'currency'; scale smallint;
   saved jsonb; claims jsonb:='[]'; grp record; share record; BEGIN
   IF binding->>'bindingVersion' IS DISTINCT FROM 'openItem.issue/v2'
@@ -32,7 +142,57 @@ DECLARE
      OR EXISTS (SELECT FROM jsonb_array_elements(facts->'lines') l
        WHERE l->>'lineId' IS NULL OR l->>'receipt' IS NULL OR l->>'item' IS NULL
           OR NOT north_star_internal.open_item_stock_line(company,l)) THEN
-    RETURN NULL; END IF;
+    RETURN jsonb_build_object('refused','billClaim.notStockRoute'); END IF;
+  terms:=north_star_internal.bill_issue_exact_terms(binding,storage);
+  IF terms IS NULL THEN RETURN jsonb_build_object('refused','billClaim.matchUndeclared'); END IF;
+
+  -- The receipt comparison, read from the saved records: each receipt line's
+  -- one live origin is the order line the bill line names, on an order from
+  -- the bill's supplier, for the same item, in the same unit.
+  EXECUTE format('SELECT %I::text FROM north_star_module.%I
+    WHERE (tenant_id,environment_id,record_id,legal_entity_id)=($1,$2,$3,$4) AND archived_at IS NULL',
+    terms->>'billParty',terms->>'billTable') INTO supplier USING t,e,item_id,company;
+  EXECUTE format('SELECT jsonb_agg(jsonb_build_object(''id'',l->>''lineId'',''item'',l->>''item'',
+      ''receipt'',l->>''receipt'',''origins'',coalesce(a.n,0),''orderId'',a.parent,''orderLineId'',a.line,
+      ''billOrder'',bl.%2$I::text,''billUnit'',bl.%3$I::text,
+      ''receiptOrigin'',rl.%6$I::text,''receiptItem'',rl.%7$I::text,''receiptUnit'',rl.%8$I::text,
+      ''orderLineParent'',ol.%10$I::text,''orderItem'',ol.%11$I::text,''orderUnit'',ol.%12$I::text,
+      ''orderSupplier'',o.%14$I::text) ORDER BY l->>''lineId'')
+    FROM jsonb_array_elements($4) l
+    LEFT JOIN north_star_module.%1$I bl
+      ON (bl.tenant_id,bl.environment_id,bl.record_id,bl.legal_entity_id,bl.%4$I)=($1,$2,(l->>''lineId'')::uuid,$3,$5)
+        AND bl.archived_at IS NULL
+    LEFT JOIN LATERAL (SELECT count(*) OVER () AS n,a.source_parent_id AS parent,a.source_line_id AS line
+      FROM platform.progress_allocations a
+      WHERE (a.tenant_id,a.environment_id,a.company_id,a.measure_id,a.link_id,a.target_line_id)=
+            ($1,$2,$3,$6,$7,(l->>''receipt'')::uuid)
+        AND a.compensates IS NULL AND NOT a.reduces
+        AND NOT EXISTS (SELECT FROM platform.progress_allocations u WHERE u.compensates=a.allocation_id)
+      LIMIT 1) a ON true
+    LEFT JOIN north_star_module.%5$I rl
+      ON (rl.tenant_id,rl.environment_id,rl.record_id,rl.legal_entity_id)=($1,$2,(l->>''receipt'')::uuid,$3)
+        AND rl.archived_at IS NULL
+    LEFT JOIN north_star_module.%9$I ol
+      ON (ol.tenant_id,ol.environment_id,ol.record_id,ol.legal_entity_id)=($1,$2,a.line,$3) AND ol.archived_at IS NULL
+    LEFT JOIN north_star_module.%13$I o
+      ON (o.tenant_id,o.environment_id,o.record_id,o.legal_entity_id)=($1,$2,a.parent,$3) AND o.archived_at IS NULL',
+    terms->>'lineTable',terms->>'lineOrder',terms->>'lineUnit',terms->>'lineParent',
+    terms->>'receiptTable',terms->>'receiptOrigin',terms->>'receiptItem',terms->>'receiptUnit',
+    terms->>'orderLineTable',terms->>'orderLineParent',terms->>'orderLineItem',terms->>'orderLineUnit',
+    terms->>'orderTable',terms->>'orderParty')
+    INTO matched USING t,e,company,facts->'lines',item_id,terms->>'measureId',terms->>'linkId';
+  FOR hit IN SELECT x FROM jsonb_array_elements(matched) x LOOP
+    IF (hit->>'origins')::int<>1 THEN RETURN jsonb_build_object('refused','billClaim.originAmbiguous'); END IF;
+    IF supplier IS NULL OR hit->>'orderSupplier' IS DISTINCT FROM supplier THEN
+      RETURN jsonb_build_object('refused','billClaim.supplierMismatch'); END IF;
+    IF (hit->>'billOrder',hit->>'receiptOrigin',hit->>'orderLineParent')
+       IS DISTINCT FROM (hit->>'orderLineId',hit->>'orderLineId',hit->>'orderId') THEN
+      RETURN jsonb_build_object('refused','billClaim.orderLineMismatch'); END IF;
+    IF (hit->>'receiptItem',hit->>'orderItem') IS DISTINCT FROM (hit->>'item',hit->>'item') THEN
+      RETURN jsonb_build_object('refused','billClaim.itemMismatch'); END IF;
+    IF hit->>'billUnit' IS NULL OR (hit->>'receiptUnit',hit->>'orderUnit') IS DISTINCT FROM (hit->>'billUnit',hit->>'billUnit') THEN
+      RETURN jsonb_build_object('refused','billClaim.unitMismatch'); END IF; END LOOP;
+
   SELECT c INTO child FROM jsonb_array_elements(storage->'entities') c
     WHERE c->>'entityId'=binding#>>'{item,lines,entityId}' AND c ? 'legalEntity';
   SELECT f->>'physicalName' INTO quantity_column FROM jsonb_array_elements(child->'columns') f
@@ -44,7 +204,7 @@ DECLARE
     WHERE r->>'relationId'=stock->>'receiptLink' AND r->>'sourceEntityId'=child->>'entityId';
   SELECT c.minor_unit INTO scale FROM platform.ledger_currencies c WHERE c.currency_code=cur;
   IF quantity_column IS NULL OR parent_column IS NULL OR receipt_type IS NULL OR scale IS NULL THEN
-    RETURN NULL; END IF;
+    RETURN jsonb_build_object('refused','billClaim.matchUndeclared'); END IF;
   EXECUTE format('SELECT jsonb_object_agg(record_id,trim_scale(%I::numeric)::text)
     FROM north_star_module.%I WHERE (tenant_id,environment_id,%I,legal_entity_id)=($1,$2,$3,$4)
       AND archived_at IS NULL',quantity_column,child->>'physicalTableName',parent_column)
@@ -68,7 +228,7 @@ DECLARE
       WHERE (s->>'credits')::int<>1 OR s->>'quantity' IS NULL
         OR s->>'quantity' !~ '^(0|[1-9][0-9]{0,19})([.][0-9]{1,18})?$' OR (s->>'quantity')::numeric<=0
         OR (s->>'cents')::bigint<=0) THEN
-    RETURN NULL; END IF;
+    RETURN jsonb_build_object('refused','billClaim.receiptCredit'); END IF;
 
   -- Held-free, full quantity: each receipt is unretired and this bill takes
   -- all of what is still open on it, at exactly its share of the cost.
@@ -93,25 +253,56 @@ DECLARE
           WHERE (undo.tenant_id,undo.environment_id,undo.company_id,undo.reversal_of)=(t,e,company,s.settlement_id))
     ) used
     ORDER BY r.movement_id LOOP
-    IF grp.retired OR grp.open_quantity<=0 OR grp.open_minor<=0
-       OR grp.billed<>grp.open_quantity OR grp.cents<>grp.open_minor THEN
-      RETURN NULL; END IF;
+    IF grp.retired OR grp.open_quantity<=0 OR grp.open_minor<=0 THEN
+      RETURN jsonb_build_object('refused','billClaim.receiptClosed'); END IF;
+    IF grp.billed<>grp.open_quantity THEN
+      RETURN jsonb_build_object('refused','billClaim.partialQuantity'); END IF;
+    IF grp.cents<>grp.open_minor THEN
+      RETURN jsonb_build_object('refused','billClaim.partialCost'); END IF;
     FOR share IN SELECT * FROM north_star_internal.bill_clearing_relief(grp.open_quantity,grp.open_minor,grp.items) LOOP
       IF share.clearing_minor IS DISTINCT FROM (SELECT (s->>'cents')::bigint FROM jsonb_array_elements(saved) s
           WHERE s->>'id'=share.bill_line_id::text) THEN
-        RETURN NULL; END IF;
+        RETURN jsonb_build_object('refused','billClaim.lineShare'); END IF;
+      SELECT x INTO hit FROM jsonb_array_elements(matched) x WHERE x->>'id'=share.bill_line_id::text;
       claims:=claims || jsonb_build_array(jsonb_build_object(
         'lineId',share.bill_line_id,'movementId',grp.movement_id,
         'quantity',(SELECT s->>'quantity' FROM jsonb_array_elements(saved) s WHERE s->>'id'=share.bill_line_id::text),
         'clearingMinor',share.clearing_minor::text,'clearingAccountId',grp.clearing_account_id,
         'originalEntryId',grp.original_entry_id,'originalLine',grp.original_line_number,
-        'openQuantity',trim_scale(grp.open_quantity)::text,'openMinor',grp.open_minor::text)); END LOOP; END LOOP;
-  IF jsonb_array_length(claims)<>jsonb_array_length(facts->'lines') THEN RETURN NULL; END IF;
-  RETURN (SELECT jsonb_agg(c ORDER BY c->>'lineId') FROM jsonb_array_elements(claims) c); END $$;
+        'openQuantity',trim_scale(grp.open_quantity)::text,'openMinor',grp.open_minor::text,
+        'supplierId',supplier,'orderId',hit->>'orderId','orderLineId',hit->>'orderLineId',
+        'receiptLineId',hit->>'receipt','unit',hit->>'billUnit')); END LOOP; END LOOP;
+  IF jsonb_array_length(claims)<>jsonb_array_length(facts->'lines') THEN
+    RETURN jsonb_build_object('refused','billClaim.linesChanged'); END IF;
+  RETURN jsonb_build_object('claims',(SELECT jsonb_agg(c ORDER BY c->>'lineId') FROM jsonb_array_elements(claims) c)); END $$;
+REVOKE ALL ON FUNCTION north_star_internal.bill_issue_exact_review(jsonb,jsonb,uuid,uuid,jsonb)
+  FROM PUBLIC,north_star_runtime,north_star_module_runtime;
+
+-- NULL means "not this route": the caller's plan then refuses or posts as before.
+CREATE FUNCTION north_star_internal.bill_issue_exact_claims(
+  binding jsonb, storage jsonb, item_id uuid, company uuid, facts jsonb)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT north_star_internal.bill_issue_exact_review(binding,storage,item_id,company,facts)->'claims' $$;
 REVOKE ALL ON FUNCTION north_star_internal.bill_issue_exact_claims(jsonb,jsonb,uuid,uuid,jsonb)
   FROM PUBLIC,north_star_runtime,north_star_module_runtime;
 
--- 2. Facts carry the claims, so preview and post read one set.
+-- The rows the comparison read stay put until commit: the bill's lines, the
+-- order lines, the orders and the receipt lines, in that order (as the stored
+-- comparison locks them), each set by record id.
+CREATE FUNCTION north_star_internal.bill_issue_exact_lock(binding jsonb, storage jsonb, company uuid, claims jsonb)
+RETURNS void LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  terms jsonb:=north_star_internal.bill_issue_exact_terms(binding,storage); s record; BEGIN
+  IF terms IS NULL THEN RAISE EXCEPTION 'openItemPost.previewChanged'; END IF;
+  FOR s IN SELECT * FROM (VALUES (1,'lineTable','lineId'),(2,'orderLineTable','orderLineId'),
+      (3,'orderTable','orderId'),(4,'receiptTable','receiptLineId')) v(n,tbl,id) ORDER BY n LOOP
+    EXECUTE format('SELECT FROM north_star_module.%I WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)
+      AND record_id=ANY($4) ORDER BY record_id FOR SHARE',terms->>s.tbl)
+      USING t,e,company,ARRAY(SELECT DISTINCT (c->>s.id)::uuid FROM jsonb_array_elements(claims) c); END LOOP; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.bill_issue_exact_lock(jsonb,jsonb,uuid,jsonb)
+  FROM PUBLIC,north_star_runtime,north_star_module_runtime;
+
+-- 3. Facts carry the claims, so preview and post read one set.
 ALTER FUNCTION north_star_internal.open_item_post_facts(jsonb,jsonb,uuid,uuid) RENAME TO open_item_post_saved_facts;
 CREATE FUNCTION north_star_internal.open_item_post_facts(binding jsonb, storage jsonb, item_id uuid, company uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -121,10 +312,10 @@ DECLARE facts jsonb:=north_star_internal.open_item_post_saved_facts(binding,stor
 REVOKE ALL ON FUNCTION north_star_internal.open_item_post_facts(jsonb,jsonb,uuid,uuid)
   FROM PUBLIC,north_star_runtime,north_star_module_runtime;
 
--- 3. The plan: the counter plan prices the payable; the claimed lines debit
+-- 4. The plan: the counter plan prices the payable; the claimed lines debit
 -- their stored clearing accounts instead of a counter role. The claims, with
--- the open balance each was taken from, are inside the posting digest that the
--- approver confirms.
+-- the open balance and comparison each was taken from, are inside the posting
+-- digest that the approver confirms.
 ALTER FUNCTION north_star_internal.open_item_post_plan(jsonb,uuid,uuid,jsonb,jsonb) RENAME TO open_item_post_counter_plan;
 CREATE FUNCTION north_star_internal.open_item_post_plan(binding jsonb, company uuid, item_id uuid, facts jsonb, components jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -171,12 +362,16 @@ DECLARE
      OR (control->>'amount')::bigint IS DISTINCT FROM (SELECT sum((l->>'amount')::bigint) FROM jsonb_array_elements(plan->'legs') l
           WHERE l->>'side'='D') THEN
     RAISE EXCEPTION 'billClaim.exactCostRequired'; END IF;
-  plan:=(plan-'postingDigest') || jsonb_build_object('legs',clearing || jsonb_build_array(control),'claims',claims);
-  RETURN plan || jsonb_build_object('postingDigest',encode(sha256(convert_to(plan::text,'UTF8')),'hex')); END $$;
+  -- The approver confirms the claims through the digest only. The runtime's
+  -- review shows the ledger legs, never the receipts, splits or balances; the
+  -- post settles from its own locked facts.
+  plan:=(plan-'postingDigest') || jsonb_build_object('legs',clearing || jsonb_build_array(control));
+  RETURN plan || jsonb_build_object('postingDigest',
+    encode(sha256(convert_to((plan || jsonb_build_object('claims',claims))::text,'UTF8')),'hex')); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.open_item_post_plan(jsonb,uuid,uuid,jsonb,jsonb)
   FROM PUBLIC,north_star_runtime,north_star_module_runtime;
 
--- 4. The issuer's claim arm (BILL-CLAIM 4.3).
+-- 5. The issuer's claim arm (BILL-CLAIM 4.3).
 CREATE OR REPLACE VIEW north_star_internal.ledger_claimed_origins AS
   SELECT tenant_id, environment_id, company_id, release_id, claimed_xact, original_entry_id, inputs_digest
     FROM platform.stock_books_claims
@@ -185,7 +380,7 @@ CREATE OR REPLACE VIEW north_star_internal.ledger_claimed_origins AS
     FROM platform.bill_clearing_claims;
 REVOKE ALL ON north_star_internal.ledger_claimed_origins FROM PUBLIC, north_star_runtime;
 
--- 5. The post. The confirmed v2 body moves to north_star_internal under its own
+-- 6. The post. The confirmed v2 body moves to north_star_internal under its own
 -- name (it qualifies a parameter as open_item_post.item_id), after the v1/void
 -- body there steps aside. The runtime keeps exactly its one entry point.
 ALTER FUNCTION north_star_internal.open_item_post(uuid,uuid,text,uuid) RENAME TO open_item_post_v1;
@@ -221,9 +416,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     AND archived_at IS NULL FOR NO KEY UPDATE',header->>'physicalTableName') INTO company USING t,e,item_id;
   IF company IS NOT NULL THEN facts := north_star_internal.open_item_post_facts(binding,storage,item_id,company); END IF;
   IF facts ? 'billClaims' THEN
-    -- The receipts, in movement order, then the claims again from a fresh
-    -- snapshot: a bill that committed meanwhile changes them, so the
-    -- confirmed digest no longer matches and nothing is claimed.
+    -- The compared records, then the receipts in movement order, then the
+    -- claims again from a fresh snapshot: a supplier, order, unit or bill that
+    -- changed after approval changes them, so the confirmed digest no longer
+    -- matches and nothing is claimed.
+    PERFORM north_star_internal.bill_issue_exact_lock(binding,storage,company,facts->'billClaims');
     PERFORM FROM north_star_internal.bill_lock_receipts(company,facts->>'currency',
       ARRAY(SELECT DISTINCT (c->>'movementId')::uuid FROM jsonb_array_elements(facts->'billClaims') c));
     facts := north_star_internal.open_item_post_facts(binding,storage,item_id,company);
@@ -250,11 +447,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
        quantity,clearing_minor,line_cost_minor,price_variance_minor,tax_variance_minor)
       SELECT t,e,company,claim,(c->>'movementId')::uuid,(c->>'lineId')::uuid,facts->>'currency',
         (c->>'quantity')::numeric,(c->>'clearingMinor')::bigint,(c->>'clearingMinor')::bigint,0,0
-      FROM jsonb_array_elements(plan->'claims') c ORDER BY c->>'lineId'; END IF; END $$;
+      FROM jsonb_array_elements(facts->'billClaims') c ORDER BY c->>'lineId'; END IF; END $$;
 REVOKE ALL ON FUNCTION platform.open_item_post(uuid,uuid,text,uuid) FROM PUBLIC,north_star_module_runtime;
 GRANT EXECUTE ON FUNCTION platform.open_item_post(uuid,uuid,text,uuid) TO north_star_runtime;
 
--- 6. At commit, per claim: its entry moves each designated account by exactly
+-- 7. At commit, per claim: its entry moves each designated account by exactly
 -- the settled amount, and no receipt is relieved past what it holds. This
 -- route takes the whole receipt, so each one it touches ends fully billed.
 CREATE FUNCTION north_star_internal.bill_claim_complete() RETURNS trigger
