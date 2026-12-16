@@ -410,7 +410,11 @@ async function handleRequest(
   ) {
     const save = form.previewSave;
     const review = form.previewReview;
-    const previewOnly = save === undefined && review === undefined;
+    // BUILDER-REFUND-SUBMIT-1: a saved refund is sent for review with its
+    // own control, never previewReview, so the two review tokens never meet.
+    const refundReview = form.previewRefundReview;
+    const previewOnly =
+      save === undefined && review === undefined && refundReview === undefined;
     const fieldType = form.previewType ?? 'text';
     const extra = previewColumns(form, previewOnly);
     const charge = previewCharge(form);
@@ -459,6 +463,12 @@ async function handleRequest(
       receipt === null ||
       refund === null ||
       (refund && review !== undefined) ||
+      (refundReview !== undefined &&
+        (!refund ||
+          save !== undefined ||
+          !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.[a-f0-9]{64}$/u.test(
+            refundReview,
+          ))) ||
       [charge, chain, receipt, payable].filter(Boolean).length > 1 ||
       (refund && (charge || chain || receipt || payable)) ||
       ((charge || chain || receipt || payable || refund) &&
@@ -548,6 +558,7 @@ async function handleRequest(
       ...(refund && {
         refund: { ...refund, label: form.previewLabel.trim() },
       }),
+      ...(refundReview !== undefined && { review: refundReview }),
       ...(payable && { payable }),
       fieldType,
       ...(save !== undefined && { save }),
@@ -1399,6 +1410,7 @@ const lineControlNames = [
   'previewRefundCredit',
   'previewRefundPrefix',
   'previewRefundApplication',
+  'previewRefundReview',
 ];
 function previewCharge(form: Readonly<Record<string, string>>) {
   const target = form.chargeTarget;

@@ -2119,7 +2119,9 @@ async function renderSurfaceRuntimeWithDataInContext(
             });
           const draft = result.status === 'preview' ? result.draft : undefined;
           const save = reads.preview?.refund ? undefined : reads.preview?.save;
-          const review = reads.preview?.review;
+          const review = reads.preview?.refund
+            ? undefined
+            : reads.preview?.review;
           if (review !== undefined) {
             const submit = draft?.submit;
             if (!submit || save !== undefined)
@@ -2230,9 +2232,19 @@ async function renderSurfaceRuntimeWithDataInContext(
                 code: 'FIELD_PREVIEW_STALE',
               });
             const refundSave = reads.preview?.save;
+            const refundReview = reads.preview?.review;
             const refundDraft =
               shown.status === 'preview' ? shown.draft : undefined;
-            if (refundSave !== undefined) {
+            // BUILDER-REFUND-SUBMIT-1: only the refund's own review token,
+            // checked again against this request's rebuilt refund, submits.
+            const submitRefund = refundDraft?.submit;
+            if (refundReview !== undefined) {
+              if (!submitRefund || refundSave !== undefined)
+                return renderApplicationDiagnostic(403, {
+                  code: 'OPERATION_PERMISSION_DENIED',
+                });
+              writeDraft = () => submitRefund(refundReview);
+            } else if (refundSave !== undefined) {
               if (!refundDraft)
                 return renderApplicationDiagnostic(403, {
                   code: 'OPERATION_PERMISSION_DENIED',
@@ -2249,7 +2261,10 @@ async function renderSurfaceRuntimeWithDataInContext(
                   request: refundRequest,
                   ...(shown.status === 'preview' && { terms: shown.refund }),
                   ...(refundDraft &&
-                    refundSave === undefined && { offer: refundDraft.token }),
+                    refundSave === undefined &&
+                    refundReview === undefined && {
+                      offer: refundDraft.token,
+                    }),
                 },
               },
             };
