@@ -176,6 +176,57 @@
           "expected": "a quantity-only receipt asked for accounts"
         }
       ]
+    },
+    {
+      "name": "books-setup-currency-unverified",
+      "claim": "An explicitly asked currency with no currency fact is unverified, never ready; drop the check and an unknown code such as ZZZ reads ready.",
+      "file": "packages/customization/src/published-posting-requirements.ts",
+      "original": "  if (ask.currency !== undefined && usable?.currencies === undefined)\n",
+      "replacement": "  if (ask.currency !== undefined && usable?.currencies === undefined && false)\n",
+      "test": {
+        "files": ["test/unit/published-posting-requirements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-posting-requirements.test.ts",
+          "name": "no map, a stale map and an undesignated route are missing setup, never ready",
+          "expected": "a currency asked for and never checked was ready"
+        }
+      ]
+    },
+    {
+      "name": "books-setup-neutral-transfer",
+      "claim": "A stockAccounting/v1 transfer records neutralTransfer without a journal (0164) and is unsupported; drop that and it is misreported as an unmapped counter.",
+      "file": "packages/customization/src/published-posting-requirements.ts",
+      "original": "  if (b.effect === 'transfer')\n",
+      "replacement": "  if (false)\n",
+      "test": {
+        "files": ["test/unit/published-posting-requirements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-posting-requirements.test.ts",
+          "name": "a legacy stock binding names its own roles; a counter no setup maps is unavailable",
+          "expected": "a neutral transfer, which posts no journal, asked for accounts"
+        }
+      ]
+    },
+    {
+      "name": "books-setup-return-currency",
+      "claim": "A return mirrors its original issue’s frozen cost currency (0169); point it at the current moving-average currency and the guidance is wrong.",
+      "file": "packages/customization/src/published-posting-requirements.ts",
+      "original": "          : 'the frozen cost currency of the original issue this return mirrors',\n",
+      "replacement": "          : 'the moving-average cost currency of each item at the posting instant',\n",
+      "test": {
+        "files": ["test/unit/published-posting-requirements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/published-posting-requirements.test.ts",
+          "name": "the owner-built issue and its return also need cost of sales",
+          "expected": "a return was told to read the current moving-average currency"
+        }
+      ]
     }
   ]
 }

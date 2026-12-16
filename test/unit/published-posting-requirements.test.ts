@@ -211,7 +211,12 @@ test('the owner-built issue and its return also need cost of sales', async () =>
       ],
       'the moving-average stock route lost a required account',
     );
-    assert.equal(plan.currency.kind, 'unavailable');
+    assert.ok(plan.currency.kind === 'unavailable');
+    assert.match(
+      plan.currency.nextConnection,
+      operationId === RETURN ? /frozen .* original issue/u : /moving-average/u,
+      'a return was told to read the current moving-average currency',
+    );
     assert.equal(plan.ready, true);
   }
   const without = planPostingSetup(
@@ -306,6 +311,28 @@ test('no map, a stale map and an undesignated route are missing setup, never rea
     [unchecked.ready, unchecked.findings],
     [false, [{ kind: 'currencyUnverified', currency: 'CAD' }]],
     'a currency asked for and never checked was ready',
+  );
+  const omitted = planPostingSetup(
+    catalog,
+    Object.fromEntries(
+      Object.entries(mapped()).filter(([key]) => key !== 'currencies'),
+    ) as unknown as CompanyBooksFacts,
+    { ...ask, currency: 'ZZZ' },
+  );
+  assert.ok(omitted.kind === 'setup');
+  assert.deepEqual(
+    [omitted.ready, omitted.findings],
+    [false, [{ kind: 'currencyUnverified', currency: 'ZZZ' }]],
+    'an asked currency with no currency fact was ready',
+  );
+  const unmapped = planPostingSetup(catalog, null, {
+    ...ask,
+    currency: 'ZZZ',
+  });
+  assert.ok(
+    unmapped.kind === 'setup' &&
+      unmapped.findings.some((f) => f.kind === 'currencyUnverified'),
+    'an asked currency without facts was not reported unverified',
   );
 });
 
@@ -579,6 +606,30 @@ test('a legacy stock binding names its own roles; a counter no setup maps is una
   );
   const posting = 'northstar.app:operation.inventory_transaction_post';
   const transaction = ops.find((op) => op.operationId === posting)!;
+  const transfer = planPostingSetup(
+    {
+      releaseId: RELEASE,
+      operations: [
+        {
+          ...transaction,
+          stockBinding: {
+            bindingVersion: 'stockAccounting/v1',
+            familyId: 'northstar.app:entity.inventory_transaction',
+            effect: 'transfer',
+            assetRole: role('inventory_asset'),
+            counterRole: role('inventory_asset'),
+          },
+        },
+      ],
+    },
+    mapped(),
+    { companyId: COMPANY, operationId: posting },
+  );
+  assert.deepEqual(
+    transfer,
+    { kind: 'unsupported', operationId: posting, reason: 'quantityOnly' },
+    'a neutral transfer, which posts no journal, asked for accounts',
+  );
   const counter = planPostingSetup(
     {
       releaseId: RELEASE,

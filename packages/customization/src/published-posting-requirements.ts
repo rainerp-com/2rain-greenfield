@@ -270,8 +270,10 @@ export function publishedPostingRoles(
       ],
       currency: {
         kind: 'unavailable',
-        nextConnection:
-          'the moving-average cost currency of each item at the posting instant',
+        // A return mirrors its original issue's frozen cost currency (0169).
+        nextConnection: issue
+          ? 'the moving-average cost currency of each item at the posting instant'
+          : 'the frozen cost currency of the original issue this return mirrors',
       },
     };
   }
@@ -305,6 +307,10 @@ function legacyRoles(
       ],
       currency,
     };
+  // A transfer moves quantity between locations and records a
+  // neutralTransfer outcome without a journal (0164_stock_books_ship.sql).
+  if (b.effect === 'transfer')
+    return { kind: 'unsupported', operationId, reason: 'quantityOnly' };
   if (b.effect === 'shipment' && b.counterRole === COST_OF_SALES)
     return {
       binding: b.bindingVersion,
@@ -407,7 +413,8 @@ export function planPostingSetup(
     !usable.currencies.includes(ask.currency)
   )
     findings.push({ kind: 'currencyUnknown', currency: ask.currency });
-  if (ask.currency !== undefined && usable && usable.currencies === undefined)
+  // An explicitly asked currency with no currency fact is never assumed.
+  if (ask.currency !== undefined && usable?.currencies === undefined)
     findings.push({ kind: 'currencyUnverified', currency: ask.currency });
   return {
     kind: 'setup',
