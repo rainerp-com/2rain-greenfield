@@ -738,6 +738,14 @@ test('a target issue offers same-named credits by their visible numbers', () => 
   assert.equal(page.statusCode, 200);
   assert.match(page.html, /name="operationId" value="demo:operation\.issue"/u);
   assert.ok(!page.html.includes('demo:operation.untrusted'));
+  assert.deepEqual(
+    [...page.html.matchAll(/<button\b[^>]*>([^<]*)<\/button>/gu)].map(
+      (match) => match[1],
+    ),
+    ['Review'],
+    'credit selection offers review only',
+  );
+  assert.doesNotMatch(page.html, /name="confirmationGrant"/u);
   const radios = [
     ...page.html.matchAll(/<input type="radio"[^>]*>\s*([^<]*)</gu),
   ];

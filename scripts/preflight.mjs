@@ -132,7 +132,7 @@ export function steps(changed) {
     remedy,
     namedFailures: true,
   });
-  // Exercise the same fast checks as CI when the gateway or the inventory
+  // Exercise the same fast checks as CI when the gateway, inventory or shell
   // changes. Only the live migration replay needs a PostgreSQL instance.
   const gateway = 'test/integration/semantic-gateways.test.ts';
   const tables = 'test/architecture/tenant-completeness.test.ts';
@@ -161,6 +161,13 @@ export function steps(changed) {
     )
   )
     focused.push(tables);
+  const tour = 'test/unit/learn-tour.test.ts';
+  if (
+    changed.all.some(
+      (file) => file === tour || file.startsWith('apps/web/src/'),
+    )
+  )
+    focused.push(tour);
   return [
     {
       id: 'base',
@@ -266,10 +273,10 @@ export function steps(changed) {
     ...(focused.length
       ? [
           architecture(
-            'gateway-and-tenant',
-            'gateway contracts and tenant table inventory',
+            'changed-contracts',
+            'gateway contracts, tenant inventory and shell buttons',
             focused,
-            'keep capability-specific terms in the domain binding and classify every new table in test/architecture/tenant-completeness.manifest.json',
+            'check the gateway vocabulary, classify new tables in the tenant manifest and identify each changed button in the Learn tour inventory',
             [
               '--test-skip-pattern=^ADR-0011 enumeration discovers unclassified tables',
             ],

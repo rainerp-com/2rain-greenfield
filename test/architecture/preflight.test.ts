@@ -88,11 +88,11 @@ test('failing test names are read from TAP output', () => {
   );
 });
 
-test('preflight checks gateway boundaries and tenant inventory only when their inputs change', () => {
+test('preflight checks gateway, tenant inventory and shell inputs only when they change', () => {
   const gateway = 'test/integration/semantic-gateways.test.ts';
   const tables = 'test/architecture/tenant-completeness.test.ts';
   const command = (...paths: string[]) =>
-    plan(paths).find((item) => item.id === 'gateway-and-tenant')?.command;
+    plan(paths).find((item) => item.id === 'changed-contracts')?.command;
   assert.equal(command('docs/notes.md'), undefined);
   for (const file of [
     'packages/runtime/src/semantic-operation-gateway.ts',
@@ -113,6 +113,19 @@ test('preflight checks gateway boundaries and tenant inventory only when their i
     assert.deepEqual(command(file)?.slice(-1), [tables], file);
     assert.ok(!command(file)?.includes(gateway));
   }
+  const tour = 'test/unit/learn-tour.test.ts';
+  for (const file of [
+    'apps/web/src/surface-runtime.ts',
+    'apps/web/src/component-registry.ts',
+    tour,
+  ]) {
+    assert.deepEqual(command(file)?.slice(-1), [tour], file);
+  }
+  assert.deepEqual(command(gateway, tables, tour)?.slice(-3), [
+    gateway,
+    tables,
+    tour,
+  ]);
   const both = command(gateway, tables);
   assert.deepEqual(both?.slice(-2), [gateway, tables]);
   assert.ok(
