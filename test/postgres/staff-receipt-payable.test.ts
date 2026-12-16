@@ -1923,7 +1923,8 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       );
 
       const issued = await confirmIssue(parts.bill, issueTerms);
-      assert.ok(issued.status < 400, issued.html.slice(0, 1500));
+      assert.equal(issued.instance, offered.instance);
+      assert.ok(issued.status < 400, 'the fresh approval did not post');
       assert.deepEqual(
         await counts(),
         { entries: 2, claims: 1, settlements: 2, issues: 1 },
@@ -2082,19 +2083,30 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           ledgerDb.release();
         }
       }
-      // A used confirmation cannot be replayed, and a new request cannot
-      // issue the open bill again.
+      // Another pilot instance cannot verify this confirmation. A retry
+      // on the issuing instance must return the one accepted result.
       const replay = await confirmIssue(parts.bill, issueTerms);
+      assert.notEqual(replay.instance, offered.instance);
       assert.match(
         replay.html,
         /OPERATION_CONFIRMATION_REQUIRED/u,
-        'a used confirmation was accepted again',
+        'another pilot accepted this confirmation',
+      );
+      const retriedIssue = await confirmIssue(parts.bill, issueTerms);
+      assert.equal(retriedIssue.instance, offered.instance);
+      assert.equal(
+        retriedIssue.status,
+        issued.status,
+        'same-instance issue replay failed: ' +
+          String(messageOf(retriedIssue.html)),
       );
       const again = await attemptIssue(parts.bill);
       assert.ok(again.status >= 400, 'offered to issue an open bill');
       // The rival's confirmed terms named the receipt's open balance, which
       // is now billed: its confirmation refuses and rolls back whole.
+      await alignTo(parent, rival);
       const stale = await confirmIssue(parent, rivalTerms);
+      assert.equal(stale.instance, rival.instance);
       assert.equal(stale.status, 422, 'billed one receipt twice');
       assert.doesNotMatch(stale.html, /confirmationGrant/u);
       assert.deepEqual(
@@ -2150,7 +2162,9 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       assert.equal(fields.get('expectedRevision'), '2');
       const alteredVoid = new URLSearchParams(fields);
       alteredVoid.set('expectedRevision', '1');
+      await alignTo(parts.bill, voided);
       const staleVoid = await visit(detail(parts.bill), alteredVoid);
+      assert.equal(staleVoid.instance, voided.instance);
       assert.equal(staleVoid.status, 422, 'the changed void was accepted');
       assert.match(
         staleVoid.html,
@@ -2174,7 +2188,9 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         { entries: 2, claims: 1, settlements: 2, issues: 1 },
         'a stale void changed the books',
       );
+      await alignTo(parts.bill, voided);
       const sentVoid = await visit(detail(parts.bill), fields);
+      assert.equal(sentVoid.instance, voided.instance);
       assert.ok(
         sentVoid.status < 400,
         'the unchanged void form failed: ' +
@@ -2346,7 +2362,31 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       );
       // Retry through the same signed-in form that issued the approval.
       // A new request for the voided bill must still refuse.
+      const voidReceipts = async () =>
+        (
+          await pool.query(
+            `SELECT invocation_id::text FROM platform.semantic_operation_receipts
+           WHERE tenant_id=$1 AND environment_id=$2 AND action_id=$3 AND idempotency_key=$4
+             AND mutation_result->>'recordId'=$5`,
+            [
+              tenantId,
+              environmentId,
+              voidOperation.operation,
+              fields.get('idempotencyKey'),
+              parts.bill,
+            ],
+          )
+        ).rows;
+      const acceptedVoid = await voidReceipts();
+      assert.equal(acceptedVoid.length, 1, 'missing accepted void receipt');
+      await alignTo(parts.bill, voided);
       const replayed = await visit(detail(parts.bill), fields);
+      assert.equal(replayed.instance, voided.instance);
+      assert.deepEqual(
+        await voidReceipts(),
+        acceptedVoid,
+        'void retry replaced its receipt',
+      );
       assert.equal(
         replayed.status,
         sentVoid.status,
