@@ -1,0 +1,1306 @@
+diff --git a/test/postgres/open-item-issue-apply.test.ts b/test/postgres/open-item-issue-apply.test.ts
+index 4a37ae1aa..10d8dea21 100644
+--- a/test/postgres/open-item-issue-apply.test.ts
++++ b/test/postgres/open-item-issue-apply.test.ts
+@@ -18,6 +18,11 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provi
+ import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+ import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/inventory-posting-capability-executor.js';
+ import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
++import {
++  SEMANTIC_OPERATION_REQUEST_VERSION,
++  type SemanticOperationGateway,
++} from '../../packages/runtime/src/semantic-operation-gateway.js';
++import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+ import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
+ import { COMPANY, worldOver } from '../agent/agent-world.js';
+ import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
+@@ -25,6 +30,8 @@ import { previewPosting } from '../helpers/billing-drafts-world.js';
+ import { migrationsDirectory } from '../helpers/customization-fixture.js';
+ import {
+   APPLICATION,
++  APPLICATION_SOURCE,
++  APPLICATION_TARGET,
+   ISSUE_APPLY_RECEIPT,
+   ISSUE_NOTE,
+   ISSUE_RECEIPT,
+@@ -267,43 +274,6 @@ async function bench(
+           },
+           { idempotencyKey: options.key ?? randomUUID() },
+         ),
+-      /**
+-       * OPEN-ITEM-TARGET-TRANSACTION-1: the fee note's own issue under
+-       * target issue (`openItem.issueApply/v2`): the reviewed issue
+-       * arguments plus the one application of an already posted receipt.
+-       * `application: null` sends the reviewed issue alone.
+-       */
+-      issueTarget: async (
+-        total: string,
+-        application: {
+-          source: string;
+-          sourceRevision: number;
+-          applicationId?: string;
+-        } | null,
+-        options: { key?: string; expectedRevision?: number } = {},
+-      ) =>
+-        world.invoke(
+-          `custom_${kind}_action_issue`,
+-          {
+-            recordId,
+-            expectedRevision: options.expectedRevision ?? 1,
+-            arguments: {
+-              total,
+-              postingDigest: await digest(),
+-              ...(kind === 'fee_note' && {
+-                lineSetDigest: openItemLineSetDigest(ids),
+-              }),
+-              ...(application !== null && {
+-                application: {
+-                  applicationId: application.applicationId ?? randomUUID(),
+-                  source: application.source,
+-                  sourceRevision: application.sourceRevision,
+-                },
+-              }),
+-            },
+-          },
+-          { idempotencyKey: options.key ?? randomUUID() },
+-        ),
+       withdraw: (expectedRevision = 2) =>
+         world.invoke(`custom_${kind}_action_void`, {
+           recordId,
+@@ -1262,13 +1232,53 @@ test(
+  * (the source) to it for the fee note's whole total, in one transaction,
+  * under one person-confirmed invocation: an issue leg on the fee note and an
+  * apply leg on the receipt (recordId = source, expectedRevision =
+- * sourceRevision, one line for the server-derived total). Each case reads
+- * the stored facts: grants, dispositions, journal lines, application rows,
+- * figures, states and number counters.
++ * sourceRevision, one line for the server-derived total).
++ *
++ * Every target issue here is confirmed the way a person confirms one: the
++ * server's review (`prepareIssueConfirmation` with the application) returns
++ * the reviewed input and its reviewed grant, and the confirmation sends that
++ * exact input and grant through the same entry, as the same manager, on the
++ * same runtime instance (as staff-return-refund.ts does). An ordinary
++ * confirmation minted for the same input is refused. Each case reads the
++ * stored facts: grants, dispositions, journal lines, application rows,
++ * figures, states and number counters, on the target and on the source that
++ * was actually submitted.
+  *
+- * Runnable once the provider and database execute the v2 binding; until
+- * then every case here refuses at the first target issue.
++ * Runnable once the gateway reviews a target issue with its application and
++ * the provider and database execute the v2 binding.
+  */
++type TargetReviewApplication = {
++  readonly source: string;
++  readonly applicationId: string;
++  readonly sourceRevision?: number;
++};
++/**
++ * The review signature the gateway takes for a target issue. Until the
++ * gateway declares the fifth parameter, the bound method is read through
++ * this type; it adds no route of its own.
++ */
++type TargetReview = (
++  view: Parameters<SemanticOperationGateway['prepareIssueConfirmation']>[0],
++  operationId: string,
++  recordId: string,
++  company: string,
++  application?: TargetReviewApplication,
++) => ReturnType<SemanticOperationGateway['prepareIssueConfirmation']>;
++/** The reviewed input of a target issue, as the server returns it. */
++type ReviewedTargetInput = {
++  readonly recordId: string;
++  readonly expectedRevision: number;
++  readonly arguments: {
++    readonly total: string;
++    readonly application: {
++      readonly applicationId: string;
++      readonly source: string;
++      readonly sourceRevision: number;
++    };
++  } & Record<string, unknown>;
++};
++type Bench = Awaited<ReturnType<typeof bench>>;
++
+ test(
+   'OPEN-ITEM-TARGET-TRANSACTION-1 target issue applies a posted source in the same transaction',
+   { timeout: 1_800_000 },
+@@ -1276,10 +1286,7 @@ test(
+     await withEphemeralPostgres(
+       'open-item-target',
+       async ({ connection, pool }) => {
+-        const benches = {} as Record<
+-          'receivable' | 'payable',
+-          Awaited<ReturnType<typeof bench>>
+-        >;
++        const benches = {} as Record<'receivable' | 'payable', Bench>;
+         try {
+           for (const direction of ['receivable', 'payable'] as const)
+             benches[direction] = await bench(
+@@ -1294,67 +1301,193 @@ test(
+             );
+           for (const direction of ['receivable', 'payable'] as const) {
+             const b = benches[direction];
++            const elsewhere =
++              benches[direction === 'receivable' ? 'payable' : 'receivable'];
+             const control = role(direction);
+             const issueCapability =
+               'northstar.openitem:capability.open_item_issue';
+             const applyCapability =
+               'northstar.openitem:capability.open_item_apply';
+-            const noteState = async (recordId: string) => {
+-              const s = await b.storage(NOTE);
+-              return (
+-                await pool.query<{ state: string }>(
+-                  `SELECT ${s.column(stateField('fee_note'))} AS state FROM ${s.table} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+-                  [...b.scope, recordId],
+-                )
+-              ).rows[0]!.state;
++            // The same demo manager `world.invoke` runs as.
++            const manager = {
++              headers: { cookie: 'northstar-demo-actor=manager' },
+             };
+-            const dispositions = async (recordId: string) =>
+-              (
+-                await pool.query<{ reason: string }>(
+-                  'SELECT reason_code AS reason FROM platform.open_item_post_dispositions WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 ORDER BY reason_code',
+-                  [...b.scope, recordId],
+-                )
+-              ).rows.map((row) => row.reason);
+-            const grants = async (recordId: string) =>
++            const gateway = b.runtime.operationGateway;
++            const prepare = gateway.prepareIssueConfirmation.bind(
++              gateway,
++            ) as TargetReview;
++
++            // ---- The server's review and the exact confirmation it allows.
++            const review = (
++              target: { recordId: string; company: string },
++              application?: {
++                source: string;
++                applicationId?: string;
++                sourceRevision?: number;
++              },
++            ) =>
++              b.runtime.entry.run(manager, (view) =>
++                prepare(
++                  view,
++                  ISSUE_NOTE,
++                  target.recordId,
++                  target.company,
++                  application && {
++                    source: application.source,
++                    applicationId: application.applicationId ?? randomUUID(),
++                    ...(application.sourceRevision !== undefined && {
++                      sourceRevision: application.sourceRevision,
++                    }),
++                  },
++                ),
++              );
++            const reviewed = async (
++              target: { recordId: string; company: string },
++              application: {
++                source: string;
++                applicationId?: string;
++                sourceRevision?: number;
++              },
++            ) => {
++              const { review: shown, grant } = await review(
++                target,
++                application,
++              );
++              return {
++                input: shown.input as unknown as ReviewedTargetInput,
++                envelope: {
++                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
++                  operationId: ISSUE_NOTE,
++                  input: shown.input,
++                  confirmationGrant: grant,
++                  idempotencyKey: randomUUID(),
++                } as const,
++              };
++            };
++            type Envelope = Awaited<ReturnType<typeof reviewed>>['envelope'];
++            const confirm = (envelope: Envelope) =>
++              b.runtime.entry.run(manager, (view) =>
++                gateway.invoke(
++                  view,
++                  envelope,
++                  b.runtime.operationMediation.issueInvocation(view, 'UI'),
++                ),
++              );
++            /** Review, then confirm exactly what was reviewed. */
++            const issueTarget = async (
++              target: { recordId: string; company: string },
++              application: {
++                source: string;
++                applicationId?: string;
++                sourceRevision?: number;
++              },
++            ) => {
++              const done = await reviewed(target, application);
++              return { ...done, result: await b.ok(confirm(done.envelope)) };
++            };
++
++            // ---- Stored facts, read on the bench that owns the record.
++            const consumedGrants = async (on: Bench, recordId: string) =>
+               (
+                 await pool.query<{
+                   capability: string;
+                   operation: string;
+                   invocation: string | null;
++                  xact: string | null;
+                   input: {
+                     recordId: string;
+                     expectedRevision: number;
+                     arguments: Record<string, unknown>;
+                   };
+                 }>(
+-                  `SELECT capability_id AS capability,operation_id AS operation,invocation_id::text AS invocation,input
++                  `SELECT capability_id AS capability,operation_id AS operation,invocation_id::text AS invocation,
++                          consumed_xact::text AS xact,input
+                      FROM platform.open_item_approval_grants WHERE tenant_id=$1 AND environment_id=$2
+                       AND input->>'recordId'=$3 AND consumed_at IS NOT NULL ORDER BY capability_id,consumed_at`,
+-                  [...b.scope, recordId],
++                  [...on.scope, recordId],
+                 )
+               ).rows;
+-            const numbering = async () =>
++            const dispositions = async (on: Bench, recordId: string) =>
++              (
++                await pool.query<{ reason: string }>(
++                  'SELECT reason_code AS reason FROM platform.open_item_post_dispositions WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 ORDER BY reason_code',
++                  [...on.scope, recordId],
++                )
++              ).rows.map((row) => row.reason);
++            const numbering = async (on: Bench) =>
+               (
+                 await pool.query<{ counters: unknown }>(
+                   `SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY legal_entity_id,sequence_id),'[]') AS counters
+                      FROM platform.open_item_number_counters c WHERE tenant_id=$1 AND environment_id=$2`,
+-                  b.scope,
++                  on.scope,
+                 )
+               ).rows[0]!.counters;
+-            /** Every stored fact a refused target issue must leave unchanged. */
+-            const untouched = async (
++            /** One item's row (or null), entries, dispositions, applications and consumed grants. */
++            const side = async (
++              on: Bench,
++              kind: 'receipt' | 'fee_note',
++              recordId: string,
++            ) => {
++              const s = await on.storage(kind === 'receipt' ? RECEIPT : NOTE);
++              const prefix = kind === 'receipt' ? receipt : note;
++              return {
++                row:
++                  (
++                    await pool.query<Record<string, string | null>>(
++                      `SELECT ${s.column(prefix('applied'))}::text AS applied,${s.column(prefix('balance'))}::text AS balance,
++                              ${s.column(prefix('number'))} AS number,${s.column(stateField(kind))} AS state,revision::text AS revision
++                         FROM ${s.table} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
++                      [...on.scope, recordId],
++                    )
++                  ).rows[0] ?? null,
++                entries: await on.entries(recordId),
++                dispositions: await dispositions(on, recordId),
++                applications: await on.applications(recordId),
++                grants: await consumedGrants(on, recordId),
++              };
++            };
++            /** The persisted applications naming `source`, by their own columns. */
++            const persisted = async (source: string) => {
++              const s = await b.storage(APPLICATION);
++              const link = (relationId: string) =>
++                escapeIdentifier(
++                  physicalNameFor('column', relationId + '/target-record-id'),
++                );
++              return (
++                await pool.query<{
++                  id: string;
++                  source: string;
++                  target: string;
++                  amount: string;
++                  archived: boolean;
++                }>(
++                  `SELECT record_id::text AS id,${link(APPLICATION_SOURCE)}::text AS source,
++                          ${link(APPLICATION_TARGET)}::text AS target,
++                          ${s.column(appliedField('amount'))}::text AS amount,archived_at IS NOT NULL AS archived
++                     FROM ${s.table} WHERE tenant_id=$1 AND environment_id=$2 AND ${link(APPLICATION_SOURCE)}=$3
++                    ORDER BY record_id`,
++                  [...b.scope, source],
++                )
++              ).rows;
++            };
++            /** Both sides of a target issue, and the number counters. */
++            const books = async (
+               target: { recordId: string },
+-              source: { recordId: string },
++              source: {
++                on: Bench;
++                kind: 'receipt' | 'fee_note';
++                recordId: string;
++              },
+             ) => ({
+-              entries: await b.entries(target.recordId),
+-              dispositions: await dispositions(target.recordId),
+-              target: await b.figures(NOTE, target.recordId, note),
+-              state: await noteState(target.recordId),
+-              source: await b.figures(RECEIPT, source.recordId, receipt),
+-              sourceEntries: await b.entries(source.recordId),
+-              applications: await b.applications(source.recordId),
+-              grants: (await grants(target.recordId)).length,
+-              numbering: await numbering(),
++              target: await side(b, 'fee_note', target.recordId),
++              source: await side(source.on, source.kind, source.recordId),
++              numbering: await numbering(b),
++              sourceNumbering: await numbering(source.on),
++            });
++            const receiptSide = (recordId: string, on: Bench = b) => ({
++              on,
++              kind: 'receipt' as const,
++              recordId,
+             });
+             /** The issue journal of a fee note of `cents` in this direction. */
+             const issueJournal = (cents: string) =>
+@@ -1375,14 +1508,15 @@ test(
+               amount: string,
+               company?: string,
+               other?: { currency?: string; account?: string },
++              on: Bench = b,
+             ) => {
+-              const source = await b.draft(
++              const source = await on.draft(
+                 'receipt',
+                 [[amount, null]],
+                 company,
+                 other,
+               );
+-              await b.ok(source.issue(amount));
++              await on.ok(source.issue(amount));
+               return source;
+             };
+             const otherParty = async () => {
+@@ -1398,390 +1532,527 @@ test(
+             };
+ 
+             await t.test(
+-              `${direction}: one confirmation issues the target and applies its whole total from a posted source, leaving the rest of the source open; a retry replays it`,
++              `${direction}: the reviewed confirmation issues the target and applies its whole total from a posted source, leaving the rest open; the exact retry replays it`,
+               async () => {
+                 const source = await posted('10');
+                 const target = await b.draft('fee_note', [['4', b.counter]]);
+-                const key = randomUUID();
+                 const applicationId = randomUUID();
+-                const application = {
++                const fresh = await books(target, receiptSide(source.recordId));
++                // The review states no bare target: it needs the application.
++                await assert.rejects(
++                  review(target),
++                  'a target issue was reviewed without its application',
++                );
++                // An explicit stale revision is refused at review.
++                for (const sourceRevision of [1, 3])
++                  await assert.rejects(
++                    review(target, {
++                      source: source.recordId,
++                      applicationId,
++                      sourceRevision,
++                    }),
++                    /openItem\.recordChanged/u,
++                    `a review accepted source revision ${String(sourceRevision)}`,
++                  );
++                const explicit = await reviewed(target, {
++                  source: source.recordId,
++                  applicationId,
++                  sourceRevision: 2,
++                });
++                assert.equal(
++                  explicit.input.arguments.application.sourceRevision,
++                  2,
++                );
++                // Omitted, the server inserts the verified source revision.
++                const { input, envelope } = await reviewed(target, {
++                  source: source.recordId,
++                  applicationId,
++                });
++                assert.equal(input.recordId, target.recordId);
++                assert.equal(input.expectedRevision, 1);
++                assert.equal(Number(input.arguments.total), 4);
++                assert.deepEqual(input.arguments.application, {
+                   applicationId,
+                   source: source.recordId,
+                   sourceRevision: 2,
+-                };
+-                const first = await b.ok(
+-                  target.issueTarget('4', application, { key }),
++                });
++                assert.deepEqual(
++                  await books(target, receiptSide(source.recordId)),
++                  fresh,
++                  'a review changed the books',
+                 );
+-                const books = {
+-                  target: await b.entries(target.recordId),
+-                  source: await b.entries(source.recordId),
+-                  applications: await b.applications(source.recordId),
+-                  grants: await grants(target.recordId),
+-                };
+-                // The same confirmation again replays the first receipt.
+-                const again = await b.ok(
+-                  target.issueTarget('4', application, { key }),
++                // An ordinary confirmation minted for the reviewed input,
++                // and the plain issue call, are refused.
++                assert.notEqual(
++                  await b.resultOf(
++                    b.world.invoke(
++                      'custom_fee_note_action_issue',
++                      envelope.input,
++                    ),
++                  ),
++                  'succeeded',
++                  'an ordinary confirmation issued the target',
++                );
++                assert.notEqual(
++                  await b.resultOf(target.issue('4')),
++                  'succeeded',
++                  'the target was issued without its application',
++                );
++                // The reviewed grant does not cover a changed total or source.
++                const other = await posted('10');
++                const untouchedOther = await side(b, 'receipt', other.recordId);
++                for (const changed of [
++                  { total: '3' },
++                  {
++                    application: {
++                      ...input.arguments.application,
++                      source: other.recordId,
++                    },
++                  },
++                ])
++                  assert.notEqual(
++                    await b.resultOf(
++                      confirm({
++                        ...envelope,
++                        idempotencyKey: randomUUID(),
++                        input: {
++                          ...input,
++                          arguments: { ...input.arguments, ...changed },
++                        },
++                      }),
++                    ),
++                    'succeeded',
++                    `the reviewed grant confirmed a changed ${Object.keys(changed)[0]!}`,
++                  );
++                assert.deepEqual(
++                  await books(target, receiptSide(source.recordId)),
++                  fresh,
++                  'a refused confirmation changed the books',
+                 );
++                assert.deepEqual(
++                  await side(b, 'receipt', other.recordId),
++                  untouchedOther,
++                  'a refused confirmation changed the substituted source',
++                );
++                // The reviewed confirmation, and its exact retry.
++                const first = await b.ok(confirm(envelope));
++                const after = await books(target, receiptSide(source.recordId));
++                const again = await b.ok(confirm(envelope));
+                 assert.deepEqual(
+                   again.trust,
+                   first.trust,
+-                  'a retry did not replay the first receipt',
++                  'the exact retry did not replay the first receipt',
+                 );
+                 assert.deepEqual(
+-                  {
+-                    target: await b.entries(target.recordId),
+-                    source: await b.entries(source.recordId),
+-                    applications: await b.applications(source.recordId),
+-                    grants: await grants(target.recordId),
+-                  },
+-                  books,
+-                  'a retry changed the books',
++                  await books(target, receiptSide(source.recordId)),
++                  after,
++                  'the exact retry changed the books',
+                 );
+-                // A new confirmation of the issued target refuses whole.
+-                assert.match(
+-                  await b.resultOf(target.issueTarget('4', application)),
+-                  /openItem\.(recordChanged|notDraft)/u,
+-                  'a second confirmation issued the target twice',
++                // An issued target is no longer reviewed for issue.
++                await assert.rejects(
++                  review(target, { source: source.recordId }),
++                  /openItem\.(notDraft|recordChanged|notOpen)/u,
+                 );
+-                // One issue entry, on the target only; the application posts nothing.
+-                assert.equal(await b.entries(target.recordId), 1);
++                // One issue entry, on the target only.
++                assert.equal(after.target.entries, 1);
+                 assert.deepEqual(
+                   await b.journal(target.recordId),
+                   issueJournal('400'),
+                 );
+                 assert.equal(
+-                  await b.entries(source.recordId),
++                  after.source.entries,
+                   1,
+                   'the application posted to the source',
+                 );
+-                assert.deepEqual(await dispositions(target.recordId), [
+-                  'openItem.issue',
++                assert.deepEqual(after.target.dispositions, ['openItem.issue']);
++                // The one persisted application: its ID, ends, amount, status.
++                assert.deepEqual(await persisted(source.recordId), [
++                  {
++                    id: applicationId,
++                    source: source.recordId,
++                    target: target.recordId,
++                    amount: '4.00',
++                    archived: false,
++                  },
+                 ]);
+-                // One application row, for the target's whole total.
+-                assert.deepEqual(
+-                  (await b.applications(source.recordId)).map((row) => [
+-                    row.amount,
+-                    row.archived,
+-                  ]),
+-                  [['4.00', false]],
+-                  'the source was not applied exactly once for the total',
+-                );
+                 // The target is settled at issue; the source keeps the rest.
+-                const issued = await b.figures(NOTE, target.recordId, note);
+-                assert.equal(issued.applied, '4.00');
+-                assert.equal(issued.balance, '0.00');
+-                assert.equal(issued.number, 'FN-000001');
+-                assert.equal(
+-                  await noteState(target.recordId),
+-                  `${ns}state.custom_fee_note_settled`,
+-                );
+-                const left = await b.figures(RECEIPT, source.recordId, receipt);
+-                assert.equal(left.applied, '4.00');
+-                assert.equal(left.balance, '6.00');
+-                assert.equal(left.revision, '3');
+-                // Two legs under one invocation and the target's operation:
+-                // the issue leg on the target as confirmed, the apply leg on
+-                // the source at the confirmed source revision, for the
++                assert.deepEqual(after.target.row, {
++                  applied: '4.00',
++                  balance: '0.00',
++                  number: 'FN-000001',
++                  state: `${ns}state.custom_fee_note_settled`,
++                  revision: after.target.row!.revision,
++                });
++                assert.deepEqual(after.source.row, {
++                  applied: '4.00',
++                  balance: '6.00',
++                  number: fresh.source.row!.number,
++                  state: `${ns}state.custom_receipt_partially_settled`,
++                  revision: '3',
++                });
++                // Two legs: one invocation, one transaction, the target's
++                // operation; the issue leg holds the reviewed input, the
++                // apply leg the source at its confirmed revision for the
+                 // server-derived total.
+-                const issueLeg = (await grants(target.recordId)).filter(
++                const issueLeg = after.target.grants.filter(
+                   (leg) => leg.capability === issueCapability,
+                 );
+-                const applyLeg = (await grants(source.recordId)).filter(
++                const applyLeg = after.source.grants.filter(
+                   (leg) => leg.capability === applyCapability,
+                 );
+                 assert.equal(issueLeg.length, 1);
+                 assert.equal(applyLeg.length, 1);
+                 assert.equal(issueLeg[0]!.operation, ISSUE_NOTE);
+                 assert.equal(applyLeg[0]!.operation, ISSUE_NOTE);
+-                assert.equal(issueLeg[0]!.invocation, applyLeg[0]!.invocation);
+                 assert.ok(issueLeg[0]!.invocation);
+-                assert.deepEqual(issueLeg[0]!.input.arguments.application, {
+-                  applicationId,
+-                  source: source.recordId,
+-                  sourceRevision: 2,
+-                });
+-                assert.equal(applyLeg[0]!.input.expectedRevision, 2);
+-                const lines = applyLeg[0]!.input.arguments.lines as {
+-                  applicationId: string;
+-                  target: string;
+-                  amount: string;
+-                }[];
+-                assert.deepEqual(
+-                  lines.map((l) => [
+-                    l.applicationId,
+-                    l.target,
+-                    Number(l.amount),
+-                  ]),
+-                  [[applicationId, target.recordId, 4]],
+-                  'the apply leg is not the one confirmed application for the total',
+-                );
+-              },
+-            );
+-
+-            await t.test(
+-              `${direction}: a target above the source's available credit (50.01 against 50) refuses whole with no journal; exactly 50 settles both`,
+-              async () => {
+-                const source = await posted('50');
+-                const target = await b.draft('fee_note', [
+-                  ['50.01', b.counter],
+-                ]);
+-                const before = await untouched(target, source);
+-                assert.match(
+-                  await b.resultOf(
+-                    target.issueTarget('50.01', {
+-                      source: source.recordId,
+-                      sourceRevision: 2,
+-                    }),
+-                  ),
+-                  /openItem\.exceedsBalance/u,
+-                  'a target was issued above its source’s available credit',
+-                );
+-                assert.deepEqual(await untouched(target, source), before);
+-                assert.equal(before.entries, 0);
+-                assert.deepEqual(before.dispositions, []);
+-                assert.equal(before.target.revision, '1');
+-                assert.equal(before.state, `${ns}state.custom_fee_note_draft`);
+-                const exact = await b.draft('fee_note', [['50', b.counter]]);
+-                await b.ok(
+-                  exact.issueTarget('50', {
+-                    source: source.recordId,
+-                    sourceRevision: 2,
+-                  }),
++                assert.equal(issueLeg[0]!.invocation, applyLeg[0]!.invocation);
++                assert.ok(issueLeg[0]!.xact);
++                assert.equal(
++                  issueLeg[0]!.xact,
++                  applyLeg[0]!.xact,
++                  'the two legs were consumed in different transactions',
+                 );
++                assert.deepEqual(issueLeg[0]!.input, envelope.input);
+                 assert.deepEqual(
+-                  await b.journal(exact.recordId),
+-                  issueJournal('5000'),
+-                );
+-                const spent = await b.figures(
+-                  RECEIPT,
+-                  source.recordId,
+-                  receipt,
+-                );
+-                assert.equal(spent.applied, '50.00');
+-                assert.equal(spent.balance, '0.00');
+-                // A spent source refuses the next target, which stays a draft.
+-                const more = await b.draft('fee_note', [['1', b.counter]]);
+-                assert.match(
+-                  await b.resultOf(
+-                    more.issueTarget('1', {
+-                      source: source.recordId,
+-                      sourceRevision: 3,
+-                    }),
+-                  ),
+-                  /openItem\.(exceedsBalance|sourceNotOpen)/u,
++                  {
++                    recordId: applyLeg[0]!.input.recordId,
++                    expectedRevision: applyLeg[0]!.input.expectedRevision,
++                    lines: (
++                      applyLeg[0]!.input.arguments.lines as {
++                        applicationId: string;
++                        target: string;
++                        amount: string;
++                      }[]
++                    ).map((l) => [l.applicationId, l.target, Number(l.amount)]),
++                  },
++                  {
++                    recordId: source.recordId,
++                    expectedRevision: 2,
++                    lines: [[applicationId, target.recordId, 4]],
++                  },
++                  'the apply leg is not the one reviewed application for the total',
+                 );
+-                assert.equal(await b.entries(more.recordId), 0);
+               },
+             );
+ 
+             await t.test(
+-              `${direction}: no bare target, no zero, no stale, foreign or unposted source`,
++              `${direction}: the review refuses an unavailable, foreign or short source and a zero target before any grant, on the source actually submitted`,
+               async () => {
+-                const source = await posted('10');
+-                const refuses = async (
++                const refusesReview = async (
+                   label: string,
+-                  total: string,
+-                  application: {
+-                    source: string;
+-                    sourceRevision: number;
+-                  } | null,
+-                  pattern: RegExp | null,
+-                  amount = total,
++                  amount: string,
++                  source: {
++                    on: Bench;
++                    kind: 'receipt' | 'fee_note';
++                    recordId: string;
++                  },
++                  pattern: RegExp,
+                 ) => {
+                   const target = await b.draft('fee_note', [
+                     [amount, b.counter],
+                   ]);
+-                  const before = await untouched(target, source);
+-                  const result = await b.resultOf(
+-                    target.issueTarget(total, application),
++                  const before = await books(target, source);
++                  await assert.rejects(
++                    review(target, { source: source.recordId }),
++                    pattern,
++                    label,
+                   );
+-                  assert.notEqual(result, 'succeeded', label);
+-                  if (pattern) assert.match(result, pattern, label);
+                   assert.deepEqual(
+-                    await untouched(target, source),
++                    await books(target, source),
+                     before,
+                     `${label} changed the books`,
+                   );
+-                  assert.equal(before.entries, 0, label);
+-                  return target;
++                  assert.equal(before.target.entries, 0, label);
++                  return before;
+                 };
+-                // The target has no bare issue: without an application,
+-                // under the reviewed issue arguments or the plain issue call.
+-                const bare = await refuses(
+-                  'a bare target issue',
+-                  '3',
+-                  null,
+-                  null,
++                // 50.01 against 50: the review refuses, nothing moves.
++                const fifty = await posted('50');
++                const short = await refusesReview(
++                  'a target above its source’s credit',
++                  '50.01',
++                  receiptSide(fifty.recordId),
++                  /openItem\.exceedsBalance/u,
+                 );
+-                assert.notEqual(
+-                  await b.resultOf(bare.issue('3')),
+-                  'succeeded',
+-                  'the target was issued without its application',
++                assert.equal(short.source.row!.balance, '50.00');
++                assert.equal(short.target.row!.revision, '1');
++                assert.equal(
++                  short.target.row!.state,
++                  `${ns}state.custom_fee_note_draft`,
+                 );
+-                assert.equal(await b.entries(bare.recordId), 0);
+-                assert.deepEqual(await dispositions(bare.recordId), []);
+-                const at = { source: source.recordId, sourceRevision: 2 };
+-                await refuses(
++                await refusesReview(
+                   'a zero target',
+                   '0',
+-                  at,
++                  receiptSide((await posted('10')).recordId),
+                   /openItem\.amountInvalid/u,
+                 );
+-                // A total other than the reviewed target's.
+-                await refuses(
+-                  'a total the target does not carry',
+-                  '2',
+-                  at,
+-                  /openItem\.(totalChanged|recordChanged)|openItemPost\.previewChanged/u,
++                await refusesReview(
++                  'a missing source',
+                   '3',
++                  receiptSide(randomUUID()),
++                  /openItem\.(recordMissing|sourceNotOpen)/u,
+                 );
+-                for (const sourceRevision of [1, 3])
+-                  await refuses(
+-                    `source revision ${String(sourceRevision)}`,
+-                    '3',
+-                    { source: source.recordId, sourceRevision },
+-                    /openItem\.recordChanged/u,
+-                  );
+-                const draftSource = await b.draft('receipt', [['10', null]]);
+-                await refuses(
++                await refusesReview(
+                   'an unposted source',
+                   '3',
+-                  { source: draftSource.recordId, sourceRevision: 1 },
++                  receiptSide(
++                    (await b.draft('receipt', [['10', null]])).recordId,
++                  ),
+                   /openItem\.sourceNotOpen/u,
+                 );
+-                await refuses(
++                const voided = await posted('10');
++                await b.ok(voided.withdraw(2));
++                await refusesReview(
++                  'a voided source',
++                  '3',
++                  receiptSide(voided.recordId),
++                  /openItem\.sourceNotOpen/u,
++                );
++                await refusesReview(
+                   'another counterparty',
+                   '3',
+-                  {
+-                    source: (
++                  receiptSide(
++                    (
+                       await posted('10', COMPANY, {
+                         account: await otherParty(),
+                       })
+                     ).recordId,
+-                    sourceRevision: 2,
+-                  },
++                  ),
+                   /openItem\.counterpartyMismatch/u,
+                 );
+-                await refuses(
++                await refusesReview(
+                   'another currency',
+                   '3',
+-                  {
+-                    source: (await posted('10', COMPANY, { currency: 'USD' }))
+-                      .recordId,
+-                    sourceRevision: 2,
+-                  },
++                  receiptSide(
++                    (await posted('10', COMPANY, { currency: 'USD' })).recordId,
++                  ),
+                   /openItem\.currencyMismatch/u,
+                 );
+-                await refuses(
++                await refusesReview(
+                   'another company',
+                   '3',
+-                  {
+-                    source: (await posted('10', b.second)).recordId,
+-                    sourceRevision: 2,
+-                  },
++                  receiptSide((await posted('10', b.second)).recordId),
+                   /openItem\.companyMismatch/u,
+                 );
+-                // A source of another type: an issued fee note is never a
+-                // credit, and is not the bound source type.
++                // A source in the other direction's tenant, read on its own bench.
++                await refusesReview(
++                  'a source of another tenant',
++                  '3',
++                  receiptSide(
++                    (await posted('10', COMPANY, {}, elsewhere)).recordId,
++                    elsewhere,
++                  ),
++                  /openItem\.(recordMissing|sourceNotOpen)/u,
++                );
++                // An issued target is not the bound source type.
+                 const issuedNote = await b.draft('fee_note', [
+                   ['5', b.counter],
+                 ]);
+-                await b.ok(
+-                  issuedNote.issueTarget('5', {
+-                    source: (await posted('5')).recordId,
+-                    sourceRevision: 2,
+-                  }),
+-                );
+-                await refuses(
+-                  'a target as its own kind of source',
++                await issueTarget(issuedNote, {
++                  source: (await posted('5')).recordId,
++                });
++                await refusesReview(
++                  'a target as a source',
+                   '3',
+-                  { source: issuedNote.recordId, sourceRevision: 3 },
++                  { on: b, kind: 'fee_note', recordId: issuedNote.recordId },
+                   /openItem\.(recordMissing|sourceNotOpen|directionMismatch)/u,
+                 );
+-                // A source in the other direction's tenant is never visible.
+-                const elsewhere =
+-                  benches[
+-                    direction === 'receivable' ? 'payable' : 'receivable'
+-                  ];
+-                const foreign = await elsewhere.draft('receipt', [
+-                  ['10', null],
+-                ]);
+-                await elsewhere.ok(foreign.issue('10'));
+-                await refuses(
+-                  'a source of another tenant',
+-                  '3',
+-                  { source: foreign.recordId, sourceRevision: 2 },
+-                  /openItem\.(recordMissing|sourceNotOpen)/u,
++                // Exactly 50 settles both; the spent source then refuses.
++                const exact = await b.draft('fee_note', [['50', b.counter]]);
++                await issueTarget(exact, { source: fifty.recordId });
++                assert.deepEqual(
++                  await b.journal(exact.recordId),
++                  issueJournal('5000'),
+                 );
+-                // A voided source.
+-                const voided = await posted('10');
+-                await b.ok(voided.withdraw(2));
+-                await refuses(
+-                  'a voided source',
+-                  '3',
+-                  { source: voided.recordId, sourceRevision: 3 },
+-                  /openItem\.sourceNotOpen/u,
++                const spent = await side(b, 'receipt', fifty.recordId);
++                assert.equal(spent.row!.applied, '50.00');
++                assert.equal(spent.row!.balance, '0.00');
++                await refusesReview(
++                  'a spent source',
++                  '1',
++                  receiptSide(fifty.recordId),
++                  /openItem\.(exceedsBalance|sourceNotOpen)/u,
+                 );
+-                // Nothing above moved the source those cases named.
+-                const kept = await b.figures(RECEIPT, source.recordId, receipt);
+-                assert.equal(kept.balance, '10.00');
+-                assert.equal(kept.revision, '2');
+               },
+             );
+ 
+             await t.test(
+-              `${direction}: competing targets on one source: one applies, the other refuses and posts nothing`,
++              `${direction}: a fault while the application is stored rolls back the approval, issue, number, journal, application and credit`,
+               async () => {
+                 const source = await posted('10');
+-                const [x, y] = [
+-                  await b.draft('fee_note', [['6', b.counter]]),
+-                  await b.draft('fee_note', [['6', b.counter]]),
+-                ];
+-                const results = await Promise.all(
+-                  [x, y].map((target) =>
+-                    b.resultOf(
+-                      target.issueTarget('6', {
+-                        source: source.recordId,
+-                        sourceRevision: 2,
+-                      }),
+-                    ),
+-                  ),
++                const target = await b.draft('fee_note', [['4', b.counter]]);
++                const { envelope } = await reviewed(target, {
++                  source: source.recordId,
++                });
++                const before = await books(
++                  target,
++                  receiptSide(source.recordId),
++                );
++                const lines = await b.storage(APPLICATION);
++                await pool.query(
++                  "CREATE FUNCTION public.open_item_target_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'openItemTarget.faultInjected'; END $$",
++                );
++                await pool.query(
++                  `CREATE TRIGGER open_item_target_fault BEFORE INSERT ON ${lines.table} FOR EACH ROW EXECUTE FUNCTION public.open_item_target_fault()`,
++                );
++                let result: string;
++                try {
++                  result = await b.resultOf(confirm(envelope));
++                } finally {
++                  await pool.query(
++                    `DROP TRIGGER open_item_target_fault ON ${lines.table}`,
++                  );
++                  await pool.query(
++                    'DROP FUNCTION public.open_item_target_fault()',
++                  );
++                }
++                assert.notEqual(
++                  result,
++                  'succeeded',
++                  'the fault did not refuse',
++                );
++                assert.deepEqual(
++                  await books(target, receiptSide(source.recordId)),
++                  before,
++                  'a fault in the application left a partial target issue',
++                );
++                assert.deepEqual(before.target.grants, []);
++                assert.deepEqual(before.target.dispositions, []);
++                assert.deepEqual(await persisted(source.recordId), []);
++                // Without the fault, a new review of the same target applies.
++                await issueTarget(target, { source: source.recordId });
++                assert.equal(
++                  (await side(b, 'receipt', source.recordId)).row!.balance,
++                  '6.00',
+                 );
++              },
++            );
++
++            await t.test(
++              `${direction}: two reviewed targets compete for one source: one applies, the other refuses and changes nothing`,
++              async () => {
++                const source = await posted('10');
++                const x = await b.draft('fee_note', [['6', b.counter]]);
++                const y = await b.draft('fee_note', [['6', b.counter]]);
++                // Both reviews are valid before either confirmation runs.
++                const ids = [randomUUID(), randomUUID()] as const;
++                const prepared = [
++                  await reviewed(x, {
++                    source: source.recordId,
++                    applicationId: ids[0],
++                  }),
++                  await reviewed(y, {
++                    source: source.recordId,
++                    applicationId: ids[1],
++                  }),
++                ];
++                for (const done of prepared)
++                  assert.equal(
++                    done.input.arguments.application.sourceRevision,
++                    2,
++                  );
++                const before = [
++                  await books(x, receiptSide(source.recordId)),
++                  await books(y, receiptSide(source.recordId)),
++                ];
++                // Hold the source until both confirmations are seen waiting.
++                const s = await b.storage(RECEIPT);
++                const holder = await pool.connect();
++                let pending: Promise<string>[] = [];
++                try {
++                  await holder.query('BEGIN');
++                  await holder.query(
++                    `SELECT 1 FROM ${s.table} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR UPDATE`,
++                    [...b.scope, source.recordId],
++                  );
++                  const pid = (
++                    await holder.query<{ pid: number }>(
++                      'SELECT pg_backend_pid() AS pid',
++                    )
++                  ).rows[0]!.pid;
++                  pending = prepared.map((done) =>
++                    b.resultOf(confirm(done.envelope)),
++                  );
++                  let waiting = 0;
++                  const until = performance.now() + 60_000;
++                  while (waiting < 2 && performance.now() < until)
++                    waiting = (
++                      await pool.query<{ n: number }>(
++                        `SELECT count(*)::int AS n FROM pg_stat_activity
++                          WHERE datname=current_database() AND wait_event_type='Lock'
++                            AND $1=ANY(pg_blocking_pids(pid))`,
++                        [pid],
++                      )
++                    ).rows[0]!.n;
++                  assert.equal(
++                    waiting,
++                    2,
++                    'both confirmations were not waiting on the held source',
++                  );
++                } finally {
++                  await holder.query('ROLLBACK');
++                  holder.release();
++                }
++                const results = await Promise.all(pending);
+                 assert.equal(
+                   results.filter((result) => result === 'succeeded').length,
+                   1,
+-                  `competing targets: ${results.join(' | ')}`,
++                  'not exactly one competing target applied',
+                 );
+-                const loser = results[0] === 'succeeded' ? y : x;
++                const won = results[0] === 'succeeded' ? 0 : 1;
++                const lost = 1 - won;
++                const [winner, loser] = [[x, y][won]!, [x, y][lost]!];
+                 assert.match(
+-                  results.find((result) => result !== 'succeeded')!,
++                  results[lost]!,
+                   /openItem\.(recordChanged|exceedsBalance)/u,
+                 );
+-                assert.equal(await b.entries(loser.recordId), 0);
+-                assert.deepEqual(await dispositions(loser.recordId), []);
+-                assert.equal(
+-                  await noteState(loser.recordId),
+-                  `${ns}state.custom_fee_note_draft`,
+-                );
+-                const left = await b.figures(RECEIPT, source.recordId, receipt);
+-                assert.equal(left.applied, '6.00');
+-                assert.equal(left.balance, '4.00');
++                // The winner's journal and application.
+                 assert.deepEqual(
+-                  (await b.applications(source.recordId)).map((r) => r.amount),
+-                  ['6.00'],
++                  await b.journal(winner.recordId),
++                  issueJournal('600'),
+                 );
+-                // At the current revision the balance alone still refuses.
+-                assert.match(
+-                  await b.resultOf(
+-                    loser.issueTarget('6', {
+-                      source: source.recordId,
+-                      sourceRevision: 3,
+-                    }),
+-                  ),
++                assert.deepEqual(await persisted(source.recordId), [
++                  {
++                    id: ids[won],
++                    source: source.recordId,
++                    target: winner.recordId,
++                    amount: '6.00',
++                    archived: false,
++                  },
++                ]);
++                const settled = await books(
++                  winner,
++                  receiptSide(source.recordId),
++                );
++                assert.equal(settled.source.row!.applied, '6.00');
++                assert.equal(settled.source.row!.balance, '4.00');
++                // The loser is exactly as before.
++                assert.deepEqual(
++                  await side(b, 'fee_note', loser.recordId),
++                  before[lost]!.target,
++                  'the losing target changed',
++                );
++                // A new review at the current revision refuses on credit
++                // alone, and neither side moves.
++                const current = await books(
++                  loser,
++                  receiptSide(source.recordId),
++                );
++                await assert.rejects(
++                  review(loser, {
++                    source: source.recordId,
++                    sourceRevision: Number(current.source.row!.revision),
++                  }),
+                   /openItem\.exceedsBalance/u,
+                   'a second target took more than the source had left',
+                 );
+-                assert.equal(await b.entries(loser.recordId), 0);
++                assert.deepEqual(
++                  await books(loser, receiptSide(source.recordId)),
++                  current,
++                );
++                assert.deepEqual(
++                  await side(b, 'fee_note', winner.recordId),
++                  settled.target,
++                );
+               },
+             );
+ 
+@@ -1791,81 +2062,77 @@ test(
+                 const source = await posted('10');
+                 const target = await b.draft('fee_note', [['4', b.counter]]);
+                 const applicationId = randomUUID();
+-                await b.ok(
+-                  target.issueTarget('4', {
+-                    applicationId,
+-                    source: source.recordId,
+-                    sourceRevision: 2,
+-                  }),
+-                );
++                await issueTarget(target, {
++                  source: source.recordId,
++                  applicationId,
++                });
+                 // A settled target with its application refuses the void.
+-                const settled = await b.figures(NOTE, target.recordId, note);
++                const settled = await side(b, 'fee_note', target.recordId);
+                 assert.match(
+-                  await b.resultOf(target.withdraw(Number(settled.revision))),
++                  await b.resultOf(
++                    target.withdraw(Number(settled.row!.revision)),
++                  ),
+                   /openItem\.(notOpen|applied)/u,
+                 );
+-                assert.equal(await b.entries(target.recordId), 1);
++                assert.equal(
++                  (await side(b, 'fee_note', target.recordId)).entries,
++                  1,
++                );
+                 await b.ok(
+                   b.world.invoke('custom_receipt_application_archive', {
+                     recordId: source.recordId,
+                     expectedRevision: Number(
+-                      (await b.figures(RECEIPT, source.recordId, receipt))
+-                        .revision,
++                      (await side(b, 'receipt', source.recordId)).row!.revision,
+                     ),
+                     arguments: { applicationIds: [applicationId] },
+                   }),
+                 );
+-                const reopened = await b.figures(NOTE, target.recordId, note);
+-                assert.equal(reopened.applied, '0.00');
+-                assert.equal(reopened.balance, '4.00');
++                assert.deepEqual(await persisted(source.recordId), [
++                  {
++                    id: applicationId,
++                    source: source.recordId,
++                    target: target.recordId,
++                    amount: '4.00',
++                    archived: true,
++                  },
++                ]);
++                const reopened = await side(b, 'fee_note', target.recordId);
++                assert.equal(reopened.row!.applied, '0.00');
++                assert.equal(reopened.row!.balance, '4.00');
+                 assert.equal(
+-                  await noteState(target.recordId),
++                  reopened.row!.state,
+                   `${ns}state.custom_fee_note_open`,
+                 );
+-                const whole = await b.figures(
+-                  RECEIPT,
+-                  source.recordId,
+-                  receipt,
+-                );
+-                assert.equal(whole.applied, '0.00');
+-                assert.equal(whole.balance, '10.00');
+-                assert.deepEqual(
+-                  (await b.applications(source.recordId)).map(
+-                    (r) => r.archived,
+-                  ),
+-                  [true],
+-                );
+-                await b.ok(target.withdraw(Number(reopened.revision)));
++                const whole = await side(b, 'receipt', source.recordId);
++                assert.equal(whole.row!.applied, '0.00');
++                assert.equal(whole.row!.balance, '10.00');
++                await b.ok(target.withdraw(Number(reopened.row!.revision)));
++                const voided = await side(b, 'fee_note', target.recordId);
+                 assert.equal(
+-                  await noteState(target.recordId),
++                  voided.row!.state,
+                   `${ns}state.custom_fee_note_void`,
+                 );
+                 const issued = await b.journal(target.recordId);
+                 assert.deepEqual(issued, issueJournal('400'));
+                 assert.deepEqual(
+                   await b.journal(target.recordId, 'openItem.void'),
+-                  issued.map(([r, side, amount]) => [
++                  issued.map(([r, sideOf, amount]) => [
+                     r,
+-                    side === 'D' ? 'C' : 'D',
++                    sideOf === 'D' ? 'C' : 'D',
+                     amount,
+                   ]),
+                 );
+-                assert.deepEqual(await dispositions(target.recordId), [
++                assert.deepEqual(voided.dispositions, [
+                   'openItem.issue',
+                   'openItem.void',
+                 ]);
+                 // The source's own books never moved.
+-                assert.equal(await b.entries(source.recordId), 1);
++                assert.equal(whole.entries, 1);
+                 // The freed credit applies to a new target.
+                 const next = await b.draft('fee_note', [['10', b.counter]]);
+-                await b.ok(
+-                  next.issueTarget('10', {
+-                    source: source.recordId,
+-                    sourceRevision: Number(whole.revision),
+-                  }),
+-                );
++                await issueTarget(next, { source: source.recordId });
+                 assert.equal(
+-                  (await b.figures(RECEIPT, source.recordId, receipt)).balance,
++                  (await side(b, 'receipt', source.recordId)).row!.balance,
+                   '0.00',
+                 );
+               },
