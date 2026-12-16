@@ -157,7 +157,7 @@ The [internal issue proposal](packets/BILL-ISSUE-REVIEW-1.md) checks both accoun
 and each line on an exact untaxed bill. Staff still need to see and confirm it.
 Issue must recheck it and record the journal and receipt claims together.
 The [database split check](packets/BILL-DRAFT-SPLITS-1.md) reads quantities
-from stored lines and requires each share to match the original credit.
+from stored lines and requires each share to match the original credit. Merged in [PR #323](https://github.com/rainerp-com/2rain-greenfield/pull/323) at `a2969b6ab`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49656638686).
 A staff review still needs a scoped database entry point.
 The [database allocation](packets/BILL-CLEARING-RELIEF-1.md) agrees with the
 TypeScript engine on 41,165 partial splits including balances after simulated
@@ -183,6 +183,12 @@ dispatch first and added receipts to the same release. Ten units cost CAD 25 on 
 Six units shipped and came back. The books kept the CAD 33.06 payment applied until a
 separate correction. Supplier billing against the receipt, reservations, refunds and signed-in
 setup of permissions and accounts remain open.
+The [reservation selector](packets/BUILDER-RESERVE-SOURCE-1.md) can now identify
+eligible outgoing order lines from released demand and stock choices.
+Bind these columns to storage before offering a staff action to hold stock.
+The [refund definition](packets/BUILDER-CUSTOMER-REFUND-1.md) pairs a cash refund
+with a posted credit for the same customer. Next, verify that staff can submit
+and approve the definition before testing disbursement and reconciliation.
 
 The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
 and amounts. A progress undo goes to Draft. Bill voiding must retain the Void state. Keep both
