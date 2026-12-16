@@ -91,6 +91,42 @@
           "expected": "shared: plain data was accepted as screen confirmation"
         }
       ]
+    },
+    {
+      "name": "reopen-saved-refund",
+      "file": "packages/postgres-provider/src/staff-refund-draft.ts",
+      "claim": "A plain Builder visit reopens the author's own saved refund proposal as its choices, rebuilt from the active parent.",
+      "original": "          saved: choice,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-guided-refund-review.test.ts"],
+        "namePattern": "fresh signed-in Builder confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-guided-refund-review.test.ts",
+          "name": "a fresh signed-in Builder confirmation of the identical guided refund reuses it, submits it and publishes it after independent review",
+          "expected": "reopen: the saved AI refund was not filled in"
+        }
+      ]
+    },
+    {
+      "name": "reopen-fills-form",
+      "file": "apps/web/src/component-registry.ts",
+      "claim": "The Builder's refund form is filled from the reopened proposal, so the author does not retype it.",
+      "original": "const request = refund.request ?? refund.saved;",
+      "replacement": "const request = refund.request;",
+      "test": {
+        "files": ["test/postgres/staff-guided-refund-review.test.ts"],
+        "namePattern": "fresh signed-in Builder confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-guided-refund-review.test.ts",
+          "name": "a fresh signed-in Builder confirmation of the identical guided refund reuses it, submits it and publishes it after independent review",
+          "expected": "reopen: the saved refund did not fill previewLabel"
+        }
+      ]
     }
   ]
 }

@@ -2004,8 +2004,11 @@ function referenceControls(
 // Builder offers only credits the provider found readable with their
 // customer; preview and save repeat every check on the server.
 function refundForm(base: string, refund: StaffRefundScreen): string {
-  const request = refund.request;
+  const request = refund.request ?? refund.saved;
   return (
+    (refund.saved && !refund.request
+      ? '<p>Your saved refund draft is filled in. Preview it to check the current terms before you send it for review.</p>'
+      : '') +
     `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
     `<label>Refund record name<input name="previewLabel" maxlength="80" required value="${escapeHtml(request?.label ?? '')}"></label>` +
     '<label>Customer credit<select name="previewRefundCredit" required><option value="">Choose a credit type</option>' +
@@ -2792,7 +2795,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               ? `<details class="draft-more"><summary>Follow-up quantities</summary>${chainForm}</details>`
               : '') +
             (refund?.choices.length
-              ? `<details class="draft-more"><summary>New customer refund</summary>${refundForm(base, refund)}</details>`
+              ? `<details class="draft-more"${refund.saved ? ' open' : ''}><summary>${refund.saved ? 'Saved customer refund' : 'New customer refund'}</summary>${refundForm(base, refund)}</details>`
               : '')
           : '') +
         (offer && (!standalone || standaloneTerms)
