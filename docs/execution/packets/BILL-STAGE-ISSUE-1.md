@@ -1,6 +1,6 @@
 # BILL-STAGE-ISSUE-1 — Stage the exact receipt shares of a reviewed stock bill
 
-Status: Local checks and full branch checks passed. Integration pending.
+Status: Merged in [PR #325](https://github.com/rainerp-com/2rain-greenfield/pull/325) at `3527a3fb3`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49722950834).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49710898717
 
 ## Claims

@@ -12,6 +12,14 @@ preview, review and release process. A different person approves publication.
 No tenant scripts with posting or approval authority. Keep industry names in
 examples. Freeze the six existing AI authoring exceptions.
 
+**Branch evidence, December 16.** A signed-in author [published two distinct
+credit sources and refund designs](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49735373267/job/153211207202).
+[Scripted AI drafting](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49737134755) yielded the same editable changes
+and posting bindings as the form on both sources. The service still needs
+to supply current permissions. Independent approval used a fixture. The
+[private reconciliation tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49729966772) passed. An approved
+bill must still reach the journal before an owner can settle the purchase.
+
 1. **Unblock purchase first.** Issue a matched bill through the existing open-item
    operation. Recheck the approved draft and remaining receipt amounts under lock.
    Commit the allocation, payable and balanced journal together or roll back all
@@ -210,7 +218,7 @@ The owner [published a payment type](packets/BUILDER-BILL-PAYMENT-1.md) against
 that existing bill. Issuing and then paying the bill remain separate checks.
 A [private claim test](packets/BILL-STAGE-ISSUE-1.md) used the exact receipt
 once and restored it on rollback. The issuer still needs to write the journal
-and the claim in one approved transaction and prove the corresponding reversal.
+and the claim in one approved transaction and prove the corresponding reversal. Merged in [PR #325](https://github.com/rainerp-com/2rain-greenfield/pull/325) at `3527a3fb3`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49722950834).
 The [database allocation](packets/BILL-CLEARING-RELIEF-1.md) agrees with the
 TypeScript engine on 41,165 partial splits including balances after simulated
 voids. The caller still supplies the open balance.
