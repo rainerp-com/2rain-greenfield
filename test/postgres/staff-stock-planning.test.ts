@@ -20,7 +20,7 @@ import {
   publishProgressChain,
 } from '../helpers/staff-progress-chain.js';
 import test from 'node:test';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import {
   issueFromStaffDocument,
@@ -32,7 +32,7 @@ import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
-import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
+import { csrf, digest, secret } from '../../apps/api/src/staff-protocol.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   planningSession,
@@ -73,6 +73,38 @@ test('an owner publishes independent supply and demand plans through signed-in d
       } = session;
       // Use a proposal with no line reference. Otherwise its grant check
       // could hide a missing policy binding for the header alone.
+      // BUILDER-STAFF-ROLE-LIVE-1: the verified staff role catalog, and the
+      // staff role versions and company assignments, before this test
+      // publishes anything.
+      const roleCatalog = async () =>
+        (
+          await pool.query<{
+            version: string;
+            role_key: string;
+            release_id: string;
+            fence: string;
+            grants: [string, string][];
+          }>(
+            `SELECT version::text, role_key, release_id::text, fence::text, grants
+               FROM north_star_internal.staff_role_catalog($1,$2)`,
+            [tenantId, environmentId],
+          )
+        ).rows;
+      const staffAssignments = async () =>
+        (
+          await pool.query<{ versions: number; assignments: number }>(
+            `SELECT (SELECT count(*)::int FROM platform.current_policy_roles
+                      WHERE tenant_id=$1 AND environment_id=$2 AND staff_role_version) AS versions,
+                    (SELECT count(*)::int FROM platform.current_policy_memberships
+                      WHERE tenant_id=$1 AND environment_id=$2 AND staff_company_assignment) AS assignments`,
+            [tenantId, environmentId],
+          )
+        ).rows[0];
+      const catalogBefore = await roleCatalog();
+      assert.deepEqual(await staffAssignments(), {
+        versions: 0,
+        assignments: 0,
+      });
       const partyRead = async (enabled: boolean) => {
         const result = await pool.query(
           `UPDATE platform.current_policy_permission_grants AS g
@@ -654,6 +686,174 @@ test('an owner publishes independent supply and demand plans through signed-in d
         assert.deepEqual(decisions(restored), granted);
         assert.deepEqual(restored.plan.missing, before.plan.missing);
         assert.deepEqual(restored.conditionalReads, before.conditionalReads);
+
+        // BUILDER-STAFF-ROLE-LIVE-1: can a second staff member receive the
+        // released issue action through a company role assignment? The
+        // catalog role that covers it, and the authority the real owner
+        // lacks to assign it. Nothing here grants, assigns or signs.
+        const catalogAfter = await roleCatalog();
+        const role = (rows: typeof catalogAfter, key: string) => {
+          const found = rows.filter((row) => row.role_key === key);
+          assert.equal(found.length, 1, 'catalog role ' + key);
+          return found[0]!;
+        };
+        const pairs = (row: (typeof catalogAfter)[number]) =>
+          row.grants.map(
+            ([permission, resource]) => permission + ' ' + resource,
+          );
+        const issuePair = stock.issuePermissionId + ' ' + stock.slipEntityId;
+        const stockPairs = [
+          stock.draftPermissionId + ' ' + stock.slipEntityId,
+          issuePair,
+          stock.returnPermissionId + ' ' + stock.returnEntityId,
+        ];
+        assert.deepEqual(
+          catalogAfter.map((row) => row.role_key).sort(),
+          catalogBefore.map((row) => row.role_key).sort(),
+        );
+        for (const row of catalogAfter) {
+          assert.equal(row.release_id, live.release);
+          assert.equal(row.fence, String(live.generation.fence));
+        }
+        for (const row of catalogBefore)
+          assert.notEqual(row.release_id, live.release);
+        const adminBefore = role(catalogBefore, 'admin');
+        const adminAfter = role(catalogAfter, 'admin');
+        assert.notEqual(
+          adminAfter.version,
+          adminBefore.version,
+          'publication kept the Admin role version',
+        );
+        for (const pair of stockPairs) {
+          assert.equal(
+            pairs(adminAfter).filter((p) => p === pair).length,
+            1,
+            'the new Admin version lacks ' + pair,
+          );
+          assert.ok(
+            !pairs(adminBefore).includes(pair),
+            'the earlier Admin version already held ' + pair,
+          );
+        }
+        const fieldBefore = role(catalogBefore, 'mechanic-driver');
+        const fieldAfter = role(catalogAfter, 'mechanic-driver');
+        assert.equal(fieldAfter.version, fieldBefore.version);
+        assert.ok(!pairs(fieldAfter).includes(issuePair));
+        // Publication made no role version and assigned no one.
+        assert.deepEqual(await staffAssignments(), {
+          versions: 0,
+          assignments: 0,
+        });
+        // The owner is exempt from the grant ceiling. What blocks the owner
+        // is the grant authority: a staff owner may grant only with a
+        // current release approver eligibility, and this owner has none.
+        // No other staff member manages a company, and every eligible
+        // approver is neither an owner nor assigned to a company.
+        const facts = (
+          await pool.query(
+            `SELECT platform.staff_has_role($1,$2,$3,'staff-owner') AS owner,
+                    EXISTS (SELECT FROM platform.current_policy_epochs
+                             WHERE (tenant_id,environment_id)=($1,$2)) AS epoch,
+                    EXISTS (SELECT FROM platform.workflow_definitions
+                             WHERE tenant_id=$1 AND automation_principal_id=$3) AS automation,
+                    (SELECT count(*)::int FROM platform.release_approver_eligibility_events
+                      WHERE tenant_id=$1 AND principal_id=$3) AS eligibility,
+                    north_star_internal.staff_membership_within_ceiling($1,$2,$3,$4,$5::jsonb) AS ceiling`,
+            [
+              tenantId,
+              environmentId,
+              actor.principalId,
+              f.company,
+              JSON.stringify(adminAfter.grants),
+            ],
+          )
+        ).rows[0];
+        assert.deepEqual(facts, {
+          owner: true,
+          epoch: true,
+          automation: false,
+          eligibility: 0,
+          ceiling: true,
+        });
+        const approvers = (
+          await pool.query<{ principal: string; owner: boolean }>(
+            `SELECT DISTINCT e.principal_id::text AS principal,
+                    platform.staff_has_role($1,$2,e.principal_id,'staff-owner') AS owner
+               FROM platform.release_approver_eligibility_events e
+               JOIN platform.staff_accounts a
+                 ON (a.tenant_id,a.environment_id,a.principal_id)=($1,$2,e.principal_id)
+              WHERE e.tenant_id=$1 AND e.eligible AND a.status='active'
+              ORDER BY 1`,
+            [tenantId, environmentId],
+          )
+        ).rows;
+        assert.ok(approvers.length > 0, 'no second staff member to assign');
+        assert.ok(approvers.every((a) => !a.owner));
+        // The ceiling would refuse the new Admin version to any grantor
+        // without these pairs in the company, as for this staff member.
+        const subject = approvers[0]!.principal;
+        assert.equal(
+          (
+            await pool.query(
+              'SELECT north_star_internal.staff_membership_within_ceiling($1,$2,$3,$4,$5::jsonb) AS ceiling',
+              [
+                tenantId,
+                environmentId,
+                subject,
+                f.company,
+                JSON.stringify(adminAfter.grants),
+              ],
+            )
+          ).rows[0].ceiling,
+          false,
+        );
+        // The owner's own signed-in identity session, the fixture's sign-in
+        // for this same principal. It only reads the refusal and is revoked.
+        const ownerIdentity = secret();
+        await pool.query(
+          `INSERT INTO platform.staff_sessions(tenant_id,environment_id,principal_id,family_id,method,assurance,authenticated_at,last_activity,absolute_deadline,
+             identity_digest,application_digest,handoff_deadline,browser_binding)
+           VALUES($1,$2,$3,$4,'webauthn','user-verified-passkey',now(),now(),now()+interval '12 hours',$5,$6,now(),$7)`,
+          [
+            tenantId,
+            environmentId,
+            actor.principalId,
+            randomUUID(),
+            digest(ownerIdentity),
+            digest(secret()),
+            randomBytes(32),
+          ],
+        );
+        try {
+          await assert.rejects(
+            f.identity.companyRoleChoices(f.company, ownerIdentity),
+            { message: 'decision authority refused' },
+            'the owner was offered company roles without grant authority',
+          );
+          await assert.rejects(
+            f.identity.review(
+              {
+                kind: 'grant',
+                outcome: 'grant',
+                company: f.company,
+                targets: [subject, adminAfter.version],
+              },
+              ownerIdentity,
+            ),
+            { message: 'decision authority refused' },
+            'the owner reviewed an Admin assignment without grant authority',
+          );
+        } finally {
+          await pool.query(
+            'UPDATE platform.staff_sessions SET revoked_at=now() WHERE identity_digest=$1',
+            [digest(ownerIdentity)],
+          );
+        }
+        assert.deepEqual(await staffAssignments(), {
+          versions: 0,
+          assignments: 0,
+        });
+        assert.deepEqual(decisions(await read()), granted);
       }
       const invoke = async (local: string, input: ImmutableJsonValue) => {
         const operationId = ns + 'operation.' + local;
