@@ -1,0 +1,321 @@
+diff --git a/test/helpers/staff-return-refund.ts b/test/helpers/staff-return-refund.ts
+index fbc16399a..427f23044 100644
+--- a/test/helpers/staff-return-refund.ts
++++ b/test/helpers/staff-return-refund.ts
+@@ -30,9 +30,11 @@ export const SALE_REFUND: RefundSource = {
+  * CAD 33.06 allocation was released. The goods are not billed any more, so
+  * the invoice is reversed by its own void, which mirrors its journal. The
+  * customer did pay: the receipt stays posted, and the money goes back as a
+- * customer refund published in the Builder (reviewed by another person),
+- * issued as a cash payout and settled from that same receipt with the
+- * release's own application. Every write is a published operation under the
++ * customer refund published in the Builder (reviewed by another person).
++ * OPEN-ITEM-TARGET-STAFF-1: the published refund application binds the
++ * refund's own issue to it (`openItem.issueApply/v2`), so one reviewed
++ * confirmation pays the cash out and settles the refund from that same
++ * receipt, in one step. Every write is a published operation under the
+  * staff session; only assertions read stored rows. Grants and the cash
+  * account are fixture setup only.
+  */
+@@ -185,7 +187,6 @@ export async function refundReturnedSale(
+     refundType + '_read',
+     refundType + '_create',
+     refundType + '_action_issue',
+-    application + '_read',
+     application + '_create',
+   ])
+     await grant(ns + 'permission.' + id);
+@@ -205,7 +206,10 @@ export async function refundReturnedSale(
+   );
+   const { entry, operationGateway } = published;
+ 
+-  // ---- 3. Issue the cash refund, confirmed against its own posting.
++  // ---- 3. The refund's own issue pays out and settles from the payment.
++  // The published refund application binds the refund's issue to it
++  // (`openItem.issueApply/v2`): one reviewed confirmation issues the refund
++  // and applies the named payment to it for its whole total.
+   const { create } = await staffStockCommands(f, session.handle);
+   const day = (
+     await f.pool.query<{ day: string }>(
+@@ -213,34 +217,98 @@ export async function refundReturnedSale(
+       [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
+     )
+   ).rows[0]!.day;
+-  const refund = await create(
+-    refundType,
+-    {
+-      name: 'Refund of returned sale',
+-      currency: 'CAD',
+-      amount: '33.06',
+-      document_date: day,
+-    },
+-    { customer },
+-  );
+-  assert.deepEqual(await ledger(), afterReversal, 'the draft refund posted');
++  const draftRefund = (amount: string) =>
++    create(
++      refundType,
++      {
++        name: 'Refund of returned sale',
++        currency: 'CAD',
++        amount,
++        document_date: day,
++      },
++      { customer },
++    );
+   const operationId = ns + 'operation.' + refundType + '_action_issue';
+-  const { review, grant: confirmation } = await entry.run({}, (view) =>
+-    operationGateway.prepareIssueConfirmation(
+-      view,
+-      operationId,
+-      refund,
+-      f.company,
+-    ),
++  const reviewRefund = (recordId: string, applicationId: string) =>
++    entry.run({}, (view) =>
++      operationGateway.prepareIssueConfirmation(
++        view,
++        operationId,
++        recordId,
++        f.company,
++        { source: payment, applicationId },
++      ),
++    );
++  const applications = async () =>
++    (
++      await f.pool.query(
++        `SELECT record_id AS id, ${link(application + '_credit')} AS credit,
++            ${link(application + '_refund')} AS refund,
++            trim_scale(${column(application + '_amount')})::text AS amount
++           FROM ${table(application)} WHERE ${live}`,
++        scope,
++      )
++    ).rows;
++  const refundRow = async (id: string) =>
++    (await headers(refundType)).filter((row) => row.id === id);
++
++  // 3a. CAD 33.07 against the CAD 33.06 payment refuses at review, before
++  // any grant or payout, on its own draft.
++  const over = await draftRefund('33.07');
++  const overDraft = await refundRow(over);
++  assert.equal(overDraft.length, 1);
++  assert.equal(overDraft[0].number, null, 'a draft refund was numbered');
++  const beforePayout = async () => {
++    assert.deepEqual(await applications(), [], 'a refund applied the payment');
++    assert.deepEqual(await headers(receiptType), [released.receipt]);
++    assert.deepEqual(await refundRow(over), overDraft);
++    assert.deepEqual(await ledger(), afterReversal, 'a refund paid out');
++    assert.deepEqual(await stock(), stockBefore, 'a refund moved stock');
++  };
++  await beforePayout();
++  await assert.rejects(
++    reviewRefund(over, randomUUID()),
++    /openItem\.exceedsBalance/u,
++    'a refund above the payment was reviewed',
+   );
++  await beforePayout();
++
++  // 3b. CAD 33.06: reviewed against its own posting and the payment.
++  const refund = await draftRefund('33.06');
++  const draftRow = await refundRow(refund);
++  assert.equal(draftRow[0].number, null);
++  await beforePayout();
++  const applicationId = randomUUID();
++  const { review, grant: confirmation } = await reviewRefund(
++    refund,
++    applicationId,
++  );
++  const posting = review.rows
++    .map((row) => row.slice(1))
++    .filter((row) => row[0] === 'cash' || row[0] === 'receivable')
++    .sort();
+   assert.deepEqual(
+-    review.rows.map((row) => row.slice(1)).sort(),
++    posting,
+     [
+       ['cash', '', '', '33.06'],
+       ['receivable', '', '33.06', ''],
+     ],
+     'the refund reviewed another posting',
+   );
++  const reviewed = review.input as {
++    recordId: string;
++    arguments: { application: Record<string, unknown> };
++  };
++  assert.equal(reviewed.recordId, refund);
++  assert.deepEqual(
++    reviewed.arguments.application,
++    {
++      applicationId,
++      source: payment,
++      sourceRevision: released.receipt.revision,
++    },
++    'the review did not resolve the payment at its current revision',
++  );
+   const issue = {
+     schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+     operationId,
+@@ -248,6 +316,17 @@ export async function refundReturnedSale(
+     confirmationGrant: confirmation,
+     idempotencyKey: randomUUID(),
+   } as const;
++  // The reviewed input under an ordinarily minted confirmation is refused:
++  // only the reviewed grant issues the refund.
++  await assert.rejects(
++    async () =>
++      invoke(await request(refundType + '_action_issue', review.input)),
++    'an ordinary confirmation paid out the refund',
++  );
++  await beforePayout();
++  assert.deepEqual(await refundRow(refund), draftRow);
++
++  // 3c. One step: the payout posts and the payment settles the refund.
+   const issued = await invoke(issue);
+   const paidOut = await ledger();
+   const payout = paidOut.filter((r) => r.record_id === refund);
+@@ -272,89 +351,71 @@ export async function refundReturnedSale(
+     afterReversal,
+     'the refund changed other journals',
+   );
+-  assert.deepEqual((await invoke(issue)).trust, issued.trust);
+-  assert.deepEqual(await ledger(), paidOut, 'the refund replay posted again');
+-  const [refundRow] = await headers(refundType);
+-  assert.ok(refundRow);
+-  assert.match(refundRow.number, /^RF-0*1$/u);
+-  assert.deepEqual(refundRow, {
+-    id: refund,
+-    revision: issued.readBack!.revision,
+-    state: ns + 'state.' + refundType + '_open',
+-    number: refundRow.number,
+-    ...open,
+-  });
+-
+-  // ---- 4. Settle the refund from the paid receipt, once, within both.
+-  const applications = async () =>
+-    (
+-      await f.pool.query(
+-        `SELECT record_id AS id, ${link(application + '_credit')} AS credit,
+-            ${link(application + '_refund')} AS refund,
+-            trim_scale(${column(application + '_amount')})::text AS amount
+-           FROM ${table(application)} WHERE ${live}`,
+-        scope,
+-      )
+-    ).rows;
+-  const allocate = (id: string, amount: string, revision: number) =>
+-    request(application + '_create', {
+-      recordId: payment,
+-      expectedRevision: revision,
+-      arguments: { lines: [{ applicationId: id, target: refund, amount }] },
+-    });
+-  const unchanged = async () => {
+-    assert.deepEqual(await applications(), []);
+-    assert.deepEqual(await headers(receiptType), [released.receipt]);
+-    assert.deepEqual(await headers(refundType), [refundRow]);
+-    assert.deepEqual(await ledger(), paidOut);
+-  };
+-  await unchanged();
+-  await assert.rejects(
+-    async () =>
+-      invoke(await allocate(randomUUID(), '33.07', released.receipt.revision)),
+-    /openItem\.exceedsBalance/u,
+-    'more than the payment was refunded',
+-  );
+-  await unchanged();
+-  const applicationId = randomUUID();
+-  const settle = await allocate(
+-    applicationId,
+-    '33.06',
+-    released.receipt.revision,
+-  );
++  const [settledRefund] = await refundRow(refund);
++  assert.ok(settledRefund);
++  assert.match(settledRefund.number, /^RF-0*1$/u);
+   const settled = async () => {
+-    assert.deepEqual(await applications(), [
+-      { id: applicationId, credit: payment, refund, amount: '33.06' },
+-    ]);
+-    for (const [type, prior] of [
+-      [receiptType, released.receipt],
+-      [refundType, refundRow],
+-    ] as const)
+-      assert.deepEqual(
+-        await headers(type),
+-        [
+-          {
+-            ...prior,
+-            revision: prior.revision + 1,
+-            state: ns + 'state.' + type + '_settled',
+-            applied: '33.06',
+-            balance: '0',
+-          },
+-        ],
+-        'unexpected balance after the refund on ' + type,
+-      );
++    assert.deepEqual(
++      await applications(),
++      [{ id: applicationId, credit: payment, refund, amount: '33.06' }],
++      'the refund was not settled by one application of the payment',
++    );
++    assert.deepEqual(
++      await headers(receiptType),
++      [
++        {
++          ...released.receipt,
++          revision: released.receipt.revision + 1,
++          state: ns + 'state.' + receiptType + '_settled',
++          applied: '33.06',
++          balance: '0',
++        },
++      ],
++      'unexpected balance after the refund on ' + receiptType,
++    );
++    assert.deepEqual(
++      await refundRow(refund),
++      [
++        {
++          id: refund,
++          revision: issued.readBack!.revision,
++          state: ns + 'state.' + refundType + '_settled',
++          number: settledRefund.number,
++          ...open,
++          applied: '33.06',
++          balance: '0',
++        },
++      ],
++      'unexpected balance after the refund on ' + refundType,
++    );
++    assert.deepEqual(await refundRow(over), overDraft);
+     assert.deepEqual(await headers(bill), [voidedBill]);
+     assert.deepEqual(await ledger(), paidOut, 'the application posted');
++    assert.deepEqual(await stock(), stockBefore, 'the refund moved stock');
+   };
+-  const applied = await invoke(settle);
+   await settled();
+-  assert.deepEqual((await invoke(settle)).trust, applied.trust);
++  // The exact retry replays the first result and changes nothing.
++  assert.deepEqual((await invoke(issue)).trust, issued.trust);
+   await settled();
+-  // A second refund of the same payment is refused.
++
++  // ---- 4. The payment cannot be refunded twice.
++  await assert.rejects(
++    reviewRefund(over, randomUUID()),
++    /openItem\.(exceedsBalance|sourceNotOpen)/u,
++    'a settled payment was reviewed for a second refund',
++  );
+   await assert.rejects(
+     async () =>
+       invoke(
+-        await allocate(randomUUID(), '0.01', released.receipt.revision + 1),
++        await request(application + '_create', {
++          recordId: payment,
++          expectedRevision: released.receipt.revision + 1,
++          arguments: {
++            lines: [
++              { applicationId: randomUUID(), target: refund, amount: '0.01' },
++            ],
++          },
++        }),
+       ),
+     /openItem\./u,
+     'the payment was refunded twice',
