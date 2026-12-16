@@ -12,6 +12,11 @@ import {
   readReversalHistory,
   RECEIPT_REVERSAL_HISTORY_SQL,
 } from '../../packages/postgres-provider/src/receipt-reversal-history.js';
+import {
+  RECEIPT_REVERSAL_CLAIM_SQL,
+  RECEIPT_REVERSAL_STAGE_SQL,
+  stageReceiptReversal,
+} from '../../packages/postgres-provider/src/receipt-reversal-stage.js';
 
 test('bill claim and settlement history stays private and append only', async () => {
   await withEphemeralPostgres('bill-history', async ({ pool }) => {
@@ -191,6 +196,188 @@ test('the bill reversal read refuses an absent issue and denies runtime roles', 
         await db.query('ROLLBACK');
       }
       assert.deepEqual(await counts(), before, 'the history read changed rows');
+    } finally {
+      await db.query('ROLLBACK').catch(() => undefined);
+      db.release();
+    }
+  });
+});
+
+// No posted bill issue can exist in this fixture, so no void claim can be
+// staged. This runs the real claim and stage statements with typed arguments
+// on the migrated tables, as the trusted internal caller (the migration
+// owner), and checks their result columns and refusals. It never inserts a
+// claim, grant, journal or settlement.
+test('bill void staging runs its real statements, refuses what is absent and changes nothing', async () => {
+  await withEphemeralPostgres('bill-reversal-stage', async ({ pool }) => {
+    const db = await pool.connect();
+    const tenantId = randomUUID();
+    const environmentId = randomUUID();
+    const target = {
+      companyId: randomUUID(),
+      entityId: 'acme.app:entity.bill',
+      recordId: randomUUID(),
+      currencyCode: 'CAD',
+    };
+    const request = {
+      target,
+      voidClaimId: randomUUID(),
+      voidGrantId: randomUUID(),
+      expectedDigest: 'a'.repeat(64),
+    };
+    const tables = [
+      'bill_clearing_claims',
+      'bill_clearing_settlements',
+      'open_item_approval_grants',
+      'open_item_post_dispositions',
+      'ledger_entries',
+      'ledger_lines',
+      'stock_clearing_entitlements',
+    ];
+    const counts = async () =>
+      (
+        await db.query<{ counts: Record<string, number> }>(
+          `SELECT jsonb_build_object(${tables
+            .map((t) => `'${t}',(SELECT count(*) FROM platform.${t})`)
+            .join(',')}) AS counts`,
+        )
+      ).rows[0]!.counts;
+    const begin = async () => {
+      await db.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+      await db.query(
+        `SELECT set_config('north_star.tenant_id',$1,true),
+                set_config('north_star.environment_id',$2,true)`,
+        [tenantId, environmentId],
+      );
+    };
+    const types = async () =>
+      new Map(
+        (
+          await db.query<{ oid: number; typname: string }>(
+            "SELECT oid::int AS oid,typname FROM pg_type WHERE typname IN ('text','bool','int4')",
+          )
+        ).rows.map((t) => [t.oid, t.typname]),
+      );
+    try {
+      await runMigrations(db, await loadMigrations('db/migrations'));
+      const before = await counts();
+      const names = await types();
+
+      // The statements compile against the real schema with these types.
+      for (const [name, sql, parameters] of [
+        ['claim', RECEIPT_REVERSAL_CLAIM_SQL, '{uuid,uuid}'],
+        ['stage', RECEIPT_REVERSAL_STAGE_SQL, '{uuid,uuid,uuid,uuid[]}'],
+      ] as const) {
+        await db.query(`PREPARE reversal_${name} AS ${sql}`);
+        assert.equal(
+          (
+            await db.query(
+              'SELECT parameter_types::text AS p FROM pg_prepared_statements WHERE name=$1',
+              ['reversal_' + name],
+            )
+          ).rows[0].p,
+          parameters,
+          `the ${name} statement changed its argument types`,
+        );
+        await db.query(`DEALLOCATE reversal_${name}`);
+      }
+
+      await begin();
+      const claim = await db.query(RECEIPT_REVERSAL_CLAIM_SQL, [
+        target.companyId,
+        request.voidClaimId,
+      ]);
+      assert.equal(claim.rowCount, 0, 'an absent void claim was found');
+      assert.deepEqual(
+        claim.fields.map((f) => [f.name, names.get(f.dataTypeID)]),
+        [
+          ['claimId', 'text'],
+          ['entityId', 'text'],
+          ['recordId', 'text'],
+          ['reasonCode', 'text'],
+          ['grantId', 'text'],
+          ['releaseId', 'text'],
+          ['originalEntryId', 'text'],
+          ['fresh', 'bool'],
+          ['staged', 'int4'],
+          ['granted', 'int4'],
+        ],
+        'the claim statement no longer returns what the stage parses',
+      );
+      // The stage statement itself, with typed arguments: nothing to negate.
+      const staged = await db.query(RECEIPT_REVERSAL_STAGE_SQL, [
+        target.companyId,
+        request.voidClaimId,
+        randomUUID(),
+        [randomUUID(), randomUUID()],
+      ]);
+      assert.equal(staged.rowCount, 0, 'the stage inserted without originals');
+      assert.deepEqual(
+        staged.fields.map((f) => [f.name, names.get(f.dataTypeID)]),
+        [
+          ['reversalOf', 'text'],
+          ['claimId', 'text'],
+          ['billLineId', 'text'],
+          ['movementId', 'text'],
+          ['currencyCode', 'text'],
+          ['quantity', 'text'],
+          ['clearingMinor', 'text'],
+          ['lineCostMinor', 'text'],
+          ['priceVarianceMinor', 'text'],
+          ['taxVarianceMinor', 'text'],
+        ],
+        'the stage statement no longer returns what the stage compares',
+      );
+      // On this empty ledger every request must refuse at the
+      // real claim read, before any history or insert.
+      for (const attempt of [
+        request,
+        { ...request, voidClaimId: randomUUID() },
+        { ...request, target: { ...target, companyId: randomUUID() } },
+        { ...request, target: { ...target, recordId: randomUUID() } },
+      ])
+        await assert.rejects(
+          stageReceiptReversal(db, attempt),
+          /RECEIPT_REVERSAL_STAGE_CLAIM_ABSENT/u,
+          'staged without a stored void claim',
+        );
+      assert.deepEqual(await counts(), before, 'a refused stage changed rows');
+      await db.query('ROLLBACK');
+      assert.deepEqual(await counts(), before, 'the rollback left changes');
+
+      // Without trusted context the claim read sees nothing.
+      await db.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+      await assert.rejects(
+        stageReceiptReversal(db, request),
+        /RECEIPT_REVERSAL_STAGE_CLAIM_ABSENT/u,
+        'staged without a trusted tenant',
+      );
+      await db.query('ROLLBACK');
+
+      // Neither runtime role can run either statement, and the refusal
+      // leaves the caller's transaction aborted until it rolls back.
+      for (const role of ['north_star_runtime', 'north_star_module_runtime'])
+        for (const run of [
+          () => stageReceiptReversal(db, request),
+          () =>
+            db.query(RECEIPT_REVERSAL_STAGE_SQL, [
+              target.companyId,
+              request.voidClaimId,
+              randomUUID(),
+              [randomUUID()],
+            ]),
+        ]) {
+          await begin();
+          await db.query(`SET LOCAL ROLE ${role}`);
+          await assert.rejects(run(), /permission denied/u, role + ' staged');
+          await assert.rejects(
+            db.query('SELECT 1'),
+            /current transaction is aborted/u,
+            'a refused stage left the transaction usable',
+          );
+          await db.query('ROLLBACK');
+        }
+      assert.deepEqual(await counts(), before, 'a refused stage changed rows');
     } finally {
       await db.query('ROLLBACK').catch(() => undefined);
       db.release();
