@@ -1,0 +1,342 @@
+diff --git a/test/helpers/actual-receipt-books.ts b/test/helpers/actual-receipt-books.ts
+index 562fdef09..3312c3935 100644
+--- a/test/helpers/actual-receipt-books.ts
++++ b/test/helpers/actual-receipt-books.ts
+@@ -6,14 +6,22 @@ import { setClosedThroughAsOwner } from './ledger-closed-through-fixture.js';
+ 
+ // No opening balance, supplied purchase or cost-of-sales account. The receipt
+ // must establish both its own book value and its own clearing entitlement.
++//
++// `selected`: the books were started and these accounts created by the
++// signed-in owner (staff-books-start). Only the stock designation and route
++// enablement below stay privileged fixture steps; without a selection the
++// fixture still starts the books and creates the accounts itself.
+ export async function actualReceiptBooks(
+   pool: Pool,
+   scope: { t: string; e: string },
++  selected?: { asset: string; clearing: string },
+ ) {
+   const keys = [scope.t, scope.e, COMPANY];
+-  const asset = randomUUID(),
+-    clearing = randomUUID(),
+-    expense = randomUUID();
++  const { asset, clearing } = selected ?? {
++    asset: randomUUID(),
++    clearing: randomUUID(),
++  };
++  const expense = randomUUID();
+   const scoped = async (
+     work: (db: PoolClient) => Promise<void>,
+     rollback = false,
+@@ -45,15 +53,19 @@ export async function actualReceiptBooks(
+       [COMPANY, account, code, 'northstar.ledger:role.' + role],
+     );
+   await scoped(async (db) => {
+-    await db.query('SELECT north_star_internal.ledger_provision_company($1)', [
+-      COMPANY,
+-    ]);
+-    await db.query(
+-      "SELECT north_star_internal.ledger_set_books_start($1,'2020-01-01')",
+-      [COMPANY],
+-    );
+-    await addAccount(db, asset, '1200', 'inventory_asset');
+-    await addAccount(db, clearing, '2100', 'accrued_liability');
++    if (!selected) {
++      await db.query(
++        'SELECT north_star_internal.ledger_provision_company($1)',
++        [COMPANY],
++      );
++      await db.query(
++        "SELECT north_star_internal.ledger_set_books_start($1,'2020-01-01')",
++        [COMPANY],
++      );
++      await addAccount(db, asset, '1200', 'inventory_asset');
++      await addAccount(db, clearing, '2100', 'accrued_liability');
++    }
++    // Designating the accounts still requires the database setup operator.
+     await db.query('SELECT north_star_internal.stock_enrol_company($1,$2,$3)', [
+       COMPANY,
+       asset,
+diff --git a/test/helpers/staff-books-start.ts b/test/helpers/staff-books-start.ts
+index 6c2f7edc8..99777da82 100644
+--- a/test/helpers/staff-books-start.ts
++++ b/test/helpers/staff-books-start.ts
+@@ -307,3 +307,85 @@ export async function staffStartBooks(
+   }
+   return ids;
+ }
++
++/**
++ * Puts each owner-entered account on a company whose books have already
++ * started, through the published account put, each confirmed and retried
++ * once under its key. The books start is read before and after and must not
++ * change. Requires an existing `books_configure` holding for the signed-in
++ * principal (see `provisionStaffBookkeeper`). Returns the stored account ID
++ * for each kind.
++ */
++export async function staffPutAccounts(
++  f: BrowserStaffFixture,
++  handle: string,
++  principal: string,
++  company: string,
++  accounts: readonly StaffAccountChoice[],
++): Promise<Record<string, string>> {
++  const { pool } = f;
++  const realm = f.realm;
++  const { prepare, send } = await staffLedgerCommands(f, handle);
++  const before = await storedBooks(pool, realm, company);
++  assert.equal(before.companies.length, 1, 'the books have not started');
++  assert.notEqual(before.companies[0]!.start, null);
++  const spent = (rows: typeof before.consumed) =>
++    rows.find(
++      (r) => r.operation === STAFF_ACCOUNT_PUT && r.principal === principal,
++    )?.n ?? 0;
++  let current = before;
++  const ids: Record<string, string> = {};
++  for (const { code, kind, label } of accounts) {
++    const prior = current;
++    const command = await prepare(STAFF_ACCOUNT_PUT, {
++      recordId: company,
++      expectedRevision: await companyRevision(pool, realm, company),
++      arguments: {
++        code,
++        kind,
++        label,
++        active: 'yes',
++        expectedLabel: null,
++        expectedActive: null,
++      },
++    });
++    const first = await send(command);
++    assert.equal(first.text, 'succeeded', 'account put: ' + first.text);
++    current = await storedBooks(pool, realm, company);
++    const retry = await send(command);
++    assert.equal(retry.text, 'succeeded', 'retry: ' + retry.text);
++    assert.deepEqual(retry.trust, first.trust, 'the retry was not a replay');
++    assert.deepEqual(
++      await storedBooks(pool, realm, company),
++      current,
++      'a retried account put changed the books',
++    );
++    const added = current.accounts.filter(
++      (a) => !prior.accounts.some((p) => p.account_id === a.account_id),
++    );
++    assert.equal(added.length, 1, 'expected one new account for ' + code);
++    assert.deepEqual(
++      { ...added[0], account_id: undefined },
++      {
++        account_id: undefined,
++        account_code: code,
++        kind_role_id: 'northstar.ledger:role.' + kind,
++        active: true,
++        label,
++      },
++      'the stored account is not the one the owner entered',
++    );
++    assert.equal(
++      spent(current.consumed),
++      spent(prior.consumed) + 1,
++      'the account put did not spend exactly one approval',
++    );
++    assert.deepEqual(
++      current.companies,
++      before.companies,
++      'an account put changed the books start',
++    );
++    ids[kind] = added[0]!.account_id;
++  }
++  return ids;
++}
+diff --git a/test/helpers/staff-receipt-payment.ts b/test/helpers/staff-receipt-payment.ts
+index 300b0c557..5622955b0 100644
+--- a/test/helpers/staff-receipt-payment.ts
++++ b/test/helpers/staff-receipt-payment.ts
+@@ -5,6 +5,10 @@ import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+ import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+ import type { BrowserStaffFixture } from './staff-browser-fixture.js';
+ import { staffBillingCommands } from './staff-issued-invoice.js';
++import {
++  provisionStaffBookkeeper,
++  staffPutAccounts,
++} from './staff-books-start.js';
+ import { planGrant, type planningSession } from './staff-planning-session.js';
+ import { staffStockCommands } from './staff-priced-receipt.js';
+ 
+@@ -15,9 +19,10 @@ import { staffStockCommands } from './staff-priced-receipt.js';
+  * staff gateway and the current release only, it issues that draft as the
+  * receipt's claim, pays it with the published outgoing funds, applies it,
+  * refuses a void while applied, unapplies, and voids the payment. The bill
+- * stays open and owed. Only the assertions read stored rows directly; the
+- * two setup writes (the new operations' grants and the cash account) are
+- * explicit fixture steps, not product behaviour.
++ * stays open and owed. Only the assertions read stored rows directly. The
++ * new operations' grants and a temporary, company-scoped bookkeeping role are
++ * explicit fixture steps; the owner creates the cash account through the
++ * signed-in account put.
+  */
+ export async function staffReceiptPayment(
+   f: BrowserStaffFixture,
+@@ -56,11 +61,23 @@ export async function staffReceiptPayment(
+     live,
+     ledger,
+   } = await staffBillingCommands(f, handle);
+-  await pool.query(
+-    `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
+-     VALUES ($1,$2,$3,gen_random_uuid(),'1000',$4,true,'Cash')`,
+-    [...scope, role('cash')],
++  // The owner creates the cash account with the published account put,
++  // under a temporary bookkeeping role scoped to this company and revoked
++  // straight after (disclosed fixture authority, provisionStaffBookkeeper).
++  const setup = await provisionStaffBookkeeper(
++    pool,
++    f.realm,
++    session.actor.principalId,
++    f.company,
+   );
++  const cash = await staffPutAccounts(
++    f,
++    handle,
++    session.actor.principalId,
++    f.company,
++    [{ code: '1000', kind: 'cash', label: 'Cash' }],
++  ).finally(() => setup.revoke());
++  assert.ok(cash.cash);
+ 
+   const field = (local: string) =>
+     physicalNameFor('column', ns + 'field.' + local);
+diff --git a/test/helpers/staff-stored-receipt.ts b/test/helpers/staff-stored-receipt.ts
+index 0cd27dbd0..898c491f8 100644
+--- a/test/helpers/staff-stored-receipt.ts
++++ b/test/helpers/staff-stored-receipt.ts
+@@ -1,7 +1,12 @@
++import assert from 'node:assert/strict';
+ import { randomUUID } from 'node:crypto';
+ import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+ import { actualReceiptBooks } from './actual-receipt-books.js';
+ import type { BrowserStaffFixture } from './staff-browser-fixture.js';
++import {
++  provisionStaffBookkeeper,
++  staffStartBooks,
++} from './staff-books-start.js';
+ import { staffBillingCommands } from './staff-issued-invoice.js';
+ import { createMaterial } from './staff-preview-client.js';
+ import { staffStockCommands } from './staff-priced-receipt.js';
+@@ -12,16 +17,53 @@ const receipt = 'custom_arrivals';
+ 
+ // Keep the order rate distinct from the receipt cost so the match can
+ // distinguish the ordered amount from the posted clearing entitlement.
++//
++// With `owner` (the signed-in principal), the owner starts the books and
++// creates the stock accounts through the published bookkeeping operations
++// under a temporary, company-scoped bookkeeping role that is revoked before
++// any stock moves. Only the stock designation and route enablement stay
++// privileged fixture steps. Without `owner` the older fixture path is kept.
+ export async function storePostedReceipt(
+   f: BrowserStaffFixture,
+   handle: string,
+   supplier?: string,
++  owner?: string,
+ ) {
+   const item = await createMaterial(f, handle);
+-  const books = await actualReceiptBooks(f.pool, {
+-    t: f.realm.tenantId,
+-    e: f.realm.environmentId,
+-  });
++  let selected: { asset: string; clearing: string } | undefined;
++  if (owner) {
++    const setup = await provisionStaffBookkeeper(
++      f.pool,
++      f.realm,
++      owner,
++      f.company,
++    );
++    const accounts = await staffStartBooks(
++      f,
++      handle,
++      owner,
++      f.company,
++      '2020-01-01',
++      [
++        { code: '1200', kind: 'inventory_asset', label: 'Goods on hand' },
++        {
++          code: '2100',
++          kind: 'accrued_liability',
++          label: 'Goods received not billed',
++        },
++      ],
++    ).finally(() => setup.revoke());
++    assert.ok(accounts.inventory_asset && accounts.accrued_liability);
++    selected = {
++      asset: accounts.inventory_asset,
++      clearing: accounts.accrued_liability,
++    };
++  }
++  const books = await actualReceiptBooks(
++    f.pool,
++    { t: f.realm.tenantId, e: f.realm.environmentId },
++    selected,
++  );
+   const { create, invoke } = await staffStockCommands(f, handle);
+   const order = await create(
+     source,
+diff --git a/test/postgres/staff-receipt-payable.test.ts b/test/postgres/staff-receipt-payable.test.ts
+index d5b04a5e6..d0fd45491 100644
+--- a/test/postgres/staff-receipt-payable.test.ts
++++ b/test/postgres/staff-receipt-payable.test.ts
+@@ -18,6 +18,10 @@ import {
+ import { field } from '../helpers/staff-preview-client.js';
+ import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
+ import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
++import {
++  provisionStaffBookkeeper,
++  staffPutAccounts,
++} from '../helpers/staff-books-start.js';
+ import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
+ import { staffReceiptPayment } from '../helpers/staff-receipt-payment.js';
+ 
+@@ -75,7 +79,14 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
+       const supplier = await (
+         await staffStockCommands(f, handle)
+       ).create('party', { number: 'S-04', name: 'Supplier D' });
+-      const ids = await storePostedReceipt(f, handle, supplier);
++      // The owner starts the books and creates the stock accounts through
++      // the signed-in bookkeeping operations (see storePostedReceipt).
++      const ids = await storePostedReceipt(
++        f,
++        handle,
++        supplier,
++        actor.principalId,
++      );
+       const opened = await visit(builder);
+       assert.equal(opened.status, 200);
+       assert.match(
+@@ -1168,13 +1179,24 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
+         { entries: 1, claims: 0, settlements: 0, issues: 0 },
+         'a refused issue changed the ledger',
+       );
+-      // Chart setup, as in staff-stored-charge: the company's payable account.
++      // Chart setup: only now, after the refusals above, the owner adds the
++      // company's payable account through the signed-in account put, under a
++      // temporary company-scoped bookkeeping role revoked straight after.
+       // Only the receipt journal exists so far, and no expense account.
+-      await pool.query(
+-        `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
+-         VALUES ($1,$2,$3,gen_random_uuid(),'2000','northstar.ledger:role.payable',true,'Payables')`,
+-        [tenantId, environmentId, f.company],
++      const payableSetup = await provisionStaffBookkeeper(
++        pool,
++        f.realm,
++        actor.principalId,
++        f.company,
+       );
++      const payableAccount = await staffPutAccounts(
++        f,
++        handle,
++        actor.principalId,
++        f.company,
++        [{ code: '2000', kind: 'payable', label: 'Payables' }],
++      ).finally(() => payableSetup.revoke());
++      assert.ok(payableAccount.payable);
+       // The approval review: the matched split bill plans its receipt
+       // clearing; the ineligible bills keep the stock expense refusal.
+       const reviewDb = await pool.connect();
