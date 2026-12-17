@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { Pool } from 'pg';
 import { readPublishedStockBooksFacts } from '../../packages/postgres-provider/src/published-stock-books-facts.js';
 import { previewStockBooksChoices } from '../../packages/postgres-provider/src/published-stock-books-choices.js';
+import { reviewStockBooksSelection } from '../../packages/postgres-provider/src/published-stock-books-selection.js';
 
 const ROLE = 'northstar.ledger:role.';
 
@@ -169,11 +170,74 @@ export async function checkStockChoices(
           );
         }
       }
+      // BUILDER-STOCK-SELECTION-1: the owner's explicit selections reviewed
+      // against this same preview. A review only: it assigns nothing (the
+      // mapping check below), defaults nothing and keeps each slot's state.
+      const review = (selections: { slot: string; accountId: string }[]) =>
+        reviewStockBooksSelection(db, {
+          companyId: company,
+          releaseId: release,
+          operationId,
+          selections,
+        });
+      const mineFor = (roleId: string) => owned[roleId.slice(ROLE.length)]!;
+      const explicit = choices.slots.map((slot) => ({
+        slot: slot.slot,
+        accountId: mineFor(slot.roleId),
+      }));
+      const kept = (r: Awaited<ReturnType<typeof review>>) => {
+        assert.ok(r.kind === 'selectionReview', operationId + ' ' + r.kind);
+        assert.equal(r.reviewOnly, true);
+        assert.deepEqual(
+          r.slots.map((s) => [s.slot, s.state, s.accountId, s.waitsFor]),
+          choices.slots.map((s) => [s.slot, s.state, s.accountId, s.waitsFor]),
+          stage + ': ' + operationId + ' review changed a slot',
+        );
+        return r;
+      };
+      const chosen = kept(await review(explicit));
+      const none = kept(await review([]));
+      if (stage === 'unassigned') {
+        assert.deepEqual(
+          [chosen.selectionsValid, chosen.slots.map((s) => s.verdict)],
+          [true, choices.slots.map(() => 'selected')],
+          operationId + ': the owner selections were not reviewed as valid',
+        );
+        assert.deepEqual(
+          [none.selectionsValid, none.problems],
+          [
+            false,
+            choices.slots.map((s) => ({
+              kind: 'missingSelection',
+              slot: s.slot,
+            })),
+          ],
+          operationId + ': an only candidate was chosen for the owner',
+        );
+      } else {
+        assert.deepEqual(
+          [none.selectionsValid, none.slots.map((s) => s.verdict)],
+          [true, choices.slots.map(() => 'fixed')],
+          operationId + ': an assigned slot did not stay fixed',
+        );
+        assert.deepEqual(
+          [chosen.selectionsValid, chosen.problems],
+          [
+            false,
+            choices.slots.map((s) => ({
+              kind: 'slotNotOpen',
+              slot: s.slot,
+              state: 'fixed',
+            })),
+          ],
+          operationId + ': a selection was accepted for an assigned slot',
+        );
+      }
     }
     assert.deepEqual(
       await mapping(),
       before,
-      stage + ': a preview changed the stock mapping',
+      stage + ': a preview or review changed the stock mapping',
     );
     if (stage === 'assigned')
       assert.deepEqual(
