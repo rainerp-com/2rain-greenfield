@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { ledgerRefusalSentence } from '../../apps/web/src/ledger-refusals.js';
+import {
+  issueAccountGuidance,
+  ledgerRefusalSentence,
+} from '../../apps/web/src/ledger-refusals.js';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 
 // REVERSE-1 fix round 3 (confirm2 ruling 8): the shipped Books journal draft
@@ -57,4 +60,31 @@ test('ledger reverse-on refusals read as plain words', () => {
   }
   assert.equal(ledgerRefusalSentence(new Error('ledger.notReady')), null);
   assert.equal(ledgerRefusalSentence('ledger.reverseOnNotAfter'), null);
+});
+
+test('only a posting review with an ambiguous role receives account guidance', () => {
+  const refusal = (message: string, code = 'P0001') =>
+    Object.assign(new Error(message), { code });
+  const cash = 'ledger.ambiguousRole: northstar.ledger:role.cash';
+  const message = issueAccountGuidance(refusal(cash));
+  assert.ok(message?.includes('More than one active cash account'));
+  assert.ok(message?.includes('Ask your bookkeeper'));
+  const other = issueAccountGuidance(
+    refusal('ledger.ambiguousRole: northstar.ledger:role.undeposited_funds'),
+  );
+  assert.ok(other?.includes('More than one active account'));
+  assert.ok(!other?.includes('undeposited_funds'));
+  for (const error of [
+    cash,
+    new Error(cash),
+    refusal(cash, '42501'),
+    refusal('denied: ' + cash),
+    refusal('ledger.unmappedRole: northstar.ledger:role.cash'),
+    refusal('ledger.ambiguousRole: '),
+    refusal(cash + ' extra detail'),
+    refusal(cash + '\n'),
+    refusal('openItem.unavailable'),
+  ]) {
+    assert.equal(issueAccountGuidance(error), null);
+  }
 });
