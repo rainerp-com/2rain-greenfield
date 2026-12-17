@@ -348,7 +348,10 @@ jobs:
     name: run ${{ matrix.file }}
     needs: select-files
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # The two stock-planning journeys share a file. Their first journey
+    # alone took 832s on run 50153544407. Give this file the same ceiling
+    # as its PostgreSQL shard, reserving two minutes for setup and uploads.
+    timeout-minutes: ${{ matrix.file == 'test/postgres/staff-stock-planning.test.ts' && 30 || 20 }}
     strategy:
       fail-fast: false
       matrix:
@@ -375,7 +378,7 @@ jobs:
       # Same runner flags as the test:postgres:* scripts, with the spec reporter
       # so every failure prints in full on the console and in the artifact.
       - name: Run the file
-        timeout-minutes: 18
+        timeout-minutes: ${{ matrix.file == 'test/postgres/staff-stock-planning.test.ts' && 28 || 18 }}
         env:
           TEST_FILE: ${{ matrix.file }}
         run: |
