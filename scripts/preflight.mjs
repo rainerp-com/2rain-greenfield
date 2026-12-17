@@ -132,6 +132,42 @@ export function steps(changed) {
     remedy,
     namedFailures: true,
   });
+  // Exercise the same fast checks as CI when the gateway, inventory or shell
+  // changes. Only the live migration replay needs a PostgreSQL instance.
+  const gateway = 'test/integration/semantic-gateways.test.ts';
+  const tables = 'test/architecture/tenant-completeness.test.ts';
+  const focused = [];
+  if (
+    changed.all.some((file) =>
+      [
+        'packages/runtime/src/semantic-operation-gateway.ts',
+        'packages/runtime/src/semantic-query-gateway.ts',
+        'packages/runtime/src/semantic-gateway-api-adapters.ts',
+        gateway,
+      ].includes(file),
+    )
+  )
+    focused.push(gateway);
+  if (
+    changed.all.some(
+      (file) =>
+        file.startsWith('db/migrations/') ||
+        [
+          'db/schema.snapshot.json',
+          'packages/dev-tooling/src/tenant-completeness.ts',
+          'test/architecture/tenant-completeness.manifest.json',
+          tables,
+        ].includes(file),
+    )
+  )
+    focused.push(tables);
+  const tour = 'test/unit/learn-tour.test.ts';
+  if (
+    changed.all.some(
+      (file) => file === tour || file.startsWith('apps/web/src/'),
+    )
+  )
+    focused.push(tour);
   return [
     {
       id: 'base',
@@ -234,6 +270,19 @@ export function steps(changed) {
       remedy:
         'commit first (the gate needs a tracked tree identical to HEAD), then fix the manifest entry whose "original" text no longer appears exactly once in its file',
     },
+    ...(focused.length
+      ? [
+          architecture(
+            'changed-contracts',
+            'gateway contracts, tenant inventory and shell buttons',
+            focused,
+            'check the gateway vocabulary, classify new tables in the tenant manifest and identify each changed button in the Learn tour inventory',
+            [
+              '--test-skip-pattern=^ADR-0011 enumeration discovers unclassified tables',
+            ],
+          ),
+        ]
+      : []),
     architecture(
       'hygiene',
       'repository hygiene: test inventories, shard lists, PostgreSQL shard coverage',

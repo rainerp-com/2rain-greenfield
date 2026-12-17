@@ -1,6 +1,6 @@
 # BUILDER-STAFF-BOOKS-FORM-1 — Confirm a books start change and a new account from the company page
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #331](https://github.com/rainerp-com/2rain-greenfield/pull/331) at `f4fc85482`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49890772441).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49877761467
 
 ## Claims

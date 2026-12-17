@@ -10,9 +10,11 @@ import {
 import {
   checkCustomerCreditRefund,
   customerCreditRefundPatches,
+  customerCreditRefundPreview,
   customerCreditRefundTargets,
   draftCustomerCreditRefund,
   matchesCustomerCreditRefund,
+  savedCustomerCreditRefund,
 } from '../../packages/customization/src/customer-credit-refund.js';
 import {
   applyCustomizationPatches,
@@ -28,6 +30,7 @@ import {
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { applicationDocument } from '../../packages/customization/src/linked-document-draft.js';
+import { CUSTOMIZATION_MEMBER_SCHEMAS } from '../../packages/customization/src/patch.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import {
   staffRefundDisplay,
@@ -115,8 +118,11 @@ function withRefundPosting(definition: Json, roles: readonly string[]): Json {
   ];
   return next;
 }
-function unpostedRefund(): Json {
-  const drafted = customerCreditRefundPatches(base, 'Customer refund', choice);
+function unpostedRefund(targetIssue = true): Json {
+  const drafted = customerCreditRefundPatches(base, 'Customer refund', {
+    ...choice,
+    targetIssue,
+  });
   assert.ok(drafted);
   return apply(base, {
     kind: 'changeSet',
@@ -206,15 +212,22 @@ test('customer credit refund draft posts Dr receivable / Cr cash and applies the
     refund,
     credits: [receipt],
     customer: party,
+    targetIssue: true,
+    targetIssueCredit: receipt,
   });
   const result = bindOpenItems(normalizeApplicationPackage(next));
   assert.ok(result.status === 'bound');
   const ops = [...result.binding.operations.values()];
-  const issue = ops.find(
+  // The refund's issue is the combined operation: its posted issue binding
+  // sits inside it (OPEN-ITEM-TARGET-AUTHOR-1).
+  const combined = ops.find(
     (op) =>
-      op.bindingVersion === 'openItem.issue/v2' && op.item.entityId === refund,
+      op.bindingVersion === 'openItem.issueApply/v2' &&
+      op.issue.item.entityId === refund,
   );
-  assert.ok(issue?.bindingVersion === 'openItem.issue/v2');
+  assert.ok(combined?.bindingVersion === 'openItem.issueApply/v2');
+  const issue = combined.issue;
+  assert.ok(issue.bindingVersion === 'openItem.issue/v2');
   // The poster books the control on the item's side and every counter on
   // the other (open_item_post_plan): a receivable debit is Dr receivable,
   // so its only counter, cash, is credited. Cash leaves; the customer's
@@ -296,8 +309,18 @@ test('customer credit refund patches build a cash refund of the same customer an
   const voidOf = (definition: Json) =>
     (definition.openItems as Json[]).find((i) => i.entityId === receipt)?.void;
   assert.deepEqual(voidOf(next), voidOf(base));
+  // With target issue the binder itself refuses a refund that cannot post;
+  // the earlier form reaches the refund check's own refusal.
   assert.deepEqual(
     checkCustomerCreditRefund(next, refund),
+    {
+      status: 'refused',
+      reason: 'The definition does not bind its open items.',
+    },
+    'refund check accepted a target-issued refund that posts nothing',
+  );
+  assert.deepEqual(
+    checkCustomerCreditRefund(unpostedRefund(false), refund),
     {
       status: 'refused',
       reason: 'A refund must post: its issue pays cash out.',
@@ -311,6 +334,8 @@ test('customer credit refund patches build a cash refund of the same customer an
     refund,
     credits: [receipt],
     customer: party,
+    targetIssue: true,
+    targetIssueCredit: receipt,
   });
   const result = bindOpenItems(normalizeApplicationPackage(ready));
   assert.ok(result.status === 'bound');
@@ -568,6 +593,10 @@ test('customer credit refund refuses a later application from an unposted credit
     refund,
     credits: [note, receipt].sort(),
     customer: party,
+    // A later application moves another credit in; the refund's own issue
+    // still applies only the credit it was drafted for.
+    targetIssue: true,
+    targetIssueCredit: receipt,
   });
 });
 
@@ -602,12 +631,12 @@ test('customer credit refund is never offered as an invoice for a new receipt', 
 });
 
 // BUILDER-REFUND-REPLAY-1: what save records, and what staff review accepts.
-function savedRefund(definition: Json = base) {
-  const drafted = draftCustomerCreditRefund(
-    definition,
-    'Customer refund',
-    choice,
-  );
+function savedRefund(
+  definition: Json = base,
+  chosen: Parameters<typeof draftCustomerCreditRefund>[2] = choice,
+  label = 'Customer refund',
+) {
+  const drafted = draftCustomerCreditRefund(definition, label, chosen);
   assert.ok(drafted.status === 'drafted');
   const recorded = preparePatchForRecording(
     (parseCustomizationPatch(drafted.change) as { patch: CustomizationPatch })
@@ -980,5 +1009,299 @@ test('refund preview checks only the picker queries needed for a posted credit a
     checked,
     [],
     'a company without posted credits needs no picker checks',
+  );
+});
+
+// OPEN-ITEM-TARGET-AUTHOR-1: a new refund issues only with its credit
+// applied (`targetIssue`), persisted in the change; a refund saved before
+// the choice existed replays exactly as it was saved.
+const issueOf = (definition: Json, entity: string) =>
+  (
+    (definition.openItems as Json[]).find((i) => i.entityId === entity)
+      ?.issue as Json | undefined
+  )?.operationId;
+const applicationOf = (definition: Json, entity: string) =>
+  (definition.openItemApplications as Json[]).find(
+    (a) => a.entityId === entity,
+  );
+function boundOps(definition: Json) {
+  const result = bindOpenItems(normalizeApplicationPackage(definition));
+  assert.ok(result.status === 'bound', JSON.stringify(result).slice(0, 600));
+  return [...result.binding.operations.values()];
+}
+const allocation = 'northstar.app:entity.custom_refund_allocation';
+
+test('target issue: a new refund persists the choice and its issue applies the credit, never posting alone', () => {
+  for (const [label, chosen] of [
+    ['Customer refund', choice],
+    [
+      'Cash payback',
+      { credit: receipt, applicationLabel: 'Payback allocation', prefix: 'PB' },
+    ],
+  ] as const) {
+    const drafted = draftCustomerCreditRefund(base, label, chosen);
+    assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+    const declared = drafted.change.patches[7] as Json;
+    assert.equal(declared.kind, 'declareOpenItemApplication');
+    assert.equal(declared.targetIssue, true, 'the choice was not persisted');
+    const next = apply(base, drafted.change);
+    const application = applicationOf(next, drafted.application)!;
+    assert.deepEqual(application.targetIssue, {
+      operationId: issueOf(next, drafted.refund),
+    });
+    const ops = boundOps(next);
+    const combined = ops.filter(
+      (op) => op.bindingVersion === 'openItem.issueApply/v2',
+    );
+    assert.equal(combined.length, 1);
+    const [op] = combined;
+    assert.ok(op?.bindingVersion === 'openItem.issueApply/v2');
+    assert.deepEqual(
+      [
+        op.applyOperationId,
+        op.apply.source.entityId,
+        op.apply.target.entityId,
+        op.issue.item.entityId,
+        op.issue.item.posting?.counterRole.allowedRoleIds,
+      ],
+      [
+        application.applyOperationId,
+        receipt,
+        drafted.refund,
+        drafted.refund,
+        [CASH],
+      ],
+    );
+    // No bare issue of the refund remains: the payout is only the combined one.
+    assert.equal(
+      ops.some(
+        (o) =>
+          (o.bindingVersion === 'openItem.issue/v1' ||
+            o.bindingVersion === 'openItem.issue/v2') &&
+          o.item.entityId === drafted.refund,
+      ),
+      false,
+      'the refund kept a bare issue',
+    );
+    // The credit's own issue is untouched.
+    assert.ok(
+      ops.some(
+        (o) =>
+          o.bindingVersion === 'openItem.issue/v2' &&
+          o.item.entityId === receipt,
+      ),
+    );
+  }
+  // The earlier form, drafted only on request, keeps the bare issue.
+  const legacy = draftCustomerCreditRefund(base, 'Customer refund', {
+    ...choice,
+    targetIssue: false,
+  });
+  assert.ok(legacy.status === 'drafted');
+  assert.equal('targetIssue' in (legacy.change.patches[7] as Json), false);
+  const legacyNext = apply(base, legacy.change);
+  assert.equal('targetIssue' in applicationOf(legacyNext, allocation)!, false);
+  const legacyOps = boundOps(legacyNext);
+  assert.equal(
+    legacyOps.some((o) => o.bindingVersion === 'openItem.issueApply/v2'),
+    false,
+  );
+  assert.deepEqual(checkCustomerCreditRefund(legacyNext, refund), {
+    status: 'ready',
+    refund,
+    credits: [receipt],
+    customer: party,
+    targetIssue: false,
+  });
+  for (const bad of ['yes', 1, null])
+    assert.equal(
+      draftCustomerCreditRefund(base, 'Customer refund', {
+        ...choice,
+        targetIssue: bad as unknown as boolean,
+      }).status,
+      'invalidChoice',
+      'refund draft accepted a non-boolean target issue choice',
+    );
+});
+
+test('target issue: the shared application member is opt-in, written only as true, and checked at apply', () => {
+  const member = CUSTOMIZATION_MEMBER_SCHEMAS.declareOpenItemApplication!;
+  const drafted = refundPatches();
+  const declared = drafted[7]!;
+  assert.equal(member.safeParse(declared).success, true);
+  const { targetIssue: _flag, ...plain } = declared;
+  void _flag;
+  assert.equal(member.safeParse(plain).success, true);
+  for (const bad of [false, 'true', { operationId: issueOf(base, invoice) }])
+    assert.equal(
+      member.safeParse({ ...plain, targetIssue: bad }).success,
+      false,
+      'the application member accepted target issue as ' + JSON.stringify(bad),
+    );
+  // A target without its void cannot be corrected: refused at apply.
+  const noVoid = drafted.map((p) =>
+    p.kind === 'declareOpenItem' ? { ...p, void: undefined } : p,
+  );
+  assert.equal(
+    refusal(base, noVoid),
+    'CUSTOMIZE_OPEN_ITEM_CONFLICT',
+    'target issue accepted a target with no void',
+  );
+  // The plain member still applies there as before.
+  assert.equal(
+    refusal(
+      base,
+      noVoid.map((p) => (p.kind === 'declareOpenItemApplication' ? plain : p)),
+    ),
+    'applied',
+  );
+  // One application issues each target type.
+  const second = applicationDocument(
+    'northstar.app:entity.custom_second_refund_allocation',
+    'Second refund allocation',
+    receipt,
+    refund,
+    'Credit',
+    'Refund',
+  ).map((p) =>
+    (p as Json).kind === 'declareOpenItemApplication'
+      ? { ...(p as Json), targetIssue: true }
+      : p,
+  ) as Json[];
+  const refunded = apply(base, { kind: 'changeSet', patches: drafted });
+  assert.equal(
+    refusal(refunded, second),
+    'CUSTOMIZE_OPEN_ITEM_CONFLICT',
+    'a second application issued the same target',
+  );
+  assert.equal(
+    refusal(
+      refunded,
+      second.map((p) =>
+        p.kind === 'declareOpenItemApplication'
+          ? { ...p, targetIssue: undefined }
+          : p,
+      ),
+    ),
+    'applied',
+    'a plain second application of a posted credit was refused',
+  );
+});
+
+test('target issue: staff review replays legacy refunds as saved and new ones only with their choice', () => {
+  const { saved } = savedRefund();
+  assert.deepEqual(savedCustomerCreditRefund(base, saved), {
+    label: 'Customer refund',
+    credit: receipt,
+    applicationLabel: 'Refund allocation',
+    prefix: choice.prefix,
+    targetIssue: true,
+  });
+  const legacy = savedRefund(base, { ...choice, targetIssue: false }).saved;
+  assert.ok(matchesCustomerCreditRefund(base, legacy), 'legacy refund refused');
+  assert.deepEqual(savedCustomerCreditRefund(base, legacy), {
+    label: 'Customer refund',
+    credit: receipt,
+    applicationLabel: 'Refund allocation',
+    prefix: choice.prefix,
+  });
+  // Replaying the legacy refund changes nothing about it: its issue stays bare.
+  assert.equal(
+    boundOps(apply(base, legacy)).some(
+      (o) => o.bindingVersion === 'openItem.issueApply/v2',
+    ),
+    false,
+    'a legacy refund gained target issue on replay',
+  );
+  // The choice is the only difference between the two saved forms.
+  assert.deepEqual(
+    edit(legacy, (m) => at(m, 7, { targetIssue: true })),
+    saved,
+  );
+  // Renamed variants replay with their own names and keep the choice.
+  const renamed = savedRefund(
+    base,
+    { credit: receipt, applicationLabel: 'Payback allocation', prefix: 'PB' },
+    'Cash payback',
+  ).saved;
+  assert.deepEqual(savedCustomerCreditRefund(base, renamed), {
+    label: 'Cash payback',
+    credit: receipt,
+    applicationLabel: 'Payback allocation',
+    prefix: 'PB',
+    targetIssue: true,
+  });
+  for (const [what, tampered] of [
+    [
+      'target issue written as false',
+      edit(saved, (m) => at(m, 7, { targetIssue: false })),
+    ],
+    [
+      'target issue as an operation',
+      edit(saved, (m) =>
+        at(m, 7, { targetIssue: { operationId: issueOf(base, invoice) } }),
+      ),
+    ],
+    [
+      'swapped ends',
+      edit(saved, (m) =>
+        at(m, 7, { source: m[7]!.target, target: m[7]!.source }),
+      ),
+    ],
+    [
+      'another amount field',
+      edit(saved, (m) => at(m, 7, { amountField: (m[3] as Json).totalField })),
+    ],
+    [
+      'a renamed application under the old ids',
+      edit(renamed, (m) => at(m, 4, { label: 'Refund allocation' })),
+    ],
+    [
+      'a refund without its void',
+      edit(saved, (m) => at(m, 3, { void: undefined })),
+    ],
+  ] as const)
+    assert.equal(
+      matchesCustomerCreditRefund(base, tampered),
+      false,
+      'staff review accepted ' + what,
+    );
+});
+
+test('target issue: the preview both routes share drafts the choice and refuses a bare payout request', () => {
+  const readable = staffLineReferenceTargets(base);
+  const request = {
+    label: 'Customer refund',
+    credit: receipt,
+    applicationLabel: 'Refund allocation',
+    prefix: 'RF',
+  };
+  const preview = customerCreditRefundPreview(base, readable, request);
+  assert.ok(preview.status === 'preview', JSON.stringify(preview));
+  assert.equal(preview.refund.targetIssue, true);
+  assert.equal((preview.change.patches[7] as Json).targetIssue, true);
+  const explicit = customerCreditRefundPreview(base, readable, {
+    ...request,
+    targetIssue: true,
+  });
+  assert.ok(explicit.status === 'preview');
+  assert.deepEqual(explicit.change, preview.change);
+  for (const bad of [false, 'true', null])
+    assert.equal(
+      customerCreditRefundPreview(base, readable, {
+        ...request,
+        targetIssue: bad,
+      }).status,
+      'invalid',
+      'refund preview accepted target issue as ' + JSON.stringify(bad),
+    );
+  // An unreadable credit is still refused with the choice.
+  assert.equal(
+    customerCreditRefundPreview(
+      base,
+      readable.filter((r) => r.target !== receipt),
+      { ...request, targetIssue: true },
+    ).status,
+    'invalid',
   );
 });

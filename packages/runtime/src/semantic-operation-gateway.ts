@@ -60,6 +60,10 @@ import {
 import {
   isOpenItemIssue,
   isOpenItemIssueApply,
+  isOpenItemTargetIssue,
+  type TargetIssueApplication,
+  targetIssueCreditEntityId,
+  targetIssueCreditTerms,
   OPEN_ITEM_BINDING_CAPABILITY,
   OPEN_ITEM_CAPABILITIES,
   OpenItemOperationBinding,
@@ -444,6 +448,7 @@ export interface SemanticOperationExecutionRequest {
 }
 
 export interface RegisteredCapabilityOperationExecutionRequest {
+  readonly targetIssuePolicyVersion?: string;
   readonly confirmationGrant?: string;
   readonly authorization: RegisteredCapabilityOperationAuthorization;
   readonly channel: TrustedInvocationChannel;
@@ -459,6 +464,7 @@ export interface RegisteredCapabilityOperationExecutionRequest {
 }
 
 export interface RegisteredCapabilityOperationAuthorizationRequest {
+  readonly targetIssueSourceRead?: RegisteredQueryDefinition;
   readonly recordCompanyId?: string;
   readonly mayPrepareInCompany: (company: string) => Promise<boolean>;
   readonly idempotencyKey: string;
@@ -560,7 +566,8 @@ export function requiresIssueReview(
       reviewsStockTransfer(definition) ||
       (!!definition.openItem &&
         (isOpenItemIssue(definition.openItem) ||
-          isOpenItemIssueApply(definition.openItem))))
+          isOpenItemIssueApply(definition.openItem) ||
+          isOpenItemTargetIssue(definition.openItem))))
   );
 }
 
@@ -666,6 +673,8 @@ export interface LinkedStepPreviewRequest {
 }
 
 export interface IssueReviewRequest {
+  readonly targetIssueSourceRead?: RegisteredQueryDefinition;
+  readonly application?: TargetIssueApplication;
   readonly view: IssuedRequestRuntimeView;
   readonly context: TrustedRequestContext;
   readonly definition: RegisteredCapabilityOperationDefinition;
@@ -853,7 +862,8 @@ export class SemanticOperationMediationAuthority {
       isRegisteredCapabilityOperation(definition) &&
       (declaresJournalCostObject(definition) ||
         reviewsStockTransfer(definition) ||
-        declaresDocumentStock(definition)) &&
+        declaresDocumentStock(definition) ||
+        isOpenItemTargetIssue(definition.openItem)) &&
       reviewed !== reviewedGrant
     )
       throw new SemanticOperationConfirmationRequiredError(operationId);
@@ -1277,11 +1287,60 @@ export class SemanticOperationGateway {
     });
   }
 
+  // Resolve both additional authorities from this request's release. Never
+  // take a permission, operation id or query id from an application input.
+  #targetIssueAccess(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredCapabilityOperationDefinition,
+  ) {
+    const binding = definition.openItem;
+    if (!isOpenItemTargetIssue(binding)) return undefined;
+    const catalog = readPinnedOperationCatalog(view);
+    const apply = catalog.find(
+      (op) => op.operationId === binding.applyOperationId,
+    );
+    const creditEntityId = targetIssueCreditEntityId(binding);
+    const sources = catalog.filter(
+      (op) =>
+        op.lifecycle === 'active' &&
+        isRegisteredCapabilityOperation(op) &&
+        op.openItem &&
+        isOpenItemIssue(op.openItem) &&
+        op.openItem.item.entityId === creditEntityId,
+    );
+    const creditIssue = sources[0];
+    const read =
+      creditIssue &&
+      registeredQueryFromPinnedView(view, creditIssue.readBackQueryId);
+    if (
+      !apply ||
+      !isRegisteredCapabilityOperation(apply) ||
+      apply.lifecycle !== 'active' ||
+      apply.confirmation !== 'humanRequired' ||
+      definition.confirmation !== 'humanRequired' ||
+      !apply.openItem ||
+      canonicalJson(apply.openItem) !== canonicalJson(binding.apply) ||
+      sources.length !== 1 ||
+      !read ||
+      read.lifecycle !== 'active' ||
+      read.queryType !== 'get' ||
+      read.tier !== 'q0' ||
+      read.sourceEntityId !== creditEntityId ||
+      read.legalEntityScope?.cardinality !== 'exactlyOne'
+    )
+      throw new SemanticOperationPolicyDeniedError(
+        definition.operationId,
+        view,
+      );
+    return { apply, read };
+  }
+
   async prepareIssueConfirmation(
     view: IssuedRequestRuntimeView,
     operationId: string,
     recordId: string,
     company: string,
+    application?: IssueReviewRequest['application'],
   ) {
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
@@ -1290,9 +1349,17 @@ export class SemanticOperationGateway {
     if (
       !definition ||
       !isRegisteredCapabilityOperation(definition) ||
-      !requiresIssueReview(view, operationId) ||
-      (await this.previewTaskEligibility(view, [operationId], company)) !==
-        'eligible'
+      !requiresIssueReview(view, operationId)
+    )
+      throw new SemanticOperationPolicyDeniedError(operationId, view);
+    const access = this.#targetIssueAccess(view, definition);
+    if (
+      !!access !== (application !== undefined) ||
+      (await this.previewTaskEligibility(
+        view,
+        access ? [operationId, access.apply.operationId] : [operationId],
+        company,
+      )) !== 'eligible'
     )
       throw new SemanticOperationPolicyDeniedError(operationId, view);
     const readBackDefinition = registeredQueryFromPinnedView(
@@ -1305,6 +1372,12 @@ export class SemanticOperationGateway {
     if (!readBackDefinition || !executor?.prepareIssueReview)
       throw new SemanticOperationConfirmationRequiredError(operationId);
     const review = await executor.prepareIssueReview({
+      ...(access && application
+        ? {
+            targetIssueSourceRead: access.read,
+            application: Object.freeze({ ...application }),
+          }
+        : {}),
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition,
@@ -1580,6 +1653,9 @@ export class SemanticOperationGateway {
       if (!definition) {
         throw new NoSuchRegisteredOperationError(request.operationId, view);
       }
+      const targetAccess = isRegisteredCapabilityOperation(definition)
+        ? this.#targetIssueAccess(view, definition)
+        : undefined;
       // The gateway owns the closed-argument fence for every operation whose
       // declared contract admits no caller-supplied values -- a capability
       // command and a record transition alike. Both were already refused, but
@@ -1763,10 +1839,15 @@ export class SemanticOperationGateway {
             ...(invocation.recordCompanyId
               ? { recordCompanyId: invocation.recordCompanyId }
               : {}),
+            ...(targetAccess
+              ? { targetIssueSourceRead: targetAccess.read }
+              : {}),
             mayPrepareInCompany: async (company: string) =>
               (await this.previewTaskEligibility(
                 view,
-                [definition.operationId],
+                targetAccess
+                  ? [definition.operationId, targetAccess.apply.operationId]
+                  : [definition.operationId],
                 company,
               )) === 'eligible',
             idempotencyKey: request.idempotencyKey,
@@ -1788,7 +1869,12 @@ export class SemanticOperationGateway {
         );
         policyDecision = decision.decision;
         policyVersion = decision.policyVersion;
-        if (decision.decision === 'DENY') {
+        if (
+          decision.decision === 'DENY' ||
+          (targetAccess &&
+            (decision.policyVersion !== boundaryDecision.policyVersion ||
+              decision.policyVersion !== view.entryPolicyVersion))
+        ) {
           throw new SemanticOperationPolicyDeniedError(
             request.operationId,
             view,
@@ -1877,6 +1963,75 @@ export class SemanticOperationGateway {
           (createCompany === undefined ? {} : { legalEntityId: createCompany }),
       );
       if (capabilityAuthorization) {
+        if (targetAccess) {
+          const { apply, read } = targetAccess;
+          const args = isRecord(request.input)
+            ? request.input.arguments
+            : undefined;
+          const app =
+            isRecord(args) && isRecord(args.application)
+              ? targetIssueCreditTerms(args.application)
+              : undefined;
+          const [company] = capabilityAuthorization.legalEntityReadScopeIds;
+          if (
+            !company ||
+            capabilityAuthorization.legalEntityReadScopeIds.length !== 1 ||
+            !read.legalEntityScope ||
+            !app ||
+            !isRecord(request.input) ||
+            typeof request.input.recordId !== 'string' ||
+            !isRecord(args) ||
+            typeof args.total !== 'string'
+          )
+            throw new SemanticOperationPolicyDeniedError(
+              request.operationId,
+              view,
+            );
+          const applyPolicy = {
+            operationId: apply.operationId,
+            requestId: view.requestId,
+            schemaVersion: OPERATION_POLICY_INPUT_VERSION,
+          };
+          await authorizeRequired(OPERATION_BOUNDARY_PERMISSION_ID, {
+            ...applyPolicy,
+            kind: 'semanticOperationPolicyInput',
+            input: {
+              recordId: app.creditId,
+              expectedRevision: app.sourceRevision,
+              arguments: {
+                lines: [
+                  {
+                    applicationId: app.applicationId,
+                    target: request.input.recordId,
+                    amount: args.total,
+                  },
+                ],
+              },
+            },
+          });
+          await authorizeRequired(apply.permissionId, {
+            ...applyPolicy,
+            kind: 'registeredSemanticOperationPolicyInput',
+            input: capabilityAuthorization.decisionInput,
+          });
+          const sourcePolicy = {
+            queryId: read.queryId,
+            requestId: view.requestId,
+            schemaVersion: 'northstar.semantic-query-policy-input/v1',
+            arguments: {
+              [read.legalEntityScope.operand.parameterId]: company,
+              recordId: app.creditId,
+            },
+          };
+          await authorizeRequired(QUERY_BOUNDARY_PERMISSION_ID, {
+            ...sourcePolicy,
+            kind: 'semanticQueryPolicyInput',
+          });
+          await authorizeRequired(read.permissionId, {
+            ...sourcePolicy,
+            kind: 'registeredSemanticQueryPolicyInput',
+          });
+        }
         await authorizeRequired(
           QUERY_BOUNDARY_PERMISSION_ID,
           Object.freeze({
@@ -1917,6 +2072,9 @@ export class SemanticOperationGateway {
             definition,
             policyVersion: operationDecision.policyVersion,
             authorization: capabilityAuthorization,
+            ...(targetAccess
+              ? { targetIssuePolicyVersion: operationDecision.policyVersion }
+              : {}),
             ...(request.confirmationGrant
               ? { confirmationGrant: request.confirmationGrant }
               : {}),

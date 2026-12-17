@@ -298,8 +298,8 @@
       "name": "acct-doc-core-direction-recheck",
       "claim": "The run-time direction recheck covers the combined binding's apply leg.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "    const moved = isOpenItemIssueApply(binding)",
-      "replacement": "    const moved = false",
+      "original": "    const moved =\n      isOpenItemIssueApply(binding) || isOpenItemTargetIssue(binding)",
+      "replacement": "    const moved =\n      false || isOpenItemTargetIssue(binding)",
       "test": {
         "files": ["test/unit/open-item-issue-apply.test.ts"]
       },

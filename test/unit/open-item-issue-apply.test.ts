@@ -10,18 +10,33 @@ import test from 'node:test';
 
 import {
   bindOpenItems,
+  openItemPostingCatalogMatches,
+  isOpenItemIssue,
+  isOpenItemIssueApply,
+  isOpenItemTargetIssue,
   ISSUE_APPLY_OPERATION_READER,
+  MAPPED_POSTING_OPERATION_READER,
+  TARGET_ISSUE_OPERATION_READER,
   normalizeApplicationPackage,
   OPEN_ITEM_ISSUE_CAPABILITY,
 } from '../../packages/canonical-model/src/index.js';
+import { documentPostingReleaseProblem } from '../../packages/compiler/src/document-posting-admission.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import type { PostgresCapabilityOperationExecutorContext } from '../../packages/postgres-provider/src/capability-operation-executor-factory.js';
 import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
 import type { RegisteredCapabilityOperationAuthorizationRequest } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { projectionPayload } from '../compiler/helpers.js';
 import {
+  renderTargetIssueSourceChoice,
+  targetIssueSourceChoices,
+} from '../../apps/web/src/surface-runtime.js';
+import type { CompiledSurfaceDefinition } from '../../apps/web/src/surface-contract.js';
+import {
   APPLY,
+  APPLY_CREDIT,
   compileOpenItems,
+  ISSUE_NOTE,
+  UNAPPLY,
   ISSUE_APPLY_RECEIPT,
   ISSUE_RECEIPT,
   NOTE,
@@ -35,6 +50,7 @@ import {
   type Authored,
 } from '../helpers/open-item-fixture.js';
 import { unsupportedRuntimeCapability } from '../../packages/runtime/src/request-runtime-view.js';
+import { engineTransitionMoves } from '../../packages/canonical-model/src/engine-transition-moves.js';
 
 const bound = (authored: Authored) => {
   const result = bindOpenItems(normalizeApplicationPackage(authored));
@@ -354,4 +370,445 @@ test('the run-time direction recheck covers the combined binding’s apply leg',
     'openItem.directionMismatch',
     'a combined confirmation applied across directions at run time',
   );
+});
+
+// OPEN-ITEM-TARGET-CONTRACT-1: the receipt application issues its target
+// (the fee note) with one named, already posted receipt applied to it.
+const targetIssued = (options: Parameters<typeof openItemAuthored>[0] = {}) => {
+  const fixture = openItemAuthored({ posting: true, ...options });
+  fixture.authored.openItemApplications[0].targetIssue = {
+    operationId: ISSUE_NOTE,
+  };
+  return fixture;
+};
+
+test('target issue replaces the target’s own issue with openItem.issueApply/v2', () => {
+  const plain = bound(openItemAuthored({ posting: true }).authored);
+  const binding = bound(targetIssued().authored);
+  const combined = binding.operations.get(ISSUE_NOTE);
+  assert.equal(combined?.bindingVersion, 'openItem.issueApply/v2');
+  assert.ok(isOpenItemTargetIssue(combined));
+  // A v1 guard never reads v2, and the target has no bare issue left.
+  assert.equal(isOpenItemIssueApply(combined), false);
+  assert.equal(isOpenItemIssue(combined), false);
+  assert.deepEqual(combined.issue, plain.operations.get(ISSUE_NOTE));
+  const apply = binding.operations.get(APPLY);
+  assert.ok(apply?.bindingVersion === 'openItem.apply/v1');
+  assert.equal(combined.applyOperationId, APPLY);
+  assert.deepEqual(combined.apply, apply);
+  assert.equal(combined.apply.target.entityId, NOTE);
+  assert.equal(combined.issue.item.entityId, NOTE);
+  // Every other operation keeps its binding exactly.
+  for (const [operationId, before] of plain.operations)
+    if (operationId !== ISSUE_NOTE)
+      assert.deepEqual(
+        binding.operations.get(operationId),
+        before,
+        operationId,
+      );
+  assert.equal(binding.operations.size, plain.operations.size);
+  // v1 is untouched and never reads as v2.
+  const v1 = bound(
+    openItemAuthored({ posting: true, issueWithApplication: true }).authored,
+  ).operations.get(ISSUE_APPLY_RECEIPT);
+  assert.equal(v1?.bindingVersion, 'openItem.issueApply/v1');
+  assert.equal(isOpenItemTargetIssue(v1), false);
+});
+
+test('an unposted definition refuses both a substituted target issue and a target declaration', () => {
+  const plain = openItemAuthored({ posting: false }).authored;
+  const model = normalizeApplicationPackage(plain);
+  const operations = [...bound(plain).operations].map(
+    ([operationId, openItem]) => ({ operationId, openItem }),
+  );
+  assert.ok(openItemPostingCatalogMatches(model, { operations }));
+  const combined = bound(targetIssued().authored).operations.get(ISSUE_NOTE);
+  assert.ok(isOpenItemTargetIssue(combined));
+  const replaced = operations.map((op) =>
+    op.operationId === ISSUE_NOTE ? { ...op, openItem: combined } : op,
+  );
+  assert.equal(replaced.filter((op) => op.openItem === combined).length, 1);
+  assert.equal(
+    openItemPostingCatalogMatches(model, { operations: replaced }),
+    false,
+    'admitted a posted target into an unposted catalog',
+  );
+  const declared = targetIssued({ posting: false }).authored;
+  assert.equal(
+    openItemPostingCatalogMatches(normalizeApplicationPackage(declared), {
+      operations,
+    }),
+    false,
+    'accepted a target declaration without posting rules',
+  );
+});
+
+for (const [leg, id] of [
+  ['issue', ISSUE_NOTE],
+  ['application', APPLY],
+] as const) {
+  test(`target issue requires an unconditional ${leg} operation`, () => {
+    const { authored } = targetIssued();
+    const entry = authored.operations.find(
+      (op: Authored) => op.operationId === id,
+    );
+    assert.ok(entry);
+    entry.precondition = {
+      kind: 'booleanPredicate',
+      schemaVersion: 'v6',
+      value: false,
+    };
+    assert.match(refusal(authored).message, /unconditional/u);
+  });
+}
+
+test('the target and application retain their declared posting terms', () => {
+  const { authored, bindings } = targetIssued();
+  const compiled = compileOpenItems(authored, bindings);
+  assert.equal(compiled.status, 'compiled');
+  if (compiled.status !== 'compiled') return;
+  const revision = normalizeApplicationPackage(authored);
+  const operations = projectionPayload<{ operations: Authored[] }>(
+    compiled,
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  const queries = projectionPayload<{ queries: Authored[] }>(
+    compiled,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  const check = () =>
+    documentPostingReleaseProblem(revision, operations, queries);
+  assert.equal(check(), undefined);
+  const issue = operations.operations.find(
+    (op) => op.operationId === ISSUE_RECEIPT,
+  );
+  assert.ok(issue);
+  const source = queries.queries.find(
+    (q) => q.queryId === issue.readBackQueryId,
+  );
+  assert.ok(source);
+  const original = source.permissionId;
+  source.permissionId = 'different';
+  assert.equal(
+    check()?.reason,
+    'catalog',
+    'a changed credit read permission was accepted',
+  );
+  source.permissionId = original;
+  const selections = source.selections;
+  assert.ok(selections.length > 0);
+  source.selections = selections.slice(1);
+  assert.equal(
+    check()?.reason,
+    'catalog',
+    'different credit selections were accepted',
+  );
+  source.selections = selections;
+  queries.queries.push(source);
+  assert.equal(
+    check()?.reason,
+    'catalog',
+    'a duplicate credit read was accepted',
+  );
+  queries.queries.pop();
+  const list = queries.queries.find(
+    (q) => q.queryType === 'list' && q.sourceEntityId === RECEIPT,
+  );
+  assert.ok(list);
+  const listPermission = list.permissionId;
+  list.permissionId = 'different';
+  assert.equal(
+    check()?.reason,
+    'catalog',
+    'a changed credit list permission was accepted',
+  );
+  list.permissionId = listPermission;
+  assert.equal(check(), undefined);
+  for (const id of [APPLY, ISSUE_NOTE, ISSUE_RECEIPT]) {
+    const entry = operations.operations.find((op) => op.operationId === id);
+    assert.ok(entry);
+    const permission = entry.permissionId;
+    entry.permissionId = 'different';
+    assert.equal(
+      check()?.reason,
+      'catalog',
+      'a changed posting permission was accepted',
+    );
+    entry.permissionId = permission;
+    const narrowed = Object.assign({}, revision, {
+      operationRoleNarrowings: [{ operationId: id, roleKey: 'bookkeeper' }],
+    });
+    assert.equal(
+      documentPostingReleaseProblem(narrowed, operations, queries)?.reason,
+      'catalog',
+      'a missing role exclusion was accepted',
+    );
+    entry.excludedRoleKeys = ['bookkeeper'];
+    assert.equal(
+      documentPostingReleaseProblem(narrowed, operations, queries),
+      undefined,
+    );
+    delete entry.excludedRoleKeys;
+  }
+  assert.equal(check(), undefined);
+});
+
+test('target issue floors new releases at reader 126 and leaves others as they were', () => {
+  const plain = openItemAuthored({ posting: true });
+  const declared = targetIssued();
+  const before = operationFloor(plain.authored, plain.bindings);
+  assert.ok(before.minimumVersion < TARGET_ISSUE_OPERATION_READER);
+  const requirement = operationFloor(declared.authored, declared.bindings);
+  assert.equal(requirement.minimumVersion, TARGET_ISSUE_OPERATION_READER);
+  const family = PROJECTION_FAMILY_IDS.operationCatalog;
+  const reader = (maximumSupportedVersion: number) => ({
+    [family]: {
+      capabilityId: requirement.capabilityId,
+      maximumSupportedVersion,
+    },
+  });
+  assert.match(
+    unsupportedRuntimeCapability(
+      family,
+      requirement,
+      reader(TARGET_ISSUE_OPERATION_READER - 1),
+    ) ?? '',
+    /requires version 126/u,
+  );
+});
+
+test('target issue refuses every route that would post the target alone or uncorrectably', () => {
+  const refusedWith = (
+    fixture: ReturnType<typeof targetIssued>,
+    pattern: RegExp,
+    floor?: number,
+  ) => {
+    const result = bindOpenItems(
+      normalizeApplicationPackage(fixture.authored),
+      floor,
+    );
+    assert.equal(result.status, 'refused', String(pattern));
+    if (result.status === 'refused') assert.match(result.message, pattern);
+  };
+  // Not the target's own issue: the source's issue, or the apply.
+  for (const operationId of [ISSUE_RECEIPT, APPLY]) {
+    const other = targetIssued();
+    other.authored.openItemApplications[0].targetIssue = { operationId };
+    refusedWith(other, /target type’s own issue operation/u);
+  }
+  // Both ends issued with the application.
+  refusedWith(
+    targetIssued({ issueWithApplication: true }),
+    /either its source or its target/u,
+  );
+  // A second application issuing the same target.
+  const twice = targetIssued();
+  twice.authored.openItemApplications[1].targetIssue = {
+    operationId: ISSUE_NOTE,
+  };
+  refusedWith(twice, /One application issues each target type/u);
+  // A carry-in would post the target alone.
+  refusedWith(targetIssued({ carryIn: true }), /no carry-in/u);
+  // Both ends must post.
+  refusedWith(
+    targetIssued({ posting: ['receipt', 'credit_note'] }),
+    /declare both posting rules/u,
+  );
+  refusedWith(
+    targetIssued({ posting: ['fee_note', 'credit_note'] }),
+    /declare both posting rules/u,
+  );
+  // A posting version without the posted issue binding.
+  refusedWith(
+    targetIssued(),
+    /does not support target issue/u,
+    MAPPED_POSTING_OPERATION_READER - 1,
+  );
+  // No unapply: a mistaken target could never be corrected.
+  const uncorrectable = targetIssued();
+  delete uncorrectable.authored.openItemApplications[0].unapplyOperationId;
+  uncorrectable.authored.operations = uncorrectable.authored.operations.filter(
+    (op: Authored) => op.operationId !== UNAPPLY,
+  );
+  refusedWith(uncorrectable, /unapply and the target’s void/u);
+  // A second, bare issue operation on the target is never bound.
+  const bare = targetIssued();
+  bare.authored.operations.push({
+    ...structuredClone(
+      bare.authored.operations.find(
+        (op: Authored) => op.operationId === ISSUE_NOTE,
+      ),
+    ),
+    operationId: ISSUE_NOTE + '_again',
+  });
+  refusedWith(bare, /named by an open-item declaration/u);
+  // An ordinary later application into the issued target stays its own.
+  assert.equal(
+    bound(targetIssued().authored).operations.get(APPLY_CREDIT)?.bindingVersion,
+    'openItem.apply/v1',
+  );
+});
+
+test('target issue records the target settled at issue and the source settled down', () => {
+  const binding = bound(targetIssued().authored);
+  const combined = binding.operations.get(ISSUE_NOTE);
+  assert.ok(isOpenItemTargetIssue(combined));
+  const moves = engineTransitionMoves({
+    operations: [
+      {
+        operationId: ISSUE_NOTE,
+        lifecycle: 'active',
+        effect: {
+          kind: 'registeredCapabilityEffect',
+          capability: { targetId: OPEN_ITEM_ISSUE_CAPABILITY },
+        },
+        openItem: combined,
+      },
+    ],
+  });
+  const { target, source } = combined.apply;
+  assert.deepEqual(
+    moves.map((m) => [m.recordTypeId, m.from, m.to]),
+    [
+      [target.entityId, target.states.draft, target.states.settled],
+      [source.entityId, source.states.open, source.states.partiallySettled],
+      [source.entityId, source.states.open, source.states.settled],
+      [source.entityId, source.states.partiallySettled, source.states.settled],
+    ],
+  );
+});
+
+// OPEN-ITEM-TARGET-CHOICE-1 fix: two credits with the same name are told
+// apart by their visible issued number, never by a record ID; credits that
+// stay identical are left out rather than offered as look-alikes.
+test('a target issue offers same-named credits by their visible numbers', () => {
+  const first = randomUUID();
+  const second = randomUUID();
+  const twinA = randomUUID();
+  const twinB = randomUUID();
+  const unnamed = randomUUID();
+  const record = (
+    recordId: string,
+    name: string | null,
+    number: string | null,
+    shown = true,
+  ) => ({
+    recordId,
+    values: {
+      'demo:field.name': name,
+      ...(shown ? { 'demo:field.number': number } : {}),
+    },
+  });
+  const choices = targetIssueSourceChoices(
+    [
+      record(first, 'Deposit', 'CR-0001'),
+      record(second, 'Deposit', 'CR-0002'),
+      // Same name, number not visible to this person: indistinguishable.
+      record(twinA, 'Advance', 'CR-0003', false),
+      record(twinB, 'Advance', 'CR-0004', false),
+      record(unnamed, null, null),
+    ],
+    'demo:field.name',
+    'demo:field.number',
+  );
+  assert.deepEqual(
+    choices.options.map((option) => option.label),
+    ['Deposit · CR-0001', 'Deposit · CR-0002'],
+  );
+  assert.equal(choices.withheld, 3);
+  for (const option of choices.options)
+    assert.ok(!option.label.includes(option.recordId));
+
+  // The second credit stays chosen when the picker is shown again.
+  const page = renderTargetIssueSourceChoice(
+    { label: 'Invoice detail' } as CompiledSurfaceDefinition,
+    { label: 'Issue invoice', operationId: 'demo:operation.issue' },
+    {
+      operationId: 'demo:operation.untrusted',
+      recordId: randomUUID(),
+      idempotencyKey: randomUUID(),
+      targetIssueSource: second,
+    },
+    '/surface?company=x',
+    'Credit',
+    choices,
+    true,
+    'That credit could not be read just now. Choose it again or choose another.',
+  );
+  assert.equal(page.statusCode, 200);
+  assert.match(page.html, /name="operationId" value="demo:operation\.issue"/u);
+  assert.ok(!page.html.includes('demo:operation.untrusted'));
+  assert.deepEqual(
+    [...page.html.matchAll(/<button\b[^>]*>([^<]*)<\/button>/gu)].map(
+      (match) => match[1],
+    ),
+    ['Review'],
+    'credit selection offers review only',
+  );
+  assert.doesNotMatch(page.html, /name="confirmationGrant"/u);
+  const radios = [
+    ...page.html.matchAll(/<input type="radio"[^>]*>\s*([^<]*)</gu),
+  ];
+  assert.equal(radios.length, 2);
+  const checked = radios.filter(([tag]) => tag.includes(' checked'));
+  assert.equal(checked.length, 1);
+  assert.ok(checked[0]![0].includes(`value="${second}"`));
+  assert.equal(checked[0]![1]!.trim(), 'Deposit · CR-0002');
+  assert.match(page.html, /role="alert">That credit could not be read/u);
+  assert.match(page.html, /3 more are not listed/u);
+  for (const hidden of [twinA, twinB, unnamed])
+    assert.ok(!page.html.includes(hidden));
+  // The visible text never carries a record ID.
+  const text = page.html.replace(/<[^>]*>/gu, ' ');
+  for (const id of [first, second]) assert.ok(!text.includes(id));
+});
+
+for (const [kind, first, second] of [
+  ['direction override', 'Pay 12', 'Pay \u202e21\u202c'],
+  ['letter case', 'Advance', 'ADVANCE'],
+  ['zero width space', 'Advance', 'Ad\u200bvance'],
+  ['repeated spaces', 'Advance Pay', 'Advance  Pay'],
+  ['equivalent Unicode', 'Café', 'Cafe\u0301'],
+] as const) {
+  test(`credit choices with visually identical names withhold both IDs for ${kind}`, () => {
+    const choices = targetIssueSourceChoices(
+      [first, second].map((name) => ({
+        recordId: randomUUID(),
+        values: { 'demo:field.name': name },
+      })),
+      'demo:field.name',
+      'demo:field.number',
+    );
+    assert.equal(choices.withheld, 2);
+    assert.deepEqual(choices.options, []);
+  });
+}
+
+test('an invisible name is never a credit choice', () => {
+  const choices = targetIssueSourceChoices(
+    [{ recordId: randomUUID(), values: { 'demo:field.name': '\u200b' } }],
+    'demo:field.name',
+    'demo:field.number',
+  );
+  assert.deepEqual(choices.options, []);
+  assert.equal(choices.withheld, 1);
+});
+
+test('credit choices withhold duplicated references and keep unrelated ordinary names', () => {
+  const repeated = randomUUID();
+  const choices = targetIssueSourceChoices(
+    ['First', 'Second', 'Stop', 'Post', 'Pay \u202e21\u202c'].map(
+      (name, i) => ({
+        recordId: i < 2 ? repeated : randomUUID(),
+        values: { 'demo:field.name': name },
+      }),
+    ),
+    'demo:field.name',
+    'demo:field.number',
+  );
+  assert.deepEqual(
+    choices.options.map(({ label }) => label),
+    ['Post', 'Stop'],
+  );
+  assert.equal(choices.withheld, 3);
 });
