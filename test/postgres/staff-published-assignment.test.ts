@@ -5,6 +5,9 @@ import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import pg from 'pg';
+import { figuresArgument } from '../../apps/web/src/list-declaration.js';
+import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
+import { itemFlowFigureIds } from '../../packages/canonical-model/src/item-flow.js';
 import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
@@ -652,11 +655,89 @@ test('a signed-in owner without grant authority cannot assign the role that cove
               'unexpected movement for the ordered item',
             );
           };
+          // The employee can read the order totals separately. Reuse both
+          // published totals and every sum they require, including the
+          // original order types. Usable and Projected need location status
+          // and are deliberately outside this read.
+          const figures = await signedIn.entry.run({}, async (view) => {
+            const list = readCompiledSurfaceManifest(view).surfaces.find(
+              (surface) => surface.surfaceId === ns + 'surface.item_stock_list',
+            )?.list;
+            assert.ok(list);
+            return figuresArgument(list, undefined);
+          });
+          assert.ok(figures?.totals);
+          const ids = itemFlowFigureIds('northstar.app', 'item_stock_list');
+          const totals = figures.totals.filter((t) =>
+            [ids.onOrder, ids.committed].includes(t.figureId),
+          );
+          assert.equal(totals.length, 2);
+          const needed = new Set(
+            totals.flatMap((t) =>
+              [...t.plus, ...t.minus].map((term) => {
+                assert.ok('figureId' in term);
+                return term.figureId;
+              }),
+            ),
+          );
+          assert.ok(needed.has(ids.incoming) && needed.has(ids.openDemand));
+          const sums = figures.sums.filter((sum) => needed.has(sum.figureId));
+          assert.equal(sums.length, needed.size);
+          assert.equal(
+            sums.filter((sum) => sum.figureId.startsWith(ids.flowPrefix))
+              .length,
+            2,
+          );
+          const readOrders = (full = false) =>
+            signedIn.entry.run({}, (view) => {
+              assert.equal(view.principalId, subject);
+              assert.equal(view.release.releaseId, live.release);
+              return signedIn.queryGateway.invoke(view, {
+                schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                queryId: ns + 'query.item_stock_list',
+                arguments: {
+                  includeArchived: false,
+                  [ns + 'parameter.item_stock_list_legal_entity_scope']:
+                    f.company,
+                  list: {
+                    cursor: null,
+                    matchMode: 'substring',
+                    pageSize: 50,
+                    relationLabels: [],
+                    schemaVersion: 'northstar.shared-list-query/v1',
+                    search: '',
+                    sort: [],
+                    figures: full ? figures : { sums, totals },
+                  },
+                },
+              });
+            });
+          const checkOrders = async (onOrder: string, committed: string) => {
+            const result = await readOrders();
+            assert.equal(result.outcome, 'exact');
+            const rows = result.records.filter((row) => row.recordId === item);
+            assert.equal(rows.length, 1);
+            const values = rows[0]!.values;
+            assert.deepEqual(
+              [values[ids.onOrder], values[ids.committed]],
+              [onOrder, committed],
+            );
+            assert.equal(values[ids.projected], undefined);
+            assert.equal(values[ids.usable], undefined);
+          };
           await checkNoMovements();
+          await checkOrders('0', '0');
           const denyPurchase = await buy();
           await checkNoMovements();
+          await checkOrders('10', '0');
           const denySale = await sell();
           await checkNoMovements();
+          await checkOrders('10', '6');
+          await assert.rejects(readOrders(true), {
+            code: 'SEMANTIC_QUERY_POLICY_DENIED',
+            queryId: ns + 'query.location_list',
+            pinnedReleaseId: live.release,
+          });
 
           const revoked = await decide(() => fill('revoke'));
           assert.deepEqual(await available(), ['eligible', 'eligible']);
@@ -675,6 +756,10 @@ test('a signed-in owner without grant authority cannot assign the role that cove
           await denySale();
           await denyPurchase();
           await checkNoMovements();
+          await assert.rejects(readOrders(), {
+            code: 'SEMANTIC_QUERY_POLICY_DENIED',
+            pinnedReleaseId: live.release,
+          });
         } finally {
           await verifier.end();
         }
