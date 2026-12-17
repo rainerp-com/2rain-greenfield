@@ -1,6 +1,6 @@
 # BUILDER-PAYMENT-FORM-1 — Enter a supplier payment on the signed-in form
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #335](https://github.com/rainerp-com/2rain-greenfield/pull/335) at `95b9a5faa`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49993818165).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49986535127
 
 ## Claims

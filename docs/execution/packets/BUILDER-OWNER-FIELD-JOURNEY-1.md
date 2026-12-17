@@ -1,6 +1,6 @@
 # BUILDER-OWNER-FIELD-JOURNEY-1 — Measure a second field type on a saved record
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #335](https://github.com/rainerp-com/2rain-greenfield/pull/335) at `95b9a5faa`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49993818165).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49986535127
 
 ## Claims
