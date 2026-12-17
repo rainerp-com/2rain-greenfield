@@ -1,0 +1,257 @@
+diff --git a/test/helpers/staff-books-browser.ts b/test/helpers/staff-books-browser.ts
+new file mode 100644
+index 000000000..e8b1c880c
+--- /dev/null
++++ b/test/helpers/staff-books-browser.ts
+@@ -0,0 +1,119 @@
++import assert from 'node:assert/strict';
++import { existsSync } from 'node:fs';
++import {
++  chromium,
++  type Browser,
++  type BrowserContext,
++  type Page,
++} from '@playwright/test';
++import type { BrowserStaffFixture } from './staff-browser-fixture.js';
++import { staffDocumentGateway } from './staff-document-stock.js';
++
++const NS = 'northstar.app:';
++
++/**
++ * BUILDER-STAFF-BOOKS-BROWSER-1. A real Chromium for the staff fixture,
++ * launched as staff-published-assignment.test.ts launches it: the fixture's
++ * host names mapped to this machine and its TLS key pinned, no proxy.
++ */
++export function launchStaffBrowser(f: BrowserStaffFixture): Promise<Browser> {
++  return chromium.launch({
++    ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
++    args: [
++      '--no-proxy-server',
++      '--host-resolver-rules=MAP erp.staff.test 127.0.0.1, MAP login.other.test 127.0.0.1',
++      '--ignore-certificate-errors-spki-list=' + f.spki,
++    ],
++  });
++}
++
++/** A device passkey for this browser context (CDP virtual authenticator). */
++async function passkeyDevice(context: BrowserContext, page: Page) {
++  const devtools = await context.newCDPSession(page);
++  await devtools.send('WebAuthn.enable');
++  await devtools.send('WebAuthn.addVirtualAuthenticator', {
++    options: {
++      protocol: 'ctap2',
++      transport: 'internal',
++      hasResidentKey: true,
++      hasUserVerification: true,
++      isUserVerified: true,
++      automaticPresenceSimulation: true,
++    },
++  });
++}
++
++/**
++ * The fixture's owner, fresh: enrols a passkey from the bootstrap
++ * invitation, signs in to the ERP with it, and is read back as the
++ * principal of the issued session. No session row is written here.
++ */
++export async function signedInOwner(browser: Browser, f: BrowserStaffFixture) {
++  const context = await browser.newContext();
++  const page = await context.newPage();
++  page.setDefaultTimeout(15000);
++  await passkeyDevice(context, page);
++  await page.goto(f.realm.identityOrigin + '/enroll#invite=' + f.invitation);
++  const finish = page.waitForResponse(
++    (res) => res.url() === f.realm.identityOrigin + '/finish',
++  );
++  await page.getByRole('button', { name: 'Create a passkey' }).click();
++  assert.equal((await finish).status(), 200, 'the registration did not commit');
++  await page.getByRole('link', { name: 'Sign in to the ERP' }).click();
++  await page.getByRole('button', { name: 'Continue to staff sign-in' }).click();
++  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
++  await page.waitForURL(
++    (url) => url.origin === f.realm.erpOrigin && url.pathname === '/',
++  );
++  const session = (await context.cookies(f.realm.erpOrigin)).find(
++    (c) => c.name === '__Host-erp-session',
++  );
++  assert.ok(session, 'the owner has no signed-in ERP session');
++  const { entry } = await staffDocumentGateway(f, session.value);
++  const principal = await entry.run({}, (view) =>
++    Promise.resolve(view.principalId),
++  );
++  return { context, page, principal };
++}
++
++/**
++ * Runs one task of the released company record page
++ * (packages/domain/src/bookkeeping/workspace.ts) as a person does: open the
++ * page, press the task's button, type into its labelled fields, review, and
++ * confirm. `values` maps each field's visible label to what is typed.
++ * Resolves with the shown outcome: 'done', or the diagnostic code shown.
++ * Neither page HTML nor typed values are reported.
++ */
++export async function browserBooksTask(
++  page: Page,
++  f: BrowserStaffFixture,
++  company: string,
++  action: 'bookkeeping_books_start_set' | 'bookkeeping_account_put',
++  values: Readonly<Record<string, string>>,
++) {
++  const url = new URL('/', f.realm.erpOrigin);
++  url.searchParams.set('surface', NS + 'surface.legal_entity_detail');
++  url.searchParams.set('record', company);
++  await page.goto(url.href);
++  await page
++    .locator(`[data-surface-id="${NS}surface.legal_entity_detail"]`)
++    .waitFor();
++  await page.locator(`button[data-action-id="${NS}action.${action}"]`).click();
++  const entry = page.locator('form:has(input[name="taskToken"])').filter({
++    has: page.locator('button[name="taskStage"][value="prepare"]'),
++  });
++  await entry.waitFor();
++  for (const [label, value] of Object.entries(values))
++    await entry.getByLabel(label, { exact: true }).fill(value);
++  await entry.locator('button[name="taskStage"][value="prepare"]').click();
++  // Review: the confirm button of the prepared task.
++  const confirm = page.locator(
++    'form:has(input[name="preparedId"]) button[name="taskStage"][value="confirm"]',
++  );
++  await confirm.click();
++  const result = page.locator('section[data-task-result][role="status"]');
++  const refusal = page.locator('[role="alert"][data-diagnostic-code]');
++  await result.or(refusal).first().waitFor();
++  if (await result.count()) return 'done';
++  return (await refusal.first().getAttribute('data-diagnostic-code')) ?? '';
++}
+diff --git a/test/postgres/staff-books-start.test.ts b/test/postgres/staff-books-start.test.ts
+index 02812bdbb..60dab326c 100644
+--- a/test/postgres/staff-books-start.test.ts
++++ b/test/postgres/staff-books-start.test.ts
+@@ -34,6 +34,11 @@ import {
+   assertBooksTaskDone,
+   booksTaskCompleted,
+ } from '../helpers/staff-books-form.js';
++import {
++  browserBooksTask,
++  launchStaffBrowser,
++  signedInOwner,
++} from '../helpers/staff-books-browser.js';
+ 
+ const NS = 'northstar.app:';
+ const BOOKS_START = NS + 'operation.bookkeeping_books_start_set';
+@@ -486,3 +491,115 @@ test('a signed-in bookkeeper can start books and create stock accounts only with
+     { drafts: true },
+   );
+ });
++
++// BUILDER-STAFF-BOOKS-BROWSER-1. A fresh owner of a new fixture enrols a
++// passkey, signs in, and uses the released company record page in a real
++// browser: Set books start, then Put account, each reviewed and confirmed
++// on the page. The only added authority is the same disclosed fixture
++// role as above, holding books_configure for this company only, removed at
++// the end. Stored rows and spent approvals are read directly.
++test('a fresh signed-in owner starts books and puts an account on the company page in a real browser', async () => {
++  await withStaffBrowser(
++    async (f) => {
++      const { pool, realm } = f;
++      const browser = await launchStaffBrowser(f);
++      try {
++        const { page, principal } = await signedInOwner(browser, f);
++        const before = await storedBooks(pool, realm, f.company);
++        assert.ok(
++          before.companies.every((c) => c.start === null),
++          'the fresh company already had a books start',
++        );
++        assert.deepEqual(
++          [before.accounts, before.consumed],
++          [[], []],
++          'the fresh company already had accounts or spent approvals',
++        );
++        const access = await provisionStaffBookkeeper(
++          pool,
++          realm,
++          principal,
++          f.company,
++        );
++        try {
++          assert.equal(
++            await holdsFor(pool, realm, principal, BOOKS_CONFIGURE, f.company),
++            true,
++            'the fresh owner lacks the scoped ledger grant',
++          );
++          // First books start: the current books start is left empty, as
++          // the page asks the first time.
++          assert.equal(
++            await browserBooksTask(
++              page,
++              f,
++              f.company,
++              'bookkeeping_books_start_set',
++              { 'Books start (YYYY-MM-DD)': '2026-03-01' },
++            ),
++            'done',
++            'the browser books start did not complete',
++          );
++          const started = await storedBooks(pool, realm, f.company);
++          assert.deepEqual(
++            started,
++            {
++              companies: [{ start: '2026-03-01' }],
++              accounts: [],
++              consumed: [{ operation: BOOKS_START, principal, n: 1 }],
++            },
++            'the browser books start did not persist exactly once',
++          );
++          assert.equal(
++            await browserBooksTask(
++              page,
++              f,
++              f.company,
++              'bookkeeping_account_put',
++              {
++                'Account code': '1340',
++                'Kind (a core role name, such as cash)': 'inventory_asset',
++                Name: 'Stock in the yard',
++                'Active (yes or no)': 'yes',
++              },
++            ),
++            'done',
++            'the browser account put did not complete',
++          );
++          const put = await storedBooks(pool, realm, f.company);
++          assert.equal(put.accounts.length, 1, 'expected one stored account');
++          assert.deepEqual(
++            put,
++            {
++              companies: [{ start: '2026-03-01' }],
++              accounts: [
++                {
++                  account_id: put.accounts[0]!.account_id,
++                  account_code: '1340',
++                  kind_role_id: 'northstar.ledger:role.inventory_asset',
++                  active: true,
++                  label: 'Stock in the yard',
++                },
++              ],
++              consumed: [
++                { operation: ACCOUNT_PUT, principal, n: 1 },
++                { operation: BOOKS_START, principal, n: 1 },
++              ],
++            },
++            'the browser account put did not persist exactly the typed account once',
++          );
++        } finally {
++          await access.revoke();
++        }
++        assert.equal(
++          await holdsFor(pool, realm, principal, BOOKS_CONFIGURE, f.company),
++          false,
++          'the fixture access was not removed',
++        );
++      } finally {
++        await browser.close();
++      }
++    },
++    { drafts: true },
++  );
++});
