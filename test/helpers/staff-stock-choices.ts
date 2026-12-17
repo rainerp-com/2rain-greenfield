@@ -233,12 +233,27 @@ export async function checkStockChoices(
           const omitted = kept(
             await review(explicit.filter((s) => s.slot !== 'inventoryAsset')),
           );
+          const unchosen = omitted.slots.find(
+            (s) => s.slot === 'inventoryAsset',
+          );
+          assert.deepEqual(
+            [unchosen?.selected, unchosen?.verdict],
+            [null, 'refused'],
+            operationId +
+              ': an omitted inventory account must remain unselected',
+          );
           assert.deepEqual(
             [omitted.selectionsValid, omitted.problems],
             [false, [{ kind: 'missingSelection', slot: 'inventoryAsset' }]],
             operationId + ': the review guessed between eligible accounts',
           );
         }
+        assert.ok(
+          none.slots.every(
+            (s) => s.selected === null && s.verdict === 'refused',
+          ),
+          operationId + ': an empty review returned an account choice',
+        );
         assert.deepEqual(
           [none.selectionsValid, none.problems],
           [
