@@ -368,3 +368,57 @@ export async function checkStaffVoidReview(
     };
   };
 }
+
+// Follow the actual offer. A saved link must stop working after settlement.
+export async function checkOpenBalances(
+  f: BrowserStaffFixture,
+  visit: Awaited<ReturnType<typeof planningSession>>['visit'],
+  type: string,
+  record: string,
+  number: string,
+  amount: string,
+) {
+  const ns = 'northstar.app:';
+  const scope = ns + 'parameter.' + type + '_get_legal_entity_scope';
+  const path =
+    '/?' +
+    new URLSearchParams({
+      surface: ns + 'surface.' + type + '_detail',
+      record,
+      [scope]: f.company,
+    });
+  const opened = await visit(path);
+  assert.equal(opened.status, 200);
+  const links = [
+    ...opened.html.matchAll(/<a href="([^"]+)">Show open balances<\/a>/gu),
+  ];
+  assert.equal(links.length, 1, 'missing open balances link on ' + type);
+  const href = links[0]![1]!.replaceAll('&amp;', '&');
+  assert.equal(href, path + '&openBalances=1');
+  const shown = await visit(href);
+  assert.equal(shown.status, 200);
+  const panel = shown.html.match(
+    /<section class="panel" aria-label="Open balances">([\s\S]*?)<\/section>/u,
+  )?.[1];
+  assert.ok(panel, 'missing open balances for ' + type);
+  const rows = [...panel.matchAll(/<li>([^<]*)<\/li>/gu)];
+  assert.equal(rows.length, 1);
+  const reference = rows[0]![1]!;
+  assert.ok(
+    reference.includes(number + ' · CAD '),
+    'wrong document for ' + type,
+  );
+  assert.ok(
+    reference.endsWith(' · CAD ' + amount) ||
+      reference.endsWith(' · CAD ' + amount + '.00'),
+    'wrong balance for ' + type,
+  );
+  return async () => {
+    const settled = await visit(href);
+    assert.equal(settled.status, 200);
+    assert.doesNotMatch(
+      settled.html,
+      /aria-label="Open balances"|Show open balances/u,
+    );
+  };
+}

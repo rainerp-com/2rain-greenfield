@@ -19,6 +19,7 @@ import {
   isOpenItemIssue,
   isOpenItemTargetIssue,
   OPEN_ITEM_VOID_CAPABILITY,
+  type OpenItemTypeBinding,
   type OpenItemOperationBinding,
 } from '../../../packages/canonical-model/src/open-item.js';
 import { openItemDetailQueryId } from '../../../packages/canonical-model/src/open-item-detail.js';
@@ -148,6 +149,7 @@ import {
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
+  type SharedListCoverage,
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
 } from '../../../packages/runtime/src/list-behavior/index.js';
@@ -1598,6 +1600,19 @@ async function renderSurfaceRuntimeWithDataInContext(
         if (company)
           data = {
             ...data,
+            openBalances:
+              legalEntitySelection.length === 1
+                ? await openBalances(
+                    view,
+                    gateways,
+                    data.records[0],
+                    company,
+                    binding,
+                    selection.selected.surfaceId,
+                    selection.surfaces,
+                    url.searchParams.get('openBalances') === '1',
+                  )
+                : '',
             bookingSetActions: await bookingSetActions(
               view,
               entityLabel(selection.selected),
@@ -4551,7 +4566,7 @@ function renderSelectedSurface(
     !!selected.popupActions;
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
-      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
+      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.openBalances ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
   // their create dialog, and is emitted only when this response renders one.
@@ -5728,6 +5743,248 @@ export function targetIssueSourceChoices(
     options: Object.freeze(options),
     withheld: records.length - options.length,
   });
+}
+
+// No amount arithmetic or currency conversion. The issuer's own state and
+// exact, visible residual determine whether a row belongs in this view.
+function outstanding(
+  item: OpenItemTypeBinding,
+  row: SemanticRecordDto,
+  currency: string,
+) {
+  const v = row.values;
+  const state = v[item.stateFieldId];
+  const balance = v[item.balanceFieldId];
+  if (
+    row.entityId !== item.entityId ||
+    row.archived ||
+    (state !== item.states.open && state !== item.states.partiallySettled) ||
+    v[item.currencyFieldId] !== currency ||
+    typeof balance !== 'string' ||
+    !/^[0-9]+(?:\.[0-9]+)?$/u.test(balance) ||
+    !/[1-9]/u.test(balance) ||
+    (balance.split('.')[1]?.length ?? 0) > item.scale
+  )
+    return null;
+  return balance;
+}
+
+export function openBalanceRows(
+  item: OpenItemTypeBinding,
+  currency: string,
+  display: string | null,
+  records: readonly SemanticRecordDto[],
+) {
+  const allowed = new Map<string, string>();
+  for (const r of records) {
+    const amount = outstanding(item, r, currency);
+    if (amount) allowed.set(r.recordId, amount);
+  }
+  // Check ambiguity against every document on the list, including settled ones.
+  return targetIssueSourceChoices(
+    records,
+    display,
+    item.numberFieldId,
+  ).options.flatMap(({ recordId, label }) => {
+    const balance = allowed.get(recordId);
+    return balance ? [{ label, balance }] : [];
+  });
+}
+
+const balancesUnavailable =
+  '<p role="status">Open balances could not be shown. Check the document list.</p>';
+
+// Read only. Recheck this exact payment and ask its target List to narrow
+// by the stored counterparty, never by a party supplied in a link.
+async function openBalances(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: {
+    operationGateway: SemanticOperationGateway;
+    queryGateway: SemanticQueryGateway;
+  },
+  record: SemanticRecordDto,
+  company: string,
+  detail: CompiledSurfaceDataBinding,
+  surfaceId: string,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  show: boolean,
+): Promise<string> {
+  const get = detail.query;
+  if (
+    get.queryType !== 'get' ||
+    get.readModel ||
+    get.sourceEntityId !== record.entityId ||
+    get.legalEntityScope?.cardinality !== 'exactlyOne'
+  )
+    return '';
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const paired = new Set<string>();
+  const candidates = catalog.flatMap((op) => {
+    if (op.lifecycle !== 'active' || !('openItem' in op)) return [];
+    const item = op.openItem as OpenItemOperationBinding | undefined;
+    if (isOpenItemTargetIssue(item)) paired.add(item.applyOperationId);
+    return item?.bindingVersion === 'openItem.apply/v1' &&
+      item.source.entityId === record.entityId
+      ? [{ item, operationId: op.operationId }]
+      : [];
+  });
+  // A payout that consumes credit during issue is not an unpaid charge.
+  const ordinary = candidates.filter(
+    ({ operationId }) => !paired.has(operationId),
+  );
+  if (ordinary.length !== 1) return '';
+  const {
+    item: { source, target },
+    operationId,
+  } = ordinary[0]!;
+  const currency = record.values[source.currencyFieldId];
+  if (
+    typeof currency !== 'string' ||
+    !currency.trim() ||
+    !outstanding(source, record, currency)
+  )
+    return '';
+  try {
+    const list = pickerListSurfaceFor(view, surfaces, target.entityId);
+    if (!list || list.binding.query.queryType !== 'list') return '';
+    const query = pickerEnumerationQuery(
+      view,
+      list.surface,
+      list.binding.query,
+    );
+    if (
+      query.queryType !== 'list' ||
+      query.readModel ||
+      query.sourceEntityId !== target.entityId ||
+      !query.legalEntityScope
+    )
+      return '';
+    if (
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [operationId],
+        company,
+      )) !== 'eligible'
+    )
+      return '';
+    const scope = get.legalEntityScope.operand.parameterId;
+    if (!show) {
+      const params = new URLSearchParams({
+        surface: surfaceId,
+        record: record.recordId,
+        [scope]: company,
+        openBalances: '1',
+      });
+      return (
+        '<a href="/?' +
+        escapeHtml(params.toString()) +
+        '">Show open balances</a>'
+      );
+    }
+    const result = await gateways.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: get.queryId,
+      arguments: {
+        [scope]: company,
+        recordId: record.recordId,
+        relationTargets: [source.counterpartyRelationId],
+      },
+    });
+    const current = result.records[0];
+    if (
+      result.outcome !== 'exact' ||
+      result.records.length !== 1 ||
+      current?.recordId !== record.recordId ||
+      current.revision !== record.revision ||
+      !outstanding(source, current, currency)
+    )
+      return balancesUnavailable;
+    const party =
+      current.relationLabels?.[source.counterpartyRelationId]?.recordId;
+    if (!party) return balancesUnavailable;
+    const referenceScope = {
+      relationId: target.counterpartyRelationId,
+      recordId: party,
+    };
+    const page = await gateways.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        [query.legalEntityScope.operand.parameterId]:
+          query.legalEntityScope.cardinality === 'exactlyOne'
+            ? company
+            : [company],
+        includeArchived: false,
+        list: {
+          cursor: null,
+          matchMode: 'substring',
+          pageSize: query.maximumResultCount,
+          relationLabels: [],
+          schemaVersion: SHARED_LIST_QUERY_VERSION,
+          search: '',
+          sort: [],
+          referenceScope,
+        },
+      },
+    });
+    if (page.outcome !== 'exact') return balancesUnavailable;
+    const { records, listCoverage } = requireSharedListResult(page);
+    if (!coversParty(listCoverage, referenceScope)) return balancesUnavailable;
+    const rows = openBalanceRows(
+      target,
+      currency,
+      list.binding.displayFieldId,
+      records,
+    );
+    const body = rows.length
+      ? '<ul>' +
+        rows
+          .map(
+            (row) =>
+              '<li>' +
+              escapeHtml(row.label) +
+              ' · ' +
+              escapeHtml(currency) +
+              ' ' +
+              escapeHtml(row.balance) +
+              '</li>',
+          )
+          .join('') +
+        '</ul>'
+      : '<p>No distinct open documents to show in ' +
+        escapeHtml(currency) +
+        '.</p>';
+    return (
+      '<section class="panel" aria-label="Open balances"><h2>Open balances</h2>' +
+      body +
+      '<p>Only matching documents with distinct references are shown. Viewing balances leaves payments unchanged.</p></section>'
+    );
+  } catch {
+    return show ? balancesUnavailable : '';
+  }
+}
+
+export function coversParty(
+  coverage: Pick<
+    SharedListCoverage,
+    | 'hasMore'
+    | 'pageOffset'
+    | 'includeArchived'
+    | 'referenceScope'
+    | 'nextCursor'
+  >,
+  expected: { relationId: string; recordId: string },
+) {
+  return (
+    coverage.hasMore === false &&
+    coverage.nextCursor === null &&
+    coverage.pageOffset === 0 &&
+    coverage.includeArchived === false &&
+    coverage.referenceScope?.relationId === expected.relationId &&
+    coverage.referenceScope.recordId === expected.recordId
+  );
 }
 
 /**
