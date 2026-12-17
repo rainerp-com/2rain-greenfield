@@ -73,48 +73,62 @@ for (const target of ['purchase_order', 'party'] as const) {
               ? [{ label: 'Visit count', value: '37', type: 'number' }]
               : []),
           ];
-          for (const field of fields) {
-            const start = performance.now();
-            await page.goto(app.baseUrl + '/?customize');
-            const form = page.locator('[data-customize-form="addField"]');
+          const start = performance.now();
+          await page.goto(app.baseUrl + '/?customize');
+          const form = page.locator('[data-customize-form="addField"]');
+          await form
+            .locator('[name="entity"]')
+            .selectOption('northstar.app:entity.' + target);
+          if (fields.length > 1)
             await form
-              .locator('[name="entity"]')
-              .selectOption('northstar.app:entity.' + target);
-            await form.locator('[name="field_1_label"]').fill(field.label);
-            if (field.type !== 'text')
+              .getByText('Add more fields to this record type', { exact: true })
+              .click();
+          for (const [i, field] of fields.entries()) {
+            const n = String(i + 1);
+            await form
+              .getByLabel(i === 0 ? 'Field name' : `Field ${n} name`, {
+                exact: true,
+              })
+              .fill(field.label);
+            if (field.type === 'number')
               await form
-                .locator('[name="field_1_type"]')
+                .getByLabel(`Field ${n} type`, { exact: true })
                 .selectOption({ label: 'Whole number' });
-            const entered = performance.now();
-            await form
-              .getByRole('button', { name: 'Draft this field' })
-              .click({ timeout: 180_000 });
-            const approve = page.getByRole('button', {
-              name: 'Approve',
-              exact: true,
-            });
-            await expect(approve).toBeVisible({ timeout: 180_000 });
-            const drafted = performance.now();
-            await approve.click({ timeout: 180_000 });
-            const activate = page.getByRole('button', { name: 'Activate now' });
-            await expect(activate).toBeVisible({ timeout: 180_000 });
-            const reviewed = performance.now();
-            await activate.click({ timeout: 180_000 });
-            await expect(
-              page.locator('[data-customize-result="activated"]'),
-            ).toBeVisible({ timeout: 180_000 });
-            console.log(
-              'CUSTOMIZE_FIELD_MS',
-              target,
-              field.type,
-              JSON.stringify({
-                openAndEnter: Math.round(entered - start),
-                draft: Math.round(drafted - entered),
-                approve: Math.round(reviewed - drafted),
-                activate: Math.round(performance.now() - reviewed),
-              }),
-            );
           }
+          const entered = performance.now();
+          await form
+            .getByRole('button', { name: 'Draft fields' })
+            .click({ timeout: 180_000 });
+          const approve = page.getByRole('button', {
+            name: 'Approve',
+            exact: true,
+          });
+          await expect(approve).toBeVisible({ timeout: 180_000 });
+          const drafted = performance.now();
+          for (const field of fields)
+            await expect(
+              page.locator('[data-customize-diff] pre'),
+            ).toContainText(field.label);
+          await approve.click({ timeout: 180_000 });
+          const activate = page.getByRole('button', { name: 'Activate now' });
+          await expect(activate).toBeVisible({ timeout: 180_000 });
+          const reviewed = performance.now();
+          await activate.click({ timeout: 180_000 });
+          await expect(
+            page.locator('[data-customize-result="activated"]'),
+          ).toBeVisible({ timeout: 180_000 });
+          console.log(
+            'CUSTOMIZE_FIELD_MS',
+            target,
+            fields.map(({ type }) => type).join('+'),
+            JSON.stringify({
+              openAndEnter: Math.round(entered - start),
+              draft: Math.round(drafted - entered),
+              approve: Math.round(reviewed - drafted),
+              activate: Math.round(performance.now() - reviewed),
+            }),
+          );
+
           const surface = (role: string) =>
             app.baseUrl +
             '/?surface=' +
