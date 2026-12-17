@@ -14,6 +14,7 @@ import {
   checkStaffPostingReview,
   checkStaffVoidReview,
   enterStaffPayment,
+  retryStaffIssue,
 } from './staff-payment-form.js';
 
 /**
@@ -622,31 +623,7 @@ export async function staffReceiptPayment(
     postedBooks.filter((r) => r.entry_id !== journal[0]!.entry),
     reversedBooks,
   );
-  const approval = async () =>
-    (
-      await pool.query(
-        `SELECT grant_id, invocation_id, consumed_xact::text AS consumed
-     FROM platform.open_item_approval_grants
-     WHERE tenant_id=$1 AND environment_id=$2 AND operation_id=$3 AND request_key=$4
-     AND principal_id=$5`,
-        [
-          tenantId,
-          environmentId,
-          operation,
-          submitted.requestKey,
-          session.actor.principalId,
-        ],
-      )
-    ).rows;
-  const accepted = await approval();
-  assert.equal(accepted.length, 1);
-  assert.ok(accepted[0]!.invocation_id && accepted[0]!.consumed);
-  await submitted.retry();
-  assert.deepEqual(
-    await approval(),
-    accepted,
-    'retry changed the accepted approval',
-  );
+  await retryStaffIssue(session, operation, submitted);
   assert.deepEqual(await header(paymentType, replacement), issued);
   assert.deepEqual(await ledger(), postedBooks, 'retry changed the journal');
 

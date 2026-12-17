@@ -282,6 +282,41 @@ export async function checkStaffPostingReview(
   }
 }
 
+// Match the approval consumed by this form, then verify a retry keeps
+// the same invocation. Callers compare the document and its ledger as well.
+export async function retryStaffIssue(
+  session: Awaited<ReturnType<typeof planningSession>>,
+  operation: string,
+  submitted: { requestKey: string; retry(): Promise<void> },
+) {
+  const { pool, tenantId, environmentId } = session;
+  const approval = async () =>
+    (
+      await pool.query(
+        `SELECT grant_id, invocation_id, consumed_xact::text AS consumed
+     FROM platform.open_item_approval_grants
+     WHERE tenant_id=$1 AND environment_id=$2 AND operation_id=$3 AND request_key=$4
+     AND principal_id=$5`,
+        [
+          tenantId,
+          environmentId,
+          operation,
+          submitted.requestKey,
+          session.actor.principalId,
+        ],
+      )
+    ).rows;
+  const accepted = await approval();
+  assert.equal(accepted.length, 1);
+  assert.ok(accepted[0]!.invocation_id && accepted[0]!.consumed);
+  await submitted.retry();
+  assert.deepEqual(
+    await approval(),
+    accepted,
+    'retry changed the accepted approval',
+  );
+}
+
 // Use the same published void flow for outgoing payments and customer refunds.
 // Defer confirmation so each caller can verify its own balances before posting.
 export async function checkStaffVoidReview(

@@ -462,6 +462,7 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
         invoice,
         customer,
         accounts,
+        opening === 'installed' ? 'service' : 'form',
         returnRefund && ((released) => returnRefund(f, session, released)),
       );
     },
