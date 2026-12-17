@@ -120,8 +120,8 @@ export async function withDecisionAccount<T>(
 }
 type Account = Parameters<Parameters<typeof withDecisionAccount>[3]>[0];
 
-async function issueReviewed(
-  a: Account,
+export async function issueReviewed(
+  a: Pick<Account, 'identity' | 'realm' | 'handle'>,
   f: Fixture,
   kind: Kind,
   target: MintedUuid,

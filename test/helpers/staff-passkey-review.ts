@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, type UUID } from 'node:crypto';
 import type { Browser, Page } from '@playwright/test';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
@@ -7,6 +7,7 @@ import { enroll, passkeyDevice, signIn } from './staff-browser-sign-in.js';
 import {
   applyCustomizationProofs,
   provisionDecisionMembership,
+  issueReviewed,
 } from './staff-decision-checks.js';
 
 type Review = NonNullable<BrowserStaffFixture['review']>;
@@ -34,7 +35,14 @@ async function confirm(page: Page, origin: string, target: MintedUuid) {
     .nth(index)
     .click();
   assert.equal(await page.getByLabel('Target IDs').inputValue(), target);
+  const review = page.waitForResponse(
+    (res) => res.url() === origin + '/review',
+  );
   await page.getByRole('button', { name: 'Review terms' }).click();
+  const reviewed = await review;
+  assert.equal(reviewed.status(), 200, 'reviewer could not read the terms');
+  const { digest } = (await reviewed.json()) as { digest: string };
+  assert.match(digest, /^[a-f0-9]{64}$/u);
   const terms = page.locator('#terms');
   await terms.getByText(target, { exact: true }).waitFor();
   await terms.getByText('Proposed changes', { exact: true }).waitFor();
@@ -44,7 +52,7 @@ async function confirm(page: Page, origin: string, target: MintedUuid) {
     ?.split('Decision reference ')[1]
     ?.trim();
   assert.ok(proof, 'missing decision reference');
-  return proof as MintedUuid;
+  return { proof: proof as MintedUuid, digest };
 }
 
 // Invite one reviewer per company journey. Only the initial reviewer membership
@@ -71,7 +79,7 @@ export async function inviteReviewer(
   await passkeyDevice(context, page);
   await enroll(page, f, token);
   await signIn(page, f);
-  const accounts = await pool.query<{ principal_id: string }>(
+  const accounts = await pool.query<{ principal_id: UUID }>(
     `SELECT a.principal_id FROM platform.staff_accounts a
       JOIN platform.staff_credentials c USING(tenant_id,environment_id,principal_id)
       WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.display_name=$3
@@ -80,6 +88,10 @@ export async function inviteReviewer(
   );
   assert.equal(accounts.rowCount, 1);
   const approver = accounts.rows[0]!.principal_id;
+  const identity = (await context.cookies(origin)).find(
+    (c) => c.name === '__Host-identity-session',
+  );
+  assert.ok(identity?.secure && identity.httpOnly && identity.value);
   let provisioned = false;
   return async (target, author) => {
     assert.notEqual(approver, author);
@@ -100,8 +112,16 @@ export async function inviteReviewer(
       );
       provisioned = true;
     }
-    const proof = await confirm(page, origin, target);
-    const second = await confirm(page, origin, target);
+    const { proof, digest } = await confirm(page, origin, target);
+    // One browser confirmation per design. Exercise the competing proof and
+    // post-approval lookup at the same service boundary as approveSubmittedField.
+    const second = await issueReviewed(
+      { identity: f.identity, realm, handle: identity.value },
+      { tenantId, environmentId, principal: approver, company: null },
+      'customize',
+      target,
+      digest,
+    );
     const attempt = await applyCustomizationProofs(
       review.verifier,
       realm,
@@ -142,7 +162,9 @@ export async function inviteReviewer(
       'only the first proof may approve the selected preparation',
     );
     assert.ok(
-      !(await pending(page, origin)).some((row) => row.target === target),
+      !(await f.identity.choices(identity.value)).some(
+        (row) => row.target === target,
+      ),
       'approved change remained pending',
     );
     return { approver, attempt, proof };
