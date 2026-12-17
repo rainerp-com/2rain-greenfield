@@ -1,12 +1,12 @@
 # Can an owner build the ERP from reusable blocks?
 
-**17 December 2026 · Engineering snapshot** · [Main at 7a3ec893a](https://github.com/rainerp-com/2rain-greenfield/tree/7a3ec893a010c6bf7e12e1ec40e02632b98c3d09) · [PR #336](https://github.com/rainerp-com/2rain-greenfield/pull/336) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50009193553)
+**17 December 2026 · Engineering snapshot** · [Main at 7223c2076](https://github.com/rainerp-com/2rain-greenfield/tree/7223c20768a49aafe33d6873f3ea2ea452b14780) · [PR #337](https://github.com/rainerp-com/2rain-greenfield/pull/337) · [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50094017284)
 
 [Active engineering plan](current-plan.md#active-delivery-plan-for-purchase-and-sale) · [Why this approach](program-reviews/2026-12-16-reuse-and-delivery.md)
 
 **0 of 2 commercial cycles complete from a blank company.** Purchase and sale both reached settlement under test. A provisioned owner can now start with no books date or accounts and use the signed-in company forms. An operator still grants the first role and assigns accounts to stock operations.
 
-**The sale used the accounts created at setup.** In the [published stock cycle](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50004005109/job/154136989244), one confirmation created a starter chart that included the six accounts the test previously added individually. The owner still entered a second inventory account. After settlement and a retry, the invoice and payment had four journal lines. Each used the exact saved account for its role. Stock posting still required an operator to assign the accounts.
+**On main, the sale used the accounts created at setup.** In the [published stock cycle](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50004005109/job/154136989244), one confirmation created a starter chart that included the six accounts the test previously added individually. The owner still entered a second inventory account. After settlement and a retry, the invoice and payment had four journal lines. Each used the exact saved account for its role. Stock posting still required an operator to assign the accounts.
 
 **An owner can add 31 accounts in one review on main.** In the [signed-in browser test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49992072051/job/154097975460), a bookkeeper started with empty books, set the date and added one manual account. In **Set up chart** they entered **canada**, version **2** and **CA**. The starter kept the original account and added the 31 national accounts, including inventory, accrued liabilities and cost of sales. Version 2 is intentional even though the current label suggests 1. One approval covered the starter. An operator still supplied the first bookkeeping permission and must assign the accounts to stock operations.
 
