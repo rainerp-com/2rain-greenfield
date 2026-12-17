@@ -162,6 +162,7 @@ const suiteDefinitions = [
       'test/unit/published-stock-access-read.test.ts',
       'test/unit/published-stock-access.test.ts',
       'test/unit/published-stock-books-facts.test.ts',
+      'test/unit/published-stock-books-selection.test.ts',
       'test/unit/purchasing-definition.test.ts',
       'test/unit/query-catalog-memo.test.ts',
       'test/unit/reader-rung-registry.test.ts',

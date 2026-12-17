@@ -12,12 +12,22 @@ preview, review and release process. A different person approves publication.
 No tenant scripts with posting or approval authority. Keep industry names in
 examples. Freeze the six existing AI authoring exceptions.
 
+**December 16 follow-up on development branches.** The first [employee order test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49923517466/job/153868299750) at `6c5174cb7` verified the stored customer and draft to open transition. [Both directions](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49929924386/job/153890618317) at `e71f12f9a` used a single verified company assignment to open ten units of supply and six of demand for the same product. The test checked the stored parties, line quantities, absence of inventory movements and creation refusal before assignment and after revocation. No employee grant was inserted for either order. The operator still supplied the first grantor and the owner supplied both parties and the product.
+
+**Stock account selection on the development branch.** At `b72e855f2`, nine unit tests passed locally. The read-only review checks explicit choices against the authorized preview. It preserves existing assignments and refuses conflicting choices regardless of their order. The earlier [purchase and sale checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49956649531) exercised the first version at `de0753784`. Verify the correction on the combined branch. Keep initial eligibility, the owner form and the authorized write separate from this result.
+
+**Stock forecast access remains open.** The [employee service check](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49955199841/job/153976917518) at `6cebc1a9a` returned both published order totals, including the supplied and custom order sources. The test used nonzero custom quantities only. The full figures request refused `location_list`. The [employee stock page](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49928165032/job/153884471117) showed no rows. Keep location-dependent quantities unavailable until the role may read them. Do not infer usable stock from orders.
+
+The [receipt](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49921242200/job/153860302241) and [deposit](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49921242200/job/153860302365) cases at `e9ce2bddf` now exercise the signed-in HTTP choice, review and confirmation for two credits with the same name. Both selected the second issued number and applied CAD 12 of CAD 25 exactly once. A different server refused the confirmation. Repeating it on the issuing server left the stored balances and journal unchanged. Test setup still supplies the initial permissions and books. These checks add no engine or authoring changes.
+
+**December 17 update.** [PR #332](https://github.com/rainerp-com/2rain-greenfield/pull/332) merged at `7444d0c41` after [full queue checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49954748030). New credit-backed payouts post and apply against the selected receipt or deposit in one transaction. Older releases keep their original behavior.
+
 **December 16 update.** [PR #331](https://github.com/rainerp-com/2rain-greenfield/pull/331) merged at `f4fc85482` with [full queue checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49890772441).
 An owner with a bookkeeping role can start the books and create accounts
 through company forms. An operator still grants the first role and assigns
 accounts to stock operations. Neither cycle runs from blank yet.
 [PR #330](https://github.com/rainerp-com/2rain-greenfield/pull/330) added supplier reversal, payment correction
-and refunds from the original receipt. The separate payout path can still
+and refunds from the original receipt. That earlier payout path could
 exceed the available credit. The December 30 checkpoint tests both workflows
 from a blank company and measures repeat effort separately from the first use.
 
@@ -39,31 +49,24 @@ a retry kept the original receipt. Confirmations depend on returning to the same
 pilot instance. Keep the cross-instance refusal explicit until deployment supports
 the same flow across servers. Verify both cycles without fixture access.
 
-**December 16 credit checks on the development branch.** [36 database tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49890413755/job/153749732542)
+**Credit checks for #332.** [36 database tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49890413755/job/153749732542)
 passed at `0c18c2e1c`. Posting, application and approval consumption shared one
 transaction. Competing issues spent the credit once. A forced failure rolled
 back numbering, the journal and draft changes. [Signed-in receipt](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49898421061/job/153778361924)
 and [deposit](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49898421061/job/153778361786) tests at `449df6613` refused
 CAD 50.01 against CAD 50, paid CAD 30 and refused CAD 20.01 against the
 remainder. The tests exercised correction, replay and reversal. The [signed-in stock return](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49900287308/job/153785190643)
-passed at `a9a1efac1`. Verify visible credit selection and revoked permission on the combined
-change before integration. Keep the full matrix and independent approval.
+passed at `a9a1efac1`. The signed-in selection and assignment checks above remain separate from a complete browser walkthrough.
 
 **Sale in #330.** The [return and refund](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49851968075/job/153613586221) used the same
 customer receipt after the stock returned. Both open balances closed, the
 receipt stayed posted and the invoice reversed. No new engine code was needed.
-In [an isolated test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49866919666/job/153666641276) on main with only the test amount and assertion changed,
+In [an isolated test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49866919666/job/153666641276) before #332 with only the test amount and assertion changed,
 a CAD 50.01 payout posted against a customer with CAD 50 available.
 The receipt was still open in full. The test checked the stored posting
 and retry before reporting the failure. There was no external payment.
-For an owner who selects a credit-backed payout, require the existing posted
-credit and issue the new document as the target of its application in the
-same transaction. The existing combined operation issues the source.
-Keep older releases unchanged. Check the source permission and revision,
-remaining credit under lock, retry, rollback, corrections and competing
-requests. No alternative standalone issue for this configuration. Keep
-the new declaration off the release path until the reader, provider,
-database checks and shared authoring route all work together.
+The new configuration requires the posted credit and its application together. Keep the cross-server confirmation limit explicit.
+
 [The staff books test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49853549526/job/153619285429) found a separate setup constraint.
 The owner held the published actions but lacked the ledger configuration grant.
 Starting the books and creating the three accounts all refused. On the follow-up branch,

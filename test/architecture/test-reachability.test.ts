@@ -967,13 +967,18 @@ test('the Playwright producers run every browser spec in exactly one job and rep
       `${relative(process.cwd(), spec)} would not run in the inventory job`,
     );
   }
-  // CI-BROWSER-SPLIT: the four slowest Sales and platform specs run in the
-  // surfaces job, and only there.
+  // CI-SURFACES-BALANCE-1 keeps pricing in the default Sales job.
+  assert.deepEqual(
+    selectedBy.get(resolve('apps/web/test/browser/order-pricing.spec.ts')),
+    ['browser'],
+    'order-pricing.spec.ts would not run in the default browser job',
+  );
   for (const name of [
+    'customer-defaults',
+    'declared-list',
     'order-entry',
     'planner-map',
     'dispatch-day',
-    'order-pricing',
   ]) {
     assert.deepEqual(
       selectedBy.get(resolve(`apps/web/test/browser/${name}.spec.ts`)),
@@ -992,21 +997,37 @@ test('the Playwright producers run every browser spec in exactly one job and rep
   );
 });
 
+// A full retry has the same SHA and run ID. On run 49917708992 the
+// downloader selected attempt one's postgres-15 even after attempt two
+// had uploaded its own report. No attempt may consume another's evidence.
+function artifactForAttempt(template: string, attempt: number): string {
+  return template
+    .replaceAll('${{ github.sha }}', 'a'.repeat(40))
+    .replaceAll('${{ github.run_attempt }}', String(attempt));
+}
+
 test('CI assigns each executed-file artifact to one bounded download', () => {
   const workflow = readFileSync(workflowPath, 'utf8');
   const aggregate = extractWorkflowJob(workflow, 'reachability');
-  const sha = 'a'.repeat(40);
   const batches = [
     ...aggregate.matchAll(/^ +pattern: (reachability-.*)$/gmu),
-  ].map(([, pattern]) => pattern!.replace('${{ github.sha }}', sha));
+  ].map(([, pattern]) => artifactForAttempt(pattern!, 12));
   const uploads = new Set<string>();
   for (const { ciJob, id } of reachabilityProducers) {
-    const job = extractWorkflowJob(workflow, ciJob)
-      .replaceAll('${{ matrix.shard }}', id.slice('postgres-'.length))
-      .replaceAll('${{ github.sha }}', sha);
+    const job = extractWorkflowJob(workflow, ciJob).replaceAll(
+      '${{ matrix.shard }}',
+      id.slice('postgres-'.length),
+    );
     const names = [...job.matchAll(/^ +name: (reachability-.*)$/gmu)];
     assert.ok(names.length, 'no evidence upload in ' + ciJob);
-    for (const [, name] of names) uploads.add(name!);
+    for (const [, name] of names) {
+      const previous = artifactForAttempt(name!, 2);
+      assert.ok(
+        !batches.some((pattern) => matchesGlob(previous, pattern)),
+        'download also accepts earlier attempt ' + previous,
+      );
+      uploads.add(artifactForAttempt(name!, 12));
+    }
   }
   for (const name of uploads) {
     assert.equal(
@@ -1023,6 +1044,37 @@ test('CI assigns each executed-file artifact to one bounded download', () => {
       size > 0 && size <= 32,
       'unexpected evidence batch size ' + String(size) + ' for ' + pattern,
     );
+  }
+});
+
+test('language coverage downloads only the current attempt for each suite', () => {
+  const workflow = readFileSync(workflowPath, 'utf8');
+  const language = extractWorkflowJob(workflow, 'language-coverage');
+  const downloads = [
+    ...language.matchAll(
+      /^ +(?:name|pattern): ((?:reachability|language-coverage-receipts)-.*)$/gmu,
+    ),
+  ].map(([, template]) => artifactForAttempt(template!, 12));
+  assert.equal(downloads.length, 4);
+  for (const job of ['unit', 'unit-walkthroughs', 'node-suites']) {
+    const uploads = [
+      ...extractWorkflowJob(workflow, job).matchAll(
+        /^ +name: ((?:reachability|language-coverage-receipts)-.*)$/gmu,
+      ),
+    ];
+    assert.equal(uploads.length, 2, job);
+    for (const [, template] of uploads) {
+      const count = (attempt: number) =>
+        downloads.filter((pattern) =>
+          matchesGlob(artifactForAttempt(template!, attempt), pattern),
+        ).length;
+      assert.equal(
+        count(12),
+        1,
+        'missing or duplicate coverage input ' + template,
+      );
+      assert.equal(count(2), 0, 'stale language coverage input ' + template);
+    }
   }
 });
 

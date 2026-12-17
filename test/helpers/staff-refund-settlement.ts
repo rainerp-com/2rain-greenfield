@@ -13,6 +13,7 @@ import { staffBillingCommands } from './staff-issued-invoice.js';
 import { planGrant, type planningSession } from './staff-planning-session.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
 import { field } from './staff-preview-client.js';
+import { payFromSecondSameNamedCredit } from './staff-target-choice.js';
 
 const ns = 'northstar.app:';
 type Session = Awaited<ReturnType<typeof planningSession>>;
@@ -689,4 +690,25 @@ export async function settleRefund(
     0,
     'a refund moved stock',
   );
+
+  // ---- OPEN-ITEM-TARGET-FORM-1, after every check above: the signed-in
+  // record page pays a new refund from the second of two same-named
+  // credits, and nothing settled above moves.
+  await payFromSecondSameNamedCredit(f, session, {
+    creditType,
+    refundType,
+    customer,
+    terms,
+    commands: () => ({ entry, operationGateway, invoke, ledger }),
+    create,
+    header,
+    applications,
+    untouched: async () => [
+      await header(creditType, credit),
+      await header(refundType, refund),
+      await header(refundType, over),
+      await header(refundType, overRemaining),
+      ...(neighbour ? [await header(neighbour.type)] : []),
+    ],
+  });
 }

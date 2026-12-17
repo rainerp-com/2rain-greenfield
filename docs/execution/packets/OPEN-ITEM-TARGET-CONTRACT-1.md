@@ -1,6 +1,6 @@
 # OPEN-ITEM-TARGET-CONTRACT-1 — Declare an issue that consumes an existing credit
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #332](https://github.com/rainerp-com/2rain-greenfield/pull/332) at `7444d0c41`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49954748030).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49926978870
 
 ## Claims
