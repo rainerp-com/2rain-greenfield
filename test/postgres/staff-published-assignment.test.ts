@@ -681,9 +681,10 @@ test('a signed-in owner without grant authority cannot assign the role that cove
                 await alert.waitFor();
                 assert.equal(
                   await alert.getAttribute('data-message'),
-                  'OPERATION_UNAVAILABLE',
+                  'OPERATION_PERMISSION_DENIED',
                   relation,
                 );
+                assert.match(await alert.innerText(), /Access denied/);
                 assert.equal(
                   await picker
                     .locator('[role="option"].reference-option')
