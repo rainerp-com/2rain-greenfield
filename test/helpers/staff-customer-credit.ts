@@ -25,8 +25,11 @@ export async function publishThroughReview(
 }
 
 // A priced customer bill, then a posted customer receipt applied to it.
-export async function publishCustomerCredit(f: BrowserStaffFixture) {
-  const session = await planningSession(f);
+export async function publishCustomerCredit(
+  f: BrowserStaffFixture,
+  start = planningSession,
+) {
+  const session = await start(f);
   const { handle, visit, builder } = session;
   const ns = 'northstar.app:';
   const order = await publishThroughReview(

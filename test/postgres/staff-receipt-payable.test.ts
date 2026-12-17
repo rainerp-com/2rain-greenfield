@@ -1,5 +1,6 @@
 // postgres-suite: postgres-93 (estimate 720 s)
 import assert from 'node:assert/strict';
+import { assertReviewerApprovals } from '../helpers/staff-passkey-review.js';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
@@ -13,7 +14,8 @@ import { publishInflowDesign } from '../helpers/staff-fresh-inflow.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   planGrant,
-  planningSession,
+  assertEnrolledAuthor,
+  passkeyPlanningSession,
 } from '../helpers/staff-planning-session.js';
 import { field } from '../helpers/staff-preview-client.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
@@ -40,7 +42,8 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
   let permittedHeader = false;
   await withStaffBrowser(
     async (f) => {
-      const session = await planningSession(f);
+      const session = await passkeyPlanningSession(f);
+      await assertEnrolledAuthor(session);
       const { grant: authorize } = await publishInflowDesign(
         f,
         session,
@@ -2558,6 +2561,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         parent,
         payableAccount.payable,
       );
+      await assertReviewerApprovals(f, session.actor.principalId, 4);
     },
     {
       drafts: true,

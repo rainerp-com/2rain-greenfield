@@ -101,23 +101,26 @@ async function controls(form: Locator) {
   );
 }
 
-// The signed-in transport submits the actual issue form. The separate
+// The signed-in transport submits the actual issue or void form. The separate
 // confirmation waits until the caller has checked that review wrote nothing.
-export async function checkStaffIssueReview(
+export async function checkStaffPostingReview(
   f: BrowserStaffFixture,
   visit: Awaited<ReturnType<typeof planningSession>>['visit'],
   type: string,
   record: string,
   revision: number,
-  review: {
-    readonly summary: string;
-    readonly rows: readonly (readonly string[])[];
-  },
+  review:
+    | 'void'
+    | {
+        readonly summary: string;
+        readonly rows: readonly (readonly string[])[];
+      },
 ) {
   const ns = 'northstar.app:';
   const scope = ns + 'parameter.' + type + '_get_legal_entity_scope';
   const surface = ns + 'surface.' + type + '_detail';
-  const operation = ns + 'operation.' + type + '_action_issue';
+  const command = review === 'void' ? 'void' : 'issue';
+  const operation = ns + 'operation.' + type + '_action_' + command;
   const opened = await visit(
     '/?' + new URLSearchParams({ surface, record, [scope]: f.company }),
   );
@@ -128,45 +131,61 @@ export async function checkStaffIssueReview(
     await page.route('**/*', (route) => route.abort());
     page.setDefaultTimeout(10_000);
     await page.setContent(opened.html);
-    const issue = page.locator('form[method="post"]').filter({
+    const control = page.locator('form[method="post"]').filter({
       has: page.locator(`input[name="operationId"][value="${operation}"]`),
     });
-    assert.equal(await issue.count(), 1, type + ' issue control unavailable');
     assert.equal(
-      await issue.locator('button[type="submit"]:enabled').count(),
+      await control.count(),
+      1,
+      type + ' ' + command + ' control unavailable',
+    );
+    assert.equal(
+      await control.locator('button[type="submit"]:enabled').count(),
       1,
     );
-    const action = await issue.getAttribute('action');
-    assert.ok(action && action.startsWith('/?'), 'missing issue action');
+    const action = await control.getAttribute('action');
+    assert.ok(
+      action && action.startsWith('/?'),
+      'missing ' + command + ' action',
+    );
     const params = new URLSearchParams(action.slice(2));
     assert.equal(params.get('surface'), surface);
     assert.equal(params.get('record'), record);
     assert.equal(params.get(scope), f.company);
-    const request = await controls(issue);
+    const request = await controls(control);
     assert.deepEqual(request.getAll('recordId'), [record]);
     assert.deepEqual(request.getAll('expectedRevision'), [String(revision)]);
     assert.deepEqual(request.getAll('operationId'), [operation]);
     assert.ok(request.get('_csrf') && request.get('idempotencyKey'));
     assert.ok(!request.has('confirmationGrant'));
     const offered = await visit(action, request);
-    assert.equal(offered.status, 200, type + ' issue preview refused');
+    assert.equal(
+      offered.status,
+      200,
+      type + ' ' + command + ' preview refused',
+    );
     await page.setContent(offered.html);
     const preview = page.locator('main[data-confirmation-step="preview"]');
     assert.equal(await preview.count(), 1);
-    assert.equal(
-      await preview.getByText(review.summary, { exact: true }).count(),
-      1,
-    );
-    assert.deepEqual(
-      await preview
-        .locator('tbody tr')
-        .evaluateAll((rows) =>
-          rows.map((row) =>
-            Array.from(row.querySelectorAll('td'), (cell) => cell.textContent),
+    if (review !== 'void') {
+      assert.equal(
+        await preview.getByText(review.summary, { exact: true }).count(),
+        1,
+      );
+      assert.deepEqual(
+        await preview
+          .locator('tbody tr')
+          .evaluateAll((rows) =>
+            rows.map((row) =>
+              Array.from(
+                row.querySelectorAll('td'),
+                (cell) => cell.textContent,
+              ),
+            ),
           ),
-        ),
-      review.rows,
-    );
+        review.rows,
+      );
+    }
     const form = preview.locator('form[method="post"]');
     assert.equal(await form.count(), 1);
     assert.equal(await form.getAttribute('action'), action);
@@ -185,6 +204,21 @@ export async function checkStaffIssueReview(
       confirm.get('_csrf') && confirm.get('confirmationGrant'),
       'missing confirmation controls',
     );
+    if (review === 'void') {
+      assert.deepEqual(confirm.getAll('expectedRevision'), [String(revision)]);
+      // An ordinary void binds the revision carried by the form. Change only
+      // that control and submit on the signing pilot before the real request.
+      const altered = new URLSearchParams(confirm);
+      altered.set('expectedRevision', String(revision - 1));
+      assert.notEqual((await visit(action)).instance, offered.instance);
+      const refused = await visit(action, altered);
+      assert.equal(refused.instance, offered.instance);
+      assert.equal(refused.status, 422);
+      assert.match(
+        refused.html,
+        /data-diagnostic-code="OPERATION_CONFIRMATION_STALE"/u,
+      );
+    }
     return async () => {
       // The test proxy alternates two pilots. Return to the one that signed
       // this preview before posting its unmodified form.
@@ -194,12 +228,12 @@ export async function checkStaffIssueReview(
       const submit = async () => {
         const response = await visit(action, confirm);
         assert.equal(response.instance, offered.instance);
-        assert.equal(response.status, 200, 'issue refused');
+        assert.equal(response.status, 200, command + ' refused');
         assert.ok(
           response.html.includes(
             'role="status" data-operation-intent="command" data-trust-linked="true"',
           ),
-          'no linked command receipt for this issue',
+          'no linked command receipt for ' + command,
         );
         assert.ok(
           response.html.includes(
@@ -208,7 +242,7 @@ export async function checkStaffIssueReview(
             response.html.includes(
               `class="record-technical" data-record-id="${record}"`,
             ),
-          'the confirmed issue did not return the payment detail',
+          'the confirmed ' + command + ' did not return the payment detail',
         );
         return response.status;
       };
@@ -216,16 +250,22 @@ export async function checkStaffIssueReview(
       return {
         requestKey: confirm.get('idempotencyKey')!,
         async retry() {
-          const refused = await visit(action, confirm);
-          assert.notEqual(refused.instance, offered.instance);
-          assert.ok(
-            refused.html.includes('OPERATION_CONFIRMATION_REQUIRED'),
-            'a second pilot accepted the confirmation',
-          );
+          if (review === 'void') {
+            const other = await visit(action);
+            assert.notEqual(other.instance, offered.instance);
+            assert.equal(other.status, 200);
+          } else {
+            const refused = await visit(action, confirm);
+            assert.notEqual(refused.instance, offered.instance);
+            assert.ok(
+              refused.html.includes('OPERATION_CONFIRMATION_REQUIRED'),
+              'a second pilot accepted the confirmation',
+            );
+          }
           assert.equal(
             await submit(),
             status,
-            'the signing pilot did not replay the issue',
+            'the signing pilot did not replay the ' + command,
           );
         },
       };
@@ -233,4 +273,56 @@ export async function checkStaffIssueReview(
   } finally {
     await browser.close();
   }
+}
+
+// Use the same published void flow for outgoing payments and customer refunds.
+// Defer confirmation so each caller can verify its own balances before posting.
+export async function checkStaffVoidReview(
+  f: BrowserStaffFixture,
+  session: Awaited<ReturnType<typeof planningSession>>,
+  type: string,
+  record: string,
+  revision: number,
+) {
+  const confirm = await checkStaffPostingReview(
+    f,
+    session.visit,
+    type,
+    record,
+    revision,
+    'void',
+  );
+  const { pool, tenantId, environmentId } = session;
+  return async () => {
+    const voided = await confirm();
+    const receipts = async () =>
+      (
+        await pool.query(
+          `SELECT invocation_id::text FROM platform.semantic_operation_receipts
+       WHERE tenant_id=$1 AND environment_id=$2 AND action_id=$3 AND idempotency_key=$4
+         AND mutation_result->>'recordId'=$5`,
+          [
+            tenantId,
+            environmentId,
+            'northstar.app:operation.' + type + '_action_void',
+            voided.requestKey,
+            record,
+          ],
+        )
+      ).rows;
+    const firstReceipt = await receipts();
+    assert.equal(firstReceipt.length, 1, 'missing accepted void receipt');
+    assert.ok(firstReceipt[0]!.invocation_id);
+
+    return {
+      async retry() {
+        await voided.retry();
+        assert.deepEqual(
+          await receipts(),
+          firstReceipt,
+          'retry changed the accepted void receipt',
+        );
+      },
+    };
+  };
 }

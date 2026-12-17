@@ -1,6 +1,6 @@
 # BUILDER-ISSUE-FORM-REVIEW-1 — Review supplier bills and payments through published forms
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #338](https://github.com/rainerp-com/2rain-greenfield/pull/338) at `9fbc8fb72`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50113609504).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50102550232
 
 ## Claims

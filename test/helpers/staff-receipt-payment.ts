@@ -11,7 +11,8 @@ import {
 } from './staff-books-start.js';
 import { planGrant, type planningSession } from './staff-planning-session.js';
 import {
-  checkStaffIssueReview,
+  checkStaffPostingReview,
+  checkStaffVoidReview,
   enterStaffPayment,
 } from './staff-payment-form.js';
 
@@ -274,7 +275,7 @@ export async function staffReceiptPayment(
       'the ' + type + ' review did not show its two legs',
     );
     const saved = await header(type, id);
-    await checkStaffIssueReview(
+    await checkStaffPostingReview(
       f,
       session.visit,
       type,
@@ -588,7 +589,7 @@ export async function staffReceiptPayment(
     ['cash', '', '', '20.00'],
     ['payable', '', '20.00', ''],
   ]);
-  const confirm = await checkStaffIssueReview(
+  const confirm = await checkStaffPostingReview(
     f,
     session.visit,
     paymentType,
@@ -650,26 +651,46 @@ export async function staffReceiptPayment(
   assert.deepEqual(await ledger(), postedBooks, 'retry changed the journal');
 
   // Void this second payment as well, leaving the original bill open.
-  await invoke(
-    await request(paymentType + '_action_void', {
-      recordId: replacement,
-      expectedRevision: issued.revision,
-      arguments: {},
-    }),
+  const confirmVoid = await checkStaffVoidReview(
+    f,
+    session,
+    paymentType,
+    replacement,
+    issued.revision,
   );
+  assert.deepEqual(await header(paymentType, replacement), issued);
+  assert.deepEqual(
+    await ledger(),
+    postedBooks,
+    'void preview or changed revision posted',
+  );
+  const voided = await confirmVoid();
   const offset = await lines(replacement, 'openItem.void');
   assert.equal(new Set(offset.map((l) => l.entry)).size, 1);
   assert.deepEqual(amounts(offset), amounts(mirror));
+  const afterVoid = await ledger();
   assert.deepEqual(
-    (await ledger()).filter((r) => r.entry_id !== offset[0]!.entry),
+    afterVoid.filter((r) => r.entry_id !== offset[0]!.entry),
     postedBooks,
   );
-  assert.deepEqual(await header(paymentType, replacement), {
+  const finalPayment = await header(paymentType, replacement);
+  assert.deepEqual(finalPayment, {
     ...issued,
     revision: issued.revision + 1,
     state: ns + 'state.' + paymentType + '_void',
     balance: '0',
   });
+  await voided.retry();
+  assert.deepEqual(
+    await ledger(),
+    afterVoid,
+    'retry changed the payment void journal',
+  );
+  assert.deepEqual(
+    await header(paymentType, replacement),
+    finalPayment,
+    'retry changed the voided payment',
+  );
   assert.deepEqual(await books(), { ...counted, entries: counted.entries + 3 });
   assert.deepEqual(await header(billType, bill), {
     ...billed.row,
