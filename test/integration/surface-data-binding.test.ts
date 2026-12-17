@@ -7805,6 +7805,21 @@ test('Milestone B: reference fields answer in place, bound to their own request 
   );
 
   await t.test(
+    'access withdrawn between a result and its selection refuses the fresh read',
+    async () => {
+      const s = await setup();
+      const results = await s.search(s.header, s.customer, 'Readable', 1);
+      assert.match(results.html, /Readable customer/);
+      s.f.deniedReads.add(`${s.f.ns}:permission.party_read`);
+      const denied = await s.select(s.header, s.customer, s.f.party, 1, 0);
+      assert.equal(denied.statusCode, 422);
+      assert.match(denied.html, /data-message="OPERATION_PERMISSION_DENIED"/);
+      assert.doesNotMatch(denied.html, /Readable customer/);
+      assert.equal(s.f.executor.calls.length, 0);
+    },
+  );
+
+  await t.test(
     'a withdrawn read drops the results and discloses nothing',
     async () => {
       const s = await setup();

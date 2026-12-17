@@ -650,7 +650,7 @@ test('a signed-in owner without grant authority cannot assign the role that cove
                   ),
                 );
                 const [response] = await Promise.all([
-                  memberPage.waitForResponse((res) => {
+                  memberPage.waitForResponse((res): boolean => {
                     const request = res.request();
                     return (
                       request.method() === 'POST' &&
