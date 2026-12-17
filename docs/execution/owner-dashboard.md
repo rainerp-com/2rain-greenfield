@@ -6,6 +6,15 @@
 
 **0 of 2 commercial cycles complete from a blank company.** Purchase and sale both reached settlement under test. A provisioned owner can now start with no books date or accounts and use the signed-in company forms. An operator still grants the first role and assigns accounts to stock operations.
 
+**One review now covers several fields on a development branch.** In Customize, choose **Add fields**, pick a record type and expand **Add more fields to this record type**. You can draft up to six fields together. In the [browser check](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49977773440/job/154051387120), one review showed both the text and number fields. After activation, the test entered both values, saved the contact and reloaded it. Both values appeared under the correct labels.
+
+| Automated time for two fields | Enter | Draft | Process approval | Activate | Total |
+|---|---:|---:|---:|---:|---:|
+| [Separate reviews](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49974755003/job/154041464350) | 1.66 s | 8.04 s | 123.10 s | 3.95 s | 136.76 s |
+| [One review](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49977773440/job/154051387120) | 1.14 s | 5.21 s | 81.17 s | 2.53 s | 90.06 s |
+
+The pair took 47 seconds less in these two runs. The unchanged single-field purchase order check took 71 seconds in the first run and 90 seconds in the second. Machine speed varied. The reliable improvement is one fewer approval and activation for related fields. The tests exclude human review time and initial setup.
+
 **Adding a different field took no new engine code.** In a [browser test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49974755003/job/154041464350) on a development branch, Customize added a text field and then a whole number to the same contact form. Both labels and values matched after saving and reloading. Entering the number field definition took 0.8 seconds. Drafting took 4 seconds, processing approval took 61 seconds and activation took 2 seconds. Approval accounted for 90% of the elapsed time for both changes. These are automated browser times. They exclude human review and initial company setup.
 
 **A plain English request created a working draft in the local demo.** The [development branch](https://github.com/rainerp-com/2rain-greenfield/commit/04da6a8ae32cf955e45a7ed6528261a72d2a1e00) fixed two failures. An existing linked action blocked unrelated changes, then the assistant sent more configuration than the budget allowed. With the same limit, the browser showed USD 0.84 for the successful conversation. A fresh page showed one pending draft. Its four saved changes define a company record with a unique unit number and a serial number, a link to an existing shared type, a single photo field and its upload category. No one has approved this draft. Uploading a photo and using the published form remain unverified.
