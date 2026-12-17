@@ -20,14 +20,14 @@ async function pending(page: Page, origin: string) {
   const result = await response;
   assert.equal(result.status(), 200);
   const rows: { kind: string; target: string }[] = await result.json();
-  return rows
-    .filter((row) => row.kind === 'customize')
-    .map((row) => row.target);
+  return rows;
 }
 
 async function confirm(page: Page, origin: string, target: MintedUuid) {
-  const targets = await pending(page, origin);
-  const index = targets.indexOf(target);
+  const choices = await pending(page, origin);
+  const index = choices
+    .filter((row) => row.kind === 'customize')
+    .findIndex((row) => row.target === target);
   assert.ok(index >= 0, 'reviewer cannot find the submitted change');
   await page
     .getByRole('button', { name: /^customize ·/u })
@@ -85,7 +85,7 @@ export async function inviteReviewer(
     assert.notEqual(approver, author);
     if (!provisioned) {
       assert.ok(
-        !(await pending(page, origin)).includes(target),
+        !(await pending(page, origin)).some((row) => row.target === target),
         'an invitation alone authorized a review',
       );
       await provisionDecisionMembership(pool, {
@@ -109,21 +109,40 @@ export async function inviteReviewer(
       second,
     );
     const recorded = await pool.query(
-      `SELECT 1 FROM platform.staff_decision_proofs p
-         JOIN platform.staff_decision_receipts d USING(proof_id)
+      `SELECT p.proof_id, d.proof_id AS receipt, a.staff_proof_id AS approval,
+              a.preparation_id, a.activation_attempt_id
+         FROM platform.staff_decision_proofs p
+         LEFT JOIN platform.staff_decision_receipts d USING(proof_id)
+         LEFT JOIN platform.release_approvals a ON a.staff_proof_id=p.proof_id
         WHERE p.tenant_id=$1 AND p.environment_id=$2 AND p.principal_id=$3
-          AND p.proof_id=$4 AND p.target_ids=ARRAY[$5::uuid]
+          AND p.proof_id IN ($4,$5) AND p.target_ids=ARRAY[$6::uuid]
           AND p.method='webauthn' AND p.assurance='user-verified-passkey'
-          AND p.decision_kind='customize' AND p.outcome='approve'`,
-      [tenantId, environmentId, approver, proof, target],
+          AND p.decision_kind='customize' AND p.outcome='approve'
+        ORDER BY (p.proof_id=$4) DESC`,
+      [tenantId, environmentId, approver, proof, second, target],
     );
-    assert.equal(
-      recorded.rowCount,
-      1,
-      'missing signed decision for the reviewed change',
+    assert.deepEqual(
+      recorded.rows,
+      [
+        {
+          proof_id: proof,
+          receipt: proof,
+          approval: proof,
+          preparation_id: target,
+          activation_attempt_id: attempt,
+        },
+        {
+          proof_id: second,
+          receipt: null,
+          approval: null,
+          preparation_id: null,
+          activation_attempt_id: null,
+        },
+      ],
+      'only the first proof may approve the selected preparation',
     );
     assert.ok(
-      !(await pending(page, origin)).includes(target),
+      !(await pending(page, origin)).some((row) => row.target === target),
       'approved change remained pending',
     );
     return { approver, attempt, proof };
