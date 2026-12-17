@@ -3,14 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { actualReceiptBooks } from './actual-receipt-books.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
-import {
-  provisionStaffBookkeeper,
-  staffStartBooks,
-} from './staff-books-start.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
 import { createMaterial } from './staff-preview-client.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
-import { checkStockChoices } from './staff-stock-choices.js';
+import {
+  checkStockChoices,
+  prepareStockAccounts,
+} from './staff-stock-choices.js';
 
 const ns = 'northstar.app:';
 const source = 'custom_source_requests';
@@ -35,44 +34,17 @@ export async function storePostedReceipt(
   let selected: { asset: string; clearing: string } | undefined;
   let owned: Record<string, string> | undefined;
   if (owner) {
-    const setup = await provisionStaffBookkeeper(
-      f.pool,
-      f.realm,
-      owner,
-      f.company,
-    );
-    const accounts = await staffStartBooks(
-      f,
-      handle,
-      owner,
-      f.company,
-      '2020-01-01',
-      [
-        { code: '1200', kind: 'inventory_asset', label: 'Goods on hand' },
-        {
-          code: '2100',
-          kind: 'accrued_liability',
-          label: 'Goods received not billed',
-        },
-      ],
-      'form',
-    ).finally(() => setup.revoke());
-    assert.ok(accounts.inventory_asset && accounts.accrued_liability);
+    owned = await prepareStockAccounts(f, handle, owner, {
+      startDate: '2020-01-01',
+      operations: [operationId],
+      additional: [],
+      secondAsset: true,
+    });
+    assert.ok(owned.inventory_asset && owned.accrued_liability);
     selected = {
-      asset: accounts.inventory_asset,
-      clearing: accounts.accrued_liability,
+      asset: owned.inventory_asset,
+      clearing: owned.accrued_liability,
     };
-    owned = accounts;
-    // BUILDER-STOCK-CHOICES-OWNER-1: the published receipt's slots offer
-    // exactly the accounts the owner just created, before any assignment.
-    await checkStockChoices(
-      f.pool,
-      f.realm,
-      f.company,
-      [operationId],
-      owned,
-      'unassigned',
-    );
   }
   const books = await actualReceiptBooks(
     f.pool,

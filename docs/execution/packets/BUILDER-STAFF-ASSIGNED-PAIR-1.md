@@ -1,6 +1,6 @@
 # BUILDER-STAFF-ASSIGNED-PAIR-1 — Open purchase and sale orders under one company assignment
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #333](https://github.com/rainerp-com/2rain-greenfield/pull/333) at `ef26d9d5f`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49967800434).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49959503127
 
 ## Claims

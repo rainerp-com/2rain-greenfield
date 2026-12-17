@@ -1,9 +1,14 @@
 // postgres-suite: postgres-107 (estimate 280 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import test from 'node:test';
-import { chromium, type BrowserContext, type Page } from '@playwright/test';
+import {
+  launchStaffBrowser,
+  passkeyDevice,
+  enroll,
+  signIn,
+  ownerPageFor,
+} from '../helpers/staff-browser-sign-in.js';
 import pg from 'pg';
 import { figuresArgument } from '../../apps/web/src/list-declaration.js';
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
@@ -47,40 +52,6 @@ import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/seman
 // the published role only through the verified assignment above.
 
 const ns = 'northstar.app:';
-
-async function passkeyDevice(context: BrowserContext, page: Page) {
-  const devtools = await context.newCDPSession(page);
-  await devtools.send('WebAuthn.enable');
-  await devtools.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-}
-
-async function enroll(page: Page, f: BrowserStaffFixture, token: string) {
-  await page.goto(f.realm.identityOrigin + '/enroll#invite=' + token);
-  const finish = page.waitForResponse(
-    (res) => res.url() === f.realm.identityOrigin + '/finish',
-  );
-  await page.getByRole('button', { name: 'Create a passkey' }).click();
-  assert.equal((await finish).status(), 200, 'the registration did not commit');
-  await page.getByRole('link', { name: 'Sign in to the ERP' }).waitFor();
-}
-
-async function signIn(page: Page, f: BrowserStaffFixture) {
-  await page.getByRole('link', { name: 'Sign in to the ERP' }).click();
-  await page.getByRole('button', { name: 'Continue to staff sign-in' }).click();
-  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
-  await page.waitForURL(
-    (url) => url.origin === f.realm.erpOrigin && url.pathname === '/',
-  );
-}
 
 /** Publish both directions before choosing the company role version. */
 async function publishStockAction(f: BrowserStaffFixture) {
@@ -185,23 +156,9 @@ test('a signed-in owner without grant authority cannot assign the role that cove
     async (f) => {
       const { realm: r, pool } = f;
       const { tenantId, environmentId } = r;
-      const browser = await chromium.launch({
-        ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
-        args: [
-          '--no-proxy-server',
-          '--host-resolver-rules=MAP erp.staff.test 127.0.0.1, MAP login.other.test 127.0.0.1',
-          '--ignore-certificate-errors-spki-list=' + f.spki,
-        ],
-      });
+      const browser = await launchStaffBrowser(f);
       try {
-        // The owner enrolls from the bootstrap invitation and signs in.
-        const ownerContext = await browser.newContext();
-        const ownerPage = await ownerContext.newPage();
-        ownerPage.setDefaultTimeout(15000);
-        await passkeyDevice(ownerContext, ownerPage);
-        await enroll(ownerPage, f, f.invitation);
-        await signIn(ownerPage, f);
-
+        const { page: ownerPage } = await ownerPageFor(browser, f);
         const { stock, live, owner, customer, supplier, item } =
           await publishStockAction(f);
         const issuePair = [stock.issuePermissionId, stock.slipEntityId];

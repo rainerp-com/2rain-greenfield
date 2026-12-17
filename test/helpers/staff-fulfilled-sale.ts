@@ -10,12 +10,11 @@ import {
 } from './staff-applied-receipt.js';
 import { staffIssuedInvoice } from './staff-issued-invoice.js';
 import { staffBookedIssue } from './staff-booked-issue.js';
-import {
-  provisionStaffBookkeeper,
-  staffStartBooks,
-} from './staff-books-start.js';
 import { enrolBuilderBooks } from './builder-stock-books.js';
-import { checkStockChoices } from './staff-stock-choices.js';
+import {
+  checkStockChoices,
+  prepareStockAccounts,
+} from './staff-stock-choices.js';
 import {
   staffStockCommands,
   staffPricedReceipt,
@@ -334,49 +333,23 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
   // The owner starts the books and creates the accounts on the released
   // company record page's signed-in "Set books start" and "Put account"
   // tasks. Revoke the setup role before any stock or payment activity.
-  const setup = await provisionStaffBookkeeper(
-    pool,
-    f.realm,
-    actor.principalId,
-    f.company,
-  );
-  const accounts = await staffStartBooks(
-    f,
-    handle,
-    actor.principalId,
-    f.company,
-    '2000-01-01',
-    [
+  const saleStock = [stock.issueOperationId, stock.returnOperationId];
+  const accounts = await prepareStockAccounts(f, handle, actor.principalId, {
+    startDate: '2000-01-01',
+    operations: saleStock,
+    secondAsset: opening === 'owner',
+    additional: [
       { code: '1050', kind: 'undeposited_funds', label: 'Funds to deposit' },
       { code: '1100', kind: 'receivable', label: 'Customer receivables' },
       { code: '4000', kind: 'revenue', label: 'Sales revenue' },
-      { code: '1200', kind: 'inventory_asset', label: 'Goods on hand' },
-      {
-        code: '2100',
-        kind: 'accrued_liability',
-        label: 'Goods received not billed',
-      },
       { code: '5000', kind: 'cost_of_sales', label: 'Cost of goods sold' },
       ...(returnRefund ? [{ code: '1000', kind: 'cash', label: 'Cash' }] : []),
     ],
-    'form',
-  ).finally(() => setup.revoke());
+  });
   assert.ok(
     accounts.inventory_asset &&
       accounts.accrued_liability &&
       accounts.cost_of_sales,
-  );
-  // BUILDER-STOCK-CHOICES-OWNER-1: the published issue and return offer
-  // exactly the owner's new stock accounts before the fixture assigns them,
-  // and are fixed on those same accounts after it does.
-  const saleStock = [stock.issueOperationId, stock.returnOperationId];
-  await checkStockChoices(
-    pool,
-    f.realm,
-    f.company,
-    saleStock,
-    accounts,
-    'unassigned',
   );
   const books = await enrolBuilderBooks(
     pool,
