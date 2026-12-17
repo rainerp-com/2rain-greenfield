@@ -12,8 +12,9 @@ export async function enterStaffPayment(
   visit: Awaited<ReturnType<typeof planningSession>>['visit'],
   type: string,
   values: Readonly<Record<string, string>>,
-  supplier: string,
+  party: { relation: string; recordId: string },
 ) {
+  const started = performance.now();
   const ns = 'northstar.app:';
   const scope = ns + 'parameter.' + type + '_get_legal_entity_scope';
   const surface = ns + 'surface.' + type + '_form';
@@ -45,15 +46,15 @@ export async function enterStaffPayment(
         await control.selectOption({ value });
       else await control.fill(value);
     }
-    const picker = form.locator(
-      `select[name="relation:${ns}relation.${type}_supplier"]`,
-    );
+    const relation =
+      'relation:' + ns + 'relation.' + type + '_' + party.relation;
+    const picker = form.locator(`select[name="${relation}"]`);
     assert.equal(
-      await picker.locator(`option[value="${supplier}"]`).count(),
+      await picker.locator(`option[value="${party.recordId}"]`).count(),
       1,
-      'the payment form did not offer the supplier',
+      'the payment form did not offer the selected party',
     );
-    await picker.selectOption(supplier);
+    await picker.selectOption(party.recordId);
     const inputs = await controls(form);
     for (const [key, expected] of Object.entries(values))
       assert.deepEqual(
@@ -62,9 +63,9 @@ export async function enterStaffPayment(
         'wrong submitted payment field ' + key,
       );
     assert.deepEqual(
-      inputs.getAll('relation:' + ns + 'relation.' + type + '_supplier'),
-      [supplier],
-      'wrong submitted supplier',
+      inputs.getAll(relation),
+      [party.recordId],
+      'wrong submitted party',
     );
     assert.equal(
       inputs.get('operationId'),
@@ -81,6 +82,12 @@ export async function enterStaffPayment(
     assert.ok(
       !saved.html.includes('data-diagnostic-code="OPERATION_'),
       'payment entry returned a diagnostic',
+    );
+    console.log(
+      JSON.stringify({
+        partyRelation: party.relation,
+        paymentFormThroughSaveMs: Math.round(performance.now() - started),
+      }),
     );
     return id;
   } finally {

@@ -5,7 +5,8 @@ import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
-import { staffStockCommands } from './staff-priced-receipt.js';
+import { enterStaffPayment } from './staff-payment-form.js';
+import type { planningSession } from './staff-planning-session.js';
 
 /** SALE-RETURN-REFUND-1: the paid sale after its stock came back and its
  * CAD 33.06 allocation was released: the posted invoice and receipt, both
@@ -23,7 +24,7 @@ export interface ReleasedPayment {
 // released payment is handed to the caller instead of the void correction.
 export async function staffAppliedReceipt(
   f: BrowserStaffFixture,
-  handle: string,
+  session: Awaited<ReturnType<typeof planningSession>>,
   invoice: string,
   customer: string,
   accounts: Readonly<Record<string, string>>,
@@ -43,7 +44,7 @@ export async function staffAppliedReceipt(
     link,
     live,
     ledger,
-  } = await staffBillingCommands(f, handle);
+  } = await staffBillingCommands(f, session.handle);
   const field = (name: string) =>
     physicalNameFor('column', ns + 'field.' + name);
   const headers = async (entity: string) => {
@@ -96,12 +97,13 @@ export async function staffAppliedReceipt(
   ]);
   assert.deepEqual(await headers(receipt), []);
   assert.deepEqual(await allocations(), []);
-  const { create } = await staffStockCommands(f, handle);
   const today = await f.pool.query<{ day: string }>(
     'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
     [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
   );
-  const payment = await create(
+  const payment = await enterStaffPayment(
+    f,
+    session.visit,
     receipt,
     {
       name: 'Transfer',
@@ -109,7 +111,13 @@ export async function staffAppliedReceipt(
       amount: '33.06',
       document_date: today.rows[0]!.day,
     },
-    { customer },
+    { relation: 'customer', recordId: customer },
+  );
+  const drafts = await headers(receipt);
+  assert.equal(drafts.length, 1);
+  assert.deepEqual(
+    [drafts[0].id, drafts[0].state, drafts[0].customer, drafts[0].currency],
+    [payment, ns + 'state.' + receipt + '_draft', customer, 'CAD'],
   );
   const operationId = ns + 'operation.' + receipt + '_action_issue';
   const { review, grant } = await entry.run({}, (view) =>

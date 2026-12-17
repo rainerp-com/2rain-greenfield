@@ -387,7 +387,7 @@ export async function staffReceiptPayment(
         amount: '20',
         document_date: today.rows[0]!.day,
       },
-      supplier,
+      { relation: 'supplier', recordId: supplier },
     );
   const payment = await enterPayment('Receipt bill payment');
   const paymentDraft = await header(paymentType, payment);
