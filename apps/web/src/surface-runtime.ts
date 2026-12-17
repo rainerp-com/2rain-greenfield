@@ -124,7 +124,10 @@ import type {
   RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
-import { ledgerRefusalSentence } from './ledger-refusals.js';
+import {
+  issueAccountGuidance,
+  ledgerRefusalSentence,
+} from './ledger-refusals.js';
 import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -3680,6 +3683,12 @@ async function submitSurfaceRuntimeIntentInContext(
         changed,
       );
     } catch (error) {
+      const guidance = issueAccountGuidance(error);
+      if (guidance)
+        return {
+          statusCode: 422,
+          html: `<main role="alert"><h1>Account setup needed</h1><p>${escapeHtml(guidance)}</p></main>`,
+        };
       if (error instanceof ReceiptCostRefusal) {
         const cost = error.cost;
         const detail = cost

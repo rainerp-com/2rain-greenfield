@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import {
+  provisionStaffBookkeeper,
+  staffPutAccounts,
+} from './staff-books-start.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
@@ -106,21 +110,22 @@ export async function payFromSecondSameNamedCredit(
 
   // ---- the signed-in record page and its posted forms
   const operationId = ns + 'operation.' + refundType + '_action_issue';
-  const detail =
+  const detailFor = (record: string) =>
     '/?' +
     new URLSearchParams({
       surface: ns + 'surface.' + refundType + '_detail',
-      record: refund,
+      record,
       [ns + 'parameter.' + refundType + '_get_legal_entity_scope']: f.company,
     });
-  const post = (fields: Record<string, string>) =>
+  const detail = detailFor(refund);
+  const post = (fields: Record<string, string>, target = draft) =>
     visit(
-      detail,
+      detailFor(target.id),
       new URLSearchParams({
         _csrf: csrf(handle),
         operationId,
-        recordId: refund,
-        expectedRevision: String(draft.revision),
+        recordId: target.id,
+        expectedRevision: String(target.revision),
         ...fields,
       }),
     );
@@ -275,4 +280,49 @@ export async function payFromSecondSameNamedCredit(
   assert.equal(retried.instance, reviewed.instance);
   assert.equal(retried.status, confirmed.status, 'Unexpected retried response');
   await unchanged('the same-pilot retry wrote again');
+
+  // A second cash account makes the posting ambiguous, as in a starter
+  // chart with cash and a bank account. The same operator and credit can
+  // still reach review, but no payout can be confirmed until setup is fixed.
+  const principal = session.actor.principalId;
+  const setup = await provisionStaffBookkeeper(
+    f.pool,
+    f.realm,
+    principal,
+    f.company,
+  );
+  const bank = await staffPutAccounts(
+    f,
+    handle,
+    principal,
+    f.company,
+    [{ code: '1010', kind: 'cash', label: 'Bank' }],
+    'form',
+  ).finally(() => setup.revoke());
+  assert.ok(bank.cash);
+  const nextId = await bench.create(
+    refundType,
+    { name: 'Another refund', ...terms, amount: '5' },
+    { customer },
+  );
+  const next = await header(refundType, nextId);
+  const refused = await post(
+    { idempotencyKey: randomUUID(), targetIssueSource: second.id },
+    next,
+  );
+  assert.equal(
+    refused.status,
+    422,
+    'an ambiguous account needs a setup message',
+  );
+  assert.ok(
+    refused.html.includes('More than one active cash account') &&
+      refused.html.includes('Ask your bookkeeper') &&
+      !refused.html.includes('confirmationGrant') &&
+      !refused.html.includes('northstar.ledger:') &&
+      !refused.html.includes(bank.cash),
+    'expected account guidance without a grant or account IDs',
+  );
+  assert.deepEqual(await header(refundType, nextId), next);
+  await unchanged('a refused payout changed the settled records');
 }
