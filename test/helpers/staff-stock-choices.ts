@@ -4,6 +4,86 @@ import { readPublishedStockBooksFacts } from '../../packages/postgres-provider/s
 import { previewStockBooksChoices } from '../../packages/postgres-provider/src/published-stock-books-choices.js';
 import { reviewStockBooksSelection } from '../../packages/postgres-provider/src/published-stock-books-selection.js';
 
+import type { BrowserStaffFixture } from './staff-browser-fixture.js';
+import {
+  provisionStaffBookkeeper,
+  staffStartBooks,
+  staffPutAccounts,
+  type StaffAccountChoice,
+} from './staff-books-start.js';
+
+// The sign-in, company forms, single candidate check and optional second
+// choice are identical for receiving and shipping. The caller still has
+// to assign the accounts with the privileged test fixture after revocation.
+export async function prepareStockAccounts(
+  f: BrowserStaffFixture,
+  handle: string,
+  principal: string,
+  options: {
+    startDate: string;
+    operations: readonly string[];
+    additional: readonly StaffAccountChoice[];
+    secondAsset: boolean;
+  },
+) {
+  const setup = await provisionStaffBookkeeper(
+    f.pool,
+    f.realm,
+    principal,
+    f.company,
+  );
+  try {
+    const accounts = await staffStartBooks(
+      f,
+      handle,
+      principal,
+      f.company,
+      options.startDate,
+      [
+        { code: '1200', kind: 'inventory_asset', label: 'Goods on hand' },
+        {
+          code: '2100',
+          kind: 'accrued_liability',
+          label: 'Goods received not billed',
+        },
+        ...options.additional,
+      ],
+      'form',
+    );
+    assert.ok(accounts.inventory_asset && accounts.accrued_liability);
+    const check = (chosen: Record<string, string>, other?: string) =>
+      checkStockChoices(
+        f.pool,
+        f.realm,
+        f.company,
+        options.operations,
+        chosen,
+        'unassigned',
+        other,
+      );
+    await check(accounts);
+    if (!options.secondAsset) return accounts;
+    const second = await staffPutAccounts(
+      f,
+      handle,
+      principal,
+      f.company,
+      [{ code: '1210', kind: 'inventory_asset', label: 'Goods in storage' }],
+      'form',
+    );
+    assert.ok(second.inventory_asset);
+    assert.notEqual(second.inventory_asset, accounts.inventory_asset);
+    const selected: Record<string, string> = {
+      ...accounts,
+      inventory_asset: second.inventory_asset,
+    };
+    await check(selected, accounts.inventory_asset);
+    return selected;
+  } finally {
+    await setup.revoke();
+  }
+}
+
 const ROLE = 'northstar.ledger:role.';
 
 /**
