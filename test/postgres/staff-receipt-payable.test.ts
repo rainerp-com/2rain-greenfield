@@ -13,7 +13,8 @@ import { publishInflowDesign } from '../helpers/staff-fresh-inflow.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   planGrant,
-  planningSession,
+  assertEnrolledAuthor,
+  passkeyPlanningSession,
 } from '../helpers/staff-planning-session.js';
 import { field } from '../helpers/staff-preview-client.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
@@ -40,7 +41,8 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
   let permittedHeader = false;
   await withStaffBrowser(
     async (f) => {
-      const session = await planningSession(f);
+      const session = await passkeyPlanningSession(f);
+      await assertEnrolledAuthor(session);
       const { grant: authorize } = await publishInflowDesign(
         f,
         session,
