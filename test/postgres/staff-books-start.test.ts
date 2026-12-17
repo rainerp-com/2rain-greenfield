@@ -590,8 +590,7 @@ test('a fresh signed-in owner starts books and puts an account on the company pa
             'the browser account put did not persist exactly the typed account once',
           );
 
-          // The version-one hint predates the stock starter in 0103.
-          // Choose version two explicitly, keeping the owner's first account.
+          // Follow the version shown for inventory and customer credits.
           assert.equal(
             await browserBooksTask(
               page,
@@ -600,7 +599,8 @@ test('a fresh signed-in owner starts books and puts an account on the company pa
               'bookkeeping_chart_setup',
               {
                 'Starter (canada)': 'canada',
-                'Starter version (1)': '2',
+                'Starter version (2 includes inventory and customer credits)':
+                  '2',
                 'Country or province (CA, or CA-BC, CA-SK, CA-MB)': 'CA',
               },
             ),
