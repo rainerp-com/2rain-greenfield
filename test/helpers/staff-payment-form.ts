@@ -194,14 +194,21 @@ export async function checkStaffIssueReview(
       const submit = async () => {
         const response = await visit(action, confirm);
         assert.equal(response.instance, offered.instance);
+        assert.equal(response.status, 200, 'issue refused');
         assert.ok(
-          response.status >= 200 && response.status < 400,
-          'issue refused',
+          response.html.includes(
+            'role="status" data-operation-intent="command" data-trust-linked="true"',
+          ),
+          'no linked command receipt for this issue',
         );
         assert.ok(
-          !response.html.includes('data-diagnostic-code="OPERATION_') &&
-            !response.html.includes('data-confirmation-step="preview"'),
-          'issue did not complete',
+          response.html.includes(
+            `data-data-state="exact" data-record-id="${record}"`,
+          ) ||
+            response.html.includes(
+              `class="record-technical" data-record-id="${record}"`,
+            ),
+          'the confirmed issue did not return the payment detail',
         );
         return response.status;
       };
