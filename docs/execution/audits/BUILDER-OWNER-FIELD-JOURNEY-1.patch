@@ -1,0 +1,94 @@
+diff --git a/apps/web/test/browser/customize-journey-fields.composed-application.spec.ts b/apps/web/test/browser/customize-journey-fields.composed-application.spec.ts
+index fc27ebf06..54be9599b 100644
+--- a/apps/web/test/browser/customize-journey-fields.composed-application.spec.ts
++++ b/apps/web/test/browser/customize-journey-fields.composed-application.spec.ts
+@@ -30,7 +30,8 @@ for (const target of ['purchase_order', 'party'] as const) {
+   test(`a field added to ${target} can be entered under More details and read on the saved record`, async ({
+     page,
+   }) => {
+-    test.setTimeout(600_000);
++    // The party journey publishes three fields, the order journey two changes.
++    test.setTimeout(target === 'party' ? 900_000 : 600_000);
+     await withEphemeralPostgres(
+       'customize-' + target.replaceAll('_', '-'),
+       async ({ connection }) => {
+@@ -152,6 +153,79 @@ for (const target of ['purchase_order', 'party'] as const) {
+           await expect(
+             panel.getByText('Morgan Bell', { exact: true }),
+           ).toBeVisible();
++          if (target === 'party') {
++            // BUILDER-OWNER-FIELD-JOURNEY-1: two more fields of two other
++            // types on the same record type, each drafted, approved and
++            // activated through Customize, then filled on a new record and
++            // read back on its record page after a reload.
++            for (const [label, type] of [
++              ['Visit count', 'Whole number'],
++              ['First visit', 'Date'],
++            ] as const) {
++              await page.goto(app.baseUrl + '/?customize');
++              const add = page.locator('[data-customize-form="addField"]');
++              await add
++                .locator('[name="entity"]')
++                .selectOption('northstar.app:entity.party');
++              await add.getByLabel('Field name').fill(label);
++              await add.getByLabel('Field type').selectOption({ label: type });
++              await add
++                .getByRole('button', { name: 'Draft this field' })
++                .click({ timeout: 180_000 });
++              await page
++                .getByRole('button', { name: 'Approve', exact: true })
++                .click({ timeout: 180_000 });
++              await page
++                .getByRole('button', { name: 'Activate now' })
++                .click({ timeout: 180_000 });
++              await expect(
++                page.locator('[data-customize-result="activated"]'),
++              ).toBeVisible({ timeout: 180_000 });
++            }
++            await page.goto(surface('list'));
++            await page.getByRole('link', { name: 'New', exact: true }).click();
++            await page.getByLabel('Number', { exact: true }).fill('C2-VISITS');
++            await page
++              .getByLabel('Name', { exact: true })
++              .fill('CUSTOMIZE-2 Visits');
++            const extra = page.locator('details').filter({
++              has: page.getByLabel('Visit count', { exact: true }),
++            });
++            await extra.locator('summary').click();
++            await extra.getByLabel('Visit count', { exact: true }).fill('3');
++            await extra
++              .getByLabel('First visit', { exact: true })
++              .fill('2026-11-18');
++            await page
++              .getByRole('button', { name: 'Save', exact: true })
++              .click();
++            await expect(
++              page.getByRole('status').filter({ hasText: 'Create complete' }),
++            ).toBeVisible();
++            await page.goto(surface('list') + '&q=C2-VISITS');
++            await page.getByRole('link', { name: /C2-VISITS/u }).click();
++            await expect(page).toHaveURL(/party_detail/u);
++            await page.reload();
++            const saved = page.locator('[data-composition-fields]');
++            const reveal = saved.locator('details').filter({
++              has: page.getByText('Visit count', { exact: true }),
++            });
++            if (await reveal.count()) await reveal.locator('summary').click();
++            for (const [label, shown] of [
++              ['Visit count', '3'],
++              ['First visit', 'Nov 18, 2026'],
++            ] as const)
++              await expect(
++                saved
++                  .locator('dl > div')
++                  .filter({
++                    has: page.locator('dt', {
++                      hasText: new RegExp(`^${label}$`, 'u'),
++                    }),
++                  })
++                  .locator('dd'),
++              ).toHaveText(shown);
++          }
+           if (target === 'purchase_order') {
+             await page.goto(app.baseUrl + '/?customize');
+             const chooser = page.locator(
