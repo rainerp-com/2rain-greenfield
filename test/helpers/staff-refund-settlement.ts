@@ -16,6 +16,7 @@ import {
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { activateReviewed } from './staff-customer-credit.js';
+import { checkStaffVoidReview } from './staff-payment-form.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
 import { planGrant, type planningSession } from './staff-planning-session.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
@@ -713,13 +714,24 @@ export async function settleRefund(
     refundRevision + 3,
   );
   // ...then void the payout, which mirrors its journal.
-  await invoke(
-    await request(refundType + '_action_void', {
-      recordId: refund,
-      expectedRevision: refundRevision + 3,
-      arguments: {},
-    }),
+  const reopened = await header(refundType, refund);
+  const creditBeforeVoid = await header(creditType);
+  const confirmVoid = await checkStaffVoidReview(
+    f,
+    session,
+    refundType,
+    refund,
+    refundRevision + 3,
   );
+  await check(
+    '50',
+    'open',
+    creditRow.revision + 4,
+    '30',
+    'open',
+    refundRevision + 3,
+  );
+  const submittedVoid = await confirmVoid();
   const voided = await ledger();
   await checkAccounts(refund, 'openItem.void', 'cash', 'receivable');
   const issued = posted.filter((r) => r.record_id === refund);
@@ -736,14 +748,33 @@ export async function settleRefund(
     posted,
     'the void changed other journals',
   );
-  assert.equal(
-    (await header(refundType, refund)).state,
-    ns + 'state.' + refundType + '_void',
+  const closed = await header(refundType, refund);
+  assert.deepEqual(closed, {
+    ...reopened,
+    state: ns + 'state.' + refundType + '_void',
+    revision: refundRevision + 4,
+    balance: '0',
+  });
+  const checkCredit = async () => {
+    assert.deepEqual(
+      await header(creditType),
+      creditBeforeVoid,
+      'void changed the restored credit',
+    );
+    assert.deepEqual(await applications(), [], 'void created an application');
+  };
+  await checkCredit();
+  await submittedVoid.retry();
+  await checkCredit();
+  assert.deepEqual(
+    await header(refundType, refund),
+    closed,
+    'void retry changed the payout',
   );
   assert.deepEqual(
-    (await header(creditType)).balance,
-    '50',
-    'the voided payout kept the credit',
+    await ledger(),
+    voided,
+    'void retry changed the payout journal',
   );
   assert.deepEqual(await header(refundType, over), overDraft);
   if (neighbour && neighbourRow)
