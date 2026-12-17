@@ -17,6 +17,7 @@ import {
 import { CompiledPopupSchema } from '../../../packages/runtime/src/popup-actions.js';
 import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-actions.js';
 import {
+  inspectPredicateForExecution,
   RecordTemplateBindingSchema,
   type RecordTemplateBinding,
 } from '@north-star/canonical-model';
@@ -744,6 +745,10 @@ function bindSurfaceData(
       item?.bindingVersion === 'openItem.apply/v1' &&
       item.source.entityId === query.sourceEntityId &&
       operation.confirmation === 'humanRequired' &&
+      // The application form has no evaluator for record predicates. Only
+      // bind operations whose precondition is unconditionally true.
+      inspectPredicateForExecution(operation.precondition).outcome ===
+        'accepted' &&
       !paired.has(operation.operationId)
         ? Object.freeze({ definition: value, item })
         : null;
