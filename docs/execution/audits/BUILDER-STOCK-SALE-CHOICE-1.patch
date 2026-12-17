@@ -1,0 +1,142 @@
+diff --git a/test/helpers/staff-fulfilled-sale.ts b/test/helpers/staff-fulfilled-sale.ts
+index 0dd145faf..5d3c764e5 100644
+--- a/test/helpers/staff-fulfilled-sale.ts
++++ b/test/helpers/staff-fulfilled-sale.ts
+@@ -12,6 +12,7 @@ import { staffIssuedInvoice } from './staff-issued-invoice.js';
+ import { staffBookedIssue } from './staff-booked-issue.js';
+ import {
+   provisionStaffBookkeeper,
++  staffPutAccounts,
+   staffStartBooks,
+ } from './staff-books-start.js';
+ import { enrolBuilderBooks } from './builder-stock-books.js';
+@@ -340,54 +341,90 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+     actor.principalId,
+     f.company,
+   );
+-  const accounts = await staffStartBooks(
+-    f,
+-    handle,
+-    actor.principalId,
+-    f.company,
+-    '2000-01-01',
+-    [
+-      { code: '1050', kind: 'undeposited_funds', label: 'Funds to deposit' },
+-      { code: '1100', kind: 'receivable', label: 'Customer receivables' },
+-      { code: '4000', kind: 'revenue', label: 'Sales revenue' },
+-      { code: '1200', kind: 'inventory_asset', label: 'Goods on hand' },
+-      {
+-        code: '2100',
+-        kind: 'accrued_liability',
+-        label: 'Goods received not billed',
+-      },
+-      { code: '5000', kind: 'cost_of_sales', label: 'Cost of goods sold' },
+-      ...(returnRefund ? [{ code: '1000', kind: 'cash', label: 'Cash' }] : []),
+-    ],
+-    'form',
+-  ).finally(() => setup.revoke());
+-  assert.ok(
+-    accounts.inventory_asset &&
+-      accounts.accrued_liability &&
+-      accounts.cost_of_sales,
+-  );
+   // BUILDER-STOCK-CHOICES-OWNER-1: the published issue and return offer
+   // exactly the owner's new stock accounts before the fixture assigns them,
+   // and are fixed on those same accounts after it does.
+   const saleStock = [stock.issueOperationId, stock.returnOperationId];
+-  await checkStockChoices(
+-    pool,
+-    f.realm,
+-    f.company,
+-    saleStock,
+-    accounts,
+-    'unassigned',
+-  );
++  const offered = (owned: Record<string, string>, other?: string) =>
++    checkStockChoices(
++      pool,
++      f.realm,
++      f.company,
++      saleStock,
++      owned,
++      'unassigned',
++      other,
++    );
++  let accounts: Record<string, string>;
++  // The stock accounts the fixture assigns. books.check compares every
++  // posted receipt, issue and return line to these exact IDs.
++  let selected: { asset: string; clearing: string; expense: string };
++  try {
++    accounts = await staffStartBooks(
++      f,
++      handle,
++      actor.principalId,
++      f.company,
++      '2000-01-01',
++      [
++        { code: '1050', kind: 'undeposited_funds', label: 'Funds to deposit' },
++        { code: '1100', kind: 'receivable', label: 'Customer receivables' },
++        { code: '4000', kind: 'revenue', label: 'Sales revenue' },
++        { code: '1200', kind: 'inventory_asset', label: 'Goods on hand' },
++        {
++          code: '2100',
++          kind: 'accrued_liability',
++          label: 'Goods received not billed',
++        },
++        { code: '5000', kind: 'cost_of_sales', label: 'Cost of goods sold' },
++        ...(returnRefund
++          ? [{ code: '1000', kind: 'cash', label: 'Cash' }]
++          : []),
++      ],
++      'form',
++    );
++    assert.ok(
++      accounts.inventory_asset &&
++        accounts.accrued_liability &&
++        accounts.cost_of_sales,
++    );
++    // One candidate per slot: exactly the owner's accounts, unchosen.
++    await offered(accounts);
++    selected = {
++      asset: accounts.inventory_asset,
++      clearing: accounts.accrued_liability,
++      expense: accounts.cost_of_sales,
++    };
++    if (opening === 'owner') {
++      // BUILDER-STOCK-SALE-CHOICE-1: the same owner adds a second inventory
++      // asset account through the same company form. Both are then offered
++      // for the issue and the return, neither is chosen for the owner, and
++      // the review keeps whichever one is named. The fixture assigns the
++      // second, so neither creation order nor UUID order decides it.
++      const second = await staffPutAccounts(
++        f,
++        handle,
++        actor.principalId,
++        f.company,
++        [{ code: '1210', kind: 'inventory_asset', label: 'Goods in storage' }],
++        'form',
++      );
++      assert.ok(second.inventory_asset);
++      assert.notEqual(second.inventory_asset, accounts.inventory_asset);
++      const first = accounts.inventory_asset;
++      accounts = { ...accounts, inventory_asset: second.inventory_asset };
++      await offered(accounts, first);
++      selected = { ...selected, asset: second.inventory_asset };
++    }
++  } finally {
++    await setup.revoke();
++  }
+   const books = await enrolBuilderBooks(
+     pool,
+     scope,
+     false,
+     incoming ? 'receive' : 'receipt',
+-    {
+-      asset: accounts.inventory_asset,
+-      clearing: accounts.accrued_liability,
+-      expense: accounts.cost_of_sales,
+-    },
++    selected,
+   );
+   await checkStockChoices(
+     pool,
