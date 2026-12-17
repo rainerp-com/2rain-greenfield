@@ -95,7 +95,12 @@ export async function grantStock(
 
 export async function staffFulfilledSale(
   f: BrowserStaffFixture,
-  opening: 'installed' | 'owner' | 'ownerWithStarter',
+  setup:
+    | 'installed'
+    | {
+        opening: 'owner' | 'ownerWithStarter';
+        session: Awaited<ReturnType<typeof planningSession>>;
+      },
   amountLabel: 'Quote' | 'Charge',
   observation: Pick<TestContext, 'diagnostic'>,
   // SALE-RETURN-REFUND-1 (opt-in): refund the returned sale's payment
@@ -106,7 +111,9 @@ export async function staffFulfilledSale(
     released: ReleasedPayment,
   ) => Promise<void>,
 ) {
-  const session = await planningSession(f);
+  const opening = setup === 'installed' ? setup : setup.opening;
+  const session =
+    setup === 'installed' ? await planningSession(f) : setup.session;
   const {
     pool,
     review,
