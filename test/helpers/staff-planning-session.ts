@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { grantPreview, previewPaths } from './staff-builder-preview.js';
 import { launchStaffBrowser, ownerPageFor } from './staff-browser-sign-in.js';
+import { inviteReviewer } from './staff-passkey-review.js';
 import { ownerSession, transport } from './staff-preview-client.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
@@ -15,19 +16,20 @@ export async function planningSession(f: BrowserStaffFixture) {
 
 // The owner enrolls and signs in through Chromium. Continue over the existing
 // HTTPS transport with that same application session. The preview permission
-// and the independent reviewer still come from the fixture.
+// and reviewer eligibility still come from the fixture.
 export async function passkeyPlanningSession(f: BrowserStaffFixture) {
+  assert.ok(f.review);
   const browser = await launchStaffBrowser(f);
-  try {
-    const { context } = await ownerPageFor(browser, f);
-    const cookie = (await context.cookies(f.realm.erpOrigin)).find(
-      (entry) => entry.name === '__Host-erp-session',
-    );
-    assert.ok(cookie?.secure && cookie.httpOnly && cookie.value);
-    return await beginPlanning(f, cookie.value);
-  } finally {
-    await browser.close();
-  }
+  f.review.onClose(() => browser.close());
+  const { context, page } = await ownerPageFor(browser, f);
+  const cookie = (await context.cookies(f.realm.erpOrigin)).find(
+    (entry) => entry.name === '__Host-erp-session',
+  );
+  assert.ok(cookie?.secure && cookie.httpOnly && cookie.value);
+  const approve = await inviteReviewer(f, browser, page);
+  await context.close();
+  const session = await beginPlanning(f, cookie.value);
+  return { ...session, review: { ...session.review, approve } };
 }
 
 // Check the author observed by the workflow independently of the login helper.

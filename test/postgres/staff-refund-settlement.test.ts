@@ -1,5 +1,6 @@
 // postgres-suite: postgres-106 (estimate 450 s)
 import assert from 'node:assert/strict';
+import { assertReviewerApprovals } from '../helpers/staff-passkey-review.js';
 import test from 'node:test';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
@@ -42,6 +43,7 @@ test('a signed-in owner refunds a customer from their receipt credit in cash, on
       const model = await publishRefund(session, source);
       assert.notEqual(model.release, paid.release);
       await settleRefund(f, session, model, source, t);
+      await assertReviewerApprovals(f, session.actor.principalId, 3);
     },
     { drafts: true },
   );

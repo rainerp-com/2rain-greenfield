@@ -1,5 +1,6 @@
 // postgres-suite: postgres-108 (estimate 550 s)
 import assert from 'node:assert/strict';
+import { assertReviewerApprovals } from '../helpers/staff-passkey-review.js';
 import test from 'node:test';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
@@ -76,6 +77,7 @@ test('a signed-in owner returns a customer deposit in cash from the deposit, not
         type: 'custom_customer_receipt',
         number: /^RC-0*1$/u,
       });
+      await assertReviewerApprovals(f, session.actor.principalId, 4);
     },
     { drafts: true },
   );
