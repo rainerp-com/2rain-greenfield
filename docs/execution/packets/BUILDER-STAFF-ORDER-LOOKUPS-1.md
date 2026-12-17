@@ -1,6 +1,6 @@
 # BUILDER-STAFF-ORDER-LOOKUPS-1 — Identify denied reads when choosing a linked record
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #336](https://github.com/rainerp-com/2rain-greenfield/pull/336) at `7a3ec893a`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50009193553).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50001139466
 
 ## Claims

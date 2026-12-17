@@ -95,7 +95,7 @@ export async function grantStock(
 
 export async function staffFulfilledSale(
   f: BrowserStaffFixture,
-  opening: 'installed' | 'owner',
+  opening: 'installed' | 'owner' | 'ownerWithStarter',
   amountLabel: 'Quote' | 'Charge',
   observation: Pick<TestContext, 'diagnostic'>,
   // SALE-RETURN-REFUND-1 (opt-in): refund the returned sale's payment
@@ -325,27 +325,45 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
     await grantPayment(ns + 'permission.' + permission);
   }
   const incoming =
-    opening === 'owner'
+    opening !== 'installed'
       ? await publishSupplyForSale(f, session, stock.takeOperationId)
       : null;
   const scope = [tenantId, environmentId, f.company];
   // The fixture supplies one temporary, company-scoped bookkeeping role.
   // The owner starts the books and creates the accounts on the released
-  // company record page's signed-in "Set books start" and "Put account"
+  // company record page using the starter chart or individual account
   // tasks. Revoke the setup role before any stock or payment activity.
   const saleStock = [stock.issueOperationId, stock.returnOperationId];
+  const starter = opening === 'ownerWithStarter';
+  if (starter)
+    assert.ok(!returnRefund, 'the refund case needs an explicit cash account');
+  const setupStart = performance.now();
   const accounts = await prepareStockAccounts(f, handle, actor.principalId, {
     startDate: '2000-01-01',
     operations: saleStock,
-    secondAsset: opening === 'owner',
-    additional: [
-      { code: '1050', kind: 'undeposited_funds', label: 'Funds to deposit' },
-      { code: '1100', kind: 'receivable', label: 'Customer receivables' },
-      { code: '4000', kind: 'revenue', label: 'Sales revenue' },
-      { code: '5000', kind: 'cost_of_sales', label: 'Cost of goods sold' },
-      ...(returnRefund ? [{ code: '1000', kind: 'cash', label: 'Cash' }] : []),
-    ],
+    secondAsset: opening !== 'installed',
+    additional: starter
+      ? 'canada-v2'
+      : [
+          {
+            code: '1050',
+            kind: 'undeposited_funds',
+            label: 'Funds to deposit',
+          },
+          { code: '1100', kind: 'receivable', label: 'Customer receivables' },
+          { code: '4000', kind: 'revenue', label: 'Sales revenue' },
+          { code: '5000', kind: 'cost_of_sales', label: 'Cost of goods sold' },
+          ...(returnRefund
+            ? [{ code: '1000', kind: 'cash', label: 'Cash' }]
+            : []),
+        ],
   });
+  observation.diagnostic(
+    JSON.stringify({
+      setup: starter ? 'canada-v2' : 'individual',
+      accountSetupMs: Math.round(performance.now() - setupStart),
+    }),
+  );
   assert.ok(
     accounts.inventory_asset &&
       accounts.accrued_liability &&
@@ -436,6 +454,7 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
         handle,
         invoice,
         customer,
+        accounts,
         returnRefund && ((released) => returnRefund(f, session, released)),
       );
     },

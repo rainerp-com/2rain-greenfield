@@ -26,6 +26,7 @@ export async function staffAppliedReceipt(
   handle: string,
   invoice: string,
   customer: string,
+  accounts: Readonly<Record<string, string>>,
   refund?: (released: ReleasedPayment) => Promise<void>,
 ) {
   const ns = 'northstar.app:';
@@ -254,6 +255,28 @@ export async function staffAppliedReceipt(
     4,
     'expected only the invoice and receipt legs before return',
   );
+  // Role and amount alone do not identify the account that was used.
+  // Compare the four stored legs with the accounts created at setup.
+  for (const [record, role, side] of [
+    [invoice, 'receivable', 'D'],
+    [invoice, 'revenue', 'C'],
+    [payment, 'undeposited_funds', 'D'],
+    [payment, 'receivable', 'C'],
+  ] as const) {
+    const expectedAccount = accounts[role];
+    assert.ok(expectedAccount, 'missing setup account for ' + role);
+    const matching = collected.filter(
+      (row) =>
+        row.record_id === record &&
+        row.role_id === 'northstar.ledger:role.' + role &&
+        row.side === side,
+    );
+    assert.deepEqual(
+      matching.map((row) => row.account_id),
+      [expectedAccount],
+      'the posted ' + role + ' leg did not use its setup account',
+    );
+  }
   // The warehouse returned both shipments. That alone must not undo a
   // payment. This separately confirmed correction is for a mistaken sale
   // and receipt. It does not send money back to a customer.
