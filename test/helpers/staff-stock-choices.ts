@@ -22,7 +22,7 @@ export async function prepareStockAccounts(
   options: {
     startDate: string;
     operations: readonly string[];
-    additional: readonly StaffAccountChoice[];
+    additional: readonly StaffAccountChoice[] | 'canada-v2';
     secondAsset: boolean;
   },
 ) {
@@ -39,15 +39,17 @@ export async function prepareStockAccounts(
       principal,
       f.company,
       options.startDate,
-      [
-        { code: '1200', kind: 'inventory_asset', label: 'Goods on hand' },
-        {
-          code: '2100',
-          kind: 'accrued_liability',
-          label: 'Goods received not billed',
-        },
-        ...options.additional,
-      ],
+      options.additional === 'canada-v2'
+        ? options.additional
+        : [
+            { code: '1200', kind: 'inventory_asset', label: 'Goods on hand' },
+            {
+              code: '2100',
+              kind: 'accrued_liability',
+              label: 'Goods received not billed',
+            },
+            ...options.additional,
+          ],
       'form',
     );
     assert.ok(accounts.inventory_asset && accounts.accrued_liability);

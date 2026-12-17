@@ -18,6 +18,7 @@ import {
 const NS = 'northstar.app:';
 export const STAFF_BOOKS_START = NS + 'operation.bookkeeping_books_start_set';
 export const STAFF_ACCOUNT_PUT = NS + 'operation.bookkeeping_account_put';
+const STAFF_CHART_SETUP = NS + 'operation.bookkeeping_chart_setup';
 export const LEDGER_BOOKS_GRANT = [
   'northstar.ledger:permission.books_configure',
   'northstar.ledger:capability.books',
@@ -219,13 +220,13 @@ export interface StaffAccountChoice {
  * How the signed-in owner sends each bookkeeping operation: 'gateway' sends
  * the confirmed request to the signed-in operation gateway and retries it
  * under its key; 'form' uses the released company record page's "Set books
- * start" and "Put account" tasks (staff-books-form.ts) and sends the same
+ * start", "Set up chart" and "Put account" tasks (staff-books-form.ts) and sends the same
  * rendered confirm form again.
  */
 export type StaffBooksTransport = 'gateway' | 'form';
 
 /**
- * Starts `company`'s books on `date` and puts each owner-entered account
+ * Starts `company`'s books on `date` and adds the starter or individual accounts
  * through the published bookkeeping operations, each confirmed and retried
  * once. Requires an existing `books_configure` holding for the signed-in
  * principal (see `provisionStaffBookkeeper`). Returns the stored account ID
@@ -237,7 +238,7 @@ export async function staffStartBooks(
   principal: string,
   company: string,
   date: string,
-  accounts: readonly StaffAccountChoice[],
+  accounts: readonly StaffAccountChoice[] | 'canada-v2',
   via: StaffBooksTransport = 'gateway',
 ): Promise<Record<string, string>> {
   return staffPutAccounts(f, handle, principal, company, accounts, via, date);
@@ -250,7 +251,7 @@ export async function staffPutAccounts(
   handle: string,
   principal: string,
   company: string,
-  accounts: readonly StaffAccountChoice[],
+  accounts: readonly StaffAccountChoice[] | 'canada-v2',
   via: StaffBooksTransport,
   startDate?: string,
 ): Promise<Record<string, string>> {
@@ -261,7 +262,10 @@ export async function staffPutAccounts(
     via === 'gateway' ? await staffLedgerCommands(f, handle) : undefined;
   const form = via === 'form' ? staffBooksForm(f, handle) : undefined;
   const run = async (
-    operationId: typeof STAFF_BOOKS_START | typeof STAFF_ACCOUNT_PUT,
+    operationId:
+      | typeof STAFF_BOOKS_START
+      | typeof STAFF_ACCOUNT_PUT
+      | typeof STAFF_CHART_SETUP,
     args: ImmutableJsonValue,
     values: Readonly<Record<string, string>>,
   ) => {
@@ -288,7 +292,9 @@ export async function staffPutAccounts(
       const action =
         operationId === STAFF_BOOKS_START
           ? BOOKS_START_ACTION
-          : ACCOUNT_PUT_ACTION;
+          : operationId === STAFF_CHART_SETUP
+            ? NS + 'action.bookkeeping_chart_setup'
+            : ACCOUNT_PUT_ACTION;
       const sent = await form.run(company, action, values);
       const receipt = assertBooksTaskDone(sent.confirmed.html, action);
       retry = async () => {
@@ -347,6 +353,37 @@ export async function staffPutAccounts(
       spent(before.consumed, STAFF_BOOKS_START) + 1,
       'books start did not spend exactly one approval',
     );
+  }
+  if (accounts === 'canada-v2') {
+    // The released starter creates the whole chart in one reviewed task.
+    // Resolve only the six roles needed by this cycle, by explicit code.
+    assert.deepEqual(started.accounts, []);
+    const args = { starter: 'canada', version: '2', jurisdiction: 'CA' };
+    const chart = await run(STAFF_CHART_SETUP, args, args);
+    assert.deepEqual(chart.companies, started.companies);
+    assert.deepEqual(chart.consumed, [
+      ...started.consumed,
+      { operation: STAFF_CHART_SETUP, principal, n: 1 },
+    ]);
+    assert.equal(chart.accounts.length, 31);
+    const ids: Record<string, string> = {};
+    for (const [code, kind] of Object.entries({
+      '1050': 'undeposited_funds',
+      '1100': 'receivable',
+      '1200': 'inventory_asset',
+      '2400': 'accrued_liability',
+      '4000': 'revenue',
+      '5000': 'cost_of_sales',
+    })) {
+      const rows = chart.accounts.filter((a) => a.account_code === code);
+      assert.equal(rows.length, 1, code);
+      const account = rows[0]!;
+      assert.ok(account.active, code);
+      assert.equal(account.kind_role_id, 'northstar.ledger:role.' + kind, code);
+      ids[kind] = account.account_id;
+    }
+    assert.equal(new Set(Object.values(ids)).size, 6);
+    return ids;
   }
   let current = started;
   const ids: Record<string, string> = {};
