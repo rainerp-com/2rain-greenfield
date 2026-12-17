@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { grantPreview, previewPaths } from './staff-builder-preview.js';
+import { launchStaffBrowser, ownerPageFor } from './staff-browser-sign-in.js';
+import { inviteReviewer } from './staff-passkey-review.js';
 import { ownerSession, transport } from './staff-preview-client.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
@@ -9,9 +11,45 @@ import type { VersionedNormalizedApplicationPackage } from '../../packages/canon
 import { itemFlowsOf } from '../../packages/canonical-model/src/item-flow.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
 export async function planningSession(f: BrowserStaffFixture) {
+  return beginPlanning(f, await ownerSession(f));
+}
+
+// The owner enrolls and signs in through Chromium. Continue over the existing
+// HTTPS transport with that same application session. The preview permission
+// and reviewer eligibility still come from the fixture.
+export async function passkeyPlanningSession(f: BrowserStaffFixture) {
+  assert.ok(f.review);
+  const browser = await launchStaffBrowser(f);
+  f.review.onClose(() => browser.close());
+  const { context, page } = await ownerPageFor(browser, f);
+  const cookie = (await context.cookies(f.realm.erpOrigin)).find(
+    (entry) => entry.name === '__Host-erp-session',
+  );
+  assert.ok(cookie?.secure && cookie.httpOnly && cookie.value);
+  const approve = await inviteReviewer(f, browser, page);
+  await context.close();
+  const session = await beginPlanning(f, cookie.value);
+  return { ...session, review: { ...session.review, approve } };
+}
+
+// Check the author observed by the workflow independently of the login helper.
+// The fixture-only owner session has no registered credential.
+export async function assertEnrolledAuthor(
+  session: Awaited<ReturnType<typeof planningSession>>,
+) {
+  const owner = await session.pool.query(
+    `SELECT 1 FROM platform.staff_accounts a
+         JOIN platform.staff_credentials c USING (tenant_id, environment_id, principal_id)
+        WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.principal_id=$3
+          AND a.display_name='Pilot owner' AND a.status='active' AND c.revoked_at IS NULL`,
+    [session.tenantId, session.environmentId, session.actor.principalId],
+  );
+  assert.equal(owner.rowCount, 1, 'expected the enrolled owner as author');
+}
+
+async function beginPlanning(f: BrowserStaffFixture, handle: string) {
   const { pool, review, realm } = f;
   assert.ok(review);
-  const handle = await ownerSession(f);
   await grantPreview(f);
   const visit = transport(f, handle);
   const { builder } = previewPaths(f);

@@ -41,6 +41,20 @@ interface Fixture {
 }
 type Kind = 'release' | 'customize' | 'retry';
 
+export async function provisionDecisionMembership(admin: pg.Pool, f: Fixture) {
+  const role = randomUUID(),
+    membership = randomUUID();
+  await admin.query(
+    'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,$4)',
+    [f.tenantId, f.environmentId, role, 'decision-' + role],
+  );
+  await admin.query(
+    'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES($1,$2,$3,$4,$5,$6)',
+    [f.tenantId, f.environmentId, membership, f.principal, role, f.company],
+  );
+  return membership;
+}
+
 // Use the actual identity, verifier, runtime and worker logins. The issuer's
 // database boundary is tested separately from Chromium's WebAuthn ceremony.
 export async function withDecisionAccount<T>(
@@ -64,22 +78,13 @@ export async function withDecisionAccount<T>(
     erpOrigin: 'https://erp.localhost:6101',
     rpId: 'localhost',
   };
-  const role = randomUUID(),
-    membership = randomUUID(),
-    handle = secret(),
+  const handle = secret(),
     erpHandle = secret();
   await admin.query(
     "INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status) VALUES($1,$2,$3,$4,'Approver','attended','active')",
     [f.tenantId, f.environmentId, f.principal, randomBytes(32)],
   );
-  await admin.query(
-    'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,$4)',
-    [f.tenantId, f.environmentId, role, 'decision-' + role],
-  );
-  await admin.query(
-    'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES($1,$2,$3,$4,$5,$6)',
-    [f.tenantId, f.environmentId, membership, f.principal, role, f.company],
-  );
+  const membership = await provisionDecisionMembership(admin, f);
   await admin.query(
     `INSERT INTO platform.staff_sessions(tenant_id,environment_id,principal_id,family_id,method,assurance,authenticated_at,last_activity,absolute_deadline,identity_digest,application_digest,handoff_deadline,browser_binding)
     VALUES($1,$2,$3,gen_random_uuid(),'webauthn','user-verified-passkey',now(),now(),now()+interval '12 hours',$4,$5,now(),$6)`,
@@ -115,8 +120,8 @@ export async function withDecisionAccount<T>(
 }
 type Account = Parameters<Parameters<typeof withDecisionAccount>[3]>[0];
 
-async function issueReviewed(
-  a: Account,
+export async function issueReviewed(
+  a: Pick<Account, 'identity' | 'realm' | 'handle'>,
   f: Fixture,
   kind: Kind,
   target: MintedUuid,
@@ -1091,24 +1096,11 @@ export async function approveSubmittedField(
         target,
         review.digest,
       );
-      assert.notEqual(second, proof);
-      const apply = (id: MintedUuid) =>
-        applyStaffDecision(a.verifier, a.realm, {
-          decision_kind: 'customize',
-          company_id: null,
-          proof_id: id,
-        });
-      const attempts = await apply(proof);
-      assert.equal(attempts.length, 1);
-      assert.deepEqual(
-        await apply(proof),
-        attempts,
-        'proof replay returned another attempt',
-      );
-      await assert.rejects(
-        apply(second),
-        /reviewed decision changed|decision scope refused|staff review is no longer pending|reviewed target|decision target/u,
-        'another proof approved the same field',
+      const attempt = await applyCustomizationProofs(
+        a.verifier,
+        a.realm,
+        proof,
+        second,
       );
       assert.ok(
         !(await a.identity.choices(a.handle)).some(
@@ -1116,8 +1108,36 @@ export async function approveSubmittedField(
         ),
         'approved field remained a pending choice',
       );
-      return { approver: f.principal, attempt: attempts[0]!, proof };
+      return { approver: f.principal, attempt, proof };
     },
     realm,
   );
+}
+
+export async function applyCustomizationProofs(
+  verifier: pg.Pool,
+  realm: StaffRealm,
+  proof: MintedUuid,
+  second: MintedUuid,
+) {
+  assert.notEqual(second, proof);
+  const apply = (id: MintedUuid) =>
+    applyStaffDecision(verifier, realm, {
+      decision_kind: 'customize',
+      company_id: null,
+      proof_id: id,
+    });
+  const attempts = await apply(proof);
+  assert.equal(attempts.length, 1);
+  assert.deepEqual(
+    await apply(proof),
+    attempts,
+    'proof replay returned another attempt',
+  );
+  await assert.rejects(
+    apply(second),
+    /reviewed decision changed|decision scope refused|staff review is no longer pending|reviewed target|decision target/u,
+    'another proof approved the same field',
+  );
+  return attempts[0]!;
 }

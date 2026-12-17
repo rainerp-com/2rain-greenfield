@@ -110,6 +110,8 @@ export interface BrowserStaffFixture {
   locationTable: string;
   review?: {
     beforeWriter?: (action: 'save' | 'submit') => Promise<void>;
+    onClose: (close: () => Promise<void>) => void;
+    verifier: pg.Pool;
     runtime: pg.Pool;
     approvals: pg.Pool;
     saved: () => Extract<DraftOutcome, { status: 'drafted' }> | undefined;
@@ -364,6 +366,10 @@ export async function withStaffBrowser<T>(
           });
           cleanup.push(() => approvals.end());
           review = {
+            onClose: (close) => {
+              cleanup.push(close);
+            },
+            verifier,
             runtime,
             approvals,
             saved: () => saved,
