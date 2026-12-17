@@ -21,7 +21,7 @@ import {
 // deposit return is published from it. The payout clears the deposit it was
 // built from, never the customer's neighbouring receipt, through issue,
 // application, over-refund refusal, unapply and void.
-test('a signed-in owner returns a customer deposit in cash from the deposit, not a neighbouring receipt', async () => {
+test('a signed-in owner returns a customer deposit in cash from the deposit, not a neighbouring receipt', async (t) => {
   await withStaffBrowser(
     async (f) => {
       assert.ok(f.review);
@@ -64,7 +64,7 @@ test('a signed-in owner returns a customer deposit in cash from the deposit, not
           ),
           'not published: ' + entity,
         );
-      await settleRefund(f, session, model, source, {
+      await settleRefund(f, session, model, source, t, {
         type: 'custom_customer_receipt',
         number: /^RC-0*1$/u,
       });

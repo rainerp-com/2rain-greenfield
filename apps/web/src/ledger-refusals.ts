@@ -18,3 +18,18 @@ export function ledgerRefusalSentence(error: unknown): string | null {
   const name = /\bledger\.[A-Za-z]+\b/u.exec(error.message)?.[0];
   return (name && LEDGER_REFUSAL_SENTENCES[name]) || null;
 }
+
+// A posting review can have several active candidates for an account role.
+// Never reflect the database message or a role identifier in the page.
+export function issueAccountGuidance(error: unknown): string | null {
+  if (!(error instanceof Error) || !('code' in error) || error.code !== 'P0001')
+    return null;
+  const match =
+    /^ledger\.ambiguousRole: northstar\.ledger:role\.([a-z][a-z0-9_]*)$/u.exec(
+      error.message,
+    );
+  if (!match) return null;
+  return match[1] === 'cash'
+    ? 'More than one active cash account matches this posting. Ask your bookkeeper to check which cash account is assigned before you try again.'
+    : 'More than one active account matches this posting. Ask your bookkeeper to check the account assignment before you try again.';
+}

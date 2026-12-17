@@ -1,6 +1,6 @@
 # BUILDER-STOCK-CHART-CYCLE-1 — Use starter accounts for a signed-in purchase receipt and stock sale
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #337](https://github.com/rainerp-com/2rain-greenfield/pull/337) at `7223c2076`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50094017284).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50015289002
 
 ## Claims

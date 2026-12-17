@@ -17,7 +17,7 @@ import {
 // Every write is a published operation under the staff session; issues are
 // confirmed against their own reviewed postings. Only the assertions read
 // the stored headers, applications and ledger directly.
-test('a signed-in owner refunds a customer from their receipt credit in cash, once, within the credit', async () => {
+test('a signed-in owner refunds a customer from their receipt credit in cash, once, within the credit', async (t) => {
   await withStaffBrowser(
     async (f) => {
       assert.ok(f.review);
@@ -33,7 +33,7 @@ test('a signed-in owner refunds a customer from their receipt credit in cash, on
       };
       const model = await publishRefund(session, source);
       assert.notEqual(model.release, paid.release);
-      await settleRefund(f, session, model, source);
+      await settleRefund(f, session, model, source, t);
     },
     { drafts: true },
   );

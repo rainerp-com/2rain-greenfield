@@ -10,7 +10,10 @@ import {
   staffPutAccounts,
 } from './staff-books-start.js';
 import { planGrant, type planningSession } from './staff-planning-session.js';
-import { enterStaffPayment } from './staff-payment-form.js';
+import {
+  checkStaffIssueReview,
+  enterStaffPayment,
+} from './staff-payment-form.js';
 
 /**
  * BILL-STOCK-PAYMENT-1. Call after the supplier payment is published and
@@ -270,6 +273,16 @@ export async function staffReceiptPayment(
       ].sort(),
       'the ' + type + ' review did not show its two legs',
     );
+    const saved = await header(type, id);
+    await checkStaffIssueReview(
+      f,
+      session.visit,
+      type,
+      id,
+      saved.revision,
+      review,
+    );
+    assert.deepEqual(await header(type, id), saved, 'review changed the draft');
     assert.deepEqual(await ledger(), before, 'a review posted a journal');
     const command = {
       schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -362,18 +375,20 @@ export async function staffReceiptPayment(
     'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
     [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
   );
-  const payment = await enterStaffPayment(
-    f,
-    session.visit,
-    paymentType,
-    {
-      name: 'Receipt bill payment',
-      currency: 'CAD',
-      amount: '20',
-      document_date: today.rows[0]!.day,
-    },
-    supplier,
-  );
+  const enterPayment = (name: string) =>
+    enterStaffPayment(
+      f,
+      session.visit,
+      paymentType,
+      {
+        name,
+        currency: 'CAD',
+        amount: '20',
+        document_date: today.rows[0]!.day,
+      },
+      supplier,
+    );
+  const payment = await enterPayment('Receipt bill payment');
   const paymentDraft = await header(paymentType, payment);
   assert.deepEqual(
     [paymentDraft.state, paymentDraft.supplier, paymentDraft.currency],
@@ -548,14 +563,121 @@ export async function staffReceiptPayment(
     revision: billed.row.revision + 2,
   });
 
-  // Reconcile: the payment left only its issue and reversal pair. Cash
-  // nets to zero, the payable owes exactly the open bill, the receipt
-  // stays claimed by the bill, and the original stock is untouched.
   assert.deepEqual(
     await books(),
     { ...counted, entries: counted.entries + 1 },
     'the payment changed the receipt claim',
   );
+  // Replace the voided payment through the actual signed-in confirmation.
+  // Keep the independent service issue and trust replay above as a control.
+  const replacement = await enterPayment('Replacement payment');
+  assert.notEqual(replacement, payment);
+  const saved = await header(paymentType, replacement);
+  assert.deepEqual(saved, { ...paymentDraft, id: replacement });
+  const operation = ns + 'operation.' + paymentType + '_action_issue';
+  const { review } = await entry.run({}, (view) =>
+    operationGateway.prepareIssueConfirmation(
+      view,
+      operation,
+      replacement,
+      f.company,
+    ),
+  );
+  assert.match(review.summary, /^Total CAD 20\.00\./u);
+  assert.deepEqual(review.rows.map((row) => row.slice(1)).sort(), [
+    ['cash', '', '', '20.00'],
+    ['payable', '', '20.00', ''],
+  ]);
+  const confirm = await checkStaffIssueReview(
+    f,
+    session.visit,
+    paymentType,
+    replacement,
+    saved.revision,
+    review,
+  );
+  assert.deepEqual(await header(paymentType, replacement), saved);
+  assert.deepEqual(
+    await ledger(),
+    reversedBooks,
+    'entry or review posted a payment',
+  );
+  const submitted = await confirm();
+  const issued = await header(paymentType, replacement);
+  assert.deepEqual(issued, {
+    ...paid.row,
+    id: replacement,
+    number: issued.number,
+  });
+  assert.match(issued.number, /^OUT-/u);
+  assert.notEqual(issued.number, paid.row.number);
+  const journal = await lines(replacement, 'openItem.issue');
+  assert.equal(new Set(journal.map((l) => l.entry)).size, 1);
+  const amounts = (rows: typeof journal) =>
+    rows.map((l) => [l.n, l.account, l.role, l.side, l.amount, l.currency]);
+  assert.deepEqual(amounts(journal), amounts(paid.posted));
+  const postedBooks = await ledger();
+  assert.deepEqual(
+    postedBooks.filter((r) => r.entry_id !== journal[0]!.entry),
+    reversedBooks,
+  );
+  const approval = async () =>
+    (
+      await pool.query(
+        `SELECT grant_id, invocation_id, consumed_xact::text AS consumed
+     FROM platform.open_item_approval_grants
+     WHERE tenant_id=$1 AND environment_id=$2 AND operation_id=$3 AND request_key=$4
+     AND principal_id=$5`,
+        [
+          tenantId,
+          environmentId,
+          operation,
+          submitted.requestKey,
+          session.actor.principalId,
+        ],
+      )
+    ).rows;
+  const accepted = await approval();
+  assert.equal(accepted.length, 1);
+  assert.ok(accepted[0]!.invocation_id && accepted[0]!.consumed);
+  await submitted.retry();
+  assert.deepEqual(
+    await approval(),
+    accepted,
+    'retry changed the accepted approval',
+  );
+  assert.deepEqual(await header(paymentType, replacement), issued);
+  assert.deepEqual(await ledger(), postedBooks, 'retry changed the journal');
+
+  // Void this second payment as well, leaving the original bill open.
+  await invoke(
+    await request(paymentType + '_action_void', {
+      recordId: replacement,
+      expectedRevision: issued.revision,
+      arguments: {},
+    }),
+  );
+  const offset = await lines(replacement, 'openItem.void');
+  assert.equal(new Set(offset.map((l) => l.entry)).size, 1);
+  assert.deepEqual(amounts(offset), amounts(mirror));
+  assert.deepEqual(
+    (await ledger()).filter((r) => r.entry_id !== offset[0]!.entry),
+    postedBooks,
+  );
+  assert.deepEqual(await header(paymentType, replacement), {
+    ...issued,
+    revision: issued.revision + 1,
+    state: ns + 'state.' + paymentType + '_void',
+    balance: '0',
+  });
+  assert.deepEqual(await books(), { ...counted, entries: counted.entries + 3 });
+  assert.deepEqual(await header(billType, bill), {
+    ...billed.row,
+    revision: billed.row.revision + 2,
+  });
+  assert.deepEqual(await applications(false), []);
+
+  // Both pairs net to zero. Only the original bill remains payable.
   assert.deepEqual(
     await net(),
     [
