@@ -150,7 +150,8 @@ test('a linked action does not block AI drafting of unrelated changes', () => {
   assert.ok(payload);
   const catalog = parsePinnedOperationCatalog(JSON.parse(payload));
   const linked = catalog.find((op) => op.operationId === completeOp);
-  assert.ok(linked?.inputContract?.closedArgumentKeys.includes('linkedSteps'));
+  assert.ok(linked);
+  assert.ok(linked.inputContract?.closedArgumentKeys.includes('linkedSteps'));
   assert.equal(linked.lifecycle, 'active');
   assert.equal(linked.tier, 'o0');
   const create = catalog.find(
