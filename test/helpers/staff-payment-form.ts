@@ -129,11 +129,9 @@ export async function checkStaffIssueReview(
     await page.route('**/*', (route) => route.abort());
     page.setDefaultTimeout(10_000);
     await page.setContent(opened.html);
-    const issue = page
-      .locator('form[method="post"]')
-      .filter({
-        has: page.locator(`input[name="operationId"][value="${operation}"]`),
-      });
+    const issue = page.locator('form[method="post"]').filter({
+      has: page.locator(`input[name="operationId"][value="${operation}"]`),
+    });
     assert.equal(await issue.count(), 1, type + ' issue control unavailable');
     assert.equal(
       await issue.locator('button[type="submit"]:enabled').count(),
