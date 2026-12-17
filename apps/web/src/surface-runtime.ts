@@ -6273,7 +6273,7 @@ async function openBalances(
       '<p>Only matching documents with distinct references are shown. Review before confirming.</p></section>'
     );
   } catch {
-    return show ? balancesUnavailable : '';
+    return show === '1' ? balancesUnavailable : link;
   }
 }
 
