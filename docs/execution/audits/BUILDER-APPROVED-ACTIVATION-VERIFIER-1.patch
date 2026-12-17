@@ -1,0 +1,104 @@
+BUILDER-APPROVED-ACTIVATION-VERIFIER-1 (test-only patch against origin/main 9e57e223d)
+
+Adds review.verifyAttempt to the staff browser fixture: the production
+`staff-main activate` step (runDecisionVerifier) on the test's own
+activation-verifier login. In the refund-credit journey, after a distinct
+signed-in reviewer approves, it proves approval alone publishes nothing and
+the verifier refuses an unapproved attempt with the live release unchanged.
+
+Gap found (verified on PostgreSQL): run on the approved attempt, the verifier
+returns NO_SWAP_TERMINAL with outcome DEFINITIVE_BLOCKING_FAILURE. The kernel
+requires a READY_TO_SWAP storage readiness receipt recorded after approval
+(release-activation-service.ts ~1760-1795, checked at ~828). Only
+ModuleStorageMaterializer.executeApprovedAttempt, called inside
+CustomizationService.activate (customization-service.ts ~3264), writes it.
+staff-main has no such step, so the service activation is kept.
+
+diff --git a/test/helpers/staff-browser-fixture.ts b/test/helpers/staff-browser-fixture.ts
+index 0c1b81e8e..8f04182e1 100644
+--- a/test/helpers/staff-browser-fixture.ts
++++ b/test/helpers/staff-browser-fixture.ts
+@@ -24,6 +24,7 @@ import {
+   StaffIdentity,
+ } from '../../apps/api/src/staff-identity.js';
+ import { identityHandler } from '../../apps/api/src/staff-identity-http.js';
++import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
+ import {
+   assertPilotDatabase,
+   csrf,
+@@ -122,6 +123,13 @@ export interface BrowserStaffFixture {
+       author: string,
+     ) => ReturnType<typeof approveSubmittedField>;
+     activate: PostgresCustomizationService['activate'];
++    /**
++     * BUILDER-APPROVED-ACTIVATION-VERIFIER-1: the production verifier step
++     * (`staff-main activate <attempt>`) for an attempt a distinct signed-in
++     * reviewer approved. It runs on the test's own activation-verifier login,
++     * never on the web process, and adds nothing to the service.
++     */
++    verifyAttempt: (attempt: string) => ReturnType<typeof runDecisionVerifier>;
+   };
+ }
+ export async function withStaffBrowser<T>(
+@@ -381,6 +389,8 @@ export async function withStaffBrowser<T>(
+             approve: (target, author) =>
+               approveSubmittedField(pool, connection, r, target, author),
+             activate: writer.service.activate.bind(writer.service),
++            verifyAttempt: (attempt) =>
++              runDecisionVerifier(verifier, r, attempt),
+           };
+         }
+         const instances = [];
+diff --git a/test/postgres/staff-refund-credit.test.ts b/test/postgres/staff-refund-credit.test.ts
+index cf6420a05..793a0663e 100644
+--- a/test/postgres/staff-refund-credit.test.ts
++++ b/test/postgres/staff-refund-credit.test.ts
+@@ -1,5 +1,6 @@
+ // postgres-suite: postgres-95 (estimate 420 s)
+ import assert from 'node:assert/strict';
++import { randomUUID } from 'node:crypto';
+ import test from 'node:test';
+ import { csrf } from '../../apps/api/src/staff-protocol.js';
+ import { staffRefundActivePreview } from '../../packages/postgres-provider/src/staff-field-preview.js';
+@@ -42,9 +43,39 @@ async function publishThroughReview(
+     [tenantId, environmentId, patch],
+   );
+   assert.equal(pending.rowCount, 1);
+-  await review.approve(pending.rows[0].terms.preparation, actor.principalId);
++  const terms = pending.rows[0].terms;
++  const before = await session.active();
++  assert.equal(
++    terms.source,
++    before.release,
++    'reviewed against another release',
++  );
++  const approval = await review.approve(terms.preparation, actor.principalId);
++  // A distinct signed-in reviewer approved with their own passkey proof.
++  assert.notEqual(approval.approver, actor.principalId);
++  // Approval alone publishes nothing: the attempt waits for the verifier.
++  assert.equal(
++    (await session.active()).release,
++    before.release,
++    'an approved design went live before the verifier ran',
++  );
++  // The verifier refuses an attempt that no approval recorded, and the live
++  // release stays where it was.
++  await assert.rejects(
++    review.verifyAttempt(randomUUID()),
++    'the verifier activated an unapproved attempt',
++  );
++  assert.equal((await session.active()).release, before.release);
++  // Verifier parity gap (BUILDER-APPROVED-ACTIVATION-VERIFIER-1): the
++  // production `staff-main activate` step alone cannot activate this design.
++  // The kernel needs a READY_TO_SWAP storage receipt recorded after the
++  // approval, written only by the materializer inside the service's
++  // activate. Run on this attempt, the verifier ends it terminally as
++  // DEFINITIVE_BLOCKING_FAILURE. So the service still activates here.
+   assert.equal((await review.activate(patch)).status, 'activated');
+-  return session.active();
++  const published = await session.active();
++  assert.equal(published.release, terms.candidate);
++  return published;
+ }
+ 
+ test('staff refund preview offers a posted customer credit of the active release only while both reads are live', async () => {
