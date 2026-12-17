@@ -368,3 +368,260 @@ export async function checkStaffVoidReview(
     };
   };
 }
+
+// Follow the actual offer. A saved link must stop working after settlement.
+export async function checkOpenBalances(
+  f: BrowserStaffFixture,
+  visit: Awaited<ReturnType<typeof planningSession>>['visit'],
+  type: string,
+  record: string,
+  paymentNumber: string,
+  allocation: string,
+  targetType: string,
+  target: string,
+  number: string,
+  amount: string,
+  matching?: {
+    balance: string;
+    otherPartyDocument: string;
+    overPayment: string;
+  },
+) {
+  const ns = 'northstar.app:';
+  const scope = ns + 'parameter.' + type + '_get_legal_entity_scope';
+  const path =
+    '/?' +
+    new URLSearchParams({
+      surface: ns + 'surface.' + type + '_detail',
+      record,
+      [scope]: f.company,
+    });
+  const opened = await visit(path);
+  assert.equal(opened.status, 200);
+  const links = [
+    ...opened.html.matchAll(/<a href="([^"]+)">Show open balances<\/a>/gu),
+  ];
+  assert.equal(links.length, 1, 'missing open balances link on ' + type);
+  const href = links[0]![1]!.replaceAll('&amp;', '&');
+  assert.equal(href, path + '&openBalances=1');
+  const shown = await visit(href);
+  assert.equal(shown.status, 200);
+  const browser = await launchStaffBrowser(f);
+  try {
+    const page = await browser.newPage({ javaScriptEnabled: false });
+    await page.route('**/*', (route) => route.abort());
+    page.setDefaultTimeout(10000);
+    await page.setContent(shown.html);
+    const form = page
+      .getByRole('region', { name: 'Open balances' })
+      .locator('form[method="post"]');
+    assert.equal(await form.count(), 1);
+    assert.equal(await form.getAttribute('action'), href);
+    const choice = form.getByRole('combobox', { name: 'Document' });
+    const options = choice.locator('option:not([value=""])');
+    assert.equal(await options.count(), 1);
+    assert.equal(await options.getAttribute('value'), target);
+    const reference = await options.innerText();
+    const due = matching?.balance ?? amount;
+    assert.ok(
+      reference.includes(number + ' · CAD '),
+      'wrong document for ' + type,
+    );
+    assert.ok(
+      reference.endsWith(' · CAD ' + due) ||
+        reference.endsWith(' · CAD ' + due + '.00'),
+      'wrong balance for ' + type,
+    );
+    await choice.selectOption(target);
+    await form.getByLabel('Amount to apply (CAD)').fill(amount);
+    assert.equal(
+      await form.getByRole('button', { name: 'Review payment' }).count(),
+      1,
+    );
+    const review = await controls(form);
+    assert.ok(review.get('_csrf'));
+    const applyId = ns + 'operation.' + allocation + '_create';
+    assert.deepEqual(review.getAll('operationId'), [applyId]);
+    assert.equal(review.get('paymentAction'), 'review');
+    assert.equal(review.get('balanceTarget'), target);
+    assert.equal(review.get('balanceAmount'), amount);
+    assert.ok(!review.has('confirmationGrant'));
+    const refuse = async (
+      fields: URLSearchParams,
+      change: string,
+      value: string,
+      reason: string,
+    ) => {
+      const altered = new URLSearchParams(fields);
+      altered.set(change, value);
+      const result = await visit(href, altered);
+      assert.equal(result.status, 422, change + ' was not refused');
+      assert.ok(
+        result.html.includes('data-diagnostic-code="' + reason + '"'),
+        change + ' refusal',
+      );
+      return result.instance;
+    };
+    // A published apply ID is usable only on its bound payment surface.
+    const other =
+      '/?' +
+      new URLSearchParams({
+        surface: ns + 'surface.' + targetType + '_detail',
+        record: target,
+        [ns + 'parameter.' + targetType + '_get_legal_entity_scope']: f.company,
+      });
+    const document = await visit(other);
+    assert.equal(document.status, 200);
+    assert.ok(document.html.includes(number));
+    const unbound = await visit(other, review);
+    assert.equal(unbound.status, 422);
+    assert.ok(
+      unbound.html.includes('data-diagnostic-code="OPERATION_UNSUPPORTED"'),
+    );
+    const bare = new URLSearchParams(review);
+    bare.delete('paymentAction');
+    assert.ok(
+      (await visit(href, bare)).html.includes(
+        'data-diagnostic-code="OPERATION_UNSUPPORTED"',
+      ),
+    );
+    await refuse(
+      review,
+      'operationId',
+      ns + 'operation.' + type + '_action_issue',
+      'OPERATION_UNSUPPORTED',
+    );
+    await refuse(review, 'balanceAmount', '999', 'OPERATION_INPUT_INVALID');
+    await refuse(review, 'balanceTarget', record, 'OPERATION_INPUT_INVALID');
+    if (matching) {
+      await refuse(
+        review,
+        'balanceTarget',
+        matching.otherPartyDocument,
+        'OPERATION_INPUT_INVALID',
+      );
+      await refuse(
+        review,
+        'balanceAmount',
+        matching.overPayment,
+        'OPERATION_INPUT_INVALID',
+      );
+    }
+    const preview = await visit(href, review);
+    assert.equal(preview.status, 200, 'could not review the payment');
+    await page.setContent(preview.html);
+    const card = page.locator('main[data-confirmation-step="preview"]');
+    assert.equal(await card.count(), 1);
+    assert.equal(
+      await card
+        .getByText(
+          'Apply CAD ' +
+            amount +
+            ' from ' +
+            paymentNumber +
+            ' to ' +
+            reference.split(' · CAD ')[0] +
+            '?',
+          { exact: true },
+        )
+        .count(),
+      1,
+    );
+    if (matching) {
+      const values = await card.locator('table tbody td').allTextContents();
+      assert.deepEqual(values, [
+        'CAD ' + amount,
+        'CAD ' + due,
+        'CAD ' + amount,
+      ]);
+    }
+    const confirm = card.locator('form[method="post"]');
+    assert.equal(await confirm.getAttribute('action'), href);
+    assert.equal(
+      await confirm
+        .getByRole('button', { name: 'Confirm payment application' })
+        .count(),
+      1,
+    );
+    const accepted = await controls(confirm);
+    assert.equal(accepted.get('balanceTarget'), target);
+    assert.equal(accepted.get('balanceAmount'), amount);
+    assert.deepEqual(accepted.getAll('operationId'), [applyId]);
+    assert.equal(accepted.get('paymentAction'), 'apply');
+    const applicationId = accepted.get('applicationId');
+    assert.ok(
+      applicationId &&
+        accepted.get('_csrf') &&
+        accepted.get('confirmationGrant'),
+    );
+    const onSigner = async () => {
+      const other = await visit(href);
+      assert.equal(other.status, 200);
+      assert.notEqual(other.instance, preview.instance);
+      return other;
+    };
+    for (const [key, value] of [
+      ['balanceAmount', '1'],
+      ['balanceTarget', record],
+      ['applicationId', record],
+    ] as const) {
+      await onSigner();
+      assert.equal(
+        await refuse(accepted, key, value, 'OPERATION_CONFIRMATION_STALE'),
+        preview.instance,
+      );
+    }
+    const submit = async () => {
+      const result = await visit(href, accepted);
+      assert.equal(result.instance, preview.instance);
+      assert.equal(result.status, 303, 'application was not accepted');
+    };
+    return {
+      applicationId,
+      async confirm() {
+        await onSigner();
+        await submit();
+        return {
+          requestKey: applicationId,
+          async retry() {
+            const settled = await onSigner();
+            assert.ok(
+              settled.html.includes(
+                'data-surface-id="' + ns + 'surface.' + type + '_detail"',
+              ),
+            );
+            assert.ok(settled.html.includes(paymentNumber));
+            assert.doesNotMatch(
+              settled.html,
+              /aria-label="Open balances"|Show open balances/u,
+            );
+            const details = [
+              ...settled.html.matchAll(
+                /<a href="([^"]+)">Show applied amounts<\/a>/gu,
+              ),
+            ];
+            assert.equal(details.length, 1);
+            const link = details[0]![1]!.replaceAll('&amp;', '&');
+            assert.equal(link, path + '&openBalances=applied');
+            const applied = await visit(link);
+            assert.equal(applied.status, 200);
+            const section = applied.html.match(
+              /<section aria-label="Applied amounts">([\s\S]*?)<\/section>/u,
+            )?.[1];
+            assert.ok(section, 'missing applied amounts for ' + type);
+            assert.ok(section.includes('<td>' + number + '</td>'));
+            assert.ok(
+              section.includes('<td>CAD ' + amount + '</td>') ||
+                section.includes('<td>CAD ' + amount + '.00</td>'),
+            );
+            assert.equal(section.match(/<tr><td>/gu)?.length, 1);
+            await onSigner();
+            await submit();
+          },
+        };
+      },
+    };
+  } finally {
+    await browser.close();
+  }
+}

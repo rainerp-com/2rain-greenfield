@@ -222,6 +222,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     anchored: 1,
     '<button type="submit" name="\' + name + \'" value="\' + escapeHtml(value) +': 1,
     '<button class="secondary-action" name="lineFill" value="\' + escapeHtml(f': 1,
+    // Review the selected balance and amount before the separate confirmation.
+    '<button type="submit" class="primary-action">': 1,
     // Choose a credit for review, then confirm on a separate page.
     '<button class="primary-action" type="submit">': 2,
     '<button name="action" value="retry">': 1,
