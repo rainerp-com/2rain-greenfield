@@ -102,8 +102,7 @@ async function controls(form: Locator) {
 }
 
 // The signed-in transport submits the actual issue form. The separate
-// confirmation stays unsubmitted so the caller can inspect the draft and
-// exercise its existing service confirmation and retry independently.
+// confirmation waits until the caller has checked that review wrote nothing.
 export async function checkStaffIssueReview(
   f: BrowserStaffFixture,
   visit: Awaited<ReturnType<typeof planningSession>>['visit'],
@@ -186,6 +185,51 @@ export async function checkStaffIssueReview(
       confirm.get('_csrf') && confirm.get('confirmationGrant'),
       'missing confirmation controls',
     );
+    return async () => {
+      // The test proxy alternates two pilots. Return to the one that signed
+      // this preview before posting its unmodified form.
+      const other = await visit(action);
+      assert.notEqual(other.instance, offered.instance);
+      assert.equal(other.status, 200);
+      const submit = async () => {
+        const response = await visit(action, confirm);
+        assert.equal(response.instance, offered.instance);
+        assert.equal(response.status, 200, 'issue refused');
+        assert.ok(
+          response.html.includes(
+            'role="status" data-operation-intent="command" data-trust-linked="true"',
+          ),
+          'no linked command receipt for this issue',
+        );
+        assert.ok(
+          response.html.includes(
+            `data-data-state="exact" data-record-id="${record}"`,
+          ) ||
+            response.html.includes(
+              `class="record-technical" data-record-id="${record}"`,
+            ),
+          'the confirmed issue did not return the payment detail',
+        );
+        return response.status;
+      };
+      const status = await submit();
+      return {
+        requestKey: confirm.get('idempotencyKey')!,
+        async retry() {
+          const refused = await visit(action, confirm);
+          assert.notEqual(refused.instance, offered.instance);
+          assert.ok(
+            refused.html.includes('OPERATION_CONFIRMATION_REQUIRED'),
+            'a second pilot accepted the confirmation',
+          );
+          assert.equal(
+            await submit(),
+            status,
+            'the signing pilot did not replay the issue',
+          );
+        },
+      };
+    };
   } finally {
     await browser.close();
   }
