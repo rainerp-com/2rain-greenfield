@@ -600,7 +600,7 @@ test('a signed-in owner without grant authority cannot assign the role that cove
           );
 
           // Check the two actual header controls on both owner-published
-          // order forms before supplying any IDs through the gateway.
+          // order forms without supplying any IDs through the form.
           for (const [order, party, term] of [
             ['custom_source_requests', 'supplier', 'Supplier A'],
             ['custom_dispatch_orders', 'customer', 'Customer A'],
@@ -637,28 +637,61 @@ test('a signed-in owner without grant authority cannot assign the role that cove
                 .locator('[data-reference-field]')
                 .filter({ has: box });
               assert.equal(await box.count(), 1, 'missing ' + relation);
-              // This test proxy alternates instances on every root request.
-              // Return the search to the server that owns this draft.
-              await memberPage.request.get(memberPage.url());
-              const [response] = await Promise.all([
-                memberPage.waitForResponse(
-                  (res) =>
-                    res.request().method() === 'POST' &&
-                    res.headers()['x-rain-fragment'] === 'fragment',
-                ),
-                box.fill(text),
-              ]);
-              assert.equal(response.status(), 422, relation + ' search status');
-              const alert = picker.locator(
-                '[data-reference-lookup] [role="alert"]',
-              );
-              await alert.waitFor();
-              assert.equal(await picker.locator('[role="option"]').count(), 0);
-              console.log(
-                'Reference lookup',
-                relation,
-                await alert.getAttribute('data-message'),
-              );
+              const name = await box.getAttribute('name');
+              assert.ok(name);
+              // Focus searches all records. Typing then searches for the
+              // seeded record. Check the response for each distinct term.
+              for (const search of ['', text]) {
+                // This fixture alternates servers on each root request.
+                // Route each search back to the server holding the draft.
+                assert.ok(
+                  await memberPage.evaluate(
+                    async () => (await fetch(location.href)).ok,
+                  ),
+                );
+                const [response] = await Promise.all([
+                  memberPage.waitForResponse((res) => {
+                    const request = res.request();
+                    return (
+                      request.method() === 'POST' &&
+                      new URLSearchParams(request.postData() ?? '').get(
+                        name,
+                      ) === search
+                    );
+                  }),
+                  search ? box.fill(search) : box.focus(),
+                ]);
+                assert.equal(
+                  response.headers()['x-rain-fragment'],
+                  'fragment',
+                  relation,
+                );
+                assert.equal(
+                  response.status(),
+                  422,
+                  relation + ' search status',
+                );
+                const seq = new URLSearchParams(
+                  response.request().postData() ?? '',
+                ).get('draftLookupSeq');
+                assert.ok(seq);
+                const alert = picker.locator(
+                  `[data-reference-lookup][data-reference-seq="${seq}"] [role="alert"]`,
+                );
+                await alert.waitFor();
+                assert.equal(
+                  await alert.getAttribute('data-message'),
+                  'OPERATION_UNAVAILABLE',
+                  relation,
+                );
+                assert.equal(
+                  await picker
+                    .locator('[role="option"].reference-option')
+                    .count(),
+                  0,
+                  relation,
+                );
+              }
             }
           }
 
