@@ -18,7 +18,11 @@ import { refundReturnedSale } from '../helpers/staff-return-refund.js';
 test('a signed-in owner refunds the payment for a returned stock sale in cash, from the same receipt', async (t) => {
   await withStaffBrowser(
     async (f) => {
-      const session = await passkeyPlanningSession(f);
+      // Enrollment, sign-in, invitation and five browser decisions use all
+      // 30 source requests. Check the extra pre-grant refusal with the same
+      // signed-in identity service as the post-approval check. The stock sale
+      // also checks the pre-grant refusal over HTTP.
+      const session = await passkeyPlanningSession(f, 'identity');
       await assertEnrolledAuthor(session);
       await staffFulfilledSale(
         f,
