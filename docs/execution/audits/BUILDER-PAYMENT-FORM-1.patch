@@ -1,0 +1,472 @@
+BUILDER-PAYMENT-FORM-1: the supplier payment created and issued through the
+rendered staff form and issue review instead of the gateway.
+
+Baseline: origin/codex/verified-assignment-evidence 0e963cb6a47154222439cc092af45d10b4554989
+Files: test/helpers/staff-receipt-payment.ts (changed),
+       test/helpers/staff-payment-form.ts (new)
+Apply: git apply BUILDER-PAYMENT-FORM-1.patch (text before the first diff is ignored)
+
+STATUS: NOT EXECUTED END TO END. Typecheck and eslint are clean; the only
+test that reaches this helper (test/postgres/staff-receipt-payable.test.ts)
+stops earlier on the untouched baseline, see Blocker.
+
+What it does
+- staffPaymentForm(f, handle):
+  - create(type, values, links): opens surface.<type>_form for the fixture
+    company, asserts the rendered form creates <type> and saves into that
+    company (its action carries the company scope), sends exactly the
+    rendered inputs (_csrf, operationId, idempotencyKey, recordId, defaults
+    of rendered selects), types only the named values into rendered
+    value:<field> inputs and chooses the supplier only if the rendered
+    relation select offers it. A missing input or option fails by name.
+  - issue(type, record): opens the saved record's detail page, takes the
+    rendered issue action form (data-operation-id = <type>_action_issue),
+    posts it, takes the rendered confirmation form from the review and
+    sends it to the instance that rendered it (the test server alternates
+    two instances that sign with their own keys).
+  - resend: the same confirmation again, to the same instance.
+- staffReceiptPayment: the payment step uses it instead of the gateway
+  create and gateway issue. It asserts the saved draft (this supplier, CAD,
+  draft, nothing posted), the review's total and two legs, one entry
+  Dr payable / Cr cash 2000 CAD, no other postings, a confirmation retry
+  posting nothing, and the open row (total 20, balance 20, revision +1).
+  The apply, refusal, unapply, void-mirror and reconciliation checks after
+  it are unchanged (they still use the gateway, as before).
+
+Blocker (first boundary, before this code)
+- On the untouched baseline the fixture's first Builder publish
+  (test/helpers/staff-fresh-inflow.ts publish(), "the owner could not save
+  the proposed document") gets 403 OPERATION_PERMISSION_DENIED ("Current
+  policy does not allow this operation"), about 90 s into the test. The
+  same test file passed this step earlier on another lane in this
+  container, and the helpers involved are unchanged; the server differs.
+  Fixing it needs a grant or fixture change, which this packet forbids.
+
+Unproven assumptions, to confirm on the first run
+- The form surface is surface.<type>_form and takes the company through
+  parameter.<type>_get_legal_entity_scope (as the detail page does).
+- The rendered field names match the gateway create (name, currency,
+  amount, document_date) and the link is relation.<type>_supplier.
+- The review table lists role labels "payable" and "cash" first, as the
+  gateway review rows do; the issue bumps the revision by exactly one.
+- The owner's existing grants (payment read/create/issue, set by the
+  helper as before) suffice for the form and its supplier options.
+Any mismatch fails with a named assertion; none falls back to the gateway.
+
+diff --git a/test/helpers/staff-payment-form.ts b/test/helpers/staff-payment-form.ts
+new file mode 100644
+index 000000000..8e5df21d1
+--- /dev/null
++++ b/test/helpers/staff-payment-form.ts
+@@ -0,0 +1,291 @@
++import assert from 'node:assert/strict';
++import type { BrowserStaffFixture } from './staff-browser-fixture.js';
++import { transport } from './staff-preview-client.js';
++
++const NS = 'northstar.app:';
++
++type Page = Awaited<ReturnType<ReturnType<typeof transport>>>;
++
++const decoded = (value: string) =>
++  value
++    .replaceAll('&quot;', '"')
++    .replaceAll('&#39;', "'")
++    .replaceAll('&lt;', '<')
++    .replaceAll('&gt;', '>')
++    .replaceAll('&amp;', '&');
++
++const attribute = (tag: string, name: string) => {
++  const value = new RegExp(`\\b${name}="([^"]*)"`, 'u').exec(tag)?.[1];
++  return value === undefined ? undefined : decoded(value);
++};
++
++/** The rendered forms in `html` whose opening tag or body contains `marker`. */
++function formsWith(html: string, marker: string) {
++  return [...html.matchAll(/<form\b[^>]*>.*?<\/form>/gsu)]
++    .map((match) => match[0])
++    .filter((form) => form.includes(marker));
++}
++function formWith(html: string, marker: string, what: string) {
++  const forms = formsWith(html, marker);
++  assert.equal(forms.length, 1, 'expected one rendered ' + what + ' form');
++  return forms[0]!;
++}
++
++/** The path the rendered form posts to (same origin, never the test's). */
++function actionOf(form: string, what: string): string {
++  const action = attribute(/<form\b[^>]*>/u.exec(form)![0], 'action');
++  assert.ok(
++    action !== undefined && action.startsWith('/?'),
++    'the ' + what + ' form has no action',
++  );
++  return action;
++}
++
++/** Every named hidden or text input of a rendered form, with its rendered value. */
++function inputsOf(form: string): URLSearchParams {
++  const fields = new URLSearchParams();
++  for (const [input] of form.matchAll(/<input\b[^>]*>/gu)) {
++    const name = attribute(input, 'name');
++    const type = attribute(input, 'type') ?? 'text';
++    if (name === undefined) continue;
++    // An unchecked box is not sent by a browser.
++    if (
++      (type === 'checkbox' || type === 'radio') &&
++      !/\bchecked\b/u.test(input)
++    )
++      continue;
++    fields.set(name, attribute(input, 'value') ?? '');
++  }
++  // A browser sends a select's selected option, else its first.
++  for (const [, open, body] of form.matchAll(
++    /(<select\b[^>]*>)(.*?)<\/select>/gsu,
++  )) {
++    const name = attribute(open!, 'name');
++    if (name === undefined) continue;
++    const options = [...body!.matchAll(/<option\b[^>]*>/gu)].map(([o]) => o);
++    const chosen = options.find((o) => /\bselected\b/u.test(o)) ?? options[0];
++    if (chosen !== undefined)
++      fields.set(name, attribute(chosen, 'value') ?? '');
++  }
++  for (const [, open, body] of form.matchAll(
++    /(<textarea\b[^>]*>)(.*?)<\/textarea>/gsu,
++  )) {
++    const name = attribute(open!, 'name');
++    if (name !== undefined) fields.set(name, decoded(body!));
++  }
++  return fields;
++}
++
++/** The options a rendered select offers, by value. */
++function optionsOf(form: string, name: string): string[] | undefined {
++  const select = new RegExp(
++    `<select\\b[^>]*\\bname="${name.replaceAll('.', '\\.')}"[^>]*>(.*?)</select>`,
++    'su',
++  ).exec(form);
++  if (!select) return undefined;
++  return [...select[1]!.matchAll(/<option\b[^>]*>/gu)].map(
++    ([option]) => attribute(option, 'value') ?? '',
++  );
++}
++
++export const messageOf = (html: string) =>
++  /data-message="([^"]+)"/u.exec(html)?.[1] ?? null;
++
++/** The rows of the first rendered table body, cells after the first. */
++export const legsShown = (html: string) =>
++  [
++    ...(/<tbody>(.*?)<\/tbody>/su.exec(html)?.[1] ?? '').matchAll(
++      /<tr>(.*?)<\/tr>/gsu,
++    ),
++  ].map((row) =>
++    [...row[1]!.matchAll(/<td>(.*?)<\/td>/gsu)].map((c) => c[1]).slice(1),
++  );
++
++/**
++ * BUILDER-PAYMENT-FORM-1. A released open-item type created and issued
++ * the way a signed-in staff person does it, through the same pilot server:
++ * open the type's create form for one company, type the values into the
++ * inputs it renders and choose the linked record among the options it
++ * renders, save; then open the saved record's page, press its rendered issue
++ * action, and confirm on the review the server renders. Every POST is the
++ * form the server rendered (its `_csrf`, operation, idempotency key, record,
++ * revision and confirmation); only the typed values and the chosen option
++ * are the test's. A value or link the form does not render, or a link
++ * option it does not offer, fails here: nothing is added that the page
++ * does not carry. The pilot server issues its own confirmation; this helper
++ * issues none.
++ *
++ * The test server alternates its two pilot instances on every page request,
++ * and each signs confirmations with its own key. One page in between sends
++ * the confirmation to the instance that rendered it, and each step asserts
++ * that it did.
++ */
++export function staffPaymentForm(f: BrowserStaffFixture, handle: string) {
++  const visit = transport(f, handle);
++  const scoped = (type: string, surface: string, record?: string) =>
++    '/?' +
++    new URLSearchParams({
++      surface: NS + 'surface.' + type + '_' + surface,
++      ...(record ? { record } : {}),
++      [NS + 'parameter.' + type + '_get_legal_entity_scope']: f.company,
++    });
++  const detail = (type: string, record: string) =>
++    scoped(type, 'detail', record);
++  const onSame = async (
++    type: string,
++    record: string,
++    after: Page,
++    path: string,
++    form: URLSearchParams,
++  ) => {
++    const between = await visit(detail(type, record));
++    assert.equal(between.status, 200, 'the record page did not load');
++    assert.notEqual(
++      between.instance,
++      after.instance,
++      'the test server did not alternate its instances',
++    );
++    const next = await visit(path, form);
++    assert.equal(
++      next.instance,
++      after.instance,
++      'a step reached another instance',
++    );
++    return next;
++  };
++
++  /**
++   * Creates one `type` record in the fixture company from its rendered form:
++   * `values` by field local name, `links` by relation local name (the record
++   * to choose). Returns the new record's ID, which the form rendered.
++   */
++  const create = async (
++    type: string,
++    values: Readonly<Record<string, string>>,
++    links: Readonly<Record<string, string>>,
++  ) => {
++    const opened = await visit(scoped(type, 'form'));
++    assert.equal(opened.status, 200, 'the ' + type + ' form did not load');
++    const form = formWith(opened.html, 'id="surface-record-form"', type);
++    const action = actionOf(form, type);
++    assert.equal(
++      new URLSearchParams(action.slice(2)).get(
++        NS + 'parameter.' + type + '_get_legal_entity_scope',
++      ),
++      f.company,
++      'the ' + type + ' form does not save into the fixture company',
++    );
++    const typed = inputsOf(form);
++    assert.equal(
++      typed.get('operationId'),
++      NS + 'operation.' + type + '_create',
++      'the ' + type + ' form does not create',
++    );
++    assert.ok(typed.get('_csrf'), 'the ' + type + ' form carries no _csrf');
++    const recordId = typed.get('recordId');
++    assert.ok(recordId, 'the ' + type + ' form names no record');
++    for (const [local, value] of Object.entries(values)) {
++      const name = 'value:' + NS + 'field.' + type + '_' + local;
++      assert.ok(
++        form.includes(`name="${name}"`),
++        'the ' + type + ' form does not render the field ' + local,
++      );
++      typed.set(name, value);
++      typed.delete('empty:' + NS + 'field.' + type + '_' + local);
++    }
++    for (const [local, chosen] of Object.entries(links)) {
++      const name = 'relation:' + NS + 'relation.' + type + '_' + local;
++      const offered = optionsOf(form, name);
++      assert.ok(
++        offered,
++        'the ' + type + ' form does not render the link ' + local,
++      );
++      assert.ok(
++        offered.includes(chosen),
++        'the ' + type + ' form does not offer the chosen ' + local,
++      );
++      typed.set(name, chosen);
++    }
++    const saved = await visit(action, typed);
++    assert.equal(
++      saved.status,
++      200,
++      'the ' + type + ' form was refused (' + messageOf(saved.html) + ')',
++    );
++    assert.ok(
++      !/data-diagnostic-code="OPERATION_/u.test(saved.html),
++      'the ' + type + ' save reported ' + messageOf(saved.html),
++    );
++    return recordId;
++  };
++
++  /**
++   * Presses the saved record's rendered issue action and confirms the review
++   * the server rendered, on the instance that rendered it. Returns the
++   * review and confirmed pages and the exact confirm form and path, so a
++   * caller can send it again.
++   */
++  const issue = async (type: string, record: string) => {
++    const operationId = NS + 'operation.' + type + '_action_issue';
++    const page = await visit(detail(type, record));
++    assert.equal(page.status, 200, 'the saved ' + type + ' did not open');
++    const press = formWith(
++      page.html,
++      `data-operation-id="${operationId}"`,
++      type + ' issue',
++    );
++    const pressed = inputsOf(press);
++    assert.deepEqual(
++      [pressed.get('operationId'), pressed.get('recordId')],
++      [operationId, record],
++      'the rendered issue action names another operation or record',
++    );
++    assert.ok(pressed.get('_csrf') && pressed.get('expectedRevision'));
++    const review = await visit(actionOf(press, type + ' issue'), pressed);
++    assert.equal(
++      review.status,
++      200,
++      'the ' +
++        type +
++        ' issue review was refused (' +
++        messageOf(review.html) +
++        ')',
++    );
++    const confirmForm = formWith(
++      review.html,
++      'name="confirmationGrant"',
++      type + ' confirmation',
++    );
++    const confirm = inputsOf(confirmForm);
++    assert.equal(confirm.get('operationId'), operationId);
++    assert.equal(confirm.get('recordId'), record);
++    const path = actionOf(confirmForm, type + ' confirmation');
++    const confirmed = await onSame(type, record, review, path, confirm);
++    assert.equal(
++      confirmed.status,
++      200,
++      'the ' +
++        type +
++        ' confirmation was refused (' +
++        messageOf(confirmed.html) +
++        ')',
++    );
++    assert.doesNotMatch(
++      confirmed.html,
++      /name="confirmationGrant"/u,
++      'the confirmation was offered again instead of posting',
++    );
++    return { review, confirmed, confirm, path };
++  };
++
++  /** Sends the same confirm form again, to the instance that served it. */
++  const resend = (
++    type: string,
++    record: string,
++    after: Page,
++    path: string,
++    confirm: URLSearchParams,
++  ) => onSame(type, record, after, path, confirm);
++
++  return { create, issue, resend };
++}
+diff --git a/test/helpers/staff-receipt-payment.ts b/test/helpers/staff-receipt-payment.ts
+index d3ca50ea2..d06e9e4e0 100644
+--- a/test/helpers/staff-receipt-payment.ts
++++ b/test/helpers/staff-receipt-payment.ts
+@@ -10,7 +10,7 @@ import {
+   staffPutAccounts,
+ } from './staff-books-start.js';
+ import { planGrant, type planningSession } from './staff-planning-session.js';
+-import { staffStockCommands } from './staff-priced-receipt.js';
++import { legsShown, staffPaymentForm } from './staff-payment-form.js';
+ 
+ /**
+  * BILL-STOCK-PAYMENT-1. Call after the supplier payment is published and
+@@ -20,6 +20,8 @@ import { staffStockCommands } from './staff-priced-receipt.js';
+  * receipt's claim, pays it with the published outgoing funds, applies it,
+  * refuses a void while applied, unapplies, and voids the payment. The bill
+  * stays open and owed. Only the assertions read stored rows directly. The
++ * payment itself is created and issued through the rendered staff form and
++ * issue review (BUILDER-PAYMENT-FORM-1, `staff-payment-form.ts`). The
+  * new operations' grants and a temporary, company-scoped bookkeeping role are
+  * explicit fixture steps; the owner creates the cash account through the
+  * signed-in account put.
+@@ -356,13 +358,18 @@ export async function staffReceiptPayment(
+     'the claimed receipt is still open for billing',
+   );
+ 
+-  // The published payment, paid once against the bill's supplier.
+-  const { create } = await staffStockCommands(f, handle);
++  // BUILDER-PAYMENT-FORM-1: the published payment, created and paid once
++  // against the bill's supplier through the rendered staff form and the
++  // rendered issue review, as the signed-in owner does it. No gateway call
++  // and no hand-built form: only the typed values and the chosen supplier
++  // are the test's.
+   const today = await pool.query<{ day: string }>(
+     'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
+     [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
+   );
+-  const payment = await create(
++  const paymentForm = staffPaymentForm(f, handle);
++  const paymentEntries = await ledger();
++  const payment = await paymentForm.create(
+     paymentType,
+     {
+       name: 'Receipt bill payment',
+@@ -372,7 +379,74 @@ export async function staffReceiptPayment(
+     },
+     { supplier },
+   );
+-  const paid = await issue(paymentType, payment, 'payable', 'cash');
++  const saved = await header(paymentType, payment);
++  assert.deepEqual(
++    saved,
++    {
++      id: payment,
++      revision: saved.revision,
++      supplier,
++      number: null,
++      currency: 'CAD',
++      state: ns + 'state.' + paymentType + '_draft',
++      total: saved.total,
++      applied: saved.applied,
++      balance: saved.balance,
++    },
++    'the form did not save a draft payment to this supplier',
++  );
++  assert.deepEqual(await ledger(), paymentEntries, 'saving a draft posted');
++  const pressed = await paymentForm.issue(paymentType, payment);
++  assert.match(pressed.review.html, /Total CAD 20\.00\./u);
++  assert.deepEqual(
++    legsShown(pressed.review.html)
++      .map((row) => row.slice(0, 4))
++      .sort(),
++    [
++      ['payable', '', '20.00', ''],
++      ['cash', '', '', '20.00'],
++    ].sort(),
++    'the payment review did not show its two legs',
++  );
++  const posted = await lines(payment, 'openItem.issue');
++  assert.equal(new Set(posted.map((l) => l.entry)).size, 1);
++  assert.deepEqual(
++    posted.map((l) => [l.role, l.side, l.amount, l.currency]).sort(),
++    [
++      [role('payable'), 'D', '2000', 'CAD'],
++      [role('cash'), 'C', '2000', 'CAD'],
++    ].sort(),
++    'the payment issue did not post its two legs',
++  );
++  const afterPayment = await ledger();
++  assert.deepEqual(
++    afterPayment.filter((r) => r.record_id !== payment),
++    paymentEntries,
++    'the payment issue changed other postings',
++  );
++  // Sending the same confirmation again replays it: nothing posts twice.
++  const again = await paymentForm.resend(
++    paymentType,
++    payment,
++    pressed.confirmed,
++    pressed.path,
++    pressed.confirm,
++  );
++  assert.equal(again.status, 200, 'the confirmation retry was refused');
++  assert.deepEqual(await ledger(), afterPayment, 'a confirmation retry posted');
++  const paidRow = await header(paymentType, payment);
++  assert.deepEqual(paidRow, {
++    id: payment,
++    revision: saved.revision + 1,
++    supplier,
++    number: paidRow.number,
++    currency: 'CAD',
++    state: ns + 'state.' + paymentType + '_open',
++    total: '20',
++    applied: '0',
++    balance: '20',
++  });
++  const paid = { row: paidRow, posted };
+   assert.match(paid.row.number, /^OUT-/u);
+   assert.equal(
+     paid.posted.find((l) => l.role === role('payable'))?.account,
