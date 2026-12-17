@@ -1,0 +1,186 @@
+BUILDER-APPROVED-STORAGE-WORKER-PROOF-1 (test-only patch against
+origin/codex/settlement-precondition 4ef08b558166e5c9582e1f5e497100e97681dd19)
+
+In staff-receipt-payable, the first activation after a distinct signed-in
+reviewer's approval no longer calls CustomizationService.activate. Instead:
+  1. on a fresh north_star_module_materializer login (asserted: that session
+     user, not superuser, not a member of the verifier, runtime or approval
+     roles), read the generation for the reviewed preparation (UNIQUE
+     preparation_id, migration 0007) and check it is not yet READY_TO_SWAP;
+  2. refuse a random attempt (ATTEMPT_NOT_AUTHORIZED);
+  3. executeApprovedAttempt as the system principal -> READY_TO_SWAP, live
+     release unchanged;
+  4. runDecisionVerifier (staff-main activate) on the verifier login ->
+     SWAPPED_VERIFIED, live release is the reviewed candidate.
+No grants, admin read, service interface or production code changed.
+
+diff --git a/test/helpers/staff-browser-fixture.ts b/test/helpers/staff-browser-fixture.ts
+index 0c1b81e8e..f844fa7ae 100644
+--- a/test/helpers/staff-browser-fixture.ts
++++ b/test/helpers/staff-browser-fixture.ts
+@@ -24,6 +24,13 @@ import {
+   StaffIdentity,
+ } from '../../apps/api/src/staff-identity.js';
+ import { identityHandler } from '../../apps/api/src/staff-identity-http.js';
++import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
++import {
++  PostgresModuleStorageMaterializer,
++  type ModuleStorageAttemptResult,
++} from '../../packages/postgres-provider/src/module-storage-materializer.js';
++import { SYSTEM_EXECUTION_PRINCIPAL } from '../../packages/platform-runtime/src/index.js';
++import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+ import {
+   assertPilotDatabase,
+   csrf,
+@@ -122,6 +129,23 @@ export interface BrowserStaffFixture {
+       author: string,
+     ) => ReturnType<typeof approveSubmittedField>;
+     activate: PostgresCustomizationService['activate'];
++    /**
++     * BUILDER-APPROVED-STORAGE-WORKER-PROOF-1: the storage worker step for an
++     * approved attempt, alone on the north_star_module_materializer login. It
++     * finds the generation prepared for the reviewed preparation on that login
++     * and runs executeApprovedAttempt as the system principal. No admin read,
++     * no verifier or web credentials, nothing added to the service.
++     */
++    materializeAttempt: (
++      attempt: string,
++      preparation: string,
++    ) => Promise<{
++      generation: { id: string; state: string; rows: number };
++      session: { user: string; superuser: boolean; elevated: boolean };
++      result?: ModuleStorageAttemptResult;
++    }>;
++    /** The production `staff-main activate <attempt>` on the verifier login. */
++    verifyAttempt: (attempt: string) => ReturnType<typeof runDecisionVerifier>;
+   };
+ }
+ export async function withStaffBrowser<T>(
+@@ -381,6 +405,77 @@ export async function withStaffBrowser<T>(
+             approve: (target, author) =>
+               approveSubmittedField(pool, connection, r, target, author),
+             activate: writer.service.activate.bind(writer.service),
++            materializeAttempt: async (attempt, preparation) => {
++              const worker = new pg.Pool({
++                ...connection,
++                user: 'north_star_module_materializer',
++                max: 2,
++              });
++              try {
++                const client = await worker.connect();
++                let session, generation;
++                try {
++                  session = (
++                    await client.query<{
++                      user: string;
++                      superuser: boolean;
++                      elevated: boolean;
++                    }>(
++                      `SELECT session_user::text AS user,
++                              (SELECT rolsuper FROM pg_roles WHERE rolname = session_user) AS superuser,
++                              pg_has_role(session_user, 'north_star_activation_verifier', 'MEMBER')
++                                OR pg_has_role(session_user, 'north_star_runtime', 'MEMBER')
++                                OR pg_has_role(session_user, 'north_star_approval_issuer', 'MEMBER') AS elevated`,
++                    )
++                  ).rows[0]!;
++                  await client.query('BEGIN READ ONLY');
++                  await client.query(
++                    `SELECT set_config('north_star.tenant_id', $1, true),
++                            set_config('north_star.environment_id', $2, true)`,
++                    [tenantId, environmentId],
++                  );
++                  const found = await client.query<{
++                    generation_id: string;
++                    state: string;
++                  }>(
++                    `SELECT generation_id, state
++                       FROM north_star_internal.module_storage_generations
++                      WHERE tenant_id = $1 AND environment_id = $2
++                        AND preparation_id = $3`,
++                    [tenantId, environmentId, preparation],
++                  );
++                  await client.query('COMMIT');
++                  generation = {
++                    id: found.rows[0]?.generation_id ?? '',
++                    state: found.rows[0]?.state ?? '',
++                    rows: found.rowCount ?? 0,
++                  };
++                } finally {
++                  client.release();
++                }
++                if (generation.rows !== 1) return { generation, session };
++                const context = await new AuthenticatedRequestEntryAdapter(
++                  async () => ({
++                    tenantId,
++                    environmentId,
++                    principalId: SYSTEM_EXECUTION_PRINCIPAL.principalId,
++                  }),
++                ).enter({});
++                const result = await new PostgresModuleStorageMaterializer(
++                  worker,
++                ).executeApprovedAttempt({
++                  activationAttemptId: attempt,
++                  context,
++                  coordinatorId: randomUUID(),
++                  generationId: generation.id,
++                });
++                return { generation, session, result };
++              } finally {
++                await worker.end();
++              }
++            },
++            verifyAttempt: (attempt) =>
++              runDecisionVerifier(verifier, r, attempt),
+           };
+         }
+         const instances = [];
+diff --git a/test/postgres/staff-receipt-payable.test.ts b/test/postgres/staff-receipt-payable.test.ts
+index 41258d6e9..0344ccbab 100644
+--- a/test/postgres/staff-receipt-payable.test.ts
++++ b/test/postgres/staff-receipt-payable.test.ts
+@@ -216,7 +216,44 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
+         actor.principalId,
+       );
+       assert.notEqual(decision.approver, actor.principalId);
+-      assert.equal((await review.activate(patchId)).status, 'activated');
++      // BUILDER-APPROVED-STORAGE-WORKER-PROOF-1: the approved attempt reaches
++      // the live release through the storage worker login alone, then the
++      // separate production verifier (`staff-main activate`). No admin
++      // connection and no service activation between the two steps.
++      assert.equal(
++        (await active()).release,
++        before.release,
++        'approval alone published the change',
++      );
++      await assert.rejects(
++        review.materializeAttempt(randomUUID(), terms.preparation),
++        (error: { code?: string }) => error.code === 'ATTEMPT_NOT_AUTHORIZED',
++        'the storage worker ran an attempt nobody approved',
++      );
++      const worked = await review.materializeAttempt(
++        decision.attempt,
++        terms.preparation,
++      );
++      assert.deepEqual(worked.session, {
++        user: 'north_star_module_materializer',
++        superuser: false,
++        elevated: false,
++      });
++      assert.equal(worked.generation.rows, 1, 'no single prepared generation');
++      assert.notEqual(
++        worked.generation.state,
++        'READY_TO_SWAP',
++        'storage was ready before the worker ran',
++      );
++      assert.equal(worked.result?.disposition, 'READY_TO_SWAP');
++      assert.equal(
++        (await active()).release,
++        before.release,
++        'the storage worker switched releases',
++      );
++      assert.deepEqual(await review.verifyAttempt(decision.attempt), [
++        { attempt: decision.attempt, status: 'SWAPPED_VERIFIED' },
++      ]);
+       const published = await active();
+       assert.equal(published.release, terms.candidate);
+       assert.notEqual(published.release, before.release);
