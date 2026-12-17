@@ -7,6 +7,7 @@ import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
 import {
   checkStaffPostingReview,
+  checkStaffVoidReview,
   enterStaffPayment,
   retryStaffIssue,
 } from './staff-payment-form.js';
@@ -446,14 +447,7 @@ export async function staffAppliedReceipt(
     const issued = await entries();
     assert.equal(issued.length, 4);
     const voided = new Set<string>();
-    for (const [entity, prior] of [
-      [receipt, reopenedReceipt],
-      [bill, reopenedBill],
-    ] as const) {
-      const cancel = await withdraw(entity, prior.id, prior.revision);
-      const cancelled = await invoke(cancel);
-      assert.deepEqual((await invoke(cancel)).trust, cancelled.trust);
-      voided.add(prior.id);
+    const checkCorrections = async () => {
       await checkReleased();
       const now = await entries();
       assert.deepEqual(
@@ -495,6 +489,32 @@ export async function staffAppliedReceipt(
         otherEntries(returned),
         'a financial correction changed stock entries',
       );
+    };
+    for (const [entity, prior] of [
+      [receipt, reopenedReceipt],
+      [bill, reopenedBill],
+    ] as const) {
+      if (issueVia === 'form') {
+        const confirm = await checkStaffVoidReview(
+          f,
+          session,
+          entity,
+          prior.id,
+          prior.revision,
+        );
+        // Neither preview nor the rejected revision may post the correction.
+        await checkCorrections();
+        const submitted = await confirm();
+        voided.add(prior.id);
+        await checkCorrections();
+        await submitted.retry();
+      } else {
+        const cancel = await withdraw(entity, prior.id, prior.revision);
+        const cancelled = await invoke(cancel);
+        assert.deepEqual((await invoke(cancel)).trust, cancelled.trust);
+        voided.add(prior.id);
+      }
+      await checkCorrections();
     }
     const coverage = await f.pool.query(
       `SELECT released_at IS NOT NULL AS released FROM platform.open_item_supplied_lines
