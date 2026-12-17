@@ -274,3 +274,55 @@ export async function checkStaffPostingReview(
     await browser.close();
   }
 }
+
+// Use the same published void flow for outgoing payments and customer refunds.
+// Defer confirmation so each caller can verify its own balances before posting.
+export async function checkStaffVoidReview(
+  f: BrowserStaffFixture,
+  session: Awaited<ReturnType<typeof planningSession>>,
+  type: string,
+  record: string,
+  revision: number,
+) {
+  const confirm = await checkStaffPostingReview(
+    f,
+    session.visit,
+    type,
+    record,
+    revision,
+    'void',
+  );
+  const { pool, tenantId, environmentId } = session;
+  return async () => {
+    const voided = await confirm();
+    const receipts = async () =>
+      (
+        await pool.query(
+          `SELECT invocation_id::text FROM platform.semantic_operation_receipts
+       WHERE tenant_id=$1 AND environment_id=$2 AND action_id=$3 AND idempotency_key=$4
+         AND mutation_result->>'recordId'=$5`,
+          [
+            tenantId,
+            environmentId,
+            'northstar.app:operation.' + type + '_action_void',
+            voided.requestKey,
+            record,
+          ],
+        )
+      ).rows;
+    const firstReceipt = await receipts();
+    assert.equal(firstReceipt.length, 1, 'missing accepted void receipt');
+    assert.ok(firstReceipt[0]!.invocation_id);
+
+    return {
+      async retry() {
+        await voided.retry();
+        assert.deepEqual(
+          await receipts(),
+          firstReceipt,
+          'retry changed the accepted void receipt',
+        );
+      },
+    };
+  };
+}

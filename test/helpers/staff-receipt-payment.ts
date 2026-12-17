@@ -12,6 +12,7 @@ import {
 import { planGrant, type planningSession } from './staff-planning-session.js';
 import {
   checkStaffPostingReview,
+  checkStaffVoidReview,
   enterStaffPayment,
 } from './staff-payment-form.js';
 
@@ -650,13 +651,12 @@ export async function staffReceiptPayment(
   assert.deepEqual(await ledger(), postedBooks, 'retry changed the journal');
 
   // Void this second payment as well, leaving the original bill open.
-  const confirmVoid = await checkStaffPostingReview(
+  const confirmVoid = await checkStaffVoidReview(
     f,
-    session.visit,
+    session,
     paymentType,
     replacement,
     issued.revision,
-    'void',
   );
   assert.deepEqual(await header(paymentType, replacement), issued);
   assert.deepEqual(
@@ -665,24 +665,6 @@ export async function staffReceiptPayment(
     'void preview or changed revision posted',
   );
   const voided = await confirmVoid();
-  const receipts = async () =>
-    (
-      await pool.query(
-        `SELECT invocation_id::text FROM platform.semantic_operation_receipts
-       WHERE tenant_id=$1 AND environment_id=$2 AND action_id=$3 AND idempotency_key=$4
-         AND mutation_result->>'recordId'=$5`,
-        [
-          tenantId,
-          environmentId,
-          ns + 'operation.' + paymentType + '_action_void',
-          voided.requestKey,
-          replacement,
-        ],
-      )
-    ).rows;
-  const firstReceipt = await receipts();
-  assert.equal(firstReceipt.length, 1, 'missing accepted payment void receipt');
-  assert.ok(firstReceipt[0]!.invocation_id);
   const offset = await lines(replacement, 'openItem.void');
   assert.equal(new Set(offset.map((l) => l.entry)).size, 1);
   assert.deepEqual(amounts(offset), amounts(mirror));
@@ -699,11 +681,6 @@ export async function staffReceiptPayment(
     balance: '0',
   });
   await voided.retry();
-  assert.deepEqual(
-    await receipts(),
-    firstReceipt,
-    'retry changed the accepted payment void receipt',
-  );
   assert.deepEqual(
     await ledger(),
     afterVoid,
