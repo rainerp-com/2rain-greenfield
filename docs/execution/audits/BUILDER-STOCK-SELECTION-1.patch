@@ -1,0 +1,562 @@
+diff --git a/packages/postgres-provider/src/published-stock-books-selection.ts b/packages/postgres-provider/src/published-stock-books-selection.ts
+new file mode 100644
+index 000000000..fa9e4a8a9
+--- /dev/null
++++ b/packages/postgres-provider/src/published-stock-books-selection.ts
+@@ -0,0 +1,182 @@
++import type { PoolClient } from 'pg';
++import type { Slot } from '../../customization/src/published-posting-requirements.js';
++import {
++  previewStockBooksChoices,
++  type CandidateBlock,
++  type SlotChoice,
++  type StockBooksChoices,
++  type StockBooksChoicesAsk,
++} from './published-stock-books-choices.js';
++
++/**
++ * BUILDER-STOCK-SELECTION-1: a review of the accounts an owner explicitly
++ * selects for a verified, published stock operation. Internal, read-only,
++ * unmounted. It is only a review: it approves, assigns, enrols, designates
++ * and enables nothing, and a clean review is not readiness.
++ *
++ * Every judgement is against `previewStockBooksChoices` for the same
++ * company, release and operation, read in the caller's transaction; the
++ * caller supplies only slot names and account IDs, never candidate facts.
++ * Selected IDs are compared with that preview and never sent to the
++ * database.
++ * - An open slot ('choose' or 'noEligibleAccount') needs exactly one
++ *   selection of one of its eligible accounts. Nothing is ever defaulted,
++ *   not even a slot's only candidate.
++ * - A slot the mapping already fills ('fixed', 'fixedIncompatible',
++ *   'stale') is immutable: any selection for it is refused.
++ * - An unknown slot, a slot selected twice, one account selected for two
++ *   slots, an account that is not a candidate of the slot's role in this
++ *   company, and a candidate the preview blocks are each refused.
++ * The preview's findings and each slot's state, mapped account, problems,
++ * waitsFor and notChecked pass through unchanged.
++ */
++
++export interface SlotSelection {
++  readonly slot: string;
++  readonly accountId: string;
++}
++
++export interface StockBooksSelectionAsk extends StockBooksChoicesAsk {
++  readonly selections: readonly SlotSelection[];
++}
++
++export type SelectionProblem =
++  | { readonly kind: 'unknownSlot'; readonly slot: string }
++  | { readonly kind: 'slotSelectedTwice'; readonly slot: Slot }
++  | {
++      readonly kind: 'accountSelectedTwice';
++      readonly accountId: string;
++      readonly slots: readonly Slot[];
++    }
++  | { readonly kind: 'missingSelection'; readonly slot: Slot }
++  | {
++      readonly kind: 'slotNotOpen';
++      readonly slot: Slot;
++      readonly state: SlotChoice['state'];
++    }
++  | {
++      readonly kind: 'notCandidate';
++      readonly slot: Slot;
++      readonly accountId: string;
++    }
++  | {
++      readonly kind: 'blockedCandidate';
++      readonly slot: Slot;
++      readonly accountId: string;
++      readonly reasons: readonly CandidateBlock[];
++    };
++
++export interface SlotReview extends Omit<SlotChoice, 'eligible' | 'blocked'> {
++  /** The account the caller selected for this slot, as given, or null. */
++  readonly selected: string | null;
++  readonly verdict: 'fixed' | 'selected' | 'refused' | 'unselected';
++}
++
++export type StockBooksSelectionReview =
++  | Exclude<StockBooksChoices, { kind: 'preview' }>
++  | {
++      readonly kind: 'selectionReview';
++      /** Only a review; nothing was approved, assigned or executed. */
++      readonly reviewOnly: true;
++      readonly operationId: string;
++      readonly releaseId: string;
++      readonly companyId: string;
++      /** True only when every selection is valid and every open slot has
++       * one. Findings, waitsFor and incompatible slots still apply. */
++      readonly selectionsValid: boolean;
++      readonly findings: Extract<
++        StockBooksChoices,
++        { kind: 'preview' }
++      >['findings'];
++      readonly slots: readonly SlotReview[];
++      readonly problems: readonly SelectionProblem[];
++    };
++
++const OPEN: ReadonlySet<SlotChoice['state']> = new Set([
++  'choose',
++  'noEligibleAccount',
++]);
++
++/** Reviews explicit selections against the real preview. Never writes. */
++export async function reviewStockBooksSelection(
++  client: PoolClient,
++  ask: StockBooksSelectionAsk,
++): Promise<StockBooksSelectionReview> {
++  const { selections, ...choicesAsk } = ask;
++  const preview = await previewStockBooksChoices(client, choicesAsk);
++  if (preview.kind !== 'preview') return preview;
++  const problems: SelectionProblem[] = [];
++  const bySlot = new Map<Slot, string>();
++  const slotsOfAccount = new Map<string, Slot[]>();
++  for (const { slot: name, accountId } of selections) {
++    const choice = preview.slots.find((s) => s.slot === name);
++    if (!choice) {
++      problems.push({ kind: 'unknownSlot', slot: name });
++      continue;
++    }
++    const slot = choice.slot;
++    if (bySlot.has(slot)) {
++      problems.push({ kind: 'slotSelectedTwice', slot });
++      continue;
++    }
++    bySlot.set(slot, accountId);
++    slotsOfAccount.set(accountId, [
++      ...(slotsOfAccount.get(accountId) ?? []),
++      slot,
++    ]);
++  }
++  for (const [accountId, named] of slotsOfAccount)
++    if (named.length > 1)
++      problems.push({ kind: 'accountSelectedTwice', accountId, slots: named });
++  const slots = preview.slots.map((choice): SlotReview => {
++    const { eligible, blocked, ...kept } = choice;
++    const selected = bySlot.get(choice.slot) ?? null;
++    const refuse = (problem: SelectionProblem): SlotReview => {
++      problems.push(problem);
++      return { ...kept, selected, verdict: 'refused' };
++    };
++    if (!OPEN.has(choice.state))
++      return selected === null
++        ? { ...kept, selected, verdict: 'fixed' }
++        : refuse({
++            kind: 'slotNotOpen',
++            slot: choice.slot,
++            state: choice.state,
++          });
++    if (selected === null)
++      return refuse({ kind: 'missingSelection', slot: choice.slot });
++    const stopped = blocked.find((b) => b.candidate.accountId === selected);
++    if (stopped)
++      return refuse({
++        kind: 'blockedCandidate',
++        slot: choice.slot,
++        accountId: selected,
++        reasons: stopped.reasons,
++      });
++    if (!eligible.some((c) => c.accountId === selected))
++      return refuse({
++        kind: 'notCandidate',
++        slot: choice.slot,
++        accountId: selected,
++      });
++    return {
++      ...kept,
++      selected,
++      verdict:
++        (slotsOfAccount.get(selected)?.length ?? 0) > 1
++          ? 'refused'
++          : 'selected',
++    };
++  });
++  return {
++    kind: 'selectionReview',
++    reviewOnly: true,
++    operationId: preview.operationId,
++    releaseId: preview.releaseId,
++    companyId: preview.companyId,
++    selectionsValid: problems.length === 0,
++    findings: preview.findings,
++    slots,
++    problems,
++  };
++}
+diff --git a/test/helpers/staff-stock-choices.ts b/test/helpers/staff-stock-choices.ts
+index 424539b96..d09e413d7 100644
+--- a/test/helpers/staff-stock-choices.ts
++++ b/test/helpers/staff-stock-choices.ts
+@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
+ import type { Pool } from 'pg';
+ import { readPublishedStockBooksFacts } from '../../packages/postgres-provider/src/published-stock-books-facts.js';
+ import { previewStockBooksChoices } from '../../packages/postgres-provider/src/published-stock-books-choices.js';
++import { reviewStockBooksSelection } from '../../packages/postgres-provider/src/published-stock-books-selection.js';
+ 
+ const ROLE = 'northstar.ledger:role.';
+ 
+@@ -169,11 +170,74 @@ export async function checkStockChoices(
+           );
+         }
+       }
++      // BUILDER-STOCK-SELECTION-1: the owner's explicit selections reviewed
++      // against this same preview. A review only: it assigns nothing (the
++      // mapping check below), defaults nothing and keeps each slot's state.
++      const review = (selections: { slot: string; accountId: string }[]) =>
++        reviewStockBooksSelection(db, {
++          companyId: company,
++          releaseId: release,
++          operationId,
++          selections,
++        });
++      const mineFor = (roleId: string) => owned[roleId.slice(ROLE.length)]!;
++      const explicit = choices.slots.map((slot) => ({
++        slot: slot.slot,
++        accountId: mineFor(slot.roleId),
++      }));
++      const kept = (r: Awaited<ReturnType<typeof review>>) => {
++        assert.ok(r.kind === 'selectionReview', operationId + ' ' + r.kind);
++        assert.equal(r.reviewOnly, true);
++        assert.deepEqual(
++          r.slots.map((s) => [s.slot, s.state, s.accountId, s.waitsFor]),
++          choices.slots.map((s) => [s.slot, s.state, s.accountId, s.waitsFor]),
++          stage + ': ' + operationId + ' review changed a slot',
++        );
++        return r;
++      };
++      const chosen = kept(await review(explicit));
++      const none = kept(await review([]));
++      if (stage === 'unassigned') {
++        assert.deepEqual(
++          [chosen.selectionsValid, chosen.slots.map((s) => s.verdict)],
++          [true, choices.slots.map(() => 'selected')],
++          operationId + ': the owner selections were not reviewed as valid',
++        );
++        assert.deepEqual(
++          [none.selectionsValid, none.problems],
++          [
++            false,
++            choices.slots.map((s) => ({
++              kind: 'missingSelection',
++              slot: s.slot,
++            })),
++          ],
++          operationId + ': an only candidate was chosen for the owner',
++        );
++      } else {
++        assert.deepEqual(
++          [none.selectionsValid, none.slots.map((s) => s.verdict)],
++          [true, choices.slots.map(() => 'fixed')],
++          operationId + ': an assigned slot did not stay fixed',
++        );
++        assert.deepEqual(
++          [chosen.selectionsValid, chosen.problems],
++          [
++            false,
++            choices.slots.map((s) => ({
++              kind: 'slotNotOpen',
++              slot: s.slot,
++              state: 'fixed',
++            })),
++          ],
++          operationId + ': a selection was accepted for an assigned slot',
++        );
++      }
+     }
+     assert.deepEqual(
+       await mapping(),
+       before,
+-      stage + ': a preview changed the stock mapping',
++      stage + ': a preview or review changed the stock mapping',
+     );
+     if (stage === 'assigned')
+       assert.deepEqual(
+diff --git a/test/unit/published-stock-books-selection.test.ts b/test/unit/published-stock-books-selection.test.ts
+new file mode 100644
+index 000000000..7f524020e
+--- /dev/null
++++ b/test/unit/published-stock-books-selection.test.ts
+@@ -0,0 +1,280 @@
++/**
++ * BUILDER-STOCK-SELECTION-1: a review of an owner's explicit account
++ * selections for a published stock operation, judged against the real
++ * `previewStockBooksChoices` (run here over a fake client that answers its
++ * three reads). Only a review: nothing is defaulted, assigned or written.
++ */
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import type { PoolClient } from 'pg';
++import { STOCK_BOOKS_FACTS_SQL } from '../../packages/postgres-provider/src/published-stock-books-facts.js';
++import {
++  STOCK_BOOKS_CANDIDATES_SQL,
++  STOCK_BOOKS_CATALOG_SQL,
++} from '../../packages/postgres-provider/src/published-stock-books-choices.js';
++import { reviewStockBooksSelection } from '../../packages/postgres-provider/src/published-stock-books-selection.js';
++
++const COMPANY = '00000000-0000-4000-8000-0000000000c1';
++const RELEASE = '00000000-0000-4000-8000-0000000000a1';
++const ASSET = '00000000-0000-4000-8000-000000000001';
++const CLEARING = '00000000-0000-4000-8000-000000000002';
++const SPENT = '00000000-0000-4000-8000-000000000004';
++const role = (name: string) => 'northstar.ledger:role.' + name;
++const RECEIPT = 'northstar.app:operation.custom_arrivals_action_receive_stock';
++
++const receipt = {
++  operationId: RECEIPT,
++  lifecycle: 'active',
++  documentPosting: {
++    bindingVersion: 'documentStock/v5',
++    engine: 'northstar.inventory:capability.posting',
++    header: { entity: 'northstar.app:entity.custom_arrivals' },
++    lines: { relation: 'northstar.app:relation.custom_arrivals_lines_parent' },
++    state: {
++      field: 'northstar.app:field.custom_arrivals_state',
++      from: 'northstar.app:state.custom_arrivals_ready',
++      to: 'northstar.app:state.custom_arrivals_received',
++    },
++    roles: {
++      effectiveAt: 'northstar.app:field.custom_arrivals_received_at',
++      quantity: 'northstar.app:field.custom_arrivals_lines_arrived',
++      unit: 'northstar.app:field.custom_arrivals_lines_unit',
++      item: 'northstar.app:relation.custom_arrivals_lines_product',
++      location: 'northstar.app:relation.custom_arrivals_location',
++      costObject: 'northstar.app:relation.custom_arrivals_source',
++      unitCost: 'northstar.app:field.custom_arrivals_lines_unit_cost',
++      currency: 'northstar.app:field.custom_arrivals_currency',
++    },
++    options: {},
++    effect: 'receive',
++    costing: 'actual',
++  },
++};
++
++const candidate = (id: string, kind: string, over = {}) => ({
++  accountId: id,
++  companyId: COMPANY,
++  roleId: role(kind),
++  accountCode: kind === 'inventory_asset' ? '1200' : '2100',
++  label: kind,
++  origin: false,
++  unbalanced: false,
++  live: false,
++  ...over,
++});
++
++/** The company's stored mapping (unenrolled unless `enrolled`) and its
++ * active candidate rows, served to the real preview's own SQL. */
++function database(enrolled: boolean, candidates: unknown[]) {
++  const asked: { sql: string; values: unknown[] }[] = [];
++  const facts = {
++    scoped: true,
++    enrolment: enrolled
++      ? { assetAccountId: ASSET, clearingAccountId: CLEARING }
++      : null,
++    cost_account: null,
++    routes: [],
++    accounts: enrolled
++      ? [
++          {
++            companyId: COMPANY,
++            accountId: ASSET,
++            kindRoleId: role('inventory_asset'),
++            active: true,
++          },
++          {
++            companyId: COMPANY,
++            accountId: CLEARING,
++            kindRoleId: role('accrued_liability'),
++            active: true,
++          },
++        ]
++      : [],
++    currencies: ['CAD'],
++  };
++  const client = {
++    query: (sql: string, values: unknown[]) => {
++      asked.push({ sql, values });
++      if (sql === STOCK_BOOKS_FACTS_SQL)
++        return Promise.resolve({ rows: [facts] });
++      if (sql === STOCK_BOOKS_CATALOG_SQL)
++        return Promise.resolve({ rows: [{ operations: [receipt] }] });
++      if (sql === STOCK_BOOKS_CANDIDATES_SQL)
++        return Promise.resolve({ rows: candidates });
++      return Promise.reject(new Error('unexpected query'));
++    },
++  } as unknown as PoolClient;
++  return { asked, client };
++}
++
++const ask = (selections: { slot: string; accountId: string }[]) => ({
++  companyId: COMPANY,
++  releaseId: RELEASE,
++  operationId: RECEIPT,
++  selections,
++});
++
++const OPEN = [
++  candidate(ASSET, 'inventory_asset'),
++  candidate(CLEARING, 'accrued_liability'),
++];
++
++test('explicit eligible selections are valid, and the review only reads', async () => {
++  const db = database(false, OPEN);
++  const review = await reviewStockBooksSelection(
++    db.client,
++    ask([
++      { slot: 'inventoryAsset', accountId: ASSET },
++      { slot: 'receiptClearing', accountId: CLEARING },
++    ]),
++  );
++  assert.ok(review.kind === 'selectionReview', JSON.stringify(review));
++  assert.deepEqual(
++    [review.reviewOnly, review.selectionsValid, review.problems],
++    [true, true, []],
++  );
++  assert.deepEqual(
++    review.slots.map((s) => [
++      s.slot,
++      s.state,
++      s.accountId,
++      s.selected,
++      s.verdict,
++    ]),
++    [
++      ['inventoryAsset', 'choose', null, ASSET, 'selected'],
++      ['receiptClearing', 'choose', null, CLEARING, 'selected'],
++    ],
++    'the review changed a slot or its mapping',
++  );
++  // The preview's own reads only; a selected ID never reaches the database.
++  assert.deepEqual(
++    db.asked.map((a) => a.sql),
++    [
++      STOCK_BOOKS_FACTS_SQL,
++      STOCK_BOOKS_CATALOG_SQL,
++      STOCK_BOOKS_CANDIDATES_SQL,
++    ],
++  );
++  assert.ok(
++    db.asked.every((a) => a.values.every((v) => v !== ASSET && v !== CLEARING)),
++    'a selection was sent to the database',
++  );
++  assert.ok(
++    review.slots.every((s) => s.notChecked.length > 0),
++    'the enrolment preconditions were dropped',
++  );
++});
++
++test('an only candidate is never chosen for the owner', async () => {
++  const review = await reviewStockBooksSelection(
++    database(false, OPEN).client,
++    ask([]),
++  );
++  assert.ok(review.kind === 'selectionReview');
++  assert.equal(review.selectionsValid, false);
++  assert.deepEqual(review.problems, [
++    { kind: 'missingSelection', slot: 'inventoryAsset' },
++    { kind: 'missingSelection', slot: 'receiptClearing' },
++  ]);
++  assert.ok(
++    review.slots.every((s) => s.selected === null && s.accountId === null),
++  );
++});
++
++test('unknown, repeated, wrong-role and conflicting selections are refused', async () => {
++  const review = await reviewStockBooksSelection(
++    database(false, OPEN).client,
++    ask([
++      { slot: 'costOfSales', accountId: ASSET },
++      { slot: 'bank', accountId: ASSET },
++      { slot: 'inventoryAsset', accountId: CLEARING },
++      { slot: 'inventoryAsset', accountId: ASSET },
++      { slot: 'receiptClearing', accountId: CLEARING },
++    ]),
++  );
++  assert.ok(review.kind === 'selectionReview');
++  assert.equal(review.selectionsValid, false);
++  assert.deepEqual(review.problems, [
++    // The receipt needs no cost of sales: that slot is unknown here.
++    { kind: 'unknownSlot', slot: 'costOfSales' },
++    { kind: 'unknownSlot', slot: 'bank' },
++    { kind: 'slotSelectedTwice', slot: 'inventoryAsset' },
++    {
++      kind: 'accountSelectedTwice',
++      accountId: CLEARING,
++      slots: ['inventoryAsset', 'receiptClearing'],
++    },
++    // A clearing account is not an inventory asset candidate.
++    { kind: 'notCandidate', slot: 'inventoryAsset', accountId: CLEARING },
++  ]);
++  assert.deepEqual(
++    review.slots.map((s) => s.verdict),
++    ['refused', 'refused'],
++  );
++});
++
++test('a blocked or absent account is refused with its reason', async () => {
++  const review = await reviewStockBooksSelection(
++    database(false, [
++      candidate(ASSET, 'inventory_asset', { origin: true }),
++      candidate(CLEARING, 'accrued_liability'),
++    ]).client,
++    ask([
++      { slot: 'inventoryAsset', accountId: ASSET },
++      { slot: 'receiptClearing', accountId: SPENT },
++    ]),
++  );
++  assert.ok(review.kind === 'selectionReview');
++  assert.deepEqual(review.problems, [
++    {
++      kind: 'blockedCandidate',
++      slot: 'inventoryAsset',
++      accountId: ASSET,
++      reasons: ['originAccount'],
++    },
++    { kind: 'notCandidate', slot: 'receiptClearing', accountId: SPENT },
++  ]);
++});
++
++test('an assigned slot is immutable, and with no selection stays fixed', async () => {
++  const fixed = await reviewStockBooksSelection(
++    database(true, []).client,
++    ask([]),
++  );
++  assert.ok(fixed.kind === 'selectionReview');
++  assert.deepEqual(
++    [
++      fixed.selectionsValid,
++      fixed.slots.map((s) => [s.state, s.accountId, s.verdict]),
++    ],
++    [
++      true,
++      [
++        ['fixed', ASSET, 'fixed'],
++        ['fixed', CLEARING, 'fixed'],
++      ],
++    ],
++  );
++  const replaced = await reviewStockBooksSelection(
++    database(true, []).client,
++    ask([{ slot: 'inventoryAsset', accountId: SPENT }]),
++  );
++  assert.ok(replaced.kind === 'selectionReview');
++  assert.deepEqual(replaced.problems, [
++    { kind: 'slotNotOpen', slot: 'inventoryAsset', state: 'fixed' },
++  ]);
++  assert.deepEqual(
++    replaced.slots.map((s) => s.accountId),
++    [ASSET, CLEARING],
++    'a selection replaced an assignment',
++  );
++});
++
++test('an unsupported operation is passed through, never reviewed', async () => {
++  const review = await reviewStockBooksSelection(database(false, OPEN).client, {
++    ...ask([{ slot: 'inventoryAsset', accountId: ASSET }]),
++    operationId: 'northstar.app:operation.not_published',
++  });
++  assert.notEqual(review.kind, 'selectionReview');
++});
