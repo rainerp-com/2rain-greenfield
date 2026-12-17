@@ -1,7 +1,3 @@
-import {
-  coversParty,
-  openBalanceRows,
-} from '../../apps/web/src/open-balances.js';
 /**
  * ACCT-DOC-CORE: the declared issue-with-application and the declared stock
  * line, on the tenant-named fixture (fee notes, receipts; no first-party name).
@@ -31,6 +27,8 @@ import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres
 import type { RegisteredCapabilityOperationAuthorizationRequest } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { projectionPayload } from '../compiler/helpers.js';
 import {
+  coversParty,
+  openBalanceRows,
   renderTargetIssueSourceChoice,
   targetIssueSourceChoices,
 } from '../../apps/web/src/surface-runtime.js';
