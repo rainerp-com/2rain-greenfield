@@ -314,9 +314,35 @@ function queryDeclaration(query: RegisteredSemanticQueryDefinition): string {
   return `query(id: ${JSON.stringify(query.queryId)}, input: ${objectType(keys)}): ${result};`;
 }
 
-function operationInputDeclaration(
+// Discovery is optional. Never offer a workflow action whose complete input
+// the SDK cannot express. Explicit workflow grants still use the strict
+// declaration path below, including the check for unsupported arguments.
+export function workflowDraftOperationIds(
+  catalog: readonly RegisteredOperationDefinition[],
+): string[] {
+  const ids: string[] = [];
+  for (const op of catalog) {
+    if (
+      op.lifecycle !== 'active' ||
+      op.tier !== 'o0' ||
+      !op.inputContract ||
+      !/:operation\.custom_/u.test(op.operationId)
+    )
+      continue;
+    const declarations = operationArgumentDeclarations(op);
+    if (
+      !op.inputContract.closedArgumentKeys.every((key) => declarations.has(key))
+    )
+      continue;
+    ids.push(op.operationId);
+    if (ids.length === 64) break;
+  }
+  return ids;
+}
+
+function operationArgumentDeclarations(
   operation: RegisteredOperationDefinition,
-): string {
+) {
   const contract = operation.inputContract!;
   const fields = contract.fields.map((field) => {
     const type = field.enumOptionIds.length
@@ -328,7 +354,7 @@ function operationInputDeclaration(
     ({ relationId, required }) =>
       `${JSON.stringify(relationId)}${required ? '' : '?'}: string`,
   );
-  const declarations = new Map([
+  return new Map([
     ['recordId', 'recordId: string'],
     ['expectedRevision', 'expectedRevision: number'],
     ['legalEntityId', 'legalEntityId: string'],
@@ -339,6 +365,13 @@ function operationInputDeclaration(
       `relations${contract.relationInputs.some(({ required }) => required) ? '' : '?'}: ${objectType(relations)}`,
     ],
   ]);
+}
+
+function operationInputDeclaration(
+  operation: RegisteredOperationDefinition,
+): string {
+  const contract = operation.inputContract!;
+  const declarations = operationArgumentDeclarations(operation);
   const keys = contract.closedArgumentKeys.map((key) => {
     const declaration = declarations.get(key);
     if (!declaration)
