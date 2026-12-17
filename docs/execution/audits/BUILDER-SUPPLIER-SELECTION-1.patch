@@ -1,0 +1,565 @@
+diff --git a/packages/customization/src/ai-draft-kinds.ts b/packages/customization/src/ai-draft-kinds.ts
+index 994fb32da..4d50306e6 100644
+--- a/packages/customization/src/ai-draft-kinds.ts
++++ b/packages/customization/src/ai-draft-kinds.ts
+@@ -974,6 +974,37 @@ export const CHANGE_SET_SELECTIONS = {
+     guidance:
+       'To refund a customer their available credit in cash, draft {kind: "changeSet", selection: {kind: "customerCreditRefund", credit, label, applicationLabel, prefix}} with no patches: credit is a listed refundable customer credit ID, label names the new refund record type, applicationLabel the record type that applies the credit to it, prefix its number prefix. Issuing a refund debits the customer’s receivable and credits cash; nothing is paid by drafting it. Never void a payment to refund it.',
+   },
++  supplierSettlement: {
++    choices: (targets: {
++      supplierSettlements?: readonly { target: string }[];
++    }) => (targets.supplierSettlements ?? []).map((choice) => choice.target),
++    input: (suppliers: readonly [string, ...string[]]) =>
++      z.strictObject({
++        kind: z.literal('supplierSettlement'),
++        target: z
++          .enum(suppliers)
++          .meta({ description: 'A listed supplier record type ID' }),
++        label: name.meta({ description: 'The new supplier bill record type' }),
++        prefix: z
++          .string()
++          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
++          .meta({ description: 'Bill number prefix in capitals, such as SB' }),
++        paymentLabel: name.meta({
++          description: 'The new supplier payment record type',
++        }),
++        paymentPrefix: z
++          .string()
++          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
++          .meta({
++            description: 'Payment number prefix in capitals, unlike the bill',
++          }),
++        applicationLabel: name.meta({
++          description: 'The new record type applying a payment to a bill',
++        }),
++      }),
++    guidance:
++      'To set up supplier bills and payments, draft {kind: "changeSet", selection: {kind: "supplierSettlement", target, label, prefix, paymentLabel, paymentPrefix, applicationLabel}} with no patches: target is a listed supplier record type ID, label and prefix name the bill type and its number prefix, paymentLabel and paymentPrefix the payment type, applicationLabel the type that applies a payment to a bill. A bill credits the payable and a payment debits it; nothing is posted by drafting it, and no order, receipt or stock is inferred.',
++  },
+ } as const;
+ export type ChangeSetSelectionKind = keyof typeof CHANGE_SET_SELECTIONS;
+ export const CHANGE_SET_SELECTION_KINDS = Object.freeze(
+@@ -982,6 +1013,7 @@ export const CHANGE_SET_SELECTION_KINDS = Object.freeze(
+ /** The selection kinds with at least one listed choice in these targets. */
+ export function offeredChangeSetSelections(targets: {
+   customerCreditRefunds?: readonly { credit: string }[];
++  supplierSettlements?: readonly { target: string }[];
+ }): Readonly<
+   Partial<Record<ChangeSetSelectionKind, readonly [string, ...string[]]>>
+ > {
+diff --git a/packages/customization/src/ai-draft.ts b/packages/customization/src/ai-draft.ts
+index 6ffa7370b..92814c9cc 100644
+--- a/packages/customization/src/ai-draft.ts
++++ b/packages/customization/src/ai-draft.ts
+@@ -63,6 +63,11 @@ import {
+ import { canonicalAuthoredProjection } from '@north-star/canonical-model';
+ import { catalogDefinition } from './document-generation-draft.js';
+ import { customerCreditRefundPreview } from './customer-credit-refund.js';
++import {
++  draftSupplierSettlement,
++  staffLineReferenceTargets,
++} from './linked-document-draft.js';
++import { distinctStaffReferences } from '../../canonical-model/src/record-members.js';
+ import type { StaffLineReference } from '../../canonical-model/src/record-members.js';
+ import {
+   ADD_LINK_LATER_CAPABILITY,
+@@ -266,6 +271,14 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
+           ),
+         ]
+       : []),
++    ...(targets.supplierSettlements?.length
++      ? [
++          'Supplier record types a bill and payment can be linked to (changeSet selection supplierSettlement; target is the ID):',
++          ...targets.supplierSettlements.map((choice) =>
++            JSON.stringify({ target: choice.target, label: choice.label }),
++          ),
++        ]
++      : []),
+     ...(targets.customerLinkTargets?.length
+       ? [
+           'Published customer update choices',
+@@ -868,6 +881,14 @@ export interface DraftingOptions<T> {
+    * this author; absent, no refund selection is offered or accepted.
+    */
+   readonly refundReadable?: readonly StaffLineReference[];
++  /**
++   * BUILDER-SUPPLIER-SELECTION-1: the record types the signed-in author can
++   * read now, filled only by the trusted provider, as for the manual supplier
++   * settlement. With `definition`, the drafter offers the supplier settlement
++   * selection over the active supplier types in this list; absent, none is
++   * offered or accepted.
++   */
++  readonly supplierReadable?: readonly StaffLineReference[];
+   readonly signal?: AbortSignal;
+ }
+ 
+@@ -929,14 +950,56 @@ function withRefundChoices<T>(
+   targets: CustomizationTargets,
+   options: DraftingOptions<T>,
+ ): CustomizationTargets {
+-  const { customerCreditRefunds: _ignored, ...rest } = targets;
++  const {
++    customerCreditRefunds: _ignored,
++    supplierSettlements: _planted,
++    ...rest
++  } = targets;
+   void _ignored;
+-  if (!options.definition || !options.refundReadable) return rest;
++  void _planted;
++  const suppliers =
++    options.definition && options.supplierReadable
++      ? supplierSettlementChoices(options.definition, options.supplierReadable)
++      : [];
++  const withSuppliers = suppliers.length
++    ? { ...rest, supplierSettlements: suppliers }
++    : rest;
++  if (!options.definition || !options.refundReadable) return withSuppliers;
+   const choices = customerCreditRefundPreview(
+     options.definition,
+     options.refundReadable,
+   ).choices;
+-  return choices.length ? { ...rest, customerCreditRefunds: choices } : rest;
++  return choices.length
++    ? { ...withSuppliers, customerCreditRefunds: choices }
++    : withSuppliers;
++}
++
++/**
++ * BUILDER-SUPPLIER-SELECTION-1: the active supplier record types the manual
++ * Builder offers (staffLineReferenceTargets) that the provider lists as
++ * readable for this author. Names come from the definition, never the
++ * caller; an ambiguous or unsafe name is left out, and the rest are shown
++ * without control or format characters.
++ */
++function supplierSettlementChoices(
++  definition: Readonly<Record<string, unknown>>,
++  readable: readonly StaffLineReference[],
++): StaffLineReference[] {
++  const allowed = new Set(readable.map((r) => r.target));
++  return distinctStaffReferences(
++    staffLineReferenceTargets(
++      canonicalAuthoredProjection(catalogDefinition(definition)),
++    )
++      .filter((t) => allowed.has(t.target))
++      .map(({ target, label }) => ({ target, label })),
++  ).flatMap(({ target, label }) => {
++    const shown = label
++      .replace(/[\p{Cc}\p{Cf}]/gu, '')
++      .normalize('NFC')
++      .replace(/\s+/gu, ' ')
++      .trim();
++    return shown ? [{ target, label: shown }] : [];
++  });
+ }
+ 
+ /**
+@@ -1031,6 +1094,11 @@ export function kindChoiceSystemPrompt(
+           'A cash refund of a customer credit is drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for it.',
+         ]
+       : []),
++    ...(targets.supplierSettlements?.length
++      ? [
++          'Supplier bills, payments and their application are drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for them.',
++        ]
++      : []),
+     `Record types today: ${targets.recordTypes.map((entity) => entity.label).join(', ') || '(none)'}.`,
+   ].join('\n');
+ }
+@@ -1287,6 +1355,7 @@ async function draftWithKinds<T>(
+     definition: options.definition,
+     consentFloors: new Map(),
+     refundReadable: options.refundReadable,
++    supplierReadable: options.supplierReadable,
+   };
+   const calls = 1 + (options.maximumRepairs ?? MAXIMUM_DRAFT_REPAIRS);
+   const conversation: DraftingConversationEntry[] = [{ role: 'user', text }];
+@@ -1409,6 +1478,8 @@ interface DraftContext {
+   readonly consentFloors?: Map<string, number | null>;
+   /** BUILDER-REFUND-CHOICE-1: DraftingOptions.refundReadable. */
+   readonly refundReadable?: readonly StaffLineReference[] | undefined;
++  /** BUILDER-SUPPLIER-SELECTION-1: DraftingOptions.supplierReadable. */
++  readonly supplierReadable?: readonly StaffLineReference[] | undefined;
+ }
+ 
+ /**
+@@ -2171,6 +2242,65 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
+         }
+       : invalid('selection: the refund does not parse.');
+   },
++  supplierSettlement(selection, context, invalid) {
++    if (!context.definition || !context.supplierReadable)
++      return invalid(
++        'selection: no supplier settlement can be set up here; draft another change or report unsupported.',
++      );
++    const keys = Object.keys(selection).sort().join();
++    const {
++      target,
++      label,
++      prefix,
++      paymentLabel,
++      paymentPrefix,
++      applicationLabel,
++    } = selection;
++    if (
++      keys !==
++        'applicationLabel,kind,label,paymentLabel,paymentPrefix,prefix,target' ||
++      ![
++        target,
++        label,
++        prefix,
++        paymentLabel,
++        paymentPrefix,
++        applicationLabel,
++      ].every((value) => typeof value === 'string')
++    )
++      return invalid(
++        'selection: a supplier settlement has exactly kind, target, label, prefix, paymentLabel, paymentPrefix and applicationLabel, each text.',
++      );
++    if (
++      !supplierSettlementChoices(
++        context.definition,
++        context.supplierReadable,
++      ).some((choice) => choice.target === target)
++    )
++      return invalid(
++        'selection: target is not a supplier type you can use; choose a listed one.',
++      );
++    // As the manual Builder: its own builder over the editable definition.
++    const change = draftSupplierSettlement(
++      canonicalAuthoredProjection(catalogDefinition(context.definition)),
++      label as string,
++      {
++        target: target as string,
++        prefix: prefix as string,
++        paymentLabel: paymentLabel as string,
++        paymentPrefix: paymentPrefix as string,
++        applicationLabel: applicationLabel as string,
++      },
++    );
++    if (!change)
++      return invalid(
++        'selection: use three different names of at most 80 characters and two different number prefixes in capitals.',
++      );
++    const parsed = parseCustomizationPatch(change);
++    return parsed.status === 'parsed'
++      ? { status: 'parsed', patch: parsed.patch, guided: 'supplierSettlement' }
++      : invalid('selection: the supplier settlement does not parse.');
++  },
+ };
+ 
+ function readToolInput(
+diff --git a/packages/customization/src/targets.ts b/packages/customization/src/targets.ts
+index d53fd06f4..9c6244263 100644
+--- a/packages/customization/src/targets.ts
++++ b/packages/customization/src/targets.ts
+@@ -200,6 +200,16 @@ export interface CustomizationTargets {
+    * built from the definition alone.
+    */
+   readonly customerCreditRefunds?: readonly CustomerCreditChoice[];
++  /**
++   * BUILDER-SUPPLIER-SELECTION-1: supplier record types the signed-in author
++   * may link a bill and payment to, recomputed by the drafter from the live
++   * definition and the trusted caller's readable list
++   * (DraftingOptions.supplierReadable); never taken from the caller.
++   */
++  readonly supplierSettlements?: readonly {
++    readonly target: string;
++    readonly label: string;
++  }[];
+   /** SIGN-SLOT-CUSTOMIZE S3 (§5.1): record types a new signature slot can be signed on. */
+   readonly signatureTargets?: readonly SignatureTarget[];
+   /** S3 (§5.2, §5.5): active signature slots, for Change consent wording. */
+diff --git a/test/unit/customer-credit-refund-parity.test.ts b/test/unit/customer-credit-refund-parity.test.ts
+index a180d2e22..cd5c296af 100644
+--- a/test/unit/customer-credit-refund-parity.test.ts
++++ b/test/unit/customer-credit-refund-parity.test.ts
+@@ -28,6 +28,7 @@ import {
+   DRAFT_CUSTOMIZATION_TOOL,
+   draftCustomerReceipt,
+   draftLinkedDocument,
++  draftSupplierSettlement,
+   draftPatchFromRequest,
+   parseCustomizationPatch,
+   pinCompiledPostings,
+@@ -374,3 +375,280 @@ test('a raw change set drafts as before beside the refund selection', async () =
+   assert.ok('status' in plain && plain.status === 'parsed');
+   assert.deepEqual(await draft(readable), plain);
+ });
++
++/**
++ * BUILDER-SUPPLIER-SELECTION-1: the supplier bill, payment and application,
++ * through the manual builder (draftSupplierSettlement) and the drafter's
++ * typed selection, over the same release and the same readable list.
++ */
++const location = ns + 'entity.location';
++type References = readonly {
++  readonly target: string;
++  readonly label: string;
++}[];
++const supplierIntent = (target: string) => ({
++  target,
++  label: 'Supplier bill',
++  prefix: 'SB',
++  paymentLabel: 'Supplier payment',
++  paymentPrefix: 'SP',
++  applicationLabel: 'Bill allocation',
++});
++const supplier = (target: string, extra: Json = {}) => ({
++  kind: 'changeSet',
++  selection: {
++    kind: 'supplierSettlement',
++    ...supplierIntent(target),
++    ...extra,
++  },
++});
++async function supplierDraft(
++  draft: unknown,
++  options: {
++    supplierReadable?: References;
++    refundReadable?: References;
++    given?: typeof targets;
++  } = {},
++) {
++  const seen: Request[] = [];
++  const answers = [
++    {
++      name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
++      input: { kinds: ['declareOpenItem', 'declareOpenItemApplication'] },
++    },
++    { name: DRAFT_CUSTOMIZATION_TOOL, input: draft },
++  ];
++  const model: DraftingModel = {
++    modelId: 'supplier-choice',
++    next(request) {
++      seen.push(request);
++      const answer = answers[seen.length - 1];
++      return Promise.resolve({
++        text: answer ? '' : 'no tool',
++        toolCalls: answer ? [{ id: `s${String(seen.length)}`, ...answer }] : [],
++      });
++    },
++  };
++  const result = await draftPatchFromRequest(
++    model,
++    'Set up supplier bills and payments',
++    options.given ?? targets,
++    {
++      definition: normalizeApplicationPackage(base) as unknown as Json,
++      maximumRepairs: 0,
++      ...(options.supplierReadable && {
++        supplierReadable: options.supplierReadable,
++      }),
++      ...(options.refundReadable && { refundReadable: options.refundReadable }),
++    },
++  );
++  return { result, seen };
++}
++/** Each offered selection kind with its listed IDs and keys. */
++function offeredSelections(request: Request) {
++  const selection = (
++    request.tools[0]!.inputSchema.properties as Record<string, Json>
++  ).selection as Json | undefined;
++  if (!selection) return {};
++  const variants = (selection.oneOf ?? selection.anyOf ?? [selection]) as {
++    properties: Record<string, Json>;
++    required: string[];
++  }[];
++  return Object.fromEntries(
++    variants.map((v) => {
++      const kind = String(v.properties.kind!.const);
++      const listed = (v.properties.target ?? v.properties.credit)!
++        .enum as string[];
++      return [
++        kind,
++        {
++          ids: listed.toSorted(),
++          keys: Object.keys(v.properties).toSorted(),
++          required: v.required.toSorted(),
++        },
++      ];
++    }),
++  );
++}
++const manualSupplier = (target: string) => {
++  const change = draftSupplierSettlement(
++    base,
++    'Supplier bill',
++    supplierIntent(target),
++  );
++  assert.ok(change, 'no manual supplier settlement for ' + target);
++  return recorded(change);
++};
++const supplierKeys = [
++  'applicationLabel',
++  'kind',
++  'label',
++  'paymentLabel',
++  'paymentPrefix',
++  'prefix',
++  'target',
++];
++
++test('the drafter offers the supplier selection over the readable active supplier types only', async () => {
++  const stale = {
++    target: ns + 'entity.custom_retired_supplier',
++    label: 'Retired',
++  };
++  const { seen } = await supplierDraft(supplier(party), {
++    supplierReadable: [
++      ...withoutReceipt.filter((t) => t.target !== location),
++      stale,
++    ],
++  });
++  const offered = offeredSelections(seen[1]!);
++  assert.deepEqual(Object.keys(offered), ['supplierSettlement']);
++  assert.deepEqual(offered.supplierSettlement!.keys, supplierKeys);
++  assert.deepEqual(offered.supplierSettlement!.required, supplierKeys);
++  const ids = offered.supplierSettlement!.ids;
++  assert.ok(ids.includes(party) && !ids.includes(location), ids.join());
++  assert.ok(!ids.includes(stale.target), 'parity: a stale type was offered');
++  assert.ok(!ids.includes(receipt), 'parity: an unreadable type was offered');
++  const active = new Set<string>(
++    staffLineReferenceTargets(base).map((t) => t.target),
++  );
++  assert.ok(ids.every((id) => active.has(id)));
++  assert.match(
++    seen[0]!.system,
++    /Supplier bills, payments and their application/u,
++  );
++  assert.ok(
++    seen[1]!.system.includes(JSON.stringify({ target: party, label: 'Party' })),
++  );
++
++  // Names come from the definition, never the provider's list.
++  const renamed = (
++    await supplierDraft(supplier(party), {
++      supplierReadable: [{ target: party, label: 'Evil\u202e name' }],
++    })
++  ).seen;
++  assert.ok(
++    renamed[1]!.system.includes(
++      JSON.stringify({ target: party, label: 'Party' }),
++    ),
++  );
++  assert.ok(!renamed[1]!.system.includes('Evil'));
++
++  // Without the provider's list nothing is offered, even if planted.
++  const planted = {
++    ...targets,
++    supplierSettlements: [{ target: party, label: 'Party' }],
++  };
++  const absent = await supplierDraft(supplier(party), { given: planted });
++  assert.deepEqual(offeredSelections(absent.seen[1]!), {});
++  assert.doesNotMatch(
++    absent.seen[1]!.tools[0]!.description,
++    /supplierSettlement/u,
++  );
++  assert.match(
++    issues(absent.result),
++    /no supplier settlement can be set up here/u,
++  );
++});
++
++test('a supplier selection drafts exactly the manual change, for party and another supplier type', async () => {
++  const drafted = new Map<string, CustomizationPatch>();
++  for (const target of [party, location]) {
++    const { result } = await supplierDraft(supplier(target), {
++      supplierReadable: readable,
++    });
++    const ai = preparePatchForRecording(parsedPatch(result));
++    assert.deepEqual(
++      ai,
++      manualSupplier(target),
++      'parity: another change for ' + target,
++    );
++    assert.ok(
++      applied(base, ai).status === 'applied',
++      'the drafted change does not apply',
++    );
++    drafted.set(target, ai);
++  }
++  assert.deepEqual(
++    JSON.parse(
++      JSON.stringify(drafted.get(party)).replaceAll(party, location),
++    ) as unknown,
++    drafted.get(location),
++    'parity: only the supplier type should differ',
++  );
++});
++
++test('the drafter refuses missing, stale, altered or mixed supplier selections', async () => {
++  const refused = async (
++    draft: unknown,
++    supplierReadable: References | undefined = readable,
++  ) =>
++    issues(
++      (await supplierDraft(draft, supplierReadable ? { supplierReadable } : {}))
++        .result,
++    );
++  assert.match(
++    await refused(supplier(ns + 'entity.custom_retired_supplier')),
++    /not a supplier type you can use/u,
++  );
++  assert.match(
++    await refused(
++      supplier(location),
++      withoutReceipt.filter((t) => t.target !== location),
++    ),
++    /not a supplier type you can use/u,
++  );
++  assert.match(
++    issues((await supplierDraft(supplier(party))).result),
++    /no supplier settlement can be set up here/u,
++  );
++  assert.match(
++    await refused(supplier(party, { paymentPrefix: 'SB' })),
++    /two different number prefixes/u,
++  );
++  assert.match(
++    await refused(supplier(party, { prefix: 'sb' })),
++    /number prefixes in capitals/u,
++  );
++  assert.match(
++    await refused(supplier(party, { stock: 'receive' })),
++    /exactly kind, target/u,
++  );
++  const { applicationLabel: _dropped, ...short } = supplier(party).selection;
++  void _dropped;
++  assert.match(
++    await refused({ kind: 'changeSet', selection: short }),
++    /exactly kind, target/u,
++  );
++  assert.match(
++    await refused({
++      ...supplier(party),
++      patches: [{ kind: 'declareOpenItem' }],
++    }),
++    /only kind and selection/u,
++  );
++});
++
++test('refund and supplier selections are offered together and each drafts its own change', async () => {
++  const both = { supplierReadable: readable, refundReadable: readable };
++  const { seen } = await supplierDraft(supplier(party), both);
++  assert.deepEqual(Object.keys(offeredSelections(seen[1]!)).toSorted(), [
++    'customerCreditRefund',
++    'supplierSettlement',
++  ]);
++  const ai = preparePatchForRecording(
++    parsedPatch((await supplierDraft(supplier(party), both)).result),
++  );
++  assert.deepEqual(ai, manualSupplier(party));
++  const refund = preparePatchForRecording(
++    parsedPatch((await supplierDraft(selection(receipt), both)).result),
++  );
++  assert.deepEqual(refund, recorded(staffChange(receipt)));
++  // One selection carries one kind: a supplier term on a refund is refused.
++  assert.match(
++    issues(
++      (await supplierDraft(selection(receipt, { paymentPrefix: 'SP' }), both))
++        .result,
++    ),
++    /Choose the credit, the two names and the number prefix/u,
++  );
++});
