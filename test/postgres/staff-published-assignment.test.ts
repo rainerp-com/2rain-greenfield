@@ -599,6 +599,69 @@ test('a signed-in owner without grant authority cannot assign the role that cove
             'the verified grant did not make the published action available',
           );
 
+          // Check the two actual header controls on both owner-published
+          // order forms before supplying any IDs through the gateway.
+          for (const [order, party, term] of [
+            ['custom_source_requests', 'supplier', 'Supplier A'],
+            ['custom_dispatch_orders', 'customer', 'Customer A'],
+          ] as const) {
+            const surface = ns + 'surface.' + order + '_form';
+            const url = new URL('/', r.erpOrigin);
+            url.searchParams.set('surface', surface);
+            await memberPage.goto(url.href);
+            const editor = memberPage.locator('form#draft-editor-form');
+            if (!(await editor.count())) {
+              await memberPage
+                .locator(
+                  `a.workspace-company[data-legal-entity-id="${f.company}"]`,
+                )
+                .click();
+              if (!(await editor.count()))
+                await memberPage
+                  .locator(
+                    `a[href*="${encodeURIComponent(surface)}"][href*="${f.company}"]`,
+                  )
+                  .first()
+                  .click();
+            }
+            await editor.waitFor({ state: 'attached' });
+            for (const [link, text] of [
+              ['location', 'North depot'],
+              [party, term],
+            ] as const) {
+              const relation = ns + 'relation.' + order + '_' + link;
+              const box = memberPage.locator(
+                `input[data-reference-search][name$=":${relation}"]`,
+              );
+              const picker = memberPage
+                .locator('[data-reference-field]')
+                .filter({ has: box });
+              assert.equal(await box.count(), 1, 'missing ' + relation);
+              // This test proxy alternates instances on every root request.
+              // Return the search to the server that owns this draft.
+              await memberPage.request.get(memberPage.url());
+              const [response] = await Promise.all([
+                memberPage.waitForResponse(
+                  (res) =>
+                    res.request().method() === 'POST' &&
+                    res.headers()['x-rain-fragment'] === 'fragment',
+                ),
+                box.fill(text),
+              ]);
+              assert.equal(response.status(), 422, relation + ' search status');
+              const alert = picker.locator(
+                '[data-reference-lookup] [role="alert"]',
+              );
+              await alert.waitFor();
+              assert.equal(await picker.locator('[role="option"]').count(), 0);
+              console.log(
+                'Reference lookup',
+                relation,
+                await alert.getAttribute('data-message'),
+              );
+            }
+          }
+
           // Opening an order is a commitment, not a receipt or an issue.
           // Check directly against the movement journal, independently of
           // the employee's permission to see aggregate stock figures.
