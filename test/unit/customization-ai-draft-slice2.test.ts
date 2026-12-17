@@ -417,6 +417,41 @@ test('an address field and its map draft from a record type and a label', async 
   assert.equal(applied.status, 'applied', JSON.stringify(applied));
 });
 
+test('a file or record draft keeps the relevant choices without unrelated action catalogs', async () => {
+  const item = NS + ':entity.item';
+  const seen: Seen[] = [];
+  const result = await draftPatchFromRequest(
+    scripted(
+      [
+        { kind: 'addDocumentField', entity: item, label: 'Photos' },
+        equipment,
+        { kind: 'addLink' },
+      ],
+      seen,
+    ),
+    'Add a file and link to a new type',
+    {
+      ...targets,
+      permissionRoleKeys: ['independentRole'],
+      permissionActions: [
+        { id: 'independentAction', label: 'Unrelated operation' },
+      ],
+      linkTargets: [
+        { entityId: item, label: 'Linkable product', companyOwned: true },
+      ],
+      documentTargets: [{ entityId: item, label: 'Product files' }],
+    },
+  );
+  assert.equal(result.status, 'parsed');
+  assert.equal(seen.length, 1);
+  assert.match(seen[0]!.system, /Linkable product/u);
+  assert.match(seen[0]!.system, /Product files/u);
+  assert.ok(
+    !seen[0]!.system.includes('independentAction'),
+    'included unrelated permissions',
+  );
+});
+
 test('a files field drafts with its categories as one change', async () => {
   const item = `${NS}:entity.item`;
   const patch = await parsedChange({

@@ -1143,6 +1143,39 @@ async function chooseDrafterKinds<T>(
   return last;
 }
 
+// Record and field changes need the current record, link, form and file
+// choices. Sending every report, workflow and posting target with them can
+// exhaust the conversation before the first draft. Filter only prompt context,
+// never the targets used for admission. Recompute after a request for more
+// kinds; mixed or unfamiliar changes keep the full context.
+const recordKinds = new Set<DrafterKindName>([
+  'addRecordType',
+  'addLineTable',
+  'addLink',
+  'addField',
+  'addChoice',
+  'addDocumentField',
+  'addUploadCategory',
+  'addDateTimeField',
+  'addAddressField',
+]);
+
+function draftContext(
+  targets: CustomizationTargets,
+  kinds: readonly DrafterKindName[],
+): CustomizationTargets {
+  if (!kinds.every((kind) => recordKinds.has(kind))) return targets;
+  return {
+    recordTypes: targets.recordTypes,
+    choiceFields: targets.choiceFields,
+    lists: [],
+    linkTargets: targets.linkTargets ?? [],
+    documentTargets: targets.documentTargets ?? [],
+    documentFields: targets.documentFields ?? [],
+    forms: targets.forms ?? [],
+  };
+}
+
 async function draftWithKinds<T>(
   model: DraftingModel,
   text: string,
@@ -1165,7 +1198,7 @@ async function draftWithKinds<T>(
     offeredChangeSetSelections(targets),
   );
   const system =
-    draftingSystemPrompt(targets) +
+    draftingSystemPrompt(draftContext(targets, kinds)) +
     (targets.workflowSdk && kinds.includes('saveWorkflow')
       ? `\n${workflowPromptSection(
           targets.workflowSdk,
