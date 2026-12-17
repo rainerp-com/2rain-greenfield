@@ -1553,10 +1553,12 @@ function uniqueSelect(
   return `<select name="${name}" aria-label="${label}"><option value="">Allow duplicates</option><option value="everywhere">Across all companies</option><option value="company">Within each company</option>${allowParent ? '<option value="parent">Within each parent record</option>' : ''}</select>`;
 }
 
-function fieldRows(prefix = 'field', firstNamesRecord = false): string {
-  const rows = Array.from({ length: FIELD_ROWS }, (_, index) => {
-    const n = String(index + 1);
-    const first = firstNamesRecord && index === 0;
+function fieldRows(mode: 'record' | 'line' | 'additional'): string {
+  const prefix = mode === 'line' ? 'line' : 'field';
+  const offset = mode === 'additional' ? 1 : 0;
+  const rows = Array.from({ length: FIELD_ROWS - offset }, (_, index) => {
+    const n = String(index + 1 + offset);
+    const first = mode === 'record' && index === 0;
     return {
       cells: [
         `<input name="${prefix}_${n}_label" aria-label="Field ${n} name"${first ? ' required value="Name"' : ''}>`,
@@ -1566,7 +1568,7 @@ function fieldRows(prefix = 'field', firstNamesRecord = false): string {
         uniqueSelect(
           `${prefix}_${n}_unique`,
           `Field ${n} uniqueness`,
-          prefix === 'line',
+          mode !== 'record',
         ),
       ],
     };
@@ -1578,7 +1580,7 @@ function fieldRows(prefix = 'field', firstNamesRecord = false): string {
 }
 
 function recordTypeForm(targets: CustomizationTargets): string {
-  return `<form method="post" data-customize-form="addRecordType"><fieldset class="panel"><legend>A new record type</legend><label>Name of the record type <input name="label" required placeholder="Equipment"></label><label>Ownership <select name="companyOwnership"><option value="">Shared across companies</option><option value="entityOwned">Each record belongs to one company</option></select></label>${fieldRows('field', true)}<p>The first field names each record. Leave unused rows empty.</p>${recordTypeDetails(targets.linkTargets ?? [])}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addRecordType"><p><button class="primary-action" type="submit">Draft this record type</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="addRecordType"><fieldset class="panel"><legend>A new record type</legend><label>Name of the record type <input name="label" required placeholder="Equipment"></label><label>Ownership <select name="companyOwnership"><option value="">Shared across companies</option><option value="entityOwned">Each record belongs to one company</option></select></label>${fieldRows('record')}<p>The first field names each record. Leave unused rows empty.</p>${recordTypeDetails(targets.linkTargets ?? [])}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addRecordType"><p><button class="primary-action" type="submit">Draft this record type</button></p></fieldset></form>`;
 }
 
 function extendRecordTypeForm(targets: CustomizationTargets): string {
@@ -1661,7 +1663,7 @@ function fieldForm(targets: CustomizationTargets): string {
   return (
     journalCostObjectForms(targets) +
     postingForms(targets) +
-    `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>A new field</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button class="primary-action" type="submit">Draft this field</button></p></fieldset></form>`
+    `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>Add fields</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label><details><summary>Add more fields to this record type</summary><p class="hint">Review and activate all the fields together. Leave unused rows blank.</p>${fieldRows('additional')}</details><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button class="primary-action" type="submit">Draft fields</button></p></fieldset></form>`
   );
 }
 
@@ -2579,8 +2581,26 @@ export function patchFromForm(
       ];
       return patches.length === 1 ? patches[0] : { kind: 'changeSet', patches };
     }
-    case 'addField':
-      return { entity: form.entity, field: field(1), kind: 'addField' };
+    case 'addField': {
+      const patches = [];
+      for (let n = 1; n <= FIELD_ROWS; n++) {
+        const entry = field(n);
+        if (!entry) {
+          const key = `field_${String(n)}`;
+          if (
+            n === 1 ||
+            (form[`${key}_type`] ?? 'text') !== 'text' ||
+            form[`${key}_options`]?.trim() ||
+            form[`${key}_unique`] ||
+            form[`${key}_required`] === 'on'
+          )
+            throw new Error(`Enter a name for field ${String(n)}.`);
+          continue;
+        }
+        patches.push({ entity: form.entity, field: entry, kind: 'addField' });
+      }
+      return patches.length === 1 ? patches[0] : { kind: 'changeSet', patches };
+    }
     case 'addChoice':
       return {
         enumField: form.enumField,

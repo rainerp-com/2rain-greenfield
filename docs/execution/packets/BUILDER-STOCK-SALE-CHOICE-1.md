@@ -1,6 +1,6 @@
 # BUILDER-STOCK-SALE-CHOICE-1 — Share the inventory choice with sales and returns
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #334](https://github.com/rainerp-com/2rain-greenfield/pull/334) at `8e92ac211`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49982481257).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49976223095
 
 ## Claims

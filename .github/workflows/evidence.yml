@@ -334,7 +334,7 @@ jobs:
             echo "::error::mode=files runs at most 5 files; got ${#list[@]}."; exit 1
           fi
           for f in "${list[@]}"; do
-            if ! [[ "$f" =~ ^test/[A-Za-z0-9._/-]+\.ts$ || "$f" =~ ^apps/web/test/browser/[A-Za-z0-9_-]+\.spec\.ts$ ]] || [[ "$f" == *..* ]]; then
+            if ! [[ "$f" =~ ^test/[A-Za-z0-9._/-]+\.ts$ || "$f" =~ ^apps/web/test/browser/[A-Za-z0-9_-]+(\.composed-application)?\.spec\.ts$ ]] || [[ "$f" == *..* ]]; then
               echo "::error::Refused '$f': expected a .ts file under test/ or a named browser spec, with no '..'."; exit 1
             fi
             if [ ! -f "$f" ]; then
