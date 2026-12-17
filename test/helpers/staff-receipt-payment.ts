@@ -14,6 +14,7 @@ import { planGrant, type planningSession } from './staff-planning-session.js';
 import {
   checkStaffPostingReview,
   checkStaffVoidReview,
+  checkOpenBalances,
   enterStaffPayment,
   retryStaffIssue,
 } from './staff-payment-form.js';
@@ -501,9 +502,19 @@ export async function staffReceiptPayment(
     'paid more than the bill',
   );
   await check('open', 0, { applied: '0', balance: '20' });
+  const checkSettled = await checkOpenBalances(
+    f,
+    session.visit,
+    paymentType,
+    payment,
+    billed.row.number,
+    '20',
+  );
+  await check('open', 0, { applied: '0', balance: '20' });
   const applicationId = randomUUID();
   const application = await apply(applicationId, '20');
   const appliedResult = await invoke(application);
+  await checkSettled();
   applied.push({ id: applicationId, payment, bill, amount: '20' });
   await check('settled', 1, { applied: '20', balance: '0' });
   assert.deepEqual((await invoke(application)).trust, appliedResult.trust);

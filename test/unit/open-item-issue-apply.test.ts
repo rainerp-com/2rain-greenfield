@@ -1,3 +1,7 @@
+import {
+  coversParty,
+  openBalanceRows,
+} from '../../apps/web/src/open-balances.js';
 /**
  * ACCT-DOC-CORE: the declared issue-with-application and the declared stock
  * line, on the tenant-named fixture (fee notes, receipts; no first-party name).
@@ -811,4 +815,80 @@ test('credit choices withhold duplicated references and keep unrelated ordinary 
     ['Post', 'Stop'],
   );
   assert.equal(choices.withheld, 3);
+});
+
+test('open balances show only current, distinct documents in the payment currency', () => {
+  const apply = bound(
+    openItemAuthored({ posting: true }).authored,
+  ).operations.get(APPLY);
+  assert.ok(apply?.bindingVersion === 'openItem.apply/v1');
+  const item = apply.target;
+  const row = (
+    id: string,
+    number: string,
+    state = item.states.open,
+    currency = 'CAD',
+    amount = '32.47',
+  ) => ({
+    entityId: item.entityId,
+    recordId: id,
+    revision: 1,
+    archived: false,
+    values: {
+      [item.numberFieldId]: number,
+      [item.stateFieldId]: state,
+      [item.currencyFieldId]: currency,
+      [item.balanceFieldId]: amount,
+    },
+  });
+  const visible = openBalanceRows(item, 'CAD', null, [
+    row('keep', 'D-1'),
+    row('also', 'D-2', item.states.partiallySettled),
+    row('settled', 'D-3', item.states.settled),
+    row('foreign', 'D-4', item.states.open, 'USD'),
+    row('zero', 'D-5', item.states.open, 'CAD', '0.00'),
+    row('hidden', ''),
+    row('duplicate-a', 'D-7'),
+    row('duplicate-b', 'D-7'),
+    { ...row('old', 'D-8'), archived: true },
+    row('void', 'D-9', item.states.void),
+  ]);
+  assert.deepEqual(visible, [
+    { label: 'D-1', balance: '32.47' },
+    { label: 'D-2', balance: '32.47' },
+  ]);
+});
+
+test('an open balance list requires a complete read and the exact party restriction', () => {
+  const referenceScope = { relationId: 'party', recordId: 'chosen' };
+  const page = {
+    referenceScope,
+    hasMore: false,
+    nextCursor: null,
+    pageOffset: 0,
+    includeArchived: false,
+  };
+  assert.ok(coversParty(page, referenceScope));
+  assert.equal(
+    coversParty(
+      {
+        hasMore: false,
+        nextCursor: null,
+        pageOffset: 0,
+        includeArchived: false,
+      },
+      referenceScope,
+    ),
+    false,
+  );
+  for (const changed of [
+    { hasMore: true },
+    { nextCursor: 'next' },
+    { pageOffset: 1 },
+    { includeArchived: true },
+
+    { referenceScope: { ...referenceScope, recordId: 'other' } },
+    { referenceScope: { ...referenceScope, relationId: 'other' } },
+  ])
+    assert.equal(coversParty({ ...page, ...changed }, referenceScope), false);
 });

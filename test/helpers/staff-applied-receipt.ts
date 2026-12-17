@@ -8,6 +8,7 @@ import { staffBillingCommands } from './staff-issued-invoice.js';
 import {
   checkStaffPostingReview,
   checkStaffVoidReview,
+  checkOpenBalances,
   enterStaffPayment,
   retryStaffIssue,
 } from './staff-payment-form.js';
@@ -226,6 +227,18 @@ export async function staffAppliedReceipt(
     assert.deepEqual(await ledger(), books);
   };
   await unallocated();
+  const checkSettled =
+    issueVia === 'form'
+      ? await checkOpenBalances(
+          f,
+          session.visit,
+          receipt,
+          payment,
+          billed[0]!.number,
+          '33.06',
+        )
+      : null;
+  await unallocated();
   await retryIssue();
   await unallocated();
   const apply = (applicationId: string, amount: string) =>
@@ -272,6 +285,7 @@ export async function staffAppliedReceipt(
     );
   };
   const result = await invoke(command);
+  await checkSettled?.();
   await settled();
   assert.deepEqual((await invoke(command)).trust, result.trust);
   await settled();

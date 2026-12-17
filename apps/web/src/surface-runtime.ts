@@ -1,5 +1,13 @@
 import {
-  distinctStaffReferences,
+  openBalances,
+  targetIssueSourceChoices,
+  type TargetIssueSourceChoices,
+} from './open-balances.js';
+export {
+  targetIssueSourceChoices,
+  type TargetIssueSourceChoices,
+} from './open-balances.js';
+import {
   isStaffStockPlan,
   isStaffStockReceipt,
   type StaffLineValueType,
@@ -1598,6 +1606,20 @@ async function renderSurfaceRuntimeWithDataInContext(
         if (company)
           data = {
             ...data,
+            openBalances:
+              legalEntitySelection.length === 1
+                ? await openBalances(
+                    view,
+                    gateways,
+                    data.records[0],
+                    company,
+                    binding,
+                    selection.selected.surfaceId,
+                    (entity) =>
+                      pickerListSurfaceFor(view, selection.surfaces, entity),
+                    url.searchParams.get('openBalances') === '1',
+                  )
+                : '',
             bookingSetActions: await bookingSetActions(
               view,
               entityLabel(selection.selected),
@@ -4551,7 +4573,7 @@ function renderSelectedSurface(
     !!selected.popupActions;
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
-      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
+      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.openBalances ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
   // their create dialog, and is emitted only when this response renders one.
@@ -5670,64 +5692,6 @@ function targetIssueSourceAuthority(
     numberFieldId: binding.apply.source.numberFieldId,
     readQueryId: read.readBackQueryId,
   };
-}
-
-/** OPEN-ITEM-TARGET-CHOICE-1: credits the picker can tell apart. */
-export interface TargetIssueSourceChoices {
-  readonly options: readonly SurfaceRelationPickerOption[];
-  /** Credits left out because nothing visible tells them apart. */
-  readonly withheld: number;
-}
-
-/**
- * One distinct visible reference per credit, from the list's own visible
- * values only: its name with its issued number when the list shows the
- * number, else the name alone. Two credits whose references still match
- * cannot be told apart, so neither is offered; a credit with no visible
- * name or number is not offered either (no record ID stands in).
- */
-export function targetIssueSourceChoices(
-  records: readonly Pick<
-    SemanticRecordDto,
-    'recordId' | 'values' | 'displayValues'
-  >[],
-  displayFieldId: string | null,
-  numberFieldId: string,
-): TargetIssueSourceChoices {
-  const visible = (
-    record: (typeof records)[number],
-    fieldId: string | null,
-  ) => {
-    if (!fieldId) return null;
-    const value =
-      record.displayValues?.[fieldId] ?? record.values[fieldId] ?? null;
-    // Treat an invisible field as absent. Keep joiners in displayed names
-    // where they shape text, but never rely on them to distinguish choices.
-    if (
-      typeof value !== 'string' ||
-      !value.replace(/\p{Default_Ignorable_Code_Point}/gu, '').trim()
-    )
-      return null;
-    return value.normalize('NFC').trim().replace(/\s+/gu, ' ');
-  };
-  const named = records.flatMap((record) => {
-    const name = visible(record, displayFieldId);
-    const number = visible(record, numberFieldId);
-    const label =
-      name && number && name !== number
-        ? `${name} · ${number}`
-        : (number ?? name);
-    return label ? [{ target: record.recordId, label }] : [];
-  });
-  // The shared guard needs the whole list to withhold both a reordered
-  // name and the ordinary reference it could mimic.
-  const options = distinctStaffReferences(named)
-    .map(({ target, label }) => Object.freeze({ recordId: target, label }))
-    .sort((left, right) => left.label.localeCompare(right.label));
-  return Object.freeze({
-    options: Object.freeze(options),
-    withheld: records.length - options.length,
-  });
 }
 
 /**
