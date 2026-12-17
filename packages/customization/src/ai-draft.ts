@@ -1172,6 +1172,7 @@ function draftContext(
     linkTargets: targets.linkTargets ?? [],
     documentTargets: targets.documentTargets ?? [],
     documentFields: targets.documentFields ?? [],
+    signatureTargets: targets.signatureTargets ?? [],
     forms: targets.forms ?? [],
   };
 }

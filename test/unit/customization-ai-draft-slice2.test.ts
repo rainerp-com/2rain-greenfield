@@ -452,6 +452,50 @@ test('a file or record draft keeps the relevant choices without unrelated action
   );
 });
 
+test('a document-only draft can still choose the signature template and signer', async () => {
+  const item = NS + ':entity.item';
+  const seen: Seen[] = [];
+  await draftPatchFromRequest(
+    scripted(
+      [{ kind: 'addDocumentField', entity: item, label: 'Files' }],
+      seen,
+    ),
+    'Add a signature',
+    {
+      ...targets,
+      signatureTargets: [
+        {
+          entityId: item,
+          label: 'Products',
+          templates: [
+            {
+              templateId: 'handoff',
+              revisionId: 'handoff_revision',
+              label: 'Handoff',
+              locale: 'en',
+            },
+          ],
+          signers: [
+            {
+              relationId: 'recipient_link',
+              label: 'Recipient',
+              contactLabel: 'Contact',
+            },
+          ],
+        },
+      ],
+    },
+  );
+  assert.ok(
+    seen[0]!.system.includes('handoff_revision'),
+    'missing template revision',
+  );
+  assert.ok(
+    seen[0]!.system.includes('recipient_link'),
+    'missing signer relation',
+  );
+});
+
 test('a files field drafts with its categories as one change', async () => {
   const item = `${NS}:entity.item`;
   const patch = await parsedChange({
