@@ -36,7 +36,13 @@ export async function enterStaffPayment(
     for (const [key, value] of Object.entries(values)) {
       const control = form.locator(`[name="value:${ns}field.${type}_${key}"]`);
       assert.equal(await control.count(), 1, 'missing payment control ' + key);
-      await control.fill(value);
+      if (
+        await control.evaluate(
+          (element) => element instanceof HTMLSelectElement,
+        )
+      )
+        await control.selectOption({ value });
+      else await control.fill(value);
     }
     const picker = form.locator(
       `select[name="relation:${ns}relation.${type}_supplier"]`,
