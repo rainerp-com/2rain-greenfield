@@ -169,7 +169,10 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { PostgresWorkflowGateway } from './workflow-gateway.js';
-import { generateWorkflowSdk } from './workflow-sdk.js';
+import {
+  generateWorkflowSdk,
+  workflowDraftOperationIds,
+} from './workflow-sdk.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
 import {
   readWorkflowBundle,
@@ -1686,18 +1689,9 @@ export class PostgresCustomizationService {
       this.connection.runtimePool,
       this.options.writeInvariants,
     ).loadView(context);
-    const operations = parsePinnedOperationCatalog(
-      view.projections.operation.payload,
-    )
-      .flatMap((op) =>
-        op.lifecycle === 'active' &&
-        op.tier === 'o0' &&
-        op.inputContract &&
-        /:operation\.custom_/u.test(op.operationId)
-          ? [op.operationId]
-          : [],
-      )
-      .slice(0, 64);
+    const operations = workflowDraftOperationIds(
+      parsePinnedOperationCatalog(view.projections.operation.payload),
+    );
     const queryCatalog = view.projections.query.payload as unknown as {
       queries: readonly {
         queryId: string;

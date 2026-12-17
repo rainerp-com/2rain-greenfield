@@ -20,7 +20,11 @@ import {
 import { renderLinkedStepRuns } from '../../apps/web/src/surface-runtime.js';
 import { linkedFollowUpDoor } from '../../apps/web/src/document-editor.js';
 import { linkedStepDoorForms } from '../../apps/web/src/surface-composition.js';
-import { LINKED_STEP_REVIEW_CHANNELS } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { workflowDraftOperationIds } from '../../packages/postgres-provider/src/workflow-sdk.js';
+import {
+  parsePinnedOperationCatalog,
+  LINKED_STEP_REVIEW_CHANNELS,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   compiledLinkedSteps,
   declaresLinkedSteps,
@@ -136,6 +140,36 @@ test('the compiled move carries its step, admits the one generated key, and ride
     /"closedArgumentKeys":\["expectedRevision","linkedSteps","recordId"\]/u,
   );
   assert.match(text, /"kind":"linkedStepWitness"/u);
+});
+
+test('a linked action does not block AI drafting of unrelated changes', () => {
+  const release = parseCompiledApplication(linkedStepRelease()).application;
+  const payload = release.compiled.stagedArtifacts
+    .map((artifact) => Buffer.from(artifact.canonicalBytes).toString())
+    .find((text) => text.includes('"operationCatalogPayload"'));
+  assert.ok(payload);
+  const catalog = parsePinnedOperationCatalog(JSON.parse(payload));
+  const linked = catalog.find((op) => op.operationId === completeOp);
+  assert.ok(linked);
+  assert.ok(linked.inputContract?.closedArgumentKeys.includes('linkedSteps'));
+  assert.equal(linked.lifecycle, 'active');
+  assert.equal(linked.tier, 'o0');
+  const create = catalog.find(
+    (op) =>
+      op.operationId ===
+      deliveryId.replace(':entity.', ':operation.') + '_create',
+  );
+  assert.ok(create);
+  // A long list of incompatible actions must not crowd out a valid choice.
+  const offered = workflowDraftOperationIds([linked, create]);
+  assert.deepEqual(offered, [create.operationId]);
+  assert.deepEqual(
+    workflowDraftOperationIds([
+      ...Array.from({ length: 64 }, () => linked),
+      create,
+    ]),
+    offered,
+  );
 });
 
 test('the approver reads the preview sentence and the standing line', async () => {

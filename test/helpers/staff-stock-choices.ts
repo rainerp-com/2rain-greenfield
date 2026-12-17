@@ -14,9 +14,9 @@ const ROLE = 'northstar.ledger:role.';
  * staffStartBooks returns them).
  *
  * - 'unassigned': before the privileged fixture enrols them, every slot the
- *   operation needs is open and offers exactly the owner's account of its
- *   role, which is also the only active account of that role this company
- *   stores. Nothing is chosen: no slot names an account.
+ *   operation needs is open and offers the owner's accounts of that role.
+ *   The receipt can include a second inventory account. No account is
+ *   selected until the test supplies an explicit choice.
  * - 'assigned': after the fixture enrols and designates them, every slot is
  *   fixed on exactly the owner's account and offers nothing.
  *
@@ -33,6 +33,7 @@ export async function checkStockChoices(
   operationIds: readonly string[],
   owned: Readonly<Record<string, string>>,
   stage: 'unassigned' | 'assigned',
+  otherInventory?: string,
 ) {
   assert.ok(
     operationIds.length > 0,
@@ -144,16 +145,20 @@ export async function checkStockChoices(
         );
         const what = stage + ': ' + operationId + ' ' + slot.slot;
         if (stage === 'unassigned') {
-          assert.deepEqual(await activeOf(slot.roleId), [mine], what);
+          const expected =
+            slot.slot === 'inventoryAsset' && otherInventory
+              ? [mine, otherInventory].sort()
+              : [mine];
+          assert.deepEqual(await activeOf(slot.roleId), expected, what);
           assert.deepEqual(
             [
               slot.state,
               slot.accountId,
-              slot.eligible.map((c) => c.accountId),
+              slot.eligible.map((c) => c.accountId).sort(),
               slot.blocked,
             ],
-            ['choose', null, [mine], []],
-            what + ' did not offer exactly the owner account, unchosen',
+            ['choose', null, expected, []],
+            what + ' did not offer exactly the owner accounts, unchosen',
           );
           assert.equal(
             slot.waitsFor,
@@ -204,6 +209,52 @@ export async function checkStockChoices(
           operationId + ': the owner selections were not reviewed as valid',
         );
         assert.deepEqual(
+          chosen.slots.map((s) => ({ slot: s.slot, accountId: s.selected })),
+          explicit,
+          operationId + ': the review changed the explicit account IDs',
+        );
+        if (otherInventory) {
+          const alternative = explicit.map((s) =>
+            s.slot === 'inventoryAsset'
+              ? { ...s, accountId: otherInventory }
+              : s,
+          );
+          assert.notDeepEqual(alternative, explicit);
+          const switched = kept(await review(alternative));
+          assert.equal(switched.selectionsValid, true);
+          assert.deepEqual(
+            switched.slots.map((s) => ({
+              slot: s.slot,
+              accountId: s.selected,
+            })),
+            alternative,
+            operationId + ': the review ignored the other eligible account',
+          );
+          const omitted = kept(
+            await review(explicit.filter((s) => s.slot !== 'inventoryAsset')),
+          );
+          const unchosen = omitted.slots.find(
+            (s) => s.slot === 'inventoryAsset',
+          );
+          assert.deepEqual(
+            [unchosen?.selected, unchosen?.verdict],
+            [null, 'refused'],
+            operationId +
+              ': an omitted inventory account must remain unselected',
+          );
+          assert.deepEqual(
+            [omitted.selectionsValid, omitted.problems],
+            [false, [{ kind: 'missingSelection', slot: 'inventoryAsset' }]],
+            operationId + ': the review guessed between eligible accounts',
+          );
+        }
+        assert.ok(
+          none.slots.every(
+            (s) => s.selected === null && s.verdict === 'refused',
+          ),
+          operationId + ': an empty review returned an account choice',
+        );
+        assert.deepEqual(
           [none.selectionsValid, none.problems],
           [
             false,
@@ -212,7 +263,7 @@ export async function checkStockChoices(
               slot: s.slot,
             })),
           ],
-          operationId + ': an only candidate was chosen for the owner',
+          operationId + ': a candidate was chosen for the owner',
         );
       } else {
         assert.deepEqual(

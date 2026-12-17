@@ -1143,6 +1143,58 @@ async function chooseDrafterKinds<T>(
   return last;
 }
 
+// Record and field changes need the current record, link, form and file
+// choices. Sending every report, workflow and posting target with them can
+// exhaust the conversation before the first draft. Filter only prompt context,
+// never the targets used for admission. Recompute after a request for more
+// kinds. Mixed requests keep the shared catalog but only need report,
+// presentation and saved view details when those tools are offered.
+const recordKinds = new Set<DrafterKindName>([
+  'addRecordType',
+  'addLineTable',
+  'addLink',
+  'addField',
+  'addChoice',
+  'addDocumentField',
+  'addUploadCategory',
+  'addDateTimeField',
+  'addAddressField',
+]);
+
+function draftContext(
+  targets: CustomizationTargets,
+  kinds: readonly DrafterKindName[],
+): CustomizationTargets {
+  if (!kinds.every((kind) => recordKinds.has(kind))) {
+    const selected = new Set(kinds);
+    return {
+      ...targets,
+      ...(selected.has('addReportRevision') ||
+      selected.has('addMeasureRevision')
+        ? {}
+        : { reports: [] }),
+      ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
+      lists: selected.has('saveListView')
+        ? targets.lists
+        : targets.lists.map(({ surfaceId, label, columns }) => ({
+            surfaceId,
+            label,
+            columns,
+          })),
+    };
+  }
+  return {
+    recordTypes: targets.recordTypes,
+    choiceFields: targets.choiceFields,
+    lists: [],
+    linkTargets: targets.linkTargets ?? [],
+    documentTargets: targets.documentTargets ?? [],
+    documentFields: targets.documentFields ?? [],
+    signatureTargets: targets.signatureTargets ?? [],
+    forms: targets.forms ?? [],
+  };
+}
+
 async function draftWithKinds<T>(
   model: DraftingModel,
   text: string,
@@ -1165,7 +1217,7 @@ async function draftWithKinds<T>(
     offeredChangeSetSelections(targets),
   );
   const system =
-    draftingSystemPrompt(targets) +
+    draftingSystemPrompt(draftContext(targets, kinds)) +
     (targets.workflowSdk && kinds.includes('saveWorkflow')
       ? `\n${workflowPromptSection(
           targets.workflowSdk,

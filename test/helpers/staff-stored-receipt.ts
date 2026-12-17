@@ -6,6 +6,7 @@ import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import {
   provisionStaffBookkeeper,
   staffStartBooks,
+  staffPutAccounts,
 } from './staff-books-start.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
 import { createMaterial } from './staff-preview-client.js';
@@ -41,38 +42,59 @@ export async function storePostedReceipt(
       owner,
       f.company,
     );
-    const accounts = await staffStartBooks(
-      f,
-      handle,
-      owner,
-      f.company,
-      '2020-01-01',
-      [
-        { code: '1200', kind: 'inventory_asset', label: 'Goods on hand' },
-        {
-          code: '2100',
-          kind: 'accrued_liability',
-          label: 'Goods received not billed',
-        },
-      ],
-      'form',
-    ).finally(() => setup.revoke());
-    assert.ok(accounts.inventory_asset && accounts.accrued_liability);
-    selected = {
-      asset: accounts.inventory_asset,
-      clearing: accounts.accrued_liability,
-    };
-    owned = accounts;
-    // BUILDER-STOCK-CHOICES-OWNER-1: the published receipt's slots offer
-    // exactly the accounts the owner just created, before any assignment.
-    await checkStockChoices(
-      f.pool,
-      f.realm,
-      f.company,
-      [operationId],
-      owned,
-      'unassigned',
-    );
+    try {
+      const accounts = await staffStartBooks(
+        f,
+        handle,
+        owner,
+        f.company,
+        '2020-01-01',
+        [
+          { code: '1200', kind: 'inventory_asset', label: 'Goods on hand' },
+          {
+            code: '2100',
+            kind: 'accrued_liability',
+            label: 'Goods received not billed',
+          },
+        ],
+        'form',
+      );
+      assert.ok(accounts.inventory_asset && accounts.accrued_liability);
+      const check = (chosen: Record<string, string>, other?: string) =>
+        checkStockChoices(
+          f.pool,
+          f.realm,
+          f.company,
+          [operationId],
+          chosen,
+          'unassigned',
+          other,
+        );
+      await check(accounts);
+
+      // The same owner adds another eligible account through the company form.
+      // Neither creation order nor the order of the UUIDs decides where to post.
+      const second = await staffPutAccounts(
+        f,
+        handle,
+        owner,
+        f.company,
+        [{ code: '1210', kind: 'inventory_asset', label: 'Goods in storage' }],
+        'form',
+      );
+      assert.ok(second.inventory_asset);
+      assert.notEqual(second.inventory_asset, accounts.inventory_asset);
+      owned = { ...accounts, inventory_asset: second.inventory_asset };
+      await check(owned, accounts.inventory_asset);
+      // The fixture still performs the assignment. books.check compares every
+      // posted journal line to these exact IDs, including the CAD 20 debit.
+      selected = {
+        asset: second.inventory_asset,
+        clearing: accounts.accrued_liability,
+      };
+    } finally {
+      await setup.revoke();
+    }
   }
   const books = await actualReceiptBooks(
     f.pool,
