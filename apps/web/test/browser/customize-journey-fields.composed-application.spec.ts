@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks';
 import { expect, test } from '@playwright/test';
 import pg from 'pg';
 import { startComposedApplication } from '../../../api/src/composition-root.js';
@@ -66,24 +67,54 @@ for (const target of ['purchase_order', 'party'] as const) {
           seedProfile: 'distributor',
         });
         try {
-          await page.goto(app.baseUrl + '/?customize');
-          const form = page.locator('[data-customize-form="addField"]');
-          await form
-            .locator('[name="entity"]')
-            .selectOption('northstar.app:entity.' + target);
-          await form.locator('[name="field_1_label"]').fill('Person ordering');
-          await form
-            .getByRole('button', { name: 'Draft this field' })
-            .click({ timeout: 180_000 });
-          await page
-            .getByRole('button', { name: 'Approve', exact: true })
-            .click({ timeout: 180_000 });
-          await page
-            .getByRole('button', { name: 'Activate now' })
-            .click({ timeout: 180_000 });
-          await expect(
-            page.locator('[data-customize-result="activated"]'),
-          ).toBeVisible({ timeout: 180_000 });
+          const fields = [
+            { label: 'Person ordering', value: 'Morgan Bell', type: 'text' },
+            ...(target === 'party'
+              ? [{ label: 'Visit count', value: '37', type: 'number' }]
+              : []),
+          ];
+          for (const field of fields) {
+            const start = performance.now();
+            await page.goto(app.baseUrl + '/?customize');
+            const form = page.locator('[data-customize-form="addField"]');
+            await form
+              .locator('[name="entity"]')
+              .selectOption('northstar.app:entity.' + target);
+            await form.locator('[name="field_1_label"]').fill(field.label);
+            if (field.type !== 'text')
+              await form
+                .locator('[name="field_1_type"]')
+                .selectOption({ label: 'Whole number' });
+            const entered = performance.now();
+            await form
+              .getByRole('button', { name: 'Draft this field' })
+              .click({ timeout: 180_000 });
+            const approve = page.getByRole('button', {
+              name: 'Approve',
+              exact: true,
+            });
+            await expect(approve).toBeVisible({ timeout: 180_000 });
+            const drafted = performance.now();
+            await approve.click({ timeout: 180_000 });
+            const activate = page.getByRole('button', { name: 'Activate now' });
+            await expect(activate).toBeVisible({ timeout: 180_000 });
+            const reviewed = performance.now();
+            await activate.click({ timeout: 180_000 });
+            await expect(
+              page.locator('[data-customize-result="activated"]'),
+            ).toBeVisible({ timeout: 180_000 });
+            console.log(
+              'CUSTOMIZE_FIELD_MS',
+              target,
+              field.type,
+              JSON.stringify({
+                openAndEnter: Math.round(entered - start),
+                draft: Math.round(drafted - entered),
+                approve: Math.round(reviewed - drafted),
+                activate: Math.round(performance.now() - reviewed),
+              }),
+            );
+          }
           const surface = (role: string) =>
             app.baseUrl +
             '/?surface=' +
@@ -124,9 +155,12 @@ for (const target of ['purchase_order', 'party'] as const) {
             'More details',
           );
           await details.locator('summary').click();
-          await details
-            .getByLabel('Person ordering', { exact: true })
-            .fill('Morgan Bell');
+          for (const { label, value, type } of fields) {
+            const input = details.getByLabel(label, { exact: true });
+            if (type === 'number')
+              await expect(input).toHaveAttribute('type', 'number');
+            await input.fill(value);
+          }
           await page
             .getByRole('button', {
               name: target === 'party' ? 'Save' : 'Save draft',
@@ -141,17 +175,20 @@ for (const target of ['purchase_order', 'party'] as const) {
             await page.getByRole('link', { name: /C2-PARTY/u }).click();
           }
           await expect(page).toHaveURL(new RegExp(target + '_detail', 'u'));
+          if (target === 'party') await page.reload();
           const panel = page.locator('[data-composition-fields]');
           const more = panel
             .locator('details')
             .filter({ has: page.getByText('Morgan Bell', { exact: true }) });
           if (await more.count()) await more.locator('summary').click();
-          await expect(
-            panel.getByText('Person ordering', { exact: true }),
-          ).toBeVisible();
-          await expect(
-            panel.getByText('Morgan Bell', { exact: true }),
-          ).toBeVisible();
+          for (const { label, value } of fields) {
+            const pair = panel
+              .locator('dl > div')
+              .filter({ has: page.getByText(label, { exact: true }) });
+            await expect(pair.locator('dt')).toBeVisible();
+            await expect(pair.locator('dd')).toBeVisible();
+            await expect(pair.locator('dd')).toHaveText(value);
+          }
           if (target === 'purchase_order') {
             await page.goto(app.baseUrl + '/?customize');
             const chooser = page.locator(
