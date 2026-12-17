@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import assert from 'node:assert/strict';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { launchStaffBrowser } from './staff-browser-sign-in.js';
@@ -53,16 +54,7 @@ export async function enterStaffPayment(
       'the payment form did not offer the supplier',
     );
     await picker.selectOption(supplier);
-    const inputs = new URLSearchParams(
-      await form.evaluate((element) => {
-        if (!(element instanceof HTMLFormElement) || !element.checkValidity())
-          throw new Error('the payment inputs did not pass form validation');
-        return Array.from(
-          new FormData(element),
-          ([key, value]): [string, string] => [key, String(value)],
-        );
-      }),
-    );
+    const inputs = await controls(form);
     for (const [key, expected] of Object.entries(values))
       assert.deepEqual(
         inputs.getAll('value:' + ns + 'field.' + type + '_' + key),
@@ -91,6 +83,111 @@ export async function enterStaffPayment(
       'payment entry returned a diagnostic',
     );
     return id;
+  } finally {
+    await browser.close();
+  }
+}
+
+async function controls(form: Locator) {
+  return new URLSearchParams(
+    await form.evaluate((element) => {
+      if (!(element instanceof HTMLFormElement) || !element.checkValidity())
+        throw new Error('the form inputs did not pass form validation');
+      return Array.from(
+        new FormData(element),
+        ([key, value]): [string, string] => [key, String(value)],
+      );
+    }),
+  );
+}
+
+// The signed-in transport submits the actual issue form. The separate
+// confirmation stays unsubmitted so the caller can inspect the draft and
+// exercise its existing service confirmation and retry independently.
+export async function checkStaffIssueReview(
+  f: BrowserStaffFixture,
+  visit: Awaited<ReturnType<typeof planningSession>>['visit'],
+  type: string,
+  record: string,
+  revision: number,
+  review: {
+    readonly summary: string;
+    readonly rows: readonly (readonly string[])[];
+  },
+) {
+  const ns = 'northstar.app:';
+  const scope = ns + 'parameter.' + type + '_get_legal_entity_scope';
+  const surface = ns + 'surface.' + type + '_detail';
+  const operation = ns + 'operation.' + type + '_action_issue';
+  const opened = await visit(
+    '/?' + new URLSearchParams({ surface, record, [scope]: f.company }),
+  );
+  assert.equal(opened.status, 200, type + ' detail unavailable');
+  const browser = await launchStaffBrowser(f);
+  try {
+    const page = await browser.newPage({ javaScriptEnabled: false });
+    await page.route('**/*', (route) => route.abort());
+    page.setDefaultTimeout(10_000);
+    await page.setContent(opened.html);
+    const issue = page
+      .locator('form[method="post"]')
+      .filter({
+        has: page.locator(`input[name="operationId"][value="${operation}"]`),
+      });
+    assert.equal(await issue.count(), 1, type + ' issue control unavailable');
+    assert.equal(
+      await issue.locator('button[type="submit"]:enabled').count(),
+      1,
+    );
+    const action = await issue.getAttribute('action');
+    assert.ok(action && action.startsWith('/?'), 'missing issue action');
+    const params = new URLSearchParams(action.slice(2));
+    assert.equal(params.get('surface'), surface);
+    assert.equal(params.get('record'), record);
+    assert.equal(params.get(scope), f.company);
+    const request = await controls(issue);
+    assert.deepEqual(request.getAll('recordId'), [record]);
+    assert.deepEqual(request.getAll('expectedRevision'), [String(revision)]);
+    assert.deepEqual(request.getAll('operationId'), [operation]);
+    assert.ok(request.get('_csrf') && request.get('idempotencyKey'));
+    assert.ok(!request.has('confirmationGrant'));
+    const offered = await visit(action, request);
+    assert.equal(offered.status, 200, type + ' issue preview refused');
+    await page.setContent(offered.html);
+    const preview = page.locator('main[data-confirmation-step="preview"]');
+    assert.equal(await preview.count(), 1);
+    assert.equal(
+      await preview.getByText(review.summary, { exact: true }).count(),
+      1,
+    );
+    assert.deepEqual(
+      await preview
+        .locator('tbody tr')
+        .evaluateAll((rows) =>
+          rows.map((row) =>
+            Array.from(row.querySelectorAll('td'), (cell) => cell.textContent),
+          ),
+        ),
+      review.rows,
+    );
+    const form = preview.locator('form[method="post"]');
+    assert.equal(await form.count(), 1);
+    assert.equal(await form.getAttribute('action'), action);
+    assert.equal(
+      await form.locator('button[type="submit"]:enabled').count(),
+      1,
+    );
+    const confirm = await controls(form);
+    for (const name of ['operationId', 'recordId', 'idempotencyKey'])
+      assert.ok(
+        confirm.getAll(name).length === 1 &&
+          confirm.get(name) === request.get(name),
+        'changed confirmation ' + name,
+      );
+    assert.ok(
+      confirm.get('_csrf') && confirm.get('confirmationGrant'),
+      'missing confirmation controls',
+    );
   } finally {
     await browser.close();
   }

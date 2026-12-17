@@ -10,7 +10,10 @@ import {
   staffPutAccounts,
 } from './staff-books-start.js';
 import { planGrant, type planningSession } from './staff-planning-session.js';
-import { enterStaffPayment } from './staff-payment-form.js';
+import {
+  checkStaffIssueReview,
+  enterStaffPayment,
+} from './staff-payment-form.js';
 
 /**
  * BILL-STOCK-PAYMENT-1. Call after the supplier payment is published and
@@ -270,6 +273,16 @@ export async function staffReceiptPayment(
       ].sort(),
       'the ' + type + ' review did not show its two legs',
     );
+    const saved = await header(type, id);
+    await checkStaffIssueReview(
+      f,
+      session.visit,
+      type,
+      id,
+      saved.revision,
+      review,
+    );
+    assert.deepEqual(await header(type, id), saved, 'review changed the draft');
     assert.deepEqual(await ledger(), before, 'a review posted a journal');
     const command = {
       schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
