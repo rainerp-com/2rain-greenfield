@@ -6192,7 +6192,8 @@ async function submitPayment(
         ),
         gateways.operationMediation.issueInvocation(view, 'UI', company),
       );
-      if (result.outcome !== 'succeeded') return stale();
+      if (result.outcome !== 'succeeded')
+        return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
       return { statusCode: 303, location: path, html: '' };
     }
     const { current } = read;
@@ -6270,7 +6271,11 @@ async function submitPayment(
     if (code === 'OPERATION_PERMISSION_DENIED') return denied();
     if (code === 'OPERATION_RELEASE_MOVED')
       return operationDiagnostic(code, 409);
-    return confirm ? stale() : invalid();
+    // The allocation may have committed before its readback failed. Never
+    // suggest another preview (and new line ID) for an unknown outcome.
+    if (!confirm) return invalid();
+    if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
   }
 }
 
