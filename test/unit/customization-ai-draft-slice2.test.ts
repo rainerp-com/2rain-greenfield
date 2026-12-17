@@ -452,6 +452,46 @@ test('a file or record draft keeps the relevant choices without unrelated action
   );
 });
 
+test('mixed drafts include saved view choices only when the kind is offered', async () => {
+  const prompt = async (extra: string) => {
+    const seen: Seen[] = [];
+    const result = await draftPatchFromRequest(
+      scripted([equipment, { kind: extra }], seen),
+      'Add a record and another change',
+      {
+        ...targets,
+        lists: [
+          {
+            surfaceId: 'currentList',
+            label: 'Current list',
+            columns: [],
+            savedView: {
+              columns: [
+                {
+                  columnId: 'viewOnlyColumn',
+                  label: 'View column',
+                  title: false,
+                  sortable: true,
+                },
+              ],
+              filters: [],
+            },
+          },
+        ],
+      },
+    );
+    assert.equal(result.status, 'parsed');
+    return seen[0]!.system;
+  };
+  const layout = await prompt('arrangeLayout');
+  assert.match(layout, /currentList/u);
+  assert.ok(
+    !layout.includes('viewOnlyColumn'),
+    'included an unrelated saved view',
+  );
+  assert.match(await prompt('saveListView'), /viewOnlyColumn/u);
+});
+
 test('a document-only draft can still choose the signature template and signer', async () => {
   const item = NS + ':entity.item';
   const seen: Seen[] = [];

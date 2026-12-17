@@ -1147,7 +1147,8 @@ async function chooseDrafterKinds<T>(
 // choices. Sending every report, workflow and posting target with them can
 // exhaust the conversation before the first draft. Filter only prompt context,
 // never the targets used for admission. Recompute after a request for more
-// kinds; mixed or unfamiliar changes keep the full context.
+// kinds. Mixed requests keep the shared catalog but only need report,
+// presentation and saved view details when those tools are offered.
 const recordKinds = new Set<DrafterKindName>([
   'addRecordType',
   'addLineTable',
@@ -1164,7 +1165,24 @@ function draftContext(
   targets: CustomizationTargets,
   kinds: readonly DrafterKindName[],
 ): CustomizationTargets {
-  if (!kinds.every((kind) => recordKinds.has(kind))) return targets;
+  if (!kinds.every((kind) => recordKinds.has(kind))) {
+    const selected = new Set(kinds);
+    return {
+      ...targets,
+      ...(selected.has('addReportRevision') ||
+      selected.has('addMeasureRevision')
+        ? {}
+        : { reports: [] }),
+      ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
+      lists: selected.has('saveListView')
+        ? targets.lists
+        : targets.lists.map(({ surfaceId, label, columns }) => ({
+            surfaceId,
+            label,
+            columns,
+          })),
+    };
+  }
   return {
     recordTypes: targets.recordTypes,
     choiceFields: targets.choiceFields,
