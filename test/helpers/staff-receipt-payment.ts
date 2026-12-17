@@ -508,6 +508,8 @@ export async function staffReceiptPayment(
     paymentType,
     payment,
     paid.row.number,
+    allocation,
+    billType,
     bill,
     billed.row.number,
     '20',

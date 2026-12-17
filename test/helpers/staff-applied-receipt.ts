@@ -237,6 +237,8 @@ export async function staffAppliedReceipt(
           receipt,
           payment,
           received[0]!.number,
+          allocation,
+          bill,
           invoice,
           billed[0]!.number,
           '33.06',

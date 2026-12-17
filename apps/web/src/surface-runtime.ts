@@ -2395,6 +2395,8 @@ export async function offeredSurfaceOperations(
   legalEntitySelection: readonly string[],
   previewListCreate = false,
 ): Promise<CompiledSurfaceDataBinding['operations']> {
+  // Payment applications require the balance picker and a signed review.
+  operations = operations.filter((operation) => !operation.paymentApplication);
   const presentation = surface.composition?.presentation;
   const previewTransitions =
     surface.surfaceRole === 'record' &&
@@ -3011,7 +3013,11 @@ async function submitSurfaceRuntimeIntentInContext(
   if (Object.hasOwn(submission, 'paymentAction')) {
     if (!sameOrigin || fragment)
       return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    const selected = boundOperation(binding, submission.operationId);
+    if (!selected?.paymentApplication)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
     return submitPayment(
+      selected,
       view,
       gateways,
       binding,
@@ -3594,6 +3600,7 @@ async function submitSurfaceRuntimeIntentInContext(
   const operation = boundOperation(binding, submission.operationId);
   if (
     !operation ||
+    operation.paymentApplication ||
     (boardOperation && boardOperation !== operation) ||
     !surfaceSupportsRuntimeIntent(
       view,
@@ -5813,10 +5820,7 @@ const balancesUnavailable =
 
 // Resolve the one ordinary application from the pinned release. A form
 // cannot choose an operation, a party, a company or the direction of payment.
-function paymentRoute(
-  view: RuntimeViewContract.RequestRuntimeView,
-  detail: CompiledSurfaceDataBinding,
-) {
+function paymentRoute(detail: CompiledSurfaceDataBinding) {
   const get = detail.query;
   if (
     get.queryType !== 'get' ||
@@ -5825,27 +5829,13 @@ function paymentRoute(
     get.legalEntityScope?.cardinality !== 'exactlyOne'
   )
     return null;
-  const catalog = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  );
-  const paired = new Set<string>();
-  const candidates = catalog.flatMap((op) => {
-    if (op.lifecycle !== 'active' || !('openItem' in op)) return [];
-    const item = op.openItem as OpenItemOperationBinding | undefined;
-    if (isOpenItemTargetIssue(item)) paired.add(item.applyOperationId);
-    return item?.bindingVersion === 'openItem.apply/v1' &&
-      item.source.entityId === get.sourceEntityId &&
-      op.confirmation === 'humanRequired'
-      ? [{ item, operationId: op.operationId, definition: op }]
-      : [];
-  });
-  // A payout that consumes credit during issue is not an unpaid charge.
-  const ordinary = candidates.filter(
-    ({ operationId }) => !paired.has(operationId),
-  );
-  if (ordinary.length !== 1) return null;
+  const candidates = detail.operations.filter((op) => op.paymentApplication);
+  const operation = candidates[0];
+  if (candidates.length !== 1 || !operation?.paymentApplication) return null;
   return {
-    ...ordinary[0]!,
+    operation,
+    operationId: operation.operationId,
+    ...operation.paymentApplication,
     get,
     scope: get.legalEntityScope.operand.parameterId,
   };
@@ -6001,7 +5991,7 @@ async function openBalances(
   surfaces: readonly CompiledSurfaceDefinition[],
   show: boolean,
 ): Promise<string> {
-  const route = paymentRoute(view, detail);
+  const route = paymentRoute(detail);
   if (!route) return '';
   const { source } = route.item;
   const currency = record.values[source.currencyFieldId];
@@ -6048,6 +6038,9 @@ async function openBalances(
     const body = rows.length
       ? '<form method="post" action="' +
         href +
+        '">' +
+        '<input type="hidden" name="operationId" value="' +
+        escapeHtml(route.operationId) +
         '">' +
         '<input type="hidden" name="paymentAction" value="review">' +
         '<input type="hidden" name="expectedRevision" value="' +
@@ -6109,6 +6102,7 @@ export function paymentAmountFits(
 }
 
 async function submitPayment(
+  selectedOperation: CompiledSurfaceDataBinding['operations'][number],
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
   detail: CompiledSurfaceDataBinding,
@@ -6120,7 +6114,7 @@ async function submitPayment(
   const invalid = () => operationDiagnostic('OPERATION_INPUT_INVALID', 422);
   const denied = () => operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
   const stale = () => operationDiagnostic('OPERATION_CONFIRMATION_STALE', 422);
-  const route = paymentRoute(view, detail);
+  const route = paymentRoute(detail);
   const companies = legalEntitySelectionForSurface(detail, url);
   const company = companies.length === 1 ? companies[0] : null;
   const [recordId, ...others] = url.searchParams.getAll('record');
@@ -6133,6 +6127,7 @@ async function submitPayment(
   } = submission;
   const confirm = paymentAction === 'apply';
   const allowed = [
+    'operationId',
     'paymentAction',
     'balanceTarget',
     'balanceAmount',
@@ -6141,6 +6136,7 @@ async function submitPayment(
   ];
   if (
     !route ||
+    route.operation !== selectedOperation ||
     surface.surfaceRole !== 'record' ||
     !company ||
     !recordId ||
@@ -6188,13 +6184,12 @@ async function submitPayment(
       );
       const result = await gateways.operationGateway.invoke(
         view,
-        {
-          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-          operationId,
+        semanticOperationRequestFor(
+          selectedOperation,
           input,
-          idempotencyKey: applicationId,
-          confirmationGrant: grant!,
-        },
+          grant!,
+          applicationId,
+        ),
         gateways.operationMediation.issueInvocation(view, 'UI', company),
       );
       if (result.outcome !== 'succeeded') return stale();
@@ -6241,6 +6236,7 @@ async function submitPayment(
         capabilityId: OPEN_ITEM_APPLY_CAPABILITY,
       },
       {
+        operationId,
         paymentAction: 'apply',
         expectedRevision: revision,
         balanceTarget: target,

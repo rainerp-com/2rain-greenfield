@@ -376,6 +376,8 @@ export async function checkOpenBalances(
   type: string,
   record: string,
   paymentNumber: string,
+  allocation: string,
+  targetType: string,
   target: string,
   number: string,
   amount: string,
@@ -432,6 +434,8 @@ export async function checkOpenBalances(
     );
     const review = await controls(form);
     assert.ok(review.get('_csrf'));
+    const applyId = ns + 'operation.' + allocation + '_create';
+    assert.deepEqual(review.getAll('operationId'), [applyId]);
     assert.equal(review.get('paymentAction'), 'review');
     assert.equal(review.get('balanceTarget'), target);
     assert.equal(review.get('balanceAmount'), amount);
@@ -452,6 +456,35 @@ export async function checkOpenBalances(
       );
       return result.instance;
     };
+    // A published apply ID is usable only on its bound payment surface.
+    const other =
+      '/?' +
+      new URLSearchParams({
+        surface: ns + 'surface.' + targetType + '_detail',
+        record: target,
+        [ns + 'parameter.' + targetType + '_get_legal_entity_scope']: f.company,
+      });
+    const document = await visit(other);
+    assert.equal(document.status, 200);
+    assert.ok(document.html.includes(number));
+    const unbound = await visit(other, review);
+    assert.equal(unbound.status, 422);
+    assert.ok(
+      unbound.html.includes('data-diagnostic-code="OPERATION_UNSUPPORTED"'),
+    );
+    const bare = new URLSearchParams(review);
+    bare.delete('paymentAction');
+    assert.ok(
+      (await visit(href, bare)).html.includes(
+        'data-diagnostic-code="OPERATION_UNSUPPORTED"',
+      ),
+    );
+    await refuse(
+      review,
+      'operationId',
+      ns + 'operation.' + type + '_action_issue',
+      'OPERATION_UNSUPPORTED',
+    );
     await refuse(review, 'balanceAmount', '999', 'OPERATION_INPUT_INVALID');
     await refuse(review, 'balanceTarget', record, 'OPERATION_INPUT_INVALID');
     const preview = await visit(href, review);
@@ -485,6 +518,7 @@ export async function checkOpenBalances(
     const accepted = await controls(confirm);
     assert.equal(accepted.get('balanceTarget'), target);
     assert.equal(accepted.get('balanceAmount'), amount);
+    assert.deepEqual(accepted.getAll('operationId'), [applyId]);
     assert.equal(accepted.get('paymentAction'), 'apply');
     const applicationId = accepted.get('applicationId');
     assert.ok(
