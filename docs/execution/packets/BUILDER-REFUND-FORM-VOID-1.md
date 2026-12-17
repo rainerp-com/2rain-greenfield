@@ -1,6 +1,6 @@
 # BUILDER-REFUND-FORM-VOID-1 — Reuse the signed-in void form for both refund sources
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #339](https://github.com/rainerp-com/2rain-greenfield/pull/339) at `9e57e223d`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50132127940).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50121521782
 
 ## Claims

@@ -12,6 +12,8 @@ preview, review and release process. A different person approves publication.
 No tenant scripts with posting or approval authority. Keep industry names in
 examples. Freeze the six existing AI authoring exceptions.
 
+**December 17 · Publication and reversal checks on main.** [PR #339](https://github.com/rainerp-com/2rain-greenfield/pull/339) merged at `9e57e223d` after [queue checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50132127940). The tests exercise independent browser approvals and one void form for supplier payments and two types of customer refunds. Operator setup and service settlement are still required.
+
 **December 17 · Reuse of the void form.** At `06593c2b4` the purchase and both refund journeys submitted the same form controls over authenticated HTTP. No engine change. The [receipt](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50115066688/job/154522102378) and [deposit](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50115066688/job/154522102344) checks verified the restored credit, no active application and unchanged journal on retry. Queue waits were 2 and 2 seconds. The jobs took 464 and 428 seconds including setup.
 
 **December 17 · Voiding a replacement payment.** At `2744fa023`, the [signed-in purchase check](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50113114855/job/154515245471) used the published payment detail for issue and void. Chromium parsed the forms with scripts disabled. The original server rejected an altered revision, then accepted and replayed the unchanged void. The receipt invocation, payment header and journal survived the retry. The job waited 2 seconds and ran for 514 seconds. Application and unapplication remain service calls.
