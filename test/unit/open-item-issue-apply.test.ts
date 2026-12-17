@@ -28,6 +28,7 @@ import type { RegisteredCapabilityOperationAuthorizationRequest } from '../../pa
 import { projectionPayload } from '../compiler/helpers.js';
 import {
   coversParty,
+  appliedPaymentRows,
   openBalanceRows,
   paymentAmountFits,
   renderTargetIssueSourceChoice,
@@ -922,4 +923,71 @@ test('payment review compares both residuals exactly without rounding', () => {
     '100000000000000000000',
   ])
     assert.ok(!paymentAmountFits(amount, '20', '32.47', 2), amount);
+});
+
+test('applied amounts require the full payment and readable matching documents', () => {
+  const item = bound(
+    openItemAuthored({ posting: true }).authored,
+  ).operations.get(APPLY);
+  assert.ok(item?.bindingVersion === 'openItem.apply/v1');
+  const { application, target } = item;
+  const document = (recordId: string, number: string, currency = 'CAD') => ({
+    recordId,
+    revision: 1,
+    archived: false,
+    entityId: target.entityId,
+    values: {
+      [target.currencyFieldId]: currency,
+      [target.numberFieldId]: number,
+    },
+  });
+  const line = (
+    recordId: string,
+    amount: string,
+    id = 'a',
+    label: string | null = 'A',
+  ) => ({
+    recordId,
+    revision: 1,
+    archived: false,
+    entityId: application.entityId,
+    values: { [application.amountFieldId]: amount },
+    relationLabels: { [application.targetRelationId]: { recordId: id, label } },
+  });
+  const docs = [document('a', 'A'), document('b', 'B')];
+  const first = line('one', '12.34');
+  const second = line('two', '20.13', 'b', 'B');
+  const read = (rows: ReturnType<typeof line>[], visible = docs) =>
+    appliedPaymentRows(item, '32.47', 'CAD', visible, rows);
+  assert.deepEqual(read([first, second]), [
+    { number: 'A', amount: '12.34' },
+    { number: 'B', amount: '20.13' },
+  ]);
+  assert.equal(read([first, line('two', '20.13')])?.length, 2);
+  for (const rows of [
+    [],
+    [first],
+    [first, { ...second, archived: true }],
+    [first, { ...second, recordId: 'one' }],
+    [line('one', '32.47', 'a', null)],
+    [line('one', '32.47', 'a', 'B')],
+    [line('one', '32.47001')],
+    [line('one', '32.47'), line('two', '0')],
+    [line('one', '32.47', 'other')],
+    [{ ...line('one', '32.47'), entityId: target.entityId }],
+  ])
+    assert.equal(read(rows), null);
+  for (const visible of [
+    [],
+    [document('a', 'A', 'USD')],
+    [{ ...docs[0]!, archived: true }],
+  ])
+    assert.equal(read([line('one', '32.47')], visible), null);
+  assert.equal(
+    read(
+      [first, line('two', '20.13', 'b', 'A')],
+      [docs[0]!, document('b', 'A')],
+    ),
+    null,
+  );
 });

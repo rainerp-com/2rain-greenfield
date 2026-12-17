@@ -567,6 +567,27 @@ export async function checkOpenBalances(
               settled.html,
               /aria-label="Open balances"|Show open balances/u,
             );
+            const details = [
+              ...settled.html.matchAll(
+                /<a href="([^"]+)">Show applied amounts<\/a>/gu,
+              ),
+            ];
+            assert.equal(details.length, 1);
+            const link = details[0]![1]!.replaceAll('&amp;', '&');
+            assert.equal(link, path + '&openBalances=applied');
+            const applied = await visit(link);
+            assert.equal(applied.status, 200);
+            const section = applied.html.match(
+              /<section aria-label="Applied amounts">([\s\S]*?)<\/section>/u,
+            )?.[1];
+            assert.ok(section, 'missing applied amounts for ' + type);
+            assert.ok(section.includes('<td>' + number + '</td>'));
+            assert.ok(
+              section.includes('<td>CAD ' + amount + '</td>') ||
+                section.includes('<td>CAD ' + amount + '.00</td>'),
+            );
+            assert.equal(section.match(/<tr><td>/gu)?.length, 1);
+            await onSigner();
             await submit();
           },
         };

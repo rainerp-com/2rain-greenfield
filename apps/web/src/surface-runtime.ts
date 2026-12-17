@@ -1614,7 +1614,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                     binding,
                     selection.selected.surfaceId,
                     selection.surfaces,
-                    url.searchParams.get('openBalances') === '1',
+                    url.searchParams.get('openBalances'),
                   )
                 : '',
             bookingSetActions: await bookingSetActions(
@@ -5857,22 +5857,30 @@ async function paymentAccess(
     operationId,
     item: { target },
   } = route;
-  const list = pickerListSurfaceFor(view, surfaces, target.entityId);
-  if (!list || list.binding.query.queryType !== 'list') return null;
-  const query = pickerEnumerationQuery(view, list.surface, list.binding.query);
-  if (
-    query.queryType !== 'list' ||
-    query.readModel ||
-    query.sourceEntityId !== target.entityId ||
-    !query.legalEntityScope
-  )
-    return null;
   if (
     (await gateways.operationGateway.previewTaskEligibility(
       view,
       [operationId],
       company,
     )) !== 'eligible'
+  )
+    return null;
+  return paymentList(view, surfaces, target.entityId);
+}
+
+function paymentList(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  entityId: string,
+) {
+  const list = pickerListSurfaceFor(view, surfaces, entityId);
+  if (!list || list.binding.query.queryType !== 'list') return null;
+  const query = pickerEnumerationQuery(view, list.surface, list.binding.query);
+  if (
+    query.queryType !== 'list' ||
+    query.readModel ||
+    query.sourceEntityId !== entityId ||
+    !query.legalEntityScope
   )
     return null;
   return {
@@ -5928,12 +5936,41 @@ async function paymentTargets(
   party: string,
   currency: string,
 ) {
-  const { query, list, single, companyParameter } = access;
   const { target } = route.item;
   const referenceScope = {
     relationId: target.counterpartyRelationId,
     recordId: party,
   };
+  const records = await scopedPaymentRows(
+    view,
+    gateways,
+    access,
+    company,
+    referenceScope,
+  );
+  if (!records) return null;
+  const rows = openBalanceRows(
+    target,
+    currency,
+    access.list.binding.displayFieldId,
+    records,
+  );
+  return rows;
+}
+
+async function scopedPaymentRows(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: PaymentGateways,
+  access: NonNullable<ReturnType<typeof paymentList>>,
+  company: string,
+  referenceScope: { relationId: string; recordId: string },
+  relationLabels: {
+    relationId: string;
+    queryId: string;
+    fieldId: string;
+  }[] = [],
+) {
+  const { query, single, companyParameter } = access;
   const page = await gateways.queryGateway.invoke(view, {
     schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
     queryId: query.queryId,
@@ -5944,7 +5981,7 @@ async function paymentTargets(
         cursor: null,
         matchMode: 'substring',
         pageSize: query.maximumResultCount,
-        relationLabels: [],
+        relationLabels,
         schemaVersion: SHARED_LIST_QUERY_VERSION,
         search: '',
         sort: [],
@@ -5955,13 +5992,140 @@ async function paymentTargets(
   if (page.outcome !== 'exact') return null;
   const { records, listCoverage } = requireSharedListResult(page);
   if (!coversParty(listCoverage, referenceScope)) return null;
-  const rows = openBalanceRows(
-    target,
-    currency,
-    list.binding.displayFieldId,
-    records,
+  return records;
+}
+
+// A partial list could look just like a fully explained payment. Disclose no
+// lines unless every label is readable and the exact sum agrees with the
+// payment. The same document can legitimately receive multiple applications.
+export function appliedPaymentRows(
+  item: PaymentRoute['item'],
+  applied: string,
+  currency: string,
+  documents: readonly SemanticRecordDto[],
+  records: readonly SemanticRecordDto[],
+) {
+  const { application, source, target } = item;
+  const visible = new Map(
+    documents
+      .filter(
+        (row) =>
+          row.entityId === target.entityId &&
+          !row.archived &&
+          row.values[target.currencyFieldId] === currency,
+      )
+      .map((row) => [row.recordId, row.values[target.numberFieldId]]),
   );
+  const seen = new Set<string>();
+  const numbers = new Map<string, string>();
+  const rows: { number: string; amount: string }[] = [];
+  let total = 0n;
+  try {
+    for (const record of records) {
+      const link = record.relationLabels?.[application.targetRelationId];
+      const value = link?.recordId && visible.get(link.recordId);
+      const number = typeof value === 'string' ? value.trim() : null;
+      const amount = record.values[application.amountFieldId];
+      if (
+        record.archived ||
+        record.entityId !== application.entityId ||
+        !record.recordId ||
+        seen.has(record.recordId) ||
+        !number ||
+        !link?.recordId ||
+        link.label?.trim() !== number ||
+        (numbers.has(number) && numbers.get(number) !== link.recordId) ||
+        typeof amount !== 'string'
+      )
+        return null;
+      const units = openItemUnits(amount, source.scale);
+      if (units <= 0n) return null;
+      seen.add(record.recordId);
+      numbers.set(number, link.recordId);
+      total += units;
+      rows.push({ number, amount });
+    }
+    if (total === 0n || total !== openItemUnits(applied, source.scale))
+      return null;
+  } catch {
+    return null;
+  }
   return rows;
+}
+
+async function appliedPaymentDetails(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: PaymentGateways,
+  route: PaymentRoute,
+  company: string,
+  record: SemanticRecordDto,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  currency: string,
+) {
+  const unavailable =
+    '<p role="status">Applied amounts could not be verified. Check the payment and the application list.</p>';
+  try {
+    const { application, source, target } = route.item;
+    const applied = record.values[source.appliedFieldId];
+    const lines = paymentList(view, surfaces, application.entityId);
+    const documents = paymentList(view, surfaces, target.entityId);
+    if (!lines || !documents || typeof applied !== 'string') return unavailable;
+    const read = await readPayment(
+      view,
+      gateways,
+      route,
+      company,
+      record.recordId,
+    );
+    if (!read || read.current.revision !== record.revision) return unavailable;
+    // List the documents under their own read policy. A relation label
+    // alone does not establish that a document is visible to this user.
+    const visible = await scopedPaymentRows(
+      view,
+      gateways,
+      documents,
+      company,
+      {
+        relationId: target.counterpartyRelationId,
+        recordId: read.party,
+      },
+    );
+    if (!visible) return unavailable;
+    const records = await scopedPaymentRows(
+      view,
+      gateways,
+      lines,
+      company,
+      { relationId: application.sourceRelationId, recordId: record.recordId },
+      [
+        {
+          relationId: application.targetRelationId,
+          fieldId: target.numberFieldId,
+          queryId: documents.query.queryId,
+        },
+      ],
+    );
+    const rows =
+      records &&
+      appliedPaymentRows(route.item, applied, currency, visible, records);
+    if (!rows) return unavailable;
+    return (
+      '<section aria-label="Applied amounts"><h2>Applied amounts</h2><table><thead><tr><th scope="col">Document</th><th scope="col">Amount applied</th></tr></thead><tbody>' +
+      rows
+        .map(
+          (row) =>
+            '<tr><td>' +
+            escapeHtml(row.number) +
+            '</td><td>' +
+            escapeHtml(currency + ' ' + row.amount) +
+            '</td></tr>',
+        )
+        .join('') +
+      '</tbody></table></section>'
+    );
+  } catch {
+    return unavailable;
+  }
 }
 
 function paymentPath(
@@ -5969,6 +6133,7 @@ function paymentPath(
   record: string,
   scope: string,
   company: string,
+  openBalances = '1',
 ) {
   return (
     '/?' +
@@ -5976,7 +6141,7 @@ function paymentPath(
       surface,
       record,
       [scope]: company,
-      openBalances: '1',
+      openBalances,
     })
   );
 }
@@ -5989,7 +6154,7 @@ async function openBalances(
   detail: CompiledSurfaceDataBinding,
   surfaceId: string,
   surfaces: readonly CompiledSurfaceDefinition[],
-  show: boolean,
+  show: string | null,
 ): Promise<string> {
   const route = paymentRoute(detail);
   if (!route) return '';
@@ -5997,7 +6162,38 @@ async function openBalances(
   const currency = record.values[source.currencyFieldId];
   if (typeof currency !== 'string' || !currency.trim()) return '';
   const available = outstanding(source, record, currency);
-  if (!available) return '';
+  const applied = record.values[source.appliedFieldId];
+  const state = record.values[source.stateFieldId];
+  const hasApplications =
+    (state === source.states.partiallySettled ||
+      state === source.states.settled) &&
+    typeof applied === 'string' &&
+    /^[0-9]+(?:\.[0-9]+)?$/u.test(applied) &&
+    /[1-9]/u.test(applied);
+  if (hasApplications && show === 'applied')
+    return appliedPaymentDetails(
+      view,
+      gateways,
+      route,
+      company,
+      record,
+      surfaces,
+      currency,
+    );
+  const link = hasApplications
+    ? '<a href="' +
+      escapeHtml(
+        paymentPath(
+          surfaceId,
+          record.recordId,
+          route.scope,
+          company,
+          'applied',
+        ),
+      ) +
+      '">Show applied amounts</a>'
+    : '';
+  if (!available) return link;
   try {
     const access = await paymentAccess(
       view,
@@ -6006,11 +6202,12 @@ async function openBalances(
       company,
       surfaces,
     );
-    if (!access) return '';
+    if (!access) return link;
     const href = escapeHtml(
       paymentPath(surfaceId, record.recordId, route.scope, company),
     );
-    if (!show) return '<a href="' + href + '">Show open balances</a>';
+    if (show !== '1')
+      return link + '<a href="' + href + '">Show open balances</a>';
     const read = await readPayment(
       view,
       gateways,
