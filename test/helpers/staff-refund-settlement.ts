@@ -1,4 +1,11 @@
 import assert from 'node:assert/strict';
+import type { TestContext } from 'node:test';
+import {
+  holdsFor,
+  LEDGER_BOOKS_GRANT,
+  provisionStaffBookkeeper,
+  staffStartBooks,
+} from './staff-books-start.js';
 import { randomUUID } from 'node:crypto';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
@@ -82,6 +89,7 @@ export async function settleRefund(
   session: Session,
   model: Awaited<ReturnType<Session['active']>>,
   source: RefundSource,
+  observation: Pick<TestContext, 'diagnostic'>,
   neighbour?: { readonly type: string; readonly number: RegExp },
 ) {
   const { handle } = session;
@@ -109,23 +117,50 @@ export async function settleRefund(
   // only after its absence is shown to deny the refund's review.
   const grantApply = () => grant(ns + 'permission.' + application + '_create');
   const scope = [f.realm.tenantId, f.realm.environmentId, f.company];
-  await f.pool.query(
-    "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,'2000-01-01')",
-    scope,
+  // The fixture supplies only a temporary bookkeeping membership for setup.
+  // Authorize no cash payout through that role. Both source designs use the
+  // same company forms, with one explicit cash account.
+  const principal = session.actor.principalId;
+  const canConfigure = () =>
+    holdsFor(f.pool, f.realm, principal, LEDGER_BOOKS_GRANT[0], f.company);
+  assert.equal(
+    await canConfigure(),
+    false,
+    'unexpected prior bookkeeping grant',
   );
-  await f.pool.query(
-    'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES ($1,$2,$3)',
-    scope,
+  const setup = await provisionStaffBookkeeper(
+    f.pool,
+    f.realm,
+    principal,
+    f.company,
   );
-  for (const [code, role] of [
-    ['1000', 'cash'],
-    ['1050', 'undeposited_funds'],
-    ['1100', 'receivable'],
-  ] as const)
-    await f.pool.query(
-      'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
-      [...scope, code, 'northstar.ledger:role.' + role],
-    );
+  const start = performance.now();
+  const accounts = await staffStartBooks(
+    f,
+    handle,
+    principal,
+    f.company,
+    '2000-01-01',
+    [
+      { code: '1000', kind: 'cash', label: 'Cash' },
+      { code: '1050', kind: 'undeposited_funds', label: 'Funds to deposit' },
+      { code: '1100', kind: 'receivable', label: 'Accounts receivable' },
+    ],
+    'form',
+  ).finally(() => setup.revoke());
+  observation.diagnostic(
+    JSON.stringify({
+      creditType,
+      booksFormsAndRevocationMs: Math.round(performance.now() - start),
+    }),
+  );
+  assert.equal(
+    await canConfigure(),
+    false,
+    'retained bookkeeping authority after setup',
+  );
+  assert.ok(accounts.cash && accounts.undeposited_funds && accounts.receivable);
+  assert.equal(new Set(Object.values(accounts)).size, 3);
 
   let { entry, operationGateway, request, invoke, table, link, live, ledger } =
     await staffBillingCommands(f, handle);
@@ -509,6 +544,42 @@ export async function settleRefund(
     1,
     'the credit and the payout used different receivable accounts',
   );
+  // A shared role alone cannot establish which account was used. Match
+  // every leg to the account the owner actually created through the form.
+  const checkAccounts = async (
+    id: string,
+    reason: string,
+    debit: string,
+    creditAccount: string,
+  ) => {
+    const posted = await f.pool.query(
+      `SELECT l.side,l.role_id,l.account_id
+       FROM platform.ledger_entries x JOIN platform.ledger_lines l
+         USING (tenant_id,environment_id,company_id,entry_id)
+       WHERE (x.tenant_id,x.environment_id,x.company_id,x.record_id,x.reason_code)=($1,$2,$3,$4,$5)
+       ORDER BY l.side`,
+      [...scope, id, reason],
+    );
+    assert.deepEqual(
+      posted.rows,
+      [
+        {
+          side: 'C',
+          role_id: role + creditAccount,
+          account_id: accounts[creditAccount],
+        },
+        { side: 'D', role_id: role + debit, account_id: accounts[debit] },
+      ],
+      'the ' + reason + ' journal missed the setup accounts',
+    );
+  };
+  await checkAccounts(
+    credit,
+    'openItem.issue',
+    'undeposited_funds',
+    'receivable',
+  );
+  await checkAccounts(refund, 'openItem.issue', 'receivable', 'cash');
   // A settled refund takes no more of the credit.
   const allocate = (
     id: string,
@@ -650,6 +721,7 @@ export async function settleRefund(
     }),
   );
   const voided = await ledger();
+  await checkAccounts(refund, 'openItem.void', 'cash', 'receivable');
   const issued = posted.filter((r) => r.record_id === refund);
   const mirror = voided.filter(
     (r) => r.record_id === refund && r.reason_code === 'openItem.void',
