@@ -57,6 +57,17 @@ export async function enterStaffPayment(
         );
       }),
     );
+    for (const [key, expected] of Object.entries(values))
+      assert.deepEqual(
+        inputs.getAll('value:' + ns + 'field.' + type + '_' + key),
+        [expected],
+        'wrong submitted payment field ' + key,
+      );
+    assert.deepEqual(
+      inputs.getAll('relation:' + ns + 'relation.' + type + '_supplier'),
+      [supplier],
+      'wrong submitted supplier',
+    );
     assert.equal(
       inputs.get('operationId'),
       ns + 'operation.' + type + '_create',

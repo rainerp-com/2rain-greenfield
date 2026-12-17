@@ -374,9 +374,9 @@ export async function staffReceiptPayment(
     },
     supplier,
   );
-  const draft = await header(paymentType, payment);
+  const paymentDraft = await header(paymentType, payment);
   assert.deepEqual(
-    [draft.state, draft.supplier, draft.currency],
+    [paymentDraft.state, paymentDraft.supplier, paymentDraft.currency],
     [ns + 'state.' + paymentType + '_draft', supplier, 'CAD'],
   );
   assert.deepEqual(
