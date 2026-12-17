@@ -375,6 +375,8 @@ export async function checkOpenBalances(
   visit: Awaited<ReturnType<typeof planningSession>>['visit'],
   type: string,
   record: string,
+  paymentNumber: string,
+  target: string,
   number: string,
   amount: string,
 ) {
@@ -397,28 +399,146 @@ export async function checkOpenBalances(
   assert.equal(href, path + '&openBalances=1');
   const shown = await visit(href);
   assert.equal(shown.status, 200);
-  const panel = shown.html.match(
-    /<section class="panel" aria-label="Open balances">([\s\S]*?)<\/section>/u,
-  )?.[1];
-  assert.ok(panel, 'missing open balances for ' + type);
-  const rows = [...panel.matchAll(/<li>([^<]*)<\/li>/gu)];
-  assert.equal(rows.length, 1);
-  const reference = rows[0]![1]!;
-  assert.ok(
-    reference.includes(number + ' · CAD '),
-    'wrong document for ' + type,
-  );
-  assert.ok(
-    reference.endsWith(' · CAD ' + amount) ||
-      reference.endsWith(' · CAD ' + amount + '.00'),
-    'wrong balance for ' + type,
-  );
-  return async () => {
-    const settled = await visit(href);
-    assert.equal(settled.status, 200);
-    assert.doesNotMatch(
-      settled.html,
-      /aria-label="Open balances"|Show open balances/u,
+  const browser = await launchStaffBrowser(f);
+  try {
+    const page = await browser.newPage({ javaScriptEnabled: false });
+    await page.route('**/*', (route) => route.abort());
+    page.setDefaultTimeout(10000);
+    await page.setContent(shown.html);
+    const form = page
+      .getByRole('region', { name: 'Open balances' })
+      .locator('form[method="post"]');
+    assert.equal(await form.count(), 1);
+    assert.equal(await form.getAttribute('action'), href);
+    const choice = form.getByRole('combobox', { name: 'Document' });
+    const options = choice.locator('option:not([value=""])');
+    assert.equal(await options.count(), 1);
+    assert.equal(await options.getAttribute('value'), target);
+    const reference = await options.innerText();
+    assert.ok(
+      reference.includes(number + ' · CAD '),
+      'wrong document for ' + type,
     );
-  };
+    assert.ok(
+      reference.endsWith(' · CAD ' + amount) ||
+        reference.endsWith(' · CAD ' + amount + '.00'),
+      'wrong balance for ' + type,
+    );
+    await choice.selectOption(target);
+    await form.getByLabel('Amount to apply (CAD)').fill(amount);
+    assert.equal(
+      await form.getByRole('button', { name: 'Review payment' }).count(),
+      1,
+    );
+    const review = await controls(form);
+    assert.ok(review.get('_csrf'));
+    assert.equal(review.get('paymentAction'), 'review');
+    assert.equal(review.get('balanceTarget'), target);
+    assert.equal(review.get('balanceAmount'), amount);
+    assert.ok(!review.has('confirmationGrant'));
+    const refuse = async (
+      fields: URLSearchParams,
+      change: string,
+      value: string,
+      reason: string,
+    ) => {
+      const altered = new URLSearchParams(fields);
+      altered.set(change, value);
+      const result = await visit(href, altered);
+      assert.equal(result.status, 422, change + ' was not refused');
+      assert.ok(
+        result.html.includes('data-diagnostic-code="' + reason + '"'),
+        change + ' refusal',
+      );
+      return result.instance;
+    };
+    await refuse(review, 'balanceAmount', '999', 'OPERATION_INPUT_INVALID');
+    await refuse(review, 'balanceTarget', record, 'OPERATION_INPUT_INVALID');
+    const preview = await visit(href, review);
+    assert.equal(preview.status, 200, 'could not review the payment');
+    await page.setContent(preview.html);
+    const card = page.locator('main[data-confirmation-step="preview"]');
+    assert.equal(await card.count(), 1);
+    assert.equal(
+      await card
+        .getByText(
+          'Apply CAD ' +
+            amount +
+            ' from ' +
+            paymentNumber +
+            ' to ' +
+            reference.split(' · CAD ')[0] +
+            '?',
+          { exact: true },
+        )
+        .count(),
+      1,
+    );
+    const confirm = card.locator('form[method="post"]');
+    assert.equal(await confirm.getAttribute('action'), href);
+    assert.equal(
+      await confirm
+        .getByRole('button', { name: 'Confirm payment application' })
+        .count(),
+      1,
+    );
+    const accepted = await controls(confirm);
+    assert.equal(accepted.get('balanceTarget'), target);
+    assert.equal(accepted.get('balanceAmount'), amount);
+    assert.equal(accepted.get('paymentAction'), 'apply');
+    const applicationId = accepted.get('applicationId');
+    assert.ok(
+      applicationId &&
+        accepted.get('_csrf') &&
+        accepted.get('confirmationGrant'),
+    );
+    const onSigner = async () => {
+      const other = await visit(href);
+      assert.equal(other.status, 200);
+      assert.notEqual(other.instance, preview.instance);
+      return other;
+    };
+    for (const [key, value] of [
+      ['balanceAmount', '1'],
+      ['balanceTarget', record],
+      ['applicationId', record],
+    ] as const) {
+      await onSigner();
+      assert.equal(
+        await refuse(accepted, key, value, 'OPERATION_CONFIRMATION_STALE'),
+        preview.instance,
+      );
+    }
+    const submit = async () => {
+      const result = await visit(href, accepted);
+      assert.equal(result.instance, preview.instance);
+      assert.equal(result.status, 303, 'application was not accepted');
+    };
+    return {
+      applicationId,
+      async confirm() {
+        await onSigner();
+        await submit();
+        return {
+          requestKey: applicationId,
+          async retry() {
+            const settled = await onSigner();
+            assert.ok(
+              settled.html.includes(
+                'data-surface-id="' + ns + 'surface.' + type + '_detail"',
+              ),
+            );
+            assert.ok(settled.html.includes(paymentNumber));
+            assert.doesNotMatch(
+              settled.html,
+              /aria-label="Open balances"|Show open balances/u,
+            );
+            await submit();
+          },
+        };
+      },
+    };
+  } finally {
+    await browser.close();
+  }
 }

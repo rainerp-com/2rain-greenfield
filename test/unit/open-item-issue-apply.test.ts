@@ -29,6 +29,7 @@ import { projectionPayload } from '../compiler/helpers.js';
 import {
   coversParty,
   openBalanceRows,
+  paymentAmountFits,
   renderTargetIssueSourceChoice,
   targetIssueSourceChoices,
 } from '../../apps/web/src/surface-runtime.js';
@@ -852,8 +853,8 @@ test('open balances show only current, distinct documents in the payment currenc
     row('void', 'D-9', item.states.void),
   ]);
   assert.deepEqual(visible, [
-    { label: 'D-1', balance: '32.47' },
-    { label: 'D-2', balance: '32.47' },
+    { recordId: 'keep', label: 'D-1', balance: '32.47' },
+    { recordId: 'also', label: 'D-2', balance: '32.47' },
   ]);
 });
 
@@ -889,4 +890,36 @@ test('an open balance list requires a complete read and the exact party restrict
     { referenceScope: { ...referenceScope, relationId: 'other' } },
   ])
     assert.equal(coversParty({ ...page, ...changed }, referenceScope), false);
+});
+
+test('payment review compares both residuals exactly without rounding', () => {
+  assert.ok(paymentAmountFits('19.99', '32.47', '20', 2));
+  assert.ok(paymentAmountFits('20', '20.00', '32.47', 2));
+  assert.ok(paymentAmountFits('1', '2', '1', 0));
+  assert.ok(paymentAmountFits('0.000000000000000001', '1', '1', 18));
+  assert.ok(
+    !paymentAmountFits(
+      '9007199254740992.01',
+      '9007199254740992.00',
+      '9007199254740993.00',
+      2,
+    ),
+  );
+  assert.ok(!paymentAmountFits('20.01', '32.47', '20', 2));
+  assert.ok(!paymentAmountFits('20.01', '20', '32.47', 2));
+  for (const amount of [
+    '0',
+    '0.00',
+    '-1',
+    '2e0',
+    '2.001',
+    '01',
+    '1,00',
+    ' 1',
+    '1.',
+    'NaN',
+    '',
+    '100000000000000000000',
+  ])
+    assert.ok(!paymentAmountFits(amount, '20', '32.47', 2), amount);
 });

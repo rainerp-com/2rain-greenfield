@@ -227,19 +227,21 @@ export async function staffAppliedReceipt(
     assert.deepEqual(await ledger(), books);
   };
   await unallocated();
-  const checkSettled =
+  await retryIssue();
+  await unallocated();
+  const form =
     issueVia === 'form'
       ? await checkOpenBalances(
           f,
           session.visit,
           receipt,
           payment,
+          received[0]!.number,
+          invoice,
           billed[0]!.number,
           '33.06',
         )
       : null;
-  await unallocated();
-  await retryIssue();
   await unallocated();
   const apply = (applicationId: string, amount: string) =>
     request(allocation + '_create', {
@@ -252,8 +254,7 @@ export async function staffAppliedReceipt(
     /openItem\.exceedsBalance/u,
   );
   await unallocated();
-  const id = randomUUID();
-  const command = await apply(id, '33.06');
+  const id = form?.applicationId ?? randomUUID();
   const settled = async (expectedBooks = books) => {
     assert.deepEqual(
       await allocations(),
@@ -284,10 +285,20 @@ export async function staffAppliedReceipt(
       'allocation changed the books',
     );
   };
-  const result = await invoke(command);
-  await checkSettled?.();
-  await settled();
-  assert.deepEqual((await invoke(command)).trust, result.trust);
+  if (form) {
+    const submitted = await form.confirm();
+    await settled();
+    await retryStaffIssue(
+      session,
+      ns + 'operation.' + allocation + '_create',
+      submitted,
+    );
+  } else {
+    const command = await apply(id, '33.06');
+    const result = await invoke(command);
+    await settled();
+    assert.deepEqual((await invoke(command)).trust, result.trust);
+  }
   await settled();
   // Capture every non-stock journal, including unrelated or newly
   // generated record IDs. The stock fixture separately checks the entire
