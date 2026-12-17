@@ -1,6 +1,6 @@
 # CI-COMPOSED-FILES-1 — Check composed browser specs on demand
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #335](https://github.com/rainerp-com/2rain-greenfield/pull/335) at `95b9a5faa`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49993818165).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49986535127
 
 ## Claims

@@ -599,6 +599,103 @@ test('a signed-in owner without grant authority cannot assign the role that cove
             'the verified grant did not make the published action available',
           );
 
+          // Check the two actual header controls on both owner-published
+          // order forms without supplying any IDs through the form.
+          for (const [order, party, term] of [
+            ['custom_source_requests', 'supplier', 'Supplier A'],
+            ['custom_dispatch_orders', 'customer', 'Customer A'],
+          ] as const) {
+            const surface = ns + 'surface.' + order + '_form';
+            const url = new URL('/', r.erpOrigin);
+            url.searchParams.set('surface', surface);
+            await memberPage.goto(url.href);
+            const editor = memberPage.locator('form#draft-editor-form');
+            if (!(await editor.count())) {
+              await memberPage
+                .locator(
+                  `a.workspace-company[data-legal-entity-id="${f.company}"]`,
+                )
+                .click();
+              if (!(await editor.count()))
+                await memberPage
+                  .locator(
+                    `a[href*="${encodeURIComponent(surface)}"][href*="${f.company}"]`,
+                  )
+                  .first()
+                  .click();
+            }
+            await editor.waitFor({ state: 'attached' });
+            for (const [link, text] of [
+              ['location', 'North depot'],
+              [party, term],
+            ] as const) {
+              const relation = ns + 'relation.' + order + '_' + link;
+              const box = memberPage.locator(
+                `input[data-reference-search][name$=":${relation}"]`,
+              );
+              const picker = memberPage
+                .locator('[data-reference-field]')
+                .filter({ has: box });
+              assert.equal(await box.count(), 1, 'missing ' + relation);
+              const name = await box.getAttribute('name');
+              assert.ok(name);
+              // Focus searches all records. Typing then searches for the
+              // seeded record. Check the response for each distinct term.
+              for (const search of ['', text]) {
+                // This fixture alternates servers on each root request.
+                // Route each search back to the server holding the draft.
+                assert.ok(
+                  await memberPage.evaluate(
+                    async () => (await fetch(location.href)).ok,
+                  ),
+                );
+                const [response] = await Promise.all([
+                  memberPage.waitForResponse((res): boolean => {
+                    const request = res.request();
+                    return (
+                      request.method() === 'POST' &&
+                      new URLSearchParams(request.postData() ?? '').get(
+                        name,
+                      ) === search
+                    );
+                  }),
+                  search ? box.fill(search) : box.focus(),
+                ]);
+                assert.equal(
+                  response.headers()['x-rain-fragment'],
+                  'fragment',
+                  relation,
+                );
+                assert.equal(
+                  response.status(),
+                  422,
+                  relation + ' search status',
+                );
+                const seq = new URLSearchParams(
+                  response.request().postData() ?? '',
+                ).get('draftLookupSeq');
+                assert.ok(seq);
+                const alert = picker.locator(
+                  `[data-reference-lookup][data-reference-seq="${seq}"] [role="alert"]`,
+                );
+                await alert.waitFor();
+                assert.equal(
+                  await alert.getAttribute('data-message'),
+                  'OPERATION_PERMISSION_DENIED',
+                  relation,
+                );
+                assert.match(await alert.innerText(), /Access denied/);
+                assert.equal(
+                  await picker
+                    .locator('[role="option"].reference-option')
+                    .count(),
+                  0,
+                  relation,
+                );
+              }
+            }
+          }
+
           // Opening an order is a commitment, not a receipt or an issue.
           // Check directly against the movement journal, independently of
           // the employee's permission to see aggregate stock figures.

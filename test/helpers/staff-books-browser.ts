@@ -30,7 +30,10 @@ export async function browserBooksTask(
   page: Page,
   f: BrowserStaffFixture,
   company: string,
-  action: 'bookkeeping_books_start_set' | 'bookkeeping_account_put',
+  action:
+    | 'bookkeeping_books_start_set'
+    | 'bookkeeping_account_put'
+    | 'bookkeeping_chart_setup',
   values: Readonly<Record<string, string>>,
 ) {
   const instances: string[] = [];
