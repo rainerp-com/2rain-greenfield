@@ -167,6 +167,7 @@ function postingTerms(
   operations: unknown,
   queries: unknown,
   compiled: boolean,
+  creditOperations: ReadonlySet<string>,
   declarations?: ReturnType<
     typeof compiledCapabilityDeclarations
   >['operations'],
@@ -176,7 +177,11 @@ function postingTerms(
   return rows(operations, 'operations').flatMap((op) => {
     const effect = record(op.effect) ? op.effect : {};
     const capability = record(effect.capability) && effect.capability.targetId;
+    const creditOperation =
+      typeof op.operationId === 'string' &&
+      creditOperations.has(op.operationId);
     if (
+      !creditOperation &&
       !Object.hasOwn(op, 'stockBinding') &&
       !Object.hasOwn(op, 'documentPosting') &&
       !Object.hasOwn(op, 'orderAction') &&
@@ -194,6 +199,46 @@ function postingTerms(
       ? op.readBackQueryId
       : record(op.readBack) && op.readBack.targetId;
     const query = queryRows.find((q) => q.queryId === queryId);
+    // The picker lists the source before the review reads it. Compare every
+    // declared list for that entity, including plain enumeration fallbacks.
+    // Keep all matches of any selected ID so duplicates cannot hide.
+    const entityOf = (q: Record<string, unknown>) =>
+      compiled
+        ? q.sourceEntityId
+        : record(q.sourceEntity) && q.sourceEntity.targetId;
+    const listIds = new Set(
+      creditOperation && query
+        ? queryRows
+            .filter(
+              (q) => q.queryType === 'list' && entityOf(q) === entityOf(query),
+            )
+            .map((q) => q.queryId)
+        : [],
+    );
+    const matchingReads = creditOperation
+      ? queryRows.filter((q) => q.queryId === queryId || listIds.has(q.queryId))
+      : [];
+    const creditReads = creditOperation
+      ? matchingReads.map((read) => [
+          read.queryId,
+          read.lifecycle,
+          read.queryType,
+          entityOf(read),
+          compiled
+            ? read.permissionId
+            : record(read.permission) && read.permission.targetId,
+          read.tier,
+          read.filter,
+          read.maximumResultCount,
+          rows(read, 'selections').map((selection) => [
+            selection.selectionId,
+            selection.orderKey,
+            compiled
+              ? selection.fieldId
+              : record(selection.field) && selection.field.targetId,
+          ]),
+        ])
+      : [];
     // A declared capability move compiles to a resolved `moves` entry; the
     // same transitions on both sides, sorted (PARTS-FROM-STOCK's draft).
     const moved = compiled
@@ -216,13 +261,14 @@ function postingTerms(
     // Order actions may amend a gated field. Compare both the target and
     // the bound, and the full resolved state edge, to the pinned definition.
     // Losing a single excluded role would widen the operation's base grant.
-    const exclusions = Object.hasOwn(op, 'orderAction')
-      ? compiled
-        ? (op.excludedRoleKeys ?? [])
-        : restrictions
-            .filter((r) => r.operationId === op.operationId)
-            .map((r) => r.roleKey)
-      : [];
+    const exclusions =
+      creditOperation || Object.hasOwn(op, 'orderAction')
+        ? compiled
+          ? (op.excludedRoleKeys ?? [])
+          : restrictions
+              .filter((r) => r.operationId === op.operationId)
+              .map((r) => r.roleKey)
+        : [];
     const declared =
       typeof op.operationId === 'string' && declarations?.get(op.operationId);
     const actionEffect = declared
@@ -254,9 +300,8 @@ function postingTerms(
         queryId,
         query?.lifecycle,
         query?.queryType,
-        compiled
-          ? query?.sourceEntityId
-          : query && record(query.sourceEntity) && query.sourceEntity.targetId,
+        creditReads,
+        query && entityOf(query),
         Object.hasOwn(op, 'stockBinding') ? [op.stockBinding] : [],
         Object.hasOwn(op, 'documentPosting') ? [op.documentPosting] : [],
         exclusions,
@@ -282,15 +327,32 @@ export function documentPostingReleaseProblem(
     (storage !== undefined && !orderStockLinesMatch(revision, storage))
   )
     return { operationId: revision.package.packageId, reason: 'orderAction' };
+  // A target issue uses the application operation and the source issue's
+  // read-back query. Check the same declaration-derived operation IDs on
+  // both sides, including each issue that can supply the credit.
+  const creditOperations = new Set<string>();
+  for (const application of rows(revision, 'openItemApplications')) {
+    if (
+      record(application.targetIssue) &&
+      typeof application.applyOperationId === 'string'
+    )
+      creditOperations.add(application.applyOperationId);
+  }
+  if (creditOperations.size)
+    for (const item of rows(revision, 'openItems')) {
+      if (record(item.issue) && typeof item.issue.operationId === 'string')
+        creditOperations.add(item.issue.operationId);
+    }
   const declared = postingTerms(
     revision,
     revision,
     false,
+    creditOperations,
     declaresOrderActions(revision)
       ? compiledCapabilityDeclarations(revision).operations
       : undefined,
   );
-  const compiled = postingTerms(operations, queries, true);
+  const compiled = postingTerms(operations, queries, true, creditOperations);
   if (canonicalize(compiled) !== canonicalize(declared)) {
     return { operationId: revision.package.packageId, reason: 'catalog' };
   }

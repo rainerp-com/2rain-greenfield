@@ -31,6 +31,7 @@ import {
   inspectEphemeralPostgresContainer,
   isEphemeralPostgresReadyInsideContainer,
   postgresTestImage,
+  startTestPostgres,
   removeEphemeralPostgresContainer,
   waitUntilReady,
 } from '../helpers/postgres.js';
@@ -540,7 +541,7 @@ test('matrix pre-lock guard sweeps a planted stale PostgreSQL container', async 
     encoding: 'utf8',
   }).trim();
   const dockerWrapper = join(fakeBin, 'docker');
-  startPlantedPostgresContainer(containerName);
+  await startPlantedPostgresContainer(containerName);
   assertContainerExists(containerName);
   writeFileSync(
     dockerWrapper,
@@ -593,7 +594,7 @@ test('matrix pre-lock guard sweeps a planted stale PostgreSQL container', async 
 test('matrix pre-lock guard does not touch a concurrent lane container', async () => {
   const containerName = `north-star-leak-guard-concurrent-${process.pid}`;
   const lockPath = `/tmp/north-star-leak-guard-concurrent-${process.pid}.lock`;
-  startPlantedPostgresContainer(containerName);
+  await startPlantedPostgresContainer(containerName);
   assertContainerExists(containerName);
   const holder = spawnLockHolder(lockPath);
   await waitForProcessMarker(holder, 'LOCK_READY');
@@ -626,7 +627,7 @@ test('matrix pre-lock guard does not touch a concurrent lane container', async (
 test('matrix refuses to start when a recent planted container remains after lock acquisition', async () => {
   const containerName = `north-star-leak-guard-refusal-${process.pid}`;
   const lockPath = `/tmp/north-star-leak-guard-refusal-${process.pid}.lock`;
-  startPlantedPostgresContainer(containerName);
+  await startPlantedPostgresContainer(containerName);
   assertContainerExists(containerName);
 
   try {
@@ -899,22 +900,17 @@ function assertProcessAlive(pid: number): void {
   assert.doesNotThrow(() => process.kill(pid, 0));
 }
 
-function startPlantedPostgresContainer(containerName: string): void {
-  const started = spawnSync(
-    'docker',
-    [
-      'run',
-      '--detach',
-      '--rm',
-      '--name',
-      containerName,
-      '--env',
-      'POSTGRES_HOST_AUTH_METHOD=trust',
-      postgresTestImage,
-    ],
-    { encoding: 'utf8' },
-  );
-  assert.equal(started.status, 0, started.stderr);
+async function startPlantedPostgresContainer(
+  containerName: string,
+): Promise<void> {
+  await startTestPostgres([
+    '--detach',
+    '--rm',
+    '--name',
+    containerName,
+    '--env',
+    'POSTGRES_HOST_AUTH_METHOD=trust',
+  ]);
 }
 
 function spawnLockHolder(lockPath: string): ChildProcessWithoutNullStreams {
@@ -999,4 +995,63 @@ test('AI-UNDO-1: the assistant risk policy and its session check name no record 
     riskNameFindings("const hold = 'northstar.app:field.party_credit_hold';"),
     [RISK_NAME_PATTERNS[0]!.source, RISK_NAME_PATTERNS[1]!.source],
   );
+});
+
+test('PostgreSQL image fallback preserves the digest and command only for a throttled missing pull', async () => {
+  const missing = `Unable to find image '${postgresTestImage}' locally\n`;
+  const throttled =
+    'docker: Error response from daemon: toomanyrequests: too many requests';
+  const args = ['--rm', '--name', 'ephemeral'];
+  const command = ['-c', 'shared_preload_libraries=pg_stat_statements'];
+  const denied = (stderr: string) =>
+    new Error('docker run failed', { cause: { stderr } });
+  const run = async (...errors: Error[]) => {
+    const attempts: (readonly string[])[] = [];
+    const pending = startTestPostgres(args, command, async (values) => {
+      attempts.push(values);
+      const error = errors.shift();
+      if (error) throw error;
+      return { stdout: 'started', stderr: '' };
+    });
+    return { pending, attempts };
+  };
+  const primary = ['run', ...args, postgresTestImage, ...command];
+  const fallback = [
+    'run',
+    ...args,
+    'mirror.gcr.io/library/' + postgresTestImage,
+    ...command,
+  ];
+  const hit = await run();
+  await hit.pending;
+  assert.deepEqual(hit.attempts, [primary]);
+  const retry = await run(denied(missing + throttled));
+  await retry.pending;
+  assert.deepEqual(
+    retry.attempts,
+    [primary, fallback],
+    'mirror must preserve the image digest and database command',
+  );
+  const manifest =
+    'docker: Error response from daemon: Get "https://registry-1.docker.io/v2/library/postgres/manifests/' +
+    postgresTestImage.split('@')[1] +
+    '": unauthorized: incorrect username or password';
+  const publicPull = await run(denied(missing + manifest));
+  await publicPull.pending;
+  assert.deepEqual(publicPull.attempts, [primary, fallback]);
+  for (const reason of [
+    missing + manifest.replace('library/postgres', 'other/image'),
+    missing + 'docker: Error response from daemon: manifest unknown',
+    throttled,
+    'database failed',
+  ]) {
+    const original = denied(reason);
+    const failed = await run(original);
+    await assert.rejects(failed.pending, (error) => error === original);
+    assert.deepEqual(failed.attempts, [primary]);
+  }
+  const last = denied(missing + throttled);
+  const failed = await run(denied(missing + throttled), last);
+  await assert.rejects(failed.pending, (error) => error === last);
+  assert.deepEqual(failed.attempts, [primary, fallback]);
 });

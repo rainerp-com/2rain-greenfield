@@ -1,4 +1,10 @@
 import { exactSetArguments } from '../../canonical-model/src/booking-binding-schema.js';
+import {
+  isOpenItemIssue,
+  isOpenItemTargetIssue,
+  type OpenItemOperationBinding,
+  type TARGET_ISSUE_BINDING_VERSION,
+} from '../../canonical-model/src/open-item.js';
 import { readCalendarSelection } from '../../runtime/src/calendar-read.js';
 import type { SurfaceCalendar, SurfaceList } from '@north-star/canonical-model';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
@@ -27,6 +33,7 @@ import type {
 } from '../../runtime/src/request-runtime-view.js';
 import {
   moveDeclaresLinkedStep,
+  parsePinnedOperationCatalog,
   requiresIssueReview,
   type OperationReview,
   evaluateRegisteredOperationPrecondition,
@@ -321,6 +328,22 @@ interface StoredPlan {
 
 class ToolInputError extends Error {
   override name = 'ToolInputError';
+}
+
+type TargetIssueBinding = Extract<
+  OpenItemOperationBinding,
+  { bindingVersion: typeof TARGET_ISSUE_BINDING_VERSION }
+>;
+
+/** OPEN-ITEM-TARGET-AGENT-1: the operation's target-issue binding, if any. */
+function targetIssueOf(
+  operation: RegisteredOperationDefinition,
+): TargetIssueBinding | undefined {
+  const binding =
+    'openItem' in operation
+      ? (operation.openItem as OpenItemOperationBinding | undefined)
+      : undefined;
+  return isOpenItemTargetIssue(binding) ? binding : undefined;
 }
 
 const uuidPattern =
@@ -1855,6 +1878,16 @@ export class OperationsAgentSession {
           throw new ToolInputError(
             'This action also hands over on the linked record. A person confirms it on the record’s page: open the record and choose the action there.',
           );
+        const target = targetIssueOf(step.operation);
+        if (target) {
+          steps[index] = await this.#targetIssueStep(
+            view,
+            catalog,
+            step,
+            target,
+          );
+          continue;
+        }
         if (
           typeof step.recordId !== 'string' ||
           step.pinnedRevision === null ||
@@ -1968,9 +2001,13 @@ export class OperationsAgentSession {
         !ai;
       // AI-EMPLOYEE-S1: for an AI employee the owner's setting for the plan's
       // class decides, read live now; the model never sees or sets it.
+      // OPEN-ITEM-TARGET-AGENT-1: an issue that also applies an existing
+      // credit is always shown to the person with its review; no setting
+      // runs it.
       const bySetting =
         ai !== undefined &&
         !personsUndo &&
+        !steps.some((step) => targetIssueOf(step.operation)) &&
         settingsRunPlan(await ai.confirmation(), stepClasses);
       const approved =
         automatic || bySetting || personsUndo
@@ -2335,6 +2372,109 @@ export class OperationsAgentSession {
               refused: `the declared precondition does not hold for this record (${describePredicate(operation.precondition)})`,
             }
           : {}),
+    };
+  }
+
+  /**
+   * OPEN-ITEM-TARGET-AGENT-1: an issue that also applies one existing credit
+   * to the draft. The model names only the credit (`arguments.source`), a
+   * record it looked up. The host reads the credit's revision under the
+   * person's own read, mints the application id, and asks the server for
+   * the review; the reviewed input must carry exactly that selection.
+   */
+  async #targetIssueStep(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    step: PlanStep,
+    target: TargetIssueBinding,
+  ): Promise<PlanStep> {
+    const sourceEntity = target.apply.source.entityId;
+    const noun = localName(sourceEntity);
+    const choose = `This issue also applies an existing ${noun}. Look up the ${noun} to apply, then plan this step with arguments {"source": "<its record id>"}; the host reads its revision and records the application.`;
+    if (typeof step.recordId !== 'string' || step.pinnedRevision === null)
+      throw new ToolInputError(
+        'Issue needs an existing draft. Its amounts and accounts are read for approval.',
+      );
+    const args = step.arguments;
+    const source =
+      isRecord(args) &&
+      Object.keys(args).length === 1 &&
+      typeof args.source === 'string' &&
+      uuidPattern.test(args.source)
+        ? args.source.toLowerCase()
+        : undefined;
+    if (!source || source === step.recordId.toLowerCase())
+      throw new ToolInputError(choose);
+    // The same source read the server resolves: the one active issue of the
+    // credit's record type, and its read-back get.
+    const issues = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).filter(
+      (operation) =>
+        operation.lifecycle === 'active' &&
+        'openItem' in operation &&
+        isOpenItemIssue(operation.openItem) &&
+        operation.openItem.item.entityId === sourceEntity,
+    );
+    const read =
+      issues.length === 1 ? catalog.query(issues[0]!.readBackQueryId) : null;
+    if (
+      !read ||
+      read.queryType !== 'get' ||
+      read.sourceEntityId !== sourceEntity
+    )
+      throw new ToolInputError(
+        `No single readable ${noun} is declared for this issue; ask the person to apply it on the record's page.`,
+      );
+    if (!(await this.#hasExactIdentity(view, source, sourceEntity)))
+      throw new ToolInputError(
+        `The ${noun} ${source} did not come from a lookup the person can see. ${choose}`,
+      );
+    const record = await readRecord(
+      this.#options.runtime,
+      view,
+      catalog,
+      read.queryId,
+      source,
+      this.#options.companyId,
+    );
+    if (!record)
+      throw new ToolInputError(
+        `No ${noun} ${source} is visible to the person.`,
+      );
+    const application = {
+      source,
+      sourceRevision: record.revision,
+      applicationId: randomUUID(),
+    };
+    const issue =
+      await this.#options.runtime.operationGateway.prepareIssueConfirmation(
+        view,
+        step.operation.operationId,
+        step.recordId,
+        this.#options.companyId,
+        application,
+      );
+    const reviewed = issue.review.input.arguments;
+    if (issue.review.input.expectedRevision !== step.pinnedRevision)
+      throw new ToolInputError(
+        'The draft changed during review. Read it and plan again.',
+      );
+    if (
+      !isRecord(reviewed) ||
+      !isRecord(reviewed.application) ||
+      Object.keys(reviewed.application).length !== 3 ||
+      reviewed.application.source !== application.source ||
+      reviewed.application.sourceRevision !== application.sourceRevision ||
+      reviewed.application.applicationId !== application.applicationId
+    )
+      throw new ToolInputError(
+        `The ${noun} changed during review. Read it and plan again.`,
+      );
+    return {
+      ...step,
+      issue,
+      arguments: { source },
     };
   }
 

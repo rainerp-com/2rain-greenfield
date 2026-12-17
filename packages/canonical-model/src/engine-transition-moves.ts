@@ -5,6 +5,7 @@ import {
   isOpenItemCarryIn,
   isOpenItemIssue,
   isOpenItemIssueApply,
+  isOpenItemTargetIssue,
   OpenItemOperationBinding,
   OPEN_ITEM_BINDING_CAPABILITY,
   type OpenItemTypeBinding,
@@ -103,6 +104,19 @@ export function engineTransitionMoves(
           ['draft', 'settled'],
         ]),
         ...itemMoves(operation.operationId, binding.apply.target, [
+          ['open', 'partiallySettled'],
+          ['open', 'settled'],
+          ['partiallySettled', 'settled'],
+        ]),
+      );
+    else if (isOpenItemTargetIssue(binding))
+      moves.push(
+        // OPEN-ITEM-TARGET-CONTRACT-1: the target never stays open; the
+        // posted source is settled down by the target's whole total.
+        ...itemMoves(operation.operationId, binding.apply.target, [
+          ['draft', 'settled'],
+        ]),
+        ...itemMoves(operation.operationId, binding.apply.source, [
           ['open', 'partiallySettled'],
           ['open', 'settled'],
           ['partiallySettled', 'settled'],

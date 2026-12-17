@@ -1,0 +1,9 @@
+{
+  "packet": "OPEN-ITEM-TARGET-CONTRACT-1",
+  "rationale": {
+    "unobserved": "Applying existing credit when issuing the target is optional. The first-party release omits this declaration. The unit and PostgreSQL open-item-issue-apply suites bind and install it for both receivable and payable records, exercise the reader floor and verify the persisted credit, journal and application."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.openItemApplications[].targetIssue.$presence"
+  ]
+}

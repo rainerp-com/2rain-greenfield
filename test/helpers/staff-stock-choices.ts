@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import type { Pool } from 'pg';
+import { readPublishedStockBooksFacts } from '../../packages/postgres-provider/src/published-stock-books-facts.js';
+import { previewStockBooksChoices } from '../../packages/postgres-provider/src/published-stock-books-choices.js';
+
+const ROLE = 'northstar.ledger:role.';
+
+/**
+ * BUILDER-STOCK-CHOICES-OWNER-1. What the existing internal preview
+ * (`previewStockBooksChoices`) offers for each of `operationIds`, the real
+ * operations of the active release, for the accounts the signed-in owner
+ * created (`owned`: stored account ID by core role local name, as
+ * staffStartBooks returns them).
+ *
+ * - 'unassigned': before the privileged fixture enrols them, every slot the
+ *   operation needs is open and offers exactly the owner's account of its
+ *   role, which is also the only active account of that role this company
+ *   stores. Nothing is chosen: no slot names an account.
+ * - 'assigned': after the fixture enrols and designates them, every slot is
+ *   fixed on exactly the owner's account and offers nothing.
+ *
+ * It reads as in builder-line-billing.test.ts: the owner connection, one
+ * REPEATABLE READ snapshot, the trusted tenant and environment, the release
+ * the active pointer names (no fallback), and a transaction that always
+ * rolls back. The stored mapping is the same after the previews as before,
+ * so a preview assigns nothing.
+ */
+export async function checkStockChoices(
+  pool: Pool,
+  realm: { tenantId: string; environmentId: string },
+  company: string,
+  operationIds: readonly string[],
+  owned: Readonly<Record<string, string>>,
+  stage: 'unassigned' | 'assigned',
+) {
+  assert.ok(
+    operationIds.length > 0,
+    'the stock preview needs a published operation',
+  );
+  assert.equal(
+    new Set(operationIds).size,
+    operationIds.length,
+    'repeated stock operation',
+  );
+  const scope = [realm.tenantId, realm.environmentId];
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+    await db.query(
+      "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+      scope,
+    );
+    const pointers = (
+      await db.query<{ release: string; operations: unknown }>(
+        `SELECT p.release_id AS release,
+           north_star_internal.ledger_release_projection(p.release_id,
+             'northstar.compiler:projection-family.operation-catalog')->'operations' AS operations
+           FROM platform.active_release_pointers p
+          WHERE (p.tenant_id,p.environment_id)=($1,$2)`,
+        scope,
+      )
+    ).rows;
+    assert.equal(pointers.length, 1, 'expected one active release');
+    const { release, operations } = pointers[0]!;
+    assert.ok(Array.isArray(operations), 'the release has no catalog');
+    for (const operationId of operationIds)
+      assert.ok(
+        operations.some(
+          (op: { operationId?: unknown }) => op.operationId === operationId,
+        ),
+        stage + ': the active release does not publish ' + operationId,
+      );
+    // The stored stock mapping, read before and after the previews.
+    const mapping = async () => {
+      const read = await readPublishedStockBooksFacts(db, {
+        companyId: company,
+        releaseId: release,
+      });
+      assert.ok(read.kind === 'facts', stage + ': facts were ' + read.kind);
+      return {
+        enrolment: read.facts.enrolment,
+        costOfSales: read.facts.costOfSalesAccountId,
+        routes: read.facts.enabledOperationIds,
+      };
+    };
+    const before = await mapping();
+    if (stage === 'unassigned')
+      assert.deepEqual(
+        [before.enrolment, before.costOfSales],
+        [null, null],
+        'the stock accounts were assigned before the fixture ran',
+      );
+    // This company's active accounts of one role, read on their own.
+    const activeOf = async (roleId: string) =>
+      (
+        await db.query<{ id: string }>(
+          `SELECT account_id AS id FROM platform.ledger_accounts
+            WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)
+              AND active AND kind_role_id=$4 ORDER BY account_id`,
+          [...scope, company, roleId],
+        )
+      ).rows.map((row) => row.id);
+    for (const operationId of operationIds) {
+      const choices = await previewStockBooksChoices(db, {
+        companyId: company,
+        releaseId: release,
+        operationId,
+      });
+      assert.ok(
+        choices.kind === 'preview',
+        stage + ': ' + operationId + ' preview was ' + choices.kind,
+      );
+      assert.deepEqual(
+        [choices.operationId, choices.releaseId, choices.companyId],
+        [operationId, release, company],
+        'the preview answered for another operation, release or company',
+      );
+      assert.deepEqual(
+        choices.slots.map((slot) => slot.slot).sort(),
+        owned.cost_of_sales
+          ? ['costOfSales', 'inventoryAsset', 'receiptClearing']
+          : ['inventoryAsset', 'receiptClearing'],
+        operationId + ' must show all stock account slots',
+      );
+      for (const slot of choices.slots) {
+        const kind = slot.roleId.startsWith(ROLE)
+          ? slot.roleId.slice(ROLE.length)
+          : '';
+        const mine = owned[kind];
+        assert.ok(
+          mine,
+          operationId + ' needs a ' + slot.roleId + ' the owner did not create',
+        );
+        const offered = [
+          ...slot.eligible,
+          ...slot.blocked.map((b) => b.candidate),
+        ];
+        assert.ok(
+          offered.every(
+            (c) => c.companyId === company && c.roleId === slot.roleId,
+          ),
+          operationId + ': a choice crossed company or role',
+        );
+        const what = stage + ': ' + operationId + ' ' + slot.slot;
+        if (stage === 'unassigned') {
+          assert.deepEqual(await activeOf(slot.roleId), [mine], what);
+          assert.deepEqual(
+            [
+              slot.state,
+              slot.accountId,
+              slot.eligible.map((c) => c.accountId),
+              slot.blocked,
+            ],
+            ['choose', null, [mine], []],
+            what + ' did not offer exactly the owner account, unchosen',
+          );
+          assert.equal(
+            slot.waitsFor,
+            slot.establishedBy === 'stock_enrol_company'
+              ? null
+              : 'stock_enrol_company',
+            what + ' did not wait for enrolment',
+          );
+        } else {
+          assert.deepEqual(
+            [slot.state, slot.accountId, offered],
+            ['fixed', mine, []],
+            what + ' was not fixed on the owner account',
+          );
+        }
+      }
+    }
+    assert.deepEqual(
+      await mapping(),
+      before,
+      stage + ': a preview changed the stock mapping',
+    );
+    if (stage === 'assigned')
+      assert.deepEqual(
+        [before.enrolment?.assetAccountId, before.enrolment?.clearingAccountId],
+        [owned.inventory_asset, owned.accrued_liability],
+        'the fixture enrolled other accounts',
+      );
+  } finally {
+    await db.query('ROLLBACK').catch(() => undefined);
+    db.release();
+  }
+}

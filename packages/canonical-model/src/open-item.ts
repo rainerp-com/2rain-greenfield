@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 import { canonicalize } from './canonicalize.js';
+import { inspectPredicateForExecution } from './predicate-kernel.js';
 import { predicateFieldIds } from './line-totals.js';
 import { postedDeliveryPath, receiptOrderFields } from './posted-delivery.js';
 import { postingCounterRole } from './open-item-schema.js';
@@ -76,6 +77,27 @@ export const PAYABLE_POSTING_OPERATION_READER = 25;
  */
 export const ISSUE_APPLY_OPERATION_READER = 113;
 export const ISSUE_APPLY_BINDING_VERSION = 'openItem.issueApply/v1' as const;
+/**
+ * OPEN-ITEM-TARGET-CONTRACT-1: issue the target and apply one named, already
+ * posted source to it for the whole total, in one transaction. A runtime
+ * below this rung would issue the target without its application, so a
+ * release declaring it is refused below it. Admit it only in a release whose
+ * provider and migration execute it: this rung is the reader floor alone.
+ */
+export const TARGET_ISSUE_OPERATION_READER = 126;
+export const TARGET_ISSUE_BINDING_VERSION = 'openItem.issueApply/v2' as const;
+
+/** True when the definition declares a target issue on any application. */
+export function declaresTargetIssue(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    Array.isArray(definition.openItemApplications) &&
+    definition.openItemApplications.some(
+      (application) =>
+        isRecord(application) && application.targetIssue !== undefined,
+    )
+  );
+}
 /**
  * OO-2a: the declared carry-in (OPENING-OPEN-ITEMS note §2). A runtime below
  * this rung does not know the carry-in binding, so a release declaring one
@@ -376,6 +398,21 @@ export const OpenItemOperationBinding = z.discriminatedUnion('bindingVersion', [
       ...applyEnds,
     }),
   }),
+  // OPEN-ITEM-TARGET-CONTRACT-1: the same two legs, read the other way: the
+  // issue leg is the target's own posted issue (v2 only: it always posts),
+  // and the apply leg applies one named, existing source to the issued
+  // target for its whole total (operation reader 126).
+  z.strictObject({
+    bindingVersion: z.literal(TARGET_ISSUE_BINDING_VERSION),
+    // Preserve the released operation identity for the separate apply
+    // permission check. The nested binding describes the effects alone.
+    applyOperationId: id,
+    issue: issueV2,
+    apply: z.strictObject({
+      bindingVersion: z.literal('openItem.apply/v1'),
+      ...applyEnds,
+    }),
+  }),
 ]);
 /** The capability each binding version is executed by. */
 export const OPEN_ITEM_BINDING_CAPABILITY: Readonly<
@@ -387,6 +424,7 @@ export const OPEN_ITEM_BINDING_CAPABILITY: Readonly<
   'openItem.void/v1': OPEN_ITEM_VOID_CAPABILITY,
   'openItem.unapply/v1': OPEN_ITEM_UNAPPLY_CAPABILITY,
   [ISSUE_APPLY_BINDING_VERSION]: OPEN_ITEM_ISSUE_CAPABILITY,
+  [TARGET_ISSUE_BINDING_VERSION]: OPEN_ITEM_ISSUE_CAPABILITY,
   [CARRY_IN_BINDING_VERSION]: OPEN_ITEM_CARRY_IN_CAPABILITY,
 });
 export type OpenItemOperationBinding = z.infer<typeof OpenItemOperationBinding>;
@@ -398,6 +436,44 @@ export function isOpenItemIssueApply(
   { bindingVersion: typeof ISSUE_APPLY_BINDING_VERSION }
 > {
   return binding?.bindingVersion === ISSUE_APPLY_BINDING_VERSION;
+}
+
+/** OPEN-ITEM-TARGET-CONTRACT-1: never true for v1 (`isOpenItemIssueApply`). */
+export function isOpenItemTargetIssue(
+  binding: OpenItemOperationBinding | undefined,
+): binding is Extract<
+  OpenItemOperationBinding,
+  { bindingVersion: typeof TARGET_ISSUE_BINDING_VERSION }
+> {
+  return binding?.bindingVersion === TARGET_ISSUE_BINDING_VERSION;
+}
+
+export interface TargetIssueApplication {
+  readonly source: string;
+  readonly applicationId: string;
+  readonly sourceRevision?: number;
+}
+
+export function targetIssueCreditEntityId(
+  binding: Extract<
+    OpenItemOperationBinding,
+    { bindingVersion: typeof TARGET_ISSUE_BINDING_VERSION }
+  >,
+): string {
+  return binding.apply.source.entityId;
+}
+
+// Project the reviewed application into the terms shared by its credit
+// read and its application policy. The executor checks the complete input.
+export function targetIssueCreditTerms(application: Record<string, unknown>) {
+  const { source, sourceRevision, applicationId } = application;
+  if (
+    typeof source !== 'string' ||
+    typeof sourceRevision !== 'number' ||
+    typeof applicationId !== 'string'
+  )
+    return undefined;
+  return { creditId: source, sourceRevision, applicationId };
 }
 
 export function isOpenItemCarryIn(
@@ -1389,6 +1465,58 @@ export function bindOpenItems(
         );
       claimed.add(combined);
     }
+    if (application.targetIssue !== undefined) {
+      // OPEN-ITEM-TARGET-CONTRACT-1: the target's own issue becomes the
+      // combined operation; no other route issues or posts the target.
+      const combined = application.targetIssue.operationId;
+      const targetItem = items.find(
+        (candidate) => candidate.entityId === target.entityId,
+      )!;
+      const reject = (message: string) => refuse(path, combined, message);
+      if (application.issueWithApplication !== undefined)
+        return reject(
+          'An application issues either its source or its target with the application, not both.',
+        );
+      if (combined !== targetItem.issue.operationId)
+        return reject(
+          'Target issue is the target type’s own issue operation, which it replaces.',
+        );
+      // The combined posting evaluates its business rules as one operation.
+      // Neither leg has an evaluator for an additional record predicate.
+      for (const id of [combined, application.applyOperationId]) {
+        const operation = operations.get(id);
+        if (
+          !operation ||
+          inspectPredicateForExecution(operation.precondition).outcome !==
+            'accepted'
+        )
+          return reject(
+            'Target issue requires unconditional issue and application operations.',
+          );
+      }
+      if (
+        pending.some(
+          (other) =>
+            other.application.targetIssue !== undefined &&
+            other.target.entityId === target.entityId,
+        )
+      )
+        return reject('One application issues each target type.');
+      if (targetItem.carryIn !== undefined)
+        return reject(
+          'A target issued with its application has no carry-in: it would post alone.',
+        );
+      if (!target.posting || !source.posting)
+        return reject(
+          'Target issue posts the target, and applies a source that posts: declare both posting rules.',
+        );
+      if (postingFloor < MAPPED_POSTING_OPERATION_READER)
+        return reject('This posting version does not support target issue.');
+      if (application.unapplyOperationId === undefined || !targetItem.void)
+        return reject(
+          'Target issue needs the application’s unapply and the target’s void, so a mistaken target can be corrected.',
+        );
+    }
     pending.push({ application, source, target });
   }
   // Each item type's ledger: every application type naming it at one end.
@@ -1484,6 +1612,37 @@ export function bindOpenItems(
       );
     operationBindings.set(application.issueWithApplication.operationId, {
       bindingVersion: ISSUE_APPLY_BINDING_VERSION,
+      issue,
+      apply: {
+        bindingVersion: 'openItem.apply/v1',
+        application: {
+          entityId: application.entityId,
+          sourceRelationId: application.sourceRelationId,
+          targetRelationId: application.targetRelationId,
+          amountFieldId: application.amountFieldId,
+        },
+        source,
+        target,
+        sourceLedger: ledgerOf(source.entityId),
+        targetLedger: ledgerOf(target.entityId),
+      },
+    });
+  }
+  // OPEN-ITEM-TARGET-CONTRACT-1: replace the target's own issue binding
+  // (read after TAX-2, so it carries the target's tax block).
+  for (const { application, source, target } of pending) {
+    if (application.targetIssue === undefined) continue;
+    const operationId = application.targetIssue.operationId;
+    const issue = operationBindings.get(operationId);
+    if (issue?.bindingVersion !== 'openItem.issue/v2')
+      return refuse(
+        '$.openItemApplications',
+        operationId,
+        'Target issue needs the target type’s own posted issue.',
+      );
+    operationBindings.set(operationId, {
+      bindingVersion: TARGET_ISSUE_BINDING_VERSION,
+      applyOperationId: application.applyOperationId,
       issue,
       apply: {
         bindingVersion: 'openItem.apply/v1',
@@ -1725,17 +1884,20 @@ export function openItemPostingCatalogMatches(
           .filter(isRecord)
           .filter((op) => isRecord(op.openItem))
       : [];
-  if (!hasOpenItemPostings(definition))
+  if (!hasOpenItemPostings(definition)) {
+    if (declaresTargetIssue(definition)) return false;
     return operations.every((op) => {
       const binding = op.openItem as Record<string, unknown>;
       return (
         binding.bindingVersion !== 'openItem.issue/v2' &&
+        binding.bindingVersion !== TARGET_ISSUE_BINDING_VERSION &&
         !('cardCollection' in binding) &&
         [binding.item, binding.source, binding.target].every(
           (item) => !isRecord(item) || !('posting' in item),
         )
       );
     });
+  }
   const expected = bindOpenItems(definition, postingFloor);
   if (
     expected.status !== 'bound' ||

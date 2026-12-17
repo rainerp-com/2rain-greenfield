@@ -60,8 +60,8 @@
       "name": "registered-operation-permission-refusal-removed",
       "claim": "The semantic operation gateway refuses a registered operation whose policy decision is DENY, before any provider effect runs.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "        if (decision.decision === 'DENY') {\n          throw new SemanticOperationPolicyDeniedError(\n            request.operationId,\n            view,\n          );\n        }\n",
-      "replacement": "",
+      "original": "        if (\n          decision.decision === 'DENY' ||\n          (targetAccess &&\n            (decision.policyVersion !== boundaryDecision.policyVersion ||\n              decision.policyVersion !== view.entryPolicyVersion))\n        ) {\n          throw new SemanticOperationPolicyDeniedError(\n            request.operationId,\n            view,\n          );\n        }\n",
+      "replacement": "        if (\n          \n          (targetAccess &&\n            (decision.policyVersion !== boundaryDecision.policyVersion ||\n              decision.policyVersion !== view.entryPolicyVersion))\n        ) {\n          throw new SemanticOperationPolicyDeniedError(\n            request.operationId,\n            view,\n          );\n        }\n",
       "test": {
         "files": ["test/integration/surface-data-binding.test.ts"],
         "namePattern": "scoped create carries each URL operand"

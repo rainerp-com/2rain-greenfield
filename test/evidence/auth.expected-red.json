@@ -160,8 +160,8 @@
       "name": "capability-read-preflight-removed",
       "claim": "A capability mutation must prove its declared read-back permission and legal-entity read scope before committing business effects.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "      if (capabilityAuthorization) {\n        await authorizeRequired(",
-      "replacement": "      if (false && capabilityAuthorization) {\n        await authorizeRequired(",
+      "original": "      if (capabilityAuthorization) {\n        if (targetAccess) {",
+      "replacement": "      if (false && capabilityAuthorization) {\n        if (targetAccess) {",
       "test": {
         "files": ["test/integration/semantic-gateways.test.ts"],
         "namePattern": "O1 capability operations require confirmation and dispatch by one exact ID"
