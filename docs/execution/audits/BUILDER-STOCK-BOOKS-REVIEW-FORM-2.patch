@@ -1,0 +1,1110 @@
+diff --git a/apps/api/src/stock-books-review-model.ts b/apps/api/src/stock-books-review-model.ts
+new file mode 100644
+index 000000000..7461843b2
+--- /dev/null
++++ b/apps/api/src/stock-books-review-model.ts
+@@ -0,0 +1,258 @@
++import type {
++  AccountCandidate,
++  CandidateBlock,
++  SlotChoice,
++  StockBooksChoices,
++  StockBooksChoicesAsk,
++} from '../../../packages/postgres-provider/src/published-stock-books-choices.js';
++import type {
++  SelectionProblem,
++  SlotSelection,
++  StockBooksSelectionAsk,
++  StockBooksSelectionReview,
++} from '../../../packages/postgres-provider/src/published-stock-books-selection.js';
++import type {
++  AccountProblem,
++  SetupFinding,
++  Slot,
++} from '../../../packages/customization/src/published-posting-requirements.js';
++import type {
++  NotChecked,
++  StockAccount,
++  StockBooksReviewModel,
++  StockCheckProblem,
++  StockFinding,
++  StockRole,
++  StockSlotView,
++  UnfitReason,
++  UnusableReason,
++} from '../../web/src/stock-books-review.js';
++
++/**
++ * BUILDER-STOCK-BOOKS-REVIEW-FORM-2: narrows the existing stock choices
++ * preview and selection review into the web render model. Pure: no reads,
++ * writes or authority. It passes exactly the accounts and checks the
++ * service returned, and fails closed to `unavailable` when anything does
++ * not line up: another company, release, operation or currency, a review
++ * of other choices than those submitted, choices without a review,
++ * repeated slots, accounts or choices, or a value it does not know.
++ */
++
++export interface StockBooksReviewInput {
++  /** What the route asked the preview for. */
++  readonly ask: StockBooksChoicesAsk;
++  readonly preview: StockBooksChoices;
++  /** The review of the submitted choices, with what it was asked. */
++  readonly check?: {
++    readonly ask: StockBooksSelectionAsk;
++    readonly review: StockBooksSelectionReview;
++  };
++  /** The choices read from the form, in order. */
++  readonly submitted?: readonly SlotSelection[];
++}
++
++class Mismatch extends Error {}
++function fail(): never {
++  throw new Mismatch();
++}
++const known = <T>(table: Readonly<Record<string, T>>, key: string): T =>
++  Object.hasOwn(table, key) ? table[key]! : fail();
++
++const SLOT_ROLE: Readonly<Record<Slot, [string, StockRole]>> = {
++  inventoryAsset: ['northstar.ledger:role.inventory_asset', 'inventoryAsset'],
++  receiptClearing: [
++    'northstar.ledger:role.accrued_liability',
++    'accruedLiability',
++  ],
++  costOfSales: ['northstar.ledger:role.cost_of_sales', 'costOfSales'],
++};
++const STATE: Readonly<Record<SlotChoice['state'], StockSlotView['state']>> = {
++  fixed: 'fixed',
++  fixedIncompatible: 'unfit',
++  stale: 'outOfDate',
++  choose: 'choose',
++  noEligibleAccount: 'none',
++};
++const UNUSABLE: Readonly<Record<CandidateBlock, UnusableReason>> = {
++  originAccount: 'reserved',
++  unbalanced: 'balance',
++  liveEntry: 'postings',
++  enrolledAccount: 'stockAccount',
++  assignedElsewhere: 'otherSlot',
++};
++const UNFIT: Readonly<Record<AccountProblem, UnfitReason>> = {
++  unknownAccount: 'missing',
++  otherCompany: 'otherCompany',
++  inactive: 'inactive',
++  role: 'kind',
++  direction: 'side',
++  shared: 'shared',
++};
++const NOT_CHECKED: Readonly<Record<string, NotChecked>> = {
++  booksStart: 'booksStart',
++  periodLock: 'periodLock',
++  noStockMovements: 'noStockMovements',
++  releasedStockAccountingRoute: 'stockRoute',
++};
++const NOT_STOCK: Readonly<
++  Record<string, Extract<StockBooksReviewModel, { kind: 'notStock' }>['reason']>
++> = {
++  quantityOnly: 'quantityOnly',
++  notPublished: 'notInRelease',
++  notActive: 'notActive',
++  noStockOrDocumentBinding: 'noStock',
++  malformedBinding: 'unreadable',
++};
++
++const unique = (values: readonly string[]) =>
++  new Set(values).size === values.length || fail();
++const slotOf = (slot: string): Slot =>
++  Object.hasOwn(SLOT_ROLE, slot) ? (slot as Slot) : fail();
++
++function account(
++  c: AccountCandidate,
++  companyId: string,
++  roleId: string,
++): StockAccount {
++  if (c.companyId !== companyId || c.roleId !== roleId) fail();
++  return { id: c.accountId, code: c.accountCode, label: c.label };
++}
++
++function finding(f: SetupFinding, currency: string | undefined): StockFinding {
++  switch (f.kind) {
++    case 'staleMap':
++      return { kind: 'olderVersion' };
++    case 'wrongCompany':
++      return { kind: 'otherCompany' };
++    case 'routeNotEnabled':
++      return { kind: 'routeOff' };
++    case 'currencyUnknown':
++    case 'currencyUnverified':
++      if (f.currency !== currency) fail();
++      return {
++        kind:
++          f.kind === 'currencyUnknown'
++            ? 'currencyUnknown'
++            : 'currencyUnchecked',
++        currency: f.currency,
++      };
++  }
++}
++
++function problem(p: SelectionProblem): StockCheckProblem {
++  switch (p.kind) {
++    case 'unknownSlot':
++      return { kind: 'unknownSlot' };
++    case 'slotSelectedTwice':
++      return { kind: 'twoForSlot', slot: p.slot };
++    case 'missingSelection':
++      return { kind: 'missing', slot: p.slot };
++    case 'slotNotOpen':
++      return { kind: 'assigned', slot: p.slot };
++    case 'invalidAssignment':
++      return { kind: 'unfitAssigned', slot: p.slot };
++    case 'notCandidate':
++      return { kind: 'notOffered', slot: p.slot };
++    case 'accountSelectedTwice':
++      return { kind: 'sameAccount', accountId: p.accountId, slots: p.slots };
++    case 'blockedCandidate':
++      return {
++        kind: 'unusable',
++        slot: p.slot,
++        accountId: p.accountId,
++        reasons: p.reasons.map((r) => UNUSABLE[r]),
++      };
++  }
++}
++
++const sameScope = (a: StockBooksChoicesAsk, b: StockBooksChoicesAsk) =>
++  a.companyId === b.companyId &&
++  a.releaseId === b.releaseId &&
++  a.operationId === b.operationId &&
++  a.currency === b.currency;
++
++function narrow(input: StockBooksReviewInput): StockBooksReviewModel {
++  const { ask, preview, check, submitted = [] } = input;
++  const pairs = submitted.map((s) => JSON.stringify([s.slot, s.accountId]));
++  unique(pairs);
++  if (!check && submitted.length) fail();
++  if (check) {
++    if (!sameScope(ask, check.ask)) fail();
++    const asked = check.ask.selections.map((s) =>
++      JSON.stringify([s.slot, s.accountId]),
++    );
++    if (asked.length !== pairs.length || asked.some((p, i) => p !== pairs[i]))
++      fail();
++  }
++  if (preview.kind === 'unavailable') return { kind: 'unavailable' };
++  if (preview.kind === 'unsupported') {
++    if (preview.operationId !== ask.operationId || check) fail();
++    return { kind: 'notStock', reason: known(NOT_STOCK, preview.reason) };
++  }
++  if (
++    preview.companyId !== ask.companyId ||
++    preview.releaseId !== ask.releaseId ||
++    preview.operationId !== ask.operationId
++  )
++    fail();
++  unique(preview.slots.map((s) => s.slot));
++  const slots = preview.slots.map((s): StockSlotView => {
++    const [roleId, role] = SLOT_ROLE[slotOf(s.slot)];
++    if (s.roleId !== roleId) fail();
++    const unusable = s.blocked.map((b) => ({
++      account: account(b.candidate, ask.companyId, roleId),
++      reasons: b.reasons.map((r) => UNUSABLE[r]),
++    }));
++    const eligible = s.eligible.map((c) => account(c, ask.companyId, roleId));
++    unique([...eligible, ...unusable.map((u) => u.account)].map((a) => a.id));
++    return {
++      slot: s.slot,
++      role,
++      state: known(STATE, s.state),
++      assignedId: s.accountId,
++      unfit: s.problems.map((p) => known(UNFIT, p)),
++      eligible,
++      unusable,
++      waitsForStockAccounts: s.waitsFor === 'stock_enrol_company',
++      notChecked: s.notChecked.map((n) => known(NOT_CHECKED, n)),
++    };
++  });
++  const findings = preview.findings.map((f) => finding(f, ask.currency));
++  if (!check)
++    return { kind: 'review', findings, slots, submitted, check: null };
++  const { review } = check;
++  if (
++    review.kind !== 'selectionReview' ||
++    review.companyId !== preview.companyId ||
++    review.releaseId !== preview.releaseId ||
++    review.operationId !== preview.operationId ||
++    review.slots.length !== preview.slots.length ||
++    review.slots.some(
++      (r, i) =>
++        r.slot !== preview.slots[i]!.slot ||
++        r.state !== preview.slots[i]!.state,
++    )
++  )
++    fail();
++  return {
++    kind: 'review',
++    findings,
++    slots,
++    submitted,
++    check: review.selectionsValid
++      ? { valid: true }
++      : { valid: false, problems: review.problems.map(problem) },
++  };
++}
++
++/** The render model, or `unavailable` when the inputs do not line up. */
++export function stockBooksReviewModel(
++  input: StockBooksReviewInput,
++): StockBooksReviewModel {
++  try {
++    return narrow(input);
++  } catch (error) {
++    if (error instanceof Mismatch) return { kind: 'unavailable' };
++    throw error;
++  }
++}
+diff --git a/apps/web/src/stock-books-review.ts b/apps/web/src/stock-books-review.ts
+new file mode 100644
+index 000000000..c1eabb47b
+--- /dev/null
++++ b/apps/web/src/stock-books-review.ts
+@@ -0,0 +1,307 @@
++import { escapeHtml as h, shortIdentity } from './html.js';
++
++/**
++ * BUILDER-STOCK-BOOKS-REVIEW-FORM-2: the server-rendered review of the stock
++ * accounts one published operation needs. It renders only this render model,
++ * which `apps/api/src/stock-books-review-model.ts` narrows from the existing
++ * choices and selection service; the web layer imports no provider code.
++ *
++ * Nothing is guessed or pre-selected, not even a slot's only account. An
++ * assigned slot offers no input, and an unusable account is listed with its
++ * reasons, never as a choice. The one button sends choices to be checked:
++ * checking saves nothing, and no action assigns stock accounts yet, so there
++ * is no save button. Unmounted. The route owns sign-in, release, company
++ * scope and authorization, and supplies a local form action.
++ */
++
++export type StockSlot = 'inventoryAsset' | 'receiptClearing' | 'costOfSales';
++export type StockRole = 'inventoryAsset' | 'accruedLiability' | 'costOfSales';
++export type UnusableReason =
++  'reserved' | 'balance' | 'postings' | 'stockAccount' | 'otherSlot';
++export type UnfitReason =
++  'missing' | 'otherCompany' | 'inactive' | 'kind' | 'side' | 'shared';
++export type NotChecked =
++  'booksStart' | 'periodLock' | 'noStockMovements' | 'stockRoute';
++
++export interface StockAccount {
++  readonly id: string;
++  readonly code: string;
++  readonly label: string;
++}
++
++export interface StockSlotView {
++  readonly slot: StockSlot;
++  readonly role: StockRole;
++  readonly state: 'fixed' | 'unfit' | 'outOfDate' | 'choose' | 'none';
++  readonly assignedId: string | null;
++  readonly unfit: readonly UnfitReason[];
++  readonly eligible: readonly StockAccount[];
++  readonly unusable: readonly {
++    readonly account: StockAccount;
++    readonly reasons: readonly UnusableReason[];
++  }[];
++  readonly waitsForStockAccounts: boolean;
++  readonly notChecked: readonly NotChecked[];
++}
++
++export type StockFinding =
++  | { readonly kind: 'olderVersion' | 'otherCompany' | 'routeOff' }
++  | {
++      readonly kind: 'currencyUnknown' | 'currencyUnchecked';
++      readonly currency: string;
++    };
++
++export type StockCheckProblem =
++  | { readonly kind: 'unknownSlot' }
++  | {
++      readonly kind:
++        'twoForSlot' | 'missing' | 'assigned' | 'unfitAssigned' | 'notOffered';
++      readonly slot: StockSlot;
++    }
++  | {
++      readonly kind: 'sameAccount';
++      readonly accountId: string;
++      readonly slots: readonly StockSlot[];
++    }
++  | {
++      readonly kind: 'unusable';
++      readonly slot: StockSlot;
++      readonly accountId: string;
++      readonly reasons: readonly UnusableReason[];
++    };
++
++export interface StockChoice {
++  readonly slot: string;
++  readonly accountId: string;
++}
++
++export type StockBooksReviewModel =
++  | {
++      readonly kind: 'notStock';
++      readonly reason:
++        | 'quantityOnly'
++        | 'notInRelease'
++        | 'notActive'
++        | 'noStock'
++        | 'unreadable';
++    }
++  | { readonly kind: 'unavailable' }
++  | {
++      readonly kind: 'review';
++      readonly findings: readonly StockFinding[];
++      readonly slots: readonly StockSlotView[];
++      readonly submitted: readonly StockChoice[];
++      readonly check:
++        | null
++        | { readonly valid: true }
++        | {
++            readonly valid: false;
++            readonly problems: readonly StockCheckProblem[];
++          };
++    };
++
++export interface StockBooksReviewForm {
++  /** A same-origin path supplied by the route. */
++  readonly action: string;
++  readonly hidden?: Readonly<Record<string, string>>;
++}
++
++/** Each slot's radios share this prefix; the slot name follows the dot. */
++export const STOCK_ACCOUNT_FIELD = 'stockAccount';
++
++/** Every submitted choice as sent; an empty answer is no choice. */
++export function readStockBooksChoices(body: URLSearchParams): StockChoice[] {
++  const prefix = `${STOCK_ACCOUNT_FIELD}.`;
++  const choices: StockChoice[] = [];
++  for (const [name, value] of body)
++    if (name.startsWith(prefix) && value !== '')
++      choices.push({ slot: name.slice(prefix.length), accountId: value });
++  return choices;
++}
++
++/** A path on this origin: one leading slash, no scheme, host or backslash. */
++export const isLocalAction = (action: string) =>
++  /^\/(?![/\\])[^\s\\]*$/u.test(action);
++
++const SLOT: Readonly<Record<StockSlot, string>> = {
++  inventoryAsset: 'Stock on hand',
++  receiptClearing: 'Received, not yet billed',
++  costOfSales: 'Cost of sales',
++};
++const ROLE: Readonly<Record<StockRole, string>> = {
++  inventoryAsset: 'inventory asset',
++  accruedLiability: 'accrued liability',
++  costOfSales: 'cost of sales',
++};
++const UNUSABLE: Readonly<Record<UnusableReason, string>> = {
++  reserved: 'the ledger already reserves it',
++  balance: 'it carries a balance in one or more currencies',
++  postings: 'it already has postings',
++  stockAccount: 'it already serves as a stock account',
++  otherSlot: 'another stock account slot uses it',
++};
++const UNFIT: Readonly<Record<UnfitReason, string>> = {
++  missing: 'the account no longer exists',
++  otherCompany: 'it belongs to another company',
++  inactive: 'it is inactive',
++  kind: 'it is not the required kind of account',
++  side: 'it posts on the wrong side',
++  shared: 'another slot uses the same account',
++};
++const NOT_STOCK: Readonly<
++  Record<Extract<StockBooksReviewModel, { kind: 'notStock' }>['reason'], string>
++> = {
++  quantityOnly:
++    'This operation moves quantities only. It needs no stock accounts.',
++  notInRelease: 'This operation is not in the current release.',
++  notActive: 'This operation is not active in the current release.',
++  noStock: 'This operation does not post stock.',
++  unreadable:
++    'This operation’s stock posting cannot be read, so its accounts cannot be reviewed.',
++};
++const NOT_CHECKED: Readonly<Record<NotChecked, string>> = {
++  booksStart: 'books start',
++  periodLock: 'period lock',
++  noStockMovements: 'no stock movements yet',
++  stockRoute: 'released stock route',
++};
++
++const UNAVAILABLE =
++  '<section class="stock-books-review" data-stock-books="unavailable" role="alert"><p>The stock account choices could not be read here.</p></section>';
++const pill = (word: string, role?: 'success' | 'attention' | 'blocked') =>
++  `<span class="status-pill"${role ? ` data-status-role="${role}"` : ''}>${h(word)}</span>`;
++const list = (items: readonly string[]) =>
++  items.length
++    ? `<ul>${items.map((i) => `<li>${h(i)}</li>`).join('')}</ul>`
++    : '';
++const name = (a: StockAccount) => `${a.code} ${a.label}`;
++const reasons = (r: readonly UnusableReason[]) =>
++  r.map((x) => UNUSABLE[x]).join('; ');
++
++function finding(f: StockFinding): string {
++  switch (f.kind) {
++    case 'olderVersion':
++      return `${pill('Blocked', 'blocked')} ${h('The stock accounts were set up for an earlier version of this operation.')}`;
++    case 'otherCompany':
++      return `${pill('Blocked', 'blocked')} ${h('The stock accounts belong to another company.')}`;
++    case 'routeOff':
++      return `${pill('Check', 'attention')} ${h('This operation is not turned on for stock accounting in this company yet.')}`;
++    case 'currencyUnknown':
++      return `${pill('Check', 'attention')} ${h(`${f.currency} is not one of this company’s verified currencies.`)}`;
++    case 'currencyUnchecked':
++      return `${pill('Check', 'attention')} ${h(`${f.currency} could not be checked against this company’s currencies.`)}`;
++  }
++}
++
++const STATUS: Readonly<Record<StockSlotView['state'], string>> = {
++  fixed: pill('Assigned', 'success'),
++  unfit: pill('Assigned, does not fit', 'blocked'),
++  outOfDate: pill('Assigned, out of date', 'blocked'),
++  choose: pill('Choose an account', 'attention'),
++  none: pill('No account fits'),
++};
++
++function slotBody(s: StockSlotView, picked: string | null): string {
++  const parts: string[] = [];
++  if (s.state === 'choose') {
++    parts.push(
++      `<p>${s.eligible.length === 1 ? 'One active account fits.' : `${String(s.eligible.length)} active accounts fit.`} Choose one; nothing is chosen for you.</p>`,
++      ...s.eligible.map(
++        (a) =>
++          `<label class="field"><input type="radio" name="${STOCK_ACCOUNT_FIELD}.${s.slot}" value="${h(a.id)}"${picked === a.id ? ' checked' : ''}>${h(name(a))}</label>`,
++      ),
++    );
++  } else if (s.state === 'none') {
++    parts.push(
++      `<p data-slot-empty>No active ${ROLE[s.role]} account in this company can be used.</p>`,
++    );
++  } else {
++    parts.push(
++      `<p>Assigned account <span title="${h(s.assignedId ?? '')}">${h(shortIdentity(s.assignedId ?? ''))}</span>. It stays as it is.</p>`,
++      list(s.unfit.map((u) => UNFIT[u])),
++    );
++  }
++  if (s.unusable.length)
++    parts.push(
++      `<p>Cannot be used:</p>${list(s.unusable.map((u) => `${name(u.account)}: ${reasons(u.reasons)}`))}`,
++    );
++  if (s.waitsForStockAccounts)
++    parts.push(
++      '<p>The stock on hand and received, not yet billed accounts must be assigned first.</p>',
++    );
++  if (s.notChecked.length)
++    parts.push(
++      `<p>Not checked here: ${s.notChecked.map((n) => NOT_CHECKED[n]).join(', ')}.</p>`,
++    );
++  return parts.join('');
++}
++
++function problem(
++  p: StockCheckProblem,
++  account: (id: string) => string,
++): string {
++  switch (p.kind) {
++    case 'unknownSlot':
++      return 'A choice was sent for an account this operation does not need.';
++    case 'twoForSlot':
++      return `${SLOT[p.slot]}: choose only one account.`;
++    case 'missing':
++      return `${SLOT[p.slot]}: choose an account.`;
++    case 'assigned':
++      return `${SLOT[p.slot]}: already assigned, so it cannot be chosen again.`;
++    case 'unfitAssigned':
++      return `${SLOT[p.slot]}: the assigned account does not fit, and it cannot be changed here.`;
++    case 'notOffered':
++      return `${SLOT[p.slot]}: the chosen account cannot be used for this.`;
++    case 'sameAccount':
++      return `${account(p.accountId)} was chosen for ${p.slots.map((s) => SLOT[s]).join(' and ')}. Each needs its own account.`;
++    case 'unusable':
++      return `${SLOT[p.slot]}: ${account(p.accountId)} cannot be used: ${reasons(p.reasons)}.`;
++  }
++}
++
++/** The review fragment. A non-local action renders the unavailable alert. */
++export function renderStockBooksReview(
++  model: StockBooksReviewModel,
++  form: StockBooksReviewForm,
++): string {
++  if (model.kind === 'unavailable' || !isLocalAction(form.action))
++    return UNAVAILABLE;
++  if (model.kind === 'notStock')
++    return `<section class="stock-books-review" data-stock-books="notStock"><p>${h(NOT_STOCK[model.reason])}</p></section>`;
++  const known = new Map<string, StockAccount>();
++  for (const s of model.slots)
++    for (const a of [...s.eligible, ...s.unusable.map((u) => u.account)])
++      known.set(a.id, a);
++  const account = (id: string) => {
++    const a = known.get(id);
++    return a ? name(a) : 'An account that is not offered';
++  };
++  const picked = (slot: StockSlot) => {
++    const ids = new Set(
++      model.submitted.filter((c) => c.slot === slot).map((c) => c.accountId),
++    );
++    return ids.size === 1 ? [...ids][0]! : null;
++  };
++  const findings = model.findings.length
++    ? `<ul data-stock-books-findings>${model.findings.map((f) => `<li>${finding(f)}</li>`).join('')}</ul>`
++    : '';
++  const check = !model.check
++    ? ''
++    : model.check.valid
++      ? `<section data-stock-books-check="valid" role="status">${pill('Choices fit', 'success')}<p>These choices fit. This was only a check: nothing was assigned or saved.</p></section>`
++      : `<section data-stock-books-check="refused" role="alert">${pill('Choices refused', 'blocked')}${list(model.check.problems.map((p) => problem(p, account)))}<p>Nothing was assigned or saved.</p></section>`;
++  const slots = model.slots
++    .map(
++      (s) =>
++        `<fieldset data-stock-slot="${s.slot}" data-slot-state="${s.state}"><legend>${SLOT[s.slot]} · ${ROLE[s.role]} ${STATUS[s.state]}</legend>${slotBody(s, picked(s.slot))}</fieldset>`,
++    )
++    .join('');
++  const hidden = Object.entries(form.hidden ?? {})
++    .map(([n, v]) => `<input type="hidden" name="${h(n)}" value="${h(v)}">`)
++    .join('');
++  const body = model.slots.some((s) => s.state === 'choose')
++    ? `<form method="post" action="${h(form.action)}">${hidden}${slots}<button type="submit">Check these choices</button><p>Checking saves nothing. Assigning stock accounts is not available here yet.</p></form>`
++    : `<div>${slots}</div>`;
++  return `<section class="stock-books-review" data-stock-books="review"><h2>Stock accounts for this operation</h2>${findings}${check}${body}</section>`;
++}
+diff --git a/test/unit/stock-books-review.test.ts b/test/unit/stock-books-review.test.ts
+new file mode 100644
+index 000000000..6a89144e8
+--- /dev/null
++++ b/test/unit/stock-books-review.test.ts
+@@ -0,0 +1,527 @@
++/**
++ * BUILDER-STOCK-BOOKS-REVIEW-FORM-2: the stock account review. The real
++ * `previewStockBooksChoices` and `reviewStockBooksSelection` run over a fake
++ * client answering their three reads; the api adapter narrows their results
++ * into the web render model, and the web layer renders only that model.
++ */
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import test from 'node:test';
++import type { PoolClient } from 'pg';
++import { STOCK_BOOKS_FACTS_SQL } from '../../packages/postgres-provider/src/published-stock-books-facts.js';
++import {
++  previewStockBooksChoices,
++  STOCK_BOOKS_CANDIDATES_SQL,
++  STOCK_BOOKS_CATALOG_SQL,
++} from '../../packages/postgres-provider/src/published-stock-books-choices.js';
++import {
++  reviewStockBooksSelection,
++  type SlotSelection,
++} from '../../packages/postgres-provider/src/published-stock-books-selection.js';
++import {
++  stockBooksReviewModel,
++  type StockBooksReviewInput,
++} from '../../apps/api/src/stock-books-review-model.js';
++import {
++  isLocalAction,
++  readStockBooksChoices,
++  renderStockBooksReview,
++  type StockBooksReviewModel,
++} from '../../apps/web/src/stock-books-review.js';
++
++const COMPANY = '00000000-0000-4000-8000-0000000000c1';
++const OTHER = '00000000-0000-4000-8000-0000000000c2';
++const RELEASE = '00000000-0000-4000-8000-0000000000a1';
++const ASSET = '00000000-0000-4000-8000-000000000001';
++const ASSET_2 = '00000000-0000-4000-8000-000000000011';
++const HELD = '00000000-0000-4000-8000-000000000021';
++const CLEARING = '00000000-0000-4000-8000-000000000002';
++const role = (name: string) => 'northstar.ledger:role.' + name;
++const RECEIPT = 'northstar.app:operation.custom_arrivals_action_receive_stock';
++const FORM = { action: '/route-owned', hidden: { request: 'r"1' } };
++
++const receipt = {
++  operationId: RECEIPT,
++  lifecycle: 'active',
++  documentPosting: {
++    bindingVersion: 'documentStock/v5',
++    engine: 'northstar.inventory:capability.posting',
++    header: { entity: 'northstar.app:entity.custom_arrivals' },
++    lines: { relation: 'northstar.app:relation.custom_arrivals_lines_parent' },
++    state: {
++      field: 'northstar.app:field.custom_arrivals_state',
++      from: 'northstar.app:state.custom_arrivals_ready',
++      to: 'northstar.app:state.custom_arrivals_received',
++    },
++    roles: {
++      effectiveAt: 'northstar.app:field.custom_arrivals_received_at',
++      quantity: 'northstar.app:field.custom_arrivals_lines_arrived',
++      unit: 'northstar.app:field.custom_arrivals_lines_unit',
++      item: 'northstar.app:relation.custom_arrivals_lines_product',
++      location: 'northstar.app:relation.custom_arrivals_location',
++      costObject: 'northstar.app:relation.custom_arrivals_source',
++      unitCost: 'northstar.app:field.custom_arrivals_lines_unit_cost',
++      currency: 'northstar.app:field.custom_arrivals_currency',
++    },
++    options: {},
++    effect: 'receive',
++    costing: 'actual',
++  },
++};
++
++const row = (
++  id: string,
++  kind: string,
++  code: string,
++  label: string,
++  over = {},
++) => ({
++  accountId: id,
++  companyId: COMPANY,
++  roleId: role(kind),
++  accountCode: code,
++  label,
++  origin: false,
++  unbalanced: false,
++  live: false,
++  ...over,
++});
++
++/** Two fitting stock accounts, one held by a balance, one clearing. */
++const AMBIGUOUS = [
++  row(ASSET, 'inventory_asset', '1200', 'Goods on hand'),
++  row(ASSET_2, 'inventory_asset', '1340', 'Stock <in> the "yard"'),
++  row(HELD, 'inventory_asset', '1390', 'Old stock', { unbalanced: true }),
++  row(CLEARING, 'accrued_liability', '2100', 'Received not billed'),
++];
++
++function client(enrolled: boolean, candidates: unknown[] = AMBIGUOUS) {
++  const facts = {
++    scoped: true,
++    enrolment: enrolled
++      ? { assetAccountId: ASSET, clearingAccountId: CLEARING }
++      : null,
++    cost_account: null,
++    routes: [],
++    accounts: enrolled
++      ? [
++          {
++            companyId: COMPANY,
++            accountId: ASSET,
++            kindRoleId: role('inventory_asset'),
++            active: true,
++          },
++          {
++            companyId: COMPANY,
++            accountId: CLEARING,
++            kindRoleId: role('accrued_liability'),
++            active: true,
++          },
++        ]
++      : [],
++    currencies: ['CAD', 'EUR'],
++  };
++  return {
++    query: (sql: string) =>
++      sql === STOCK_BOOKS_FACTS_SQL
++        ? Promise.resolve({ rows: [facts] })
++        : sql === STOCK_BOOKS_CATALOG_SQL
++          ? Promise.resolve({ rows: [{ operations: [receipt] }] })
++          : sql === STOCK_BOOKS_CANDIDATES_SQL
++            ? Promise.resolve({ rows: candidates })
++            : Promise.reject(new Error('unexpected query')),
++  } as unknown as PoolClient;
++}
++
++const ask = (currency?: string, operationId = RECEIPT) => ({
++  companyId: COMPANY,
++  releaseId: RELEASE,
++  operationId,
++  ...(currency ? { currency } : {}),
++});
++
++/** The real service results for one request, as the route would hold them. */
++async function input(
++  selections?: SlotSelection[],
++  options: {
++    currency?: string;
++    enrolled?: boolean;
++    candidates?: unknown[];
++  } = {},
++): Promise<StockBooksReviewInput> {
++  const db = client(options.enrolled ?? false, options.candidates);
++  const previewAsk = ask(options.currency);
++  const preview = await previewStockBooksChoices(db, previewAsk);
++  if (!selections) return { ask: previewAsk, preview };
++  const checkAsk = { ...previewAsk, selections };
++  const review = await reviewStockBooksSelection(db, checkAsk);
++  return {
++    ask: previewAsk,
++    preview,
++    check: { ask: checkAsk, review },
++    submitted: selections,
++  };
++}
++
++const page = async (...args: Parameters<typeof input>) =>
++  renderStockBooksReview(stockBooksReviewModel(await input(...args)), FORM);
++
++const slotHtml = (html: string, slot: string) =>
++  new RegExp(
++    `<fieldset data-stock-slot="${slot}"[^>]*>.*?</fieldset>`,
++    'su',
++  ).exec(html)?.[0] ?? '';
++const radios = (html: string) =>
++  [
++    ...html.matchAll(
++      /<input type="radio" name="([^"]+)" value="([^"]+)"( checked)?>/gu,
++    ),
++  ].map((m) => [m[1], m[2], Boolean(m[3])]);
++const UNAVAILABLE =
++  /^<section class="stock-books-review" data-stock-books="unavailable" role="alert">/u;
++
++test('an open slot offers every eligible account, unchosen, and lists unusable ones without inputs', async () => {
++  const html = await page();
++  assert.deepEqual(radios(html), [
++    ['stockAccount.inventoryAsset', ASSET, false],
++    ['stockAccount.inventoryAsset', ASSET_2, false],
++    ['stockAccount.receiptClearing', CLEARING, false],
++  ]);
++  const asset = slotHtml(html, 'inventoryAsset');
++  assert.match(asset, /data-slot-state="choose"/u);
++  assert.match(
++    asset,
++    /2 active accounts fit\. Choose one; nothing is chosen for you\./u,
++  );
++  assert.match(
++    asset,
++    /1390 Old stock: it carries a balance in one or more currencies/u,
++  );
++  assert.doesNotMatch(asset, new RegExp(`value="${HELD}"`, 'u'));
++  assert.match(slotHtml(html, 'receiptClearing'), /One active account fits\./u);
++  assert.match(
++    html,
++    /Not checked here: books start, period lock, no stock movements yet, released stock route\./u,
++  );
++  assert.match(
++    html,
++    /<button type="submit">Check these choices<\/button><p>Checking saves nothing\./u,
++  );
++  assert.equal((html.match(/<button/gu) ?? []).length, 1);
++  assert.doesNotMatch(
++    html,
++    /northstar\.ledger:role|Save|data-stock-books-check/u,
++  );
++});
++
++test('labels and route fields are escaped', async () => {
++  const html = await page();
++  assert.match(html, /1340 Stock &lt;in&gt; the &quot;yard&quot;/u);
++  assert.match(
++    html,
++    /<form method="post" action="\/route-owned"><input type="hidden" name="request" value="r&quot;1">/u,
++  );
++});
++
++test('the asked currency is shown when the company does not verify it', async () => {
++  const usd = await page(undefined, { currency: 'USD' });
++  assert.match(usd, /USD is not one of this company’s verified currencies\./u);
++  const eur = await page(undefined, { currency: 'EUR' });
++  assert.match(eur, /not turned on for stock accounting/u);
++  assert.doesNotMatch(eur, /verified currencies|could not be checked/u);
++});
++
++test('a valid check keeps the submitted choices and says nothing was saved', async () => {
++  const html = await page([
++    { slot: 'inventoryAsset', accountId: ASSET_2 },
++    { slot: 'receiptClearing', accountId: CLEARING },
++  ]);
++  assert.match(html, /data-stock-books-check="valid" role="status"/u);
++  assert.match(html, /This was only a check: nothing was assigned or saved\./u);
++  assert.deepEqual(radios(html), [
++    ['stockAccount.inventoryAsset', ASSET, false],
++    ['stockAccount.inventoryAsset', ASSET_2, true],
++    ['stockAccount.receiptClearing', CLEARING, true],
++  ]);
++});
++
++test('refused choices are named in plain words and an ambiguous slot stays unchecked', async () => {
++  const html = await page([
++    { slot: 'inventoryAsset', accountId: ASSET },
++    { slot: 'inventoryAsset', accountId: HELD },
++  ]);
++  assert.match(html, /data-stock-books-check="refused" role="alert"/u);
++  for (const sentence of [
++    'Stock on hand: choose only one account.',
++    'Stock on hand: 1390 Old stock cannot be used: it carries a balance in one or more currencies.',
++    'Received, not yet billed: choose an account.',
++  ])
++    assert.ok(html.includes(sentence), sentence);
++  assert.ok(radios(html).every(([, , checked]) => !checked));
++  const twice = await page([
++    { slot: 'inventoryAsset', accountId: ASSET },
++    { slot: 'receiptClearing', accountId: ASSET },
++  ]);
++  assert.ok(
++    twice.includes(
++      '1200 Goods on hand was chosen for Stock on hand and Received, not yet billed. Each needs its own account.',
++    ),
++  );
++  const unknown = await page([{ slot: 'somewhereElse', accountId: ASSET }]);
++  assert.ok(
++    unknown.includes(
++      'A choice was sent for an account this operation does not need.',
++    ),
++  );
++  assert.doesNotMatch(unknown, /somewhereElse/u);
++});
++
++test('assigned slots show their account and offer no input or button', async () => {
++  const html = await page(undefined, { enrolled: true });
++  assert.match(
++    slotHtml(html, 'inventoryAsset'),
++    /data-slot-state="fixed".*Assigned<\/span>.*It stays as it is\./su,
++  );
++  assert.deepEqual(radios(html), []);
++  assert.doesNotMatch(html, /<form|<button/u);
++  const again = await page([{ slot: 'inventoryAsset', accountId: ASSET }], {
++    enrolled: true,
++  });
++  assert.ok(
++    again.includes(
++      'Stock on hand: already assigned, so it cannot be chosen again.',
++    ),
++  );
++});
++
++test('an operation that is not stock renders no form', async () => {
++  const other = 'northstar.app:operation.not_there';
++  const preview = await previewStockBooksChoices(
++    client(false),
++    ask(undefined, other),
++  );
++  const model = stockBooksReviewModel({ ask: ask(undefined, other), preview });
++  assert.deepEqual(model, { kind: 'notStock', reason: 'notInRelease' });
++  assert.match(
++    renderStockBooksReview(model, FORM),
++    /data-stock-books="notStock"><p>This operation is not in the current release\./u,
++  );
++  const failed = stockBooksReviewModel({
++    ask: ask(),
++    preview: { kind: 'unavailable', reason: 'x<y', nextConnection: 'n' },
++  });
++  assert.deepEqual(failed, { kind: 'unavailable' });
++  assert.match(renderStockBooksReview(failed, FORM), UNAVAILABLE);
++});
++
++test('cost of sales: an empty slot is not a failure, and an unfit assignment is blocked', () => {
++  const model: StockBooksReviewModel = {
++    kind: 'review',
++    findings: [{ kind: 'routeOff' }],
++    submitted: [],
++    check: null,
++    slots: [
++      {
++        slot: 'inventoryAsset',
++        role: 'inventoryAsset',
++        state: 'unfit',
++        assignedId: ASSET,
++        unfit: ['inactive'],
++        eligible: [],
++        unusable: [],
++        waitsForStockAccounts: false,
++        notChecked: [],
++      },
++      {
++        slot: 'costOfSales',
++        role: 'costOfSales',
++        state: 'none',
++        assignedId: null,
++        unfit: [],
++        eligible: [],
++        unusable: [
++          {
++            account: { id: HELD, code: '5000', label: 'COGS' },
++            reasons: ['postings'],
++          },
++        ],
++        waitsForStockAccounts: true,
++        notChecked: [],
++      },
++    ],
++  };
++  const html = renderStockBooksReview(model, FORM);
++  const cost = slotHtml(html, 'costOfSales');
++  assert.match(cost, /<span class="status-pill">No account fits<\/span>/u);
++  assert.match(
++    cost,
++    /No active cost of sales account in this company can be used\./u,
++  );
++  assert.match(cost, /5000 COGS: it already has postings/u);
++  assert.match(cost, /must be assigned first/u);
++  assert.doesNotMatch(cost, /role="alert"/u);
++  assert.match(
++    slotHtml(html, 'inventoryAsset'),
++    /data-status-role="blocked">Assigned, does not fit<\/span>.*it is inactive/su,
++  );
++  assert.doesNotMatch(html, /<form|<button/u);
++});
++
++test('the adapter fails closed when the results do not line up', async () => {
++  const good = await input([{ slot: 'inventoryAsset', accountId: ASSET }]);
++  assert.equal(stockBooksReviewModel(good).kind, 'review');
++  const preview = good.preview;
++  assert.ok(preview.kind === 'preview' && good.check);
++  const cases: [string, StockBooksReviewInput][] = [
++    [
++      'another company asked',
++      { ...good, ask: { ...good.ask, companyId: OTHER } },
++    ],
++    [
++      'another operation previewed',
++      { ...good, preview: { ...preview, operationId: 'other' } },
++    ],
++    [
++      'a review asked for another currency',
++      {
++        ...good,
++        check: { ...good.check, ask: { ...good.check.ask, currency: 'EUR' } },
++      },
++    ],
++    [
++      'a review of other choices',
++      { ...good, submitted: [{ slot: 'inventoryAsset', accountId: ASSET_2 }] },
++    ],
++    [
++      'a review for another release',
++      {
++        ...good,
++        check: {
++          ...good.check,
++          review: {
++            ...good.check.review,
++            releaseId: OTHER,
++          } as typeof good.check.review,
++        },
++      },
++    ],
++    [
++      'choices without a review',
++      { ask: good.ask, preview, submitted: good.submitted! },
++    ],
++    [
++      'a repeated choice',
++      {
++        ...good,
++        submitted: [...good.submitted!, ...good.submitted!],
++        check: {
++          ...good.check,
++          ask: {
++            ...good.check.ask,
++            selections: [...good.submitted!, ...good.submitted!],
++          },
++        },
++      },
++    ],
++    [
++      'a repeated slot',
++      {
++        ask: good.ask,
++        preview: { ...preview, slots: [...preview.slots, preview.slots[0]!] },
++      },
++    ],
++    [
++      'a slot of an unexpected role',
++      {
++        ask: good.ask,
++        preview: {
++          ...preview,
++          slots: [{ ...preview.slots[0]!, roleId: role('cash') }],
++        },
++      },
++    ],
++    [
++      'an unknown unchecked condition',
++      {
++        ask: good.ask,
++        preview: {
++          ...preview,
++          slots: [{ ...preview.slots[0]!, notChecked: ['somethingNew'] }],
++        },
++      },
++    ],
++    [
++      'a finding for another currency',
++      {
++        ask: ask('EUR'),
++        preview: {
++          ...preview,
++          findings: [{ kind: 'currencyUnknown', currency: 'USD' }],
++        },
++      },
++    ],
++  ];
++  for (const [why, bad] of cases)
++    assert.deepEqual(stockBooksReviewModel(bad), { kind: 'unavailable' }, why);
++  const doubled = await input(undefined, {
++    candidates: [...AMBIGUOUS, AMBIGUOUS[0]],
++  });
++  assert.deepEqual(
++    stockBooksReviewModel(doubled),
++    { kind: 'unavailable' },
++    'a repeated account',
++  );
++  const foreign = await input(undefined, {
++    candidates: [
++      row(ASSET, 'inventory_asset', '1200', 'x', { companyId: OTHER }),
++    ],
++  });
++  assert.deepEqual(
++    stockBooksReviewModel(foreign),
++    { kind: 'unavailable' },
++    'another company’s account',
++  );
++});
++
++test('only a same-origin path is accepted as the form action', async () => {
++  const model = stockBooksReviewModel(await input());
++  for (const action of [
++    '//evil.test/x',
++    'https://evil.test/x',
++    '/\\evil.test',
++    'javascript:alert(1)',
++    ' /x',
++    '/a b',
++    '',
++    'relative',
++  ])
++    assert.match(
++      renderStockBooksReview(model, { action }),
++      UNAVAILABLE,
++      action,
++    );
++  assert.ok(isLocalAction('/books/stock?company=c1'));
++});
++
++test('submitted choices are read as sent: repeats and unknown slots kept, blanks dropped', () => {
++  const body = new URLSearchParams([
++    ['stockAccount.inventoryAsset', ASSET],
++    ['request', 'r1'],
++    ['stockAccount.inventoryAsset', ASSET_2],
++    ['stockAccount.receiptClearing', ''],
++    ['stockAccount.elsewhere', CLEARING],
++  ]);
++  assert.deepEqual(readStockBooksChoices(body), [
++    { slot: 'inventoryAsset', accountId: ASSET },
++    { slot: 'inventoryAsset', accountId: ASSET_2 },
++    { slot: 'elsewhere', accountId: CLEARING },
++  ]);
++});
++
++test('the web module imports no provider or planner code', () => {
++  const source = readFileSync('apps/web/src/stock-books-review.ts', 'utf8');
++  assert.deepEqual(
++    [...source.matchAll(/from '([^']+)'/gu)].map((m) => m[1]),
++    ['./html.js'],
++  );
++});
