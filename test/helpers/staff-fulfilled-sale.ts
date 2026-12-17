@@ -454,6 +454,7 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
         handle,
         invoice,
         customer,
+        accounts,
         returnRefund && ((released) => returnRefund(f, session, released)),
       );
     },
