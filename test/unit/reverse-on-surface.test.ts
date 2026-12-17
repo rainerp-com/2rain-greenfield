@@ -88,3 +88,36 @@ test('only a posting review with an ambiguous role receives account guidance', (
     assert.equal(issueAccountGuidance(error), null);
   }
 });
+
+test('a missing unqualified posting account gives setup guidance without exposing the role', () => {
+  const missing = 'ledger.unmappedRole: northstar.ledger:role.';
+  const refusal = (message: string, code = 'P0001') =>
+    Object.assign(new Error(message), { code });
+  // 0153 formats both the role and the qualifier. An empty qualifier leaves a space.
+  const cash = missing + 'cash ';
+  assert.match(
+    issueAccountGuidance(refusal(cash)) ?? '',
+    /No cash account.*Ask your bookkeeper/u,
+  );
+  const other = issueAccountGuidance(refusal(missing + 'undeposited_funds '));
+  assert.ok(other?.includes('No account'));
+  assert.doesNotMatch(other ?? '', /ledger|undeposited_funds/u);
+  for (const error of [
+    new Error(cash),
+    refusal(cash, '42501'),
+    refusal('denied: ' + cash),
+    refusal(cash + 'qualifier'),
+    refusal(cash + '\n'),
+    refusal(missing + ' '),
+  ])
+    assert.equal(issueAccountGuidance(error), null);
+});
+
+test('a posting account that is no longer active gives an actionable refusal', () => {
+  const message = 'ledger.accountInactive';
+  const guidance = (code: string, text = message) =>
+    issueAccountGuidance(Object.assign(new Error(text), { code }));
+  assert.match(guidance('P0001') ?? '', /active account.*Ask your bookkeeper/u);
+  assert.equal(guidance('42501'), null);
+  assert.equal(guidance('P0001', message + ' extra'), null);
+});
