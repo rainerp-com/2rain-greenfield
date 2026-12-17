@@ -214,18 +214,20 @@ test('a signed-in owner without grant authority cannot assign the role that cove
         ).rows;
         assert.equal(member.length, 1);
         const subject = member[0]!.principal_id;
-        const holdsIssue = async () =>
+        const grantedCompanies = async (pair: readonly string[]) =>
           (
-            await pool.query(
-              `SELECT FROM platform.current_policy_memberships m
+            await pool.query<{ company: string | null }>(
+              `SELECT m.legal_entity_id::text AS company FROM platform.current_policy_memberships m
                  JOIN platform.current_policy_roles role USING (tenant_id,environment_id,role_id)
                  JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
                 WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3)
                   AND m.revoked_at IS NULL AND role.revoked_at IS NULL AND g.revoked_at IS NULL
                   AND (g.permission_id,g.resource_id)=($4,$5)`,
-              [tenantId, environmentId, subject, ...issuePair],
+              [tenantId, environmentId, subject, ...pair],
             )
-          ).rowCount;
+          ).rows.map(({ company }) => company);
+        const holdsIssue = async () =>
+          (await grantedCompanies(issuePair)).length;
         assert.equal(await holdsIssue(), 0);
 
         // The owner's own signed-in session, on the decisions page.
@@ -690,6 +692,49 @@ test('a signed-in owner without grant authority cannot assign the role that cove
           const denySale = await sell();
           await checkNoMovements();
           await checkOrders('10', '6');
+          // These published reference lists have no company parameter.
+          // Check the employee's actual company grants and ask each list
+          // directly, so a single failed stock figure cannot hide the other
+          // blockers for filling out the order form.
+          for (const resource of ['location', 'party', 'item']) {
+            const pair = [
+              ns + 'permission.' + resource + '_read',
+              ns + 'entity.' + resource,
+            ];
+            assert.deepEqual(
+              await grantedCompanies(pair),
+              [f.company],
+              resource + ' read must be granted for this company alone',
+            );
+            const queryId = ns + 'query.' + resource + '_list';
+            await assert.rejects(
+              signedIn.entry.run({}, (view) => {
+                assert.equal(view.principalId, subject);
+                assert.equal(view.release.releaseId, live.release);
+                return signedIn.queryGateway.invoke(view, {
+                  schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                  queryId,
+                  arguments: {
+                    includeArchived: false,
+                    list: {
+                      cursor: null,
+                      matchMode: 'substring',
+                      pageSize: 1,
+                      relationLabels: [],
+                      schemaVersion: 'northstar.shared-list-query/v1',
+                      search: '',
+                      sort: [],
+                    },
+                  },
+                });
+              }),
+              {
+                code: 'SEMANTIC_QUERY_POLICY_DENIED',
+                queryId,
+                pinnedReleaseId: live.release,
+              },
+            );
+          }
           await assert.rejects(readOrders(true), {
             code: 'SEMANTIC_QUERY_POLICY_DENIED',
             queryId: ns + 'query.location_list',
