@@ -1,0 +1,456 @@
+diff --git a/test/helpers/staff-assigned-order-form.ts b/test/helpers/staff-assigned-order-form.ts
+new file mode 100644
+index 000000000..327a298d0
+--- /dev/null
++++ b/test/helpers/staff-assigned-order-form.ts
+@@ -0,0 +1,450 @@
++import assert from 'node:assert/strict';
++import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
++import { workspaceSearch } from '../../apps/web/src/workspace-entry.js';
++import { physicalNameFor } from '../../packages/compiler/src/storage.js';
++import type { BrowserStaffFixture } from './staff-browser-fixture.js';
++import { staffDocumentGateway } from './staff-document-stock.js';
++import { transport } from './staff-preview-client.js';
++
++/**
++ * BUILDER-STAFF-ORDER-FORM-1. How far a signed-in staff member can enter a
++ * new order of an owner-published type through the EXISTING web form: the
++ * released `<order>_form` page (a draft document editor), driven over the
++ * staff transport with the member's own session. Every POST is the form the
++ * server rendered (its `_csrf`, draft session, version and controls); only
++ * the header values are the test's. No gateway write, hidden action or
++ * fixture grant is used.
++ *
++ * The first boundary stops the run: the result names it with evidence that
++ * carries no page markup, session or form token (status codes, diagnostic
++ * codes, the editor's plain-text notices, control and record IDs). Where a
++ * picker's search comes back unavailable, its released search query is read
++ * once more as the member, to name the refusal; that read writes nothing.
++ */
++
++const NS = 'northstar.app:';
++
++export type AssignedOrderFormResult =
++  | {
++      readonly reached: 'saved';
++      readonly recordId: string;
++      readonly stored: {
++        readonly revision: string;
++        readonly company: string;
++        readonly state: string;
++        readonly location: string | null;
++        readonly party: string | null;
++      };
++    }
++  | {
++      readonly reached: 'boundary';
++      readonly step:
++        | 'open'
++        | 'company'
++        | 'editor'
++        | 'header'
++        | 'location'
++        | 'party'
++        | 'save';
++      readonly evidence: Readonly<Record<string, unknown>>;
++    };
++
++const decoded = (value: string) =>
++  value
++    .replaceAll('&quot;', '"')
++    .replaceAll('&#39;', "'")
++    .replaceAll('&lt;', '<')
++    .replaceAll('&gt;', '>')
++    .replaceAll('&amp;', '&');
++
++const attribute = (tag: string, name: string) => {
++  const raw = new RegExp(`\\b${name}="([^"]*)"`, 'u').exec(tag)?.[1];
++  return raw === undefined ? undefined : decoded(raw);
++};
++
++/** Diagnostic codes the page declares; never its markup. */
++const diagnostics = (html: string) => [
++  ...new Set(
++    [...html.matchAll(/data-diagnostic-code="([A-Z0-9_]+)"/gu)].map(
++      (match) => match[1]!,
++    ),
++  ),
++];
++
++/**
++ * The editor's own plain-text notices (alerts and statuses) and the marker
++ * attributes on them, with every tag removed. No markup or token leaves.
++ */
++const notices = (html: string) =>
++  [
++    ...html.matchAll(/<div role="(?:alert|status)"([^>]*)>([\s\S]*?)<\/div>/gu),
++  ].map((match) => ({
++    markers: [...match[1]!.matchAll(/\b(data-[a-z-]+)/gu)].map((m) => m[1]),
++    text: decoded(match[2]!.replace(/<[^>]*>/gu, ' '))
++      .replace(/\s+/gu, ' ')
++      .trim(),
++  }));
++
++/** The editor form's action and every control that submits with it. */
++function editorForm(html: string) {
++  const open = /<form id="draft-editor-form"[^>]*>/u.exec(html);
++  if (!open) return null;
++  const action = attribute(open[0], 'action');
++  const end = html.indexOf('</form>', open.index);
++  const inside = html.slice(open.index, end);
++  const controls = new Map<
++    string,
++    { kind: 'input' | 'select' | 'textarea'; value: string; options: string[] }
++  >();
++  const owned = (tag: string, index: number) =>
++    (index >= open.index && index < end) ||
++    attribute(tag, 'form') === 'draft-editor-form';
++  for (const match of html.matchAll(/<input\b[^>]*>/gu)) {
++    const name = attribute(match[0], 'name');
++    if (!name || !owned(match[0], match.index)) continue;
++    const type = attribute(match[0], 'type') ?? 'text';
++    if (
++      (type === 'checkbox' || type === 'radio') &&
++      !/\bchecked\b/u.test(match[0])
++    )
++      continue;
++    controls.set(name, {
++      kind: 'input',
++      value: attribute(match[0], 'value') ?? '',
++      options: [],
++    });
++  }
++  for (const match of html.matchAll(
++    /<select\b([^>]*)>([\s\S]*?)<\/select>/gu,
++  )) {
++    const name = attribute(match[1]!, 'name');
++    if (!name || !owned(match[0], match.index)) continue;
++    const options = [...match[2]!.matchAll(/<option\b[^>]*>/gu)].map(
++      (option) => attribute(option[0], 'value') ?? '',
++    );
++    const selected =
++      [...match[2]!.matchAll(/<option\b[^>]*>/gu)].find((option) =>
++        /\bselected\b/u.test(option[0]),
++      ) ?? null;
++    controls.set(name, {
++      kind: 'select',
++      value: selected ? (attribute(selected[0], 'value') ?? '') : '',
++      options,
++    });
++  }
++  for (const match of html.matchAll(
++    /<textarea\b([^>]*)>([\s\S]*?)<\/textarea>/gu,
++  )) {
++    const name = attribute(match[1]!, 'name');
++    if (!name || !owned(match[0], match.index)) continue;
++    controls.set(name, {
++      kind: 'textarea',
++      value: decoded(match[2]!),
++      options: [],
++    });
++  }
++  const buttons = [
++    ...html.matchAll(/<button\b[^>]*\bname="draftAction"[^>]*>/gu),
++  ]
++    .filter((match) => owned(match[0], match.index))
++    .map((match) => attribute(match[0], 'value') ?? '');
++  return {
++    action,
++    controls,
++    buttons,
++    csrfInside: inside.includes('name="_csrf"'),
++  };
++}
++
++/**
++ * Opens the released form of `order` as `handle`'s staff member in
++ * `company`, sets the header (`name` plus any `values`, keyed by the field's
++ * local suffix), links the existing `location` and `party` through the
++ * rendered pickers (search, then choose the rendered result), saves the
++ * draft, and reads back the stored row.
++ */
++export async function staffAssignedOrderForm(
++  f: BrowserStaffFixture,
++  handle: string,
++  input: {
++    readonly order: string;
++    readonly partyRelation: string;
++    /** An existing record and the name or number a person would search. */
++    readonly party: { readonly id: string; readonly search: string };
++    readonly location: { readonly id: string; readonly search: string };
++    readonly company: string;
++    readonly name: string;
++    readonly values?: Readonly<Record<string, string>>;
++  },
++): Promise<AssignedOrderFormResult> {
++  const visit = transport(f, handle);
++  const { order, company } = input;
++  const { tenantId, environmentId } = f.realm;
++  const surface = NS + 'surface.' + order + '_form';
++  const entity = NS + 'entity.' + order;
++  const column = (id: string) => physicalNameFor('column', id);
++  const relationColumn = (local: string) =>
++    column(NS + 'relation.' + order + '_' + local + '/target-record-id');
++  const rows = async () =>
++    (
++      await f.pool.query<{
++        record_id: string;
++        revision: string;
++        company: string;
++        state: string;
++        location: string | null;
++        party: string | null;
++      }>(
++        `SELECT record_id::text, revision::text, legal_entity_id::text AS company,
++                ${column(NS + 'derived_state_field.machine.' + order)} AS state,
++                ${relationColumn('location')} AS location,
++                ${relationColumn(input.partyRelation)} AS party
++           FROM north_star_module.${physicalNameFor('table', entity)}
++          WHERE tenant_id=$1 AND environment_id=$2`,
++        [tenantId, environmentId],
++      )
++    ).rows;
++  const before = new Set((await rows()).map((row) => row.record_id));
++
++  /** The picker's declared search, read as the member; error name only. */
++  const pickerRead = async (relation: string, term: string) => {
++    const signedIn = await staffDocumentGateway(f, handle);
++    return signedIn.entry.run({}, async (view) => {
++      const editor = readCompiledSurfaceManifest(view).surfaces.find(
++        (candidate) => candidate.surfaceId === surface,
++      )?.documentEditor;
++      const queryId = [
++        ...(editor?.headerRelations ?? []),
++        ...(editor?.headerFields ?? []),
++      ].find((field) => field.fieldId === relation)?.reference?.queryId;
++      if (!queryId) return { queryId: null };
++      try {
++        const found = await workspaceSearch(
++          view,
++          signedIn.queryGateway,
++          queryId,
++          company,
++          term,
++          null,
++        );
++        return { queryId, records: found.records.length };
++      } catch (error) {
++        return {
++          queryId,
++          refusal: error instanceof Error ? error.name : 'unknown',
++          code:
++            typeof error === 'object' && error !== null && 'code' in error
++              ? String(error.code)
++              : null,
++        };
++      }
++    });
++  };
++
++  // 1. The released form, then the company the page itself links to.
++  let path = '/?' + new URLSearchParams({ surface });
++  let page = await visit(path);
++  if (page.status !== 200 && page.status !== 422)
++    return {
++      reached: 'boundary',
++      step: 'open',
++      evidence: { status: page.status, diagnostics: diagnostics(page.html) },
++    };
++  if (!/id="draft-editor-form"/u.test(page.html)) {
++    const links = [
++      ...page.html.matchAll(/<a\b[^>]*class="workspace-company"[^>]*>/gu),
++    ];
++    const offered = links.map((link) =>
++      attribute(link[0], 'data-legal-entity-id'),
++    );
++    const link = links.find(
++      (candidate) =>
++        attribute(candidate[0], 'data-legal-entity-id') === company,
++    );
++    const href = link && attribute(link[0], 'href');
++    if (!href)
++      return {
++        reached: 'boundary',
++        step: 'company',
++        evidence: {
++          status: page.status,
++          diagnostics: diagnostics(page.html),
++          offeredCompanies: offered,
++        },
++      };
++    path = href;
++    page = await visit(path);
++    // The company link may land on the type's list; its rendered link to
++    // the form, in that company, is the way in.
++    if (!/id="draft-editor-form"/u.test(page.html)) {
++      const scoped = new URLSearchParams(href.replace(/^\/\?/u, ''));
++      const toForm = [...page.html.matchAll(/<a\b[^>]*\bhref="([^"]*)"/gu)]
++        .map((match) => decoded(match[1]!))
++        .filter((candidate) => candidate.startsWith('/?'))
++        .find((candidate) => {
++          const linked = new URLSearchParams(candidate.slice(2));
++          return (
++            linked.get('surface') === surface &&
++            [...linked.values()].includes(company)
++          );
++        });
++      if (!toForm)
++        return {
++          reached: 'boundary',
++          step: 'company',
++          evidence: {
++            status: page.status,
++            diagnostics: diagnostics(page.html),
++            landedOn: scoped.get('surface'),
++            formLinked: false,
++          },
++        };
++      path = toForm;
++      page = await visit(path);
++    }
++  }
++  let form = page.status === 200 ? editorForm(page.html) : null;
++  if (!form || !form.action)
++    return {
++      reached: 'boundary',
++      step: 'editor',
++      evidence: { status: page.status, diagnostics: diagnostics(page.html) },
++    };
++  assert.ok(form.csrfInside, 'the editor form carries no issued _csrf');
++
++  // 2. The header controls the editor rendered, by declared model IDs.
++  const control = (id: string) =>
++    [...form!.controls.keys()].find(
++      (name) => /^draft:[^:]+:/u.test(name) && name.endsWith(':' + id),
++    );
++  const rendered = () =>
++    [...form!.controls.keys()].filter((name) => name.startsWith('draft:'));
++  const typed: Record<string, string> = {};
++  for (const [local, value] of Object.entries({
++    name: input.name,
++    ...input.values,
++  })) {
++    const id = NS + 'field.' + order + '_' + local;
++    const name = control(id);
++    if (!name)
++      return {
++        reached: 'boundary',
++        step: 'header',
++        evidence: { missingField: id, rendered: rendered() },
++      };
++    typed[name] = value;
++  }
++  // One editor step: the rendered form, the typed header, one rendered
++  // command. The draft lives on the instance that rendered it, so a page in
++  // between sends the step back there when the server alternates.
++  const step = async (
++    command: string,
++    extra: Readonly<Record<string, string>> = {},
++  ) => {
++    assert.ok(
++      form!.buttons.includes(command),
++      'the editor did not render the command ' + command.split(':')[0],
++    );
++    const body = new URLSearchParams();
++    for (const [name, { value }] of form!.controls) body.set(name, value);
++    for (const [name, value] of Object.entries({ ...typed, ...extra }))
++      body.set(name, value);
++    body.set('draftAction', command);
++    await visit(path);
++    const next = await visit(form!.action!, body);
++    assert.equal(
++      next.instance,
++      page.instance,
++      'an editor step reached another instance',
++    );
++    page = next;
++    form = editorForm(next.html) ?? form;
++    return next;
++  };
++
++  for (const [stage, local, record] of [
++    ['location', 'location', input.location],
++    ['party', input.partyRelation, input.party],
++  ] as const) {
++    const relation = NS + 'relation.' + order + '_' + local;
++    const hidden = control(relation);
++    const row = hidden?.split(':')[1];
++    const search = row && 'draftSearch:' + row + ':' + relation;
++    if (!hidden || !search || !form.controls.has(search))
++      return {
++        reached: 'boundary',
++        step: stage,
++        evidence: { missingLink: relation, rendered: rendered() },
++      };
++    const searched = await step('search:' + row + ':' + relation, {
++      [search]: record.search,
++    });
++    const choose = 'select:' + row + ':' + relation + ':' + record.id;
++    if (!form.buttons.includes(choose))
++      return {
++        reached: 'boundary',
++        step: stage,
++        evidence: {
++          link: relation,
++          record: record.id,
++          status: searched.status,
++          offered: form.buttons
++            .filter((button) =>
++              button.startsWith('select:' + row + ':' + relation + ':'),
++            )
++            .map((button) => button.split(':').at(-1)),
++          notices: notices(searched.html),
++          // The editor shows any query refusal as OPERATION_UNAVAILABLE.
++          // Read: the picker's own released search, repeated once through
++          // the member's signed-in query gateway, names the refusal.
++          searchRead: await pickerRead(relation, record.search),
++        },
++      };
++    await step(choose);
++    if (form.controls.get(hidden)?.value !== record.id)
++      return {
++        reached: 'boundary',
++        step: stage,
++        evidence: {
++          link: relation,
++          record: record.id,
++          status: page.status,
++          notices: notices(page.html),
++        },
++      };
++  }
++
++  // 3. Save the draft with the rendered save command.
++  if (!form.buttons.includes('save'))
++    return {
++      reached: 'boundary',
++      step: 'save',
++      evidence: { commands: form.buttons },
++    };
++  const saved = await step('save');
++  const created = (await rows()).filter((row) => !before.has(row.record_id));
++  if (created.length !== 1)
++    return {
++      reached: 'boundary',
++      step: 'save',
++      evidence: {
++        status: saved.status,
++        diagnostics: diagnostics(saved.html),
++        notices: notices(saved.html),
++        commands: editorForm(saved.html)?.buttons ?? [],
++        created: created.length,
++      },
++    };
++  const [row] = created;
++  return {
++    reached: 'saved',
++    recordId: row!.record_id,
++    stored: {
++      revision: row!.revision,
++      company: row!.company,
++      state: row!.state,
++      location: row!.location,
++      party: row!.party,
++    },
++  };
++}
