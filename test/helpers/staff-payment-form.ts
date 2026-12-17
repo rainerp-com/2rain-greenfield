@@ -381,6 +381,11 @@ export async function checkOpenBalances(
   target: string,
   number: string,
   amount: string,
+  matching?: {
+    balance: string;
+    otherPartyDocument: string;
+    overPayment: string;
+  },
 ) {
   const ns = 'northstar.app:';
   const scope = ns + 'parameter.' + type + '_get_legal_entity_scope';
@@ -417,13 +422,14 @@ export async function checkOpenBalances(
     assert.equal(await options.count(), 1);
     assert.equal(await options.getAttribute('value'), target);
     const reference = await options.innerText();
+    const due = matching?.balance ?? amount;
     assert.ok(
       reference.includes(number + ' · CAD '),
       'wrong document for ' + type,
     );
     assert.ok(
-      reference.endsWith(' · CAD ' + amount) ||
-        reference.endsWith(' · CAD ' + amount + '.00'),
+      reference.endsWith(' · CAD ' + due) ||
+        reference.endsWith(' · CAD ' + due + '.00'),
       'wrong balance for ' + type,
     );
     await choice.selectOption(target);
@@ -487,6 +493,20 @@ export async function checkOpenBalances(
     );
     await refuse(review, 'balanceAmount', '999', 'OPERATION_INPUT_INVALID');
     await refuse(review, 'balanceTarget', record, 'OPERATION_INPUT_INVALID');
+    if (matching) {
+      await refuse(
+        review,
+        'balanceTarget',
+        matching.otherPartyDocument,
+        'OPERATION_INPUT_INVALID',
+      );
+      await refuse(
+        review,
+        'balanceAmount',
+        matching.overPayment,
+        'OPERATION_INPUT_INVALID',
+      );
+    }
     const preview = await visit(href, review);
     assert.equal(preview.status, 200, 'could not review the payment');
     await page.setContent(preview.html);
@@ -507,6 +527,14 @@ export async function checkOpenBalances(
         .count(),
       1,
     );
+    if (matching) {
+      const values = await card.locator('table tbody td').allTextContents();
+      assert.deepEqual(values, [
+        'CAD ' + amount,
+        'CAD ' + due,
+        'CAD ' + amount,
+      ]);
+    }
     const confirm = card.locator('form[method="post"]');
     assert.equal(await confirm.getAttribute('action'), href);
     assert.equal(
