@@ -589,6 +589,66 @@ test('a fresh signed-in owner starts books and puts an account on the company pa
             },
             'the browser account put did not persist exactly the typed account once',
           );
+
+          // The version-one hint predates the stock starter in 0103.
+          // Choose version two explicitly, keeping the owner's first account.
+          assert.equal(
+            await browserBooksTask(
+              page,
+              f,
+              f.company,
+              'bookkeeping_chart_setup',
+              {
+                'Starter (canada)': 'canada',
+                'Starter version (1)': '2',
+                'Country or province (CA, or CA-BC, CA-SK, CA-MB)': 'CA',
+              },
+            ),
+            'done',
+            'the browser chart setup did not complete',
+          );
+          const chart = await storedBooks(pool, realm, f.company);
+          assert.deepEqual(chart.companies, started.companies);
+          assert.deepEqual(chart.consumed, [
+            ...put.consumed,
+            {
+              operation: NS + 'operation.bookkeeping_chart_setup',
+              principal,
+              n: 1,
+            },
+          ]);
+          assert.deepEqual(
+            chart.accounts.filter((account) => account.account_code === '1340'),
+            put.accounts,
+          );
+          const added = chart.accounts.filter(
+            (account) => account.account_code !== '1340',
+          );
+          assert.equal(added.length, 31);
+          assert.equal(
+            new Set(chart.accounts.map((account) => account.account_id)).size,
+            32,
+          );
+          const active = new Map(
+            added
+              .filter((account) => account.active)
+              .map((account) => [account.account_code, account.kind_role_id]),
+          );
+          assert.equal(active.size, 31);
+          for (const [code, role] of Object.entries({
+            '1100': 'receivable',
+            '1200': 'inventory_asset',
+            '2000': 'payable',
+            '2350': 'customer_credit',
+            '2400': 'accrued_liability',
+            '4000': 'revenue',
+            '5000': 'cost_of_sales',
+          }))
+            assert.equal(
+              active.get(code),
+              'northstar.ledger:role.' + role,
+              code,
+            );
         } finally {
           await access.revoke();
         }
