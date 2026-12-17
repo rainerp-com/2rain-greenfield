@@ -5,7 +5,12 @@ import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
-import { staffStockCommands } from './staff-priced-receipt.js';
+import {
+  checkStaffPostingReview,
+  enterStaffPayment,
+  retryStaffIssue,
+} from './staff-payment-form.js';
+import type { planningSession } from './staff-planning-session.js';
 
 /** SALE-RETURN-REFUND-1: the paid sale after its stock came back and its
  * CAD 33.06 allocation was released: the posted invoice and receipt, both
@@ -23,10 +28,11 @@ export interface ReleasedPayment {
 // released payment is handed to the caller instead of the void correction.
 export async function staffAppliedReceipt(
   f: BrowserStaffFixture,
-  handle: string,
+  session: Awaited<ReturnType<typeof planningSession>>,
   invoice: string,
   customer: string,
   accounts: Readonly<Record<string, string>>,
+  issueVia: 'service' | 'form',
   refund?: (released: ReleasedPayment) => Promise<void>,
 ) {
   const ns = 'northstar.app:';
@@ -43,7 +49,7 @@ export async function staffAppliedReceipt(
     link,
     live,
     ledger,
-  } = await staffBillingCommands(f, handle);
+  } = await staffBillingCommands(f, session.handle);
   const field = (name: string) =>
     physicalNameFor('column', ns + 'field.' + name);
   const headers = async (entity: string) => {
@@ -96,12 +102,13 @@ export async function staffAppliedReceipt(
   ]);
   assert.deepEqual(await headers(receipt), []);
   assert.deepEqual(await allocations(), []);
-  const { create } = await staffStockCommands(f, handle);
   const today = await f.pool.query<{ day: string }>(
     'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
     [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
   );
-  const payment = await create(
+  const payment = await enterStaffPayment(
+    f,
+    session.visit,
     receipt,
     {
       name: 'Transfer',
@@ -109,7 +116,13 @@ export async function staffAppliedReceipt(
       amount: '33.06',
       document_date: today.rows[0]!.day,
     },
-    { customer },
+    { relation: 'customer', recordId: customer },
+  );
+  const drafts = await headers(receipt);
+  assert.equal(drafts.length, 1);
+  assert.deepEqual(
+    [drafts[0].id, drafts[0].state, drafts[0].customer, drafts[0].currency],
+    [payment, ns + 'state.' + receipt + '_draft', customer, 'CAD'],
   );
   const operationId = ns + 'operation.' + receipt + '_action_issue';
   const { review, grant } = await entry.run({}, (view) =>
@@ -125,20 +138,47 @@ export async function staffAppliedReceipt(
     ['receivable', '', '', '33.06'],
     ['undeposited funds', '', '33.06', ''],
   ]);
+  // Both owner-designed stock flows use the published issue and confirmation
+  // controls. Keep the installed-stock journey as a service replay control.
+  const revision = drafts[0].revision;
+  const confirm =
+    issueVia === 'form'
+      ? await checkStaffPostingReview(
+          f,
+          session.visit,
+          receipt,
+          payment,
+          revision,
+          review,
+        )
+      : null;
+  assert.deepEqual(await headers(receipt), drafts, 'review changed the draft');
+  assert.deepEqual(await headers(bill), billed);
+  assert.deepEqual(await allocations(), []);
   assert.deepEqual(
     await ledger(),
     initial,
     'receipt draft or preview posted a journal',
   );
-  const issue = {
-    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-    operationId,
-    input: review.input,
-    confirmationGrant: grant,
-    idempotencyKey: randomUUID(),
-  } as const;
-  const posted = await invoke(issue);
-  assert.equal(posted.readBack?.recordId, payment);
+  let retryIssue: () => Promise<void>;
+  if (confirm) {
+    const submitted = await confirm();
+    retryIssue = () => retryStaffIssue(session, operationId, submitted);
+  } else {
+    const issue = {
+      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+      operationId,
+      input: review.input,
+      confirmationGrant: grant,
+      idempotencyKey: randomUUID(),
+    } as const;
+    const posted = await invoke(issue);
+    assert.equal(posted.readBack?.recordId, payment);
+    assert.equal(posted.readBack!.revision, revision + 1);
+    retryIssue = async () => {
+      assert.deepEqual((await invoke(issue)).trust, posted.trust);
+    };
+  }
   const received = await headers(receipt);
   assert.equal(received.length, 1);
   assert.match(received[0].number, /^RC-0*1$/u);
@@ -146,7 +186,7 @@ export async function staffAppliedReceipt(
     {
       id: payment,
       state: ns + 'state.' + receipt + '_open',
-      revision: posted.readBack!.revision,
+      revision: revision + 1,
       number: received[0].number,
       ...open,
     },
@@ -185,12 +225,12 @@ export async function staffAppliedReceipt(
     assert.deepEqual(await ledger(), books);
   };
   await unallocated();
-  assert.deepEqual((await invoke(issue)).trust, posted.trust);
+  await retryIssue();
   await unallocated();
   const apply = (applicationId: string, amount: string) =>
     request(allocation + '_create', {
       recordId: payment,
-      expectedRevision: posted.readBack!.revision,
+      expectedRevision: revision + 1,
       arguments: { lines: [{ applicationId, target: invoice, amount }] },
     });
   await assert.rejects(

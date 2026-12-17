@@ -47,10 +47,15 @@ async function confirm(page: Page, origin: string, target: MintedUuid) {
   await terms.getByText(target, { exact: true }).waitFor();
   await terms.getByText('Proposed changes', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Confirm with passkey' }).click();
-  const done = page.getByText(/Confirmed\. Decision reference /u);
-  const proof = (await done.textContent())
-    ?.split('Decision reference ')[1]
-    ?.trim();
+  // Observe a refusal immediately instead of waiting for a success that
+  // cannot arrive. Never print the reference or the response body.
+  const done = page.getByRole('status').filter({ hasText: /\S/u });
+  const outcome = (await done.textContent()) ?? '';
+  assert.ok(
+    outcome.startsWith('Confirmed. Decision reference '),
+    'decision confirmation refused',
+  );
+  const proof = outcome.slice('Confirmed. Decision reference '.length).trim();
   assert.ok(proof, 'missing decision reference');
   return { proof: proof as MintedUuid, digest };
 }
@@ -61,6 +66,7 @@ export async function inviteReviewer(
   f: BrowserStaffFixture,
   browser: Browser,
   owner: Page,
+  beforeGrant: 'browser' | 'identity',
 ): Promise<Review['approve']> {
   const { pool, realm, review } = f;
   assert.ok(review);
@@ -96,8 +102,12 @@ export async function inviteReviewer(
   return async (target, author) => {
     assert.notEqual(approver, author);
     if (!provisioned) {
+      const priorChoices =
+        beforeGrant === 'browser'
+          ? await pending(page, origin)
+          : await f.identity.choices(identity.value);
       assert.ok(
-        !(await pending(page, origin)).some((row) => row.target === target),
+        !priorChoices.some((row) => row.target === target),
         'an invitation alone authorized a review',
       );
       await provisionDecisionMembership(pool, {

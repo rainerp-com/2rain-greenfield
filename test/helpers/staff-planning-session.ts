@@ -17,7 +17,10 @@ export async function planningSession(f: BrowserStaffFixture) {
 // The owner enrolls and signs in through Chromium. Continue over the existing
 // HTTPS transport with that same application session. The preview permission
 // and reviewer eligibility still come from the fixture.
-export async function passkeyPlanningSession(f: BrowserStaffFixture) {
+export async function passkeyPlanningSession(
+  f: BrowserStaffFixture,
+  beforeGrant: 'browser' | 'identity' = 'browser',
+) {
   assert.ok(f.review);
   const browser = await launchStaffBrowser(f);
   f.review.onClose(() => browser.close());
@@ -26,7 +29,7 @@ export async function passkeyPlanningSession(f: BrowserStaffFixture) {
     (entry) => entry.name === '__Host-erp-session',
   );
   assert.ok(cookie?.secure && cookie.httpOnly && cookie.value);
-  const approve = await inviteReviewer(f, browser, page);
+  const approve = await inviteReviewer(f, browser, page, beforeGrant);
   await context.close();
   const session = await beginPlanning(f, cookie.value);
   return { ...session, review: { ...session.review, approve } };

@@ -12,8 +12,9 @@ export async function enterStaffPayment(
   visit: Awaited<ReturnType<typeof planningSession>>['visit'],
   type: string,
   values: Readonly<Record<string, string>>,
-  supplier: string,
+  party: { relation: string; recordId: string },
 ) {
+  const started = performance.now();
   const ns = 'northstar.app:';
   const scope = ns + 'parameter.' + type + '_get_legal_entity_scope';
   const surface = ns + 'surface.' + type + '_form';
@@ -45,15 +46,15 @@ export async function enterStaffPayment(
         await control.selectOption({ value });
       else await control.fill(value);
     }
-    const picker = form.locator(
-      `select[name="relation:${ns}relation.${type}_supplier"]`,
-    );
+    const relation =
+      'relation:' + ns + 'relation.' + type + '_' + party.relation;
+    const picker = form.locator(`select[name="${relation}"]`);
     assert.equal(
-      await picker.locator(`option[value="${supplier}"]`).count(),
+      await picker.locator(`option[value="${party.recordId}"]`).count(),
       1,
-      'the payment form did not offer the supplier',
+      'the payment form did not offer the selected party',
     );
-    await picker.selectOption(supplier);
+    await picker.selectOption(party.recordId);
     const inputs = await controls(form);
     for (const [key, expected] of Object.entries(values))
       assert.deepEqual(
@@ -62,9 +63,9 @@ export async function enterStaffPayment(
         'wrong submitted payment field ' + key,
       );
     assert.deepEqual(
-      inputs.getAll('relation:' + ns + 'relation.' + type + '_supplier'),
-      [supplier],
-      'wrong submitted supplier',
+      inputs.getAll(relation),
+      [party.recordId],
+      'wrong submitted party',
     );
     assert.equal(
       inputs.get('operationId'),
@@ -81,6 +82,12 @@ export async function enterStaffPayment(
     assert.ok(
       !saved.html.includes('data-diagnostic-code="OPERATION_'),
       'payment entry returned a diagnostic',
+    );
+    console.log(
+      JSON.stringify({
+        partyRelation: party.relation,
+        paymentFormThroughSaveMs: Math.round(performance.now() - started),
+      }),
     );
     return id;
   } finally {
@@ -273,6 +280,41 @@ export async function checkStaffPostingReview(
   } finally {
     await browser.close();
   }
+}
+
+// Match the approval consumed by this form, then verify a retry keeps
+// the same invocation. Callers compare the document and its ledger as well.
+export async function retryStaffIssue(
+  session: Awaited<ReturnType<typeof planningSession>>,
+  operation: string,
+  submitted: { requestKey: string; retry(): Promise<void> },
+) {
+  const { pool, tenantId, environmentId } = session;
+  const approval = async () =>
+    (
+      await pool.query(
+        `SELECT grant_id, invocation_id, consumed_xact::text AS consumed
+     FROM platform.open_item_approval_grants
+     WHERE tenant_id=$1 AND environment_id=$2 AND operation_id=$3 AND request_key=$4
+     AND principal_id=$5`,
+        [
+          tenantId,
+          environmentId,
+          operation,
+          submitted.requestKey,
+          session.actor.principalId,
+        ],
+      )
+    ).rows;
+  const accepted = await approval();
+  assert.equal(accepted.length, 1);
+  assert.ok(accepted[0]!.invocation_id && accepted[0]!.consumed);
+  await submitted.retry();
+  assert.deepEqual(
+    await approval(),
+    accepted,
+    'retry changed the accepted approval',
+  );
 }
 
 // Use the same published void flow for outgoing payments and customer refunds.

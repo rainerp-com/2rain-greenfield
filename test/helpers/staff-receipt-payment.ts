@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
+import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
@@ -14,6 +15,7 @@ import {
   checkStaffPostingReview,
   checkStaffVoidReview,
   enterStaffPayment,
+  retryStaffIssue,
 } from './staff-payment-form.js';
 
 /**
@@ -43,7 +45,7 @@ export async function staffReceiptPayment(
   const { handle, active, pool, tenantId, environmentId } = session;
 
   // Fixture setup: the staff owner may use the newly published payment and
-  // application, and the company maps the payment's cash role.
+  // application. The company still needs a cash account.
   const grant = planGrant(f, (await active()).permissions);
   for (const permission of [
     paymentType + '_read',
@@ -66,25 +68,6 @@ export async function staffReceiptPayment(
     live,
     ledger,
   } = await staffBillingCommands(f, handle);
-  // The owner creates the cash account with the published account put,
-  // under a temporary bookkeeping role scoped to this company and revoked
-  // straight after (disclosed fixture authority, provisionStaffBookkeeper).
-  const setup = await provisionStaffBookkeeper(
-    pool,
-    f.realm,
-    session.actor.principalId,
-    f.company,
-  );
-  const cash = await staffPutAccounts(
-    f,
-    handle,
-    session.actor.principalId,
-    f.company,
-    [{ code: '1000', kind: 'cash', label: 'Cash' }],
-    'form',
-  ).finally(() => setup.revoke());
-  assert.ok(cash.cash);
-
   const field = (local: string) =>
     physicalNameFor('column', ns + 'field.' + local);
   const header = async (type: string, id: string) => {
@@ -387,7 +370,7 @@ export async function staffReceiptPayment(
         amount: '20',
         document_date: today.rows[0]!.day,
       },
-      supplier,
+      { relation: 'supplier', recordId: supplier },
     );
   const payment = await enterPayment('Receipt bill payment');
   const paymentDraft = await header(paymentType, payment);
@@ -400,6 +383,61 @@ export async function staffReceiptPayment(
     beforeEntry,
     'entering a payment posted money',
   );
+  // The authorized owner can enter the payment before assigning a cash
+  // account. Review must point to setup and leave this same draft usable.
+  const blocked = await session.visit(
+    '/?' +
+      new URLSearchParams({
+        surface: ns + 'surface.' + paymentType + '_detail',
+        record: payment,
+        [ns + 'parameter.' + paymentType + '_get_legal_entity_scope']:
+          f.company,
+      }),
+    new URLSearchParams({
+      _csrf: csrf(handle),
+      operationId: ns + 'operation.' + paymentType + '_action_issue',
+      recordId: payment,
+      expectedRevision: String(paymentDraft.revision),
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  assert.equal(
+    blocked.status,
+    422,
+    'missing cash account needs setup guidance',
+  );
+  assert.ok(
+    blocked.html.includes('Account setup needed') &&
+      blocked.html.includes('No cash account') &&
+      blocked.html.includes('Ask your bookkeeper') &&
+      !/northstar\.ledger:|ledger\.unmappedRole|confirmationGrant/u.test(
+        blocked.html,
+      ),
+    'expected cash setup guidance without a confirmation or internal details',
+  );
+  assert.deepEqual(await header(paymentType, payment), paymentDraft);
+  assert.deepEqual(await ledger(), beforeEntry);
+  assert.deepEqual(await applications(false), []);
+
+  // The owner creates the cash account with the published account put,
+  // under a temporary bookkeeping role scoped to this company and revoked
+  // straight after (disclosed fixture authority, provisionStaffBookkeeper).
+  const setup = await provisionStaffBookkeeper(
+    pool,
+    f.realm,
+    session.actor.principalId,
+    f.company,
+  );
+  const cash = await staffPutAccounts(
+    f,
+    handle,
+    session.actor.principalId,
+    f.company,
+    [{ code: '1000', kind: 'cash', label: 'Cash' }],
+    'form',
+  ).finally(() => setup.revoke());
+  assert.ok(cash.cash);
+
   const paid = await issue(paymentType, payment, 'payable', 'cash');
   assert.match(paid.row.number, /^OUT-/u);
   assert.equal(
@@ -622,31 +660,7 @@ export async function staffReceiptPayment(
     postedBooks.filter((r) => r.entry_id !== journal[0]!.entry),
     reversedBooks,
   );
-  const approval = async () =>
-    (
-      await pool.query(
-        `SELECT grant_id, invocation_id, consumed_xact::text AS consumed
-     FROM platform.open_item_approval_grants
-     WHERE tenant_id=$1 AND environment_id=$2 AND operation_id=$3 AND request_key=$4
-     AND principal_id=$5`,
-        [
-          tenantId,
-          environmentId,
-          operation,
-          submitted.requestKey,
-          session.actor.principalId,
-        ],
-      )
-    ).rows;
-  const accepted = await approval();
-  assert.equal(accepted.length, 1);
-  assert.ok(accepted[0]!.invocation_id && accepted[0]!.consumed);
-  await submitted.retry();
-  assert.deepEqual(
-    await approval(),
-    accepted,
-    'retry changed the accepted approval',
-  );
+  await retryStaffIssue(session, operation, submitted);
   assert.deepEqual(await header(paymentType, replacement), issued);
   assert.deepEqual(await ledger(), postedBooks, 'retry changed the journal');
 

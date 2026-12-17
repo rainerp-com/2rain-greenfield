@@ -1,5 +1,10 @@
 // postgres-suite: postgres-110 (estimate 900 s)
 import test from 'node:test';
+import { assertReviewerApprovals } from '../helpers/staff-passkey-review.js';
+import {
+  assertEnrolledAuthor,
+  passkeyPlanningSession,
+} from '../helpers/staff-planning-session.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { staffFulfilledSale } from '../helpers/staff-fulfilled-sale.js';
 import { refundReturnedSale } from '../helpers/staff-return-refund.js';
@@ -12,7 +17,22 @@ import { refundReturnedSale } from '../helpers/staff-return-refund.js';
 // settled once from the same receipt, which stays posted as received.
 test('a signed-in owner refunds the payment for a returned stock sale in cash, from the same receipt', async (t) => {
   await withStaffBrowser(
-    (f) => staffFulfilledSale(f, 'owner', 'Charge', t, refundReturnedSale),
+    async (f) => {
+      // Enrollment, sign-in, invitation and five browser decisions use all
+      // 30 source requests. Check the extra pre-grant refusal with the same
+      // signed-in identity service as the post-approval check. The stock sale
+      // also checks the pre-grant refusal over HTTP.
+      const session = await passkeyPlanningSession(f, 'identity');
+      await assertEnrolledAuthor(session);
+      await staffFulfilledSale(
+        f,
+        { opening: 'owner', session },
+        'Charge',
+        t,
+        refundReturnedSale,
+      );
+      await assertReviewerApprovals(f, session.actor.principalId, 5);
+    },
     { drafts: true },
   );
 });
