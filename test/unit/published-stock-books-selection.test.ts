@@ -316,3 +316,34 @@ test('an inactive fixed account prevents a valid selection review', async () => 
   assert.equal(review.selectionsValid, false);
   assert.equal(slot.verdict, 'refused');
 });
+
+test('a conflicting account on a repeated slot refuses both slots in either order', async () => {
+  for (const ids of [
+    [ASSET, CLEARING],
+    [CLEARING, ASSET],
+  ]) {
+    const review = await reviewStockBooksSelection(
+      database(false, OPEN).client,
+      ask([
+        ...ids.map((accountId) => ({ slot: 'inventoryAsset', accountId })),
+        { slot: 'receiptClearing', accountId: CLEARING },
+      ]),
+    );
+    assert.ok(review.kind === 'selectionReview');
+    assert.equal(review.selectionsValid, false);
+    assert.deepEqual(
+      review.slots.map((s) => s.verdict),
+      ['refused', 'refused'],
+    );
+    assert.equal(review.slots[0]!.selected, null);
+    assert.deepEqual(review.problems, [
+      { kind: 'slotSelectedTwice', slot: 'inventoryAsset' },
+      {
+        kind: 'accountSelectedTwice',
+        accountId: CLEARING,
+        slots: ['inventoryAsset', 'receiptClearing'],
+      },
+      { kind: 'notCandidate', slot: 'inventoryAsset', accountId: CLEARING },
+    ]);
+  }
+});

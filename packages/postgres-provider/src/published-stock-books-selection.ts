@@ -72,7 +72,7 @@ export type SelectionProblem =
     };
 
 export interface SlotReview extends Omit<SlotChoice, 'eligible' | 'blocked'> {
-  /** The account the caller selected for this slot, as given, or null. */
+  /** The unique account named for this slot, or null if absent or ambiguous. */
   readonly selected: string | null;
   readonly verdict: 'fixed' | 'selected' | 'refused';
 }
@@ -107,9 +107,9 @@ export async function reviewStockBooksSelection(
   const preview = await previewStockBooksChoices(client, choicesAsk);
   if (preview.kind !== 'preview') return preview;
   const problems: SelectionProblem[] = [];
-  const bySlot = new Map<Slot, string>();
+  const bySlot = new Map<Slot, Set<string>>();
   const repeated = new Set<Slot>();
-  const slotsOfAccount = new Map<string, Slot[]>();
+  const slotsOfAccount = new Map<string, Set<Slot>>();
   for (const { slot: name, accountId } of selections) {
     const choice = preview.slots.find((s) => s.slot === name);
     if (!choice) {
@@ -117,65 +117,66 @@ export async function reviewStockBooksSelection(
       continue;
     }
     const slot = choice.slot;
-    if (bySlot.has(slot)) {
+    if (bySlot.has(slot) && !repeated.has(slot)) {
       repeated.add(slot);
       problems.push({ kind: 'slotSelectedTwice', slot });
-      continue;
     }
-    bySlot.set(slot, accountId);
-    slotsOfAccount.set(accountId, [
-      ...(slotsOfAccount.get(accountId) ?? []),
-      slot,
-    ]);
+    // Keep every distinct pair. A second answer for a slot might
+    // also be the only use of another slot's account in this slot.
+    bySlot.set(slot, (bySlot.get(slot) ?? new Set<string>()).add(accountId));
+    slotsOfAccount.set(
+      accountId,
+      (slotsOfAccount.get(accountId) ?? new Set<Slot>()).add(slot),
+    );
   }
   for (const [accountId, named] of slotsOfAccount)
-    if (named.length > 1)
-      problems.push({ kind: 'accountSelectedTwice', accountId, slots: named });
+    if (named.size > 1)
+      problems.push({
+        kind: 'accountSelectedTwice',
+        accountId,
+        slots: [...named].sort(),
+      });
   const slots = preview.slots.map((choice): SlotReview => {
     const { eligible, blocked, ...kept } = choice;
-    const selected = bySlot.get(choice.slot) ?? null;
-    const refuse = (problem: SelectionProblem): SlotReview => {
-      problems.push(problem);
-      return { ...kept, selected, verdict: 'refused' };
-    };
-    if (choice.state === 'fixedIncompatible' || choice.state === 'stale')
-      return refuse({
-        kind: 'invalidAssignment',
-        slot: choice.slot,
-        state: choice.state,
-      });
-    if (choice.state === 'fixed')
-      return selected === null
-        ? { ...kept, selected, verdict: 'fixed' }
-        : refuse({
-            kind: 'slotNotOpen',
-            slot: choice.slot,
-            state: choice.state,
+    const slot = choice.slot;
+    const accounts = [...(bySlot.get(slot) ?? [])].sort();
+    const selected = accounts.length === 1 ? accounts[0]! : null;
+    const conflict =
+      repeated.has(slot) ||
+      accounts.some((id) => slotsOfAccount.get(id)!.size > 1);
+    const before = problems.length;
+    if (choice.state === 'fixedIncompatible' || choice.state === 'stale') {
+      problems.push({ kind: 'invalidAssignment', slot, state: choice.state });
+    } else if (choice.state === 'fixed') {
+      if (accounts.length)
+        problems.push({ kind: 'slotNotOpen', slot, state: choice.state });
+    } else if (!accounts.length) {
+      problems.push({ kind: 'missingSelection', slot });
+    } else {
+      for (const accountId of accounts) {
+        const stopped = blocked.find(
+          (b) => b.candidate.accountId === accountId,
+        );
+        if (stopped)
+          problems.push({
+            kind: 'blockedCandidate',
+            slot,
+            accountId,
+            reasons: stopped.reasons,
           });
-    if (selected === null)
-      return refuse({ kind: 'missingSelection', slot: choice.slot });
-    const stopped = blocked.find((b) => b.candidate.accountId === selected);
-    if (stopped)
-      return refuse({
-        kind: 'blockedCandidate',
-        slot: choice.slot,
-        accountId: selected,
-        reasons: stopped.reasons,
-      });
-    if (!eligible.some((c) => c.accountId === selected))
-      return refuse({
-        kind: 'notCandidate',
-        slot: choice.slot,
-        accountId: selected,
-      });
+        else if (!eligible.some((c) => c.accountId === accountId))
+          problems.push({ kind: 'notCandidate', slot, accountId });
+      }
+    }
     return {
       ...kept,
       selected,
       verdict:
-        repeated.has(choice.slot) ||
-        (slotsOfAccount.get(selected)?.length ?? 0) > 1
+        conflict || problems.length !== before
           ? 'refused'
-          : 'selected',
+          : choice.state === 'fixed'
+            ? 'fixed'
+            : 'selected',
     };
   });
   return {
