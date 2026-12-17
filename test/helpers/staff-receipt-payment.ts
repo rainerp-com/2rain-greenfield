@@ -10,7 +10,7 @@ import {
   staffPutAccounts,
 } from './staff-books-start.js';
 import { planGrant, type planningSession } from './staff-planning-session.js';
-import { staffStockCommands } from './staff-priced-receipt.js';
+import { enterStaffPayment } from './staff-payment-form.js';
 
 /**
  * BILL-STOCK-PAYMENT-1. Call after the supplier payment is published and
@@ -357,12 +357,14 @@ export async function staffReceiptPayment(
   );
 
   // The published payment, paid once against the bill's supplier.
-  const { create } = await staffStockCommands(f, handle);
+  const beforeEntry = await ledger();
   const today = await pool.query<{ day: string }>(
     'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
     [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
   );
-  const payment = await create(
+  const payment = await enterStaffPayment(
+    f,
+    session.visit,
     paymentType,
     {
       name: 'Receipt bill payment',
@@ -370,7 +372,17 @@ export async function staffReceiptPayment(
       amount: '20',
       document_date: today.rows[0]!.day,
     },
-    { supplier },
+    supplier,
+  );
+  const draft = await header(paymentType, payment);
+  assert.deepEqual(
+    [draft.state, draft.supplier, draft.currency],
+    [ns + 'state.' + paymentType + '_draft', supplier, 'CAD'],
+  );
+  assert.deepEqual(
+    await ledger(),
+    beforeEntry,
+    'entering a payment posted money',
   );
   const paid = await issue(paymentType, payment, 'payable', 'cash');
   assert.match(paid.row.number, /^OUT-/u);
