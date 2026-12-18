@@ -819,6 +819,7 @@ const CLASSIFIED = 1264;
 const PINNED_UNCLASSIFIED = [
   'booking-class-outage-overlap', // unnamed ADD EXCLUDE (0088 booking_commitments)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
+  'fa-cost-line-company', // unnamed FOREIGN KEY (0191 fixed_assets source entry)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
   'g12-s2-company-account', // unnamed FOREIGN KEY (0090 ledger_account_bindings)
   'ledger-balanced-definer', // ALTER FUNCTION ... SECURITY DEFINER (0074)
