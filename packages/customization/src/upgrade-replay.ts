@@ -1,3 +1,4 @@
+import { undeclaredStaffRolePermission } from './apply/staff-role.js';
 import {
   presentationReplayProblem,
   supersededPresentations,
@@ -769,6 +770,26 @@ function applyRefusal(
       expected: { roleKey: patch.roleKey, operationId: patch.target.id },
       observed: outcome.message,
     };
+  // ROLE-PUBLISH-SIGNED-1: a destination that retired a selected permission
+  // names it; another role holding the label is a collision.
+  if (patch.kind === 'saveStaffRole') {
+    const undeclared = Array.isArray(target.permissions)
+      ? undeclaredStaffRolePermission(
+          target.permissions as Member[],
+          patch.role.applicationPermissions,
+        )
+      : null;
+    return {
+      code:
+        outcome.status === 'refused' &&
+        outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+          ? 'ID_COLLISION'
+          : 'RETIRED_TARGET',
+      subject: undeclared ?? patch.role.roleKey,
+      expected: patch.role,
+      observed: outcome.message,
+    };
+  }
   const subject =
     patch.kind === 'addPopupActionRevision'
       ? patch.actionId

@@ -63,6 +63,7 @@ import {
   declareOpenItemCarryIn,
 } from './apply/open-item.js';
 import { narrowPermission } from './apply/permission.js';
+import { saveStaffRole } from './apply/staff-role.js';
 import { rebindArchivedPopup } from './popup-revision.js';
 import { addPopupActionRevision } from './apply/popup.js';
 import { addPresentationRevision } from './apply/presentation.js';
@@ -449,5 +450,7 @@ export function applyOne(
     case 'narrowPermission':
     case 'unNarrowPermission':
       return narrowPermission(authored, patch);
+    case 'saveStaffRole':
+      return saveStaffRole(authored, patch);
   }
 }

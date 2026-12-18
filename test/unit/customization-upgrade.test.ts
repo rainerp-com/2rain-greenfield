@@ -1124,6 +1124,23 @@ const cases = {
     ...retiredAction({ ...limit, kind: 'unNarrowPermission' }),
     prefix: [limit],
   },
+  // ROLE-PUBLISH-SIGNED-1: a destination that retired a selected permission.
+  saveStaffRole: retirement(
+    'permissions',
+    'permissionId',
+    id('permission.inventory_transaction_read'),
+    {
+      kind: 'saveStaffRole',
+      role: {
+        roleKey: 'count-desk',
+        label: 'Count desk',
+        applicationPermissions: [
+          id('permission.inventory_transaction_create'),
+          id('permission.inventory_transaction_read'),
+        ],
+      },
+    },
+  ),
   saveWorkflow: retirement('queries', 'queryId', id('query.item_list'), {
     kind: 'saveWorkflow',
     workflow: {
