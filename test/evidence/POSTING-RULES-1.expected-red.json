@@ -363,7 +363,7 @@
         {
           "file": "test/unit/posting-rule.test.ts",
           "name": "every write to a ruled type or its lines reaches the kernel (orchestrator ruling 2)",
-          "expected": "an edit skipped the posted-record guard"
+          "expected": "a step out of the posted state skipped the posted-record guard"
         }
       ]
     },

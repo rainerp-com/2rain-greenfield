@@ -11,14 +11,21 @@
 --    is only one (the writer derives the exact mirror of the original lines,
 --    dimension sets by line number, as for every mirror).
 -- 2. platform.posting_rule_step: new; the only caller that writes those two
---    reasons. The generic press calls it after every write to a record of a
---    type a rule posts (or to one of its lines), in that write's transaction,
---    once the module role scope has closed: on the rule's post or reverse
---    step it posts; on any other write it is the posted record's guard
---    (orchestrator ruling 2, review L1): while the rule holds an un-mirrored
---    entry for the record, a write that changes what the rule posts, an
---    archive, or a step out of the posted state by any step but the reverse
---    step is refused. Only the active release posts or guards (review L3).
+--    reasons. The generic press calls it after its write to a record of a
+--    type a rule posts (or to one of its lines), and after a deferred
+--    progress source write, in that write's transaction, once the module
+--    role scope has closed: on the rule's post or reverse step it posts; on
+--    any other write it is the posted record's held-entry guard (orchestrator
+--    ruling 2, review L1): while the rule holds an un-mirrored entry for the
+--    record, a write that changes what the rule posts, an archive, or a step
+--    out of the posted state by any step but the reverse step is refused.
+--    Every field write first meets the posted-record lock in the press's
+--    shared mutation preparation (`requirePostingRuleUnlocked`, before the
+--    write, on the row as it will be written; third round), which holds a
+--    record from its active rule's post step to its reverse step even when
+--    nothing posted; this guard is the kernel's check beneath it (and the
+--    only one for what an ended rule posted). Only the active release posts
+--    or guards (review L3).
 -- 3. A unique index: one entry per (document, rule, entry ordinal). The
 --    ordinal advances with every entry the rule writes for the document, so
 --    a changed posting is never taken for a replay of an earlier one, and a
@@ -38,8 +45,12 @@
 -- header lock under READ COMMITTED, so each sees every line committed before.
 --
 -- Isolation (G1): the definer bypasses the module tables' forced row
--- security, so every dynamic statement names tenant_id, environment_id and
--- the document's stored company itself.
+-- security, so every dynamic statement names tenant_id and environment_id,
+-- and every statement that reads amounts, lines, members, balances or
+-- designations names the document's stored company too. Two read by tenant,
+-- environment and record id alone: a line's parent id, and the guard's read
+-- of the document row (which yields that row's own company and state, then
+-- used for everything after).
 
 CREATE UNIQUE INDEX ledger_entries_posting_rule_key ON platform.ledger_entries
   (tenant_id, environment_id, company_id, source_type_id, record_id, rule_id, source_line_set_version)
