@@ -5,6 +5,7 @@ import type {
 import { createHash } from 'node:crypto';
 
 import type {
+  DocumentGenerationBandPrice,
   DocumentGenerationBillableSource,
   DocumentGenerationBillTarget,
   DocumentGenerationCollectTarget,
@@ -69,11 +70,17 @@ export const DOCGEN_HEADER_FENCE_CAP = 12;
  * `collect` generation; a runtime that cannot parse it refuses it.
  */
 export const DOCGEN_COLLECT_SURFACE_READER = 115;
+/**
+ * RATED-SOURCES-1: surface manifest reader rung of a release whose collect
+ * generation prices a source from a rate table (`price.kind` band).
+ */
+export const DOCGEN_RATED_SURFACE_READER = 116;
 /** Most records one collect press bills (each is one invoice line). */
 export const DOCGEN_COLLECT_CAP = 200;
 
 export {
   documentGenerationSchemas,
+  type DocumentGenerationBandPrice,
   type DocumentGenerationBillableSource,
   type DocumentGenerationBillTarget,
   type DocumentGenerationCollectTarget,
@@ -1135,8 +1142,10 @@ function collectProblem(
       if (!instant(start) || !instant(end) || start!.fieldId === end!.fieldId)
         return `Choose a start and an end time of ${label} to measure the hours billed.`;
     }
-    // The price: a number of the record, or of the record it links to.
+    // The price: a number of the record, of the record it links to, or
+    // (RATED-SOURCES-1) of the band row of an owner rate table.
     let priceHolder = src.entityId;
+    let priceFieldId: string;
     if (src.price.kind === 'linked') {
       const priced = def.relations.find(
         (r) =>
@@ -1148,11 +1157,19 @@ function collectProblem(
       if (!priced)
         return `Choose a link of ${label} to the record that holds its price.`;
       priceHolder = priced.targetEntity.targetId;
-    }
-    const price = stored(priceHolder, src.price.fieldId);
+      priceFieldId = src.price.fieldId;
+    } else if (src.price.kind === 'band') {
+      const problem = bandProblem(def, src, src.price, label, invoice.entityId);
+      if (problem) return problem;
+      priceHolder = src.price.tableEntityId;
+      priceFieldId = src.price.priceFieldId;
+    } else priceFieldId = src.price.fieldId;
+    const price = stored(priceHolder, priceFieldId);
     if (!numeric(price) || price!.fieldType.kind === 'quantityFieldType')
       return `Choose a price of ${label}: a number or an amount.`;
     const priceCurrency = lineAmountCurrency(def, price!);
+    if (priceCurrency?.kind === 'stored' && src.price.kind === 'band')
+      return `${price!.label} keeps its currency in another field; keep the rate table's prices as plain numbers or in one currency.`;
     if (priceCurrency?.kind === 'fixed') {
       if (
         !('code' in src.currency) ||
@@ -1312,4 +1329,177 @@ export function billableCents(
   if (twice > denominator || (twice === denominator && whole % 2n === 1n))
     whole += 1n;
   return negative ? -whole : whole;
+}
+
+/** RATED-SOURCES-1: most rows of one rate table a press reads. */
+export const BAND_TABLE_ROW_CAP = 500;
+
+/**
+ * RATED-SOURCES-1: why a band price of one billable source cannot bind, in
+ * a plain sentence; null when it binds. The table is a record type you built
+ * (not a line table, not the billed type, not the invoice); its start and
+ * price are stored numbers; the measure, when named, is a stored number of
+ * the billed record; each match pairs a field or link of a table row with
+ * one of the record of the same kind.
+ */
+function bandProblem(
+  def: Def,
+  src: DocumentGenerationBillableSource,
+  band: DocumentGenerationBandPrice,
+  label: string,
+  invoiceEntityId: string,
+): string | null {
+  const table = def.entities.find((e) => e.entityId === band.tableEntityId);
+  const tableIsLine = def.relations.some(
+    (r) =>
+      r.ownership === 'parentScopedChild' &&
+      r.sourceEntity.targetId === band.tableEntityId &&
+      isActive(r),
+  );
+  if (
+    !table ||
+    !isActive(table) ||
+    !/:entity\.custom_/u.test(band.tableEntityId) ||
+    tableIsLine ||
+    band.tableEntityId === src.entityId ||
+    band.tableEntityId === invoiceEntityId
+  )
+    return `Choose a record type you built as the rate table of ${label}.`;
+  const computed = readOnlyComputed(def);
+  const fieldOf = (entityId: string, fieldId: string) =>
+    def.fields.find(
+      (f) =>
+        f.fieldId === fieldId &&
+        f.entity.targetId === entityId &&
+        isActive(f) &&
+        !computed.has(f.fieldId),
+    );
+  const plainNumber = (f: Field | undefined) =>
+    (f?.fieldType.kind === 'exactDecimalFieldType' ||
+      f?.fieldType.kind === 'integerFieldType') &&
+    !amountCurrency(def, f);
+  if (!plainNumber(fieldOf(band.tableEntityId, band.fromFieldId)))
+    return `Choose a number of ${table.label} where each band starts.`;
+  if (band.priceFieldId === band.fromFieldId)
+    return `Choose another number of ${table.label} for the price.`;
+  if (
+    band.measureFieldId !== undefined &&
+    !plainNumber(fieldOf(src.entityId, band.measureFieldId))
+  )
+    return `Choose a number of ${label} that picks its band.`;
+  const keyOf = (entityId: string, key: string) => {
+    const relation = def.relations.find(
+      (r) =>
+        r.relationId === key &&
+        r.sourceEntity.targetId === entityId &&
+        r.ownership === 'reference' &&
+        isActive(r),
+    );
+    if (relation)
+      return { kind: 'link', of: relation.targetEntity.targetId } as const;
+    const field = fieldOf(entityId, key);
+    const kind = field?.fieldType.kind;
+    if (
+      field &&
+      !amountCurrency(def, field) &&
+      (kind === 'textFieldType' ||
+        kind === 'integerFieldType' ||
+        kind === 'exactDecimalFieldType')
+    )
+      return { kind: kind === 'textFieldType' ? 'text' : 'number' } as const;
+    return undefined;
+  };
+  const tableKeys = new Set<string>();
+  for (const pair of band.match ?? []) {
+    if (tableKeys.has(pair.tableKey))
+      return `${table.label} is matched on one field twice; name it once.`;
+    tableKeys.add(pair.tableKey);
+    const a = keyOf(band.tableEntityId, pair.tableKey);
+    const b = keyOf(src.entityId, pair.recordKey);
+    if (!a)
+      return `Choose a text, number or link of ${table.label} to match on.`;
+    if (!b) return `Choose a text, number or link of ${label} to match on.`;
+    if (a.kind !== b.kind || (a.kind === 'link' && a.of !== b.of))
+      return `${table.label} and ${label} are matched on values of different kinds.`;
+  }
+  return null;
+}
+
+/** One row of a rate table as a press reads it (exact decimal text). */
+export interface BandRow {
+  readonly from: string | null;
+  readonly price: string | null;
+  /** The row's match keys, in the order of `match`. */
+  readonly keys: readonly (string | null)[];
+}
+
+/** The outcome of one band lookup. */
+export type BandChoice =
+  | { readonly kind: 'price'; readonly price: string; readonly from: string }
+  | { readonly kind: 'none' }
+  | { readonly kind: 'twice'; readonly from: string }
+  | { readonly kind: 'noPrice'; readonly from: string }
+  | { readonly kind: 'noStart' };
+
+/** An exact decimal as a scaled integer pair; undefined when not one. */
+function decimal(value: string): { units: bigint; scale: number } | undefined {
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value.trim());
+  if (!match) return undefined;
+  const fraction = (match[3] ?? '').replace(/0+$/u, '');
+  const units = BigInt(match[2]! + fraction);
+  return { units: match[1] ? -units : units, scale: fraction.length };
+}
+
+/** -1, 0 or 1 comparing two exact decimals; undefined when either is not one. */
+export function compareDecimal(a: string, b: string): number | undefined {
+  const x = decimal(a);
+  const y = decimal(b);
+  if (!x || !y) return undefined;
+  const scale = Math.max(x.scale, y.scale);
+  const left = x.units * 10n ** BigInt(scale - x.scale);
+  const right = y.units * 10n ** BigInt(scale - y.scale);
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/**
+ * RATED-SOURCES-1: the band of one measured value among a rate table's rows.
+ * A row belongs to the record's sheet when every key equals the record's
+ * (numbers compared exactly, text and links as written; an empty key never
+ * matches). Its band is the row with the largest start at or below the value:
+ * a value on an edge is in the band that starts there, and only there. Two
+ * rows of the sheet starting at the same value, a row with no start, or the
+ * chosen row with no price are named, never guessed.
+ */
+export function selectBand(
+  rows: readonly BandRow[],
+  recordKeys: readonly (string | null)[],
+  numericKeys: readonly boolean[],
+  measure: string,
+): BandChoice {
+  const same = (a: string | null, b: string | null, numeric: boolean) =>
+    a !== null &&
+    b !== null &&
+    (numeric ? compareDecimal(a, b) === 0 : a === b);
+  const sheet = rows.filter((row) =>
+    recordKeys.every((key, k) =>
+      same(row.keys[k] ?? null, key, numericKeys[k] ?? false),
+    ),
+  );
+  if (sheet.some((row) => row.from === null || decimal(row.from) === undefined))
+    return { kind: 'noStart' };
+  let best: BandRow | undefined;
+  let twice = false;
+  for (const row of sheet) {
+    if (compareDecimal(row.from!, measure)! > 0) continue;
+    const order =
+      best === undefined ? 1 : compareDecimal(row.from!, best.from!)!;
+    if (order > 0) {
+      best = row;
+      twice = false;
+    } else if (order === 0) twice = true;
+  }
+  if (!best) return { kind: 'none' };
+  if (twice) return { kind: 'twice', from: best.from! };
+  if (best.price === null) return { kind: 'noPrice', from: best.from! };
+  return { kind: 'price', price: best.price, from: best.from! };
 }

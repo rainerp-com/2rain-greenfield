@@ -599,7 +599,11 @@ function applyRefusal(
         ? [patch.target.entity]
         : patch.target.kind === 'bill'
           ? [patch.target.document]
-          : patch.target.sources.map((src) => src.entity);
+          : patch.target.sources.flatMap((src) => [
+              src.entity,
+              // RATED-SOURCES-1: a retired rate table refuses the replay too.
+              ...('table' in src.price ? [src.price.table] : []),
+            ]);
     const retired = [patch.source, ...to].find((entityId) => !live(entityId));
     if (retired)
       return {

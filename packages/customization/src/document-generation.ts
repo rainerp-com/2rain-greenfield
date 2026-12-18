@@ -71,6 +71,20 @@ const billableSource = z.strictObject({
   price: z.union([
     z.strictObject({ fieldId: id }),
     z.strictObject({ via: id, fieldId: id }),
+    // RATED-SOURCES-1: the band row of an owner rate table: `from` (where a
+    // band starts), `rate` (its price per unit), `on` (the record's number
+    // that picks the band; absent: the quantity) and `match` (equal keys).
+    z.strictObject({
+      table: id,
+      from: id,
+      rate: id,
+      on: id.optional(),
+      match: z
+        .array(z.strictObject({ table: id, record: id }))
+        .min(1)
+        .max(4)
+        .optional(),
+    }),
   ]),
   roleId: id.optional(),
   taxCode: tax.optional(),

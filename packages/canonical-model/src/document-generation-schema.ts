@@ -61,12 +61,43 @@ export interface DocumentGenerationBillableSource {
         readonly kind: 'linked';
         readonly relationId: string;
         readonly fieldId: string;
-      };
+      }
+    | DocumentGenerationBandPrice;
   readonly role?: { readonly roleId: string } | undefined;
   readonly taxCode?:
     { readonly code: string } | { readonly fieldId: string } | undefined;
   /** Plain record cells copied onto the invoice line. */
   readonly copy?: readonly DocumentGenerationMapping[] | undefined;
+}
+
+/**
+ * RATED-SOURCES-1: the price of a billable record looked up at the press in
+ * an owner-built rate table (a company-owned record type you built). The
+ * rows whose `match` keys equal the record's are the record's rate sheet;
+ * among them the row with the largest `fromFieldId` at or below the measured
+ * value (the record's `measureFieldId`, or else the billed quantity) is its
+ * band, both edges exact: a value on an edge is in the band that starts
+ * there, never in two. Its `priceFieldId` is the price per unit. The amount
+ * (quantity x price, half-even to the cent) is drafted onto the invoice line
+ * at the press; the open-item core posts exactly that line at issue, so a
+ * later change to the table never reprices an issued invoice.
+ */
+export interface DocumentGenerationBandPrice {
+  readonly kind: 'band';
+  readonly tableEntityId: string;
+  /** A number of a table row: the band starts at this value (inclusive). */
+  readonly fromFieldId: string;
+  /** A number or amount of a table row: the price per unit in that band. */
+  readonly priceFieldId: string;
+  /** A stored number of the billed record the band is chosen by. */
+  readonly measureFieldId?: string | undefined;
+  /** Equal keys (a field or link of each) that pick the record's rows. */
+  readonly match?:
+    | readonly {
+        readonly tableKey: string;
+        readonly recordKey: string;
+      }[]
+    | undefined;
 }
 
 /**
@@ -267,6 +298,24 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
                   kind: z.literal('linked'),
                   relationId: canonicalId,
                   fieldId: canonicalId,
+                }),
+                // RATED-SOURCES-1: a band lookup in an owner rate table.
+                z.strictObject({
+                  kind: z.literal('band'),
+                  tableEntityId: canonicalId,
+                  fromFieldId: canonicalId,
+                  priceFieldId: canonicalId,
+                  measureFieldId: canonicalId.optional(),
+                  match: z
+                    .array(
+                      z.strictObject({
+                        tableKey: canonicalId,
+                        recordKey: canonicalId,
+                      }),
+                    )
+                    .min(1)
+                    .max(4)
+                    .optional(),
                 }),
               ]),
               role: z.strictObject({ roleId: canonicalId }).optional(),

@@ -7,6 +7,7 @@ import {
   DOCGEN_BILL_SURFACE_READER,
   DOCGEN_BUILT_IN_SURFACE_READER,
   DOCGEN_COLLECT_SURFACE_READER,
+  DOCGEN_RATED_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_SURFACE_READER,
   documentGenerationsOf,
@@ -1148,6 +1149,14 @@ export function lowerBaseProjectionPayloads(
         // BILLABLE-SOURCES-1: a collect generation needs its reader.
         generations.some((g) => g.target.kind === 'collect')
           ? DOCGEN_COLLECT_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // RATED-SOURCES-1: a source priced from a rate table needs its reader.
+        generations.some(
+          (g) =>
+            g.target.kind === 'collect' &&
+            g.target.sources.some((src) => src.price.kind === 'band'),
+        )
+          ? DOCGEN_RATED_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),

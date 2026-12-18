@@ -2730,6 +2730,22 @@ function documentGenerationSentence(
   // BILLABLE-SOURCES-1: the collect button, one sentence per record type.
   if (target.kind === 'collect') {
     const document = entity(generation.sourceEntityId);
+    // RATED-SOURCES-1: a rate table band in words.
+    const bandWords = (
+      band: Extract<(typeof target.sources)[number]['price'], { kind: 'band' }>,
+      hours: boolean,
+    ) => {
+      const sheet = band.match?.length
+        ? ` whose ${and(band.match.map((m) => `${named(m.tableKey)} is its ${named(m.recordKey)}`))}`
+        : '';
+      const by =
+        band.measureFieldId !== undefined
+          ? `its ${named(band.measureFieldId)}`
+          : hours
+            ? 'its hours'
+            : 'its quantity';
+      return `the ${named(band.priceFieldId)} of the ${entity(band.tableEntityId)} row${sheet} with the largest ${named(band.fromFieldId)} at or below ${by} (a value on a band's edge takes the band that starts there; read when the button is pressed, so a later change to the table never reprices an issued invoice)`;
+    };
     const kinds = target.sources.map((src) => {
       const quantity =
         src.quantity.kind === 'field'
@@ -2738,7 +2754,9 @@ function documentGenerationSentence(
       const price =
         src.price.kind === 'field'
           ? named(src.price.fieldId)
-          : `${named(src.price.fieldId)} of its ${named(src.price.relationId)}`;
+          : src.price.kind === 'linked'
+            ? `${named(src.price.fieldId)} of its ${named(src.price.relationId)}`
+            : bandWords(src.price, src.quantity.kind === 'duration');
       const role = src.role
         ? `, posting to ${postingRoleLabel(src.role.roleId)}`
         : '';

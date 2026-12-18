@@ -454,13 +454,29 @@ function collectDeclaration(
                 endFieldId: src.quantity.end,
               },
         price:
-          'via' in src.price
+          'table' in src.price
             ? {
-                kind: 'linked',
-                relationId: src.price.via,
-                fieldId: src.price.fieldId,
+                kind: 'band',
+                tableEntityId: src.price.table,
+                fromFieldId: src.price.from,
+                priceFieldId: src.price.rate,
+                ...(src.price.on !== undefined && {
+                  measureFieldId: src.price.on,
+                }),
+                ...(src.price.match && {
+                  match: src.price.match.map((m) => ({
+                    tableKey: m.table,
+                    recordKey: m.record,
+                  })),
+                }),
               }
-            : { kind: 'field', fieldId: src.price.fieldId },
+            : 'via' in src.price
+              ? {
+                  kind: 'linked',
+                  relationId: src.price.via,
+                  fieldId: src.price.fieldId,
+                }
+              : { kind: 'field', fieldId: src.price.fieldId },
         ...(src.roleId && { role: { roleId: src.roleId } }),
         ...(src.taxCode && { taxCode: src.taxCode }),
         ...(src.copy?.length && { copy: src.copy }),

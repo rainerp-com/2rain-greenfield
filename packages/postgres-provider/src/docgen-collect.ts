@@ -4,6 +4,7 @@ import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
+  BAND_TABLE_ROW_CAP,
   billableCents,
   collectSourceDigest,
   collectSupplyKey,
@@ -13,6 +14,8 @@ import {
   type DocumentGenerationBillableSource,
   type DocumentGenerationCollectTarget,
   type DocumentGenerationDeclaration,
+  selectBand,
+  type BandRow,
 } from '../../canonical-model/src/document-generation.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
@@ -198,14 +201,26 @@ export async function executeCollect(
       src.quantity.kind === 'field'
         ? `s.${column(entity, src.quantity.fieldId)}`
         : `((extract(epoch FROM s.${column(entity, src.quantity.endFieldId)}) - extract(epoch FROM s.${column(entity, src.quantity.startFieldId)})) * 1000000)::numeric(38,0)`;
-    const price = priced
-      ? `p.${column(priced.entity, src.price.fieldId)}`
-      : `s.${column(entity, src.price.fieldId)}`;
+    // RATED-SOURCES-1: a band price is looked up after the read (below);
+    // the record contributes the number that picks the band and its keys.
+    const band = src.price.kind === 'band' ? src.price : undefined;
+    const price = band
+      ? undefined
+      : priced
+        ? `p.${column(priced.entity, (src.price as { fieldId: string }).fieldId)}`
+        : `s.${column(entity, (src.price as { fieldId: string }).fieldId)}`;
     const taxFieldId =
       src.taxCode && 'fieldId' in src.taxCode ? src.taxCode.fieldId : undefined;
     const cells: (readonly [string, string])[] = [
       ['quantity', `(${quantity})`],
-      ['price', `(${price})`],
+      ...(price === undefined ? [] : [['price', `(${price})`] as const]),
+      ...(band?.measureFieldId
+        ? [['measure', `(s.${column(entity, band.measureFieldId)})`] as const]
+        : []),
+      ...(band?.match ?? []).map(
+        (m, k) =>
+          [`key${String(k)}`, `(s.${column(entity, m.recordKey)})`] as const,
+      ),
       ['earned', `(s.${column(entity, src.earnedFieldId)})`],
       ...(taxFieldId
         ? [['tax', `(s.${column(entity, taxFieldId)})`] as const]
@@ -236,6 +251,19 @@ export async function executeCollect(
       cells,
       name: name === undefined ? undefined : identifier(name),
       digest: collectSourceDigest(src),
+      band: band && {
+        decl: band,
+        table: entityOf(band.tableEntityId),
+        numericKeys: (band.match ?? []).map((m) => {
+          const tableEntity = entityOf(band.tableEntityId);
+          const kind = tableEntity.columns.find(
+            (c) => c.canonicalFieldId === m.tableKey,
+          )?.fieldContract.fieldKind;
+          return (
+            kind === 'integerFieldType' || kind === 'exactDecimalFieldType'
+          );
+        }),
+      },
     };
   });
   const scope = [r.context.tenantId, r.context.environmentId] as const;
@@ -360,6 +388,49 @@ export async function executeCollect(
             });
         }
       });
+      // RATED-SOURCES-1: each rate table's live rows, of this company only
+      // when the table is company-owned, read once per press.
+      const bandRows = new Map<string, readonly BandRow[]>();
+      await withModuleRuntimeRole(client, async () => {
+        for (const plan of plans) {
+          if (!plan.band || bandRows.has(plan.band.decl.tableEntityId))
+            continue;
+          const { decl, table } = plan.band;
+          const keys = (decl.match ?? []).map(
+            (m, k) =>
+              [`key${String(k)}`, `t.${column(table, m.tableKey)}`] as const,
+          );
+          const read = await client.query<{
+            cells: Record<string, string | null>;
+          }>(
+            `SELECT ${json([
+              ['from', `t.${column(table, decl.fromFieldId)}`],
+              ['price', `t.${column(table, decl.priceFieldId)}`],
+              ...keys,
+            ])} AS cells
+               FROM ${fulfillmentTable(table)} t
+              WHERE t.tenant_id=$1 AND t.environment_id=$2 AND t.archived_at IS NULL${
+                table.legalEntity
+                  ? ` AND t.${identifier(table.legalEntity.column)} = $3`
+                  : ' AND $3::text IS NOT NULL'
+              }
+              LIMIT ${String(BAND_TABLE_ROW_CAP + 1)}`,
+            [...scope, company],
+          );
+          if (read.rows.length > BAND_TABLE_ROW_CAP)
+            refused(
+              `A rate table holds more than ${String(BAND_TABLE_ROW_CAP)} rows; split it before collecting.`,
+            );
+          bandRows.set(
+            decl.tableEntityId,
+            read.rows.map(({ cells }) => ({
+              from: blank(cells.from),
+              price: blank(cells.price),
+              keys: keys.map(([k]) => blank(cells[k])),
+            })),
+          );
+        }
+      });
       const byKey = new Map(
         candidates.map((c) => [`${c.entity.entityId}\u0000${c.recordId}`, c]),
       );
@@ -434,6 +505,66 @@ export async function executeCollect(
         refused(
           `${String(pending.length)} records are open for this customer and period; collect at most ${String(DOCGEN_COLLECT_CAP)} at a time by shortening the period.`,
         );
+      /**
+       * RATED-SOURCES-1: the price of one candidate: as read, or the band of
+       * its rate table chosen by its measure (or its quantity), named when
+       * no band, two bands or no price is found.
+       */
+      const ratedPrice = (
+        c: Candidate,
+        quantity: string | null,
+      ):
+        { price: string | null; refusal?: undefined } | { refusal: string } => {
+        const plan = plans.find((p) => p.src === c.src)!;
+        if (!plan.band) return { price: blank(c.cells.price) };
+        const { decl, numericKeys } = plan.band;
+        const duration = c.src.quantity.kind === 'duration';
+        const measured =
+          decl.measureFieldId !== undefined ? blank(c.cells.measure) : quantity;
+        if (measured === null)
+          return {
+            refusal: `${nameOf(c)} has no ${decl.measureFieldId !== undefined ? 'value to choose its rate by' : 'quantity'}; fill it and collect again.`,
+          };
+        const recordKeys = (decl.match ?? []).map((_, k) =>
+          blank(c.cells[`key${String(k)}`]),
+        );
+        if (recordKeys.some((key) => key === null))
+          return {
+            refusal: `${nameOf(c)} has an empty value its rate is matched on; fill it and collect again.`,
+          };
+        // A measured duration is in microseconds: the table's starts are in
+        // hours, so each start is scaled to microseconds (exact), never the
+        // measure divided (which may not terminate).
+        const rows = (bandRows.get(decl.tableEntityId) ?? []).map((row) =>
+          duration && decl.measureFieldId === undefined && row.from !== null
+            ? {
+                ...row,
+                from: scaleDecimal(row.from, MICROS_PER_HOUR) ?? row.from,
+              }
+            : row,
+        );
+        const choice = selectBand(rows, recordKeys, numericKeys, measured);
+        switch (choice.kind) {
+          case 'price':
+            return { price: choice.price };
+          case 'none':
+            return {
+              refusal: `${nameOf(c)} has no rate in the rate table for its value; add a band that covers it.`,
+            };
+          case 'twice':
+            return {
+              refusal: `Two rates of ${nameOf(c)}'s rate table start at the same value; keep one.`,
+            };
+          case 'noPrice':
+            return {
+              refusal: `The rate band of ${nameOf(c)} has no price; fill it and collect again.`,
+            };
+          case 'noStart':
+            return {
+              refusal: `A rate of ${nameOf(c)}'s rate table has no starting value; fill it and collect again.`,
+            };
+        }
+      };
       const refusals: string[] = [];
       const drafts: (SuppliedLine & {
         readonly candidate: Candidate;
@@ -442,7 +573,12 @@ export async function executeCollect(
       let skipped = 0;
       for (const c of pending) {
         const quantity = blank(c.cells.quantity);
-        const price = blank(c.cells.price);
+        const rated = ratedPrice(c, quantity);
+        if (rated.refusal !== undefined) {
+          refusals.push(rated.refusal);
+          continue;
+        }
+        const price = rated.price;
         if (quantity === null || price === null) {
           refusals.push(
             `${nameOf(c)} has no ${quantity === null ? 'quantity' : 'price'}; fill it and collect again.`,
@@ -728,4 +864,16 @@ function fenceKeys(src: DocumentGenerationBillableSource): readonly string[] {
     '$company',
     src.earnedFieldId,
   ];
+}
+
+/** An exact decimal times a whole factor, as exact decimal text. */
+function scaleDecimal(value: string, factor: bigint): string | undefined {
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value.trim());
+  if (!match) return undefined;
+  const fraction = match[3] ?? '';
+  const units = BigInt(match[2]! + fraction) * factor;
+  const digits = units.toString().padStart(fraction.length + 1, '0');
+  const whole = fraction.length ? digits.slice(0, -fraction.length) : digits;
+  const part = fraction.length ? `.${digits.slice(-fraction.length)}` : '';
+  return `${match[1]}${whole}${part}`;
 }
