@@ -6,6 +6,10 @@
 
 **0 of 2 commercial cycles complete from a blank company.** Purchase and sale both reached settlement under test. A provisioned owner can now start with no books date or accounts and use the signed-in company forms. An operator still grants the first role and assigns accounts to stock operations. Activating an approved design still requires the publishing service.
 
+**Correct a payment matched to the wrong bill.** In a [development test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50213415826/job/154863298461), a signed-in user released CAD 12.33 from a supplier bill. The bill and payment balances reopened. Trying again left a single approval and the same accounting entries. The test used the published forms and a separate permission to release a payment. Releasing a match does not send or refund money.
+
+**Recover a saved design.** A [development check](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50212188460/job/154859266739) reconstructed the supplier, three record names and two numbering prefixes for two configurations. It rejected incomplete or changed designs. The next step is to show those choices in the editor.
+
 **Two ways to design supplier payments.** In a [development test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50210669938/job/154854172120), a scripted assistant and the manual builder produced identical changes for a bill, payment and how the payment applies to the bill. The test worked with two different record types as the supplier. The live assistant still needs a way to reopen the saved design in Customize and confirm it for independent review.
 
 **Publishing a bill design in two steps.** In the [purchase test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50173169652/job/154726457668), a storage worker prepared a reviewed change to supplier bills. The author still saw the previous version until a separate verifier switched the release. The test coordinated these steps. An owner still needs an operator to publish.
