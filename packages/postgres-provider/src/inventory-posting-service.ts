@@ -39,7 +39,12 @@ import {
 } from '@north-star/runtime';
 import type { Pool, PoolClient } from 'pg';
 
-import { INVENTORY_CONTRACT_V1 } from '../../domain/src/inventory/contracts.js';
+import {
+  canonicalStockTrackingNumber,
+  INVENTORY_CONTRACT_V1,
+  STOCK_TRACKING_NUMBER_MAX_LENGTH,
+  STOCK_TRACKING_SETTING,
+} from '../../domain/src/inventory/contracts.js';
 import {
   ACTION_INVOCATION_VERSION,
   BUSINESS_CHANGE_DOCUMENT_VERSION,
@@ -4045,26 +4050,33 @@ function trackingKey(line: object): readonly string[] {
 }
 
 /**
- * LOT-SERIAL-1. A tracking number is the owner's lot or serial: printable,
- * trimmed, at most 80 characters, and never the declared unspecified member.
- * Whether the item needs one is decided under the item lock, not here.
+ * LOT-SERIAL-1. A tracking number is the owner's lot or serial, as typed: at
+ * most 80 characters, whose canonical form (`canonicalStockTrackingNumber`:
+ * NFKC, invisible and control characters removed, spaces trimmed and
+ * collapsed, case-insensitive) is not empty, at most 80 characters and never
+ * the declared unspecified member. The canonical form is the stock identity;
+ * whether the item needs one is decided under the item lock, not here.
  */
 function validateTrackingNumber(line: {
   readonly trackingNumber?: string;
 }): void {
   if (!('trackingNumber' in line)) return;
   const value = line.trackingNumber;
+  const key =
+    typeof value === 'string' ? canonicalStockTrackingNumber(value) : '';
   if (
     typeof value !== 'string' ||
-    value.length === 0 ||
-    value.length > 80 ||
-    value.trim() !== value ||
-    /\p{Cc}/u.test(value) ||
-    value === INVENTORY_CONTRACT_V1.stockDimensionSet.v2.unspecifiedMember
+    value.length > STOCK_TRACKING_NUMBER_MAX_LENGTH ||
+    key.length === 0 ||
+    key.length > STOCK_TRACKING_NUMBER_MAX_LENGTH ||
+    key ===
+      canonicalStockTrackingNumber(
+        INVENTORY_CONTRACT_V1.stockDimensionSet.v2.unspecifiedMember,
+      )
   )
     throw postingError(
       'INVENTORY_TRACKING_NUMBER_INVALID',
-      'a tracking number is 1 to 80 printable characters without leading or trailing spaces',
+      'a tracking number has 1 to 80 visible characters',
     );
 }
 
@@ -4206,9 +4218,14 @@ function plannedMovement(
   };
 }
 
+/**
+ * LOT-SERIAL-1 (ruling b): the movement carries the CANONICAL form, the one
+ * stock identity and every uniqueness check compare; the line keeps the form
+ * as typed for display.
+ */
 function trackingNumberOf(line: object): string | null {
   return 'trackingNumber' in line && typeof line.trackingNumber === 'string'
-    ? line.trackingNumber
+    ? canonicalStockTrackingNumber(line.trackingNumber)
     : null;
 }
 
@@ -4569,7 +4586,81 @@ async function assertPostingMasters(
       checkedLocations.add(movement.locationId);
     }
   }
+  if (binding.tracking) {
+    await enforceTrackingHistory(
+      client,
+      binding,
+      binding.tracking,
+      context,
+      trackingModes,
+    );
+    // LOT-SERIAL-1 (ruling d): THE DOOR. No movement carrying a tracking
+    // number posts in a company whose owner has not turned on "Track lots and
+    // serial numbers" (migration 0184).
+    if (movements.some((movement) => movement.trackingNumber !== null)) {
+      const open = await client.query<{ enabled: boolean }>(
+        'SELECT north_star_internal.stock_tracking_enabled($1::uuid) AS enabled',
+        [legalEntityId],
+      );
+      if (open.rows[0]?.enabled !== true)
+        throw postingError(
+          'INVENTORY_TRACKING_SWITCH_OFF',
+          `${STOCK_TRACKING_SETTING.label} is off for this company, so no movement may carry a lot or serial number`,
+          { legalEntityId },
+        );
+    }
+  }
   return trackingModes;
+}
+
+/**
+ * LOT-SERIAL-1 (review defect 1): fail closed when an item's history and its
+ * current mode disagree. The item write path refuses a mode change once the
+ * item has stock history; this is the kernel's own check that nothing got
+ * past it: an untracked item with a numbered movement anywhere, or a tracked
+ * item with an unnumbered one, posts nothing. Read under the item row locks.
+ */
+async function enforceTrackingHistory(
+  client: PoolClient,
+  binding: PostingStorageBinding,
+  tracking: TrackingBinding,
+  context: TrustedRequestContext,
+  modes: ReadonlyMap<string, StockTrackingModeRead>,
+): Promise<void> {
+  const itemIds = [...modes.keys()].toSorted();
+  if (itemIds.length === 0) return;
+  const item = quoted(
+    requiredField(binding.movement, 'inventory_movement_item_id').name,
+  );
+  const number = quoted(tracking.movementTrackingColumn);
+  const history = await client.query<{
+    itemId: string;
+    numbered: boolean;
+    unnumbered: boolean;
+  }>(
+    `SELECT ids.item_id AS "itemId",
+            EXISTS (SELECT FROM ${table(binding, binding.movement)} AS movement
+                     WHERE movement.tenant_id = $1 AND movement.environment_id = $2
+                       AND movement.${item}::text = ids.item_id
+                       AND movement.${number} IS NOT NULL) AS numbered,
+            EXISTS (SELECT FROM ${table(binding, binding.movement)} AS movement
+                     WHERE movement.tenant_id = $1 AND movement.environment_id = $2
+                       AND movement.${item}::text = ids.item_id
+                       AND movement.${number} IS NULL) AS unnumbered
+       FROM unnest($3::text[]) AS ids(item_id)`,
+    [context.tenantId, context.environmentId, itemIds],
+  );
+  for (const row of history.rows) {
+    const mode = modes.get(row.itemId)!;
+    if (mode === 'none' ? row.numbered : row.unnumbered)
+      throw postingError(
+        'INVENTORY_TRACKING_HISTORY_MISMATCH',
+        mode === 'none'
+          ? `item ${row.itemId} has stock with tracking numbers but now reads as not tracked`
+          : `item ${row.itemId} has stock without tracking numbers but now reads as tracked by ${mode}`,
+        { itemId: row.itemId, mode },
+      );
+  }
 }
 
 type StockTrackingModeRead = 'none' | 'batch' | 'unit';
@@ -4612,6 +4703,26 @@ function enforceTrackingNumber(
 }
 
 const SCALED_ONE = decimalToScaled('1', 'one');
+
+/**
+ * LOT-SERIAL-1 (ruling c). A transfer's two legs tie on every order key up to
+ * `sourceLine`, where `n:in` sorts before `n:out`, so a serial moving between
+ * places would count as on hand twice. For the on-hand-once bound only, the
+ * out leg of a line counts before its in leg; the frozen seven-key order
+ * (`compareInventoryMovementOrderEntries`) is unchanged everywhere else.
+ */
+function compareTrackedUnitEntries(
+  left: InventoryMovementOrderEntryV1,
+  right: InventoryMovementOrderEntryV1,
+): number {
+  const outFirst = (entry: InventoryMovementOrderEntryV1) => ({
+    ...entry,
+    sourceLine: entry.sourceLine.replace(/:(in|out)$/u, (_, side) =>
+      side === 'out' ? ':0out' : ':1in',
+    ),
+  });
+  return compareInventoryMovementOrderEntries(outFirst(left), outFirst(right));
+}
 
 /**
  * LOT-SERIAL-1 (ADR-0016 v2). A unit-tracked number is on hand at most once
@@ -4688,7 +4799,7 @@ async function enforceTrackedUnits(
         sourceLine: movement.sourceLine,
         sourceType: movement.sourceType,
       })),
-    ].toSorted(compareInventoryMovementOrderEntries);
+    ].toSorted(compareTrackedUnitEntries);
     let onHand = 0n;
     for (const movement of ordered) {
       onHand += movement.quantityScaled;
@@ -8098,10 +8209,15 @@ function sameTrackingNumber(
   line: { readonly trackingNumber?: string },
 ): boolean {
   return (
-    (row.trackingNumber === null || row.trackingNumber === undefined
-      ? null
-      : String(row.trackingNumber)) === (line.trackingNumber ?? null)
+    enteredTrackingNumber(row.trackingNumber) === (line.trackingNumber ?? null)
   );
+}
+
+/** A stored line's number as typed; empty or blank reads as none. */
+function enteredTrackingNumber(value: unknown): string | null {
+  return value === null || value === undefined || String(value).trim() === ''
+    ? null
+    : String(value);
 }
 
 function transferLineMatches(
@@ -10033,7 +10149,8 @@ async function findNaturalReplay(
               ${quoted(requiredField(binding.movement, 'inventory_movement_reason_narrative').name)} AS "reasonNarrative",
               ${quoted(binding.movementReversalOfMovementColumn)}::text AS "reversalOfMovementId",
               ${quoted(binding.movementRelationToTransactionColumn)}::text AS "transactionId",
-              ${quoted(binding.movementRelationToLineColumn)}::text AS "transactionLineId"
+              ${quoted(binding.movementRelationToLineColumn)}::text AS "transactionLineId",
+              ${binding.tracking ? quoted(binding.tracking.movementTrackingColumn) : 'NULL::text'} AS "trackingNumber"
          FROM ${table(binding, binding.movement)}
         WHERE tenant_id = $1 AND environment_id = $2
           AND ${quoted(binding.movement.legalEntityColumn!)} = $3
@@ -10068,7 +10185,10 @@ async function findNaturalReplay(
       nullableUuid(row.reversalOfMovementId) !==
         movement.reversalOfMovementId ||
       String(row.transactionId) !== command.transactionId ||
-      String(row.transactionLineId) !== movement.transactionLineId
+      String(row.transactionLineId) !== movement.transactionLineId ||
+      // LOT-SERIAL-1 (review defect 3): a replay never answers for another lot.
+      (row.trackingNumber === null ? null : String(row.trackingNumber)) !==
+        movement.trackingNumber
     ) {
       throw postingError(
         'INVENTORY_POSTING_IDEMPOTENCY_CONFLICT',

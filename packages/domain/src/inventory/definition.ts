@@ -71,10 +71,11 @@ function ids(namespace: string) {
           'inventory_movement',
           'stock_dimension_set_version',
         ),
+        unitId: field('inventory_movement', 'unit_id'),
         // LOT-SERIAL-1 (ADR-0016 v2): the fourth stock-identity member. Empty on
         // a v1 movement, whose stamp resolves it to "Not tracked"; required on v2.
+        // Last, so every earlier positional selection keeps its field.
         trackingNumber: field('inventory_movement', 'tracking_number'),
-        unitId: field('inventory_movement', 'unit_id'),
       },
       periodLock: {
         closedThrough: field('inventory_period_lock', 'closed_through'),
@@ -129,10 +130,11 @@ function ids(namespace: string) {
         lineNumber: field('inventory_transaction_line', 'line_number'),
         quantity: field('inventory_transaction_line', 'quantity'),
         toLocationId: field('inventory_transaction_line', 'to_location_id'),
-        // LOT-SERIAL-1: the lot or serial the line moves; the posting kernel
-        // requires it for a tracked item and refuses it for an untracked one.
-        trackingNumber: field('inventory_transaction_line', 'tracking_number'),
         unitId: field('inventory_transaction_line', 'unit_id'),
+        // LOT-SERIAL-1: the lot or serial the line moves, as typed; the posting
+        // kernel requires it for a tracked item and refuses it for an
+        // untracked one. Last, so earlier positional selections keep theirs.
+        trackingNumber: field('inventory_transaction_line', 'tracking_number'),
       },
     },
     moduleId: `${namespace}:module.inventory`,

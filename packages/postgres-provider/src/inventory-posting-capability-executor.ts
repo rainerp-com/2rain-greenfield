@@ -1006,8 +1006,11 @@ async function hydrateInventoryDraft(
               lineNumber: requiredText(line.lineNumber, 'line.lineNumber'),
               quantity: canonicalDecimal(line.quantity, 'line.quantity'),
               toLocationId: nullableUuid(line.toLocationId),
+              // LOT-SERIAL-1: a cleared field (empty or blank) is no number,
+              // so an untracked line never refuses as a malformed one.
               trackingNumber:
-                line.trackingNumber === null
+                line.trackingNumber === null ||
+                String(line.trackingNumber).trim() === ''
                   ? null
                   : String(line.trackingNumber),
               transactionLineId: requiredUuid(
