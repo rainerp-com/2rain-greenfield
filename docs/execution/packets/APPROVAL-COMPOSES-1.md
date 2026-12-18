@@ -5,6 +5,8 @@ Packet P1 of `docs/design-notes/SMALLEST-CAPABILITY-SET.md` §4.2 (C4 × lifecyc
 No migration, permission, grant, kernel or posting change. Critical-adjacent (approval, stock). CI tier: pending full
 Dependency CUSTOM-RESERVATION-SOURCE-1: merged `40bfd6cb1`, re-merged its tip `68be40842` (`505635245`, clean); its record line 3 does NOT yet say "review fixes done" (checked at the end: its tip `2c30df044` still says "BUILT (gates green in lane…)"), so it must be merged once more when it does.
 
+**Branch tip beyond this record:** another session (the orchestrator's combined lane) pushed `d80a76ee3` (merges the dependency at `8dc83c4b6`) and `b7b5300c3` (release states, re-hold, a declined approval releases; touches `inventory-posting-service.ts`) on top of `a1dd13e4c`; merged here. Gates, controls and claims in this record cover `505635245..a1dd13e4c` only. At the merged tip this lane checked typecheck, `regen-shared --check` and the approval-composes and line-stock-hold unit tests (green). Its D3 rule (release on every move out of the take steps that does not hold) may be superseded there; not re-verified on PostgreSQL by this lane.
+
 ## Today, missing, slice (≤20 lines)
 - **Exists.** `requireApproval` puts `moveApproval` on one transition; the generic writer consumes the decision in the move's own transaction (X30). `declareLineStock` mints slip, return and draft step; "nothing waiting" and the hold run in that same `prepareMutation`.
 - **Missing (before).** Apply refused approval + stock ("also moved by an approval"), and only when stock came second.
