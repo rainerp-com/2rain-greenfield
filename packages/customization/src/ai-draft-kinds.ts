@@ -288,7 +288,7 @@ export const DRAFTER_KINDS = {
   limitBookingStates: {
     input: BookingStatesDraft,
     guidance:
-      "Say when a listed booking role may be booked: the owner record's states (by their listed labels), for example a rental books its unit only once the rental order is Reserved, never at quote. action limit lists the states in which Hold, Confirm and Change hours are allowed; action open allows booking in every state again. Cancel is always allowed. A booking made earlier is kept when the record moves to another state, unless release is true: then the record cannot leave those states while the booking is held, confirmed or in use (a cancelled work order or delivery keeps no technician, vehicle or unit; cancel or return it first). release is offered only where canRelease is true. Only listed roles and states.",
+      "Say when a listed booking role may be booked: the owner record's states (by their listed labels), for example a rental books its unit only once the rental order is Reserved, never at quote. action limit lists the states in which Hold, Confirm and Change hours are allowed; action open allows booking in every state again. Cancel is always allowed. A booking made earlier is kept when the record moves to another state, unless release is true: then the record cannot leave those states while the booking is held, confirmed or in use (a cancelled record keeps no booked resource; cancel or return the booking first). release is offered only where canRelease is true. Only listed roles and states.",
   },
   declareDocumentGeneration: {
     input: DocumentGenerationDraft,

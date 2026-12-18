@@ -103,7 +103,10 @@ function allocationChain(base: Row): CustomizationPatch[] {
       bookableResourceTargets(typed as never),
       {
         kind: 'declareBookableResource',
-        bookableResource: { action: 'declare', entityId: entity(pair.resource) },
+        bookableResource: {
+          action: 'declare',
+          entityId: entity(pair.resource),
+        },
       },
     );
     resources.push(resource);
@@ -201,7 +204,8 @@ after(async () => {
 
 const fresh = (name: string) =>
   worlds.fresh(name, allocationRelease()) as Promise<World>;
-const field = (local: string, name: string) => id(`field.custom_${local}_${name}`);
+const field = (local: string, name: string) =>
+  id(`field.custom_${local}_${name}`);
 type Booking = { bookingId: string; revision: number; state: string };
 const holdIn = async (
   w: World,
@@ -450,7 +454,10 @@ test('a work order cannot be cancelled while it holds a technician; once given b
       { bookingId: held.bookingId, revision: 2 },
     );
     assert.equal(cancelled.outcome, 'succeeded');
-    assert.equal((await move(w, order.recordId, 'cancel')).outcome, 'succeeded');
+    assert.equal(
+      (await move(w, order.recordId, 'cancel')).outcome,
+      'succeeded',
+    );
     assert.equal(
       (await w.read('custom_work_order', order.recordId)).values[state],
       id('state.custom_work_order_cancelled'),

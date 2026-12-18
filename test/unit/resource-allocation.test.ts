@@ -74,7 +74,10 @@ test('release writes releaseOutsideStates on the Hold only; a limit without it k
     states: [STATE('contract')],
     release: true,
   });
-  assert.equal((op(released, 'hold').booking as Row).releaseOutsideStates, true);
+  assert.equal(
+    (op(released, 'hold').booking as Row).releaseOutsideStates,
+    true,
+  );
   for (const verb of ['confirm', 'cancel', 'changeInterval'])
     assert.equal(
       (op(released, verb).booking as Row).releaseOutsideStates,
@@ -167,7 +170,9 @@ test('the sentences say the record cannot leave while the booking is live', () =
   );
   const lines = bookingStatesChangeSentences(f.typed, released);
   assert.ok(
-    lines.some((l) => /cannot move to another state while its Equipment booking/u.test(l)),
+    lines.some((l) =>
+      /cannot move to another state while its Equipment booking/u.test(l),
+    ),
     lines.join('\n'),
   );
   // Adding release to an existing limit is a change the preview names.

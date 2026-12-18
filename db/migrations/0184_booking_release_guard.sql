@@ -4,8 +4,7 @@
 -- UPDATE, inside the move's transaction, the serving interpreter asks this function
 -- which such roles of the moved record still hold a live booking although the
 -- record's stored state is now outside the role's limit, and refuses the move when
--- any does (a cancelled work order keeps no technician, a cancelled delivery no
--- vehicle, a cancelled rental no unit).
+-- any does (a cancelled record keeps no booked resource).
 --
 -- Read only. Everything is read from the pinned release (operation catalog and
 -- storage target) and the trusted tenant and environment; the caller names only the

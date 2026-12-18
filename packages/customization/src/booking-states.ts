@@ -34,8 +34,8 @@ const statesChoices = z.strictObject({
   /**
    * RESOURCE-ALLOCATION-1: the record must give the booking back before it
    * leaves these states. A move to any other state is refused while a booking
-   * in this role is held, confirmed or in use (a cancelled order keeps no
-   * technician, vehicle or unit). Absent: the booking is kept (above).
+   * in this role is held, confirmed or in use (a cancelled record keeps no
+   * booked resource). Absent: the booking is kept (above).
    */
   release: z.literal(true).optional(),
 });

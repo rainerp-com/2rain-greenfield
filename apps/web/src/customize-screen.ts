@@ -907,9 +907,7 @@ export async function renderCustomizeScreen(
                         .filter(([name]) => name.startsWith('state:'))
                         .map(([name]) => name.slice('state:'.length)),
                       // RESOURCE-ALLOCATION-1: give the booking back first.
-                      ...(submission.release === 'on'
-                        ? { release: true }
-                        : {}),
+                      ...(submission.release === 'on' ? { release: true } : {}),
                     },
             });
           } catch (error) {
