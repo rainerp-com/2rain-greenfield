@@ -328,9 +328,13 @@ export const MODEL_READER_RUNGS = rungTable({
 });
 
 /** operation-catalog reader rungs. */
-import { QUANTITY_ENTRY_OPERATION_READER } from './quantity-entry-schema.js';
+import {
+  QUANTITY_ENTRY_OPERATION_READER,
+  QUANTITY_PRICE_OPERATION_READER,
+} from './quantity-entry-schema.js';
 export const OPERATION_READER_RUNGS = rungTable({
   QUANTITY_ENTRY_OPERATION_READER,
+  QUANTITY_PRICE_OPERATION_READER,
   COST_OBJECT_OPERATION_READER,
   LEDGER_DIMENSION_OPERATION_READER,
   BOOKING_CLASS_OPERATION_READER,

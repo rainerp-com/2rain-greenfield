@@ -5,7 +5,11 @@ import {
 } from '../../canonical-model/src/quantity-entry.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
-import { exactUnitQuantity, positiveFactor } from './exact-unit-quantity.js';
+import {
+  exactUnitCost,
+  exactUnitQuantity,
+  positiveFactor,
+} from './exact-unit-quantity.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Values = Readonly<Record<string, ImmutableJsonValue>>;
@@ -264,6 +268,19 @@ export async function prepareQuantities(
     const amount = has(b.enteredFieldId),
       code = has(b.enteredCodeId),
       base = has(b.fieldId);
+    // A price basis travels with the entered quantity, and the stock cost
+    // is only ever the server's conversion of it.
+    const priced = b.price !== undefined && has(b.price.enteredFieldId);
+    const clearing = amount && patch[b.enteredFieldId] === null;
+    if (
+      b.price &&
+      (has(b.price.fieldId) ||
+        (!clearing && (amount !== priced || (priced && base))))
+    )
+      throw ctx.refuse(
+        'UNIT_ENTRY_GROUP_INVALID',
+        'Supply the complete measured quantity',
+      );
     if (!amount && !code && !base) {
       if (
         ctx.prior?.[b.fieldId] != null &&
@@ -294,7 +311,10 @@ export async function prepareQuantities(
         'UNIT_ENTRY_GROUP_INVALID',
         'Supply the complete measured quantity',
       );
-    if (clear) for (const id of quantityOutputs(b)) patch[id] = null;
+    if (clear) {
+      for (const id of quantityOutputs(b)) patch[id] = null;
+      if (b.price) patch[b.price.enteredFieldId] = null;
+    }
     const paired = amount && !clear;
     if (!paired && patch[b.fieldId] === null) {
       patch[b.baseCodeId] = null;
@@ -332,6 +352,41 @@ export async function prepareQuantities(
       );
     patch[b.fieldId] = result.base;
     patch[b.baseCodeId] = row.base;
+    if (b.price && paired) {
+      const entered = patch[b.price.enteredFieldId];
+      if (entered === null || entered === undefined)
+        patch[b.price.fieldId] = null;
+      else {
+        const stored = bounds(b.price.fieldId),
+          basis = bounds(b.price.enteredFieldId);
+        if (
+          !stored ||
+          !basis ||
+          stored.precision === null ||
+          stored.scale === null ||
+          basis.scale === null
+        )
+          unavailable(ctx);
+        const cost = exactUnitCost(
+          entered,
+          String(patch[b.enteredFieldId]),
+          result.base,
+          n!,
+          d!,
+          {
+            enteredScale: basis.scale,
+            precision: stored.precision,
+            scale: stored.scale,
+          },
+        );
+        if ('refusal' in cost)
+          throw ctx.refuse(
+            cost.refusal,
+            'The cost per stock unit cannot be stored exactly',
+          );
+        patch[b.price.fieldId] = cost.baseCost;
+      }
+    }
     if (paired)
       Object.assign(patch, {
         [b.evidence.numerator]: n,
