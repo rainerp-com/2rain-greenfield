@@ -142,6 +142,8 @@ export async function withStaffBrowser<T>(
   run: (fixture: BrowserStaffFixture) => Promise<T>,
   options: {
     drafts?: boolean;
+    /** OWNER-SEAT-1: no seeded location and no location-create role. */
+    blank?: boolean;
     filteredListener?: {
       active: () => boolean;
       policy: Exclude<
@@ -197,51 +199,55 @@ export async function withStaffBrowser<T>(
       assert.ok(location);
       assert.match(location.physicalTableName, /^nsm_t_[a-z2-7]+$/u);
       try {
-        await pool.query(
-          "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'fixture-location-create')",
-          seedRole,
-        );
-        await pool.query(
-          'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id) VALUES($1,$2,$3,gen_random_uuid(),$4)',
-          [...seedRole, installer.principalId],
-        );
-        const invoke = CURRENT_POLICY_RUNTIME_BINDINGS.find(
-          (b) =>
-            b.resourceId === 'northstar.runtime:gateway.semantic-operation',
-        );
-        assert.ok(invoke);
-        await pool.query(
-          `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+        // OWNER-SEAT-1: a blank company skips the installer's seeded
+        // location-create role and its location entirely.
+        if (!options.blank) {
+          await pool.query(
+            "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'fixture-location-create')",
+            seedRole,
+          );
+          await pool.query(
+            'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id) VALUES($1,$2,$3,gen_random_uuid(),$4)',
+            [...seedRole, installer.principalId],
+          );
+          const invoke = CURRENT_POLICY_RUNTIME_BINDINGS.find(
+            (b) =>
+              b.resourceId === 'northstar.runtime:gateway.semantic-operation',
+          );
+          assert.ok(invoke);
+          await pool.query(
+            `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
           VALUES($1,$2,$3,$4,$5), ($1,$2,$3,'northstar.app:permission.location_create','northstar.app:entity.location')`,
-          [...seedRole, invoke.permissionId, invoke.resourceId],
-        );
-        const created = await app.entry.run({ headers: {} }, (view) =>
-          app.operationGateway.invoke(
-            view,
-            {
-              confirmationGrant: null,
-              idempotencyKey: randomUUID(),
-              input: {
-                recordId: locationId,
-                relations: {},
-                values: {
-                  'northstar.app:field.location_code': 'NORTH',
-                  'northstar.app:field.location_name': 'North depot',
-                  'northstar.app:field.location_type':
-                    'northstar.app:option.warehouse',
+            [...seedRole, invoke.permissionId, invoke.resourceId],
+          );
+          const created = await app.entry.run({ headers: {} }, (view) =>
+            app.operationGateway.invoke(
+              view,
+              {
+                confirmationGrant: null,
+                idempotencyKey: randomUUID(),
+                input: {
+                  recordId: locationId,
+                  relations: {},
+                  values: {
+                    'northstar.app:field.location_code': 'NORTH',
+                    'northstar.app:field.location_name': 'North depot',
+                    'northstar.app:field.location_type':
+                      'northstar.app:option.warehouse',
+                  },
                 },
+                operationId: 'northstar.app:operation.location_create',
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
               },
-              operationId: 'northstar.app:operation.location_create',
-              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-            },
-            app.operationMediation.issueInvocation(view, 'UI'),
-          ),
-        );
-        assert.equal(created.outcome, 'succeeded');
-        await pool.query(
-          'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
-          seedRole,
-        );
+              app.operationMediation.issueInvocation(view, 'UI'),
+            ),
+          );
+          assert.equal(created.outcome, 'succeeded');
+          await pool.query(
+            'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
+            seedRole,
+          );
+        }
         installer = null;
       } finally {
         await app.close();
@@ -528,7 +534,7 @@ export async function withStaffBrowser<T>(
           spki,
           ca: tls.cert,
           company: COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId,
-          locationId,
+          locationId: options.blank ? '' : locationId,
           locationTable: location.physicalTableName,
           ...(review ? { review } : {}),
         });
