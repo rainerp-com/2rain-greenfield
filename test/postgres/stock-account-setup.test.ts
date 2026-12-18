@@ -704,14 +704,6 @@ test(
           [realm.tenantId, realm.environmentId, ai, principal],
         );
         await grantStockSetupForTest(pool, realm, ai, COMPANY);
-        const aiDirect = await asRuntime(w, ai, async (client) =>
-          client.query(APPLY, await attestDirect(w, ai, chosen)),
-        );
-        assert.match(
-          aiDirect,
-          /stockSetup\.personOnly/u,
-          'an AI employee was not refused outright: ' + aiDirect,
-        );
         // The harm case: an AI employee with a live issuance in this company,
         // opened by the person who holds stock setup, confirming as that
         // person. ledger_may admits it (the person's grant and its own); only
@@ -739,6 +731,14 @@ test(
         await pool.query(
           'UPDATE platform.ai_employee_issuances SET ended_at=clock_timestamp() WHERE issuance_id=$1',
           [issuance],
+        );
+        const aiDirect = await asRuntime(w, ai, async (client) =>
+          client.query(APPLY, await attestDirect(w, ai, chosen)),
+        );
+        assert.match(
+          aiDirect,
+          /stockSetup\.personOnly/u,
+          'an AI employee was not refused outright: ' + aiDirect,
         );
         const aiRead = await asRuntime(w, ai, (client) =>
           client.query('SELECT platform.ledger_stock_setup_read($1,$2,$3)', [
