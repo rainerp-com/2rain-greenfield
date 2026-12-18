@@ -1,7 +1,7 @@
 # LINKED-MOVE-REDO-1 — confirming a move on one record also moves the record it links to
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: Built (merged at 8859de0b7); integrated batch-241 verification in progress.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50240439658
 
 Base `origin/claude/batch-239` `357561176`; branch `packet/LINKED-MOVE-REDO-1`. No migration, no new grant or permission, no `.github` change; one operation reader rung (127). Critical path touched: `release-verification-service.ts` (the witness also requires a move line to review as an empty link; it only refuses more). Also touched: the trust service and the interpreter. Stops: none.
 
@@ -53,3 +53,7 @@ The replay control pins the first of three layers (receipt, A's revision, B's re
 4. Send the Visit out by hand first: Complete says it is already Out and does not move it again. Return the Visit: Complete shows the reason instead of the button.
 5. Remove your Send out permission and Complete again: the page says you can't send out visits, and nothing changes.
 6. With PostgreSQL: `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/linked-step-move.test.ts`.
+
+## Review
+
+Review: ACCEPT. The integrator added the language coverage decision `test/fixtures/g2/language-conformance/decisions/LINKED-MOVE-REDO-1.json`, marked unobserved. Follow-up: control `linked-move-atomic` does not actually remove atomicity. Reader rung after integration: linked move 127. Control tests run in PostgreSQL shard 111.

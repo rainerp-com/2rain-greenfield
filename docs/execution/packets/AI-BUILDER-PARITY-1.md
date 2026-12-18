@@ -1,6 +1,7 @@
 # AI-BUILDER-PARITY-1 — one parity matrix between the visual builder and the AI drafter
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: Built (merged at 282927774); integrated batch-241 verification in progress.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50240439658
 
 Base `3071170a` (origin/claude/batch-240). Branch `packet/AI-BUILDER-PARITY-1`. No migration, no grant, no new change kind, no new drafter exception.
 
@@ -41,3 +42,7 @@ typecheck green; eslint and prettier clean on touched files; unit: ai-builder-pa
 1. Open Customize and ask the assistant: "Add a button on my work order that bills its lines onto a separate invoice draft." It proposes the same billing button the Customize form ("Billing button") would, with the same review and release.
 2. Ask: "Send the customer a link to upload photos to this record." It proposes the same Request files link the Customize form would.
 3. Ask it for something the contextual builder does when you add a field on a record (for example a request with lines that take stock): it still cannot, and the matrix lists that as a gap.
+
+## Review
+
+Review: production safe. Follow-up: the parity matrix is hand-typed and not exhaustive.
