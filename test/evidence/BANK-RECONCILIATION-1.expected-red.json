@@ -230,10 +230,10 @@
     },
     {
       "name": "bank-deposit-permission",
-      "claim": "Wider grant: a deposit checks its own permission bank_deposit; accepting bank_reconcile in its place lets a reconcile-only principal post a deposit.",
+      "claim": "Wider grant: a deposit checks its own permission bank_deposit; widening it to accept bank_reconcile as well lets a reconcile-only principal post a deposit.",
       "file": "db/migrations/0184_bank_reconciliation.sql",
       "original": "    'northstar.ledger:permission.bank_deposit', released, expected_fence, operation, request_key, channel,\n    policy_version, input, ARRAY['depositId','date','bankAccountId','receipts','expectedTotal']);",
-      "replacement": "    'northstar.ledger:permission.bank_reconcile', released, expected_fence, operation, request_key, channel,\n    policy_version, input, ARRAY['depositId','date','bankAccountId','receipts','expectedTotal']);",
+      "replacement": "    CASE WHEN north_star_internal.ledger_may((input->>'recordId')::uuid, 'northstar.ledger:permission.bank_reconcile', 'northstar.ledger:capability.bank') THEN 'northstar.ledger:permission.bank_reconcile' ELSE 'northstar.ledger:permission.bank_deposit' END, released, expected_fence, operation, request_key, channel,\n    policy_version, input, ARRAY['depositId','date','bankAccountId','receipts','expectedTotal']);",
       "test": {
         "files": ["test/postgres/bank-reconciliation.test.ts"]
       },
