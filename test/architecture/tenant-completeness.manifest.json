@@ -651,6 +651,13 @@
     },
     {
       "schema": "platform",
+      "table": "capability_engine_grants",
+      "classification": "tenant-independent",
+      "reasonCode": "shared-immutable-catalog",
+      "reason": "Migrations define the engine grants each registered capability needs, for every deployment. Seat and role grants derived from it carry the tenant and environment."
+    },
+    {
+      "schema": "platform",
       "table": "staff_decision_kinds",
       "classification": "tenant-independent",
       "reasonCode": "shared-immutable-catalog",
