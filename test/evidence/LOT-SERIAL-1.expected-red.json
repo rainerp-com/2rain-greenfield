@@ -160,7 +160,7 @@
         {
           "file": "test/unit/stock-tracking-binding.test.ts",
           "name": "LOT-SERIAL-1: a partial tracking declaration is refused when the kernel binds storage",
-          "expected": "partial tracking declaration (no inventory_transaction_line_tracking_number) was not refused"
+          "expected": "partial tracking declaration \\(no inventory_transaction_line_tracking_number\\) was not refused"
         }
       ]
     },
