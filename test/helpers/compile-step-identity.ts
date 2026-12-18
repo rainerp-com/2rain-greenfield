@@ -50,7 +50,9 @@ export async function assertSameAsReferencePath(
     assert.equal(
       response.status,
       'compiled',
-      JSON.stringify(response).slice(0, 2000),
+      response.status === 'compiled'
+        ? ''
+        : JSON.stringify(response).slice(0, 2000),
     );
     return response.status === 'compiled' ? response.steps.map(stepDigest) : [];
   };
@@ -81,7 +83,9 @@ export async function assertEveryStepSameAsReferencePath(
     assert.equal(
       response.status,
       'compiled',
-      JSON.stringify(response).slice(0, 2000),
+      response.status === 'compiled'
+        ? ''
+        : JSON.stringify(response).slice(0, 2000),
     );
     fast = response.status === 'compiled' ? response.steps : [];
   }
@@ -97,7 +101,7 @@ export async function assertEveryStepSameAsReferencePath(
     assert.equal(
       answer.status,
       'compiled',
-      JSON.stringify(answer).slice(0, 2000),
+      answer.status === 'compiled' ? '' : JSON.stringify(answer).slice(0, 2000),
     );
     if (answer.status === 'compiled') reference.push(...answer.steps);
   }

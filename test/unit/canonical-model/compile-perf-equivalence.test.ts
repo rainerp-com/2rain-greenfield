@@ -227,7 +227,10 @@ test('COMPILE-PERF-3: the plain-data copy is the structured clone, shared and cy
     z: 1,
     a: { y: 2 },
   });
+  // Shared without a cycle first, then a cycle.
   for (const value of [
+    { left: shared, right: [shared, { again: shared }] },
+    [[shared], shared],
     cyclic,
     bare,
     [],
@@ -236,7 +239,6 @@ test('COMPILE-PERF-3: the plain-data copy is the structured clone, shared and cy
     7,
     null,
     undefined,
-    [[shared], shared],
   ]) {
     const copied = copyPlainData(value);
     const cloned = structuredClone(value);
