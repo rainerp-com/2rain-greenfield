@@ -143,6 +143,7 @@ import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type {
+  RegisteredOperationDefinition,
   SemanticOperationGateway,
   SemanticOperationMediationAuthority,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -5618,7 +5619,9 @@ function boundOperation(
  * `boundOperation` above and the architecture ratchet hold.
  */
 export function semanticOperationRequestFor(
-  operation: CompiledSurfaceDataBinding['operations'][number],
+  operation:
+    | CompiledSurfaceDataBinding['operations'][number]
+    | RegisteredOperationDefinition,
   input: SurfaceOperationInput,
   confirmationGrant: string | null,
   idempotencyKey: string,
@@ -6659,13 +6662,12 @@ async function submitUnapply(
       if (!releaseKey) return stale();
       const result = await gateways.operationGateway.invoke(
         view,
-        Object.freeze({
-          confirmationGrant: grant!,
-          idempotencyKey: releaseKey,
+        semanticOperationRequestFor(
+          unapply.definition,
           input,
-          operationId,
-          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-        }),
+          grant!,
+          releaseKey,
+        ),
         gateways.operationMediation.issueInvocation(view, 'UI', company),
       );
       if (result.outcome !== 'succeeded')
