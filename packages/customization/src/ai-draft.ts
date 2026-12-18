@@ -597,6 +597,14 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       (target) =>
         `- ${target.entityId} — ${target.label}${target.companyOwned ? ' (company owned)' : ''}`,
     ),
+    ...(targets.builtInLinkSources?.length
+      ? [
+          'Built-in company documents that may take a later addLink (entity), optional only, whose target is a record type you built (custom_):',
+          ...targets.builtInLinkSources.map(
+            (source) => `- ${source.entityId} — ${source.label}`,
+          ),
+        ]
+      : []),
     'Choice fields you can add a choice to:',
     ...(targets.choiceFields.length === 0
       ? ['- (none yet)']
@@ -2389,11 +2397,12 @@ function readToolInput(
       targets.recordTypes.flatMap((type) =>
         type.parent ? [type.parent.entityId] : [],
       ),
-      new Set(
-        targets.recordTypes
+      new Set([
+        ...targets.recordTypes
           .filter((type) => !type.parent && isTenantId(type.entityId))
           .map((type) => type.entityId),
-      ),
+        ...(targets.builtInLinkSources ?? []).map((source) => source.entityId),
+      ]),
     ) ?? {
       patch: parsed.patch,
       status: 'parsed',

@@ -118,6 +118,7 @@ import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-valid
 import {
   CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS,
   isTenantId,
+  linkableBuiltInHeader,
   linkTarget,
   listColumnId,
 } from './apply.js';
@@ -294,6 +295,15 @@ export interface CustomizationTargets {
     readonly entityId: string;
     readonly label: string;
     readonly companyOwned: boolean;
+  }[];
+  /**
+   * BUILTIN-LINKS-1: built-in company documents an optional link to a record
+   * type the owner built may be added to (`linkableBuiltInHeader`, the rule
+   * apply enforces). The screen form and the AI drafter both read this list.
+   */
+  readonly builtInLinkSources?: readonly {
+    readonly entityId: string;
+    readonly label: string;
   }[];
   readonly metricLists?: readonly MetricListTarget[];
   readonly permissionRoleKeys?: readonly string[];
@@ -1200,6 +1210,15 @@ export function customizationTargets(definition: {
       };
     })
     .sort((left, right) => left.label.localeCompare(right.label));
+  const builtInLinkSources = definition.entities
+    .filter((entity) =>
+      linkableBuiltInHeader(definition, String(entity.entityId)),
+    )
+    .map((entity) => ({
+      entityId: String(entity.entityId),
+      label: String(entity.label),
+    }))
+    .sort((left, right) => left.label.localeCompare(right.label));
   const linkTargets = definition.entities
     .flatMap((entity) => {
       const entityId = String(entity.entityId);
@@ -1398,6 +1417,7 @@ export function customizationTargets(definition: {
     choiceFields,
     forms,
     linkTargets,
+    ...(builtInLinkSources.length ? { builtInLinkSources } : {}),
     lists,
     recordTypes,
     ...childLifecycleOffers(definition),
