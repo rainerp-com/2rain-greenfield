@@ -667,6 +667,25 @@ const singlePatchKinds = [
     }),
     roleKey: OperationRoleKeySchema,
   }),
+  // ROLE-PUBLISH-SIGNED-1: compose a company staff role from permissions the
+  // definition declares. A new role key adds a role; an existing selectable
+  // role key replaces its selection. Either way it is a reviewed release, and
+  // a changed selection is a new role version that no one holds until an
+  // owner assigns it again.
+  z.strictObject({
+    kind: z.literal('saveStaffRole'),
+    role: z.strictObject({
+      roleKey: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
+      label,
+      applicationPermissions: z
+        .array(canonicalId)
+        .min(1)
+        .max(2048)
+        .refine((ids) => new Set(ids).size === ids.length, {
+          message: 'Each permission is selected once',
+        }),
+    }),
+  }),
   z.strictObject({
     kind: z.literal('unNarrowPermission'),
     target: z.strictObject({
@@ -805,6 +824,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'retireDocumentTemplate',
   'narrowPermission',
   'unNarrowPermission',
+  'saveStaffRole',
   'saveWorkflow',
   'saveLogicBlock',
   'changeSet',

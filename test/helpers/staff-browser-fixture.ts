@@ -139,6 +139,11 @@ export interface BrowserStaffFixture {
     approvals: pg.Pool;
     saved: () => Extract<DraftOutcome, { status: 'drafted' }> | undefined;
     draft: PostgresCustomizationService['draftStaffPreview'];
+    /** ROLE-PUBLISH-SIGNED-1: the AI drafter's own channel, for a staff actor. */
+    draftByAi: (
+      input: unknown,
+      actor: Parameters<PostgresCustomizationService['draft']>[3],
+    ) => ReturnType<PostgresCustomizationService['draft']>;
     prepare: PostgresCustomizationService['prepareStaffReview'];
     approve: (
       target: Parameters<typeof approveSubmittedField>[3],
@@ -405,6 +410,8 @@ export async function withStaffBrowser<T>(
         let draftStaffPreview:
           PostgresCustomizationService['draftStaffPreview'] | undefined;
         let review: BrowserStaffFixture['review'];
+        let staffRoleHolderLosses:
+          PostgresCustomizationService['staffRoleHolderLosses'] | undefined;
         if (options.drafts) {
           const authoredPath = 'apps/web/release/app.authored.json';
           const authored =
@@ -480,6 +487,9 @@ export async function withStaffBrowser<T>(
             string,
             Awaited<ReturnType<typeof openStaffPublisher>>
           >();
+          staffRoleHolderLosses = writer.service.staffRoleHolderLosses.bind(
+            writer.service,
+          );
           review = {
             databaseUrl: db,
             activations: async (options) => {
@@ -537,6 +547,8 @@ export async function withStaffBrowser<T>(
             approvals,
             saved: () => saved,
             draft: writer.service.draftStaffPreview.bind(writer.service),
+            draftByAi: (input, actor) =>
+              writer.service.draft(input, 'conversationalAi', undefined, actor),
             prepare: async (...args) => {
               await review?.beforeWriter?.('submit');
               return writer.service.prepareStaffReview(...args);
@@ -641,6 +653,7 @@ export async function withStaffBrowser<T>(
             identityCa: tls.cert,
             ...(draftStaffPreview ? { draftStaffPreview } : {}),
             ...(review && { prepareStaffReview: review.prepare }),
+            ...(staffRoleHolderLosses ? { staffRoleHolderLosses } : {}),
           });
           cleanup.push(pilot.close);
           instances.push(pilot.server);

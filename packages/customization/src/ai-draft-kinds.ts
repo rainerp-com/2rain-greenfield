@@ -538,6 +538,12 @@ export const DRAFTER_KINDS = {
     guidance:
       'Remove an existing restriction for exactly a listed role key and action. Needs its own draft.',
   },
+  // ROLE-PUBLISH-SIGNED-1: the same change the signed-in Builder composes.
+  saveStaffRole: {
+    input: member('saveStaffRole'),
+    guidance:
+      'A company staff role made of listed application permission IDs (role.applicationPermissions), with a lower-case hyphenated roleKey and a label. A new roleKey adds a role; the roleKey of an existing role made of selected permissions replaces its selection. Only permissions the author holds are accepted, never staff management or all permissions. Nobody holds the role until an owner assigns it. Needs its own draft.',
+  },
   saveWorkflow: {
     input: WorkflowDraftSchema,
     guidance:

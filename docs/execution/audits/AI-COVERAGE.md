@@ -573,6 +573,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | retireDocumentTemplate | no, in flight (DRAFTER-COVERAGE-S1) | - | 2026-11-21 AI-BUILD-1 slice 3 |
 | narrowPermission | yes (schema) | no | - |
 | unNarrowPermission | yes (schema) | no | - |
+| saveStaffRole | yes (schema) | no | - |
 | saveWorkflow | yes (schema) | no | - |
 | saveLogicBlock | yes (schema) | no | - |
 | changeSet | yes (schema) | no | - |

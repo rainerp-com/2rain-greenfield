@@ -215,6 +215,7 @@ const suiteDefinitions = [
       'test/unit/signature-slot-customize.test.ts',
       'test/unit/signature-slot-form.test.ts',
       'test/unit/staff-role-selection.test.ts',
+      'test/unit/staff-role-terms.test.ts',
       'test/unit/staff-services.test.ts',
       'test/unit/structure.test.ts',
       'test/unit/surface-assets.test.ts',

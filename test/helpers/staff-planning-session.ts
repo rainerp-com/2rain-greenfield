@@ -50,6 +50,12 @@ export async function assertEnrolledAuthor(
   assert.equal(owner.rowCount, 1, 'expected the enrolled owner as author');
 }
 
+// ROLE-PUBLISH-SIGNED-1: a planning session over an ERP session the caller
+// already signed in (for example the owner's own Chromium session).
+export function planningSessionFor(f: BrowserStaffFixture, handle: string) {
+  return beginPlanning(f, handle);
+}
+
 async function beginPlanning(f: BrowserStaffFixture, handle: string) {
   const { pool, review, realm } = f;
   assert.ok(review);
