@@ -19,6 +19,7 @@ import {
   isOpenItemIssue,
   isOpenItemTargetIssue,
   OPEN_ITEM_APPLY_CAPABILITY,
+  OPEN_ITEM_UNAPPLY_CAPABILITY,
   OPEN_ITEM_VOID_CAPABILITY,
   type OpenItemTypeBinding,
   type OpenItemOperationBinding,
@@ -142,6 +143,7 @@ import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type {
+  RegisteredOperationDefinition,
   SemanticOperationGateway,
   SemanticOperationMediationAuthority,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -5617,7 +5619,9 @@ function boundOperation(
  * `boundOperation` above and the architecture ratchet hold.
  */
 export function semanticOperationRequestFor(
-  operation: CompiledSurfaceDataBinding['operations'][number],
+  operation:
+    | CompiledSurfaceDataBinding['operations'][number]
+    | RegisteredOperationDefinition,
   input: SurfaceOperationInput,
   confirmationGrant: string | null,
   idempotencyKey: string,
@@ -6005,6 +6009,24 @@ export function appliedPaymentRows(
   documents: readonly SemanticRecordDto[],
   records: readonly SemanticRecordDto[],
 ) {
+  return (
+    appliedPaymentLines(item, applied, currency, documents, records)?.map(
+      ({ number, amount }) => ({ number, amount }),
+    ) ?? null
+  );
+}
+
+/**
+ * BUILDER-UNAPPLY-FORM-1: the same verified rows with each application's own
+ * record ID, so one shown row can be released and nothing else can.
+ */
+export function appliedPaymentLines(
+  item: PaymentRoute['item'],
+  applied: string,
+  currency: string,
+  documents: readonly SemanticRecordDto[],
+  records: readonly SemanticRecordDto[],
+) {
   const { application, source, target } = item;
   const visible = new Map(
     documents
@@ -6018,7 +6040,7 @@ export function appliedPaymentRows(
   );
   const seen = new Set<string>();
   const numbers = new Map<string, string>();
-  const rows: { number: string; amount: string }[] = [];
+  const rows: { recordId: string; number: string; amount: string }[] = [];
   let total = 0n;
   try {
     for (const record of records) {
@@ -6043,7 +6065,7 @@ export function appliedPaymentRows(
       seen.add(record.recordId);
       numbers.set(number, link.recordId);
       total += units;
-      rows.push({ number, amount });
+      rows.push({ recordId: record.recordId, number, amount });
     }
     if (total === 0n || total !== openItemUnits(applied, source.scale))
       return null;
@@ -6051,6 +6073,60 @@ export function appliedPaymentRows(
     return null;
   }
   return rows;
+}
+
+/**
+ * The payment's verified application rows under this person's own reads, or
+ * null when they cannot be shown whole. Shared by the applied amounts and the
+ * release review, so both see exactly the same rows.
+ */
+async function verifiedApplications(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: PaymentGateways,
+  route: PaymentRoute,
+  company: string,
+  record: SemanticRecordDto,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  currency: string,
+) {
+  const { application, source, target } = route.item;
+  const applied = record.values[source.appliedFieldId];
+  const lines = paymentList(view, surfaces, application.entityId);
+  const documents = paymentList(view, surfaces, target.entityId);
+  if (!lines || !documents || typeof applied !== 'string') return null;
+  const read = await readPayment(
+    view,
+    gateways,
+    route,
+    company,
+    record.recordId,
+  );
+  if (!read || read.current.revision !== record.revision) return null;
+  // List the documents under their own read policy. A relation label
+  // alone does not establish that a document is visible to this user.
+  const visible = await scopedPaymentRows(view, gateways, documents, company, {
+    relationId: target.counterpartyRelationId,
+    recordId: read.party,
+  });
+  if (!visible) return null;
+  const records = await scopedPaymentRows(
+    view,
+    gateways,
+    lines,
+    company,
+    { relationId: application.sourceRelationId, recordId: record.recordId },
+    [
+      {
+        relationId: application.targetRelationId,
+        fieldId: target.numberFieldId,
+        queryId: documents.query.queryId,
+      },
+    ],
+  );
+  return (
+    records &&
+    appliedPaymentLines(route.item, applied, currency, visible, records)
+  );
 }
 
 async function appliedPaymentDetails(
@@ -6061,56 +6137,44 @@ async function appliedPaymentDetails(
   record: SemanticRecordDto,
   surfaces: readonly CompiledSurfaceDefinition[],
   currency: string,
+  surfaceId: string,
 ) {
   const unavailable =
     '<p role="status">Applied amounts could not be verified. Check the payment and the application list.</p>';
   try {
-    const { application, source, target } = route.item;
-    const applied = record.values[source.appliedFieldId];
-    const lines = paymentList(view, surfaces, application.entityId);
-    const documents = paymentList(view, surfaces, target.entityId);
-    if (!lines || !documents || typeof applied !== 'string') return unavailable;
-    const read = await readPayment(
+    const rows = await verifiedApplications(
       view,
       gateways,
       route,
       company,
-      record.recordId,
+      record,
+      surfaces,
+      currency,
     );
-    if (!read || read.current.revision !== record.revision) return unavailable;
-    // List the documents under their own read policy. A relation label
-    // alone does not establish that a document is visible to this user.
-    const visible = await scopedPaymentRows(
-      view,
-      gateways,
-      documents,
-      company,
-      {
-        relationId: target.counterpartyRelationId,
-        recordId: read.party,
-      },
-    );
-    if (!visible) return unavailable;
-    const records = await scopedPaymentRows(
-      view,
-      gateways,
-      lines,
-      company,
-      { relationId: application.sourceRelationId, recordId: record.recordId },
-      [
-        {
-          relationId: application.targetRelationId,
-          fieldId: target.numberFieldId,
-          queryId: documents.query.queryId,
-        },
-      ],
-    );
-    const rows =
-      records &&
-      appliedPaymentRows(route.item, applied, currency, visible, records);
     if (!rows) return unavailable;
+    // BUILDER-UNAPPLY-FORM-1: offer a release per row only to a person the
+    // released unapply admits in this company; the review re-reads it all.
+    const release =
+      route.unapply &&
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [route.unapply.definition.operationId],
+        company,
+      )) === 'eligible'
+        ? escapeHtml(
+            paymentPath(
+              surfaceId,
+              record.recordId,
+              route.scope,
+              company,
+              'applied',
+            ),
+          )
+        : null;
     return (
-      '<section aria-label="Applied amounts"><h2>Applied amounts</h2><table><thead><tr><th scope="col">Document</th><th scope="col">Amount applied</th></tr></thead><tbody>' +
+      '<section aria-label="Applied amounts"><h2>Applied amounts</h2><table><thead><tr><th scope="col">Document</th><th scope="col">Amount applied</th>' +
+      (release ? '<th scope="col">Correction</th>' : '') +
+      '</tr></thead><tbody>' +
       rows
         .map(
           (row) =>
@@ -6118,7 +6182,19 @@ async function appliedPaymentDetails(
             escapeHtml(row.number) +
             '</td><td>' +
             escapeHtml(currency + ' ' + row.amount) +
-            '</td></tr>',
+            '</td>' +
+            (release
+              ? '<td><form method="post" action="' +
+                release +
+                '"><input type="hidden" name="operationId" value="' +
+                escapeHtml(route.operationId) +
+                '"><input type="hidden" name="paymentAction" value="unapplyReview"><input type="hidden" name="expectedRevision" value="' +
+                String(record.revision) +
+                '"><input type="hidden" name="applicationId" value="' +
+                escapeHtml(row.recordId) +
+                '"><button type="submit">Release</button></form></td>'
+              : '') +
+            '</tr>',
         )
         .join('') +
       '</tbody></table></section>'
@@ -6179,6 +6255,7 @@ async function openBalances(
       record,
       surfaces,
       currency,
+      surfaceId,
     );
   const link = hasApplications
     ? '<a href="' +
@@ -6308,6 +6385,20 @@ async function submitPayment(
   url: URL,
   submission: SurfaceRuntimeSubmission,
 ): Promise<SurfaceRuntimeResponse> {
+  if (
+    submission.paymentAction === 'unapplyReview' ||
+    submission.paymentAction === 'unapply'
+  )
+    return submitUnapply(
+      selectedOperation,
+      view,
+      gateways,
+      detail,
+      surface,
+      surfaces,
+      url,
+      submission,
+    );
   const invalid = () => operationDiagnostic('OPERATION_INPUT_INVALID', 422);
   const denied = () => operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
   const stale = () => operationDiagnostic('OPERATION_CONFIRMATION_STALE', 422);
@@ -6470,6 +6561,184 @@ async function submitPayment(
       return operationDiagnostic(code, 409);
     // The allocation may have committed before its readback failed. Never
     // suggest another preview (and new line ID) for an unknown outcome.
+    if (!confirm) return invalid();
+    if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+  }
+}
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+
+/**
+ * BUILDER-UNAPPLY-FORM-1: release one shown application of this payment with
+ * the released unapply. The form names only the payment's route, its revision
+ * and one application ID; the operation, party, company and amount come from
+ * the release and fresh reads. The verified single-use grant ID is
+ * also the retry key. The browser cannot supply a second key.
+ */
+async function submitUnapply(
+  selectedOperation: CompiledSurfaceDataBinding['operations'][number],
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  detail: CompiledSurfaceDataBinding,
+  surface: CompiledSurfaceDefinition,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  url: URL,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const invalid = () => operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const denied = () => operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  const stale = () => operationDiagnostic('OPERATION_CONFIRMATION_STALE', 422);
+  const route = paymentRoute(detail);
+  const unapply = route?.unapply;
+  const companies = legalEntitySelectionForSurface(detail, url);
+  const company = companies.length === 1 ? companies[0] : null;
+  const [recordId, ...others] = url.searchParams.getAll('record');
+  const {
+    paymentAction,
+    applicationId,
+    expectedRevision: revision,
+    confirmationGrant: grant,
+  } = submission;
+  const confirm = paymentAction === 'unapply';
+  const allowed = [
+    'operationId',
+    'paymentAction',
+    'applicationId',
+    'expectedRevision',
+    ...(confirm ? ['confirmationGrant'] : []),
+  ];
+  if (
+    !route ||
+    !unapply ||
+    route.operation !== selectedOperation ||
+    surface.surfaceRole !== 'record' ||
+    !company ||
+    !recordId ||
+    others.length ||
+    (paymentAction !== 'unapplyReview' && !confirm) ||
+    !applicationId ||
+    !UUID_PATTERN.test(applicationId) ||
+    !revision ||
+    !/^[1-9]\d*$/u.test(revision) ||
+    !Number.isSafeInteger(Number(revision)) ||
+    (confirm && !grant) ||
+    Object.keys(submission).some((key) => !allowed.includes(key))
+  )
+    return invalid();
+  const { source } = route.item;
+  const operationId = unapply.definition.operationId;
+  const input = {
+    recordId,
+    expectedRevision: Number(revision),
+    arguments: { applicationIds: [applicationId] },
+  };
+  try {
+    if (
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [operationId],
+        company,
+      )) !== 'eligible'
+    )
+      return denied();
+    const read = await readPayment(view, gateways, route, company, recordId);
+    if (!read) return denied();
+    const path = paymentPath(
+      surface.surfaceId,
+      recordId,
+      route.scope,
+      company,
+      'applied',
+    );
+    if (confirm) {
+      const releaseKey = gateways.operationMediation.assertConfirmationGrant(
+        view,
+        unapply.definition,
+        input,
+        grant!,
+      );
+      if (!releaseKey) return stale();
+      const result = await gateways.operationGateway.invoke(
+        view,
+        semanticOperationRequestFor(
+          unapply.definition,
+          input,
+          grant!,
+          releaseKey,
+        ),
+        gateways.operationMediation.issueInvocation(view, 'UI', company),
+      );
+      if (result.outcome !== 'succeeded')
+        return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+      return { statusCode: 303, location: path, html: '' };
+    }
+    const { current } = read;
+    if (current.revision !== input.expectedRevision) return stale();
+    const currency = current.values[source.currencyFieldId];
+    const number = current.values[source.numberFieldId];
+    if (
+      typeof currency !== 'string' ||
+      !currency.trim() ||
+      typeof number !== 'string' ||
+      !number.trim()
+    )
+      return invalid();
+    const rows = await verifiedApplications(
+      view,
+      gateways,
+      route,
+      company,
+      current,
+      surfaces,
+      currency,
+    );
+    if (!rows) return denied();
+    const line = rows.find((row) => row.recordId === applicationId);
+    if (!line) return invalid();
+    const confirmation = gateways.operationMediation.issueOrdinaryGrant(
+      view,
+      operationId,
+      input,
+    );
+    return renderConfirmationTransition(
+      surface,
+      {
+        label: 'release of an applied amount',
+        capabilityId: OPEN_ITEM_UNAPPLY_CAPABILITY,
+      },
+      {
+        operationId: route.operationId,
+        paymentAction: 'unapply',
+        expectedRevision: revision,
+        applicationId,
+      },
+      confirmation,
+      path,
+      {
+        input,
+        summary:
+          'Release ' +
+          currency +
+          ' ' +
+          line.amount +
+          ' applied from ' +
+          number +
+          ' to ' +
+          line.number +
+          '?',
+        columns: ['Document', 'Amount to release'],
+        rows: [[line.number, currency + ' ' + line.amount]],
+      },
+    );
+  } catch (error) {
+    const code = operationMessageRef(error).code;
+    if (code === 'OPERATION_PERMISSION_DENIED') return denied();
+    if (code === 'OPERATION_RELEASE_MOVED')
+      return operationDiagnostic(code, 409);
+    // The release may have committed before its readback failed. Never
+    // suggest another review for an unknown outcome.
     if (!confirm) return invalid();
     if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
     return operationDiagnostic('OPERATION_UNAVAILABLE', 503);

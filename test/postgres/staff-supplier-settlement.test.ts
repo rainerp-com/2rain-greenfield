@@ -163,7 +163,11 @@ test('a signed-in owner publishes an expense bill and payment with separate sett
         number: 'S-02',
         name: 'Supplier B',
       });
-      await staffSupplierSettlement(f, session, supplier);
+      // The unapply is granted only when the release journey asks for it,
+      // after its refusal without that permission has been checked.
+      await staffSupplierSettlement(f, session, supplier, () =>
+        grant(prefix + 'allocation_archive'),
+      );
       assert.equal(
         (
           await pool.query(
