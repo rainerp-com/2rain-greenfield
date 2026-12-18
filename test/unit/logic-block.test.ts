@@ -26,7 +26,7 @@ import {
   logicBlockDeclarations,
 } from '../../packages/postgres-provider/src/logic-block-compile.js';
 import { WORKFLOW_FORBIDDEN_NAMES } from '../../packages/postgres-provider/src/workflow-compile.js';
-import { logicBlockEditor } from '../../apps/web/src/logic-block-editor.js';
+import { logicBlockEditor } from '../../apps/web/src/customize-screen.js';
 import { scriptedDrafter } from '../helpers/drafting-kind-choice.js';
 import { RENTAL_CHARGE } from '../helpers/logic-block-fixture.js';
 
