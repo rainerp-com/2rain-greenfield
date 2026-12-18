@@ -269,6 +269,13 @@ export type {
   ValidationScalar,
 } from './formula-validation.js';
 export * from './line-totals.js';
+export type {
+  CalculationRounding,
+  CalculationTerm,
+  CollectPriceTerm,
+  DayCountKind,
+  DerivedCondition,
+} from './line-totals-schema.js';
 export * from './quantity-entry.js';
 export * from './open-item.js';
 export * from './open-item-detail.js';
