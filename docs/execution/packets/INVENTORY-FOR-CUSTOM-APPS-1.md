@@ -1,8 +1,8 @@
 # INVENTORY-FOR-CUSTOM-APPS-1 — Owner-built receipts and shipments take any unit; line stock can charge its record at cost from either drafter
 
-Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
+Status: Merged at c4b2423f2 (LEAD packet); integrated batch-243 verified at 71f535e13
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50280373328
 Branch `packet/INVENTORY-FOR-CUSTOM-APPS-1` from `claude/batch-240` at `3071170a5`. No migration, permission, grant, reservation or stock-account change. Record-claim head `06cbae457` is the final code head; only this record's docs commit follows it.
-CI tier: pending full
 
 ## Today, missing, slice (≤20 lines)
 - **Exists.** Exact unit conversion on any v6 record write (`quantityEntries`, `quantity-mutation.ts`, `exact-unit-quantity.ts`), refusing rather than rounding. The stock engine refuses a line not in the item's base unit (`INVENTORY_ITEM_UNIT_MISMATCH`). Owner-built receipts come from `declareLifecycle.receiveStock`; owner-built shipments/issues from `declareLineStock` (slips).
@@ -59,6 +59,10 @@ Typecheck clean (`NODE_OPTIONS=--max-old-space-size=5120`). ESLint and Prettier 
 - Widened `receiveStock` and `declareLineStock` rather than adding a kind; the AI drafter takes both members as they are.
 - Shipments use the existing slip path: the host line stores the converted figures, so no issue binding reads a measured line.
 - A quantity saved without a price stores no cost (posting refuses until priced).
+
+## Integration (batch 243)
+
+Batch-243 integrator: the reader rung moved 127 to 129; its PostgreSQL test moved to new shard 121; a hardcoded `item_list` was removed; the language coverage decision was written by the integrator and is marked unobserved (needs a later review). Behavioral: no Critical path touched.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"INVENTORY-FOR-CUSTOM-APPS-1","base":"3071170a5acda7a1bd0b53bcec4081c6be1a32cc","head":"06cbae457f8c05261121181cc4799a698b2fb979","changedPaths":["apps/web/src/app-server.ts","apps/web/src/component-registry.ts","apps/web/src/customize-screen.ts","apps/web/src/surface-runtime.ts","apps/web/test/surface-runtime-contract.test.ts","package.json","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/document-posting.ts","packages/canonical-model/src/quantity-entry-schema.ts","packages/canonical-model/src/quantity-entry.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/document-posting-admission.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/apply/entered-units.ts","packages/customization/src/apply/lifecycle-receive.ts","packages/customization/src/apply/line-stock.ts","packages/customization/src/line-stock-draft.ts","packages/customization/src/line-stock.ts","packages/customization/src/linked-document-draft.ts","packages/customization/src/patch.ts","packages/customization/src/render.ts","packages/postgres-provider/src/exact-unit-quantity.ts","packages/postgres-provider/src/quantity-mutation.ts","packages/postgres-provider/src/staff-field-preview.ts","test/architecture/repository-hygiene.test.ts","test/evidence/BUILDER-RECEIVE-1.expected-red.json","test/evidence/INVENTORY-FOR-CUSTOM-APPS-1.expected-red.json","test/helpers/entered-units-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/entered-units-receipt.test.ts","test/unit/entered-units.test.ts"],"symbols":[{"path":"packages/customization/src/apply/entered-units.ts","name":"declareEnteredUnits"},{"path":"packages/postgres-provider/src/exact-unit-quantity.ts","name":"exactUnitCost"},{"path":"packages/postgres-provider/src/quantity-mutation.ts","name":"prepareQuantities"},{"path":"packages/canonical-model/src/quantity-entry.ts","name":"stockConsumer"},{"path":"packages/canonical-model/src/document-posting.ts","name":"convertedOutput"}]}

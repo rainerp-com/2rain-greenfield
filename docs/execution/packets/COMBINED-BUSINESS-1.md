@@ -1,6 +1,7 @@
 # COMBINED-BUSINESS-1 — Rental, repair and distribution as one published, operated business
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: Built (merged at 55b8364d0); integrated batch-243 verified at 71f535e13
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50280373328
 Branch `packet/COMBINED-BUSINESS-1` from `claude/batch-240` at `3071170a5`. Test and helper files, plus the five new PostgreSQL shards wired like postgres-110 (CI matrix, package scripts, matrix script). No engine, web, permission, grant or migration change.
 
 ## Today, missing, slice
@@ -57,3 +58,7 @@ In plain terms: one company that rents equipment, repairs it and sells parts, bu
 - The rental hand-over waits for the booked minute (the booking engine reads the database clock; no clock is replaced).
 - The discovery step lists were moved, not edited; their tests keep 57, 55 and 73 passing checks.
 - No existing shard had room (most free: 215 s), so five suites were added by hand as postgres-110 was; regen-shared does not create suites. Batch-243 renumbered them 116-120 (111-115 were taken), one file per shard.
+
+## Integration (batch 243)
+
+Batch-243 integrator: the test files moved to new shards 116 to 120 (CI matrix, package scripts and matrix script follow). Test-only: no engine, web, grant or migration change.

@@ -1,7 +1,7 @@
 # SANDBOXED-LOGIC-1 — Owner-written calculations as pure, example-checked logic blocks through Customize
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: Built (merged at bf36866a7); integrated batch-243 verified at 71f535e13
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50280373328
 Branch `packet/SANDBOXED-LOGIC-1` from `claude/batch-240` at `3071170a5`. No migration, no grant or permission change, no new AI authoring exception (still six).
 
 ## Design (what existed, what was missing, what this builds)
@@ -52,6 +52,10 @@ In plain terms: open Customize, "Pages, buttons and calculations", "Set up a cal
 - Body stored inline (16 KiB cap) in the definition, so no storage table and no migration.
 - `saveLogicBlock` is a single change, not a change-set member, in this slice.
 - Eval coverage is scored offline by the scripted drafter (eval-case entry dated, owner `SANDBOXED-LOGIC-2`); a live-scored case needs the consumer binding.
+
+## Integration (batch 243)
+
+Batch-243 integrator: the PostgreSQL test moved to shard 115. Behavioral: no Critical path touched.
 
 ```record-claim
 {"schemaVersion": "northstar.record-claim/v1", "packet": "SANDBOXED-LOGIC-1", "base": "3071170a5acda7a1bd0b53bcec4081c6be1a32cc", "head": "0b3fe8c780a3003233046c032515c9c22f1e5fb6", "changedPaths": ["apps/api/src/composition-root.ts", "apps/web/src/customize-screen.ts", "docs/execution/audits/AI-COVERAGE.md", "package.json", "packages/canonical-model/src/index.ts", "packages/canonical-model/src/logic-block.ts", "packages/canonical-model/src/normalize.ts", "packages/canonical-model/src/schemas.ts", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/apply.ts", "packages/customization/src/apply/workflow.ts", "packages/customization/src/index.ts", "packages/customization/src/logic-block-draft.ts", "packages/customization/src/logic-block-review.ts", "packages/customization/src/patch.ts", "packages/customization/src/render.ts", "packages/customization/src/sandbox.ts", "packages/customization/src/upgrade-diagnostics.ts", "packages/customization/src/upgrade-replay.ts", "packages/postgres-provider/src/customization-service.ts", "packages/postgres-provider/src/logic-block-compile.ts", "packages/postgres-provider/src/logic-block-draft-worker.ts", "packages/postgres-provider/src/logic-block-isolate-worker.ts", "packages/postgres-provider/src/logic-block-verification.ts", "packages/postgres-provider/src/logic-block.ts", "packages/postgres-provider/src/workflow-compile.ts", "test/agent/build-eval-cases.ts", "test/architecture/logic-block-authority.test.ts", "test/architecture/repository-hygiene.test.ts", "test/evidence/SANDBOXED-LOGIC-1.expected-red.json", "test/fixtures/g2/language-conformance/decisions/SANDBOXED-LOGIC-1.json", "test/helpers/logic-block-fixture.ts", "test/helpers/reachability-producers.ts", "test/postgres/logic-block-customize.test.ts", "test/unit/customization-upgrade.test.ts", "test/unit/logic-block.test.ts"], "symbols": [{"path": "packages/canonical-model/src/logic-block.ts", "name": "LogicBlockDefinitionSchema"}, {"path": "packages/canonical-model/src/logic-block.ts", "name": "projectLogicBlockInput"}, {"path": "packages/postgres-provider/src/logic-block.ts", "name": "evaluateLogicBlock"}, {"path": "packages/postgres-provider/src/logic-block.ts", "name": "checkLogicBlock"}, {"path": "packages/postgres-provider/src/logic-block-compile.ts", "name": "compileLogicBlock"}, {"path": "packages/postgres-provider/src/logic-block-verification.ts", "name": "changedLogicBlockIssues"}]}

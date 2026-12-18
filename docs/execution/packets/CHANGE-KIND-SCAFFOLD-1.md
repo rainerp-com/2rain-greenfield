@@ -1,8 +1,8 @@
 # CHANGE-KIND-SCAFFOLD-1 — Declare Customize change kinds once, derive the registries, scaffold new kinds
 
-Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
+Status: Built (merged at 257402237); integrated batch-243 verified at 71f535e13
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50280373328
 Branch `packet/CHANGE-KIND-SCAFFOLD-1` from `claude/batch-240` at `3071170a5`. No migration, grant, permission, AI exception or owner-visible change.
-CI tier: pending full
 
 ## Today, missing, slice, follow-ups
 
@@ -51,6 +51,10 @@ Typecheck 0 errors; eslint and prettier clean on touched files; `regen-shared --
 1. `node scripts/new-change-kind.mjs declareRecordTag --dry-run` lists 4 files to create and 6 to edit and writes nothing.
 2. `node --import tsx --test test/unit/change-kind-descriptors.test.ts test/unit/new-change-kind.test.ts` passes 34 and 6.
 3. Scaffold for real in a scratch branch: its own test passes, but `change-kind-descriptors` and `customization-ai-draft-gates` fail until you finish it.
+
+## Integration (batch 243)
+
+Batch-243 integrator: the declarative form moved into `customize-screen.ts`, and one CALENDAR-1 expected-red check was re-pointed to follow it. Behavioral: no Critical path touched.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"CHANGE-KIND-SCAFFOLD-1","base":"3071170a5acda7a1bd0b53bcec4081c6be1a32cc","head":"79c6844c35c383855b8dba5b12cfe16fec4a5aca","changedPaths":["apps/web/src/change-kind-form.ts","apps/web/src/customize-screen.ts","package.json","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/apply.ts","packages/customization/src/authoring-rules.ts","packages/customization/src/change-kinds/board-view.ts","packages/customization/src/change-kinds/booking-set.ts","packages/customization/src/change-kinds/builder.ts","packages/customization/src/change-kinds/calendar-view.ts","packages/customization/src/change-kinds/descriptor.ts","packages/customization/src/change-kinds/draft-ids.ts","packages/customization/src/change-kinds/index.ts","packages/customization/src/change-kinds/resource-rows-view.ts","packages/customization/src/change-kinds/timeline-view.ts","packages/customization/src/index.ts","packages/customization/src/patch.ts","packages/customization/src/targets.ts","packages/customization/src/upgrade-diagnostics.ts","packages/customization/src/upgrade-replay.ts","packages/postgres-provider/src/customization-service.ts","scripts/new-change-kind.mjs","test/architecture/repository-hygiene.test.ts","test/evidence/CHANGE-KIND-SCAFFOLD-1.expected-red.json","test/helpers/reachability-producers.ts","test/unit/change-kind-descriptors.test.ts","test/unit/new-change-kind.test.ts"],"symbols":[{"path":"packages/customization/src/change-kinds/descriptor.ts","name":"unfinishedChangeKind"},{"path":"packages/customization/src/change-kinds/descriptor.ts","name":"unfinishedApply"},{"path":"packages/customization/src/change-kinds/index.ts","name":"applyDescribed"}]}

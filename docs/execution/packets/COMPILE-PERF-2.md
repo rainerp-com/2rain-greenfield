@@ -1,7 +1,7 @@
 # COMPILE-PERF-2 — chain compiles do linear replay work, same bytes, no limit raised
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: Built (merged at 99b5d5276); integrated batch-243 verified at 71f535e13
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50280373328
 Branch `packet/COMPILE-PERF-2` from `claude/batch-240` at `3071170a`. No Critical path, no migration, no permission or grant change. 90 s wall clock and 1 GB heap unchanged.
 
 **Today (evidence).** One isolated request compiles every prefix (`sandbox-worker.ts` `compileChain`, steps[i] = chain[0..i]); each prefix replayed every change from the base (`apply.ts` `applyCustomizationPatches`). The service already skips recorded prefixes (`sandbox-step-cache.ts`), but the fab discovery test sent the whole chain at every step (35 requests × up to 35 prefixes) and rental sent the whole chain for each probe.
@@ -56,6 +56,10 @@ In plain terms: the fabrication walkthrough builds 35 changes; each change now c
 - Discovery per-step compiles use the step cache: the same compile per prefix, recorded once (not a weakened assertion).
 - Per-step compile cost is only 10-14% lower; the 2-4× needed for a slow WSL host is the element-level follow-up above.
 - The combined 71-type application is not in the repository and was not measured.
+
+## Integration (batch 243)
+
+Integrator changed nothing in this packet at batch 243. Behavioral: it changes canonicalize, schemas and the applier, none on a Critical path.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"COMPILE-PERF-2","base":"3071170a5acda7a1bd0b53bcec4081c6be1a32cc","head":"2c9dd59a1b2ab2234da4b0e208c130e3e4997f0b","changedPaths":["package.json","packages/canonical-model/src/canonicalize.ts","packages/canonical-model/src/schemas.ts","packages/customization/src/apply.ts","packages/customization/src/candidate.ts","packages/customization/src/sandbox-worker.ts","test/architecture/repository-hygiene.test.ts","test/evidence/COMPILE-PERF-2.expected-red.json","test/helpers/compile-step-identity.ts","test/helpers/reachability-producers.ts","test/unit/canonical-model/normalization.test.ts","test/unit/compile-chain-work.test.ts","test/unit/dist-discovery.test.ts","test/unit/fab-project-discovery.test.ts","test/unit/handyman-discovery.test.ts","test/unit/logistics-discovery.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/customization/src/apply.ts","name":"createChainApplier"},{"path":"packages/customization/src/apply.ts","name":"ChainApplier"},{"path":"packages/canonical-model/src/canonicalize.ts","name":"canonicalize"}]}
