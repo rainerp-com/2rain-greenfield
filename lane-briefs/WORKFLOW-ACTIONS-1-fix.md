@@ -1,0 +1,74 @@
+FIX LANE WORKFLOW-ACTIONS-1. Continue branch packet/WORKFLOW-ACTIONS-1 from its current tip (git fetch origin; git switch packet/WORKFLOW-ACTIONS-1; never rebase or force-push; no PR, no full CI). Read the original brief first: git show origin/claude/lane-briefs:lane-briefs/L27.md (its rules, PostgreSQL sandbox recipe, gates and record format all apply). An independent reviewer read your packet; the review follows. Fix EVERY silent defect it lists, with a test and an expected-red control for each, fix the announce-themselves issues, and replace any control it calls not genuine. Do not weaken any existing test, control or limit. When done: record line 3 must read exactly "Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)", the record-claim head must be the final head, and the record must list each review item -> what changed. FINAL MESSAGE: head SHA, each item -> change, gates with counts.
+IMPORTANT: the reviewer found this packet is an in-memory library only. After fixing the listed holes, FINISH the capability on the same branch: a Customize change kind for a rule (trigger + ordered actions) authored through draft-preview-independent-approval, with a visual screen form AND a drafter entry from the shared catalog (no AI-only and no JSON-only authoring), durable run state in PostgreSQL (an interrupted run resumes or is marked failed with an audit row; redelivery never loses or repeats actions), a real trigger feed (transition, field change, date relative to a field, condition true), the loop check extended to capability operations including create-a-document-from-a-source (origin/packet/DOCUMENT-FROM-SOURCE-1, accepted, merge it in), unit and currency checked when mapping quantities and amounts, and a person never deciding their own approval. Status stays honest: BUILT only when an owner can author and run a rule end to end on owner-built records in a PostgreSQL test.
+
+===== REVIEW =====
+VERDICT: REVISE 241a878b77d5ba5613ff07b32e62f2ab9924c147
+
+Reviewed tip 241a878b77d5ba5613ff07b32e62f2ab9924c147 of origin/packet/WORKFLOW-ACTIONS-1; merge-base with origin/claude/batch-240 is 3071170a5 (as expected). Read-only review; no test was run by the reviewer.
+
+READ THIS FIRST. The packet is a library with in-memory tests only: `packages/customization/src/automation-rule.ts` (schema + compile + loop check) and `packages/runtime/src/automation-rule-runner.ts` (runner over ports). Nothing imports either file outside the unit test: no Customize change kind, no apply/render, no screen form, no AI drafter registration, no PostgreSQL port, no trigger feed, no migration. Commits after the record's claimed head `9e3e40f61` touch only the record.
+
+On the review framing: the one question ("can this diff, silently, ...") answers NO today, because the code is unreachable and bypasses no approval path. The verdict is REVISE anyway, on this basis: defects 1, 2, 4 and 8 are in the runner and compiler logic of this diff (not in the unbuilt ports), they make the record's claims 5, 8 and 9 false as written, and follow-up F2 will bind real operations to this logic as if proven. Fix them here, in the in-memory tests, before anything is built on top.
+
+## Silent defects — instructions to the fix lane
+
+### 1. MEDIUM-HIGH. A run that is interrupted is lost for good ("alreadyRan" hides it)
+`packages/runtime/src/automation-rule-runner.ts:257-280, 284-297, 403-420, 426-456`.
+- `start` commits the run as RUNNING/nextStep 0 in one unit, then calls `#advance` outside it. If the process dies, or any port throws something that is not a `StepFailure` (a dropped connection inside `dispatch`, a serialization failure), the run stays RUNNING with no failure recorded (`#runStep`:417 and `#runUnit`:453 rethrow).
+- The trigger is then redelivered: `findRun` returns the RUNNING run and `start` answers `alreadyRan` (:259) without advancing. `retry` returns early unless status is FAILED (:287).
+Scenario: "when a job is approved: reserve parts, order missing parts". The API restarts between the run insert and the first step. The feed redelivers, gets `alreadyRan`, and the parts are never reserved or ordered. No audit row says anything failed.
+Fix expected: (a) on `start`, when the existing run is RUNNING, resume it (`#advance`) instead of returning; step keys already make that replay-safe; (b) catch non-StepFailure errors in `#runStep`/`#runUnit`, record FAILED with an `infrastructure` reason in its own unit, then rethrow or return; (c) let `retry` also resume a RUNNING run older than a staleness bound, or expose `resume(runId)`; (d) tests: kill between start-unit and advance, then redeliver -> steps run exactly once; `dispatch` throwing a plain Error -> run is FAILED and retryable. Add an expected-red control for (a).
+
+### 2. MEDIUM-HIGH. The loop check cannot see capability operations, including "create a document from a source"
+`automation-rule-runner.ts:689-701` (`directView`): a `registeredCapabilityEffect` contributes only its declared `moves` and `gatedWrites`. A document-generation button (docgen capability), a booking/reservation capability or any capability that CREATES records contributes no `create` effect, so `automationRuleLoops` (`automation-rule.ts:789-805`) draws no edge from it. The file header says so itself ("still offered, with the effects it declares").
+Scenario: rule A "when a Job is created -> press 'Create order'"; rule B "when an Order is created -> press 'Create job'". Compiles clean. At run time each new record starts the other rule; once-per-record does not stop it because each record is new. There is no run-time depth or chain guard in the runner either.
+Fix expected: (a) the catalog reader must give every capability operation its record effects: for docgen read the release's `documentGenerations` (target entity, line entity -> `create`; bill target likewise); for a capability whose effects cannot be enumerated, mark the operation `effects: 'unknown'` and have `effectFires` treat unknown as firing every trigger (that is what "conservative" must mean); (b) add a run-time backstop: carry a chain depth / origin run on the occurrence and refuse past a small bound, with an audit row; (c) extend the loop test with a docgen-style capability pair, and make the existing control `automation-rule-loop-accepted` kill it too.
+Also in `effectFires` (`automation-rule.ts:768-773`): a transition operation that also writes fields (its input contract has fields) is given only a `transition` effect by `directView`:682-688, so a `fieldChanged`/`scheduledOnField` trigger on a field written by a transition is not an edge. Give transitions an `update` effect for their input fields.
+
+### 3. MEDIUM. Quantities and amounts are mapped by kind only: unit and currency are ignored
+`automation-rule.ts:328-341` (`accepts`, `NUMERIC_WIDENING`) and :579-586.
+Scenario: the triggering record's "Labour (hours)" quantity is mapped into an operation input counted in minutes; or a CAD money field into a USD amount input; or a bare decimal into a money or quantity input. All compile; the step runs; the operation stores 1.5 min for 1.5 h. Document generation refuses exactly these pairs (`canonical-model/src/document-generation.ts` `copyProblem` / `amountProblem`: "counted in different units", currency must travel with the amount, fewer decimals).
+Fix expected: carry `scale`, `baseUnit` and currency (fixed code or stored-currency field) on catalog field and input descriptors, and apply the same pair rules as docgen (reuse `documentGenerationCopyProblem` or extract its core). Drop `decimal -> money` and `decimal -> quantity` widening unless the target is unit-less. A number literal for a decimal/money/quantity input should be a decimal STRING in the schema (`value: 0.1` as a JS number is not exact). Add refusal cases to "compile refuses...".
+
+### 4. MEDIUM. "Start another rule" can be lost, and its refusal leaves no trace
+`automation-rule-runner.ts:355, 377, 484-491`.
+- Started occurrences are held in a local array and delivered after the loop (:377). A crash, or a rethrown error from a later step, between the committing unit and :377 drops them; the parent run later completes (or already shows the step done) and the started rule never runs.
+- `await this.start(occurrence)` discards the result. A date rule (service role, `causedBy: null`) that starts another rule is accepted by the compiler, but the started rule must be `triggeringPerson` (compile refuses a service role on `ruleStarted`, :491-500), so at run time it is refused `no-triggering-person` and nobody is told; the parent shows COMPLETED.
+Fix expected: (a) persist the started occurrence in the same unit as the step that starts it (an outbox row / a child run row in status RUNNING, keyed `(ruleId, parentRunId:stepId)`), and drive it from there; (b) refuse at compile time a `startRule` from a date rule into a rule that cannot run without a person, or define that a started rule inherits the starter's principal (then store `principalId` on the occurrence, never re-resolve); (c) audit a refused start on the triggering record and fail the parent step.
+
+### 5. MEDIUM. Step inputs come from a snapshot taken when the trigger fired, even after a wait
+`automation-rule-runner.ts:89-90, 501-506, 531-534`: `occurrence.record` is stored on the run and reused for every later step, including steps that run days later after an approval or a retry.
+Scenario: "when a rental is approved: ask Manager to decide, then reserve Quantity". The clerk changes Quantity from 10 to 4 while the decision is pending. On approval the run reserves 10.
+Fix expected: re-read the triggering record (through a port, as the run's principal) at the start of each unit, or pin the record revision on the occurrence and pass it as `expectedRevision` so the operation refuses a stale run. Note the catalog view has no `expectedRevision` input today; the gateway's record operations use one (see `expectedRevision` in `packages/runtime/src/semantic-operation-gateway.ts`; this review did not check which operation kinds require it), so F2 must decide where it comes from.
+
+### 6. LOW-MEDIUM. "One run per (rule, occurrence)" depends on an unstated uniqueness guarantee
+`:257-275` is check-then-insert inside `ports.unit`. The port contract (:148-167) does not say `saveRun` must fail on a second (ruleId, eventId). Two concurrent deliveries both see no run and both start. Step keys dedupe the operations, but two runs, two audit trails and two pending decisions exist, and each can be decided separately.
+Fix expected: state in the `AutomationUnit` contract that (ruleId, eventId) is unique and `saveRun` of a new run must raise on conflict; make `start` treat the conflict as `alreadyRan`; give the in-memory port the same behaviour and a concurrent-delivery test.
+
+### 7. LOW. Decision checks happen outside the deciding unit
+`:306-323`: the run, its status and `holdsRole` are read before the unit; the unit then saves `{...run}` from the stale read. With the pending-decision guard (:326) a double decision is refused, but a role revoked between the check and the write still decides. Move the run read and the role check inside the unit.
+
+### 8. LOW. Refused starts are not audited
+`:238-255`: `unknown-rule`, `record-type-mismatch`, `service-role-unassigned`, `service-role-for-a-person`, `no-triggering-person` return a value and write nothing. Claim 9 ("every ... refusal ... is an audit entry on the triggering record") is not true for them. A date rule whose service role was never assigned silently never runs. Write one audit entry (deduplicated per rule+event) for a refused start.
+
+## Announce-themselves issues (one line each)
+
+- `retry` on a run whose rule changed throws "the rule changed since this run started": the run is stuck FAILED with no way to finish or cancel it.
+- A null trigger field mapped to an OPTIONAL input fails the step (`no-value-for-...`, :504) instead of omitting the input.
+- A text literal is accepted for a date, choice or record ID input and only checked when the step runs (:351-353); the record says so.
+- Step-by-step rule declined at a later approval keeps every earlier step's effect; the preview sentence should say so.
+- The triggering person may be the one who decides their own approval if they hold the role; no independence rule exists (see rulings).
+- `engineFactChanged` (the fifth existing trigger member) is not in `AutomationTriggerSchema`; the record's "five existing members reused" counts `fieldChanged`/`ruleStarted` instead.
+
+## Controls
+
+Read against the fake ports in `test/unit/automation-rules.test.ts:410-480` (a `structuredClone` draft per unit, discarded on throw; `dispatch` keeps receipts by idempotency key and does NOT check permission; `saveRun` does not enforce one run per rule+event). Each mutation removes the line it names and the named assertion goes red, so all four are genuine for the RUNNER'S control flow. None is evidence about PostgreSQL.
+- `automation-step-without-actor-permission`: genuine. The fake dispatch has no permission check, so the red comes from the runner's own check at :500, as claimed. The gateway re-authorizing `principalId` at dispatch is unproven.
+- `automation-date-trigger-twice`: genuine but narrow. With the lookup removed, the fake's receipt store still stops a second apply (`applied.length` stays 1); the red comes only from `second.status !== 'alreadyRan'` and the duplicate run. Sequential redelivery only; nothing covers concurrent delivery (defect 6), and the control stays green while defect 1 loses the run.
+- `automation-atomic-partial-result`: genuine for "one unit per atomic rule". Whether a real dispatch can share the runner's transaction was not checked by this review and is not proven by the packet; F2 needs its own PostgreSQL control for the partial-result claim.
+- `automation-rule-loop-accepted`: genuine for transition/create/update loops; blind to defect 2.
+
+## Scope versus the brief (the status line overstates)
+
+The brief asked for a rule "configurable by the owner" in Customize, draftable by AI through the same path, proven with two owner-built apps. Delivered: schema, compiler, runner and catalog reader, proven on two hand-written catalogs with fake ports. Not delivered (listed as F1-F5 in the record): persistence as a release member, Customize kind/apply/render/form, AI drafter registration, PostgreSQL ports, trigger feeds, decision inbox. Line 3 should read as a partial build, e.g. `Status: BUILT (rule shape, compiler and runner over ports; not yet reachable from Customize or PostgreSQL — F1-F5)`. Generic: yes in shape (operations chosen by published ID, no industry vocabulary); not yet usable by any owner.
+No migration, reader rung, grant, SECURITY DEFINER or search_path line in this diff. No existing test, control or limit was changed.
