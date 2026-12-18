@@ -166,7 +166,11 @@ test('an empty optional input gives the block null and its declared answer; an e
     ...PRICE,
     examples: [PRICE.examples[1]],
   });
-  assert.equal(withoutNull.success, false);
+  assert.equal(
+    withoutNull.success,
+    false,
+    'an optional input without a null example was accepted',
+  );
   assert.match(
     String(withoutNull.error?.issues[0]?.message),
     /discount is optional, so an example must show what the calculation gives when it is empty/u,
