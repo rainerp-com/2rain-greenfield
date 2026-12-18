@@ -2742,7 +2742,13 @@ function documentGenerationSentence(
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
     );
   return (
-    `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} linked back to it${backLinkNote}` +
+    `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${
+      // DOCUMENT-FROM-SOURCE-1: a built-in target has no link back; the
+      // press keeps what it raised from what, and the record is a draft.
+      target.backLinkRelationId
+        ? `${entity(target.entityId)} linked back to it${backLinkNote}`
+        : `draft ${entity(target.entityId)}, which then goes through its own review and approval`
+    }` +
     (copies.length ? `, copying ${and(copies)}` : '') +
     (target.lines
       ? `, and up to 100 ${lineTable(target.lines.fromRelationId)} lines${

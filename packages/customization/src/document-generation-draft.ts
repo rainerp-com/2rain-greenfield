@@ -555,7 +555,7 @@ export function draftDocumentGeneration(
       if (!into)
         throw new Error(
           lines.short
-            ? `Choose where the difference goes on the ${lines.toLabel} line: ${lines.short.map((i) => i.label).join(', ')}.`
+            ? `Choose where the difference goes on each ${lines.toLabel}: ${lines.short.map((i) => i.label).join(', ')}.`
             : `${lines.fromLabel} has no two numbers to compare; copy every line.`,
         );
       const number = (x: string) => into.numbers.some((n) => n.id === x);
@@ -565,7 +565,7 @@ export function draftDocumentGeneration(
         only.needed === only.have
       )
         throw new Error(
-          `Choose two different numbers of the ${lines.fromLabel} line, what it needs and what it has, from: ${into.numbers.map((n) => n.label).join(', ')}.`,
+          `Choose two different numbers of each ${lines.fromLabel} line, what it needs and what it has, from: ${into.numbers.map((n) => n.label).join(', ')}.`,
         );
     }
     // The difference is a copy of what a line needs into its field, so the
