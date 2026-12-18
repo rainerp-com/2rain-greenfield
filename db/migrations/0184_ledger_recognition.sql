@@ -30,8 +30,8 @@
 --    writer's exact mirror of the run's entry, dated the business day, and
 --    one opposite posting per row, so the rows can be run again.
 -- The writer (0155) is not edited: closed books, books start, accounts and
--- balance all refuse there. A recognition entry is dated by an instant at
--- noon of its day in the company calendar, checked to fall on that day.
+-- balance all refuse there. A recognition entry is dated by an instant the
+-- company business-day resolver itself places on the run day.
 -- Pre-tenant (ADR-0066): new tables only; no existing row changes.
 
 -- Half-to-even rounding of a non-negative fraction (recognition.ts).
@@ -49,12 +49,14 @@ LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog, pg_temp AS $$
 -- issue day when that is later.
 CREATE FUNCTION north_star_internal.ledger_recognition_periods(amount bigint, start date, periods integer, issue_day date)
 RETURNS jsonb LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog, pg_temp AS $$
-  SELECT jsonb_agg(jsonb_build_object('index', k, 'month', to_char(m, 'YYYY-MM-DD'),
-      'date', to_char(greatest((m + interval '1 month' - interval '1 day')::date, issue_day), 'YYYY-MM-DD'),
+  SELECT jsonb_agg(jsonb_build_object('index', k, 'month', to_char(month_start, 'YYYY-MM-DD'),
+      'date', to_char(greatest(next_start - 1, issue_day), 'YYYY-MM-DD'),
       'amount', (north_star_internal.ledger_round_half_even(amount::numeric * k, periods)
         - north_star_internal.ledger_round_half_even(amount::numeric * (k - 1), periods))::bigint::text) ORDER BY k)
   FROM generate_series(1, periods) k
-  CROSS JOIN LATERAL (SELECT (date_trunc('month', start) + make_interval(months => k - 1))::date AS m) month $$;
+  CROSS JOIN LATERAL (SELECT extract(year FROM start)::integer * 12 + extract(month FROM start)::integer - 2 + k AS n) i
+  CROSS JOIN LATERAL (SELECT make_date(i.n / 12, i.n % 12 + 1, 1) AS month_start,
+    make_date((i.n + 1) / 12, (i.n + 1) % 12 + 1, 1) AS next_start) bounds $$;
 
 -- 1. Facts: each line's recognition dates, only for a rule that declares them.
 ALTER FUNCTION north_star_internal.open_item_post_facts(jsonb,jsonb,uuid,uuid) RENAME TO open_item_post_claim_facts;
@@ -95,12 +97,12 @@ DECLARE minor smallint; day date := north_star_internal.ledger_civil_date(facts-
       IF d->>'end' IS NOT NULL OR d->>'periods' IS NOT NULL THEN
         RAISE EXCEPTION 'recognition.lineIncomplete: %', d->>'lineId'; END IF;
       CONTINUE; END IF;
-    start := d->>'start';
+    start := north_star_internal.ledger_civil_date(d->>'start');
     IF d->>'periods' IS NOT NULL THEN
       IF d->>'periods' !~ '^[0-9]{1,3}$' THEN RAISE EXCEPTION 'recognition.periodsInvalid: %', d->>'lineId'; END IF;
       periods := (d->>'periods')::integer;
     ELSIF d->>'end' IS NOT NULL THEN
-      finish := d->>'end';
+      finish := north_star_internal.ledger_civil_date(d->>'end');
       IF finish < start THEN RAISE EXCEPTION 'recognition.endBeforeStart: %', d->>'lineId'; END IF;
       periods := (extract(year FROM finish)::integer - extract(year FROM start)::integer) * 12
         + extract(month FROM finish)::integer - extract(month FROM start)::integer + 1;
@@ -373,7 +375,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       role_id, currency_code, issue_entry_id, deferred_account_id, period_index, period_count, period_month,
       accounting_date, amount_minor, line_total_minor)
     SELECT t, e, d.company_id, item->>'entityId', item_id, (s->>'lineId')::uuid, s->>'roleId', d.currency_code, d.entry_id,
-      account, (p->>'index')::integer, jsonb_array_length(s->'periods'), (p->>'month')::date, (p->>'date')::date,
+      account, (p->>'index')::integer, jsonb_array_length(s->'periods'), north_star_internal.ledger_civil_date(p->>'month'), north_star_internal.ledger_civil_date(p->>'date'),
       (p->>'amount')::bigint, (s->>'amount')::bigint
     FROM jsonb_array_elements(schedule) s CROSS JOIN LATERAL jsonb_array_elements(s->'periods') p
     ORDER BY s->>'lineId', (p->>'index')::integer; END $$;
@@ -448,9 +450,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'deferredAccountId', d.deferred_account_id, 'revenueAccountId', d.revenue_account_id, 'sequence', d.sequence)
       ORDER BY d.schedule_id), '[]')
     INTO due_rows FROM north_star_internal.ledger_recognition_due(company, currency, day) d;
-  SELECT min((r->>'date')::date) INTO earlier FROM jsonb_array_elements(due_rows) r
-    WHERE (r->>'effect')::int = 1 AND (r->>'date')::date < date_trunc('month', day)::date
-      AND (period.closed_through IS NULL OR (r->>'date')::date > period.closed_through);
+  SELECT min(north_star_internal.ledger_civil_date(r->>'date')) INTO earlier FROM jsonb_array_elements(due_rows) r
+    WHERE (r->>'effect')::int = 1
+      AND north_star_internal.ledger_civil_date(r->>'date') < make_date(extract(year FROM day)::integer, extract(month FROM day)::integer, 1)
+      AND (period.closed_through IS NULL OR north_star_internal.ledger_civil_date(r->>'date') > period.closed_through);
   SELECT coalesce(jsonb_agg(jsonb_build_object('accountId', x.account_id, 'roleId', a.kind_role_id,
       'side', x.side, 'amount', x.amount::text) ORDER BY x.side DESC, x.account_id), '[]')
     INTO legs FROM (
@@ -467,18 +470,23 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'earlierOpen', to_char(earlier, 'YYYY-MM-DD'), 'closedThrough', to_char(period.closed_through, 'YYYY-MM-DD')); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.ledger_recognition_plan(uuid,text,date) FROM PUBLIC, north_star_runtime, north_star_module_runtime;
 
--- The instant the writer dates a recognition entry by: noon of the day in the
--- company calendar, refused unless it falls on that business day.
+-- An instant written as the writer's date basis wants it, in UTC.
+CREATE FUNCTION north_star_internal.ledger_recognition_utc(instant timestamptz) RETURNS text
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp SET TimeZone TO 'UTC' AS $$
+  SELECT to_char(instant, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') $$;
+REVOKE ALL ON FUNCTION north_star_internal.ledger_recognition_utc(timestamptz) FROM PUBLIC, north_star_runtime, north_star_module_runtime;
+
+-- The instant the writer dates a recognition entry by, chosen by the company
+-- business-day resolver alone (no zone arithmetic here): of the whole hours
+-- from noon UTC the day before to noon UTC the day after, those the resolver
+-- puts on `day`, the middle one. None: refused.
 CREATE FUNCTION north_star_internal.ledger_recognition_instant(company uuid, day date) RETURNS text
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE cal record; instant timestamptz; BEGIN
-  SELECT * INTO cal FROM north_star_internal.calendar_for_civil_day(north_star_internal.trusted_tenant_id(),
-    north_star_internal.trusted_environment_id(), company, day);
-  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.calendarUnavailable'; END IF;
-  instant := ((day + cal.boundary) AT TIME ZONE cal.zone) + interval '12 hours';
-  IF north_star_internal.ledger_business_day(company, instant) IS DISTINCT FROM day THEN
-    RAISE EXCEPTION 'recognition.dateUnavailable'; END IF;
-  RETURN to_char(instant AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'); END $$;
+DECLARE base double precision := (day - make_date(1970, 1, 1)) * 86400.0; hours integer[]; BEGIN
+  SELECT array_agg(h ORDER BY h) INTO hours FROM generate_series(-12, 36) h
+    WHERE north_star_internal.ledger_business_day(company, to_timestamp(base + h * 3600.0)) = day;
+  IF hours IS NULL THEN RAISE EXCEPTION 'recognition.dateUnavailable'; END IF;
+  RETURN north_star_internal.ledger_recognition_utc(to_timestamp(base + hours[(cardinality(hours) + 1) / 2] * 3600.0)); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.ledger_recognition_instant(uuid,date) FROM PUBLIC, north_star_runtime, north_star_module_runtime;
 
 -- The review: read-only, under the same permission as the run.
@@ -597,7 +605,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         WHERE (p.tenant_id, p.environment_id, p.company_id, p.run_id) = (t, e, company, original.run_id))
     ORDER BY s.schedule_id FOR UPDATE;
   entry := north_star_internal.ledger_write_entry(released, company, 'posting',
-    jsonb_build_object('instant', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')),
+    jsonb_build_object('instant', north_star_internal.ledger_recognition_utc(clock_timestamp())),
     original.currency_code, NULL,
     jsonb_build_object('sourceTypeId', 'northstar.ledger:source.recognition_run', 'recordId', run,
       'sourceHeaderRevision', 1, 'sourceLineSetVersion', 0, 'ruleId', 'northstar.ledger:rule.recognition_straight_line',
