@@ -1,7 +1,15 @@
 import { createHash } from 'node:crypto';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -17,8 +25,8 @@ import { postgresTestImage, type EphemeralPostgres } from './postgres.js';
  * anything of its own. A snapshot captures the database right after the first
  * install (`pg_dumpall --globals-only` plus `pg_dump -Fc`) under a key that
  * hashes every input that can change the result: each migration, every
- * product source file, the compiled application, the caller's options, the
- * PostgreSQL image and this format. A later test restores the snapshot into
+ * product source file, every test helper, the lockfile, the compiled
+ * application, the caller's options, the PostgreSQL image and this format. A later test restores the snapshot into
  * its OWN fresh container and reopens the runtime, which finds the release
  * already installed (0.3 s instead of the install).
  *
@@ -34,13 +42,18 @@ export const SNAPSHOT_FORMAT = 'north-star-db-snapshot/v1';
 const execFileAsync = promisify(execFile);
 
 /** Product inputs: anything that can change what an install writes. */
+// The fixtures' own install options live in test/helpers, so any helper edit
+// is a miss: conservative, never stale.
 const INPUT_ROOTS = [
   'db/migrations/',
   'packages/',
   'apps/api/src/',
   'apps/web/release/',
+  'apps/web/scripts/',
+  'test/helpers/',
+  'pnpm-lock.yaml',
 ];
-const INPUT_FILE = /\.(?:[cm]?[jt]s|sql|json)$/u;
+const INPUT_FILE = /\.(?:[cm]?[jt]s|sql|json|ya?ml)$/u;
 
 let inputDigest: string | undefined;
 function productInputDigest(): string {
@@ -246,6 +259,22 @@ export async function installedSnapshot(
       } finally {
         await rm(staging, { recursive: true, force: true });
       }
+      await pruneSnapshots();
     },
   };
+}
+
+/** Every source edit mints a new key (~15 MB); a lane keeps the newest few. */
+export const SNAPSHOTS_KEPT = 12;
+async function pruneSnapshots(): Promise<void> {
+  const root = snapshotDirectory();
+  const entries = [];
+  for (const name of await readdir(root).catch(() => [])) {
+    if (!/^[0-9a-f]{64}$/u.test(name)) continue;
+    const info = await stat(join(root, name)).catch(() => undefined);
+    if (info?.isDirectory()) entries.push({ name, time: info.mtimeMs });
+  }
+  entries.sort((left, right) => right.time - left.time);
+  for (const { name } of entries.slice(SNAPSHOTS_KEPT))
+    await rm(join(root, name), { recursive: true, force: true });
 }

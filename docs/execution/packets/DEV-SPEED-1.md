@@ -13,7 +13,7 @@ Branch `packet/DEV-SPEED-1` from `claude/batch-240` at `3071170a5`. Test helpers
 ## Claims
 1. A restored snapshot equals the captured install: every role, membership and role setting (`pg_dumpall --globals-only`), every row of every table, and the schema up to PostgreSQL re-deparsing nested AND/OR in 8 CHECK/WHEN lines; reopening it adds no row and returns the captured identity.
 2. Isolation is unchanged: each test still runs in its own container; the snapshot is read-only bytes restored into it. A miss installs for real, so each CI job still executes the install once.
-3. The key hashes every migration, every `packages/`, `apps/api/src/`, `apps/web/release/` source or JSON file (working tree, untracked included), the compiled application and caller inputs, the PostgreSQL image and the format; a different input never restores another install. `NORTH_STAR_DB_SNAPSHOTS=off` restores the old path.
+3. The key hashes every migration, every source, JSON or YAML file under `packages/`, `apps/api/src/`, `apps/web/release/`, `apps/web/scripts/`, `test/helpers/` and the lockfile (working tree, untracked included), the compiled application and caller inputs, the PostgreSQL image and the format; a different input never restores another install. `NORTH_STAR_DB_SNAPSHOTS=off` restores the old path; a lane keeps the newest 12 snapshots.
 4. Same outcomes: every file run both ways passed the same tests (table below).
 5. The selector answers "all" for a deletion, rename, root manifest, lockfile, tsconfig, `.github/` change or any non-Markdown file no test reaches.
 
