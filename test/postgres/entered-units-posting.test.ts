@@ -1,4 +1,4 @@
-// postgres-suite: postgres-42 (estimate 300 s)
+// postgres-suite: postgres-102 (estimate 210 s)
 /**
  * INVENTORY-FOR-CUSTOM-APPS-2: entered units end to end. A priced receipt
  * drafted by the Builder form (its own "Entered unit cost" field, not a
@@ -29,6 +29,9 @@ import {
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/inventory-posting-capability-executor.js';
+import { LINE_STOCK_DRAFT_FACTORY } from '../../packages/postgres-provider/src/line-stock-draft.js';
+import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { startRuntime } from '../helpers/customization-fixture.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
@@ -114,6 +117,11 @@ async function withWorld(
       const databaseUrl = `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`;
       const runtime = await startRuntime(databaseUrl, tenantSlug, {
         compiledApplication,
+        capabilityOperationExecutorFactories: [
+          INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
+          RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+          LINE_STOCK_DRAFT_FACTORY,
+        ],
       });
       try {
         await body(await setup(runtime, pool, String(connection.database)));
@@ -463,32 +471,33 @@ test(
       await w.invoke('custom_shipment_lines_stock_draft_take', {
         recordId: shipment,
       });
-      const table = (local: string) =>
-        'north_star_module."' +
-        physicalNameFor('table', ns + 'entity.custom_' + local) +
-        '"';
-      const column = (local: string) =>
-        '"' + physicalNameFor('column', field(local)) + '"';
-      const slips = (
-        await w.pool.query(
-          `SELECT record_id::text AS id FROM ${table('shipment_lines_stock_slip')}`,
-        )
-      ).rows;
-      assert.equal(slips.length, 1, 'Take did not prepare one slip');
+      const slips = await w.world.list(
+        ns + 'query.custom_shipment_lines_stock_slip_list',
+      );
+      assert.equal(
+        slips.length,
+        1,
+        'Take did not prepare one slip: ' +
+          JSON.stringify(slips).slice(0, 2000),
+      );
+      const slipLines = await w.world.list(
+        ns + 'query.custom_shipment_lines_stock_slip_lines_list',
+      );
       assert.deepEqual(
-        (
-          await w.pool.query(
-            `SELECT trim_scale(${column('shipment_lines_stock_slip_lines_quantity')})::text AS quantity,
-              ${column('shipment_lines_stock_slip_lines_unit')} AS unit
-             FROM ${table('shipment_lines_stock_slip_lines')}`,
-          )
-        ).rows,
-        [{ quantity: '8', unit: 'EA' }],
+        slipLines.map((row) => ({
+          quantity:
+            row.values[field('shipment_lines_stock_slip_lines_quantity')],
+          unit: row.values[field('shipment_lines_stock_slip_lines_unit')],
+        })),
+        [{ quantity: '8.000000000', unit: 'EA' }],
         'the slip did not copy the converted quantity',
       );
-      await w.confirm('custom_shipment_lines_stock_slip_take', slips[0].id);
+      await w.confirm(
+        'custom_shipment_lines_stock_slip_take',
+        slips[0]!.recordId,
+      );
       assert.deepEqual(
-        (await w.movements(slips[0].id)).map((m) => ({
+        (await w.movements(slips[0]!.recordId)).map((m) => ({
           effect: m.effect,
           unit: m.unit,
           quantity: m.quantity,

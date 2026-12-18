@@ -55,7 +55,9 @@ export function startRuntime(
   slug: string,
   inputs: Pick<
     Parameters<typeof createComposedApplicationRuntime>[0],
-    'compiledApplication' | 'customization'
+    | 'compiledApplication'
+    | 'customization'
+    | 'capabilityOperationExecutorFactories'
   > = { compiledApplication },
 ) {
   return createComposedApplicationRuntime({
