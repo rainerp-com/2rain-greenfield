@@ -234,6 +234,7 @@ export const reachabilityProducers = [
     'test/unit/recognition.test.ts',
     'test/unit/bank-receipt-selection.test.ts',
     'test/unit/bank-statement-csv.test.ts',
+    'test/unit/builtin-links-2.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
@@ -408,6 +409,7 @@ export const reachabilityProducers = [
   // batch-244: owner-activation recovery and built-in links, after fix-243's 122-131.
   postgresSuiteProducer('postgres-132', 'postgres', 'test:postgres:132'),
   postgresSuiteProducer('postgres-133', 'postgres', 'test:postgres:133'),
+  postgresSuiteProducer('postgres-134', 'postgres', 'test:postgres:134'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

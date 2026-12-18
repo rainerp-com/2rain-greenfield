@@ -5,6 +5,8 @@ import {
   documentGenerationCopyProblem,
   documentGenerationCurrencyCopy,
   documentGenerationUnfilled,
+  builtInGenerationSource,
+  generationSourceOf,
   generationTargetOf,
   normalizeApplicationPackage,
   VersionedNormalizedApplicationPackageSchema,
@@ -353,6 +355,67 @@ export function documentGenerationTargets(
     const initial = targetOf(machine?.initialState);
     return machineStates(entityId).filter((s) => s.id !== initial);
   };
+  /**
+   * BUILTIN-LINKS-2 (review S1): from a built-in source only the line copies
+   * that keep a quantity's unit, as the binder (`docgenLineUnit`) requires:
+   * the item into the item, the unit into the unit, the declared quantity
+   * only into the declared quantity; a line table whose quantity cannot keep
+   * its unit is not offered.
+   */
+  const keepUnits = (
+    sourceId: string,
+    admission: NonNullable<ReturnType<typeof generationTargetOf>>,
+    tables: ReturnType<typeof lineTablesFor>,
+  ): ReturnType<typeof lineTablesFor> => {
+    if (!builtInGenerationSource(def, sourceId)) return tables;
+    const declared = generationSourceOf(def, sourceId)?.lines;
+    const t = admission.lines?.quantity;
+    return tables.flatMap((table) => {
+      if (declared?.relation !== table.from) return [];
+      const s = declared.quantity;
+      if (!t) return [table];
+      if (
+        'itemBaseUnitFieldId' in s.unit &&
+        ('fieldId' in t.unit ||
+          s.unit.itemBaseUnitFieldId !== t.unit.itemBaseUnitFieldId)
+      )
+        return [];
+      const pin = new Map<string, string>([
+        [t.itemFieldId, s.itemFieldId],
+        [t.fieldId, s.fieldId],
+        ...('fieldId' in s.unit && 'fieldId' in t.unit
+          ? [[t.unit.fieldId, s.unit.fieldId] as const]
+          : []),
+      ]);
+      const copies = table.copies
+        .map((c) => ({
+          ...c,
+          from: c.from.filter((f) =>
+            pin.has(c.to)
+              ? f.id === pin.get(c.to)
+              : f.id !== s.fieldId && f.id !== s.itemFieldId,
+          ),
+        }))
+        .filter((c) => c.from.length > 0);
+      if (
+        table.copies.some(
+          (c) => c.required && !copies.some((k) => k.to === c.to),
+        )
+      )
+        return [];
+      // The shortfall copies a difference of two numbers, neither of which
+      // is known to be counted in the line's unit: not offered here.
+      return [
+        {
+          from: table.from,
+          fromLabel: table.fromLabel,
+          to: table.to,
+          toLabel: table.toLabel,
+          copies,
+        },
+      ];
+    });
+  };
   /** DOCUMENT-FROM-SOURCE-1: a built-in document its module admits. */
   const builtInTarget = (
     sourceId: string,
@@ -367,12 +430,16 @@ export function documentGenerationTargets(
     );
     if (!header) return undefined;
     const lineTables = admission.lines
-      ? lineTablesFor(
+      ? keepUnits(
           sourceId,
-          lineTablesOf(entityId).filter(
-            (r) => r.relationId === admission.lines!.relation,
+          admission,
+          lineTablesFor(
+            sourceId,
+            lineTablesOf(entityId).filter(
+              (r) => r.relationId === admission.lines!.relation,
+            ),
+            new Set(admission.lines.fields),
           ),
-          new Set(admission.lines.fields),
         )
       : [];
     const target: DocumentGenerationTarget = {
@@ -406,7 +473,12 @@ export function documentGenerationTargets(
   // itself is the way back); the binder then asks for a gate that excludes
   // the state a new record starts in, which the first trial below omits, so
   // the pair is tried with every state but that one.
-  for (const sourceId of headers)
+  // BUILTIN-LINKS-2: a built-in company document (the sales order) may be
+  // the source too, by the binder's own shape rule.
+  const builtInSources = [...entities.keys()].filter((entityId) =>
+    builtInGenerationSource(def, entityId),
+  );
+  for (const sourceId of [...headers, ...builtInSources])
     for (const entityId of [...headers, ...admitted.keys()]) {
       const admission = admitted.get(entityId);
       if (admission) {

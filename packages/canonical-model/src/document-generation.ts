@@ -11,6 +11,7 @@ import type {
 } from './document-generation-schema.js';
 import { canonicalize } from './canonicalize.js';
 import { TAX_CODE_PATTERN } from './document-tax.js';
+import { CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS } from './layout.js';
 import { bindOpenItems, isOpenItemIssue } from './open-item.js';
 import {
   PRICED_LINES_NOT_SUPPLIED,
@@ -67,6 +68,13 @@ export const DOCGEN_BUILT_IN_SURFACE_READER = 110;
  * `lines.shortfall`): a runtime that would copy every line refuses it.
  */
 export const DOCGEN_SHORTFALL_SURFACE_READER = 115;
+/**
+ * Surface manifest reader rung of a release declaring a Raise whose press
+ * checks each copied line's unit against its item's own unit
+ * (BUILTIN-LINKS-2, `lines.unit`): a runtime that would copy the bare
+ * number refuses it.
+ */
+export const DOCGEN_LINE_UNIT_SURFACE_READER = 116;
 /** Most records one per-line press raises (design note §Cap, am. 5). */
 export const DOCGEN_PER_LINE_CAP = 25;
 /** Most header cells one supplied row may be fenced on (0159 header_fence). */
@@ -484,7 +492,11 @@ export function generationTargetOf(
   | {
       readonly fields: readonly string[];
       readonly lines?:
-        | { readonly relation: string; readonly fields: readonly string[] }
+        | {
+            readonly relation: string;
+            readonly fields: readonly string[];
+            readonly quantity?: LineQuantity | undefined;
+          }
         | undefined;
       readonly stamp?: readonly string[] | undefined;
     }
@@ -509,6 +521,187 @@ export function docgenLineNumberFieldId(lineEntityId: string): string {
  * The refusal, in a plain sentence, of one declared generation; null when it
  * binds.
  */
+/**
+ * BUILTIN-LINKS-2: a built-in header that may be the SOURCE of a Raise. By
+ * shape: a first-party type Customize already extends, not a line, read in
+ * exactly one company by its own get. The press reads it in its stored
+ * company exactly as it reads an owner record (the docgen executor), so the
+ * module's own definition is untouched. Today: the sales and purchase order.
+ */
+export function builtInGenerationSource(
+  def: VersionedNormalizedApplicationPackage,
+  entityId: string,
+): boolean {
+  if (def.languageVersion !== 'v6') return false;
+  if (/:entity\.custom_/u.test(entityId)) return false;
+  const v6 = def as Def;
+  const local = entityId.slice(
+    entityId.indexOf(':entity.') + ':entity.'.length,
+  );
+  if (
+    !entityId.includes(':entity.') ||
+    !(CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS as readonly string[]).includes(
+      local,
+    )
+  )
+    return false;
+  const entity = v6.entities.find((e) => e.entityId === entityId);
+  if (!entity || !isActive(entity)) return false;
+  if (
+    v6.relations.some(
+      (r) =>
+        r.ownership === 'parentScopedChild' &&
+        r.sourceEntity.targetId === entityId &&
+        isActive(r),
+    )
+  )
+    return false;
+  const get = v6.queries.find(
+    (q) =>
+      q.queryId === entityId.replace(':entity.', ':query.') + '_get' &&
+      isActive(q),
+  ) as { legalEntityScope?: { cardinality?: string } } | undefined;
+  return get?.legalEntityScope?.cardinality === 'exactlyOne';
+}
+
+/** A line table's quantity, its item and its unit (a module declaration). */
+interface LineQuantity {
+  readonly fieldId: string;
+  readonly itemFieldId: string;
+  readonly unit:
+    { readonly fieldId: string } | { readonly itemBaseUnitFieldId: string };
+}
+
+/**
+ * BUILTIN-LINKS-2 (review S1): what a first-party module declares, on its
+ * own get, for its record type as the SOURCE of a Raise.
+ */
+export function generationSourceOf(
+  def: VersionedNormalizedApplicationPackage,
+  entityId: string,
+):
+  | {
+      readonly lines?:
+        | { readonly relation: string; readonly quantity: LineQuantity }
+        | undefined;
+    }
+  | undefined {
+  if (def.languageVersion !== 'v6') return undefined;
+  const get = (def as Def).queries.find(
+    (q) =>
+      q.queryId === entityId.replace(':entity.', ':query.') + '_get' &&
+      isActive(q),
+  );
+  return get && 'generationSource' in get ? get.generationSource : undefined;
+}
+
+type LineUnit = NonNullable<
+  NonNullable<
+    Extract<
+      DocumentGenerationDeclaration['target'],
+      { kind: 'create' }
+    >['lines']
+  >['unit']
+>;
+
+/**
+ * BUILTIN-LINKS-2 (review S1, owner ruling 1): a button never copies a line
+ * quantity without its unit. When a built-in source's lines are read, its
+ * module must declare how they are counted; a copied quantity carries its
+ * item and its unit into the target line's unit field, or, when the target
+ * line counts in the item's own unit, the press checks each line's unit
+ * against its item (`lines.unit`, derived here, never chosen by hand). A
+ * quantity copied anywhere else travels with its unit. Returns the unit
+ * check the declaration must carry, or a refusal in a plain sentence. Keyed
+ * on declarations, never on record type names.
+ */
+export function docgenLineUnit(
+  def: VersionedNormalizedApplicationPackage,
+  decl: DocumentGenerationDeclaration,
+): { readonly unit?: LineUnit } | string {
+  if (def.languageVersion !== 'v6' || decl.target.kind !== 'create') return {};
+  const v6 = def as Def;
+  const create = decl.target;
+  const labelOf = (id: string) =>
+    v6.fields.find((f) => f.fieldId === id)?.label ?? id;
+  const entityLabel = (id: string) =>
+    v6.entities.find((e) => e.entityId === id)?.label ?? id;
+  const lineEntity = (relationId: string) =>
+    v6.relations.find((r) => r.relationId === relationId)?.sourceEntity
+      .targetId ?? relationId;
+  const read = create.lines?.fromRelationId ?? create.perLine?.relationId;
+  const copies = create.lines ? lineCopies(create.lines) : create.header;
+  const declared = generationSourceOf(def, decl.sourceEntityId)?.lines;
+  let source: LineQuantity | undefined;
+  if (read && builtInGenerationSource(def, decl.sourceEntityId)) {
+    if (declared?.relation !== read)
+      return `${entityLabel(lineEntity(read))} rows cannot be read by a button: their module does not say how they are counted.`;
+    source = declared.quantity;
+  }
+  const admission = generationTargetOf(v6, create.entityId)?.lines;
+  const target =
+    create.lines && admission?.relation === create.lines.toRelationId
+      ? admission.quantity
+      : undefined;
+  const has = (from: string | null, to: string | null) =>
+    copies.some(
+      (p) => (from === null || p.from === from) && (to === null || p.to === to),
+    );
+  let unit: LineUnit | undefined;
+  if (source) {
+    const s = source;
+    const stray =
+      target &&
+      copies.find((p) => p.to === target.fieldId && p.from !== s.fieldId);
+    if (stray)
+      return `Only ${labelOf(s.fieldId)} can be copied into ${labelOf(target.fieldId)}: another number of the line is not known to be counted in its unit.`;
+    for (const copy of copies.filter((p) => p.from === s.fieldId)) {
+      if (!target || copy.to !== target.fieldId) {
+        // Copied into anything but a declared quantity: its unit travels.
+        const travels =
+          'fieldId' in s.unit
+            ? has(s.unit.fieldId, null)
+            : has(s.itemFieldId, null);
+        if (!travels)
+          return `Copy ${labelOf('fieldId' in s.unit ? s.unit.fieldId : s.itemFieldId)} beside ${labelOf(s.fieldId)}, so the number keeps its unit.`;
+        continue;
+      }
+      const t = target;
+      if (!has(s.itemFieldId, t.itemFieldId))
+        return `Copy ${labelOf(s.itemFieldId)} into ${labelOf(t.itemFieldId)} beside ${labelOf(s.fieldId)}, so the quantity keeps its item.`;
+      if ('fieldId' in s.unit && 'fieldId' in t.unit) {
+        if (!has(s.unit.fieldId, t.unit.fieldId))
+          return `Copy ${labelOf(s.unit.fieldId)} into ${labelOf(t.unit.fieldId)} beside ${labelOf(s.fieldId)}, so the quantity keeps its unit.`;
+      } else if ('fieldId' in s.unit && 'itemBaseUnitFieldId' in t.unit) {
+        const baseId = t.unit.itemBaseUnitFieldId;
+        const base = v6.fields.find((f) => f.fieldId === baseId && isActive(f));
+        if (!base)
+          return `${entityLabel(lineEntity(create.lines!.toRelationId))} counts in the item's own unit, which this release cannot read.`;
+        unit = {
+          fromFieldId: s.unit.fieldId,
+          itemFieldId: s.itemFieldId,
+          baseUnitFieldId: base.fieldId,
+        };
+      } else if ('itemBaseUnitFieldId' in s.unit && 'fieldId' in t.unit) {
+        return `${labelOf(t.unit.fieldId)} must be filled beside ${labelOf(t.fieldId)}, and ${entityLabel(lineEntity(read!))} rows hold no unit.`;
+      } else if (
+        'itemBaseUnitFieldId' in s.unit &&
+        'itemBaseUnitFieldId' in t.unit &&
+        s.unit.itemBaseUnitFieldId !== t.unit.itemBaseUnitFieldId
+      )
+        return `${labelOf(s.fieldId)} cannot be copied into ${labelOf(t.fieldId)}: they are counted in different units.`;
+    }
+  } else if (
+    target &&
+    'fieldId' in target.unit &&
+    has(null, target.fieldId) &&
+    !has(null, target.unit.fieldId)
+  )
+    // A number with no unit of its own is copied with the unit it means.
+    return `Fill ${labelOf(target.unit.fieldId)} beside ${labelOf(target.fieldId)}, so the quantity keeps its unit.`;
+  return unit ? { unit } : {};
+}
+
 export function documentGenerationProblem(
   def: VersionedNormalizedApplicationPackage,
   decl: DocumentGenerationDeclaration,
@@ -537,8 +730,17 @@ export function documentGenerationProblem(
       return `Choose a company-owned record type you built as the ${role}.`;
     return { entityId, label: entity.label };
   };
-  const source = header(decl.sourceEntityId, 'record to raise from');
+  // BUILTIN-LINKS-2: a built-in company document may be the source (a sales
+  // order raising a purchase order); it raises, it never bills.
+  const builtInSource = builtInGenerationSource(def, decl.sourceEntityId);
+  const source = header(
+    decl.sourceEntityId,
+    'record to raise from',
+    builtInSource,
+  );
   if (typeof source === 'string') return source;
+  if (builtInSource && decl.target.kind === 'bill')
+    return `${source.label} cannot bill onto an invoice from a button; choose a record to create.`;
   if (decl.target.kind === 'bill') {
     const problem = billProblem(v6, decl, decl.target, source);
     return problem ?? operationProblem(def, decl, source);
@@ -704,6 +906,14 @@ export function documentGenerationProblem(
     );
     if (problem) return problem;
   }
+  // BUILTIN-LINKS-2 (review S1): the line quantity keeps its unit.
+  const unitNeed = docgenLineUnit(def, decl);
+  if (typeof unitNeed === 'string') return unitNeed;
+  if (
+    canonicalize(unitNeed.unit ?? null) !==
+    canonicalize(create.lines?.unit ?? null)
+  )
+    return `${decl.label} must check each line's unit as ${target.label} declares.`;
   return operationProblem(def, decl, source);
 }
 

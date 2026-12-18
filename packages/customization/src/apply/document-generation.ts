@@ -14,6 +14,7 @@
  */
 import {
   DOCGEN_CAPABILITY,
+  docgenLineUnit,
   documentGenerationProblem,
   normalizeApplicationPackage,
   type DocumentGenerationDeclaration,
@@ -233,6 +234,23 @@ function buildGeneration(
     };
     // W4, door D2: the invoice's name and line number, as Billing relaxes them.
     relaxDraftedDocumentFields(work, target.document, bill.lineEntityId);
+  }
+  // BUILTIN-LINKS-2 (review S1): the unit check the press needs is derived
+  // from both modules' declarations, never chosen by hand (the binder
+  // compares it below).
+  if (declaration.target.kind === 'create' && declaration.target.lines) {
+    const need = docgenLineUnit(
+      work as unknown as VersionedNormalizedApplicationPackage,
+      declaration,
+    );
+    if (typeof need !== 'string' && need.unit)
+      declaration = {
+        ...declaration,
+        target: {
+          ...declaration.target,
+          lines: { ...declaration.target.lines, unit: need.unit },
+        },
+      };
   }
   ((work.documentGenerations ??= []) as Json[]).push(
     declaration as unknown as Json,
