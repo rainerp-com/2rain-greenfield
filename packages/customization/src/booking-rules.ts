@@ -291,14 +291,19 @@ export function bookingRuleTargets(source: Catalog) {
     const ops = operations.filter(
       ({ b }) => b.resourceEntity === resourceEntity,
     );
-    const current = ops.find(
+    // The rule's anchor is the operation carrying its status block, else
+    // (a plan alone) the Hold carrying the plan; the plan is read from a
+    // unit Hold either way (every unit Hold carries it).
+    const planned = ops.find(
       ({ b }) =>
-        b.resourceBlocks ||
-        (b.bindingVersion === 'booking.commitment/v1' && b.resourcePlan),
+        b.bindingVersion === 'booking.commitment/v1' &&
+        b.resourcePlan &&
+        !b.overbook,
     );
+    const current = ops.find(({ b }) => b.resourceBlocks) ?? planned;
     const plan =
-      current?.b.bindingVersion === 'booking.commitment/v1'
-        ? current.b.resourcePlan
+      planned?.b.bindingVersion === 'booking.commitment/v1'
+        ? planned.b.resourcePlan
         : undefined;
     return [
       {
@@ -661,6 +666,63 @@ export function draftResourceBlock(
     choices: d.action === 'declare' ? choices : null,
   };
 }
+/**
+ * RESOURCE-ALLOCATION-1 (review fix): the "When is {resource} available?"
+ * form. A resource's status block and its plan are one rule, so a new plan
+ * (or none) retires the current rule and declares it again in the same
+ * change, keeping the status block on its own anchor. `plan` undefined takes
+ * the plan off: the status block stays, or the rule is retired when there is
+ * none.
+ */
+export function draftResourcePlanChange(
+  offers: BookingRuleTargets,
+  resourceEntity: string,
+  plan: z.infer<typeof BookingResourcePlan> | undefined,
+): z.infer<typeof ResourceBlockPatch>[] {
+  const t = offers.blocks.find((b) => b.resourceEntity === resourceEntity);
+  if (!t) throw new Error('Choose an offered resource.');
+  const current = t.current as
+    | {
+        operationId: string;
+        predicate?: z.infer<typeof BookingResourceBlocks>;
+        plan?: z.infer<typeof BookingResourcePlan>;
+      }
+    | undefined;
+  if (!current && !plan)
+    throw new Error(`${t.label} has no availability rule to retire.`);
+  const declare = (targets: BookingRuleTargets) =>
+    draftResourceBlock(targets, {
+      kind: blockKind,
+      resourceBlock: {
+        action: 'declare',
+        resourceEntity,
+        ...(current?.predicate && {
+          fieldId: current.predicate.fieldId,
+          values: [...current.predicate.values],
+        }),
+        ...(plan && { plan }),
+      },
+    });
+  if (!current) return [declare(offers)];
+  const retired = draftResourceBlock(offers, {
+    kind: blockKind,
+    resourceBlock: { action: 'retire', resourceEntity },
+  });
+  if (!plan && !current.predicate) return [retired];
+  // The declaration again, as if the rule were already retired; the status
+  // block keeps the anchor it had.
+  const anchors = [
+    ...t.anchors.filter((a) => a.operationId === current.operationId),
+    ...t.anchors.filter((a) => a.operationId !== current.operationId),
+  ];
+  const free = {
+    ...offers,
+    blocks: offers.blocks.map((b) =>
+      b === t ? { ...b, current: undefined, anchors } : b,
+    ),
+  } as BookingRuleTargets;
+  return [retired, declare(free)];
+}
 export function draftResourceEligibility(
   offers: BookingRuleTargets,
   input: unknown,
@@ -730,7 +792,15 @@ export function applyBookingRule(
     revision(p.kind, p.targetId, p.choices) !== p.declarationRevision
   )
     return p.declarationRevision;
-  if (retired) return null;
+  if (retired) {
+    // RESOURCE-ALLOCATION-1 (review fix): a retired plan stamps nothing,
+    // but an Overbook action it minted is retired, never dropped: its
+    // operation and permission stay in the catalog with lifecycle 'retired'
+    // (a later plan with overbooking brings them back).
+    if (p.kind === blockKind && p.choices.plan?.overbook)
+      retireOverbookTwins(authored, p.targetId, p.choices.plan);
+    return null;
+  }
   const source = authored as unknown as Catalog;
   if (p.kind === blockKind) {
     // W3 (A11 iii): losing the anchor never frees a unit. On replay the only
@@ -812,9 +882,22 @@ function applyResourcePlan(
   resourceEntity: string,
   plan: z.infer<typeof BookingResourcePlan>,
 ): string | null {
-  const ops = authored.operations as Row[];
-  const permissions = authored.permissions as Row[];
-  const holds = ops.filter((op) => {
+  const holds = planHolds(authored, resourceEntity);
+  if (!holds.length) return resourceEntity;
+  for (const hold of holds) {
+    (hold.booking as Row).resourcePlan = JSON.parse(
+      JSON.stringify(plan),
+    ) as Row;
+    if (!plan.overbook) continue;
+    const problem = placeOverbookTwin(authored, hold, plan, 'active');
+    if (problem) return problem;
+  }
+  return null;
+}
+
+/** Every active unit Hold of the resource type (never an Overbook twin). */
+function planHolds(authored: Row, resourceEntity: string) {
+  return (authored.operations as Row[]).filter((op) => {
     const b = op.booking as Row | undefined;
     return (
       active(op) &&
@@ -825,44 +908,75 @@ function applyResourcePlan(
       b.overbook === undefined
     );
   });
-  if (!holds.length) return resourceEntity;
-  for (const hold of holds) {
-    (hold.booking as Row).resourcePlan = JSON.parse(
-      JSON.stringify(plan),
-    ) as Row;
-    if (!plan.overbook) continue;
-    const operationId = String(hold.operationId) + '_overbook';
-    const permissionId =
-      String(hold.operationId).replace(':operation.', ':permission.') +
-      '_overbook';
-    if (
-      ops.some((op) => op.operationId === operationId) ||
-      permissions.some((x) => x.permissionId === permissionId)
-    )
-      return operationId;
-    const write = permissions.find(
-      (x) => active(x) && x.permissionId === target(hold.permission),
-    );
-    if (!write) return target(hold.permission);
-    const role = String(hold.label ?? '').replace(/^Hold /u, '');
-    permissions.push({
-      ...write,
-      permissionId,
-      label: 'Overbook ' + role,
-    });
-    ops.push({
-      ...(JSON.parse(JSON.stringify(hold)) as Row),
-      operationId,
-      label: 'Overbook ' + role,
-      permission: { ...(hold.permission as Row), targetId: permissionId },
-      // A person confirms an overbooking (it exceeds the capacity).
-      confirmation: 'humanRequired',
-      booking: {
-        ...(JSON.parse(JSON.stringify(hold.booking)) as Row),
-        overbook: true,
-      },
-    });
-  }
+}
+
+/** The Overbook twins a retired plan minted, their operations written with
+ * lifecycle 'retired'. */
+function retireOverbookTwins(
+  authored: Row,
+  resourceEntity: string,
+  plan: z.infer<typeof BookingResourcePlan>,
+) {
+  for (const hold of planHolds(authored, resourceEntity))
+    placeOverbookTwin(authored, hold, plan, 'retired');
+}
+
+/**
+ * The Hold's Overbook twin and its permission. An active twin brings back a
+ * retired one in place (a plan retired, then declared again with
+ * overbooking); a retired twin is written only where none exists.
+ */
+function placeOverbookTwin(
+  authored: Row,
+  hold: Row,
+  plan: z.infer<typeof BookingResourcePlan>,
+  lifecycle: 'active' | 'retired',
+): string | null {
+  const ops = authored.operations as Row[];
+  const permissions = authored.permissions as Row[];
+  const operationId = String(hold.operationId) + '_overbook';
+  const permissionId =
+    String(hold.operationId).replace(':operation.', ':permission.') +
+    '_overbook';
+  const opIndex = ops.findIndex((op) => op.operationId === operationId);
+  const permissionIndex = permissions.findIndex(
+    (x) => x.permissionId === permissionId,
+  );
+  if (lifecycle === 'retired') {
+    if (opIndex >= 0 || permissionIndex >= 0) return null;
+  } else if (
+    (opIndex >= 0 && active(ops[opIndex]!)) ||
+    (permissionIndex >= 0 && opIndex < 0)
+  )
+    return operationId;
+  const write = permissions.find(
+    (x) => active(x) && x.permissionId === target(hold.permission),
+  );
+  if (!write) return lifecycle === 'retired' ? null : target(hold.permission);
+  const role = String(hold.label ?? '').replace(/^Hold /u, '');
+  // The permission stays active under a retired twin, as a retired booking
+  // set's roots keep theirs: a booking operation, retired too, names an
+  // active edit permission of its owner (bookingDeclarationProblem). No
+  // active operation uses it, and "every permission" never includes it.
+  const permission = { ...write, permissionId, label: 'Overbook ' + role };
+  const operation = {
+    ...(JSON.parse(JSON.stringify(hold)) as Row),
+    operationId,
+    label: 'Overbook ' + role,
+    permission: { ...(hold.permission as Row), targetId: permissionId },
+    // A person confirms an overbooking (it exceeds the capacity).
+    confirmation: 'humanRequired',
+    booking: {
+      ...(JSON.parse(JSON.stringify(hold.booking)) as Row),
+      resourcePlan: JSON.parse(JSON.stringify(plan)) as Row,
+      overbook: true,
+    },
+    ...(lifecycle === 'retired' ? { lifecycle } : {}),
+  };
+  if (permissionIndex >= 0) permissions[permissionIndex] = permission;
+  else permissions.push(permission);
+  if (opIndex >= 0) ops[opIndex] = operation;
+  else ops.push(operation);
   return null;
 }
 

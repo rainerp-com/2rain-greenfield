@@ -394,7 +394,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.bookingRules?.blocks.length
       ? [
-          'Resource block targets (fields block by status; a named resource can also carry a plan: working hours, days off from a listed record type, a capacity from a listed whole-number field, overbooking):',
+          'Resource block targets (fields block by status; a named resource can also carry a plan: working hours, days off from a listed record type, a capacity from a listed whole-number field, overbooking under its own Overbook permission, which no role holds, not even one with every permission, until the owner grants it by name):',
           ...targets.bookingRules.blocks.map((block) =>
             JSON.stringify({
               resourceEntity: block.resourceEntity,

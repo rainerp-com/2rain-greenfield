@@ -101,6 +101,28 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       sentence: (w) => `${w.unit} is not allowed for this ${w.owner}.`,
       returnsToEntry: true,
     },
+    // RESOURCE-ALLOCATION-1: a named resource's plan (working hours, days
+    // off, capacity) refuses the hours; the last two are an owner's fix.
+    'booking.outsideWorkingCalendar': {
+      sentence: (w) =>
+        `${w.unit} can be booked only inside its working hours, within one day; these hours run outside them. Choose other hours.`,
+      returnsToEntry: true,
+    },
+    'booking.resourceTimeOff': {
+      sentence: (w) =>
+        `${w.unit} has a day off during these hours. Choose another unit or other days.`,
+      returnsToEntry: true,
+    },
+    'booking.invalidResourcePlan': {
+      sentence: (w) =>
+        `The working hours, days off or capacity set for ${w.unit} no longer match its fields, so it cannot be booked. Ask whoever customizes this to correct them.`,
+      returnsToEntry: false,
+    },
+    'booking.invalidResourceTimeOff': {
+      sentence: () =>
+        'A day off of this resource ends before it starts; correct its dates.',
+      returnsToEntry: false,
+    },
     'booking.calendarChanged': {
       sentence: () =>
         'Those times do not fit the business calendar. Check Start and End.',

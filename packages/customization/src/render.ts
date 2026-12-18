@@ -290,7 +290,9 @@ export function renderReleaseDiff(input: {
         op.lifecycle === 'retired' ||
         (b?.bindingVersion !== 'booking.commitment/v1' &&
           b?.bindingVersion !== 'booking.fulfilment/v1') ||
-        b.kind !== 'unit'
+        b.kind !== 'unit' ||
+        // RESOURCE-ALLOCATION-1: an Overbook twin is the plan's (below).
+        b.overbook !== undefined
       )
         continue;
       const slotId = String(b.slotId);
@@ -770,6 +772,9 @@ export function renderReleaseDiff(input: {
     if (oldRules.get(key)?.terms !== rule.terms) lines.push(rule.added);
   for (const [key, rule] of oldRules)
     if (!newRules.has(key)) lines.push(rule.removed);
+  // RESOURCE-ALLOCATION-1 (review fix): working hours, days off, capacity
+  // and overbooking of a named resource, added, changed or retired.
+  lines.push(...resourcePlanChangeSentences(from, to));
   for (const tax of to.documentTaxes ?? []) {
     if (from.documentTaxes?.some((t) => t.entityId === tax.entityId)) continue;
     const name = (fieldId: string) => `“${fieldLabel(to, fieldId)}”`;
@@ -2808,4 +2813,182 @@ function lineFillChangeSentences(
     );
   }
   return out;
+}
+
+/**
+ * RESOURCE-ALLOCATION-1 (review fix): a named resource's plan in plain
+ * words, from labels (the approval preview and the "When is {resource}
+ * available?" form say the same sentences).
+ */
+export interface ResourcePlanWords {
+  readonly resource: string;
+  /** The record type that keeps days off and its two dates. */
+  readonly timeOff?: {
+    readonly entity: string;
+    readonly from: string;
+    readonly to: string;
+  };
+  readonly capacity?: string;
+}
+export interface ResourcePlanTerms {
+  readonly calendar?: {
+    readonly days: readonly number[];
+    readonly from: string;
+    readonly to: string;
+  };
+  readonly timeOff?: unknown;
+  readonly capacityFieldId?: string;
+  readonly overbook?: true;
+}
+const WEEKDAY_NAMES = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+function workingDays(days: readonly number[]): string {
+  const names = days.map((d) => WEEKDAY_NAMES[d - 1] ?? String(d));
+  if (days.length === 7) return 'every day';
+  if (
+    days.length >= 3 &&
+    days.every((d, i) => i === 0 || d === days[i - 1]! + 1)
+  )
+    return `${names[0]!} to ${names.at(-1)!}`;
+  return names.length === 1
+    ? names[0]!
+    : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
+}
+export function resourcePlanSentences(
+  plan: ResourcePlanTerms,
+  words: ResourcePlanWords,
+): string[] {
+  const lines: string[] = [];
+  if (plan.calendar) {
+    const c = plan.calendar;
+    lines.push(
+      `${words.resource} can be booked ${workingDays(c.days)}, ${c.from} to ${c.to === '24:00' ? 'midnight' : c.to} (business time zone); a booking that crosses closing time is refused.`,
+    );
+  }
+  if (plan.timeOff && words.timeOff)
+    lines.push(
+      `Days off are kept in “${words.timeOff.entity}”: from “${words.timeOff.from}” to “${words.timeOff.to}”, whole days; a booking on a day off is refused.`,
+    );
+  if (plan.capacityFieldId)
+    lines.push(
+      `Up to the number in “${words.capacity ?? plan.capacityFieldId}” at once (blank means one).`,
+    );
+  return lines;
+}
+/** The Overbook action a plan adds for one booking role. */
+export function overbookSentence(role: string): string {
+  return `Adds the action Overbook ${role} under its own permission, Overbook ${role}. No role holds it, not even roles with every permission, until it is granted by name.`;
+}
+export const RESOURCE_PLAN_KEEPS_BOOKINGS =
+  'Bookings already made keep their times; a booking changed or confirmed later is checked against the new plan.';
+
+/** The plan of each resource type in a definition: its unit Holds' roles. */
+function resourcePlans(definition: {
+  readonly operations?: readonly Json[] | undefined;
+}) {
+  const plans = new Map<string, { plan: ResourcePlanTerms; roles: string[] }>();
+  for (const op of definition.operations ?? []) {
+    const b = op.booking as Json | undefined;
+    if (
+      op.lifecycle === 'retired' ||
+      b?.bindingVersion !== 'booking.commitment/v1' ||
+      b.operation !== 'hold' ||
+      b.kind !== 'unit' ||
+      b.overbook !== undefined ||
+      !b.resourcePlan
+    )
+      continue;
+    const entity = String(b.resourceEntity);
+    const entry = plans.get(entity) ?? {
+      plan: b.resourcePlan as ResourcePlanTerms,
+      roles: [],
+    };
+    entry.roles.push(String(op.label ?? b.slotId).replace(/^Hold /u, ''));
+    plans.set(entity, entry);
+  }
+  return plans;
+}
+
+/** The approval preview's sentences for plans added, changed and retired. */
+export function resourcePlanChangeSentences(
+  from: DiffDefinition,
+  to: DiffDefinition,
+): string[] {
+  const label = (rows: readonly Json[] | undefined, key: string, id: string) =>
+    String(rows?.find((row) => row[key] === id)?.label ?? id);
+  const wordsOf = (
+    d: DiffDefinition,
+    entity: string,
+    plan: ResourcePlanTerms,
+  ): ResourcePlanWords => {
+    const off = plan.timeOff as
+      { entityId: string; fromFieldId: string; toFieldId: string } | undefined;
+    return {
+      resource: label(d.entities, 'entityId', entity),
+      ...(off && {
+        timeOff: {
+          entity: label(d.entities, 'entityId', off.entityId),
+          from: label(d.fields, 'fieldId', off.fromFieldId),
+          to: label(d.fields, 'fieldId', off.toFieldId),
+        },
+      }),
+      ...(plan.capacityFieldId && {
+        capacity: label(d.fields, 'fieldId', plan.capacityFieldId),
+      }),
+    };
+  };
+  const retiredOverbook = (role: string) =>
+    `Retires the action Overbook ${role}; its permission, Overbook ${role}, no longer allows anything.`;
+  const before = resourcePlans(from),
+    after = resourcePlans(to);
+  const lines: string[] = [];
+  for (const [entity, { plan, roles }] of after) {
+    const was = before.get(entity);
+    if (was && canonicalize(was.plan) === canonicalize(plan)) continue;
+    const words = wordsOf(to, entity, plan);
+    lines.push(
+      `${was ? 'Changes' : 'Sets'} when ${words.resource} is available:`,
+      ...resourcePlanSentences(plan, words),
+    );
+    if (was) {
+      const gone = [
+        was.plan.calendar && !plan.calendar ? 'working hours' : '',
+        was.plan.timeOff && !plan.timeOff ? 'days off' : '',
+      ].filter(Boolean);
+      if (gone.length)
+        lines.push(
+          `The ${gone.join(' and ')} of ${words.resource} no longer apply.`,
+        );
+      if (was.plan.capacityFieldId && !plan.capacityFieldId)
+        lines.push(`${words.resource} takes one booking at a time again.`);
+    }
+    for (const role of roles)
+      if (plan.overbook && !(was?.plan.overbook && was.roles.includes(role)))
+        lines.push(overbookSentence(role));
+    if (was?.plan.overbook && !plan.overbook)
+      lines.push(...was.roles.map(retiredOverbook));
+    lines.push(RESOURCE_PLAN_KEEPS_BOOKINGS);
+  }
+  for (const [entity, { plan, roles }] of before) {
+    if (after.has(entity)) continue;
+    const resource = label(from.entities, 'entityId', entity);
+    const parts = [
+      plan.calendar ? 'working hours' : '',
+      plan.timeOff ? 'days off' : '',
+      plan.capacityFieldId ? 'capacity' : '',
+    ].filter(Boolean);
+    lines.push(
+      `The ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}` : parts[0]!} of ${resource} no longer apply.${plan.capacityFieldId ? ` ${resource} takes one booking at a time again.` : ''}`,
+      ...(plan.overbook ? roles.map(retiredOverbook) : []),
+      'Bookings already made keep their times.',
+    );
+  }
+  return lines;
 }

@@ -216,10 +216,23 @@ export function staffRoleGrants(
     pairs.set(`${pair[0]}\u0000${pair[1]}`, pair);
   RUNTIME_BOUNDARY_GRANTS.forEach(add);
   if (role.manageStaff) add(STAFF_MANAGE_GRANT);
+  // RESOURCE-ALLOCATION-1 (ruling 3): "all" never includes an Overbook
+  // permission (`booking_explicit_permissions`, migration 0185).
+  const explicitOnly = new Set(
+    (definition.operations ?? []).flatMap((operation) => {
+      const booking = operation.booking as Json | undefined;
+      const permission = operation.permission as Json | undefined;
+      return booking?.overbook === true &&
+        typeof permission?.targetId === 'string'
+        ? [permission.targetId]
+        : [];
+    }),
+  );
   for (const permission of definition.permissions) {
     if (permission.lifecycle !== 'active') continue;
     const permissionId = String(permission.permissionId);
     if (listed && !listed.has(permissionId)) continue;
+    if (!listed && explicitOnly.has(permissionId)) continue;
     add([permissionId, targetId(permission.resource)]);
   }
   const grants = [...pairs.values()].sort(

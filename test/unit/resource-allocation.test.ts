@@ -38,6 +38,18 @@ import {
 } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
+  RESOURCE_PLAN_FORM_NOTES,
+  renderCustomizeScreen,
+  type CustomizeScreenService,
+} from '../../apps/web/src/customize-screen.js';
+import { draftResourcePlanChange } from '../../packages/customization/src/booking-rules.js';
+import {
+  resourcePlanChangeSentences,
+  type DiffDefinition,
+} from '../../packages/customization/src/render.js';
+import { bookingRefusal } from '../../packages/runtime/src/refusal-sentences.js';
+import { statusId, statusValue } from '../helpers/booking-rule-fixture.js';
+import {
   SLOT,
   STATE,
   applied,
@@ -448,4 +460,435 @@ test('a planned release compiles through the sandbox', async () => {
     'compiled',
     JSON.stringify(result).slice(0, 1500),
   );
+});
+
+// RESOURCE-ALLOCATION-1 (review findings): the approver's sentences for a
+// plan, its removal retiring the Overbook action, the form keeping a status
+// block, and the refusal sentences of the plan's codes.
+const sentences = (from: Row, to: Row) =>
+  resourcePlanChangeSentences(
+    from as unknown as DiffDefinition,
+    to as unknown as DiffDefinition,
+  );
+const retirePlan = (from: Row) =>
+  draftResourceBlock(customizationTargets(from as never).bookingRules!, {
+    kind: 'declareResourceBlock',
+    resourceBlock: { action: 'retire', resourceEntity: EQUIPMENT },
+  });
+const twinOf = (d: Row) =>
+  (d.operations as Row[]).find(
+    (o) => o.operationId === `${String(op(d, 'hold').operationId)}_overbook`,
+  );
+
+test('the approver reads each part of an added plan in plain words, with labels', () => {
+  const lines = sentences(planBase, planned);
+  assert.deepEqual(lines, [
+    'Sets when Equipment is available:',
+    'Equipment can be booked Monday to Friday, 08:00 to 17:00 (business time zone); a booking that crosses closing time is refused.',
+    'Days off are kept in “Equipment leave”: from “From” to “To”, whole days; a booking on a day off is refused.',
+    'Up to the number in “Units” at once (blank means one).',
+    'Adds the action Overbook Equipment under its own permission, Overbook Equipment. No role holds it, not even roles with every permission, until it is granted by name.',
+    'Bookings already made keep their times; a booking changed or confirmed later is checked against the new plan.',
+  ]);
+  assert.ok(lines.every((l) => !l.includes('northstar.')));
+  // Each part alone.
+  for (const [part, expected] of [
+    [
+      { calendar: { days: [6, 7], from: '10:00', to: '24:00' } },
+      /^Equipment can be booked Saturday and Sunday, 10:00 to midnight \(business time zone\)/u,
+    ],
+    [
+      { calendar: { days: [1, 3, 5], from: '08:00', to: '12:00' } },
+      /^Equipment can be booked Monday, Wednesday and Friday, 08:00 to 12:00/u,
+    ],
+    [
+      { timeOff: fullPlan.timeOff },
+      /^Days off are kept in “Equipment leave”: from “From” to “To”, whole days; a booking on a day off is refused\.$/u,
+    ],
+    [
+      { capacityFieldId: fullPlan.capacityFieldId },
+      /^Up to the number in “Units” at once \(blank means one\)\.$/u,
+    ],
+  ] as const) {
+    const member = draftResourceBlock(planOffers, {
+      kind: 'declareResourceBlock',
+      resourceBlock: {
+        action: 'declare',
+        resourceEntity: EQUIPMENT,
+        plan: part,
+      },
+    });
+    const said = sentences(planBase, applied(base, [...planChain, member]));
+    assert.equal(said[0], 'Sets when Equipment is available:');
+    assert.match(said[1]!, expected);
+    assert.equal(said.length, 3, said.join('\n'));
+    assert.ok(!said.some((l) => l.includes('Overbook')));
+  }
+});
+
+test('a removed plan is said gone, its Overbook action retired (operation retired, never dropped)', () => {
+  const again = applied(base, [...planChain, planMember, retirePlan(planned)]);
+  assert.deepEqual(sentences(planned, again), [
+    'The working hours, days off and capacity of Equipment no longer apply. Equipment takes one booking at a time again.',
+    'Retires the action Overbook Equipment; its permission, Overbook Equipment, no longer allows anything.',
+    'Bookings already made keep their times.',
+  ]);
+  for (const verb of ['hold', 'confirm'])
+    assert.equal((op(again, verb).booking as Row).resourcePlan, undefined);
+  const twin = twinOf(again)!;
+  assert.equal(twin.lifecycle, 'retired');
+  assert.equal((twin.booking as Row).overbook, true);
+  // The permission stays (a retired booking operation names an active owner
+  // edit permission), granted to no role.
+  const permissionId = (twin.permission as Row).targetId as string;
+  assert.ok(
+    (again.permissions as Row[]).some((x) => x.permissionId === permissionId),
+  );
+  for (const role of again.staffRoles as Row[])
+    if (Array.isArray(role.applicationPermissions))
+      assert.ok(!role.applicationPermissions.includes(permissionId));
+  assert.equal(bookingDeclarationProblem(normalized(again)), undefined);
+  // Declared again with overbooking: the same action comes back active.
+  const back = draftResourceBlock(
+    customizationTargets(again as never).bookingRules!,
+    {
+      kind: 'declareResourceBlock',
+      resourceBlock: {
+        action: 'declare',
+        resourceEntity: EQUIPMENT,
+        plan: fullPlan,
+      },
+    },
+  );
+  const revived = applied(base, [
+    ...planChain,
+    planMember,
+    retirePlan(planned),
+    back,
+  ]);
+  assert.notEqual(twinOf(revived)!.lifecycle, 'retired');
+  assert.deepEqual((op(revived, 'hold').booking as Row).resourcePlan, fullPlan);
+  assert.equal(
+    (revived.operations as Row[]).filter((o) =>
+      String(o.operationId).endsWith('_overbook'),
+    ).length,
+    1,
+  );
+  assert.equal(bookingDeclarationProblem(normalized(revived)), undefined);
+});
+
+test('a changed plan says the new plan, what no longer applies, and the retired Overbook', () => {
+  const next = {
+    calendar: { days: [1, 2, 3, 4, 5, 6, 7], from: '06:00', to: '22:00' },
+  };
+  const members = draftResourcePlanChange(
+    customizationTargets(planned as never).bookingRules!,
+    EQUIPMENT,
+    next,
+  );
+  assert.equal(members.length, 2);
+  assert.equal(members[0]!.choices, null);
+  const changed = applied(base, [...planChain, planMember, ...members]);
+  assert.deepEqual((op(changed, 'hold').booking as Row).resourcePlan, next);
+  assert.equal(twinOf(changed)!.lifecycle, 'retired');
+  assert.deepEqual(sentences(planned, changed), [
+    'Changes when Equipment is available:',
+    'Equipment can be booked every day, 06:00 to 22:00 (business time zone); a booking that crosses closing time is refused.',
+    'The days off of Equipment no longer apply.',
+    'Equipment takes one booking at a time again.',
+    'Retires the action Overbook Equipment; its permission, Overbook Equipment, no longer allows anything.',
+    'Bookings already made keep their times; a booking changed or confirmed later is checked against the new plan.',
+  ]);
+});
+
+// A status block on the resource (Status is Down) declared before the plan.
+const statusBlock = draftResourceBlock(planOffers, {
+  kind: 'declareResourceBlock',
+  resourceBlock: {
+    action: 'declare',
+    resourceEntity: EQUIPMENT,
+    fieldId: statusId,
+    values: [statusValue('down')],
+  },
+});
+const blocked = applied(base, [...planChain, statusBlock]);
+const STATUS = { fieldId: statusId, values: [statusValue('down')] };
+/** The resource's status block (on the operation anchoring it) and its plan. */
+const blockedHold = (d: Row) => ({
+  resourceBlocks: (d.operations as Row[])
+    .map((o) => o.booking as Row | undefined)
+    .find((b) => b?.resourceEntity === EQUIPMENT && b.resourceBlocks)
+    ?.resourceBlocks,
+  resourcePlan: (op(d, 'hold').booking as Row).resourcePlan,
+});
+
+test('the plan form keeps a status block: a plan is added beside it, and taking the plan off keeps it', () => {
+  const add = draftResourcePlanChange(
+    customizationTargets(blocked as never).bookingRules!,
+    EQUIPMENT,
+    fullPlan,
+  );
+  assert.equal(add.length, 2);
+  const withPlan = applied(base, [...planChain, statusBlock, ...add]);
+  assert.deepEqual(blockedHold(blocked).resourceBlocks, STATUS);
+  assert.deepEqual(blockedHold(withPlan).resourceBlocks, STATUS);
+  assert.deepEqual(blockedHold(withPlan).resourcePlan, fullPlan);
+  assert.notEqual(twinOf(withPlan)!.lifecycle, 'retired');
+  const current = customizationTargets(
+    withPlan as never,
+  ).bookingRules!.blocks.find((b) => b.resourceEntity === EQUIPMENT)!.current!;
+  assert.deepEqual(current.predicate, STATUS);
+  const off = draftResourcePlanChange(
+    customizationTargets(withPlan as never).bookingRules!,
+    EQUIPMENT,
+    undefined,
+  );
+  assert.equal(off.length, 2);
+  assert.equal(off[1]!.choices!.plan, undefined);
+  const without = applied(base, [...planChain, statusBlock, ...add, ...off]);
+  assert.deepEqual(blockedHold(without).resourceBlocks, STATUS);
+  assert.equal(blockedHold(without).resourcePlan, undefined);
+  assert.equal(twinOf(without)!.lifecycle, 'retired');
+  assert.equal(bookingDeclarationProblem(normalized(without)), undefined);
+  // The status block is unchanged, so the approver reads only the plan.
+  const lines = resourcePlanChangeSentences(
+    withPlan as unknown as DiffDefinition,
+    without as unknown as DiffDefinition,
+  );
+  assert.match(
+    lines[0]!,
+    /^The working hours, days off and capacity of Equipment no longer apply\./u,
+  );
+  // A plan alone: taking it off retires the rule.
+  const alone = draftResourcePlanChange(
+    customizationTargets(planned as never).bookingRules!,
+    EQUIPMENT,
+    undefined,
+  );
+  assert.equal(alone.length, 1);
+  assert.equal(alone[0]!.choices, null);
+});
+
+/** A screen service that records what the plan form drafts. */
+function planScreen(authored: Row, drafted: unknown[]) {
+  const service = {
+    draft: (input: unknown) => {
+      drafted.push(input);
+      return Promise.resolve({
+        canonicalDiffDigest: 'c'.repeat(64),
+        patchId: '11111111-1111-4111-8111-111111111111',
+        releaseId: 'r',
+        releaseRoot: 'b'.repeat(64),
+        renderedDigest: 'd'.repeat(64),
+        renderedDiff: 'drafted',
+        revisionId: 'v',
+        reused: false,
+        status: 'drafted',
+      });
+    },
+    status: () =>
+      Promise.resolve({
+        rollbackAvailable: false,
+        activeChain: [],
+        activeFence: 1,
+        upgrades: [],
+        upgradeRefusal: null,
+        activeReleaseId: 'r',
+        patches: [],
+      }),
+    targets: () => Promise.resolve(customizationTargets(authored as never)),
+  } as unknown as CustomizeScreenService;
+  return {
+    overview: () =>
+      renderCustomizeScreen(service, 'http://local/?customize', null),
+    submit: (form: Record<string, string>) =>
+      renderCustomizeScreen(service, 'http://local/?customize', {
+        action: 'draft',
+        kind: 'declareResourceBlock',
+        resourceEntity: EQUIPMENT,
+        ...form,
+      }),
+  };
+}
+const formOf = (html: string) => {
+  const start = html.indexOf(`data-resource-plan="${EQUIPMENT}"`);
+  assert.ok(start > 0, 'the plan form is shown');
+  return html.slice(start, html.indexOf('</form>', start));
+};
+const htmlOf = async (response: Promise<unknown>) => {
+  const r = (await response) as { body?: string; html?: string };
+  return String(r.body ?? r.html ?? JSON.stringify(r));
+};
+
+test('the form says the current plan in the same sentences, fills it in and states the one-day and hand-over limits', async () => {
+  const empty = formOf(await htmlOf(planScreen(planBase, []).overview()));
+  for (const note of RESOURCE_PLAN_FORM_NOTES)
+    assert.ok(
+      empty.includes(note.replace("'", '&#39;')) || empty.includes(note),
+      note,
+    );
+  assert.match(
+    empty,
+    /not even roles with every permission, until you grant it by name/u,
+  );
+  const form = formOf(await htmlOf(planScreen(planned, []).overview()));
+  assert.ok(
+    form.includes(
+      'Equipment can be booked Monday to Friday, 08:00 to 17:00 (business time zone); a booking that crosses closing time is refused.',
+    ),
+  );
+  assert.ok(
+    form.includes('Up to the number in “Units” at once (blank means one).'),
+  );
+  assert.match(form, /name="day:1" checked/u);
+  assert.doesNotMatch(form, /name="day:6" checked/u);
+  assert.match(form, /name="from" value="08:00"/u);
+  assert.match(form, /name="overbook" checked/u);
+});
+
+test('the form drafts a plan beside a status block, and its take-off keeps the block', async () => {
+  const drafted: unknown[] = [];
+  const s = planScreen(blocked, drafted);
+  await s.submit({
+    planAction: 'declare',
+    'day:1': 'on',
+    from: '08:00',
+    to: '17:00',
+    capacityFieldId: fullPlan.capacityFieldId,
+  });
+  const change = drafted.pop() as { kind: string; patches: Row[] };
+  assert.equal(change.kind, 'changeSet');
+  assert.equal(change.patches[0]!.choices, null);
+  const choices = change.patches[1]!.choices as Row;
+  assert.deepEqual(choices.predicate, STATUS);
+  assert.deepEqual(choices.plan, {
+    calendar: { days: [1], from: '08:00', to: '17:00' },
+    capacityFieldId: fullPlan.capacityFieldId,
+  });
+  const withPlan = applied(base, [
+    ...planChain,
+    statusBlock,
+    ...(change.patches as unknown as CustomizationPatch[]),
+  ]);
+  const t = planScreen(withPlan, drafted);
+  await t.submit({ planAction: 'retire' });
+  const off = drafted.pop() as { kind: string; patches: Row[] };
+  assert.equal(off.kind, 'changeSet');
+  assert.deepEqual((off.patches[1]!.choices as Row).predicate, STATUS);
+  assert.equal((off.patches[1]!.choices as Row).plan, undefined);
+});
+
+test('the plan refusals have plain sentences', () => {
+  const words = {
+    unit: 'U-7',
+    owner: 'Rental order',
+    role: 'Equipment',
+    zone: 'Europe/Berlin',
+    pinnedDeadline: null,
+    verb: 'hold',
+  };
+  const said = (code: string) => bookingRefusal(code, 'hold', words, 0);
+  assert.deepEqual(said('booking.invalidResourceTimeOff'), {
+    sentence:
+      'A day off of this resource ends before it starts; correct its dates.',
+    returnsToEntry: false,
+  });
+  assert.match(
+    said('booking.outsideWorkingCalendar')!.sentence,
+    /^U-7 can be booked only inside its working hours, within one day/u,
+  );
+  assert.equal(said('booking.outsideWorkingCalendar')!.returnsToEntry, true);
+  assert.match(
+    said('booking.resourceTimeOff')!.sentence,
+    /^U-7 has a day off during these hours\./u,
+  );
+  assert.equal(said('booking.resourceTimeOff')!.returnsToEntry, true);
+  assert.match(
+    said('booking.invalidResourcePlan')!.sentence,
+    /working hours, days off or capacity set for U-7/u,
+  );
+});
+
+test('a plan added then taken off compiles through the sandbox; the approver reads the sentences, never IDs', async () => {
+  const compiled = JSON.parse(
+    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+  ) as unknown;
+  const result = await compileInSandbox({
+    acknowledgement: readUnboundPermissionAcknowledgementFor(
+      authoredPath,
+      'northstar.app:package.application',
+    ),
+    base,
+    chain: [...planChain, planMember, retirePlan(planned)],
+    tip: serializeRelease(parseCompiledApplication(compiled).application),
+  });
+  assert.equal(
+    result.status,
+    'compiled',
+    JSON.stringify(result).slice(0, 1500),
+  );
+  if (result.status !== 'compiled') return;
+  const [added, removed] = result.steps.slice(-2).map((s) => s.rendered.lines);
+  assert.ok(added!.includes('Sets when Equipment is available:'));
+  assert.ok(
+    added!.includes(
+      'Adds the action Overbook Equipment under its own permission, Overbook Equipment. No role holds it, not even roles with every permission, until it is granted by name.',
+    ),
+  );
+  assert.ok(
+    removed!.includes(
+      'Retires the action Overbook Equipment; its permission, Overbook Equipment, no longer allows anything.',
+    ),
+  );
+  for (const line of [...added!, ...removed!])
+    assert.doesNotMatch(line, /northstar\./u, line);
+});
+
+test('the role catalog mirror leaves an Overbook permission out of "all" and keeps it for a role that names it (ruling 3)', async () => {
+  const { staffRoleGrants } = await import(
+    '../../packages/customization/src/learn-guide.js'
+  );
+  const permission = (local: string) => ({
+    kind: 'permissionDefinition',
+    permissionId: `tenant.t1:permission.${local}`,
+    resource: { targetId: 'tenant.t1:entity.vehicle' },
+    lifecycle: 'active',
+  });
+  const definition = {
+    permissions: [permission('hold'), permission('hold_overbook')],
+    operations: [
+      {
+        operationId: 'tenant.t1:operation.hold',
+        permission: { targetId: 'tenant.t1:permission.hold' },
+        booking: { operation: 'hold' },
+      },
+      {
+        operationId: 'tenant.t1:operation.hold_overbook',
+        permission: { targetId: 'tenant.t1:permission.hold_overbook' },
+        booking: { operation: 'hold', overbook: true },
+      },
+    ],
+    staffRoles: [
+      { roleKey: 'admin', label: 'Admin', applicationPermissions: 'all' },
+      {
+        roleKey: 'dispatch',
+        label: 'Dispatch',
+        applicationPermissions: ['tenant.t1:permission.hold_overbook'],
+      },
+    ],
+  };
+  const release = {
+    normalizedDefinitionBytes: new TextEncoder().encode(
+      JSON.stringify(definition),
+    ),
+  } as never;
+  const held = (key: string) =>
+    staffRoleGrants(release, key)!.grants.map(([p]) => p);
+  assert.ok(held('admin').includes('tenant.t1:permission.hold'));
+  assert.equal(
+    held('admin').includes('tenant.t1:permission.hold_overbook'),
+    false,
+    'a role with every permission holds Overbook without being granted it by name',
+  );
+  assert.ok(held('dispatch').includes('tenant.t1:permission.hold_overbook'));
 });

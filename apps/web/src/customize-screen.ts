@@ -9,9 +9,13 @@ import {
   type BookingStatesTarget,
 } from '../../../packages/customization/src/booking-states.js';
 import {
-  draftResourceBlock,
+  draftResourcePlanChange,
   type BookingRuleTargets,
 } from '../../../packages/customization/src/booking-rules.js';
+import {
+  resourcePlanSentences,
+  type ResourcePlanTerms,
+} from '../../../packages/customization/src/render.js';
 import {
   draftTimeClockRules,
   RECOMMENDED_TIME_CLOCK_RULES,
@@ -935,30 +939,32 @@ export async function renderCustomizeScreen(
         // draft function the AI drafter uses.
         if (submission.kind === 'declareResourceBlock') {
           const targets = (await loadTargets()).bookingRules;
-          let member: ReturnType<typeof draftResourceBlock>;
+          let members: ReturnType<typeof draftResourcePlanChange>;
           try {
             if (!targets) throw new Error('No resource can carry a plan.');
-            member = draftResourceBlock(targets, {
-              kind: 'declareResourceBlock',
-              resourceBlock:
-                submission.planAction === 'retire'
-                  ? {
-                      action: 'retire',
-                      resourceEntity: String(submission.resourceEntity ?? ''),
-                    }
-                  : {
-                      action: 'declare',
-                      resourceEntity: String(submission.resourceEntity ?? ''),
-                      plan: resourcePlanFrom(submission),
-                    },
-            });
+            // A status block on the resource stays: the plan is declared
+            // beside it, and retiring the plan keeps it (review fix).
+            members = draftResourcePlanChange(
+              targets,
+              String(submission.resourceEntity ?? ''),
+              submission.planAction === 'retire'
+                ? undefined
+                : resourcePlanFrom(submission),
+            );
           } catch (error) {
             return page(
               'Not drafted',
               `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(error instanceof Error && !error.message.startsWith('[') ? error.message : 'Choose working days and hours, days off or a capacity.')}</p>${backLink()}`,
             );
           }
-          return drafted(await service.draft(member, 'visualBuilder'));
+          return drafted(
+            await service.draft(
+              members.length === 1
+                ? members[0]!
+                : { kind: 'changeSet', patches: members },
+              'visualBuilder',
+            ),
+          );
         }
         if (submission.kind === 'addStageTotal') {
           const offer = stageOffers(await loadTargets()).get(
@@ -4015,26 +4021,85 @@ function resourcePlanFrom(form: Readonly<Record<string, string | undefined>>) {
 }
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-/** RESOURCE-ALLOCATION-1 (review fix): "When is {resource} available?" per named resource. */
+/** RESOURCE-ALLOCATION-1 (review fix): what the form says of every plan. */
+export const RESOURCE_PLAN_FORM_NOTES = [
+  "A booking must fit inside one day's working hours; it cannot run past closing time or overnight. Buffer time counts as booked time.",
+  'Up to that many at once applies to holding and confirming; handing over (In use) still takes one at a time.',
+] as const;
+/**
+ * RESOURCE-ALLOCATION-1 (review fix): "When is {resource} available?" per
+ * named resource. The current plan is said in the approval preview's
+ * sentences and filled in; a new plan replaces it, and a status block on the
+ * resource stays either way (draftResourcePlanChange).
+ */
 function resourcePlanForms(blocks: BookingRuleTargets['blocks']): string {
   return blocks
     .filter((t) => t.canPlan)
     .map((t) => {
       const head = `<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareResourceBlock"><input type="hidden" name="resourceEntity" value="${escapeHtml(t.resourceEntity)}">`;
-      if (t.current)
-        return `<form method="post" data-resource-plan="${escapeHtml(t.resourceEntity)}"><fieldset class="panel"><legend>When is ${escapeHtml(t.label)} available?</legend><p>${escapeHtml(t.label)} already has an availability rule. Retire it, then declare the new one.</p>${head}<input type="hidden" name="planAction" value="retire"><button>Review retiring the rule</button></fieldset></form>`;
-      const option = (value: string, label: string) =>
-        `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+      const current = t.current as
+        { predicate?: unknown; plan?: ResourcePlanTerms } | undefined;
+      const plan = current?.plan;
+      const off = plan?.timeOff as
+        | {
+            entityId: string;
+            relationId: string;
+            fromFieldId: string;
+            toFieldId: string;
+          }
+        | undefined;
+      const source = off
+        ? t.timeOffSources.find(
+            (x) =>
+              x.entityId === off.entityId && x.relationId === off.relationId,
+          )
+        : undefined;
+      const dateLabel = (fieldId: string) =>
+        source?.dates.find((d) => d.fieldId === fieldId)?.label ?? fieldId;
+      const said = plan
+        ? [
+            ...resourcePlanSentences(plan, {
+              resource: t.label,
+              ...(off && {
+                timeOff: {
+                  entity: source?.label ?? off.entityId,
+                  from: dateLabel(off.fromFieldId),
+                  to: dateLabel(off.toFieldId),
+                },
+              }),
+              ...(plan.capacityFieldId && {
+                capacity:
+                  t.capacityFields.find(
+                    (f) => f.fieldId === plan.capacityFieldId,
+                  )?.label ?? plan.capacityFieldId,
+              }),
+            }),
+            ...(plan.overbook
+              ? [
+                  'Overbooking is allowed under its own permission. No role holds it, not even roles with every permission, until it is granted by name.',
+                ]
+              : []),
+          ]
+        : [];
+      const option = (value: string, label: string, selected: boolean) =>
+        `<option value="${escapeHtml(value)}"${selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
       const dates = t.timeOffSources.flatMap((x) => x.dates);
-      return `<form method="post" data-resource-plan="${escapeHtml(t.resourceEntity)}"><fieldset class="panel"><legend>When is ${escapeHtml(t.label)} available?</legend>${head}<input type="hidden" name="planAction" value="declare"><p>Working days: ${WEEKDAYS.map((d, i) => `<label><input type="checkbox" name="day:${i + 1}"> ${d}</label>`).join(' ')}</p><p><label>From <input type="time" name="from"></label> <label>to <input type="time" name="to"></label></p>${
+      const days = plan?.calendar?.days ?? [];
+      const keeps = current?.predicate
+        ? `<p>The status block on ${escapeHtml(t.label)} stays.</p>`
+        : '';
+      const takeOff = plan
+        ? `<form method="post" data-resource-plan-retire="${escapeHtml(t.resourceEntity)}">${head}<input type="hidden" name="planAction" value="retire"><button>Review taking the plan off</button></form>`
+        : '';
+      return `<form method="post" data-resource-plan="${escapeHtml(t.resourceEntity)}"><fieldset class="panel"><legend>When is ${escapeHtml(t.label)} available?</legend>${said.length ? `<ul>${said.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>` : ''}${keeps}${head}<input type="hidden" name="planAction" value="declare"><p>Working days: ${WEEKDAYS.map((d, i) => `<label><input type="checkbox" name="day:${i + 1}"${days.includes(i + 1) ? ' checked' : ''}> ${d}</label>`).join(' ')}</p><p><label>From <input type="time" name="from"${plan?.calendar ? ` value="${escapeHtml(plan.calendar.from)}"` : ''}></label> <label>to <input type="time" name="to"${plan?.calendar ? ` value="${escapeHtml(plan.calendar.to)}"` : ''}></label></p><p>${escapeHtml(RESOURCE_PLAN_FORM_NOTES[0])}</p>${
         t.timeOffSources.length
-          ? `<p><label>Days off kept in <select name="timeOff"><option value="">None</option>${t.timeOffSources.map((x) => option(`${x.entityId}|${x.relationId}`, x.label)).join('')}</select></label> <label>from <select name="offFrom">${dates.map((d) => option(d.fieldId, d.label)).join('')}</select></label> <label>to <select name="offTo">${dates.map((d) => option(d.fieldId, d.label)).join('')}</select></label></p>`
+          ? `<p><label>Days off kept in <select name="timeOff"><option value="">None</option>${t.timeOffSources.map((x) => option(`${x.entityId}|${x.relationId}`, x.label, x === source)).join('')}</select></label> <label>from <select name="offFrom">${dates.map((d) => option(d.fieldId, d.label, d.fieldId === off?.fromFieldId)).join('')}</select></label> <label>to <select name="offTo">${dates.map((d) => option(d.fieldId, d.label, d.fieldId === off?.toFieldId)).join('')}</select></label></p>`
           : ''
       }${
         t.capacityFields.length
-          ? `<p><label>How many at once <select name="capacityFieldId"><option value="">One</option>${t.capacityFields.map((f) => option(f.fieldId, f.label)).join('')}</select></label> <label><input type="checkbox" name="overbook"> Allow overbooking (its own permission; no role holds it until you grant it)</label></p>`
+          ? `<p><label>How many at once <select name="capacityFieldId"><option value="">One</option>${t.capacityFields.map((f) => option(f.fieldId, f.label, f.fieldId === plan?.capacityFieldId)).join('')}</select></label> <label><input type="checkbox" name="overbook"${plan?.overbook ? ' checked' : ''}> Allow overbooking (its own permission; no role holds it, not even roles with every permission, until you grant it by name)</label></p><p>${escapeHtml(RESOURCE_PLAN_FORM_NOTES[1])}</p>`
           : ''
-      }<button>Review when it is available</button></fieldset></form>`;
+      }<button>Review when it is available</button></fieldset></form>${takeOff}`;
     })
     .join('');
 }
