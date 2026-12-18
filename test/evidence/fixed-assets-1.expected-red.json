@@ -50,8 +50,8 @@
       "name": "fa-total-exact",
       "claim": "The final period absorbs the remainder so the schedule totals exactly cost minus residual.",
       "file": "db/migrations/0184_fixed_asset_register.sql",
-      "original": "RETURN depreciable - least(per * (life - 1), depreciable); END $$;",
-      "replacement": "RETURN per; END $$;",
+      "original": "RETURN depreciable - least(per * (life - 1), depreciable);",
+      "replacement": "RETURN per;",
       "test": {
         "files": ["test/postgres/fixed-assets.test.ts"]
       },
