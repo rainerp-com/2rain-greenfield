@@ -286,6 +286,11 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
     request: IssueReviewRequest,
   ): Promise<OperationReview> {
     if (
+      this.action === RECOGNITION_RUN ||
+      this.action === RECOGNITION_REVERSE
+    )
+      return this.#recognitionReview(request);
+    if (
       !declaresJournalCostObject(request.definition) ||
       !UUID.test(request.recordId) ||
       !UUID.test(request.company)
@@ -327,6 +332,105 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         ...dimensionColumns(request.definition),
       ],
       rows: plan.rows,
+    };
+  }
+
+  /**
+   * DEFERRED-REVENUE-1: the ledger proposes the run (the earliest open month
+   * with recognition due, else today) or the reversal of the latest run, and
+   * the person confirms exactly the reviewed input: the run's digest binds
+   * every due move, the reversal names its run.
+   */
+  async #recognitionReview(
+    request: IssueReviewRequest,
+  ): Promise<OperationReview> {
+    if (
+      request.definition.effect.capability.targetId !== this.capabilityId ||
+      !UUID.test(request.recordId) ||
+      request.recordId !== request.company
+    )
+      return refused();
+    interface Leg {
+      readonly code: string;
+      readonly label: string;
+      readonly side: string;
+      readonly amount: string;
+    }
+    const review = await withTrustedRequestTransaction(
+      this.service.pool,
+      request.context,
+      async (client) =>
+        (
+          await client.query<{
+            review: {
+              revision: number;
+              date: string;
+              currency: string;
+              digest: string;
+              earlierOpen: string | null;
+              rows: readonly { kind: string }[];
+              legs: readonly Leg[];
+              latestRun: {
+                runId: string;
+                date: string;
+                currency: string;
+                legs: readonly Leg[];
+              } | null;
+            };
+          }>(
+            'SELECT platform.ledger_recognition_review($1,$2,$3,NULL,NULL) AS review',
+            [
+              request.company,
+              request.view.release.releaseId,
+              request.view.pointer.fence,
+            ],
+          )
+        ).rows[0]!.review,
+    );
+    const columns = ['Account', 'Debit', 'Credit'];
+    const rows = (legs: readonly Leg[]) =>
+      legs.map((leg) => [
+        leg.code + ' ' + leg.label,
+        leg.side === 'D' ? leg.amount : '',
+        leg.side === 'C' ? leg.amount : '',
+      ]);
+    if (this.action === RECOGNITION_REVERSE) {
+      const run = review.latestRun;
+      if (!run) return refused('recognition.runUnavailable');
+      return {
+        input: {
+          recordId: request.recordId,
+          expectedRevision: review.revision,
+          arguments: { runId: run.runId },
+        },
+        summary: `Reverse the recognition run of ${run.date} in ${run.currency} (minor units)`,
+        columns,
+        rows: rows(run.legs).map(([account, debit, credit]) => [
+          account!,
+          credit!,
+          debit!,
+        ]),
+      };
+    }
+    if (review.rows.length === 0) return refused('recognition.nothingDue');
+    const count = (kind: string) =>
+      review.rows.filter((row) => row.kind === kind).length;
+    return {
+      input: {
+        recordId: request.recordId,
+        expectedRevision: review.revision,
+        arguments: {
+          date: review.date,
+          currency: review.currency,
+          digest: review.digest,
+        },
+      },
+      summary:
+        `Recognize revenue in ${review.currency} through ${review.date} (minor units): ` +
+        `${count('recognize')} month shares, ${count('reduce')} credit reductions, ` +
+        `${count('undo') + count('restore')} undone after a void`,
+      columns,
+      rows: rows(review.legs),
     };
   }
 

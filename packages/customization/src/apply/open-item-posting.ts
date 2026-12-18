@@ -5,6 +5,7 @@ import {
 import { catalogDefinition } from '../document-generation-draft.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
+  creditInvoiceLinks,
   postingRoleLabel,
   postingRoles,
   postingPin,
@@ -226,6 +227,19 @@ export function declareOpenItemPosting(
     return reject(
       'Recognition over time needs a lined invoice (a receivable charge).',
     );
+  if (
+    patch.creditsInvoiceRelationId &&
+    (patch.recognizeOverTime ||
+      patch.stockLines ||
+      patch.receiptComparison ||
+      !creditInvoiceLinks(
+        authored as Parameters<typeof creditInvoiceLinks>[0],
+        entity,
+      ).some((link) => link.relationId === patch.creditsInvoiceRelationId))
+  )
+    return reject(
+      'A credit note names its deferred invoice through a link from this lined credit to an invoice type that recognizes lines over time.',
+    );
   const rules = (authored.openItemPostings ?? []) as Json[];
   const id = postingRuleId(patch);
   if (patch.shape && patch.shape.ruleId !== id)
@@ -331,6 +345,13 @@ export function declareOpenItemPosting(
         ...(lineRoleFieldId ? { lineRoleFieldId } : {}),
         ...(patch.stockLines ? { stockLines: { ...patch.stockLines } } : {}),
         ...(recognition ? { recognition } : {}),
+        ...(patch.creditsInvoiceRelationId
+          ? {
+              recognition: {
+                creditsRelationId: patch.creditsInvoiceRelationId,
+              },
+            }
+          : {}),
       },
     },
   ];

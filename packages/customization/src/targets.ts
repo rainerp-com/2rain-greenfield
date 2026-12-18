@@ -56,7 +56,11 @@ import {
 } from './customer-link.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../canonical-model/src/ledger-document-posting.js';
 import { DOCUMENT_POSTING_BINDING_VERSION } from '../../canonical-model/src/document-posting-schema.js';
-import { postingRoles, targetPostingShape } from './open-item-posting.js';
+import {
+  creditInvoiceLinks,
+  postingRoles,
+  targetPostingShape,
+} from './open-item-posting.js';
 import {
   bookingRuleTargets,
   type BookingRuleTargets,
@@ -259,6 +263,8 @@ export interface CustomizationTargets {
     roleIds: readonly string[];
     /** DEFERRED-REVENUE-1: a lined invoice may recognize lines over time. */
     recognizable?: true;
+    /** DEFERRED-REVENUE-1: links a lined credit may name as the deferred invoice it credits. */
+    creditLinks?: readonly { relationId: string; label: string }[];
   }[];
   readonly documentTaxTargets?: readonly DocumentTaxTarget[];
   /** P2P-1: document types declareDocumentMatch may match, with what it may name. */
@@ -1313,6 +1319,9 @@ export function customizationTargets(definition: {
         shape.side === 'debit' &&
         shape.lineEntityId !== null
           ? { recognizable: true as const }
+          : {}),
+        ...(creditInvoiceLinks(definition, item.entityId).length
+          ? { creditLinks: creditInvoiceLinks(definition, item.entityId) }
           : {}),
       },
     ];

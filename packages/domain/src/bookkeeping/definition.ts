@@ -5,6 +5,11 @@ import {
   LEDGER_BOOKS_REOPEN_CAPABILITY_ID,
   bookkeepingCloseIds,
 } from './close.js';
+import {
+  LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID,
+  LEDGER_RECOGNITION_RUN_CAPABILITY_ID,
+  bookkeepingRecognitionIds,
+} from './recognition.js';
 
 const version = 'v6' as const;
 const normalizationProfileVersion = 'northstar.normalization/v6' as const;
@@ -104,6 +109,7 @@ export function bookkeepingModuleDefinition(
 ): Record<string, unknown> {
   const definitionIds = ids(namespace);
   const closeIds = bookkeepingCloseIds(namespace);
+  const recognitionIds = bookkeepingRecognitionIds(namespace);
   // DOCUMENT-POSTING slice 1: the staged manual journal and its post.
   const draft = bookkeepingDraftDeclarations(
     namespace,
@@ -151,6 +157,8 @@ export function bookkeepingModuleDefinition(
         LEDGER_CHART_SETUP_CAPABILITY_ID,
         LEDGER_BOOKS_CLOSE_CAPABILITY_ID,
         LEDGER_BOOKS_REOPEN_CAPABILITY_ID,
+        LEDGER_RECOGNITION_RUN_CAPABILITY_ID,
+        LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID,
         draft.capabilityId,
       ].map(ledgerCapability),
       report.capability,
@@ -209,6 +217,19 @@ export function bookkeepingModuleDefinition(
         LEDGER_BOOKS_REOPEN_CAPABILITY_ID,
         closeIds.permissionIds.reopen,
       ),
+      // DEFERRED-REVENUE-1: run and reverse recognition, one permission.
+      ledgerOperation(
+        recognitionIds.operationIds.run,
+        'Recognize revenue',
+        LEDGER_RECOGNITION_RUN_CAPABILITY_ID,
+        recognitionIds.permissionId,
+      ),
+      ledgerOperation(
+        recognitionIds.operationIds.reverse,
+        'Reverse last recognition',
+        LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID,
+        recognitionIds.permissionId,
+      ),
       ...draft.operations,
     ],
     package: {
@@ -228,6 +249,7 @@ export function bookkeepingModuleDefinition(
       ledgerPermission(definitionIds.permissionIds.chartSetup, 'Set up chart'),
       ledgerPermission(closeIds.permissionIds.close, 'Close books through'),
       ledgerPermission(closeIds.permissionIds.reopen, 'Reopen books to'),
+      ledgerPermission(recognitionIds.permissionId, 'Recognize revenue'),
       ...draft.permissions,
       report.permission,
     ],

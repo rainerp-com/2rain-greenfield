@@ -17,6 +17,7 @@ import {
   type StockAccountingBinding,
 } from '../../canonical-model/src/stock-accounting.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
+import { reviewsRecognition } from '../../canonical-model/src/recognition.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
 import {
@@ -564,6 +565,7 @@ export function requiresIssueReview(
     (declaresJournalCostObject(definition) ||
       declaresDocumentStock(definition) ||
       reviewsStockTransfer(definition) ||
+      reviewsRecognition(definition) ||
       (!!definition.openItem &&
         (isOpenItemIssue(definition.openItem) ||
           isOpenItemIssueApply(definition.openItem) ||

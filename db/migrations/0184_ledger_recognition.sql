@@ -358,11 +358,11 @@ DECLARE prior integer; state integer; last_amount bigint; BEGIN
   IF NEW.sequence <> prior + 1 THEN RAISE EXCEPTION 'recognition.postingOutOfOrder: %', NEW.schedule_id; END IF;
   IF state = 1 AND NEW.effect = 1 THEN RAISE EXCEPTION 'recognition.alreadyRecognized: %', NEW.schedule_id; END IF;
   IF state = 0 AND NEW.effect = -1 THEN RAISE EXCEPTION 'recognition.notRecognized: %', NEW.schedule_id; END IF;
-  IF NEW.amount_minor IS DISTINCT FROM CASE WHEN NEW.effect = 1 THEN
+  IF NEW.amount_minor IS DISTINCT FROM (CASE WHEN NEW.effect = 1 THEN
       (SELECT s.amount_minor FROM platform.ledger_recognition_schedule s
         WHERE (s.tenant_id, s.environment_id, s.schedule_id) = (NEW.tenant_id, NEW.environment_id, NEW.schedule_id))
       - north_star_internal.ledger_recognition_reduced(NEW.tenant_id, NEW.environment_id, NEW.schedule_id)
-      ELSE last_amount END THEN
+      ELSE last_amount END) THEN
     RAISE EXCEPTION 'recognition.amountChanged: %', NEW.schedule_id; END IF;
   RETURN NULL; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.ledger_recognition_posting_order() FROM PUBLIC;
@@ -522,8 +522,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT x.accounting_date INTO day FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id, x.entry_id) = (t, e, d.entry_id);
   INSERT INTO platform.ledger_recognition_credits (tenant_id, environment_id, company_id, credit_entity_id, credit_record_id,
       credit_entry_id, credit_date, invoice_entity_id, invoice_record_id, currency_code, net_minor)
-    VALUES (t, e, d.company_id, item->>'entityId', item_id, d.entry_id, day, facts#>>'{credits,entityId}', invoice, d.currency_code, net);
-  END $$;
+    VALUES (t, e, d.company_id, item->>'entityId', item_id, d.entry_id, day, facts#>>'{credits,entityId}', invoice, d.currency_code, net); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.ledger_recognition_record_credit(jsonb,uuid,jsonb,platform.open_item_post_dispositions)
   FROM PUBLIC, north_star_runtime, north_star_module_runtime;
 
@@ -694,9 +693,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
             rows := rows || jsonb_build_array(jsonb_build_object('kind', 'reduce', 'scheduleId', u.sid, 'recordId', u.rid, 'lineId', ln.lid,
               'period', u.pidx, 'date', u.adate, 'amount', piece::text, 'deferredAccountId', u.dacc, 'revenueAccountId', account,
               'sequence', u.prior + 1, 'creditId', c.credit_record_id));
-            pending := jsonb_set(pending, ARRAY[u.sid::text], to_jsonb(coalesce((pending->>u.sid::text)::bigint, 0) + piece)); END IF;
-        END LOOP; END;
-    END LOOP; END LOOP;
+            pending := jsonb_set(pending, ARRAY[u.sid::text], to_jsonb(coalesce((pending->>u.sid::text)::bigint, 0) + piece)); END IF; END LOOP; END; END LOOP; END LOOP;
   -- undo, then recognize
   FOR r IN SELECT s.*, coalesce(p.state, 0) AS state, coalesce(p.postings, 0) AS postings, p.last_account, p.last_amount,
       north_star_internal.ledger_recognition_void_day(t, e, s.entity_id, s.record_id) AS void_day
@@ -720,8 +717,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         'amount', (r.amount_minor - north_star_internal.ledger_recognition_reduced(t, e, r.schedule_id)
           - coalesce((pending->>r.schedule_id::text)::bigint, 0))::text,
         'deferredAccountId', r.deferred_account_id,
-        'revenueAccountId', north_star_internal.ledger_recognition_account(company, r.role_id, currency), 'sequence', r.postings + 1));
-    END IF; END LOOP;
+        'revenueAccountId', north_star_internal.ledger_recognition_account(company, r.role_id, currency), 'sequence', r.postings + 1)); END IF; END LOOP;
   RETURN QUERY SELECT x->>'kind', (x->>'scheduleId')::uuid, (x->>'recordId')::uuid, (x->>'lineId')::uuid, (x->>'period')::integer,
     north_star_internal.ledger_civil_date(x->>'date'), (x->>'amount')::bigint, (x->>'deferredAccountId')::uuid,
     (x->>'revenueAccountId')::uuid, (x->>'sequence')::integer, (x->>'creditId')::uuid

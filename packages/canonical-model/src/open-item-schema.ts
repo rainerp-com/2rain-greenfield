@@ -120,17 +120,26 @@ export function postingCounterRole(id: z.ZodType<string>) {
      * its stored number of periods (exactly one of the two).
      */
     recognition: z
-      .strictObject({
-        startFieldId: id,
-        endFieldId: id.optional(),
-        periodsFieldId: id.optional(),
-      })
-      .refine(
-        (value) =>
-          (value.endFieldId === undefined) !==
-          (value.periodsFieldId === undefined),
-        'Declare an end date or a number of periods, not both.',
-      )
+      .union([
+        z
+          .strictObject({
+            startFieldId: id,
+            endFieldId: id.optional(),
+            periodsFieldId: id.optional(),
+          })
+          .refine(
+            (value) =>
+              (value.endFieldId === undefined) !==
+              (value.periodsFieldId === undefined),
+            'Declare an end date or a number of periods, not both.',
+          ),
+        /**
+         * A credit note (a lined receivable credit) whose stored header
+         * link names the deferred invoice it credits: the first recognition
+         * run on or after it reduces that invoice's unrecognized periods.
+         */
+        z.strictObject({ creditsRelationId: id }),
+      ])
       .optional(),
   });
 }

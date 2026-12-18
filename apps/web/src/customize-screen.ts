@@ -1652,7 +1652,9 @@ function postingForms(targets: CustomizationTargets): string {
       // DEFERRED-REVENUE-1: lines earned over time post to deferred revenue.
       const recognition = t.recognizable
         ? `<label>Recognize lines over time<select name="recognizeOverTime"><option value="">No, at issue</option><option value="endDate">Yes, between a start date and an end date</option><option value="periods">Yes, for a number of months after a start date</option></select></label>`
-        : '';
+        : t.creditLinks?.length
+          ? `<label>Reduce a deferred invoice's revenue still to be recognized through<select name="creditsInvoiceRelationId"><option value="">No</option>${t.creditLinks.map((link) => `<option value="${escapeHtml(link.relationId)}">${escapeHtml(link.label)}</option>`).join('')}</select></label>`
+          : '';
       return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}${recognition}<button class="primary-action">Review posting rule</button></fieldset></form>`;
     })
     .join('');
@@ -2319,6 +2321,10 @@ export function patchFromForm(
         ...(form.recognizeOverTime === 'endDate' ||
         form.recognizeOverTime === 'periods'
           ? { recognizeOverTime: form.recognizeOverTime }
+          : {}),
+        ...(typeof form.creditsInvoiceRelationId === 'string' &&
+        form.creditsInvoiceRelationId
+          ? { creditsInvoiceRelationId: form.creditsInvoiceRelationId }
           : {}),
       };
     }

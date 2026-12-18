@@ -820,7 +820,36 @@ export function bindOpenItems(
           'The stock line flag must be a stored yes/no field of the item’s own lines.',
         );
     }
-    if (role.recognition) {
+    if (role.recognition && 'creditsRelationId' in role.recognition) {
+      // DEFERRED-REVENUE-1 (credit notes): a lined receivable credit whose
+      // stored, optional header link targets a lined invoice type whose own
+      // rule recognizes lines over time.
+      const link = relations.get(role.recognition.creditsRelationId);
+      const target = link?.targetEntity.targetId;
+      const invoice = items.find((candidate) => candidate.entityId === target);
+      const invoiceRule = postings.find(
+        (other) => other.openItemEntityId === target,
+      );
+      if (
+        item.direction !== 'receivable' ||
+        item.side !== 'credit' ||
+        !item.lines ||
+        role.stockLineFieldId ||
+        role.stockLines ||
+        !link ||
+        link.lifecycle !== 'active' ||
+        link.sourceEntity.targetId !== type ||
+        link.cardinality !== 'manyToOne' ||
+        !invoice ||
+        invoice.direction !== 'receivable' ||
+        invoice.side !== 'debit' ||
+        !invoiceRule?.counterRole.recognition ||
+        !('startFieldId' in invoiceRule.counterRole.recognition)
+      )
+        return reject(
+          'A credit note reduces recognition through a stored link from a lined receivable credit to an invoice type that recognizes lines over time.',
+        );
+    } else if (role.recognition) {
       // DEFERRED-REVENUE-1: an invoice (receivable debit) with lines, whose
       // dates (and count) are stored fields of its own lines. Stock lines and
       // a line that may choose deferred revenue itself are refused, so the

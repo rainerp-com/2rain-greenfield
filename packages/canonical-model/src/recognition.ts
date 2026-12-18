@@ -165,3 +165,27 @@ export function declaresRecognition(definition: unknown): boolean {
     )
   );
 }
+
+/** The ledger's recognition run and its reversal (DEFERRED-REVENUE-1). */
+export const LEDGER_RECOGNITION_RUN_CAPABILITY_ID =
+  'northstar.ledger:capability.ledger_recognition_run' as const;
+export const LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID =
+  'northstar.ledger:capability.ledger_recognition_reverse' as const;
+
+/**
+ * True for an operation the ledger reviews before a person confirms it: the
+ * run (the due moves and their digest) and the reversal (the latest run).
+ */
+export function reviewsRecognition(definition: {
+  readonly effect: { readonly kind: string };
+}): boolean {
+  const effect = definition.effect as {
+    readonly kind: string;
+    readonly capability?: { readonly targetId?: unknown };
+  };
+  return (
+    effect.kind === 'registeredCapabilityEffect' &&
+    (effect.capability?.targetId === LEDGER_RECOGNITION_RUN_CAPABILITY_ID ||
+      effect.capability?.targetId === LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID)
+  );
+}

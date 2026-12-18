@@ -72,6 +72,9 @@ const reads: Record<string, readonly ChildRead[]> = {
   // Closing and reopening the books act on the company record alone (CLOSE-1).
   bookkeeping_books_close: [],
   bookkeeping_books_reopen: [],
+  // Recognition runs and their reversal act on the company record alone.
+  bookkeeping_recognition_run: [],
+  bookkeeping_recognition_reverse: [],
   // Posting a staged journal reads its lines (DOCUMENT-POSTING slice 1).
   bookkeeping_draft_post: [journalLines],
   bookkeeping_draft_ready: [journalLines],

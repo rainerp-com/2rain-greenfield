@@ -21,3 +21,8 @@ export {
   LEDGER_BOOKS_CLOSE_CAPABILITY_ID,
   LEDGER_BOOKS_REOPEN_CAPABILITY_ID,
 } from './close.js';
+export {
+  bookkeepingRecognitionIds,
+  LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID,
+  LEDGER_RECOGNITION_RUN_CAPABILITY_ID,
+} from './recognition.js';

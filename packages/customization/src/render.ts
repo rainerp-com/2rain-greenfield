@@ -145,9 +145,10 @@ export interface DiffDefinition extends LayoutDefinition {
           lineRoleFieldId?: string | undefined;
           recognition?:
             | {
-                startFieldId: string;
+                startFieldId?: string | undefined;
                 endFieldId?: string | undefined;
                 periodsFieldId?: string | undefined;
+                creditsRelationId?: string | undefined;
               }
             | undefined;
           stockLines?:
@@ -571,6 +572,11 @@ export function renderReleaseDiff(input: {
       definition.fields.find((field) => field.fieldId === fieldId)?.label ??
         fieldId,
     );
+  const relationLabel = (definition: DiffDefinition, relationId: string) =>
+    String(
+      definition.relations?.find((r) => r.relationId === relationId)?.label ??
+        relationId,
+    );
   // Describe the compiled quantities and dependencies, never the draft.
   // An owner label can itself contain “ plus ” or “ minus ”. Double the
   // delimiters so one name cannot read as several contributing records.
@@ -678,9 +684,13 @@ export function renderReleaseDiff(input: {
       `${entityLabel(to, rule.openItemEntityId)} posts to ${postingRoleLabel(roles.defaultRoleId)}.${roles.lineRoleFieldId ? ' Each line chooses its role and may instead use ' + other.join(', ') + '.' : ' Every amount uses this role.'}`,
     );
     const recognition = roles.recognition;
-    if (recognition)
+    if (recognition?.startFieldId)
       lines.push(
-        `A line with "${fieldLabel(to, recognition.startFieldId)}" set posts to Deferred revenue and moves to its role month by month, ${recognition.endFieldId ? 'through the month of "' + fieldLabel(to, recognition.endFieldId) + '"' : 'over "' + fieldLabel(to, recognition.periodsFieldId!) + '" months'}, when a permitted person confirms each month's recognition run.`,
+        `A line with "${fieldLabel(to, recognition.startFieldId)}" set posts to Deferred revenue and moves to its role day by day, booked month by month ${recognition.endFieldId ? 'through "' + fieldLabel(to, recognition.endFieldId) + '"' : 'over "' + fieldLabel(to, recognition.periodsFieldId!) + '" months'}, when a person with "Recognize revenue" confirms each run on the company page. Close refuses while recognition is due.`,
+      );
+    else if (recognition?.creditsRelationId)
+      lines.push(
+        `A credit note whose "${relationLabel(to, recognition.creditsRelationId)}" names a deferred invoice reduces that invoice's revenue still to be recognized, spread over its remaining months, at the next recognition run.`,
       );
   }
   for (const rule of from.openItemPostings ?? [])

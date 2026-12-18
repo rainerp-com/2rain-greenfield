@@ -91,6 +91,8 @@ export const NOTE_STOCK = line('stock');
 export const NOTE_RECOGNIZE_FROM = line('recognize_from');
 export const NOTE_RECOGNIZE_UNTIL = line('recognize_until');
 export const NOTE_RECOGNITION_PERIODS = line('recognition_periods');
+/** DEFERRED-REVENUE-1: the credit note's link to the invoice it credits. */
+export const CREDIT_CREDITS_INVOICE = relation('credit_note_credits_invoice');
 /** ACCT-DOC-CORE (BILL-CLAIM amendment 1): the fee note lines' stock links. */
 export const PART = entity('part');
 export const DELIVERY = entity('delivery');
@@ -574,7 +576,8 @@ export interface OpenItemOptions {
    * DEFERRED-REVENUE-1: the fee note's rule recognizes lines over time, by a
    * "Recognize from" date and both a "Recognize until" date and a
    * "Recognition periods" count on its lines; `endDate` declares the end
-   * date, `periods` the count.
+   * date, `periods` the count. The credit note gains a "Credits invoice"
+   * link and its rule declares it (credit notes against a deferred invoice).
    */
   readonly recognition?: 'endDate' | 'periods';
   /**
@@ -627,6 +630,13 @@ export function openItemAuthored(
         : []),
       ...(options.recognition
         ? [
+            {
+              kind: 'addLink',
+              entity: CREDIT,
+              label: 'Credits invoice',
+              target: NOTE,
+              required: false,
+            },
             {
               kind: 'addField',
               entity: NOTE_LINES,
@@ -913,7 +923,12 @@ export function openItemAuthored(
         };
   if (options.recognition)
     for (const rule of authored.openItemPostings ?? [])
-      if (rule.openItemEntityId === NOTE)
+      if (rule.openItemEntityId === CREDIT)
+        rule.counterRole = {
+          ...rule.counterRole,
+          recognition: { creditsRelationId: CREDIT_CREDITS_INVOICE },
+        };
+      else if (rule.openItemEntityId === NOTE)
         rule.counterRole = {
           ...rule.counterRole,
           recognition: {

@@ -371,7 +371,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Posting targets and their allowed counter roles:',
           ...targets.postingTargets.map(
             (t) =>
-              `- ${t.entityId} — ${t.label}, ${t.lined ? 'lines' : 'entered amount'}: ${t.roleIds.join(', ')}${t.recognizable ? ' (lines may be recognized over time)' : ''}`,
+              `- ${t.entityId} — ${t.label}, ${t.lined ? 'lines' : 'entered amount'}: ${t.roleIds.join(', ')}${t.recognizable ? ' (lines may be recognized over time)' : ''}${t.creditLinks?.length ? ' (credit links: ' + t.creditLinks.map((l) => l.relationId).join(', ') + ')' : ''}`,
           ),
         ]
       : []),
