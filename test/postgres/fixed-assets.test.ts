@@ -39,6 +39,7 @@ interface Company {
   equipment2: string;
   clearing: string;
   payable: string;
+  accumulated2: string;
 }
 
 test('fixed assets and depreciation', async (t) => {
@@ -107,6 +108,7 @@ test('fixed assets and depreciation', async (t) => {
           equipment2: randomUUID(),
           clearing: randomUUID(),
           payable: randomUUID(),
+          accumulated2: randomUUID(),
         };
         await admin.query(
           'SELECT north_star_internal.ledger_provision_company($1)',
@@ -123,6 +125,7 @@ test('fixed assets and depreciation', async (t) => {
           [c.equipment2, '1510', 'fixed_asset'],
           [c.clearing, '1050', 'undeposited_funds'],
           [c.payable, '2000', 'payable'],
+          [c.accumulated2, '1591', 'accumulated_depreciation'],
           [c.revenue, '4000', 'revenue'],
           [c.expense, '6100', 'expense'],
           [c.disposal, '6900', 'other_expense'],
@@ -940,7 +943,7 @@ test('fixed assets and depreciation', async (t) => {
             'manual',
             { civil: '2026-04-09' },
             [
-              { accountId: a.accumulated, side: 'D', amount: 33_334 },
+              { accountId: a.accumulated2, side: 'D', amount: 33_334 },
               { accountId: a.cash, side: 'C', amount: 33_334 },
             ],
             { operationReceiptId: randomUUID(), entryOrdinal: 1 },

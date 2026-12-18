@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 
 import {
@@ -153,4 +155,34 @@ test('disposal removes cost and accumulated depreciation and books the differenc
     () => disposalLines(100n, 101n, 0n),
     refusal('fixedAsset.invalidAmounts'),
   );
+});
+
+// FIXED-ASSETS-1 review S2: the journal has no general "this entry was
+// mirrored" link, so the fixed-asset register enumerates the mirror producers
+// (north_star_internal.fixed_asset_entry_stands). A migration that introduces a
+// new void or mirror reason code must extend that function and this list.
+test('every journal mirror reason code is one the fixed-asset register knows', () => {
+  const known = [
+    'openItem.carryInVoid',
+    'openItem.void',
+    'stock.receiptMirror',
+    'stock.shipmentMirror',
+  ];
+  const found = new Set<string>();
+  for (const file of readdirSync('db/migrations').filter((name) =>
+    name.endsWith('.sql'),
+  ))
+    for (const match of readFileSync(
+      join('db/migrations', file),
+      'utf8',
+    ).matchAll(/'([a-z][A-Za-z]*\.(?:[a-z][A-Za-z]*(?:Void|Mirror)|void|mirror))'/gu))
+      found.add(match[1]!);
+  assert.deepEqual([...found].sort(), known);
+  const stands = readFileSync(
+    'db/migrations/0184_fixed_asset_register.sql',
+    'utf8',
+  );
+  for (const code of known.filter((c) => c.startsWith('openItem.')))
+    assert.ok(stands.includes(`'${code}'`), code);
+  assert.ok(stands.includes("LIKE 'stock.%'"));
 });

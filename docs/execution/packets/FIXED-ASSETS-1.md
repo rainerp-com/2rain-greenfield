@@ -1,64 +1,52 @@
 # FIXED-ASSETS-1 — Fixed assets and straight-line depreciation on the shared journal
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Branch `packet/FIXED-ASSETS-1` from `claude/batch-240` at `3071170a5`. Migration `0184_fixed_asset_register.sql` (next free number; renumber at merge). Critical path touched: `db/migrations/**`.
+Status: STOP (review fixes done, gates green in lane; the product wiring (gateway, audit rows, role catalog, Customize and AI drafter) is not built: it needs the release mount chain and a Customize design decision, see Stop)
+Branch `packet/FIXED-ASSETS-1` from `claude/batch-240` at `3071170a5`. Migration `0184_fixed_asset_register.sql` (renumber at merge: collides with INTERCOMPANY-1's 0184; `CLASSIFIED` and `expectedTableCount` collide too). Critical path: `db/migrations/**`.
 Merge: only after owner approves the rulings below
 
-## Scope (today, missing, this slice)
+## Scope
+- Exists: core roles (0071), THE writer `ledger_write_entry` (0155), `ledger_may` (0157). Built: `platform.fixed_asset_register/preview/depreciate/reverse_depreciation/dispose/read` (SQL, all through the writer), canonical arithmetic `fixed-asset-depreciation.ts`, provider `fixed-asset-service.ts`. Registration posts nothing: the cost is an already posted, still-standing debit on a `fixed_asset` account.
+- NOT met from the brief: "expose through Customize and the drafter". Nothing in the product calls the provider; no role can hold the permissions; postings write attribution columns, no trust (audit) rows.
 
-- Exists: core role `fixed_asset` (`0071_ledger_journal_core.sql`); THE writer `ledger_write_entry` (one entry per transaction, closed-books refusal, balance trigger, origin claims; latest body `0155`); explicit permissions read from published roles by `ledger_may` (`0157`); half-even nowhere.
-- Missing: any asset register, schedule, depreciation run, reversal or disposal.
-- Built: `platform.fixed_asset_register/preview/depreciate/reverse_depreciation/dispose/read` (SQL, all through the writer), canonical arithmetic `packages/canonical-model/src/fixed-asset-depreciation.ts`, provider service `packages/postgres-provider/src/fixed-asset-service.ts` (preview, then one transaction per asset).
-- Any owner-built record (entity ID + record ID; no type named) becomes an asset against a cost line that is already posted to a fixed-asset account (bill line, cash purchase, opening entry). Registration posts nothing: no double counting; one line can be one asset only.
-- Not built (follow-ups, one line each):
-  - FIXED-ASSETS-2 gateway operations: declare the actions as ledger capabilities in the release so a published role grants them and the trust plane writes audit rows (today: attribution columns only).
-  - FIXED-ASSETS-3 Customize and AI drafter: widen the existing ledger-dimension declaration with a "depreciable" flag and draft it from both paths; validate the record is live in the release.
-  - FIXED-ASSETS-4 declining balance method; split one cost line across several assets.
-  - FIXED-ASSETS-5 sale of an asset through a customer invoice; a void of the capitalized bill must retire the asset (not blocked today).
+## Stop (what the orchestrator's "also finish the capability" needs, and why it stopped)
+- Gateway + audit rows: `platform.ledger_apply_fixed_asset_*` (8-argument apply, `ledger_consume_grant`, returning trust facts) and `LedgerCapabilityExecutor` factories exist as a pattern (CLOSE-1), but an executor is only created for an operation in the compiled release: that is `packages/domain` operations + regenerated `apps/web/release/*` (the mount chain, AGENTS §3: serializes with every vertical).
+- Role catalog: an owner-only permission is the local-demo filter in `composed-application-runtime.ts` and the staff catalog (0118) — files the brief assigns to the role and grant topic.
+- Customize + drafter: no Customize kind declares ledger dimensions yet (ME-4 owns it); the closest is `declareJournalCostObject`. Whether "depreciable" widens that kind or the ME-4 dimension declaration is a product-visible design fork (STOP d). Liveness of the record (L5) waits on the same declaration.
+
+## Review items -> what changed
+- S1 proceeds on the asset's own accounts -> proceeds only to cash, undeposited-funds or currency-clearing accounts (ruling 2); a disposal never carries two lines on one account (backstop). Tests: "disposal proceeds never land on an asset account". Control `fa-proceeds-kind`.
+- S2a voided or reversed source -> `fixed_asset_entry_stands`: refuses a mirror, a stock or fixed-asset posting, an entry reversed (`reverses_entry_id`) or an open-item issue voided (void on the same source record, as `open_item_post` records it). No general mirror link exists: the three producers are enumerated and a unit test fails on a new mirror reason code. Controls `fa-voided-source`, `fa-reversed-source`.
+- S2b accumulated line as cost -> new core role `accumulated_depreciation` (ruling 1); source must be `fixed_asset`, accumulated must be `accumulated_depreciation`. Control `fa-accumulated-not-cost`. The `fixed_asset_*` rule refusal is a backstop no entry reaches while ruling 1 holds (no control).
+- S2c void after registration -> built: the journal refuses a mirror of an undisposed asset's source (`fixedAsset.sourceCapitalized`, trigger on `ledger_entries`, advisory lock shared with the register). Control `fa-source-void-guard`.
+- L1 disposed net book value -> '0'. L2 disposal replay compares proceeds account and gain (stored). L3 months after the current business month refuse (`fixedAsset.futurePeriod`, preview `future`); disposal dated after today refuses. L4 in service before the cost's date refuses. L6 a zero period in a closed month refuses. L5 -> Stop (above).
+- Raw unique violation -> `fixedAsset.recordRegistered` / `fixedAsset.costLineRegistered` (existing test expects the named refusal).
+- Control `fa-cost-line-company` (not genuine) -> replaced: drops the company from the composite foreign key; killed by a direct insert of a cross-company link. The register's company-scoped lookups refuse first with a named error; they are backstops.
+- `fa-disposal-clears` kept; S1 controlled separately. `fa-never-below-residual`: the guard `fixedAsset.belowResidual` itself has no control (deleting it alone stays green); accepted.
+- Kernel doc: one row added (rules, generation/period columns, no trust rows).
 
 ## Rulings for the owner
-
-1. Accumulated depreciation account: recommended, a normal "fixed asset" account that carries a credit balance (no new account type); rejected for now, a new "accumulated depreciation" account type, which needs a ratified ledger role (ADR-0093 door 2).
-2. First month: recommended, a full month's depreciation in the month the asset is placed in service; rejected, start the next month or prorate by days.
-3. Disposal month: recommended, no depreciation in the month of disposal and every earlier month must be posted first; rejected, a full or partial month at disposal.
-4. Undoing a month: recommended, the reversing entry is dated the same day as the original and is refused if that month is closed (reopen first); rejected, post the reversal in the current open month.
-5. Missed months: recommended, a run posts only the month asked and shows assets that are behind; rejected, automatic catch-up of every missed month.
-6. Sale proceeds: recommended, the person picks a cash or other asset account for the money received; rejected for now, requiring a customer invoice (follow-up 5).
-7. Gain or loss: recommended, one chosen income or expense account takes both (credit = gain, debit = loss); rejected, two separate accounts.
-8. Rounding (from the brief): each month is rounded half-even, the last month takes the remainder, and tiny amounts post zero months rather than overshoot.
+1. (Orchestrator, taken) Accumulated depreciation is its own contra-asset account kind, never a cost account.
+2. (Orchestrator, taken) Sale proceeds go only to cash, undeposited funds or a clearing account; never an asset's cost or accumulated account, never two lines on one account. A trade-in (proceeds to another fixed-asset account) is refused; a customer receivable is refused because only an invoice may post it (FIXED-ASSETS-5).
+3. (Orchestrator, taken; built: refusal) A voided or reversed purchase cannot be registered; voiding a registered asset's purchase is refused until the asset is disposed. Open question: a void after disposal is then accepted and leaves the void's credit on the asset account; recommended follow-up, void through the asset.
+4. First month: recommended, a full month in the in-service month; rejected, next month or by days.
+5. Disposal month: recommended, no depreciation in the disposal month and every earlier month posted first; rejected, a partial month.
+6. Undoing a month: recommended, the reversal is dated as the original and refused if that month is closed; rejected, post it in the open month.
+7. Missed months: recommended, a run posts only the month asked and shows assets behind; rejected, automatic catch-up.
+8. Gain or loss: recommended, one chosen income or expense account (credit = gain, debit = loss); rejected, two accounts.
+9. Rounding: half-even each month, the last month takes the remainder, tiny amounts post zero months.
+10. Future months: recommended, nothing after the current business month; rejected, post ahead.
 No tax treatment and no variance role are chosen.
 
-## Claims
-
-1. Every posting is one balanced entry through `ledger_write_entry`, company-scoped, refused in a closed period, never edited: a reversal is the writer's exact mirror.
-2. One live depreciation per asset and period (`fixed_asset_depreciations_live`); a repeat or a concurrent duplicate returns the first entry.
-3. Periods post in order at the recomputed, previewed amount; never past cost minus residual; the last period makes the total exactly cost minus residual.
-4. Disposal removes the whole cost and every live (never reversed) unit of accumulated depreciation.
-5. Each action needs its own explicit permission (`assets_configure`, `assets_depreciate`, `assets_dispose` on `northstar.ledger:capability.fixed_assets`) that a published role grants for the company.
-
-## Controls
-
-`test/evidence/fixed-assets-1.expected-red.json`, all killed by `test/postgres/fixed-assets.test.ts`: `fa-period-once` (claim 2), `fa-never-below-residual` and `fa-total-exact` (claim 3), `fa-disposal-clears` (4), `fa-cost-line-company` (1, company), `fa-explicit-permission` (5).
-
-## Decisions
-
-- New permission IDs (the brief requires an explicit permission); granted by no shipped role.
-- Depreciation, reversal and disposal entries use the writer's `posting` kind with fixed-asset rule IDs; no writer change.
-- Schema snapshot: additions only, applied as a patch because local collation reorders 8 unrelated lines; CI verifies.
+## Follow-ups
+FIXED-ASSETS-2 gateway, trust rows and owner-only permission; FIXED-ASSETS-3 Customize/drafter declaration and record liveness; FIXED-ASSETS-4 declining balance, split lines; FIXED-ASSETS-5 sale by invoice, reversing a disposal, void through the asset; FIXED-ASSETS-6 carry-in of assets older than books start with opening accumulated depreciation.
 
 ## Gates
-
-CI tier: pending full
-Lane gates and counts: see the final lane message. Local `test/postgres/migrations.test.ts` reds 3 snapshot checks on this machine's collation, identically on the base.
+CI tier: pending full. Lane counts: final lane message. Local `migrations.test.ts` reds 3 snapshot checks on this machine's collation, identically on the base; the snapshot was regenerated and verified equal as a set.
 
 ## Test it yourself
-
-With PostgreSQL available (`scripts/dev/fake-docker.sh` on PATH as `docker`):
-
 ```
 node --import tsx --test test/unit/fixed-asset-depreciation.test.ts
 node --import tsx --test test/postgres/fixed-assets.test.ts
 node test/helpers/expected-red.mjs run --manifest test/evidence/fixed-assets-1.expected-red.json
 ```
-
-In plain terms: buy a 1,000.00 machine (the purchase is posted as usual), register it with a 3-month life. Preview March: 333.33 due. Post it; posting again changes nothing. April 333.33, May 333.34; the machine's book value is now 0. Undo May: an exact opposite entry appears and May can be posted again. A second machine is sold for 900.00 after two months of 100.00: the entry removes 1,200.00 cost and 200.00 depreciation and books a 100.00 loss.
+In plain terms: buy a 1,000.00 machine, register it with a 3-month life; March 333.33, April 333.33, May 333.34; book value 0. Try to sell a machine and put the money on the equipment account: refused. Void the machine's bill before selling it: refused.

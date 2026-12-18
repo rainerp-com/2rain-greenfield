@@ -46,7 +46,7 @@
 -- (trigger fixed_asset_source_guard on platform.ledger_entries): void the bill
 -- only after the asset is disposed. The journal has no general "this entry was
 -- mirrored" column; the mirror producers are enumerated there (see the
--- function), and test/architecture/fixed-asset-mirror-producers.test.ts fails
+-- function), and test/unit/fixed-asset-depreciation.test.ts fails
 -- when a migration introduces a new mirror reason code.
 --
 -- Pre-tenant (ADR-0066): new tables, one new core role and one new trigger on
