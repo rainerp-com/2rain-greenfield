@@ -1,4 +1,4 @@
-import { draftCustomerLink } from './customer-link.js';
+import { draftCustomerLinkFromInput } from './customer-link.js';
 import { draftTemplateBinding } from './record-template-binding.js';
 import {
   CONSENT_REVISION_UNREAD,
@@ -24,7 +24,10 @@ import { draftBookingSet } from './booking-set.js';
 import { draftLinkedStep } from './linked-step.js';
 import { draftLineStock } from './line-stock-draft.js';
 import { draftRatePlanBinding } from './billing-binding-draft.js';
-import { draftDocumentGeneration } from './document-generation-draft.js';
+import {
+  draftDocumentGenerationFromInput,
+  lineBillingKey,
+} from './document-generation-draft.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
 import { draftReport } from './report-revision.js';
 import {
@@ -47,6 +50,7 @@ import {
   DRAFTER_KIND_NAMES,
   DRAFTER_SELECTION_SCHEMAS,
   CHANGE_SET_SELECTION_KINDS,
+  CHANGE_SET_SELECTIONS,
   MAX_CHOSEN_DRAFTER_KINDS,
   NEED_KINDS,
   changeSetSelectionLines,
@@ -63,7 +67,14 @@ import {
 import { canonicalAuthoredProjection } from '@north-star/canonical-model';
 import { catalogDefinition } from './document-generation-draft.js';
 import { customerCreditRefundPreview } from './customer-credit-refund.js';
-import type { StaffLineReference } from '../../canonical-model/src/record-members.js';
+import {
+  draftSupplierSettlement,
+  staffLineReferenceTargets,
+} from './linked-document-draft.js';
+import {
+  distinctStaffReferences,
+  type StaffLineReference,
+} from '../../canonical-model/src/record-members.js';
 import {
   ADD_LINK_LATER_CAPABILITY,
   REQUIRED_LINK_LATER_CAPABILITY,
@@ -266,10 +277,25 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.supplierSettlements?.length
+      ? [
+          'Supplier record types a bill and payment can be linked to (changeSet selection supplierSettlement; target is the ID):',
+          ...targets.supplierSettlements.map((choice) =>
+            JSON.stringify({ target: choice.target, label: choice.label }),
+          ),
+        ]
+      : []),
     ...(targets.customerLinkTargets?.length
       ? [
           'Published customer update choices',
           ...targets.customerLinkTargets.map((t) => JSON.stringify(t)),
+        ]
+      : []),
+    // AI-BUILDER-PARITY-1: the Customize screen's Request files choices.
+    ...(targets.customerUploadTargets?.length
+      ? [
+          'Files a contact can be asked to upload (declareCustomerLink with fieldId and categoryIds):',
+          ...targets.customerUploadTargets.map((t) => JSON.stringify(t)),
         ]
       : []),
     ...(targets.calculatedDisplayTargets?.length
@@ -474,6 +500,18 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Buttons that create one record from another (declareDocumentGeneration): the record type pressed on (source), the type created (entity), its links back, the states the button may be limited to, and the header and line copies (to, required, from IDs):',
           ...targets.documentGenerations.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    // AI-BUILDER-PARITY-1: the Customize screen's billing button choices.
+    ...(targets.lineBilling?.length
+      ? [
+          "Billing buttons that draft a separate invoice from a record's lines (declareDocumentGeneration with label and billMapping):",
+          ...targets.lineBilling.map((t) =>
+            JSON.stringify({
+              billMapping: lineBillingKey(t),
+              description: t.description,
+            }),
+          ),
         ]
       : []),
     ...(targets.bookingSlotTasks?.length
@@ -868,6 +906,14 @@ export interface DraftingOptions<T> {
    * this author; absent, no refund selection is offered or accepted.
    */
   readonly refundReadable?: readonly StaffLineReference[];
+  /**
+   * BUILDER-SUPPLIER-SELECTION-1: the record types the signed-in author can
+   * read now, filled only by the trusted provider, as for the manual supplier
+   * settlement. With `definition`, the drafter offers the supplier settlement
+   * selection over the active supplier types in this list; absent, none is
+   * offered or accepted.
+   */
+  readonly supplierReadable?: readonly StaffLineReference[];
   readonly signal?: AbortSignal;
 }
 
@@ -921,22 +967,67 @@ export function workflowPromptSection(
 }
 
 /**
- * BUILDER-REFUND-CHOICE-1: the refund choices, recomputed for this author
+ * The guided choices, recomputed for this author
  * from the live definition and the provider's readable list; a list the
  * caller put on the targets is never trusted.
  */
-function withRefundChoices<T>(
+function withGuidedChoices<T>(
   targets: CustomizationTargets,
   options: DraftingOptions<T>,
 ): CustomizationTargets {
-  const { customerCreditRefunds: _ignored, ...rest } = targets;
+  const {
+    customerCreditRefunds: _ignored,
+    supplierSettlements: _planted,
+    ...rest
+  } = targets;
   void _ignored;
-  if (!options.definition || !options.refundReadable) return rest;
+  void _planted;
+  const suppliers =
+    options.definition && options.supplierReadable
+      ? supplierSettlementChoices(options.definition, options.supplierReadable)
+      : [];
+  const withSuppliers = suppliers.length
+    ? { ...rest, supplierSettlements: suppliers }
+    : rest;
+  if (!options.definition || !options.refundReadable) return withSuppliers;
   const choices = customerCreditRefundPreview(
     options.definition,
     options.refundReadable,
   ).choices;
-  return choices.length ? { ...rest, customerCreditRefunds: choices } : rest;
+  return choices.length
+    ? { ...withSuppliers, customerCreditRefunds: choices }
+    : withSuppliers;
+}
+
+/**
+ * BUILDER-SUPPLIER-SELECTION-1: the active supplier record types the manual
+ * Builder offers (staffLineReferenceTargets) that the provider lists as
+ * readable for this author. Names come from the definition, never the
+ * caller; an ambiguous or unsafe name is left out, and the rest are shown
+ * without control or format characters.
+ */
+function supplierSettlementChoices(
+  definition: Readonly<Record<string, unknown>>,
+  readable: readonly StaffLineReference[],
+): StaffLineReference[] {
+  const allowed = new Set(readable.map((r) => r.target));
+  const visible = distinctStaffReferences(
+    staffLineReferenceTargets(
+      canonicalAuthoredProjection(catalogDefinition(definition)),
+    )
+      .filter((t) => allowed.has(t.target))
+      .map(({ target, label }) => ({ target, label })),
+  ).flatMap(({ target, label }) => {
+    const shown = label
+      .replace(/[\p{Cc}\p{Cf}]/gu, '')
+      .normalize('NFC')
+      .replace(/\s+/gu, ' ')
+      .trim();
+    return shown ? [{ target, label: shown }] : [];
+  });
+  // Control removal can collapse two otherwise distinct display names.
+  // Check both before (including bidi controls) and after rendering.
+  return distinctStaffReferences(visible);
 }
 
 /**
@@ -959,7 +1050,7 @@ export async function draftPatchFromRequest<T = never>(
   if (text === '') {
     return { issues: ['the request is empty'], status: 'invalid' };
   }
-  targets = withRefundChoices(targets, options);
+  targets = withGuidedChoices(targets, options);
   const chosen = await chooseDrafterKinds(model, text, targets, options);
   if (chosen.status !== 'chosen') return chosen;
   let kinds = chosen.kinds;
@@ -1029,6 +1120,11 @@ export function kindChoiceSystemPrompt(
     ...(targets.customerCreditRefunds?.length
       ? [
           'A cash refund of a customer credit is drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for it.',
+        ]
+      : []),
+    ...(targets.supplierSettlements?.length
+      ? [
+          'Supplier bills, payments and their application are drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for them.',
         ]
       : []),
     `Record types today: ${targets.recordTypes.map((entity) => entity.label).join(', ') || '(none)'}.`,
@@ -1143,6 +1239,58 @@ async function chooseDrafterKinds<T>(
   return last;
 }
 
+// Record and field changes need the current record, link, form and file
+// choices. Sending every report, workflow and posting target with them can
+// exhaust the conversation before the first draft. Filter only prompt context,
+// never the targets used for admission. Recompute after a request for more
+// kinds. Mixed requests keep the shared catalog but only need report,
+// presentation and saved view details when those tools are offered.
+const recordKinds = new Set<DrafterKindName>([
+  'addRecordType',
+  'addLineTable',
+  'addLink',
+  'addField',
+  'addChoice',
+  'addDocumentField',
+  'addUploadCategory',
+  'addDateTimeField',
+  'addAddressField',
+]);
+
+function draftContext(
+  targets: CustomizationTargets,
+  kinds: readonly DrafterKindName[],
+): CustomizationTargets {
+  if (!kinds.every((kind) => recordKinds.has(kind))) {
+    const selected = new Set(kinds);
+    return {
+      ...targets,
+      ...(selected.has('addReportRevision') ||
+      selected.has('addMeasureRevision')
+        ? {}
+        : { reports: [] }),
+      ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
+      lists: selected.has('saveListView')
+        ? targets.lists
+        : targets.lists.map(({ surfaceId, label, columns }) => ({
+            surfaceId,
+            label,
+            columns,
+          })),
+    };
+  }
+  return {
+    recordTypes: targets.recordTypes,
+    choiceFields: targets.choiceFields,
+    lists: [],
+    linkTargets: targets.linkTargets ?? [],
+    documentTargets: targets.documentTargets ?? [],
+    documentFields: targets.documentFields ?? [],
+    signatureTargets: targets.signatureTargets ?? [],
+    forms: targets.forms ?? [],
+  };
+}
+
 async function draftWithKinds<T>(
   model: DraftingModel,
   text: string,
@@ -1165,7 +1313,7 @@ async function draftWithKinds<T>(
     offeredChangeSetSelections(targets),
   );
   const system =
-    draftingSystemPrompt(targets) +
+    draftingSystemPrompt(draftContext(targets, kinds)) +
     (targets.workflowSdk && kinds.includes('saveWorkflow')
       ? `\n${workflowPromptSection(
           targets.workflowSdk,
@@ -1235,6 +1383,7 @@ async function draftWithKinds<T>(
     definition: options.definition,
     consentFloors: new Map(),
     refundReadable: options.refundReadable,
+    supplierReadable: options.supplierReadable,
   };
   const calls = 1 + (options.maximumRepairs ?? MAXIMUM_DRAFT_REPAIRS);
   const conversation: DraftingConversationEntry[] = [{ role: 'user', text }];
@@ -1357,6 +1506,8 @@ interface DraftContext {
   readonly consentFloors?: Map<string, number | null>;
   /** BUILDER-REFUND-CHOICE-1: DraftingOptions.refundReadable. */
   readonly refundReadable?: readonly StaffLineReference[] | undefined;
+  /** BUILDER-SUPPLIER-SELECTION-1: DraftingOptions.supplierReadable. */
+  readonly supplierReadable?: readonly StaffLineReference[] | undefined;
 }
 
 /**
@@ -1609,9 +1760,9 @@ function convertMember(
     case 'declareLineStock':
       return [draftLineStock(local().lineStock ?? [], input)];
     case 'declareDocumentGeneration':
-      return [
-        draftDocumentGeneration(local().documentGenerations ?? [], input),
-      ];
+      // AI-BUILDER-PARITY-1: the create-from and the billing button, by the
+      // builders the Customize screen calls.
+      return [draftDocumentGenerationFromInput(local(), input)];
     case 'addBookingSlotTasks':
       return [
         draftBookingSlotTasksChoice(local().bookingSlotTasks ?? [], input),
@@ -1650,7 +1801,9 @@ function convertMember(
     case 'addMapViewRevision':
       return [mapViewMember(req, base)];
     case 'declareCustomerLink':
-      return [draftCustomerLink(local().customerLinkTargets ?? [], input)];
+      // AI-BUILDER-PARITY-1: update, decide, sign and request files, by the
+      // builders the Customize screen calls.
+      return [draftCustomerLinkFromInput(local(), input)];
     case 'amendSignatureConsent':
       return consentChangeMembers(req, base, context);
     case 'addDocumentField': {
@@ -2118,6 +2271,42 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
           guided: 'customerCreditRefund',
         }
       : invalid('selection: the refund does not parse.');
+  },
+  supplierSettlement(selection, context, invalid) {
+    if (!context.definition || !context.supplierReadable)
+      return invalid(
+        'selection: no supplier settlement can be set up here; draft another change or report unsupported.',
+      );
+    const offered = offeredChangeSetSelections({
+      supplierSettlements: supplierSettlementChoices(
+        context.definition,
+        context.supplierReadable,
+      ),
+    }).supplierSettlement;
+    if (!offered || !offered.some((id) => id === selection.target))
+      return invalid(
+        'selection: target is not a supplier type you can use; choose a listed one.',
+      );
+    const request = CHANGE_SET_SELECTIONS.supplierSettlement
+      .input(offered)
+      .safeParse(selection);
+    if (!request.success)
+      return invalid(
+        'selection: use exactly kind, target, label, prefix, paymentLabel, paymentPrefix and applicationLabel with number prefixes in capitals.',
+      );
+    const change = draftSupplierSettlement(
+      canonicalAuthoredProjection(catalogDefinition(context.definition)),
+      request.data.label,
+      request.data,
+    );
+    if (!change)
+      return invalid(
+        'selection: use three different names of at most 80 characters and two different number prefixes in capitals.',
+      );
+    const parsed = parseCustomizationPatch(change);
+    return parsed.status === 'parsed'
+      ? { status: 'parsed', patch: parsed.patch, guided: 'supplierSettlement' }
+      : invalid('selection: the supplier settlement does not parse.');
   },
 };
 

@@ -10,12 +10,11 @@ import {
 } from './staff-applied-receipt.js';
 import { staffIssuedInvoice } from './staff-issued-invoice.js';
 import { staffBookedIssue } from './staff-booked-issue.js';
-import {
-  provisionStaffBookkeeper,
-  staffStartBooks,
-} from './staff-books-start.js';
 import { enrolBuilderBooks } from './builder-stock-books.js';
-import { checkStockChoices } from './staff-stock-choices.js';
+import {
+  checkStockChoices,
+  prepareStockAccounts,
+} from './staff-stock-choices.js';
 import {
   staffStockCommands,
   staffPricedReceipt,
@@ -96,7 +95,12 @@ export async function grantStock(
 
 export async function staffFulfilledSale(
   f: BrowserStaffFixture,
-  opening: 'installed' | 'owner',
+  setup:
+    | 'installed'
+    | {
+        opening: 'owner' | 'ownerWithStarter';
+        session: Awaited<ReturnType<typeof planningSession>>;
+      },
   amountLabel: 'Quote' | 'Charge',
   observation: Pick<TestContext, 'diagnostic'>,
   // SALE-RETURN-REFUND-1 (opt-in): refund the returned sale's payment
@@ -107,7 +111,9 @@ export async function staffFulfilledSale(
     released: ReleasedPayment,
   ) => Promise<void>,
 ) {
-  const session = await planningSession(f);
+  const opening = setup === 'installed' ? setup : setup.opening;
+  const session =
+    setup === 'installed' ? await planningSession(f) : setup.session;
   const {
     pool,
     review,
@@ -326,57 +332,49 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
     await grantPayment(ns + 'permission.' + permission);
   }
   const incoming =
-    opening === 'owner'
+    opening !== 'installed'
       ? await publishSupplyForSale(f, session, stock.takeOperationId)
       : null;
   const scope = [tenantId, environmentId, f.company];
   // The fixture supplies one temporary, company-scoped bookkeeping role.
   // The owner starts the books and creates the accounts on the released
-  // company record page's signed-in "Set books start" and "Put account"
+  // company record page using the starter chart or individual account
   // tasks. Revoke the setup role before any stock or payment activity.
-  const setup = await provisionStaffBookkeeper(
-    pool,
-    f.realm,
-    actor.principalId,
-    f.company,
+  const saleStock = [stock.issueOperationId, stock.returnOperationId];
+  const starter = opening === 'ownerWithStarter';
+  if (starter)
+    assert.ok(!returnRefund, 'the refund case needs an explicit cash account');
+  const setupStart = performance.now();
+  const accounts = await prepareStockAccounts(f, handle, actor.principalId, {
+    startDate: '2000-01-01',
+    operations: saleStock,
+    secondAsset: opening !== 'installed',
+    additional: starter
+      ? 'canada-v2'
+      : [
+          {
+            code: '1050',
+            kind: 'undeposited_funds',
+            label: 'Funds to deposit',
+          },
+          { code: '1100', kind: 'receivable', label: 'Customer receivables' },
+          { code: '4000', kind: 'revenue', label: 'Sales revenue' },
+          { code: '5000', kind: 'cost_of_sales', label: 'Cost of goods sold' },
+          ...(returnRefund
+            ? [{ code: '1000', kind: 'cash', label: 'Cash' }]
+            : []),
+        ],
+  });
+  observation.diagnostic(
+    JSON.stringify({
+      setup: starter ? 'canada-v2' : 'individual',
+      accountSetupMs: Math.round(performance.now() - setupStart),
+    }),
   );
-  const accounts = await staffStartBooks(
-    f,
-    handle,
-    actor.principalId,
-    f.company,
-    '2000-01-01',
-    [
-      { code: '1050', kind: 'undeposited_funds', label: 'Funds to deposit' },
-      { code: '1100', kind: 'receivable', label: 'Customer receivables' },
-      { code: '4000', kind: 'revenue', label: 'Sales revenue' },
-      { code: '1200', kind: 'inventory_asset', label: 'Goods on hand' },
-      {
-        code: '2100',
-        kind: 'accrued_liability',
-        label: 'Goods received not billed',
-      },
-      { code: '5000', kind: 'cost_of_sales', label: 'Cost of goods sold' },
-      ...(returnRefund ? [{ code: '1000', kind: 'cash', label: 'Cash' }] : []),
-    ],
-    'form',
-  ).finally(() => setup.revoke());
   assert.ok(
     accounts.inventory_asset &&
       accounts.accrued_liability &&
       accounts.cost_of_sales,
-  );
-  // BUILDER-STOCK-CHOICES-OWNER-1: the published issue and return offer
-  // exactly the owner's new stock accounts before the fixture assigns them,
-  // and are fixed on those same accounts after it does.
-  const saleStock = [stock.issueOperationId, stock.returnOperationId];
-  await checkStockChoices(
-    pool,
-    f.realm,
-    f.company,
-    saleStock,
-    accounts,
-    'unassigned',
   );
   const books = await enrolBuilderBooks(
     pool,
@@ -460,9 +458,11 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
       );
       correctSale = await staffAppliedReceipt(
         f,
-        handle,
+        session,
         invoice,
         customer,
+        accounts,
+        opening === 'installed' ? 'service' : 'form',
         returnRefund && ((released) => returnRefund(f, session, released)),
       );
     },

@@ -211,6 +211,81 @@ test('Customize shows bound workflow source and grants read-only', async () => {
   assert.doesNotMatch(section, /<(?:textarea|input|button|script)\b/u);
 });
 
+test('adding fields to one record type uses a single review and keeps the single-field shape', async () => {
+  const entity = 'northstar.app:entity.party';
+  const first = {
+    kind: 'addField',
+    entity,
+    field: { label: 'Contact', type: 'text' },
+  };
+  const submission = {
+    kind: 'addField',
+    action: 'draft',
+    entity,
+    field_1_label: 'Contact',
+    field_2_label: ' ',
+    field_2_type: 'text',
+  };
+  assert.deepEqual(patchFromForm(submission), first);
+  const calls: string[] = [];
+  const response = await renderCustomizeScreen(
+    fakeService(calls),
+    'http://local/?customize',
+    {
+      ...submission,
+      field_3_label: 'Visits',
+      field_3_type: 'number',
+      field_6_label: 'Tier',
+      field_6_type: 'choice',
+      field_6_options: 'B, A',
+    },
+  );
+  assert.equal(calls.length, 1);
+  assert.match(calls[0]!, /^draft visualBuilder /u);
+  const sent: unknown = JSON.parse(
+    calls[0]!.slice('draft visualBuilder '.length),
+  );
+  assert.deepEqual(sent, {
+    kind: 'changeSet',
+    patches: [
+      first,
+      { kind: 'addField', entity, field: { label: 'Visits', type: 'number' } },
+      {
+        kind: 'addField',
+        entity,
+        field: { label: 'Tier', type: 'choice', options: ['B', 'A'] },
+      },
+    ],
+  });
+  assert.equal(parseCustomizationPatch(sent).status, 'parsed');
+  assert.match(response.html, /data-customize-action="approve"/u);
+});
+
+test('an unfinished extra field stops the entire form before drafting', async () => {
+  for (const partial of [
+    { field_2_type: 'date' },
+    { field_2_options: 'One, Two' },
+    { field_2_unique: 'company' },
+    { field_2_required: 'on' },
+  ]) {
+    const calls: string[] = [];
+    const response = await renderCustomizeScreen(
+      fakeService(calls),
+      'http://local/?customize',
+      {
+        kind: 'addField',
+        action: 'draft',
+        entity: 'northstar.app:entity.party',
+        field_1_label: 'Contact',
+        field_2_label: ' ',
+        ...partial,
+      },
+    );
+    assert.deepEqual(calls, []);
+    assert.match(response.html, /Enter a name for field 2/u);
+  }
+});
+
 test('a described record type drafts as one typed patch and shows its plain diff with Approve', async () => {
   const calls: string[] = [];
   const response = await renderCustomizeScreen(

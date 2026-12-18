@@ -25,6 +25,12 @@ import {
 } from '../../apps/api/src/staff-identity.js';
 import { identityHandler } from '../../apps/api/src/staff-identity-http.js';
 import {
+  PostgresModuleStorageMaterializer,
+  type ModuleStorageAttemptResult,
+} from '../../packages/postgres-provider/src/module-storage-materializer.js';
+import { SYSTEM_EXECUTION_PRINCIPAL } from '../../packages/platform-runtime/src/index.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import {
   assertPilotDatabase,
   csrf,
   secret,
@@ -110,6 +116,8 @@ export interface BrowserStaffFixture {
   locationTable: string;
   review?: {
     beforeWriter?: (action: 'save' | 'submit') => Promise<void>;
+    onClose: (close: () => Promise<void>) => void;
+    verifier: pg.Pool;
     runtime: pg.Pool;
     approvals: pg.Pool;
     saved: () => Extract<DraftOutcome, { status: 'drafted' }> | undefined;
@@ -120,6 +128,14 @@ export interface BrowserStaffFixture {
       author: string,
     ) => ReturnType<typeof approveSubmittedField>;
     activate: PostgresCustomizationService['activate'];
+    /** Test the existing storage worker on a separate materializer login. */
+    materializeAttempt: (
+      attempt: string,
+      preparation: string,
+    ) => Promise<{
+      generation: { generation_id: string; state: string };
+      result: ModuleStorageAttemptResult;
+    }>;
   };
 }
 export async function withStaffBrowser<T>(
@@ -364,6 +380,10 @@ export async function withStaffBrowser<T>(
           });
           cleanup.push(() => approvals.end());
           review = {
+            onClose: (close) => {
+              cleanup.push(close);
+            },
+            verifier,
             runtime,
             approvals,
             saved: () => saved,
@@ -375,6 +395,80 @@ export async function withStaffBrowser<T>(
             approve: (target, author) =>
               approveSubmittedField(pool, connection, r, target, author),
             activate: writer.service.activate.bind(writer.service),
+            materializeAttempt: async (attempt, preparation) => {
+              const worker = new pg.Pool({
+                ...connection,
+                user: 'north_star_module_materializer',
+                max: 2,
+              });
+              try {
+                const client = await worker.connect();
+                let generation;
+                try {
+                  const session = (
+                    await client.query<{
+                      user: string;
+                      superuser: boolean;
+                      elevated: boolean;
+                    }>(
+                      `SELECT session_user::text AS user,
+                              (SELECT rolsuper FROM pg_roles WHERE rolname = session_user) AS superuser,
+                              pg_has_role(session_user, 'north_star_activation_verifier', 'MEMBER')
+                                OR pg_has_role(session_user, 'north_star_runtime', 'MEMBER')
+                                OR pg_has_role(session_user, 'north_star_approval_issuer', 'MEMBER') AS elevated`,
+                    )
+                  ).rows[0]!;
+                  assert.deepEqual(session, {
+                    user: 'north_star_module_materializer',
+                    superuser: false,
+                    elevated: false,
+                  });
+                  await client.query('BEGIN READ ONLY');
+                  await client.query(
+                    `SELECT set_config('north_star.tenant_id', $1, true),
+                            set_config('north_star.environment_id', $2, true)`,
+                    [tenantId, environmentId],
+                  );
+                  const found = await client.query<{
+                    generation_id: string;
+                    state: string;
+                  }>(
+                    `SELECT generation_id, state
+                       FROM north_star_internal.module_storage_generations
+                      WHERE tenant_id = $1 AND environment_id = $2
+                        AND preparation_id = $3`,
+                    [tenantId, environmentId, preparation],
+                  );
+                  await client.query('COMMIT');
+                  assert.equal(
+                    found.rowCount,
+                    1,
+                    'no single prepared generation',
+                  );
+                  generation = found.rows[0]!;
+                } finally {
+                  client.release(true);
+                }
+                const context = await new AuthenticatedRequestEntryAdapter(
+                  async () => ({
+                    tenantId,
+                    environmentId,
+                    principalId: SYSTEM_EXECUTION_PRINCIPAL.principalId,
+                  }),
+                ).enter({});
+                const result = await new PostgresModuleStorageMaterializer(
+                  worker,
+                ).executeApprovedAttempt({
+                  activationAttemptId: attempt,
+                  context,
+                  coordinatorId: randomUUID(),
+                  generationId: generation.generation_id,
+                });
+                return { generation, result };
+              } finally {
+                await worker.end();
+              }
+            },
           };
         }
         const instances = [];

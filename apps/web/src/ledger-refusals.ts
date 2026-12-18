@@ -18,3 +18,30 @@ export function ledgerRefusalSentence(error: unknown): string | null {
   const name = /\bledger\.[A-Za-z]+\b/u.exec(error.message)?.[0];
   return (name && LEDGER_REFUSAL_SENTENCES[name]) || null;
 }
+
+// A posting review needs one active account for each role.
+// Never reflect the database message or a role identifier in the page.
+export function issueAccountGuidance(error: unknown): string | null {
+  if (!(error instanceof Error) || !('code' in error) || error.code !== 'P0001')
+    return null;
+  if (error.message === 'ledger.accountInactive')
+    return 'This posting needs an active account. Ask your bookkeeper to check the assigned account before you try again.';
+  // The empty qualifier in 0153 leaves a final space. A qualified
+  // mapping can need different setup, so keep its ordinary diagnostic.
+  const missing =
+    /^ledger\.unmappedRole: northstar\.ledger:role\.([a-z][a-z0-9_]*) $/u.exec(
+      error.message,
+    );
+  if (missing)
+    return missing[1] === 'cash'
+      ? 'No cash account is set up for this posting. Ask your bookkeeper to set up a cash account for this company, then try again.'
+      : 'No account is set up for this posting. Ask your bookkeeper to check the account assignments for this company, then try again.';
+  const match =
+    /^ledger\.ambiguousRole: northstar\.ledger:role\.([a-z][a-z0-9_]*)$/u.exec(
+      error.message,
+    );
+  if (!match) return null;
+  return match[1] === 'cash'
+    ? 'More than one active cash account matches this posting. Ask your bookkeeper to check which cash account is assigned before you try again.'
+    : 'More than one active account matches this posting. Ask your bookkeeper to check the account assignment before you try again.';
+}

@@ -1,6 +1,7 @@
 // postgres-suite: postgres-84 (estimate 150 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
@@ -14,6 +15,7 @@ import { staffSupplierSettlement } from '../helpers/staff-supplier-settlement.js
 test('a signed-in owner publishes an expense bill and payment with separate settlement', async () => {
   await withStaffBrowser(
     async (f) => {
+      const session = await planningSession(f);
       const {
         pool,
         review,
@@ -24,7 +26,7 @@ test('a signed-in owner publishes an expense bill and payment with separate sett
         environmentId,
         actor,
         active,
-      } = await planningSession(f);
+      } = session;
       const before = await active();
       const ns = 'northstar.app:';
       const prefix = ns + 'permission.custom_supplier_';
@@ -37,6 +39,7 @@ test('a signed-in owner publishes an expense bill and payment with separate sett
       );
       const opened = await visit(builder);
       assert.equal(opened.status, 200);
+      assert.doesNotMatch(opened.html, /Saved supplier bills and payments/u);
       assert.match(
         opened.html,
         /name="previewPayableTarget"/u,
@@ -72,7 +75,65 @@ test('a signed-in owner publishes an expense bill and payment with separate sett
       const token = field(saved.html, 'previewReview');
       form.set('previewReview', token);
       await changedTerms();
-      const sent = await visit(builder, form);
+      // Open the Builder again through the other request. Read the values
+      // from the returned controls, not the preview we already hold.
+      const reopened = await visit(builder);
+      assert.equal(reopened.status, 200);
+      const section = reopened.html.match(
+        /<summary>Saved supplier bills and payments<\/summary>([\s\S]*?)<\/details>/u,
+      )?.[1];
+      assert.ok(section, 'reopen: no saved supplier form');
+      assert.doesNotMatch(section, /previewSave|previewReview/u);
+      assert.ok(!section.includes(token.split('.')[0]!));
+      const filled = new URLSearchParams({
+        _csrf: csrf(handle),
+        previewBase: field(section, 'previewBase'),
+      });
+      for (const key of [
+        'previewPayableTarget',
+        'previewLabel',
+        'previewBillPrefix',
+        'previewPayment',
+        'previewPaymentPrefix',
+        'previewAllocation',
+      ]) {
+        const value: string | undefined =
+          key === 'previewPayableTarget'
+            ? section.match(/<option value="([^"]+)" selected>/u)?.[1]
+            : section.match(
+                new RegExp('name="' + key + '"[^>]*value="([^"]*)"', 'u'),
+              )?.[1];
+        assert.ok(value, 'reopen: missing ' + key);
+        assert.equal(form.get(key), value);
+        filled.set(key, value);
+      }
+      const edited = new URLSearchParams(filled);
+      edited.set('previewPaymentPrefix', 'EDIT');
+      const editedPage = await visit(builder, edited);
+      assert.equal(editedPage.status, 200);
+      assert.match(
+        editedPage.html,
+        /name="previewPaymentPrefix" value="EDIT"/u,
+      );
+      assert.doesNotMatch(
+        editedPage.html,
+        /Saved supplier bills and payments/u,
+      );
+      const repeated = await visit(builder, filled);
+      assert.equal(repeated.status, 200);
+      filled.set('previewSave', field(repeated.html, 'previewSave'));
+      const reused = await visit(builder, filled);
+      assert.equal(reused.status, 200);
+      const fresh = field(reused.html, 'previewReview');
+      assert.equal(
+        fresh.split('.')[0],
+        token.split('.')[0],
+        'reopening created another draft',
+      );
+      filled.delete('previewSave');
+      filled.set('previewReview', fresh);
+      assert.equal((await active()).release, before.release);
+      const sent = await visit(builder, filled);
       assert.equal(sent.status, 200, 'expected a submitted payable');
       assert.match(sent.html, /Sent for review/u);
       assert.equal((await active()).release, before.release);
@@ -85,11 +146,37 @@ test('a signed-in owner publishes an expense bill and payment with separate sett
       );
       assert.equal(pending.rowCount, 1);
       const terms = pending.rows[0].terms;
-      assert.notEqual(
-        (await review.approve(terms.preparation, actor.principalId)).approver,
+      const { approver, attempt } = await review.approve(
+        terms.preparation,
         actor.principalId,
       );
+      assert.notEqual(approver, actor.principalId);
+
+      // The verifier may see an approval before the storage worker runs.
+      // Two early deliveries must leave that same attempt usable.
+      const verify = () =>
+        runDecisionVerifier(review.verifier, f.realm, attempt);
+      const outcomes = async () =>
+        (
+          await pool.query(
+            `SELECT outcome_code FROM platform.release_activation_attempt_outcomes
+              WHERE activation_attempt_id=$1`,
+            [attempt],
+          )
+        ).rows;
+      for (let i = 0; i < 2; i++) {
+        assert.deepEqual(await verify(), [
+          { attempt, status: 'STORAGE_NOT_READY' },
+        ]);
+        assert.deepEqual(await outcomes(), []);
+        assert.equal((await active()).release, before.release);
+      }
+      // The existing approved service prepares storage and swaps the release.
       assert.equal((await review.activate(patch)).status, 'activated');
+      assert.deepEqual(await outcomes(), [{ outcome_code: 'SWAPPED' }]);
+      assert.deepEqual(await verify(), [
+        { attempt, status: 'SWAPPED_VERIFIED' },
+      ]);
       const model = await active();
       assert.equal(model.release, terms.candidate);
       assert.notEqual(model.release, before.release);
@@ -135,7 +222,11 @@ test('a signed-in owner publishes an expense bill and payment with separate sett
         number: 'S-02',
         name: 'Supplier B',
       });
-      await staffSupplierSettlement(f, handle, supplier);
+      // The unapply is granted only when the release journey asks for it,
+      // after its refusal without that permission has been checked.
+      await staffSupplierSettlement(f, session, supplier, () =>
+        grant(prefix + 'allocation_archive'),
+      );
       assert.equal(
         (
           await pool.query(

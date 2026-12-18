@@ -209,3 +209,39 @@ export function draftCustomerUploadLink(
     },
   };
 }
+
+/**
+ * AI-BUILDER-PARITY-1: what the AI drafter accepts for a customer link, the
+ * union of the two Customize forms' choices (Share an update / Decide / Sign,
+ * and Request files). The drafter reads this only as its tool description;
+ * draftCustomerLinkFromInput hands the choice to the very builder the screen
+ * calls, by the screen's own rule (a files field named means Request files).
+ */
+export const CustomerLinkDrafterInput = z.strictObject({
+  kind: z.literal('declareCustomerLink'),
+  label: z.string().trim().min(1).max(80),
+  revisionId: z.string().min(1).max(180).optional(),
+  contactRelationId: z.string().min(1).max(180),
+  maximumLifetimeHours: z.number().int().min(1).max(24),
+  approveOperationId: z.string().min(1).max(180).optional(),
+  declineOperationId: z.string().min(1).max(180).optional(),
+  signatureFieldId: z.string().min(1).max(180).optional(),
+  fieldId: z.string().min(1).max(180).optional(),
+  categoryIds: z.array(z.string().min(1).max(180)).min(1).max(4).optional(),
+});
+
+export function draftCustomerLinkFromInput(
+  targets: {
+    readonly customerLinkTargets?: readonly CustomerLinkTarget[];
+    readonly customerUploadTargets?: readonly CustomerUploadTarget[];
+  },
+  value: unknown,
+): Extract<SingleCustomizationPatch, { kind: 'declareCustomerLink' }> {
+  const fieldId =
+    value && typeof value === 'object'
+      ? (value as { fieldId?: unknown }).fieldId
+      : undefined;
+  return fieldId !== undefined && fieldId !== ''
+    ? draftCustomerUploadLink(targets.customerUploadTargets ?? [], value)
+    : draftCustomerLink(targets.customerLinkTargets ?? [], value);
+}

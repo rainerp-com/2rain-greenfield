@@ -34,6 +34,11 @@ import {
   assertBooksTaskDone,
   booksTaskCompleted,
 } from '../helpers/staff-books-form.js';
+import { launchStaffBrowser } from '../helpers/staff-browser-sign-in.js';
+import {
+  browserBooksTask,
+  signedInOwner,
+} from '../helpers/staff-books-browser.js';
 
 const NS = 'northstar.app:';
 const BOOKS_START = NS + 'operation.bookkeeping_books_start_set';
@@ -482,6 +487,179 @@ test('a signed-in bookkeeper can start books and create stock accounts only with
         false,
         'the page fixture access was not removed',
       );
+    },
+    { drafts: true },
+  );
+});
+
+// BUILDER-STAFF-BOOKS-BROWSER-1. A fresh owner of a new fixture enrols a
+// passkey, signs in, and uses the released company record page in a real
+// browser: Set books start, then Put account, each reviewed and confirmed
+// on the page. The only added authority is the same disclosed fixture
+// role as above, holding books_configure for this company only, removed at
+// the end. Stored rows and spent approvals are read directly.
+test('a fresh signed-in owner starts books and puts an account on the company page in a real browser', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      const { pool, realm } = f;
+      const browser = await launchStaffBrowser(f);
+      try {
+        const { page, principal } = await signedInOwner(browser, f);
+        const before = await storedBooks(pool, realm, f.company);
+        assert.ok(
+          before.companies.length <= 1 &&
+            before.companies.every((c) => c.start === null),
+          'the fresh company already had a books start',
+        );
+        assert.deepEqual(
+          [before.accounts, before.consumed],
+          [[], []],
+          'the fresh company already had accounts or spent approvals',
+        );
+        const access = await provisionStaffBookkeeper(
+          pool,
+          realm,
+          principal,
+          f.company,
+        );
+        try {
+          assert.equal(
+            await holdsFor(pool, realm, principal, BOOKS_CONFIGURE, f.company),
+            true,
+            'the fresh owner lacks the scoped ledger grant',
+          );
+          // First books start: the current books start is left empty, as
+          // the page asks the first time.
+          assert.equal(
+            await browserBooksTask(
+              page,
+              f,
+              f.company,
+              'bookkeeping_books_start_set',
+              { 'Books start (YYYY-MM-DD)': '2026-03-01' },
+            ),
+            'done',
+            'the browser books start did not complete',
+          );
+          const started = await storedBooks(pool, realm, f.company);
+          assert.deepEqual(
+            started,
+            {
+              companies: [{ start: '2026-03-01' }],
+              accounts: [],
+              consumed: [{ operation: BOOKS_START, principal, n: 1 }],
+            },
+            'the browser books start did not persist exactly once',
+          );
+          assert.equal(
+            await browserBooksTask(
+              page,
+              f,
+              f.company,
+              'bookkeeping_account_put',
+              {
+                'Account code': '1340',
+                'Kind (a core role name, such as cash)': 'inventory_asset',
+                Name: 'Stock in the yard',
+                'Active (yes or no)': 'yes',
+              },
+            ),
+            'done',
+            'the browser account put did not complete',
+          );
+          const put = await storedBooks(pool, realm, f.company);
+          assert.equal(put.accounts.length, 1, 'expected one stored account');
+          assert.deepEqual(
+            put,
+            {
+              companies: [{ start: '2026-03-01' }],
+              accounts: [
+                {
+                  account_id: put.accounts[0]!.account_id,
+                  account_code: '1340',
+                  kind_role_id: 'northstar.ledger:role.inventory_asset',
+                  active: true,
+                  label: 'Stock in the yard',
+                },
+              ],
+              consumed: [
+                { operation: ACCOUNT_PUT, principal, n: 1 },
+                { operation: BOOKS_START, principal, n: 1 },
+              ],
+            },
+            'the browser account put did not persist exactly the typed account once',
+          );
+
+          // Follow the version shown for inventory and customer credits.
+          assert.equal(
+            await browserBooksTask(
+              page,
+              f,
+              f.company,
+              'bookkeeping_chart_setup',
+              {
+                'Starter (canada)': 'canada',
+                'Starter version (2 includes inventory and customer credits)':
+                  '2',
+                'Country or province (CA, or CA-BC, CA-SK, CA-MB)': 'CA',
+              },
+            ),
+            'done',
+            'the browser chart setup did not complete',
+          );
+          const chart = await storedBooks(pool, realm, f.company);
+          assert.deepEqual(chart.companies, started.companies);
+          assert.deepEqual(chart.consumed, [
+            ...put.consumed,
+            {
+              operation: NS + 'operation.bookkeeping_chart_setup',
+              principal,
+              n: 1,
+            },
+          ]);
+          assert.deepEqual(
+            chart.accounts.filter((account) => account.account_code === '1340'),
+            put.accounts,
+          );
+          const added = chart.accounts.filter(
+            (account) => account.account_code !== '1340',
+          );
+          assert.equal(added.length, 31);
+          assert.equal(
+            new Set(chart.accounts.map((account) => account.account_id)).size,
+            32,
+          );
+          const active = new Map(
+            added
+              .filter((account) => account.active)
+              .map((account) => [account.account_code, account.kind_role_id]),
+          );
+          assert.equal(active.size, 31);
+          for (const [code, role] of Object.entries({
+            '1100': 'receivable',
+            '1200': 'inventory_asset',
+            '2000': 'payable',
+            '2350': 'customer_credit',
+            '2400': 'accrued_liability',
+            '4000': 'revenue',
+            '5000': 'cost_of_sales',
+          }))
+            assert.equal(
+              active.get(code),
+              'northstar.ledger:role.' + role,
+              code,
+            );
+        } finally {
+          await access.revoke();
+        }
+        assert.equal(
+          await holdsFor(pool, realm, principal, BOOKS_CONFIGURE, f.company),
+          false,
+          'the fixture access was not removed',
+        );
+      } finally {
+        await browser.close();
+      }
     },
     { drafts: true },
   );

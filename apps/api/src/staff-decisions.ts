@@ -244,7 +244,10 @@ export async function activateDecisionAttempt(
   const kernel = new PostgresReleaseActivationService(pool, {
     transaction: withActivationVerifierTransaction,
   });
-  return kernel.activate(system, { activationAttemptId: attempt });
+  const command = { activationAttemptId: attempt };
+  if (await kernel.awaitsStorage(system, command))
+    return { status: 'STORAGE_NOT_READY' as const };
+  return kernel.activate(system, command);
 }
 
 export async function runDecisionVerifier(

@@ -9,9 +9,10 @@ import {
   type StaffLineReference,
 } from '../../canonical-model/src/record-members.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { PostgresCustomizationService } from './customization-service.js';
-import type { Pool } from 'pg';
+import { submitConfirmed } from './staff-refund-draft.js';
+import type { Pool, PoolClient } from 'pg';
 import {
   canonicalAuthoredProjection,
   parseNormalizedApplicationPackageJson,
@@ -28,6 +29,7 @@ import {
   draftProgressChain,
   staffProgressTargets,
   draftSupplierSettlement,
+  savedSupplierSettlement,
   type StaffPayableChoice,
   staffSettlementTargets,
   draftLinkedDocument,
@@ -43,7 +45,11 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
+import {
+  type ReadSnapshotHandle,
+  isStaffRequest,
+  withTrustedRequestRead,
+} from './request-context.js';
 import { servingPointersSql } from './verified-release-generation.js';
 
 // The active, verified release an environment author may build on: the
@@ -68,6 +74,61 @@ export const ACTIVE_STAFF_DEFINITION_SQL = `SELECT revision.desired_state
             AND pointer.physical_release_id = pointer.release_id
             AND pointer.physical_fence = pointer.fence
             AND EXISTS (SELECT FROM platform.customization_permission_roles())`;
+
+// Both panels open inside one page snapshot. Read the author's recent designs
+// once. A digest match allows inspection only. Each panel independently
+// reconstructs its own change and checks the live reads before showing terms.
+export async function savedStaffChanges(
+  client: Pick<PoolClient, 'query'>,
+  snapshot: ReadSnapshotHandle,
+  context: ReturnType<typeof trustedContextForRequestRuntimeView>,
+  release: string,
+): Promise<readonly unknown[]> {
+  const scope = [
+    context.tenantId,
+    context.environmentId,
+    release,
+    context.principalId,
+  ];
+  return snapshot.memo(
+    JSON.stringify(['staff-saved-changes/v1', ...scope]),
+    async () => {
+      const { rows } = await client.query<{
+        payload: Buffer;
+        payload_digest: string;
+      }>(
+        `SELECT saved.payload, saved.payload_digest
+                     FROM platform.customization_patches AS saved
+                     JOIN platform.tenant_releases AS parent
+                       ON parent.tenant_id = saved.tenant_id
+                      AND parent.environment_id = saved.environment_id
+                      AND parent.release_id = $3
+                      AND parent.app_package_revision_id = saved.parent_revision_id
+                    WHERE saved.tenant_id = $1 AND saved.environment_id = $2
+                      AND saved.authored_by = $4 AND saved.patch_kind = 'changeSet'
+                      AND saved.channel IN ('visualBuilder','conversationalAi')
+                      AND saved.resulting_release_id <> $3
+                    ORDER BY saved.created_at DESC, saved.patch_id
+                    LIMIT 8`,
+        scope,
+      );
+      const changes: unknown[] = [];
+      for (const row of rows) {
+        if (
+          createHash('sha256').update(row.payload).digest('hex') !==
+          row.payload_digest
+        )
+          continue;
+        try {
+          changes.push(JSON.parse(row.payload.toString('utf8')));
+        } catch {
+          continue;
+        }
+      }
+      return changes;
+    },
+  );
+}
 
 export type PairedTarget = {
   readonly recordSurfaceId: string;
@@ -191,6 +252,15 @@ export function staffFieldPreview(
         return {
           definition: rows[0]!.desired_state,
           policyEpoch: snapshot.policyVersion,
+          saved:
+            drafts && target.label === undefined
+              ? await savedStaffChanges(
+                  client,
+                  snapshot,
+                  context,
+                  view.release.releaseId,
+                )
+              : [],
         };
       },
     );
@@ -290,8 +360,25 @@ export function staffFieldPreview(
         ...(referenceChoices.length && { payableChoices: referenceChoices }),
         ...(receiptChoices.length && { receiptChoices }),
       };
-      if (target.label === undefined)
-        return { status: 'ready' as const, entityLabel, ...choices };
+      if (target.label === undefined) {
+        const ready = { status: 'ready' as const, entityLabel, ...choices };
+        if (
+          !source.saved.length ||
+          (await queries.previewEligibility(view, target.queryId, null)) !==
+            'eligible'
+        )
+          return ready;
+        const suppliers = distinctStaffReferences(referenceChoices);
+        for (const patch of source.saved) {
+          const savedPayable = savedSupplierSettlement(authored, patch);
+          if (
+            savedPayable &&
+            suppliers.some((c) => c.target === savedPayable.target)
+          )
+            return { ...ready, savedPayable };
+        }
+        return ready;
+      }
       const fieldType =
         target.fieldType === undefined ? 'text' : target.fieldType;
       const reference = target.document?.reference;
@@ -639,7 +726,20 @@ export function staffFieldPreview(
               )
                 return 'stale' as const;
               try {
-                await submit(patchId, context, generation);
+                // BUILDER-SUPPLIER-CONFIRM-1: only a supplier settlement,
+                // and only now that this request's review token verified
+                // for this patch, confirms the change it rebuilt; the
+                // service proves it is the saved patch byte for byte. A
+                // field, charge, chain, receipt or document never does.
+                if (target.payable)
+                  await submitConfirmed(
+                    submit,
+                    patchId,
+                    context,
+                    generation,
+                    parsed.patch,
+                  );
+                else await submit(patchId, context, generation);
                 return 'submitted' as const;
               } catch (error) {
                 if (
@@ -688,9 +788,15 @@ export async function readableRefundReferences(
   queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
   view: RequestRuntimeView,
   authored: unknown,
+  /** BUILDER-SUPPLIER-CONFIRM-1: other reference targets, by the same rule. */
+  targets: readonly {
+    readonly target: string;
+    readonly label: string;
+    readonly queries: readonly string[];
+  }[] = refundReferenceTargets(authored),
 ) {
   const readable: StaffLineReference[] = [];
-  for (const choice of refundReferenceTargets(authored)) {
+  for (const choice of targets) {
     let eligible = choice.queries.length > 0;
     for (const id of choice.queries)
       if ((await queries.previewEligibility(view, id, null)) !== 'eligible') {

@@ -1,7 +1,12 @@
 // postgres-suite: postgres-106 (estimate 450 s)
 import assert from 'node:assert/strict';
+import { assertReviewerApprovals } from '../helpers/staff-passkey-review.js';
 import test from 'node:test';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import {
+  assertEnrolledAuthor,
+  passkeyPlanningSession,
+} from '../helpers/staff-planning-session.js';
 import { publishCustomerCredit } from '../helpers/staff-customer-credit.js';
 import {
   publishRefund,
@@ -17,11 +22,15 @@ import {
 // Every write is a published operation under the staff session; issues are
 // confirmed against their own reviewed postings. Only the assertions read
 // the stored headers, applications and ledger directly.
-test('a signed-in owner refunds a customer from their receipt credit in cash, once, within the credit', async () => {
+test('a signed-in owner refunds a customer from their receipt credit in cash, once, within the credit', async (t) => {
   await withStaffBrowser(
     async (f) => {
       assert.ok(f.review);
-      const { session, paid } = await publishCustomerCredit(f);
+      const { session, paid } = await publishCustomerCredit(
+        f,
+        passkeyPlanningSession,
+      );
+      await assertEnrolledAuthor(session);
       const source = {
         credit: 'custom_customer_receipt',
         creditNumber: /^RC-0*1$/u,
@@ -33,7 +42,8 @@ test('a signed-in owner refunds a customer from their receipt credit in cash, on
       };
       const model = await publishRefund(session, source);
       assert.notEqual(model.release, paid.release);
-      await settleRefund(f, session, model, source);
+      await settleRefund(f, session, model, source, t);
+      await assertReviewerApprovals(f, session.actor.principalId, 3);
     },
     { drafts: true },
   );

@@ -1,3 +1,7 @@
+import {
+  isOpenItemTargetIssue,
+  type OpenItemOperationBinding,
+} from '../../../packages/canonical-model/src/open-item.js';
 import { OpenItemAccountSchema } from '../../../packages/canonical-model/src/schemas.js';
 import type { OpenItemPopulation } from '../../../packages/canonical-model/src/open-item-detail.js';
 import {
@@ -13,6 +17,7 @@ import {
 import { CompiledPopupSchema } from '../../../packages/runtime/src/popup-actions.js';
 import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-actions.js';
 import {
+  inspectPredicateForExecution,
   RecordTemplateBindingSchema,
   type RecordTemplateBinding,
 } from '@north-star/canonical-model';
@@ -450,6 +455,26 @@ export interface CompiledNavigationTree {
 }
 
 export interface CompiledSurfaceOperationBinding {
+  /** Bound to the payment record, reachable only through its allocation form. */
+  readonly paymentApplication?: {
+    readonly definition: RegisteredOperationDefinition;
+    readonly item: Extract<
+      OpenItemOperationBinding,
+      { bindingVersion: 'openItem.apply/v1' }
+    >;
+    /**
+     * BUILDER-UNAPPLY-FORM-1: the one released unapply over the same
+     * application ends, person-confirmed and unconditional. Reached only
+     * from this payment's applied amounts; never a bare record command.
+     */
+    readonly unapply?: {
+      readonly definition: RegisteredOperationDefinition;
+      readonly item: Extract<
+        OpenItemOperationBinding,
+        { bindingVersion: 'openItem.unapply/v1' }
+      >;
+    };
+  };
   /** The pinned effect identifies a lifecycle move and its status field. */
   readonly transition?: {
     readonly stateFieldId: string;
@@ -706,13 +731,53 @@ function bindSurfaceData(
   const surplus = new Map<SurfaceOperationIntent, string>();
   let relationInputs: readonly CompiledSurfaceRelationInput[] | null = null;
   let authorityUnavailable = false;
+  // Apply reads back the allocation, but the reviewed command acts on a
+  // payment. Bind that action explicitly to its source record. An application
+  // paired with issue is never a separate payment-form command.
+  const paired = new Set<string>();
+  // The application types a target issue writes. Their correction is the
+  // target's void, so their unapply is never offered on the payment either.
+  const pairedApplications = new Set<string>();
+  if (surface.surfaceRole === 'record' && query.queryType === 'get') {
+    for (const op of operationCatalog) {
+      if (
+        op.lifecycle === 'active' &&
+        'openItem' in op &&
+        isOpenItemTargetIssue(op.openItem)
+      ) {
+        paired.add(op.openItem.applyOperationId);
+        pairedApplications.add(op.openItem.apply.application.entityId);
+      }
+    }
+  }
   for (const value of operationCatalog) {
     const operation = operationBinding(value);
+    const item = 'openItem' in value ? value.openItem : undefined;
+    const paymentApplication =
+      surface.surfaceRole === 'record' &&
+      query.queryType === 'get' &&
+      !query.readModel &&
+      query.lifecycle === 'active' &&
+      query.legalEntityScope?.cardinality === 'exactlyOne' &&
+      item?.bindingVersion === 'openItem.apply/v1' &&
+      item.source.entityId === query.sourceEntityId &&
+      operation.confirmation === 'humanRequired' &&
+      // The application form has no evaluator for record predicates. Only
+      // bind operations whose precondition is unconditionally true.
+      inspectPredicateForExecution(operation.precondition).outcome ===
+        'accepted' &&
+      !paired.has(operation.operationId)
+        ? Object.freeze({
+            definition: value,
+            item,
+            ...paymentUnapplyFor(operationCatalog, item, pairedApplications),
+          })
+        : null;
     const entityId =
       operation.entityId ??
       registeredSemanticQueryFromPinnedView(view, operation.readBackQueryId)
         ?.sourceEntityId;
-    if (entityId !== query.sourceEntityId) continue;
+    if (!paymentApplication && entityId !== query.sourceEntityId) continue;
     // Lifecycle-independent on purpose: the relations an entity carries are a
     // property of the entity, and an update form must disclose that they are
     // frozen even where the create effect has been retired.
@@ -768,6 +833,7 @@ function bindSurfaceData(
     byOperationId.set(
       operation.operationId,
       Object.freeze({
+        ...(paymentApplication ? { paymentApplication } : {}),
         ...(value.effect.kind === 'transitionStateEffect'
           ? { transition: value.effect }
           : {}),
@@ -825,6 +891,46 @@ function bindSurfaceData(
         ? Object.freeze({ status: 'unavailable' as const })
         : Object.freeze({ relationInputs, status: 'known' as const }),
   });
+}
+
+/**
+ * BUILDER-UNAPPLY-FORM-1: the unapply a payment's applied amounts may offer.
+ * Exactly one active unapply whose ends are the apply's own, confirmed by a
+ * person and with an unconditionally true precondition (the form has no
+ * record-predicate evaluator); none when there are several or the application
+ * type belongs to a target issue.
+ */
+export function paymentUnapplyFor(
+  catalog: readonly RegisteredOperationDefinition[],
+  apply: Extract<
+    OpenItemOperationBinding,
+    { bindingVersion: 'openItem.apply/v1' }
+  >,
+  pairedApplications: ReadonlySet<string>,
+): Pick<
+  NonNullable<CompiledSurfaceOperationBinding['paymentApplication']>,
+  'unapply'
+> {
+  const ends = (binding: {
+    readonly application: unknown;
+    readonly source: unknown;
+    readonly target: unknown;
+  }) => JSON.stringify([binding.application, binding.source, binding.target]);
+  const expected = ends(apply);
+  const found = catalog.flatMap((value) => {
+    const item = 'openItem' in value ? value.openItem : undefined;
+    if (item?.bindingVersion !== 'openItem.unapply/v1') return [];
+    const operation = operationBinding(value);
+    return operation.lifecycle === 'active' &&
+      ends(item) === expected &&
+      !pairedApplications.has(item.application.entityId) &&
+      operation.confirmation === 'humanRequired' &&
+      inspectPredicateForExecution(operation.precondition).outcome ===
+        'accepted'
+      ? [Object.freeze({ definition: value, item })]
+      : [];
+  });
+  return found.length === 1 ? { unapply: found[0]! } : {};
 }
 
 /** Whether any active form surface in the pinned release edits this entity. */

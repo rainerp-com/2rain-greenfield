@@ -216,12 +216,15 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
   'apps/web/src/surface-runtime.ts': {
     '<button>': 3,
     '<button name="everywhere" value="true">': 1,
-    '<button type="submit">': 1,
+    // BUILDER-UNAPPLY-FORM-1: one Release per verified applied row.
+    '<button type="submit">': 2,
     '<button name="cardRecover" value="\' + escapeHtml(r.inbox) + \'">': 1,
     '<button name="cardQueue" value="next-\' + String(offset + 64) + \'">': 1,
     anchored: 1,
     '<button type="submit" name="\' + name + \'" value="\' + escapeHtml(value) +': 1,
     '<button class="secondary-action" name="lineFill" value="\' + escapeHtml(f': 1,
+    // Review the selected balance and amount before the separate confirmation.
+    '<button type="submit" class="primary-action">': 1,
     // Choose a credit for review, then confirm on a separate page.
     '<button class="primary-action" type="submit">': 2,
     '<button name="action" value="retry">': 1,

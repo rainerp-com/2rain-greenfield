@@ -79,6 +79,7 @@ import {
   resolveSignatureSlot,
   type ConsentRevisionPlan,
   type GuideAudience,
+  staffLineReferenceTargets,
 } from '@north-star/customization';
 import {
   PROJECTION_FAMILY_IDS,
@@ -169,7 +170,10 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { PostgresWorkflowGateway } from './workflow-gateway.js';
-import { generateWorkflowSdk } from './workflow-sdk.js';
+import {
+  generateWorkflowSdk,
+  workflowDraftOperationIds,
+} from './workflow-sdk.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
 import {
   readWorkflowBundle,
@@ -1686,18 +1690,9 @@ export class PostgresCustomizationService {
       this.connection.runtimePool,
       this.options.writeInvariants,
     ).loadView(context);
-    const operations = parsePinnedOperationCatalog(
-      view.projections.operation.payload,
-    )
-      .flatMap((op) =>
-        op.lifecycle === 'active' &&
-        op.tier === 'o0' &&
-        op.inputContract &&
-        /:operation\.custom_/u.test(op.operationId)
-          ? [op.operationId]
-          : [],
-      )
-      .slice(0, 64);
+    const operations = workflowDraftOperationIds(
+      parsePinnedOperationCatalog(view.projections.operation.payload),
+    );
     const queryCatalog = view.projections.query.payload as unknown as {
       queries: readonly {
         queryId: string;
@@ -1888,7 +1883,10 @@ export class PostgresCustomizationService {
       {
         check,
         definition,
-        ...(refund && { refundReadable: refund.readable }),
+        ...(refund && {
+          refundReadable: refund.readable,
+          supplierReadable: refund.suppliers,
+        }),
         workflowRules: workflowAuthoringRules(),
         // SIGN-SLOT-CUSTOMIZE S3: the next consent revision is the server's.
         consentRevisionFloor: async (consentId: string) => {
@@ -1986,7 +1984,16 @@ export class PostgresCustomizationService {
         view,
         canonicalAuthoredProjection(released),
       );
-      return { readable, base };
+      // BUILDER-SUPPLIER-CONFIRM-1: the reference types the Builder offers
+      // as suppliers, kept only when every picker query is readable now.
+      const authored = canonicalAuthoredProjection(released);
+      const suppliers = await readableRefundReferences(
+        queries,
+        view,
+        authored,
+        staffLineReferenceTargets(authored),
+      );
+      return { readable, suppliers, base };
     });
   }
 

@@ -196,7 +196,7 @@ function accountPutAction(id: (kind: string, name: string) => string) {
 function chartSetupAction(id: (kind: string, name: string) => string) {
   const inputs = [
     ['starter', 'Starter (canada)'],
-    ['version', 'Starter version (1)'],
+    ['version', 'Starter version (2 includes inventory and customer credits)'],
     ['jurisdiction', 'Country or province (CA, or CA-BC, CA-SK, CA-MB)'],
   ] as const;
   return {

@@ -1423,16 +1423,36 @@ export function renderReleaseDiff(input: {
           ` A missing “${valueLabel(String(fallback.fieldId))}” counts as ${String(fallback.value)}.`,
       )
       .join('');
+  // BILLING-RULES-REDO-1: a priced line names every rule, in the order the
+  // server applies them, and the rounding, so the approver reads the money
+  // the document will post.
+  const pricingLine = (entry: Json): string => {
+    const pricing = entry.pricing as Json;
+    const rules = [
+      pricing.noChargeFieldId !== undefined
+        ? `0 when “${valueLabel(String(pricing.noChargeFieldId))}” is ticked`
+        : null,
+      pricing.percentOffFieldId !== undefined
+        ? `less the percent in “${valueLabel(String(pricing.percentOffFieldId))}” (0 to 100)`
+        : null,
+      pricing.amountOffFieldId !== undefined
+        ? `less the amount in “${valueLabel(String(pricing.amountOffFieldId))}”`
+        : null,
+    ].filter((rule): rule is string => rule !== null);
+    return `Prices “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} on every save: ${formula(entry.expression as Json)}, ${rules.join(', then ')}, rounded once half to even to the currency's minor unit; nobody types it in. A blank rule field applies no discount; a percent over 100 or a discount larger than the line leaves it blank, and the document cannot be issued until that is fixed. Documents already issued keep their amounts.${defaults(entry)}`;
+  };
   const computedLines: [keyof DiffDefinition, (entry: Json) => string][] = [
     [
       'derivedDecimals',
       (entry) =>
-        `Computes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)} on every save, ${
-          // X7: a moved date or date-time is not rounded.
-          (entry.expression as Json).kind === 'shift'
-            ? 'a missing date or time leaves it blank'
-            : 'rounded half away from zero to its decimal places'
-        }; nobody types it in.${defaults(entry)}`,
+        entry.pricing
+          ? pricingLine(entry)
+          : `Computes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)} on every save, ${
+              // X7: a moved date or date-time is not rounded.
+              (entry.expression as Json).kind === 'shift'
+                ? 'a missing date or time leaves it blank'
+                : 'rounded half away from zero to its decimal places'
+            }; nobody types it in.${defaults(entry)}`,
     ],
     [
       'rollups',
@@ -2378,6 +2398,7 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     stepId: string;
     relationId: string;
     operationId: string;
+    operationKind?: 'move';
   };
   const stepsOf = (definition: DiffDefinition) => {
     const found = new Map<
@@ -2412,6 +2433,44 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     const operation = ((to.operations ?? []) as Json[]).find(
       (op) => op.operationId === step.operationId,
     );
+    if (step.operationKind === 'move') {
+      // LINKED-STEP-MOVE (note §2 preview sentence).
+      const targetMachine = ((to.stateMachines ?? []) as Json[]).find((m) =>
+        ((m.transitions ?? []) as Json[]).some(
+          (t) =>
+            t.transitionId ===
+            (
+              (operation?.effect as Json | undefined)?.transition as
+                Json | undefined
+            )?.targetId,
+        ),
+      );
+      const targetTransition = (
+        (targetMachine?.transitions ?? []) as Json[]
+      ).find(
+        (t) =>
+          t.transitionId ===
+          (
+            (operation?.effect as Json | undefined)?.transition as
+              Json | undefined
+          )?.targetId,
+      );
+      const stateLabel = (ref: unknown) =>
+        String(
+          ((targetMachine?.states ?? []) as Json[]).find(
+            (state) => state.stateId === (ref as Json | undefined)?.targetId,
+          )?.label ?? '?',
+        );
+      const moveLabel = String(targetTransition?.label ?? 'the move');
+      const from = stateLabel(targetTransition?.fromState);
+      const toB = stateLabel(targetTransition?.toState);
+      const lower = (text: string) => text.toLowerCase();
+      lines.push(
+        `When a person moves a ${a} to ${toState}, that same confirmation also moves the ${target} it links to from ${from} to ${toB} (${moveLabel}), with the same checks as pressing ${moveLabel}. If the ${lower(target)} was already ${toB} when the person reviewed, the ${lower(a)} moves and both records say so. If the ${lower(target)} cannot be moved — it is not ${from}, its own checks refuse, or the person may not ${lower(moveLabel)} it — the ${lower(a)} does not move. Rules on this move see the ${lower(target)} before it is moved.`,
+        'A person confirms; no workflow or assistant can do this step on its own.',
+      );
+      continue;
+    }
     const booking = operation?.booking as Json | undefined;
     const resource = booking
       ? entityLabel(to, String(booking.resourceEntity))
@@ -2432,6 +2491,12 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
   }
   for (const [stepId, { step, machine, transition }] of before) {
     if (after.has(stepId)) continue;
+    if (step.operationKind === 'move') {
+      lines.push(
+        `${entityLabel(from, String((machine.entity as Json).targetId))} "${String(transition.label)}" no longer also moves the linked record.`,
+      );
+      continue;
+    }
     const operation = ((from.operations ?? []) as Json[]).find(
       (op) => op.operationId === step.operationId,
     );

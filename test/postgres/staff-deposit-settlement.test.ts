@@ -1,5 +1,6 @@
 // postgres-suite: postgres-108 (estimate 550 s)
 import assert from 'node:assert/strict';
+import { assertReviewerApprovals } from '../helpers/staff-passkey-review.js';
 import test from 'node:test';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
@@ -7,7 +8,11 @@ import {
   publishCustomerCredit,
   publishThroughReview,
 } from '../helpers/staff-customer-credit.js';
-import { planGrant } from '../helpers/staff-planning-session.js';
+import {
+  planGrant,
+  assertEnrolledAuthor,
+  passkeyPlanningSession,
+} from '../helpers/staff-planning-session.js';
 import { field } from '../helpers/staff-preview-client.js';
 import {
   publishRefund,
@@ -21,12 +26,16 @@ import {
 // deposit return is published from it. The payout clears the deposit it was
 // built from, never the customer's neighbouring receipt, through issue,
 // application, over-refund refusal, unapply and void.
-test('a signed-in owner returns a customer deposit in cash from the deposit, not a neighbouring receipt', async () => {
+test('a signed-in owner returns a customer deposit in cash from the deposit, not a neighbouring receipt', async (t) => {
   await withStaffBrowser(
     async (f) => {
       assert.ok(f.review);
       const ns = 'northstar.app:';
-      const { session } = await publishCustomerCredit(f);
+      const { session } = await publishCustomerCredit(
+        f,
+        passkeyPlanningSession,
+      );
+      await assertEnrolledAuthor(session);
       const { visit, builder, handle } = session;
       const deposits = await publishThroughReview(
         session,
@@ -64,10 +73,11 @@ test('a signed-in owner returns a customer deposit in cash from the deposit, not
           ),
           'not published: ' + entity,
         );
-      await settleRefund(f, session, model, source, {
+      await settleRefund(f, session, model, source, t, {
         type: 'custom_customer_receipt',
         number: /^RC-0*1$/u,
       });
+      await assertReviewerApprovals(f, session.actor.principalId, 4);
     },
     { drafts: true },
   );

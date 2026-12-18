@@ -28,6 +28,7 @@ import {
   DRAFT_CUSTOMIZATION_TOOL,
   draftCustomerReceipt,
   draftLinkedDocument,
+  draftSupplierSettlement,
   draftPatchFromRequest,
   parseCustomizationPatch,
   pinCompiledPostings,
@@ -373,4 +374,309 @@ test('a raw change set drafts as before beside the refund selection', async () =
   const plain = await draft();
   assert.ok('status' in plain && plain.status === 'parsed');
   assert.deepEqual(await draft(readable), plain);
+});
+
+/**
+ * BUILDER-SUPPLIER-SELECTION-1: the supplier bill, payment and application,
+ * through the manual builder (draftSupplierSettlement) and the drafter's
+ * typed selection, over the same release and the same readable list.
+ */
+const location = ns + 'entity.location';
+type References = readonly {
+  readonly target: string;
+  readonly label: string;
+}[];
+const supplierIntent = (target: string) => ({
+  target,
+  label: 'Supplier bill',
+  prefix: 'SB',
+  paymentLabel: 'Supplier payment',
+  paymentPrefix: 'SP',
+  applicationLabel: 'Bill allocation',
+});
+const supplier = (target: string, extra: Json = {}) => ({
+  kind: 'changeSet',
+  selection: {
+    kind: 'supplierSettlement',
+    ...supplierIntent(target),
+    ...extra,
+  },
+});
+async function supplierDraft(
+  draft: unknown,
+  options: {
+    supplierReadable?: References;
+    refundReadable?: References;
+    given?: typeof targets;
+    authored?: Json;
+  } = {},
+) {
+  const seen: Request[] = [];
+  const answers = [
+    {
+      name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+      input: { kinds: ['declareOpenItem', 'declareOpenItemApplication'] },
+    },
+    { name: DRAFT_CUSTOMIZATION_TOOL, input: draft },
+  ];
+  const model: DraftingModel = {
+    modelId: 'supplier-choice',
+    next(request) {
+      seen.push(request);
+      const answer = answers[seen.length - 1];
+      return Promise.resolve({
+        text: answer ? '' : 'no tool',
+        toolCalls: answer ? [{ id: `s${String(seen.length)}`, ...answer }] : [],
+      });
+    },
+  };
+  const result = await draftPatchFromRequest(
+    model,
+    'Set up supplier bills and payments',
+    options.given ?? targets,
+    {
+      definition: normalizeApplicationPackage(
+        options.authored ?? base,
+      ) as unknown as Json,
+      maximumRepairs: 0,
+      ...(options.supplierReadable && {
+        supplierReadable: options.supplierReadable,
+      }),
+      ...(options.refundReadable && { refundReadable: options.refundReadable }),
+    },
+  );
+  return { result, seen };
+}
+/** Each offered selection kind with its listed IDs and keys. */
+function offeredSelections(request: Request) {
+  const selection = (
+    request.tools[0]!.inputSchema.properties as Record<string, Json>
+  ).selection as Json | undefined;
+  if (!selection) return {};
+  const variants = (selection.oneOf ?? selection.anyOf ?? [selection]) as {
+    properties: Record<string, Json>;
+    required: string[];
+  }[];
+  return Object.fromEntries(
+    variants.map((v) => {
+      const kind = String(v.properties.kind!.const);
+      const listed = (v.properties.target ?? v.properties.credit)!
+        .enum as string[];
+      return [
+        kind,
+        {
+          ids: listed.toSorted(),
+          keys: Object.keys(v.properties).toSorted(),
+          required: v.required.toSorted(),
+        },
+      ];
+    }),
+  );
+}
+const manualSupplier = (target: string) => {
+  const change = draftSupplierSettlement(
+    base,
+    'Supplier bill',
+    supplierIntent(target),
+  );
+  assert.ok(change, 'no manual supplier settlement for ' + target);
+  return recorded(change);
+};
+const supplierKeys = [
+  'applicationLabel',
+  'kind',
+  'label',
+  'paymentLabel',
+  'paymentPrefix',
+  'prefix',
+  'target',
+];
+
+test('the drafter offers the supplier selection over the readable active supplier types only', async () => {
+  const stale = {
+    target: ns + 'entity.custom_retired_supplier',
+    label: 'Retired',
+  };
+  const { seen } = await supplierDraft(supplier(party), {
+    supplierReadable: [
+      ...withoutReceipt.filter((t) => t.target !== location),
+      stale,
+    ],
+  });
+  const offered = offeredSelections(seen[1]!);
+  assert.deepEqual(Object.keys(offered), ['supplierSettlement']);
+  assert.deepEqual(offered.supplierSettlement!.keys, supplierKeys);
+  assert.deepEqual(offered.supplierSettlement!.required, supplierKeys);
+  const ids = offered.supplierSettlement!.ids;
+  assert.ok(
+    ids.includes(party) && !ids.includes(location),
+    'parity: supplier choices ignored readability',
+  );
+  assert.ok(!ids.includes(stale.target), 'parity: a stale type was offered');
+  assert.ok(!ids.includes(receipt), 'parity: an unreadable type was offered');
+  const active = new Set<string>(
+    staffLineReferenceTargets(base).map((t) => t.target),
+  );
+  assert.ok(ids.every((id) => active.has(id)));
+  assert.match(
+    seen[0]!.system,
+    /Supplier bills, payments and their application/u,
+  );
+  assert.ok(
+    seen[1]!.system.includes(JSON.stringify({ target: party, label: 'Party' })),
+  );
+
+  // Names come from the definition, never the provider's list.
+  const renamed = (
+    await supplierDraft(supplier(party), {
+      supplierReadable: [{ target: party, label: 'Evil\u202e name' }],
+    })
+  ).seen;
+  assert.ok(
+    renamed[1]!.system.includes(
+      JSON.stringify({ target: party, label: 'Party' }),
+    ),
+  );
+  assert.ok(!renamed[1]!.system.includes('Evil'));
+
+  // Without the provider's list nothing is offered, even if planted.
+  const planted = {
+    ...targets,
+    supplierSettlements: [{ target: party, label: 'Party' }],
+  };
+  const absent = await supplierDraft(supplier(party), { given: planted });
+  assert.deepEqual(offeredSelections(absent.seen[1]!), {});
+  assert.doesNotMatch(
+    absent.seen[1]!.tools[0]!.description,
+    /supplierSettlement/u,
+  );
+  assert.match(
+    issues(absent.result),
+    /no supplier settlement can be set up here/u,
+  );
+});
+
+test('a supplier selection drafts exactly the manual change, for party and another supplier type', async () => {
+  const drafted = new Map<string, CustomizationPatch>();
+  for (const target of [party, location]) {
+    const { result } = await supplierDraft(supplier(target), {
+      supplierReadable: readable,
+    });
+    const ai = preparePatchForRecording(parsedPatch(result));
+    assert.deepEqual(
+      ai,
+      manualSupplier(target),
+      'parity: another change for ' + target,
+    );
+    assert.ok(
+      applied(base, ai).status === 'applied',
+      'the drafted change does not apply',
+    );
+    drafted.set(target, ai);
+  }
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify(drafted.get(party)).replaceAll(party, location),
+    ) as unknown,
+    drafted.get(location),
+    'parity: only the supplier type should differ',
+  );
+});
+
+test('the drafter neither offers nor accepts supplier names that collide after control removal', async () => {
+  const authored = structuredClone(base);
+  const entity = (authored.entities as Json[]).find(
+    (e) => e.entityId === location,
+  )!;
+  entity.label = 'Pa\u0001rty';
+  const { result, seen } = await supplierDraft(supplier(party), {
+    supplierReadable: readable,
+    authored,
+  });
+  const ids = offeredSelections(seen[1]!).supplierSettlement?.ids ?? [];
+  assert.ok(
+    !ids.includes(party) && !ids.includes(location),
+    'parity: ambiguous labels were offered',
+  );
+  assert.match(issues(result), /not a supplier type you can use/u);
+});
+
+test('the drafter refuses missing, stale, altered or mixed supplier selections', async () => {
+  const refused = async (
+    draft: unknown,
+    supplierReadable: References | undefined = readable,
+  ) =>
+    issues(
+      (await supplierDraft(draft, supplierReadable ? { supplierReadable } : {}))
+        .result,
+    );
+  assert.match(
+    await refused(supplier(ns + 'entity.custom_retired_supplier')),
+    /not a supplier type you can use/u,
+  );
+  assert.match(
+    await refused(
+      supplier(location),
+      withoutReceipt.filter((t) => t.target !== location),
+    ),
+    /not a supplier type you can use/u,
+  );
+  assert.match(
+    issues((await supplierDraft(supplier(party))).result),
+    /no supplier settlement can be set up here/u,
+  );
+  assert.match(
+    await refused(supplier(party, { paymentPrefix: 'SB' })),
+    /two different number prefixes/u,
+  );
+  assert.match(
+    await refused(supplier(party, { prefix: 'sb' })),
+    /number prefixes in capitals/u,
+  );
+  assert.match(
+    await refused(supplier(party, { label: ' '.repeat(80) + 'A' })),
+    /exactly kind, target/u,
+  );
+  assert.match(
+    await refused(supplier(party, { stock: 'receive' })),
+    /exactly kind, target/u,
+  );
+  const { applicationLabel: _dropped, ...short } = supplier(party).selection;
+  void _dropped;
+  assert.match(
+    await refused({ kind: 'changeSet', selection: short }),
+    /exactly kind, target/u,
+  );
+  assert.match(
+    await refused({
+      ...supplier(party),
+      patches: [{ kind: 'declareOpenItem' }],
+    }),
+    /only kind and selection/u,
+  );
+});
+
+test('refund and supplier selections are offered together and each drafts its own change', async () => {
+  const both = { supplierReadable: readable, refundReadable: readable };
+  const { seen } = await supplierDraft(supplier(party), both);
+  assert.deepEqual(Object.keys(offeredSelections(seen[1]!)).toSorted(), [
+    'customerCreditRefund',
+    'supplierSettlement',
+  ]);
+  const ai = preparePatchForRecording(
+    parsedPatch((await supplierDraft(supplier(party), both)).result),
+  );
+  assert.deepEqual(ai, manualSupplier(party));
+  const refund = preparePatchForRecording(
+    parsedPatch((await supplierDraft(selection(receipt), both)).result),
+  );
+  assert.deepEqual(refund, recorded(staffChange(receipt)));
+  // One selection carries one kind: a supplier term on a refund is refused.
+  assert.match(
+    issues(
+      (await supplierDraft(selection(receipt, { paymentPrefix: 'SP' }), both))
+        .result,
+    ),
+    /Choose the credit, the two names and the number prefix/u,
+  );
 });

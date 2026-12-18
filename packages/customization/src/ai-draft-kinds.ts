@@ -1,4 +1,4 @@
-import { CustomerLinkChoice } from './customer-link.js';
+import { CustomerLinkDrafterInput } from './customer-link.js';
 import { CalendarChoicesSchema } from './calendar-revision.js';
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
@@ -21,7 +21,7 @@ import { BookingSetDraft } from './booking-set.js';
 import { LinkedStepDraft } from './linked-step.js';
 import { LineStockDraft } from './line-stock-draft.js';
 import { BindRatePlanDraft } from './billing-binding-draft.js';
-import { DocumentGenerationDraft } from './document-generation-draft.js';
+import { DocumentGenerationDrafterInput } from './document-generation-draft.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
@@ -291,9 +291,9 @@ export const DRAFTER_KINDS = {
       "Say when a listed booking role may be booked: the owner record's states (by their listed labels), for example a rental books its unit only once the rental order is Reserved, never at quote. action limit lists the states in which Hold, Confirm and Change hours are allowed; action open allows booking in every state again. Cancel is always allowed. A booking made earlier is kept when the record moves to another state. Only listed roles and states.",
   },
   declareDocumentGeneration: {
-    input: DocumentGenerationDraft,
+    input: DocumentGenerationDrafterInput,
     guidance:
-      'Add a button on a listed record type (raiseFrom) that creates a record of another listed type (creates): a project phase raising a work order. backLink is a listed link on the new record that points back. copy lists {from, to} pairs from the listed header copies (every required one must be filled); copyLines optionally copies one listed line table into another with its listed copies. whenStates optionally limits the button to listed states. repeat once (the default) creates one record per source record; eachPress creates another on every press. label is the button name. A person presses it; it never names an amount or an ID that was not listed. Billing lines onto an invoice is not available yet.',
+      "Add a button on a listed record type (raiseFrom) that creates a record of another listed type (creates): a project phase raising a work order. backLink is a listed link on the new record that points back. copy lists {from, to} pairs from the listed header copies (every required one must be filled); copyLines optionally copies one listed line table into another with its listed copies. whenStates optionally limits the button to listed states. repeat once (the default) creates one record per source record; eachPress creates another on every press. label is the button name. A person presses it; it never names an amount or an ID that was not listed. To bill a record's lines onto a separate invoice draft instead, set only label and billMapping, a listed billing key copied exactly.",
   },
   addBookingSlotTasks: {
     input: BookingSlotTasksDraft,
@@ -372,9 +372,9 @@ export const DRAFTER_KINDS = {
       'Set the counter role for one listed issuing type. Use only its offered roles. With line choice off, list only the default. With line choice on, choose at least two roles. Amounts, sides and taxes are calculated at issue. Refuse a second posting, extra amounts or additional legs.',
   },
   declareCustomerLink: {
-    input: CustomerLinkChoice,
+    input: CustomerLinkDrafterInput,
     guidance:
-      'Allow one named contact to read one published update, or to approve or decline it. Choose a listed publication revision and stored recipient relation, a label and a lifetime of at most 24 hours. Only when the owner asks for the customer to approve or decline, also set approveOperationId and declineOperationId to two different moves listed for that publication; otherwise omit both.',
+      'Allow one named contact to read one published update, or to approve or decline it. Choose a listed publication revision and stored recipient relation, a label and a lifetime of at most 24 hours. Only when the owner asks for the customer to approve or decline, also set approveOperationId and declineOperationId to two different moves listed for that publication; otherwise omit both. To ask the contact to upload files instead, omit revisionId and the moves and set fieldId to a listed files field and categoryIds to 1 to 4 of its listed customer categories, with a recipient relation listed for it.',
   },
   declareDocumentMatch: {
     input: member('declareDocumentMatch'),
@@ -941,6 +941,9 @@ export function drafterToolSchema(
   });
 }
 
+// The manual settlement builder checks length before trimming.
+const settlementName = z.string().max(80).trim().min(1);
+
 /**
  * BUILDER-REFUND-CHOICE-1: a change set may be drafted as one typed
  * selection instead of raw members. The drafter rebuilds the members from
@@ -974,6 +977,39 @@ export const CHANGE_SET_SELECTIONS = {
     guidance:
       'To refund a customer their available credit in cash, draft {kind: "changeSet", selection: {kind: "customerCreditRefund", credit, label, applicationLabel, prefix}} with no patches: credit is a listed refundable customer credit ID, label names the new refund record type, applicationLabel the record type that applies the credit to it, prefix its number prefix. Issuing a refund debits the customer’s receivable and credits cash; nothing is paid by drafting it. Never void a payment to refund it.',
   },
+  supplierSettlement: {
+    choices: (targets: {
+      supplierSettlements?: readonly { target: string }[];
+    }) => (targets.supplierSettlements ?? []).map((choice) => choice.target),
+    input: (suppliers: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('supplierSettlement'),
+        target: z
+          .enum(suppliers)
+          .meta({ description: 'A listed supplier record type ID' }),
+        label: settlementName.meta({
+          description: 'The new supplier bill record type',
+        }),
+        prefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({ description: 'Bill number prefix in capitals, such as SB' }),
+        paymentLabel: settlementName.meta({
+          description: 'The new supplier payment record type',
+        }),
+        paymentPrefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({
+            description: 'Payment number prefix in capitals, unlike the bill',
+          }),
+        applicationLabel: settlementName.meta({
+          description: 'The new record type applying a payment to a bill',
+        }),
+      }),
+    guidance:
+      'To set up supplier bills and payments, draft {kind: "changeSet", selection: {kind: "supplierSettlement", target, label, prefix, paymentLabel, paymentPrefix, applicationLabel}} with no patches: target is a listed supplier record type ID, label and prefix name the bill type and its number prefix, paymentLabel and paymentPrefix the payment type, applicationLabel the type that applies a payment to a bill. A bill credits the payable and a payment debits it; nothing is posted by drafting it, and no order, receipt or stock is inferred.',
+  },
 } as const;
 export type ChangeSetSelectionKind = keyof typeof CHANGE_SET_SELECTIONS;
 export const CHANGE_SET_SELECTION_KINDS = Object.freeze(
@@ -982,6 +1018,7 @@ export const CHANGE_SET_SELECTION_KINDS = Object.freeze(
 /** The selection kinds with at least one listed choice in these targets. */
 export function offeredChangeSetSelections(targets: {
   customerCreditRefunds?: readonly { credit: string }[];
+  supplierSettlements?: readonly { target: string }[];
 }): Readonly<
   Partial<Record<ChangeSetSelectionKind, readonly [string, ...string[]]>>
 > {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -33,6 +34,7 @@ import { applicationDocument } from '../../packages/customization/src/linked-doc
 import { CUSTOMIZATION_MEMBER_SCHEMAS } from '../../packages/customization/src/patch.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import {
+  savedStaffChanges,
   staffRefundDisplay,
   staffRefundPreview,
 } from '../../packages/postgres-provider/src/staff-field-preview.js';
@@ -977,6 +979,74 @@ test('staff refund display shows the cash refund of the chosen credit without th
     'status',
   ]);
   assert.equal(refused.status, 'invalid');
+});
+
+test('the two Builder panels share one saved-design read only for the same snapshot, author and release', async () => {
+  type Args = Parameters<typeof savedStaffChanges>;
+  const page = (): Args[1] => {
+    const memo = new Map<string, Promise<unknown>>();
+    return {
+      policyVersion: '1',
+      memo<T>(key: string, load: () => Promise<T>) {
+        if (!memo.has(key)) memo.set(key, load());
+        return memo.get(key) as Promise<T>;
+      },
+    };
+  };
+  const actor = {
+    tenantId: 'tenant',
+    environmentId: 'environment',
+    principalId: 'author',
+  } as unknown as Args[2];
+  const row = (text: string) => ({
+    payload: Buffer.from(text),
+    payload_digest: createHash('sha256').update(text).digest('hex'),
+  });
+  const calls: string[][] = [];
+  const client = {
+    async query(_sql: string, scope: string[]) {
+      calls.push(scope);
+      return {
+        rows: [
+          { ...row('{"invalid":true}'), payload_digest: 'stale' },
+          row('invalid'),
+          row(JSON.stringify({ scope })),
+        ],
+      };
+    },
+  } as unknown as Args[0];
+  const snapshot = page();
+  const read = (who = actor, release = 'release', current = snapshot) =>
+    savedStaffChanges(client, current, who, release);
+  const expected = ['tenant', 'environment', 'release', 'author'];
+  for (const result of await Promise.all([read(), read()]))
+    assert.deepEqual(
+      result,
+      [{ scope: expected }],
+      'saved changes included a damaged payload',
+    );
+  assert.deepEqual(calls, [expected], 'the same page read saved designs twice');
+  for (const [field, index] of [
+    ['principalId', 3],
+    ['tenantId', 0],
+    ['environmentId', 1],
+  ] as const) {
+    const scope = expected.with(index, 'different');
+    assert.deepEqual(
+      await read({ ...actor, [field]: 'different' }),
+      [{ scope }],
+      'saved designs reused across owners or environments',
+    );
+  }
+  assert.deepEqual(await read(actor, 'next'), [
+    { scope: expected.with(2, 'next') },
+  ]);
+  await read(actor, 'release', page());
+  assert.equal(
+    calls.length,
+    6,
+    'saved designs leaked across scopes or snapshots',
+  );
 });
 
 test('refund preview checks only the picker queries needed for a posted credit and its customer', async () => {

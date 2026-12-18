@@ -5,7 +5,15 @@ import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
-import { staffStockCommands } from './staff-priced-receipt.js';
+import {
+  paymentReleasePage,
+  checkStaffPostingReview,
+  checkStaffVoidReview,
+  checkOpenBalances,
+  enterStaffPayment,
+  retryStaffIssue,
+} from './staff-payment-form.js';
+import type { planningSession } from './staff-planning-session.js';
 
 /** SALE-RETURN-REFUND-1: the paid sale after its stock came back and its
  * CAD 33.06 allocation was released: the posted invoice and receipt, both
@@ -23,9 +31,11 @@ export interface ReleasedPayment {
 // released payment is handed to the caller instead of the void correction.
 export async function staffAppliedReceipt(
   f: BrowserStaffFixture,
-  handle: string,
+  session: Awaited<ReturnType<typeof planningSession>>,
   invoice: string,
   customer: string,
+  accounts: Readonly<Record<string, string>>,
+  issueVia: 'service' | 'form',
   refund?: (released: ReleasedPayment) => Promise<void>,
 ) {
   const ns = 'northstar.app:';
@@ -42,7 +52,7 @@ export async function staffAppliedReceipt(
     link,
     live,
     ledger,
-  } = await staffBillingCommands(f, handle);
+  } = await staffBillingCommands(f, session.handle);
   const field = (name: string) =>
     physicalNameFor('column', ns + 'field.' + name);
   const headers = async (entity: string) => {
@@ -95,12 +105,13 @@ export async function staffAppliedReceipt(
   ]);
   assert.deepEqual(await headers(receipt), []);
   assert.deepEqual(await allocations(), []);
-  const { create } = await staffStockCommands(f, handle);
   const today = await f.pool.query<{ day: string }>(
     'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
     [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
   );
-  const payment = await create(
+  const payment = await enterStaffPayment(
+    f,
+    session.visit,
     receipt,
     {
       name: 'Transfer',
@@ -108,7 +119,13 @@ export async function staffAppliedReceipt(
       amount: '33.06',
       document_date: today.rows[0]!.day,
     },
-    { customer },
+    { relation: 'customer', recordId: customer },
+  );
+  const drafts = await headers(receipt);
+  assert.equal(drafts.length, 1);
+  assert.deepEqual(
+    [drafts[0].id, drafts[0].state, drafts[0].customer, drafts[0].currency],
+    [payment, ns + 'state.' + receipt + '_draft', customer, 'CAD'],
   );
   const operationId = ns + 'operation.' + receipt + '_action_issue';
   const { review, grant } = await entry.run({}, (view) =>
@@ -124,20 +141,47 @@ export async function staffAppliedReceipt(
     ['receivable', '', '', '33.06'],
     ['undeposited funds', '', '33.06', ''],
   ]);
+  // Both owner-designed stock flows use the published issue and confirmation
+  // controls. Keep the installed-stock journey as a service replay control.
+  const revision = drafts[0].revision;
+  const confirm =
+    issueVia === 'form'
+      ? await checkStaffPostingReview(
+          f,
+          session.visit,
+          receipt,
+          payment,
+          revision,
+          review,
+        )
+      : null;
+  assert.deepEqual(await headers(receipt), drafts, 'review changed the draft');
+  assert.deepEqual(await headers(bill), billed);
+  assert.deepEqual(await allocations(), []);
   assert.deepEqual(
     await ledger(),
     initial,
     'receipt draft or preview posted a journal',
   );
-  const issue = {
-    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-    operationId,
-    input: review.input,
-    confirmationGrant: grant,
-    idempotencyKey: randomUUID(),
-  } as const;
-  const posted = await invoke(issue);
-  assert.equal(posted.readBack?.recordId, payment);
+  let retryIssue: () => Promise<void>;
+  if (confirm) {
+    const submitted = await confirm();
+    retryIssue = () => retryStaffIssue(session, operationId, submitted);
+  } else {
+    const issue = {
+      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+      operationId,
+      input: review.input,
+      confirmationGrant: grant,
+      idempotencyKey: randomUUID(),
+    } as const;
+    const posted = await invoke(issue);
+    assert.equal(posted.readBack?.recordId, payment);
+    assert.equal(posted.readBack!.revision, revision + 1);
+    retryIssue = async () => {
+      assert.deepEqual((await invoke(issue)).trust, posted.trust);
+    };
+  }
   const received = await headers(receipt);
   assert.equal(received.length, 1);
   assert.match(received[0].number, /^RC-0*1$/u);
@@ -145,7 +189,7 @@ export async function staffAppliedReceipt(
     {
       id: payment,
       state: ns + 'state.' + receipt + '_open',
-      revision: posted.readBack!.revision,
+      revision: revision + 1,
       number: received[0].number,
       ...open,
     },
@@ -184,12 +228,28 @@ export async function staffAppliedReceipt(
     assert.deepEqual(await ledger(), books);
   };
   await unallocated();
-  assert.deepEqual((await invoke(issue)).trust, posted.trust);
+  await retryIssue();
+  await unallocated();
+  const form =
+    issueVia === 'form'
+      ? await checkOpenBalances(
+          f,
+          session.visit,
+          receipt,
+          payment,
+          received[0]!.number,
+          allocation,
+          bill,
+          invoice,
+          billed[0]!.number,
+          '33.06',
+        )
+      : null;
   await unallocated();
   const apply = (applicationId: string, amount: string) =>
     request(allocation + '_create', {
       recordId: payment,
-      expectedRevision: posted.readBack!.revision,
+      expectedRevision: revision + 1,
       arguments: { lines: [{ applicationId, target: invoice, amount }] },
     });
   await assert.rejects(
@@ -197,8 +257,7 @@ export async function staffAppliedReceipt(
     /openItem\.exceedsBalance/u,
   );
   await unallocated();
-  const id = randomUUID();
-  const command = await apply(id, '33.06');
+  const id = form?.applicationId ?? randomUUID();
   const settled = async (expectedBooks = books) => {
     assert.deepEqual(
       await allocations(),
@@ -229,9 +288,20 @@ export async function staffAppliedReceipt(
       'allocation changed the books',
     );
   };
-  const result = await invoke(command);
-  await settled();
-  assert.deepEqual((await invoke(command)).trust, result.trust);
+  if (form) {
+    const submitted = await form.confirm();
+    await settled();
+    await retryStaffIssue(
+      session,
+      ns + 'operation.' + allocation + '_create',
+      submitted,
+    );
+  } else {
+    const command = await apply(id, '33.06');
+    const result = await invoke(command);
+    await settled();
+    assert.deepEqual((await invoke(command)).trust, result.trust);
+  }
   await settled();
   // Capture every non-stock journal, including unrelated or newly
   // generated record IDs. The stock fixture separately checks the entire
@@ -254,6 +324,146 @@ export async function staffAppliedReceipt(
     4,
     'expected only the invoice and receipt legs before return',
   );
+  // Role and amount alone do not identify the account that was used.
+  // Compare the four stored legs with the accounts created at setup.
+  for (const [record, role, side] of [
+    [invoice, 'receivable', 'D'],
+    [invoice, 'revenue', 'C'],
+    [payment, 'undeposited_funds', 'D'],
+    [payment, 'receivable', 'C'],
+  ] as const) {
+    const expectedAccount = accounts[role];
+    assert.ok(expectedAccount, 'missing setup account for ' + role);
+    const matching = collected.filter(
+      (row) =>
+        row.record_id === record &&
+        row.role_id === 'northstar.ledger:role.' + role &&
+        row.side === side,
+    );
+    assert.deepEqual(
+      matching.map((row) => row.account_id),
+      [expectedAccount],
+      'the posted ' + role + ' leg did not use its setup account',
+    );
+  }
+  // BUILDER-CUSTOMER-RELEASE-PROOF-1: release the one allocation through the
+  // signed-in receipt page. The browser never names the retry key: the
+  // handler uses the verified grant's ID. Only assertions read stored rows.
+  const releaseOnPaymentPage = async (
+    paymentRevision: number,
+    books: Awaited<ReturnType<typeof ledger>>,
+  ) => {
+    const {
+      applyId,
+      paymentPage,
+      appliedPage,
+      forms,
+      diagnostic,
+      releaseApprovals: approvals,
+      sendOn,
+    } = paymentReleasePage(f, session, receipt, payment, allocation);
+    const amount = (html: string) =>
+      html.includes('<td>CAD 33.06</td>') ||
+      html.includes('<td>CAD 33.0600</td>');
+    const unchanged = () => settled(books);
+    assert.deepEqual(await approvals(), []);
+
+    const shown = await session.visit(appliedPage);
+    assert.equal(shown.status, 200);
+    const section = shown.html.match(
+      /<section aria-label="Applied amounts">([\s\S]*?)<\/section>/u,
+    )?.[1];
+    assert.ok(section, 'missing applied amounts on the receipt');
+    assert.ok(section.includes('<td>' + billed[0]!.number + '</td>'));
+    assert.ok(amount(section));
+    const offered = forms(section);
+    assert.equal(offered.length, 1, 'one release per verified allocation');
+    const releaseForm = offered[0]!;
+    assert.equal(releaseForm.action, appliedPage);
+    assert.ok(releaseForm.fields.get('_csrf'));
+    assert.deepEqual(
+      [...releaseForm.fields.entries()].filter(([name]) => name !== '_csrf'),
+      [
+        ['operationId', applyId],
+        ['paymentAction', 'unapplyReview'],
+        ['expectedRevision', String(paymentRevision)],
+        ['applicationId', id],
+      ],
+    );
+    const refuse = async (change: Record<string, string>, reason: string) => {
+      const altered = new URLSearchParams(releaseForm.fields);
+      for (const [name, value] of Object.entries(change))
+        altered.set(name, value);
+      const result = await session.visit(appliedPage, altered);
+      assert.equal(result.status, 422, JSON.stringify(change));
+      assert.equal(diagnostic(result.html), reason, JSON.stringify(change));
+      await unchanged();
+    };
+    // Only a shown allocation of this receipt, at its current revision.
+    await refuse({ applicationId: randomUUID() }, 'OPERATION_INPUT_INVALID');
+    await refuse(
+      { expectedRevision: String(paymentRevision - 1) },
+      'OPERATION_CONFIRMATION_STALE',
+    );
+
+    const reviewed = await session.visit(appliedPage, releaseForm.fields);
+    assert.equal(reviewed.status, 200, 'could not review the release');
+    assert.ok(
+      reviewed.html.includes(
+        'Release CAD 33.06 applied from ' +
+          received[0]!.number +
+          ' to ' +
+          billed[0]!.number +
+          '?',
+      ),
+      'the review did not name the amount, receipt and invoice',
+    );
+    await unchanged();
+    const [confirm, ...extra] = forms(reviewed.html);
+    assert.ok(confirm && !extra.length);
+    assert.equal(confirm.action, appliedPage);
+    assert.equal(confirm.fields.get('paymentAction'), 'unapply');
+    assert.equal(confirm.fields.get('applicationId'), id);
+    assert.equal(confirm.fields.has('releaseKey'), false);
+    assert.ok(confirm.fields.get('confirmationGrant'));
+    assert.deepEqual(await approvals(), [], 'review recorded an approval');
+    const send = sendOn(reviewed.instance);
+    // A browser cannot choose the retry key or another allocation.
+    const keyed = new URLSearchParams(confirm.fields);
+    keyed.set('releaseKey', randomUUID());
+    const changedKey = await send(keyed);
+    assert.equal(changedKey.status, 422);
+    assert.equal(diagnostic(changedKey.html), 'OPERATION_INPUT_INVALID');
+    await unchanged();
+    const tampered = new URLSearchParams(confirm.fields);
+    tampered.set('applicationId', randomUUID());
+    const forged = await send(tampered);
+    assert.equal(forged.status, 422);
+    assert.equal(diagnostic(forged.html), 'OPERATION_CONFIRMATION_STALE');
+    await unchanged();
+    assert.deepEqual(await approvals(), []);
+
+    const accepted = await send(confirm.fields);
+    assert.equal(accepted.status, 303, 'the release was not accepted');
+    const consumed = await approvals();
+    assert.equal(consumed.length, 1);
+    assert.equal(consumed[0]!.request_key, consumed[0]!.grant_id);
+    assert.ok(consumed[0]!.invocation_id && consumed[0]!.consumed);
+    assert.deepEqual(await allocations(), []);
+    // The same confirmation replays the accepted release.
+    const replay = await send(confirm.fields);
+    assert.equal(replay.status, 303, 'the release replay was refused');
+    assert.deepEqual(await approvals(), consumed);
+    assert.deepEqual(await allocations(), []);
+    const again = await session.visit(appliedPage, releaseForm.fields);
+    assert.equal(again.status, 422);
+    assert.equal(diagnostic(again.html), 'OPERATION_CONFIRMATION_STALE');
+    const reopened = await session.visit(paymentPage);
+    assert.equal(reopened.status, 200);
+    assert.match(reopened.html, /Show open balances/u);
+    assert.doesNotMatch(reopened.html, /Show applied amounts/u);
+    return String(consumed[0]!.request_key);
+  };
   // The warehouse returned both shipments. That alone must not undo a
   // payment. This separately confirmed correction is for a mistaken sale
   // and receipt. It does not send money back to a customer.
@@ -298,13 +508,23 @@ export async function staffAppliedReceipt(
         expectedRevision,
         arguments: { applicationIds: [id] },
       });
-    const undo = await release(paymentRevision);
-    const undone = await invoke(undo);
-    assert.deepEqual(
-      (await invoke(undo)).trust,
-      undone.trust,
-      'retry did not recover the original release',
-    );
+    // BUILDER-CUSTOMER-RELEASE-PROOF-1, SIGNED-SETTLEMENT-COMPLETE-1: every
+    // form-issued sale, with or without the later refund, releases on the
+    // published receipt page with the owner's existing fixture grant. Only
+    // the installed journey keeps the direct service release as a control.
+    const releaseKey =
+      issueVia === 'form'
+        ? await releaseOnPaymentPage(paymentRevision, returned)
+        : await (async () => {
+            const undo = await release(paymentRevision);
+            const undone = await invoke(undo);
+            assert.deepEqual(
+              (await invoke(undo)).trust,
+              undone.trust,
+              'retry did not recover the original release',
+            );
+            return undo.idempotencyKey;
+          })();
     await assert.rejects(
       async () => invoke(await release(paymentRevision)),
       /openItem\.recordMissing/u,
@@ -314,7 +534,7 @@ export async function staffAppliedReceipt(
       async () =>
         invoke({
           ...(await release(paymentRevision + 1)),
-          idempotencyKey: undo.idempotencyKey,
+          idempotencyKey: releaseKey,
         }),
       /openItem\.recordMissing/u,
       'changed inputs reused the accepted release',
@@ -383,14 +603,7 @@ export async function staffAppliedReceipt(
     const issued = await entries();
     assert.equal(issued.length, 4);
     const voided = new Set<string>();
-    for (const [entity, prior] of [
-      [receipt, reopenedReceipt],
-      [bill, reopenedBill],
-    ] as const) {
-      const cancel = await withdraw(entity, prior.id, prior.revision);
-      const cancelled = await invoke(cancel);
-      assert.deepEqual((await invoke(cancel)).trust, cancelled.trust);
-      voided.add(prior.id);
+    const checkCorrections = async () => {
       await checkReleased();
       const now = await entries();
       assert.deepEqual(
@@ -432,6 +645,32 @@ export async function staffAppliedReceipt(
         otherEntries(returned),
         'a financial correction changed stock entries',
       );
+    };
+    for (const [entity, prior] of [
+      [receipt, reopenedReceipt],
+      [bill, reopenedBill],
+    ] as const) {
+      if (issueVia === 'form') {
+        const confirm = await checkStaffVoidReview(
+          f,
+          session,
+          entity,
+          prior.id,
+          prior.revision,
+        );
+        // Neither preview nor the rejected revision may post the correction.
+        await checkCorrections();
+        const submitted = await confirm();
+        voided.add(prior.id);
+        await checkCorrections();
+        await submitted.retry();
+      } else {
+        const cancel = await withdraw(entity, prior.id, prior.revision);
+        const cancelled = await invoke(cancel);
+        assert.deepEqual((await invoke(cancel)).trust, cancelled.trust);
+        voided.add(prior.id);
+      }
+      await checkCorrections();
     }
     const coverage = await f.pool.query(
       `SELECT released_at IS NOT NULL AS released FROM platform.open_item_supplied_lines

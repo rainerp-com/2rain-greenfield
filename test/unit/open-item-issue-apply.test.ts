@@ -24,19 +24,32 @@ import { documentPostingReleaseProblem } from '../../packages/compiler/src/docum
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import type { PostgresCapabilityOperationExecutorContext } from '../../packages/postgres-provider/src/capability-operation-executor-factory.js';
 import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
-import type { RegisteredCapabilityOperationAuthorizationRequest } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  parsePinnedOperationCatalog,
+  type RegisteredOperationDefinition,
+  type RegisteredCapabilityOperationAuthorizationRequest,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { projectionPayload } from '../compiler/helpers.js';
 import {
+  coversParty,
+  appliedPaymentLines,
+  appliedPaymentRows,
+  openBalanceRows,
+  paymentAmountFits,
   renderTargetIssueSourceChoice,
   targetIssueSourceChoices,
 } from '../../apps/web/src/surface-runtime.js';
-import type { CompiledSurfaceDefinition } from '../../apps/web/src/surface-contract.js';
+import {
+  paymentUnapplyFor,
+  type CompiledSurfaceDefinition,
+} from '../../apps/web/src/surface-contract.js';
 import {
   APPLY,
   APPLY_CREDIT,
   compileOpenItems,
   ISSUE_NOTE,
   UNAPPLY,
+  UNAPPLY_CREDIT,
   ISSUE_APPLY_RECEIPT,
   ISSUE_RECEIPT,
   NOTE,
@@ -811,4 +824,357 @@ test('credit choices withhold duplicated references and keep unrelated ordinary 
     ['Post', 'Stop'],
   );
   assert.equal(choices.withheld, 3);
+});
+
+test('open balances show only current, distinct documents in the payment currency', () => {
+  const apply = bound(
+    openItemAuthored({ posting: true }).authored,
+  ).operations.get(APPLY);
+  assert.ok(apply?.bindingVersion === 'openItem.apply/v1');
+  const item = apply.target;
+  const row = (
+    id: string,
+    number: string,
+    state = item.states.open,
+    currency = 'CAD',
+    amount = '32.47',
+  ) => ({
+    entityId: item.entityId,
+    recordId: id,
+    revision: 1,
+    archived: false,
+    values: {
+      [item.numberFieldId]: number,
+      [item.stateFieldId]: state,
+      [item.currencyFieldId]: currency,
+      [item.balanceFieldId]: amount,
+    },
+  });
+  const visible = openBalanceRows(item, 'CAD', null, [
+    row('keep', 'D-1'),
+    row('also', 'D-2', item.states.partiallySettled),
+    row('settled', 'D-3', item.states.settled),
+    row('foreign', 'D-4', item.states.open, 'USD'),
+    row('zero', 'D-5', item.states.open, 'CAD', '0.00'),
+    row('hidden', ''),
+    row('duplicate-a', 'D-7'),
+    row('duplicate-b', 'D-7'),
+    { ...row('old', 'D-8'), archived: true },
+    row('void', 'D-9', item.states.void),
+  ]);
+  assert.deepEqual(visible, [
+    { recordId: 'keep', label: 'D-1', balance: '32.47' },
+    { recordId: 'also', label: 'D-2', balance: '32.47' },
+  ]);
+});
+
+test('an open balance list requires a complete read and the exact party restriction', () => {
+  const referenceScope = { relationId: 'party', recordId: 'chosen' };
+  const page = {
+    referenceScope,
+    hasMore: false,
+    nextCursor: null,
+    pageOffset: 0,
+    includeArchived: false,
+  };
+  assert.ok(coversParty(page, referenceScope));
+  assert.equal(
+    coversParty(
+      {
+        hasMore: false,
+        nextCursor: null,
+        pageOffset: 0,
+        includeArchived: false,
+      },
+      referenceScope,
+    ),
+    false,
+  );
+  for (const changed of [
+    { hasMore: true },
+    { nextCursor: 'next' },
+    { pageOffset: 1 },
+    { includeArchived: true },
+
+    { referenceScope: { ...referenceScope, recordId: 'other' } },
+    { referenceScope: { ...referenceScope, relationId: 'other' } },
+  ])
+    assert.equal(coversParty({ ...page, ...changed }, referenceScope), false);
+});
+
+test('payment review compares both residuals exactly without rounding', () => {
+  assert.ok(paymentAmountFits('19.99', '32.47', '20', 2));
+  assert.ok(paymentAmountFits('20', '20.00', '32.47', 2));
+  assert.ok(paymentAmountFits('1', '2', '1', 0));
+  assert.ok(paymentAmountFits('0.000000000000000001', '1', '1', 18));
+  assert.ok(
+    !paymentAmountFits(
+      '9007199254740992.01',
+      '9007199254740992.00',
+      '9007199254740993.00',
+      2,
+    ),
+  );
+  assert.ok(!paymentAmountFits('20.01', '32.47', '20', 2));
+  assert.ok(!paymentAmountFits('20.01', '20', '32.47', 2));
+  for (const amount of [
+    '0',
+    '0.00',
+    '-1',
+    '2e0',
+    '2.001',
+    '01',
+    '1,00',
+    ' 1',
+    '1.',
+    'NaN',
+    '',
+    '100000000000000000000',
+  ])
+    assert.ok(!paymentAmountFits(amount, '20', '32.47', 2), amount);
+});
+
+test('applied amounts require the full payment and readable matching documents', () => {
+  const item = bound(
+    openItemAuthored({ posting: true }).authored,
+  ).operations.get(APPLY);
+  assert.ok(item?.bindingVersion === 'openItem.apply/v1');
+  const { application, target } = item;
+  const document = (recordId: string, number: string, currency = 'CAD') => ({
+    recordId,
+    revision: 1,
+    archived: false,
+    entityId: target.entityId,
+    values: {
+      [target.currencyFieldId]: currency,
+      [target.numberFieldId]: number,
+    },
+  });
+  const line = (
+    recordId: string,
+    amount: string,
+    id = 'a',
+    label: string | null = 'A',
+  ) => ({
+    recordId,
+    revision: 1,
+    archived: false,
+    entityId: application.entityId,
+    values: { [application.amountFieldId]: amount },
+    relationLabels: { [application.targetRelationId]: { recordId: id, label } },
+  });
+  const docs = [document('a', 'A'), document('b', 'B')];
+  const first = line('one', '12.34');
+  const second = line('two', '20.13', 'b', 'B');
+  const read = (rows: ReturnType<typeof line>[], visible = docs) =>
+    appliedPaymentRows(item, '32.47', 'CAD', visible, rows);
+  assert.deepEqual(read([first, second]), [
+    { number: 'A', amount: '12.34' },
+    { number: 'B', amount: '20.13' },
+  ]);
+  assert.equal(read([first, line('two', '20.13')])?.length, 2);
+  for (const rows of [
+    [],
+    [first],
+    [first, { ...second, archived: true }],
+    [first, { ...second, recordId: 'one' }],
+    [line('one', '32.47', 'a', null)],
+    [line('one', '32.47', 'a', 'B')],
+    [line('one', '32.47001')],
+    [line('one', '32.47'), line('two', '0')],
+    [line('one', '32.47', 'other')],
+    [{ ...line('one', '32.47'), entityId: target.entityId }],
+  ])
+    assert.equal(read(rows), null);
+  for (const visible of [
+    [],
+    [document('a', 'A', 'USD')],
+    [{ ...docs[0]!, archived: true }],
+  ])
+    assert.equal(read([line('one', '32.47')], visible), null);
+  assert.equal(
+    read(
+      [first, line('two', '20.13', 'b', 'A')],
+      [docs[0]!, document('b', 'A')],
+    ),
+    null,
+  );
+});
+
+/**
+ * BUILDER-UNAPPLY-FORM-1: which released unapply a payment's applied amounts
+ * may offer, and the verified rows it may release. The catalog is the
+ * compiled operation catalog of the open-item fixture, parsed as a request
+ * reads it.
+ */
+type Definition = RegisteredOperationDefinition & { openItem?: Authored };
+
+function catalogOf(fixture: ReturnType<typeof openItemAuthored>) {
+  const compiled = compileOpenItems(fixture.authored, fixture.bindings);
+  assert.equal(compiled.status, 'compiled');
+  if (compiled.status !== 'compiled') throw new Error('unreachable');
+  return parsePinnedOperationCatalog(
+    projectionPayload(compiled, PROJECTION_FAMILY_IDS.operationCatalog),
+  ) as readonly Definition[];
+}
+
+function applyOf(catalog: readonly Definition[], operationId: string) {
+  const item = catalog.find((op) => op.operationId === operationId)?.openItem;
+  assert.equal(item?.bindingVersion, 'openItem.apply/v1');
+  return item as Parameters<typeof paymentUnapplyFor>[1];
+}
+
+/** The application types a target issue writes, as the binding reads them. */
+function pairedOf(catalog: readonly Definition[]) {
+  return new Set(
+    catalog.flatMap((op) =>
+      op.lifecycle === 'active' &&
+      op.openItem &&
+      isOpenItemTargetIssue(op.openItem as never)
+        ? [
+            (op.openItem as { apply: { application: { entityId: string } } })
+              .apply.application.entityId,
+          ]
+        : [],
+    ),
+  );
+}
+
+const unapplyId = (result: ReturnType<typeof paymentUnapplyFor>) =>
+  result.unapply?.definition.operationId ?? null;
+
+test('each payment application offers its own unapply only', () => {
+  const catalog = catalogOf(openItemAuthored({ posting: true }));
+  const none = new Set<string>();
+  const receipt = paymentUnapplyFor(catalog, applyOf(catalog, APPLY), none);
+  assert.equal(unapplyId(receipt), UNAPPLY);
+  assert.equal(receipt.unapply?.item.bindingVersion, 'openItem.unapply/v1');
+  const apply = applyOf(catalog, APPLY);
+  assert.deepEqual(
+    [
+      receipt.unapply?.item.application,
+      receipt.unapply?.item.source,
+      receipt.unapply?.item.target,
+    ],
+    [apply.application, apply.source, apply.target],
+  );
+  assert.equal(
+    unapplyId(paymentUnapplyFor(catalog, applyOf(catalog, APPLY_CREDIT), none)),
+    UNAPPLY_CREDIT,
+  );
+});
+
+test('a conditional, unconfirmed, retired or repeated unapply is not offered', () => {
+  const catalog = catalogOf(openItemAuthored({ posting: true }));
+  const apply = applyOf(catalog, APPLY);
+  const none = new Set<string>();
+  const changed = (change: (op: Definition) => Definition) =>
+    catalog.map((op) => (op.operationId === UNAPPLY ? change(op) : op));
+  for (const variant of [
+    changed((op) => ({
+      ...op,
+      precondition: {
+        kind: 'booleanPredicate',
+        schemaVersion: 'v6',
+        value: false,
+      } as never,
+    })),
+    changed((op) => ({ ...op, confirmation: 'none' as never })),
+    changed((op) => ({ ...op, lifecycle: 'retired' as never })),
+    [
+      ...catalog,
+      {
+        ...catalog.find((op) => op.operationId === UNAPPLY)!,
+        operationId: UNAPPLY + '_again',
+      },
+    ],
+    catalog.filter((op) => op.operationId !== UNAPPLY),
+  ])
+    assert.deepEqual(paymentUnapplyFor(variant, apply, none), {});
+  // Another application's unapply never stands in for this one.
+  assert.deepEqual(
+    paymentUnapplyFor(
+      catalog.filter((op) => op.operationId !== UNAPPLY),
+      apply,
+      none,
+    ),
+    {},
+  );
+});
+
+test('an application a target issue writes offers no unapply on the payment', () => {
+  const fixture = openItemAuthored({ posting: true });
+  fixture.authored.openItemApplications[0].targetIssue = {
+    operationId: ISSUE_NOTE,
+  };
+  const catalog = catalogOf(fixture);
+  const paired = pairedOf(catalog);
+  assert.equal(paired.size, 1);
+  const apply = applyOf(catalog, APPLY);
+  assert.ok(paired.has(apply.application.entityId));
+  assert.deepEqual(paymentUnapplyFor(catalog, apply, paired), {});
+  // The other application keeps its own correction.
+  assert.equal(
+    unapplyId(
+      paymentUnapplyFor(catalog, applyOf(catalog, APPLY_CREDIT), paired),
+    ),
+    UNAPPLY_CREDIT,
+  );
+});
+
+test('only verified applied rows carry the application they would release', () => {
+  const catalog = catalogOf(openItemAuthored({ posting: true }));
+  const item = applyOf(catalog, APPLY);
+  const { application, target } = item;
+  const document = (recordId: string, number: string) => ({
+    recordId,
+    revision: 1,
+    archived: false,
+    entityId: target.entityId,
+    values: {
+      [target.currencyFieldId]: 'CAD',
+      [target.numberFieldId]: number,
+    },
+  });
+  const line = (
+    recordId: string,
+    amount: string,
+    id: string,
+    label: string,
+  ) => ({
+    recordId,
+    revision: 1,
+    archived: false,
+    entityId: application.entityId,
+    values: { [application.amountFieldId]: amount },
+    relationLabels: { [application.targetRelationId]: { recordId: id, label } },
+  });
+  const docs = [document('a', 'A'), document('b', 'B')];
+  const rows = [line('one', '12.34', 'a', 'A'), line('two', '20.13', 'b', 'B')];
+  assert.deepEqual(
+    appliedPaymentLines(item, '32.47', 'CAD', docs as never, rows as never),
+    [
+      { recordId: 'one', number: 'A', amount: '12.34' },
+      { recordId: 'two', number: 'B', amount: '20.13' },
+    ],
+  );
+  // The shown rows are unchanged.
+  assert.deepEqual(
+    appliedPaymentRows(item, '32.47', 'CAD', docs as never, rows as never),
+    [
+      { number: 'A', amount: '12.34' },
+      { number: 'B', amount: '20.13' },
+    ],
+  );
+  // A partial list offers nothing to release.
+  assert.equal(
+    appliedPaymentLines(
+      item,
+      '32.47',
+      'CAD',
+      docs as never,
+      [rows[0]] as never,
+    ),
+    null,
+  );
 });
