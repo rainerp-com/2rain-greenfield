@@ -69,6 +69,7 @@ const declarationKeys = {
   calculatedDisplayFields: 'fieldId',
   formulaRules: 'ruleId',
   workflows: 'workflowId',
+  logicBlocks: 'logicBlockId',
   mapPlacements: 'placementId',
   stateMachines: 'machineId',
 } as const;
@@ -100,7 +101,18 @@ function referencedIds(value: unknown, out = new Set<string>()) {
     if (/^[\w.]+:[\w.-]+$|^tenant-section\//u.test(value)) out.add(value);
   } else if (value && typeof value === 'object') {
     for (const [key, child] of Object.entries(value))
-      if (!['label', 'message', 'text', 'value', 'bodyDigest'].includes(key))
+      if (
+        ![
+          'label',
+          'message',
+          'text',
+          'value',
+          'bodyDigest',
+          // SANDBOXED-LOGIC-1: a logic block's prose and sample values.
+          'description',
+          'examples',
+        ].includes(key)
+      )
         referencedIds(child, out);
   }
   return out;

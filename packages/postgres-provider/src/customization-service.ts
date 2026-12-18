@@ -174,6 +174,11 @@ import {
   workflowDraftOperationIds,
 } from './workflow-sdk.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
+import { logicBlockCheckIssues } from './logic-block.js';
+import {
+  changedLogicBlockIssues,
+  verifyLogicBlockInSandbox,
+} from './logic-block-verification.js';
 import {
   readWorkflowBundle,
   storeWorkflowBundle,
@@ -228,7 +233,9 @@ export type CustomizationRefusalCode =
   // S3 (C10): the stored consent maximum could not be read; nothing drafted.
   | 'CUSTOMIZE_CONSENT_REVISION_UNREAD'
   // BOM-3a fix round: lines stored before the structure was declared loop.
-  | 'CUSTOMIZE_STRUCTURE_CYCLE_STORED';
+  | 'CUSTOMIZE_STRUCTURE_CYCLE_STORED'
+  // SANDBOXED-LOGIC-1: a calculation's example failed again at approval.
+  | 'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED';
 
 /**
  * BOM-3a fix round (finding 4): a structure declared, or changed, over lines
@@ -2370,6 +2377,19 @@ export class PostgresCustomizationService {
         };
       }
     }
+    // SANDBOXED-LOGIC-1: a calculation is saved only when its code compiles
+    // and every example returns exactly its expected output, twice.
+    if (change.kind === 'saveLogicBlock') {
+      const issues = logicBlockCheckIssues(
+        await verifyLogicBlockInSandbox(change.block, this.options.sandbox),
+      );
+      if (issues.length)
+        return {
+          status: 'invalid',
+          message: 'The calculation did not pass its examples.',
+          issues,
+        };
+    }
     if (
       change.kind === 'narrowPermission' ||
       change.kind === 'unNarrowPermission'
@@ -3066,6 +3086,20 @@ export class PostgresCustomizationService {
           this.options.writeInvariants,
           this.options.capabilityOperationExecutorFactories ?? [],
           this.connection.adminPool,
+        );
+      // SANDBOXED-LOGIC-1: each added or changed calculation passes every
+      // example again at approval, or nothing is approved.
+      const logicIssues = await changedLogicBlockIssues(
+        parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes),
+        parseNormalizedApplicationPackageJson(
+          candidate.normalizedDefinitionBytes,
+        ),
+        this.options.sandbox,
+      );
+      if (logicIssues.length)
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',
+          `A calculation did not pass its examples: ${logicIssues.join(' ')}`,
         );
       let binding = releaseDiffBinding(parent, candidate);
       if ('kind' in record && record.kind === 'saveWorkflow') {

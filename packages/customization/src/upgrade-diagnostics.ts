@@ -67,6 +67,7 @@ export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'narrowPermission',
   'unNarrowPermission',
   'saveWorkflow',
+  'saveLogicBlock',
   'changeSet',
 ] satisfies CustomizationPatchKind[]);
 

@@ -108,6 +108,9 @@ const workers = {
   compile: 'packages/customization/src/sandbox-worker.ts',
   verifyWorkflowDraft:
     'packages/postgres-provider/src/workflow-draft-worker.ts',
+  // SANDBOXED-LOGIC-1: compile a logic block and run its examples.
+  verifyLogicBlock:
+    'packages/postgres-provider/src/logic-block-draft-worker.ts',
 } as const;
 
 export async function compileInSandbox(
@@ -125,7 +128,7 @@ export async function compileInSandbox(
 
 /** A fresh fork and the same closed environment for every protocol request. */
 export function runSandboxRequest<T>(
-  kind: 'compile' | 'verifyWorkflowDraft',
+  kind: keyof typeof workers,
   request: unknown,
   options: SandboxRunnerOptions,
   limits: {
@@ -146,7 +149,7 @@ export function runSandboxRequest<T>(
   const execArgv = [
     `--max-old-space-size=${heap}`,
     '--permission',
-    ...(kind === 'verifyWorkflowDraft' ? ['--allow-worker'] : []),
+    ...(kind === 'compile' ? [] : ['--allow-worker']),
     ...['packages', 'node_modules', 'package.json'].map(
       (name) => `--allow-fs-read=${fileURLToPath(new URL(name, root))}`,
     ),
@@ -172,7 +175,9 @@ export function runSandboxRequest<T>(
             'SANDBOX_TIMED_OUT',
             kind === 'verifyWorkflowDraft'
               ? 'The workflow draft took too long to verify.'
-              : `the isolated compile did not finish within ${String(wallClock)} ms`,
+              : kind === 'verifyLogicBlock'
+                ? 'The calculation took too long to check.'
+                : `the isolated compile did not finish within ${String(wallClock)} ms`,
           ),
         );
       });

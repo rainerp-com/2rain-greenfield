@@ -455,6 +455,12 @@ function normalizeParsed(
           ),
       }),
     ...(authored.languageVersion === 'v6' &&
+      authored.logicBlocks && {
+        logicBlocks: [...authored.logicBlocks].sort((left, right) =>
+          compareCodeUnits(left.logicBlockId, right.logicBlockId),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.documentFields && {
         documentFields: authored.documentFields
           .map((field) =>

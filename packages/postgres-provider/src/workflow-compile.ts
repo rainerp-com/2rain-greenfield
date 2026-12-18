@@ -48,6 +48,9 @@ const forbiddenNames = new Set([
   'random',
 ]);
 
+/** SANDBOXED-LOGIC-1: logic blocks are compiled against the same ban list. */
+export const WORKFLOW_FORBIDDEN_NAMES: ReadonlySet<string> = forbiddenNames;
+
 /** The function a workflow body is the inside of. */
 export const WORKFLOW_BODY_SIGNATURE =
   'function run(sdk: WorkflowSdk, event: ReceiptEvent): void' as const;
