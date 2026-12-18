@@ -23,9 +23,9 @@
     {
       "name": "automation-date-trigger-twice",
       "file": "packages/runtime/src/automation-rule-runner.ts",
-      "claim": "One run per rule and occurrence: a date trigger (or any trigger) delivered twice runs its actions once.",
-      "original": "      if (existing) return { status: 'alreadyRan' as const, run: existing };\n",
-      "replacement": "",
+      "claim": "One run per rule and occurrence: a date trigger (or any trigger) delivered twice runs its actions once; the run is stored under the occurrence's own key (unique in storage).",
+      "original": "          ruleDigest: plan.digest,\n          eventId: occurrence.eventId,\n",
+      "replacement": "          ruleDigest: plan.digest,\n          eventId: `${occurrence.eventId}:${Math.random()}`,\n",
       "test": {
         "files": ["test/unit/automation-rules.test.ts"],
         "namePattern": "delivered twice|waits for a role decision"
