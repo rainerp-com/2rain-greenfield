@@ -77,7 +77,13 @@ test(
         const notStarted = await company(null, []);
         const twoCurrencies = await company('2026-01-01', ['CAD', 'EUR']);
 
-        await runMigrations(admin, migrations);
+        // Up to FX-1 (0143): its backfill refuses the owed company's entries,
+        // which have no rate into a home currency (FX-1's own test covers that).
+        const fx1 = migrations.findIndex((m) =>
+          m.name.endsWith('_ledger_home_amounts.sql'),
+        );
+        assert.ok(fx1 > index, 'the FX-1 migration is missing');
+        await runMigrations(admin, migrations.slice(0, fx1));
 
         const stored = async (id: string) =>
           (

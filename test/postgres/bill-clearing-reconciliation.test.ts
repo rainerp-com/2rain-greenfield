@@ -403,9 +403,9 @@ test('every receipt clearing account reconciles against its journal lines', asyn
         await damaged(
           `INSERT INTO platform.ledger_lines
              (tenant_id,environment_id,entry_id,line_number,company_id,account_id,role_id,
-              qualifier,side,currency_code,amount)
+              qualifier,side,currency_code,amount,home_amount)
            SELECT tenant_id,environment_id,entry_id,99,company_id,account_id,role_id,
-              qualifier,side,currency_code,amount
+              qualifier,side,currency_code,amount,home_amount
            FROM platform.ledger_lines
            WHERE (tenant_id,environment_id,entry_id,line_number)=($1,$2,$3,$4)`,
           [...receiptLine, b1.original_line_number],

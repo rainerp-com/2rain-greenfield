@@ -54,7 +54,7 @@
     {
       "name": "x21-target-lock",
       "claim": "A readable target must stay live through commit.",
-      "file": "db/migrations/0155_open_item_carry_in.sql",
+      "file": "db/migrations/0185_ledger_home_amounts.sql",
       "original": " || ' FOR SHARE NOWAIT)'",
       "replacement": " || ')'",
       "test": {
@@ -105,9 +105,9 @@
     {
       "name": "x21-mirror",
       "claim": "A historical reversal keeps the stored dimension on each line.",
-      "file": "db/migrations/0155_open_item_carry_in.sql",
-      "original": "THEN (original_sets->>((a->>'n')::integer-1))::uuid",
-      "replacement": "THEN NULL::uuid",
+      "file": "db/migrations/0185_ledger_home_amounts.sql",
+      "original": "AND a->>'lineKind' IS NULL\n        THEN (original_sets->>((a->>'n')::integer-1))::uuid",
+      "replacement": "AND a->>'lineKind' IS NULL\n        THEN NULL::uuid",
       "test": {
         "files": ["test/postgres/ledger-cost-objects.test.ts"]
       },
