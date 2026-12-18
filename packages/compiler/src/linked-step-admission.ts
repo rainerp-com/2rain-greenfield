@@ -2,7 +2,137 @@ import {
   compiledLinkedSteps,
   type LinkedStepProblem,
 } from '../../canonical-model/src/linked-step.js';
+import { lineTransitionGuards } from '../../canonical-model/src/line-rows.js';
+import { compiledApprovalBindings } from '../../canonical-model/src/move-approval.js';
 import type { StorageTargetPayloadV1 } from './storage.js';
+
+/**
+ * LINKED-STEP-MOVE (note §2 M7-M11, amendments 2, 6, 10): the rules that need
+ * the whole revision. The definition-level M1-M4 are `linkableMove`.
+ */
+export interface LinkedMoveContext {
+  /** Operations bound to progress (`bindProgress`), by id. */
+  readonly progressOperationIds: ReadonlySet<string>;
+  /** The full revision, for line guards, approvals and customer links. */
+  readonly revision: unknown;
+}
+
+/** M8: operation keys that write outside the state move (0127's list). */
+const MOVE_STEP_REFUSED_KEYS = [
+  'booking',
+  'changeApproval',
+  'stagedChangeWriter',
+  'custody',
+  'stockBinding',
+  'documentPosting',
+] as const;
+
+type CustomerLink = {
+  readonly entityId?: string;
+  readonly purpose?: {
+    readonly kind?: string;
+    readonly approveOperationId?: string;
+    readonly declineOperationId?: string;
+  };
+};
+
+function linkedMoveProblem(
+  revision: Parameters<typeof compiledLinkedSteps>[0],
+  compiled: ReturnType<typeof compiledLinkedSteps>,
+  context: LinkedMoveContext | undefined,
+): LinkedStepProblem {
+  const full = (context?.revision ?? revision) as Record<string, unknown>;
+  const links = (
+    Array.isArray(full.customerLinks) ? full.customerLinks : []
+  ) as readonly CustomerLink[];
+  const decided = new Set(
+    links.flatMap((link) =>
+      link.purpose?.kind === 'decide'
+        ? [link.purpose.approveOperationId, link.purpose.declineOperationId]
+        : [],
+    ),
+  );
+  for (const [operationId, ends] of compiled.endpoints) {
+    // M10 (amendment 6), every linked step: the stepped move is pressed by a
+    // person only — never a customer's Decide move, never moved by a
+    // capability declaring its edge (either would move A with no review).
+    if (
+      decided.has(operationId) ||
+      revision.operations.some(
+        (op) =>
+          op.lifecycle !== 'retired' &&
+          op.effect.kind === 'registeredCapabilityEffect' &&
+          (
+            (
+              op.effect as {
+                readonly transitions?: readonly { readonly targetId: string }[];
+              }
+            ).transitions ?? []
+          ).some((t) => t.targetId === ends.transitionId),
+      )
+    )
+      return {
+        subject: operationId,
+        rule: 'A move that does a linked step is pressed by a person only.',
+      };
+    if (ends.operationKind !== 'move') continue;
+    const target = ends.stepOperationId;
+    const operation = revision.operations.find(
+      (op) => op.operationId === target,
+    ) as (Record<string, unknown> & { operationId: string }) | undefined;
+    // M7 (amendment 2a): progress is applied after the receipt by hand; the
+    // step does not, so the move is refused rather than run without it.
+    if (context?.progressOperationIds.has(target))
+      return {
+        subject: operationId,
+        rule: 'A move that records progress cannot be a linked step yet.',
+      };
+    // M8 (amendment 2b): the 0127 list of bindings that are not an ordinary
+    // move. Guards and formula rules bound to the move are allowed: they run.
+    if (
+      !operation ||
+      MOVE_STEP_REFUSED_KEYS.some((key) => key in operation) ||
+      compiledApprovalBindings(
+        full as unknown as Parameters<typeof compiledApprovalBindings>[0],
+      ).changes.has(target)
+    )
+      return {
+        subject: operationId,
+        rule: 'A move that also books, posts, stages or moves stock cannot be a linked step.',
+      };
+    // linkableMove: no parent states (a line move checks its header's state).
+    if (
+      lineTransitionGuards(
+        full as unknown as Parameters<typeof lineTransitionGuards>[0],
+      ).has(target)
+    )
+      return {
+        subject: operationId,
+        rule: 'A move on a line cannot be a linked step yet.',
+      };
+    // M9 (amendment 2c): staff completing A would decide in the customer's
+    // place.
+    if (decided.has(target))
+      return {
+        subject: operationId,
+        rule: 'A move a customer decides on a link cannot be a linked step.',
+      };
+    // M11 (amendment 10, MQ6 default): moving B bumps its revision and ends an
+    // open signature or decision link silently.
+    if (
+      links.some(
+        (link) =>
+          link.entityId === ends.targetEntityId &&
+          (link.purpose?.kind === 'sign' || link.purpose?.kind === 'decide'),
+      )
+    )
+      return {
+        subject: operationId,
+        rule: 'A linked step cannot move a record type customers sign or decide on, yet.',
+      };
+  }
+  return null;
+}
 
 /**
  * LINKED-STEP S1 admission (note §2 "Which links qualify", rules 1-7). The
@@ -25,10 +155,13 @@ import type { StorageTargetPayloadV1 } from './storage.js';
 export function linkedStepProblem(
   revision: Parameters<typeof compiledLinkedSteps>[0],
   storage: StorageTargetPayloadV1 | undefined,
+  moveContext?: LinkedMoveContext,
 ): LinkedStepProblem {
   const compiled = compiledLinkedSteps(revision);
   if (compiled.problem) return compiled.problem;
   if (compiled.endpoints.size === 0) return null;
+  const moveProblem = linkedMoveProblem(revision, compiled, moveContext);
+  if (moveProblem) return moveProblem;
   if (!storage)
     return {
       subject: [...compiled.endpoints.keys()][0]!,

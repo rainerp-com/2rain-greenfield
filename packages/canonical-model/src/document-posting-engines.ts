@@ -53,7 +53,9 @@ import {
   HEADER_READ_OPERATION_READER,
 } from './header-reads.js';
 import {
+  declaresLinkedMove,
   declaresLinkedSteps,
+  LINKED_STEP_MOVE_OPERATION_READER,
   LINKED_STEP_OPERATION_READER,
   LINKED_STEP_RETURN_OPERATION_READER,
   declaresLinkedReturn,
@@ -173,6 +175,10 @@ export function postingOperationReaderFloors(
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
   if (declaresLinkedSteps(revision))
     declared.push(LINKED_STEP_OPERATION_READER);
+  // LINKED-STEP-MOVE: a runtime below rung 109 would read a move step as a
+  // hand-over.
+  if (declaresLinkedMove(revision))
+    declared.push(LINKED_STEP_MOVE_OPERATION_READER);
   // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.
   if (declaresSetRelation(revision))
     declared.push(SET_RELATION_OPERATION_READER);
