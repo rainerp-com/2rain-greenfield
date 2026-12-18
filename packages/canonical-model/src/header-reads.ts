@@ -55,6 +55,30 @@ export function declaresLinkReads(revision: unknown): boolean {
   );
 }
 
+/**
+ * UNIVERSAL-CALCULATIONS-2 ruling 3: the package declares a stored derived
+ * value that reads a total of its record's lines. Rung 128 covers it too: a
+ * runtime below it refuses the derived field's `totals` key (strict parse)
+ * and would not refresh the stored value on a line write.
+ */
+export function declaresStoredTotalReads(revision: unknown): boolean {
+  if (
+    !isRecord(revision) ||
+    !Array.isArray(revision.derivedDecimals) ||
+    !Array.isArray(revision.rollups)
+  )
+    return false;
+  const read = new Set<string>();
+  for (const declaration of revision.derivedDecimals as unknown[])
+    if (isRecord(declaration)) fieldReads(declaration.expression, read);
+  return (revision.rollups as unknown[]).some(
+    (rollup) =>
+      isRecord(rollup) &&
+      typeof rollup.fieldId === 'string' &&
+      read.has(rollup.fieldId),
+  );
+}
+
 /** The package declares a stored derived value that reads its header. */
 export function declaresHeaderReads(revision: unknown): boolean {
   if (!isRecord(revision) || !Array.isArray(revision.derivedDecimals))

@@ -196,12 +196,10 @@ export function formulaSubmission(
   const parsed = parseFormula(submission.formula ?? '', picker);
   if (parsed.status === 'refused') return again(parsed.message);
   const aggregates = parsed.aggregates ?? [];
-  const readsTotals =
-    aggregates.length > 0 || formulaReadsTotals(parsed.term, picker);
-  if (readsTotals && !fresh)
-    return again(
-      'A formula over totals is a new value of the record, computed when it is read: choose “A new value” and name it.',
-    );
+  // UNIVERSAL-CALCULATIONS-2 ruling 3: a formula over a total of the
+  // record's lines may also fill one of its number fields: stored,
+  // recomputed at every save and line change while a draft, frozen once
+  // posted or issued. (The compile refuses a total it cannot keep current.)
   const samples = Object.fromEntries(
     [
       ...picker.map(formulaSampleKey),
@@ -220,6 +218,20 @@ export function formulaSubmission(
         : message(result.message);
   if (submission.step !== 'draft')
     return { status: 'form', html: formulaForm(target, submission, sample) };
+  const totalMembers = aggregates.map((entry) => ({
+    kind: 'addDerivedValue' as const,
+    schemaVersion: 'v6' as const,
+    entity: target.entityId,
+    value: {
+      kind: 'total' as const,
+      label: entry.label,
+      relationId: entry.relationId,
+      operator: entry.operator,
+      ...(entry.aggregandFieldId
+        ? { aggregandFieldId: entry.aggregandFieldId }
+        : {}),
+    },
+  }));
   const members = fresh
     ? [
         ...aggregates.map((entry) => ({
@@ -249,6 +261,7 @@ export function formulaSubmission(
         },
       ]
     : [
+        ...totalMembers,
         {
           kind: 'addDerivedValue' as const,
           schemaVersion: 'v6' as const,
@@ -267,23 +280,4 @@ export function formulaSubmission(
       : { kind: 'changeSet', patches: members }) as CustomizationPatch,
     preview: `<section class="panel" aria-label="Formula preview"><p>${escapeHtml(`${fill.label} = ${formulaText(parsed.term, picker, aggregates)}`)}</p>${Object.keys(samples).length ? sample : ''}</section>`,
   };
-}
-
-/** The formula names one of the record's totals (a derived total reads it). */
-function formulaReadsTotals(
-  term: unknown,
-  picker: readonly FormulaField[],
-): boolean {
-  if (!term || typeof term !== 'object') return false;
-  const row = term as Record<string, unknown>;
-  if (
-    row.kind === 'value' &&
-    picker.some((field) => field.total && field.label === row.label)
-  )
-    return true;
-  return Object.values(row).some((value) =>
-    Array.isArray(value)
-      ? value.some((item) => formulaReadsTotals(item, picker))
-      : formulaReadsTotals(value, picker),
-  );
 }

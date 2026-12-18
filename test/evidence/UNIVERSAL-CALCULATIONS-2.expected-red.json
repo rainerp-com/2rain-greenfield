@@ -381,6 +381,57 @@
           "expected": "an absence default declared for one route applied silently to another"
         }
       ]
+    },
+    {
+      "name": "stored-total-refreshed-by-line-write",
+      "claim": "Ruling 3: every line write (create, edit, archive) recomputes, in the same transaction, its header's stored formula over a total of its lines; the stored value is never left at a stale total (so whatever posts or issues the header reads the current total).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (!headerUpdate || !('inputContract' in headerUpdate)) continue;",
+      "replacement": "    if (true) continue;",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "ruling 3: a stored formula over the lines total is current after every line write, exact and half even",
+          "expected": "a line write left its header's stored total formula stale"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-reread-every-draft-save",
+      "claim": "Ruling 3: every save of a draft (the header's own, and the refresh a line write makes) re-reads every total its stored formulas read; the stored value is never kept from an earlier total.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (prior && !posted) for (const total of totals) changed.add(total.fieldId);",
+      "replacement": "  if (prior && !posted) for (const total of []) changed.add(total.fieldId);",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "ruling 3: a stored formula over the lines total is current after every line write, exact and half even",
+          "expected": "a line write left its header's stored total formula stale"
+        }
+      ]
+    },
+    {
+      "name": "line-never-reads-total-formula-of-header",
+      "claim": "Ruling 3: a line's stored value never reads, through its header, a header value computed from the line's own lines (the line write refreshing it would leave the line stale).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "        if (totalReads.has(fieldId))",
+      "replacement": "        if (false && totalReads.has(fieldId))",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "ruling 3: a line never reads, through its header, a value computed from its own lines",
+          "expected": "a line read a header value computed from its own lines"
+        }
+      ]
     }
   ]
 }

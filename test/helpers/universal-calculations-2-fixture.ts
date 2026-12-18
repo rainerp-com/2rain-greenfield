@@ -380,3 +380,46 @@ export function multiLinkAuthored(): Authored {
   assert.ok(result.status === 'applied', JSON.stringify(result));
   return result.authored as Authored;
 }
+
+// ------------------------------- ruling 3: a stored formula over a total
+/**
+ * UNIVERSAL-CALCULATIONS-2 ruling 3: a stored number of the contract whose
+ * formula reads the total of its lines (`[Sum of Rental net (Lines)]`, the
+ * total NET_OF_COMMISSION places), drafted as the editor drafts it for a
+ * stored field: recomputed at every save and line write while a draft.
+ */
+export const STORED_TOTAL_FORMULA = [
+  {
+    kind: 'addField',
+    entity: CONTRACT,
+    field: {
+      label: 'Lines eighth',
+      type: 'money',
+      currency: { kind: 'stored', fieldLabel: 'Currency' },
+    },
+  },
+  (() => {
+    const parsed = customization.parseFormula(
+      'round([Sum of Rental net (Lines)] / 8, 2, half_even)',
+      [{ label: 'Sum of Rental net (Lines)', fieldId: 'total', total: true }],
+    );
+    assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
+    return {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: CONTRACT,
+      value: {
+        kind: 'derived',
+        fieldId: h('lines_eighth'),
+        expression: (parsed as { term: unknown }).term,
+      },
+    };
+  })(),
+];
+
+/** multiLinkAuthored plus the stored formula over the lines total. */
+export function storedTotalAuthored(): Authored {
+  const result = applyCalculations(STORED_TOTAL_FORMULA, multiLinkAuthored());
+  assert.ok(result.status === 'applied', JSON.stringify(result));
+  return result.authored as Authored;
+}

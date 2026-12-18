@@ -19,6 +19,7 @@ import {
   type TemporalValue,
 } from './date-maths.js';
 import { comparesDateTimes } from './formula-validation-bindings.js';
+import { documentGenerationsOf } from './document-generation.js';
 import {
   calculationChildren,
   comparisonRefusal,
@@ -180,6 +181,14 @@ export interface CompiledDerivedField {
    * date-time. Absent for a decimal target, so slice-1 bytes are unchanged.
    */
   readonly valueType?: 'date' | 'dateTime';
+  /**
+   * UNIVERSAL-CALCULATIONS-2 ruling 3: the totals of the record's own lines
+   * this stored formula reads. The runtime computes each at every save while
+   * the document is a draft, and refreshes the stored value in the same
+   * transaction as every line write; once posted or issued it is frozen.
+   * Absent when the formula reads no total, so earlier bytes are unchanged.
+   */
+  readonly totals?: readonly CompiledRollup[];
 }
 
 /**
@@ -439,7 +448,7 @@ export function parseCompiledDerivedFields(
           'rounding',
           'scale',
         ],
-        ['absentAs', 'valueType'],
+        ['absentAs', 'totals', 'valueType'],
       ) ||
       (entry.valueType !== undefined &&
         ((entry.valueType !== 'date' && entry.valueType !== 'dateTime') ||
@@ -460,6 +469,24 @@ export function parseCompiledDerivedFields(
     if (!expression) return null;
     const absentAs = parseAbsentAs(entry.absentAs);
     if (absentAs === null) return null;
+    // UNIVERSAL-CALCULATIONS-2 ruling 3: the totals it reads, each a plain
+    // total of the record's own lines (no window, no nested total).
+    const totals =
+      entry.totals === undefined
+        ? undefined
+        : parseCompiledRollups(entry.totals);
+    if (
+      totals === null ||
+      (totals !== undefined &&
+        (!totals.length ||
+          totals.some(
+            (total) =>
+              total.source !== undefined ||
+              total.window !== undefined ||
+              total.aggregandTotal !== undefined,
+          )))
+    )
+      return null;
     seen.add(entry.fieldId);
     out.push(
       Object.freeze({
@@ -473,6 +500,7 @@ export function parseCompiledDerivedFields(
         ...(entry.valueType
           ? { valueType: entry.valueType as 'date' | 'dateTime' }
           : {}),
+        ...(totals ? { totals } : {}),
       }),
     );
   }
@@ -1952,6 +1980,26 @@ export function termOperandKeys(
 }
 
 /**
+ * UNIVERSAL-CALCULATIONS-2 ruling 3: some declaration of the package names
+ * the record type as the document it drafts or bills into (billing drafts, a
+ * generation's bill target): the server then writes its lines itself.
+ */
+function namesDocumentEntity(
+  value: unknown,
+  entityId: string,
+  depth = 0,
+): boolean {
+  if (depth > 24 || typeof value !== 'object' || value === null) return false;
+  if (Array.isArray(value))
+    return value.some((item) => namesDocumentEntity(item, entityId, depth + 1));
+  return Object.entries(value).some(([key, item]) =>
+    key === 'documentEntityId'
+      ? item === entityId
+      : namesDocumentEntity(item, entityId, depth + 1),
+  );
+}
+
+/**
  * UNIVERSAL-CALCULATIONS-2 re-review (B1): the field IDs a derivation reads
  * through more than one route (its own field and a link, or two links). An
  * absence default is keyed by field ID, so on such a field it would apply to
@@ -2099,6 +2147,118 @@ export function bindLineTotals(
   const derivedTotalIds = new Set(
     declarations.derivedTotals.map((d) => d.fieldId),
   );
+  // UNIVERSAL-CALCULATIONS-2 ruling 3: the totals a stored formula reads,
+  // typed before the totals themselves are bound (checked against them at
+  // the end), and the stored formulas reading each.
+  const provisionalTotals = new Map<string, DisplayDecimalType>();
+  const totalReads = new Map<string, Set<string>>();
+  // Ruling 3 admits only a total of the record's own lines read as its own
+  // value; a total of another record (a header's, or one through a link)
+  // keeps X12's refusal.
+  const ownTotal = (entityId: string, totalId: string) =>
+    declarations.rollups.some(
+      (entry) => entry.fieldId === totalId && entry.entityId === entityId,
+    );
+  const pathFieldIds = (term: DerivedTerm) =>
+    new Set(
+      [...termOperandKeys(term)]
+        .filter((key) => key.includes(' '))
+        .map((key) => key.slice(key.indexOf(' ') + 1)),
+    );
+  const storedTotalRead = (
+    entityId: string,
+    target: Field,
+    totalId: string,
+  ): DisplayDecimalType | string => {
+    const total = declarations.rollups.find(
+      (entry) => entry.fieldId === totalId,
+    );
+    const lineRelation =
+      total?.relationId === undefined
+        ? undefined
+        : v6.relations.find(
+            (relation) =>
+              relation.relationId === total.relationId &&
+              relation.lifecycle === 'active',
+          );
+    if (
+      !total ||
+      total.entityId !== entityId ||
+      total.source !== undefined ||
+      !lineRelation ||
+      lineRelation.ownership !== 'parentScopedChild' ||
+      lineRelation.cardinality !== 'manyToOne' ||
+      lineRelation.targetEntity.targetId !== entityId
+    )
+      return "A stored value reads a total of this record's own lines only; compute it as a derived total of the record instead.";
+    if (total.window)
+      return 'A stored value cannot read a total with a date window; compute it as a derived total of the record instead.';
+    const lineEntityId = lineRelation.sourceEntity.targetId;
+    // Every write of these lines refreshes the stored value; a line the
+    // server, a line fill, a record template or a generation writes would
+    // not, so such lines are refused by name (deny by default).
+    // (G13 already refuses a total over lines the server inserts, open-item
+    // lines included; this names the stored case by its own sentence.)
+    written ??= directlyWrittenEntityIds(v6);
+    const fills = (v6 as { lineFills?: readonly { targetLines?: string }[] })
+      .lineFills;
+    const generations = documentGenerationsOf(revision);
+    if (
+      written.has(lineEntityId) ||
+      namesDocumentEntity(v6, entityId) ||
+      fills?.some((fill) => fill.targetLines === total.relationId) ||
+      generations.some(
+        (generation) =>
+          (generation.target.kind === 'bill' &&
+            generation.target.documentEntityId === entityId) ||
+          (generation.target.kind !== 'bill' &&
+            generation.target.lines?.toRelationId === total.relationId),
+      ) ||
+      v6.surfaces.some(
+        (surface) =>
+          'recordTemplateBinding' in surface &&
+          (
+            surface.recordTemplateBinding as
+              { body?: { parentRelationId?: string } } | undefined
+          )?.body?.parentRelationId === total.relationId,
+      )
+    )
+      return 'A stored value cannot read a total of lines the server, a line fill, a record template or a generation writes; compute it as a derived total of the record instead.';
+    if (total.operator === 'count')
+      return {
+        precision: String(total.maximumLines).length,
+        scale: 0,
+        currency: null,
+        unit: null,
+      };
+    const aggregand =
+      total.aggregandFieldId === undefined
+        ? undefined
+        : fieldOf(lineEntityId, total.aggregandFieldId);
+    const type =
+      aggregand && !temporalTypeOf(aggregand)
+        ? decimalTypeOf(v6, aggregand)
+        : null;
+    if (!type)
+      return 'A stored value reads a total of a number its lines store; compute it as a derived total of the record instead.';
+    // Whoever reads the stored value reads the lines' number it totals.
+    const lineEntity = entities.get(lineEntityId);
+    const exposed =
+      lineEntity && exposureRefusal(entityId, target, aggregand!, lineEntity);
+    if (exposed) return exposed;
+    // At the header, a total's currency is the header field its lines read
+    // (as the total's own binding types it).
+    const stored = storedBindingField(type.binding);
+    return {
+      precision:
+        total.operator === 'sum'
+          ? type.precision + String(total.maximumLines).length
+          : type.precision,
+      scale: type.scale,
+      currency: stored ? `stored:${stored.fieldId}` : type.currency,
+      unit: type.unit,
+    };
+  };
   // Figures the core writes by direct update on an open item (OPEN-ITEM-1)
   // and a taxed document (TAX-2), by field, with the role's name.
   const coreWritten = new Map<string, string>();
@@ -2760,6 +2920,22 @@ export function bindLineTotals(
     // when its lines change, which never rewrites this row. Read a total in a
     // derived total, which is computed on read.
     for (const operand of operands) {
+      // UNIVERSAL-CALCULATIONS-2 ruling 3: a total of the record's own lines
+      // is storable (recomputed at every draft save and line write, frozen
+      // at post or issue); every other total stays a derived total.
+      if (
+        rollupFields.has(operand) &&
+        !derivedTotalIds.has(operand) &&
+        ownTotal(declaration.entityId, operand) &&
+        !pathFieldIds(declaration.expression).has(operand)
+      ) {
+        const read = storedTotalRead(declaration.entityId, target, operand);
+        if (typeof read === 'string') return refuse(path, id, read);
+        provisionalTotals.set(operand, read);
+        const reads = totalReads.get(id) ?? new Set<string>();
+        totalReads.set(id, reads.add(operand));
+        continue;
+      }
       if (rollupFields.has(operand) || derivedTotalIds.has(operand))
         return refuse(
           path,
@@ -2883,6 +3059,8 @@ export function bindLineTotals(
         return type ?? null;
       }
       if (term.kind === 'field') {
+        const total = provisionalTotals.get(term.fieldId);
+        if (total) return total;
         const field = fieldOf(declaration.entityId, term.fieldId);
         if (field && temporalTypeOf(field)) {
           refusal =
@@ -3999,6 +4177,54 @@ export function bindLineTotals(
     }
     headerDependents.set(headerId, list);
   }
+  // UNIVERSAL-CALCULATIONS-2 ruling 3: each stored formula reading a total
+  // carries the bound total (its SQL plan at runtime), typed as it was read;
+  // a line never reads such a value through its header (the line write that
+  // refreshes it would re-derive the line writing it).
+  for (const [entityId, list] of derived) {
+    let changedList = false;
+    const attached = list.map((field) => {
+      const reads = totalReads.get(field.fieldId);
+      if (!reads) return field;
+      const totals: CompiledRollup[] = [];
+      for (const totalId of reads) {
+        const total = rollups
+          .get(entityId)
+          ?.find((entry) => entry.fieldId === totalId);
+        const bound = rollupTypes.get(totalId);
+        const assumed = provisionalTotals.get(totalId);
+        if (
+          !total ||
+          !bound ||
+          !assumed ||
+          bound.scale !== assumed.scale ||
+          bound.currency !== assumed.currency ||
+          bound.unit !== assumed.unit ||
+          bound.precision > assumed.precision
+        )
+          return null;
+        totals.push(total);
+      }
+      changedList = true;
+      return Object.freeze({ ...field, totals: Object.freeze(totals) });
+    });
+    if (attached.some((field) => field === null))
+      return refuse(
+        '$.derivedDecimals',
+        entityId,
+        'A stored value reads a total of a number its lines store; compute it as a derived total of the record instead.',
+      );
+    if (changedList) derived.set(entityId, attached as CompiledDerivedField[]);
+  }
+  for (const [headerId, byLine] of headerReads)
+    for (const fieldIds of byLine.values())
+      for (const fieldId of fieldIds)
+        if (totalReads.has(fieldId))
+          return refuse(
+            '$.derivedDecimals',
+            fieldId,
+            `A line cannot read a value of ${String(entities.get(headerId)?.label ?? headerId)} computed from its own lines; show it as a column instead.`,
+          );
   return {
     status: 'bound',
     binding: {

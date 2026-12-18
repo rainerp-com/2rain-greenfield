@@ -55,6 +55,7 @@ import {
 import {
   declaresHeaderReads,
   declaresLinkReads,
+  declaresStoredTotalReads,
   LINK_READ_OPERATION_READER,
   HEADER_READ_OPERATION_READER,
 } from './header-reads.js';
@@ -194,7 +195,9 @@ export function postingOperationReaderFloors(
     declared.push(CALCULATION_OPERATION_READER);
   // UNIVERSAL-CALCULATIONS-2 (a): a runtime below rung 128 refuses a formula
   // that reads a record its record links to.
-  if (declaresLinkReads(revision)) declared.push(LINK_READ_OPERATION_READER);
+  // Ruling 3: or a stored formula over a total of its record's lines.
+  if (declaresLinkReads(revision) || declaresStoredTotalReads(revision))
+    declared.push(LINK_READ_OPERATION_READER);
   // LINKED-STEP S2: a runtime below rung 108 would refuse a Return step.
   if (declaresLinkedReturn(revision))
     declared.push(LINKED_STEP_RETURN_OPERATION_READER);

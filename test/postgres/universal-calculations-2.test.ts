@@ -26,7 +26,7 @@ import {
   j,
   jl,
   JOB_PARENT,
-  multiLinkAuthored,
+  storedTotalAuthored,
   ORIGINAL,
   PARENT_CLIENT,
   SHIP_TO,
@@ -48,7 +48,8 @@ test(
       async ({ connection }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
         // S1 (review): the package also holds the link-collision cases.
-        const authored = multiLinkAuthored();
+        // Ruling 3: and the stored formula over the lines total.
+        const authored = storedTotalAuthored();
         const runtime = await startRuntime(
           databaseUrl,
           'universal-calculations-2',
@@ -225,6 +226,107 @@ test(
               );
               assert.equal(head[h('linked_discount')] ?? null, null);
               assert.equal(head[h('client_rebate')] ?? null, null);
+            },
+          );
+
+          await t.test(
+            'ruling 3: a stored formula over the lines total is current after every line write, exact and half even',
+            async () => {
+              const head = await contract({ [h('revenue')]: '10' }, acme);
+              assert.equal(head.outcome, 'succeeded', JSON.stringify(head));
+              const id = head.readBack!.recordId;
+              assert.equal(
+                (await stored('custom_rental_contract', id))[h('lines_eighth')],
+                '0',
+              );
+              const addLine = async (number: string, weekday: string) => {
+                const line = await world.invoke(
+                  'custom_rental_contract_lines_create',
+                  {
+                    recordId: randomUUID(),
+                    legalEntityId: COMPANY,
+                    values: {
+                      [l('line_number')]: number,
+                      [l('item')]: 'Lift',
+                      [l('start')]: '2026-12-18',
+                      [l('end')]: '2026-12-21',
+                      [l('minimum_days')]: '5',
+                      [l('weekday_rate')]: weekday,
+                      [l('weekend_rate')]: '25',
+                    },
+                    relations: { [PARENT]: id },
+                  },
+                );
+                assert.equal(line.outcome, 'succeeded', JSON.stringify(line));
+                return line.readBack!.recordId;
+              };
+              const eighth = async () =>
+                (await stored('custom_rental_contract', id))[h('lines_eighth')];
+              await addLine('1', '40.35');
+              // 153.94 / 8 = 19.2425 -> 19.24
+              assert.equal(
+                await eighth(),
+                '19.24',
+                "a line write left its header's stored total formula stale",
+              );
+              const second = await addLine('2', '40.35');
+              // 307.88 / 8 = 38.485 -> half even 38.48 (never 38.49)
+              assert.equal(
+                await eighth(),
+                '38.48',
+                "a line write left its header's stored total formula stale",
+              );
+              // An edit of a line, then its archive and restore, each refresh it.
+              const before = await world.read(
+                'custom_rental_contract_lines',
+                second,
+              );
+              const edited = await world.invoke(
+                'custom_rental_contract_lines_update',
+                {
+                  recordId: second,
+                  expectedRevision: before.revision,
+                  patch: { [l('weekday_rate')]: '50' },
+                },
+              );
+              assert.equal(edited.outcome, 'succeeded', JSON.stringify(edited));
+              const afterEdit = await eighth();
+              assert.notEqual(
+                afterEdit,
+                '38.48',
+                "a line edit left its header's stored total formula stale",
+              );
+              const archived = await world.invoke(
+                'custom_rental_contract_lines_archive',
+                {
+                  recordId: second,
+                  expectedRevision: (
+                    await world.read('custom_rental_contract_lines', second)
+                  ).revision,
+                },
+              );
+              assert.equal(
+                archived.outcome,
+                'succeeded',
+                JSON.stringify(archived),
+              );
+              assert.equal(
+                await eighth(),
+                '19.24',
+                "a line archive left its header's stored total formula stale",
+              );
+              // A save of the contract itself re-reads the total too.
+              const headBefore = await world.read('custom_rental_contract', id);
+              const saved = await world.invoke(
+                'custom_rental_contract_update',
+                {
+                  recordId: id,
+                  expectedRevision: headBefore.revision,
+                  patch: { [h('revenue')]: '11' },
+                },
+              );
+              assert.equal(saved.outcome, 'succeeded', JSON.stringify(saved));
+              assert.equal(await eighth(), '19.24');
             },
           );
 

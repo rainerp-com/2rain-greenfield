@@ -27,6 +27,7 @@ import {
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
   declaresLinkReads,
+  declaresStoredTotalReads,
   LINK_READ_OPERATION_READER,
 } from '../../packages/canonical-model/src/header-reads.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
@@ -69,6 +70,7 @@ import {
   HEADER_LIFECYCLE,
   l,
   PARENT,
+  applyCalculations,
 } from '../helpers/universal-calculations-fixture.js';
 import {
   applyLinked,
@@ -86,6 +88,7 @@ import {
   JOB_PARENT,
   jl,
   multiLinkAuthored,
+  storedTotalAuthored,
   ORIGINAL,
   PARENT_CLIENT,
   SHIP_TO,
@@ -303,16 +306,22 @@ test('(b) the editor totals a collection inside a formula: one changeSet of a to
   assert.equal(applied.status, 'applied', JSON.stringify(applied));
   const result = bind((applied as { authored: Authored }).authored);
   assert.equal(result.status, 'bound', JSON.stringify(result));
-  // A stored field cannot hold a formula over totals: the owner is told why.
+  // Orchestrator ruling 3 (this assertion used to be the refusal): a
+  // stored field can hold a formula over a total of the lines: the total
+  // and a stored derived value of that field, in one changeSet.
   const stored = formulaSubmission(target, {
     step: 'draft',
     fieldId: h('hours'),
     formula: 'sum([Lines].[Rental net])',
   });
-  assert.match(
-    (stored as { html: string }).html,
-    /A formula over totals is a new value of the record/u,
+  assert.equal(stored.status, 'draft', JSON.stringify(stored));
+  const storedPatches = (stored as { member: { patches: { value: Json }[] } })
+    .member.patches;
+  assert.deepEqual(
+    storedPatches.map((patch) => patch.value.kind),
+    ['total', 'derived'],
   );
+  assert.equal(storedPatches[1]!.value.fieldId, h('hours'));
 });
 
 test('(b) a total over the records linking to this one: count and sum on the client', () => {
@@ -711,4 +720,93 @@ test('A4: no stored formula can sit on a document-posted record today, so the do
     readFileSync('apps/web/release/app.compiled.json', 'utf8'),
     /derivedFields/u,
   );
+});
+
+test('ruling 3: a stored formula over a total of the lines binds, carries the total it reads, takes rung 128 and rounds exactly', () => {
+  const withTotal = storedTotalAuthored();
+  assert.equal(declaresStoredTotalReads(withTotal), true);
+  assert.equal(declaresStoredTotalReads(multiLinkAuthored()), false);
+  assert.ok(
+    postingOperationReaderFloors(withTotal).includes(
+      LINK_READ_OPERATION_READER,
+    ),
+  );
+  const result = bind(withTotal);
+  assert.ok(result.status === 'bound', JSON.stringify(result));
+  const field = result.binding.derived
+    .get(CONTRACT)!
+    .find((entry) => entry.fieldId === h('lines_eighth'))!;
+  assert.deepEqual(
+    field.totals?.map((total) => [total.relationId, total.aggregandFieldId]),
+    [[PARENT, l('rental_net')]],
+    'a stored formula over a total does not carry the total it reads',
+  );
+  // 307.88 / 8 = 38.485: half even, exactly once.
+  const totalId = field.totals![0]!.fieldId;
+  assert.equal(
+    evaluateDerivedChain([field], { [totalId]: '307.88' }).values[
+      h('lines_eighth')
+    ],
+    '38.48',
+  );
+  // Every save while a draft re-reads the total (the runtime marks it
+  // changed); the formula reads it as an operand.
+  assert.equal(derivedOperandsChanged(field, new Set([totalId])), true);
+});
+
+test('ruling 3: a line never reads, through its header, a value computed from its own lines', () => {
+  const counted = applyCalculations(
+    [
+      {
+        kind: 'addField',
+        entity: CONTRACT,
+        field: { label: 'Line count', type: 'decimal', scale: 0 },
+      },
+      {
+        kind: 'addDerivedValue',
+        schemaVersion: 'v6',
+        entity: CONTRACT,
+        value: {
+          kind: 'total',
+          label: 'Count of Lines',
+          relationId: PARENT,
+          operator: 'count',
+        },
+      },
+      {
+        kind: 'addDerivedValue',
+        schemaVersion: 'v6',
+        entity: CONTRACT,
+        value: {
+          kind: 'derived',
+          fieldId: h('line_count'),
+          expression: { kind: 'value', label: 'Count of Lines' },
+        },
+      },
+    ],
+    storedTotalAuthored(),
+  );
+  assert.ok(counted.status === 'applied', JSON.stringify(counted));
+  const base = counted.authored as Json & { derivedDecimals: Json[] };
+  assert.equal(bind(base as unknown as Authored).status, 'bound');
+  const lineRead = structuredClone(base);
+  const target = lineRead.derivedDecimals.find(
+    (entry) =>
+      typeof entry.entityId === 'string' &&
+      entry.entityId.endsWith('custom_rental_contract_lines') &&
+      JSON.stringify(entry.expression).includes('"path"'),
+  );
+  assert.ok(target, 'the fixture has a line reading its header');
+  target.expression = {
+    kind: 'path',
+    relationIds: [PARENT],
+    fieldId: h('line_count'),
+  };
+  const refused = bind(lineRead as unknown as Authored);
+  assert.equal(
+    refused.status,
+    'refused',
+    'a line read a header value computed from its own lines',
+  );
+  assert.match(JSON.stringify(refused), /computed from its own lines/u);
 });
