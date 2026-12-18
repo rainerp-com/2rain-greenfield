@@ -4,7 +4,13 @@ import {
   postingRuleBalances,
 } from '@north-star/canonical-model';
 import type { SingleCustomizationPatch } from '../patch.js';
-import { type Json, type Outcome, list, refusal, tierBoundary } from './shared.js';
+import {
+  type Json,
+  type Outcome,
+  list,
+  refusal,
+  tierBoundary,
+} from './shared.js';
 
 type PostingRulePatch = Extract<
   SingleCustomizationPatch,

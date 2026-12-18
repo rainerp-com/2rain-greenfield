@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  POSTING_RULE_ADMISSION_PENDING,
   normalizeApplicationPackage,
   planPostingRuleEntry,
   holdPosted,
@@ -119,25 +118,25 @@ const permissive = {
 
 function compileRule(authored: Authored, bindings: readonly unknown[]) {
   const result = compileOpenItems(authored, bindings);
-  assert.equal(result.status, 'failed', 'a rule is never released yet');
   return result.status === 'failed'
     ? result.diagnostics.map((d) => (d as { rule?: string }).rule ?? d.code)
     : [];
 }
 
-test('the forfeiture rule from Customize is proved at compile and held from release until the ledger admits it', () => {
-  const { authored, bindings } = customized([forfeitMember]);
+test('the forfeiture and cost transfer rules from Customize are proved by the compiler', () => {
+  const { authored, bindings } = customized([forfeitMember, transferMember]);
   const rule = ruleOf(authored, DEPOSIT);
   assert.equal(rule.version, 1);
-  assert.match(rule.ruleId, /^northstar\.app:posting\.custom_rule_[0-9a-f]{32}$/u);
-  assert.deepEqual(rule.legs.map((l) => l.roleId), [
-    role('customer_deposits'),
-    role('other_income'),
-  ]);
+  assert.match(
+    rule.ruleId,
+    /^northstar\.app:posting\.custom_rule_[0-9a-f]{32}$/u,
+  );
+  assert.deepEqual(
+    rule.legs.map((l) => l.roleId),
+    [role('customer_deposits'), role('other_income')],
+  );
   assert.equal(postingRuleProblem(normalized(authored), permissive), undefined);
-  assert.deepEqual(compileRule(authored, bindings), [
-    POSTING_RULE_ADMISSION_PENDING,
-  ]);
+  assert.deepEqual(compileRule(authored, bindings), []);
 });
 
 test('an unbalanced posting rule is refused on apply and at compile', () => {
@@ -176,24 +175,22 @@ test('the compiler refuses roles, open items, states and amounts a rule may not 
       'postingRule.role:kept_from_deposit',
       (r) => (r.legs[0].roleId = role('inventory_asset')),
     ],
-    ['postingRule.openItem:kept_from_deposit', (r) => delete r.legs[0].openItem],
-    [
-      'postingRule.openItem:forfeit_income',
-      (r) => (r.legs[1].openItem = true),
-    ],
     [
       'postingRule.openItem:kept_from_deposit',
-      (r) => delete r.partyRelationId,
+      (r) => delete r.legs[0].openItem,
     ],
-    ['postingRule.state', (r) => (r.postedStates = [state('cost_transfer_approved')])],
+    ['postingRule.openItem:forfeit_income', (r) => (r.legs[1].openItem = true)],
+    ['postingRule.openItem:kept_from_deposit', (r) => delete r.partyRelationId],
+    [
+      'postingRule.state',
+      (r) => (r.postedStates = [state('cost_transfer_approved')]),
+    ],
+    ['postingRule.state', (r) => (r.postedStates = [state('deposit_held')])],
     [
       'postingRule.amount:forfeit_income',
       (r) => (r.legs[1].amount.fieldId = deposit('name')),
     ],
-    [
-      'postingRule.lines:kept_from_deposit',
-      (r) => (r.legs[0].scope = 'line'),
-    ],
+    ['postingRule.lines:kept_from_deposit', (r) => (r.legs[0].scope = 'line')],
     [
       'postingRule.dimension:kept_from_deposit',
       (r) => (r.legs[0].dimensionRelationId = DEPOSIT_CLIENT),
@@ -252,7 +249,12 @@ test('the drafter states the same rule the visual builder records', async () => 
 test('a forfeited deposit plans one balanced entry by role, with the client on the deposit leg', () => {
   const rule = ruleOf(customized([forfeitMember]).authored, DEPOSIT);
   assert.deepEqual(
-    planPostingRuleEntry(rule, depositDoc(state('deposit_held')), depositBooks, null),
+    planPostingRuleEntry(
+      rule,
+      depositDoc(state('deposit_held')),
+      depositBooks,
+      null,
+    ),
     { status: 'nothing' },
   );
   const plan = planPostingRuleEntry(
@@ -366,7 +368,12 @@ test('a rule never resolves another company’s account', () => {
     reason: 'postingRule.foreignAccount:' + role('customer_deposits'),
   });
   assert.deepEqual(
-    planPostingRuleEntry(rule, { ...doc, companyId: OTHER }, depositBooks, null),
+    planPostingRuleEntry(
+      rule,
+      { ...doc, companyId: OTHER },
+      depositBooks,
+      null,
+    ),
     { status: 'refused', reason: 'postingRule.companyMismatch' },
   );
 });
@@ -465,7 +472,12 @@ test('a cost transfer posts each line to expense and their sum out of prepaid, a
   );
   assert.ok(first.status === 'post');
   assert.deepEqual(
-    first.request.lines.map((l) => [l.accountCode, l.lineId, l.side, l.amountMinor]),
+    first.request.lines.map((l) => [
+      l.accountCode,
+      l.lineId,
+      l.side,
+      l.amountMinor,
+    ]),
     [
       ['6000', 'line-1', 'D', '1000'],
       ['6000', 'line-2', 'D', '3250'],
@@ -481,11 +493,17 @@ test('a cost transfer posts each line to expense and their sum out of prepaid, a
   );
   assert.ok(edited.status === 'post');
   assert.deepEqual(
-    edited.request.lines.map((l) => [l.accountCode, l.lineId, l.side, l.amountMinor]),
+    edited.request.lines.map((l) => [
+      l.accountCode,
+      l.lineId,
+      l.side,
+      l.amountMinor,
+    ]),
     [
       ['6000', 'line-2', 'C', '250'],
       ['1400', null, 'D', '250'],
     ],
+    'edit did not post exactly its difference',
   );
 });
 

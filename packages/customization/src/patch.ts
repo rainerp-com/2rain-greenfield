@@ -381,7 +381,9 @@ export const AddPostingRuleSchema = z.strictObject({
     .describe(
       'Lifecycle state IDs of the type that its named step reaches: while the record is in one, the books hold the legs; leaving them posts the exact mirror.',
     ),
-  dateField: canonicalId.describe('A required date field: the accounting date.'),
+  dateField: canonicalId.describe(
+    'A required date field: the accounting date.',
+  ),
   currencyField: canonicalId.describe('A required currency field of the type.'),
   partyRelation: canonicalId
     .optional()

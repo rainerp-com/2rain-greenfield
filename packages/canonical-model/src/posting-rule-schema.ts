@@ -56,7 +56,8 @@ export interface PostingRuleDeclaration {
   readonly legs: readonly PostingRuleLeg[];
 }
 
-export const POSTING_RULE_ROLE_PATTERN = /^northstar\.ledger:role\.[a-z][a-z_]*$/u;
+export const POSTING_RULE_ROLE_PATTERN =
+  /^northstar\.ledger:role\.[a-z][a-z_]*$/u;
 
 /** One leg, as the rule and the Customize member state it. */
 export function postingRuleLegSchema(

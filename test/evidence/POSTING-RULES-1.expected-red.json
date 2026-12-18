@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "packet": "POSTING-RULES-1",
+  "entries": [
+    {
+      "name": "posting-rule-unbalanced-admitted",
+      "claim": "A posting rule that does not balance for every input is refused on apply and at compile.",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "  return [...net.values()].every((count) => count === 0);",
+      "replacement": "  return [...net.values()].length >= 0;",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "an unbalanced posting rule is refused on apply and at compile",
+          "expected": "unbalanced rule admitted on apply"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-foreign-company-account",
+      "claim": "A rule resolves a role only through the document company's own designation.",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "        (d) => d.companyId === document.companyId && d.roleId === roleId,",
+      "replacement": "        (d) => d.roleId === roleId,",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a rule never resolves another company’s account",
+          "expected": "resolved another company’s account"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-replay-posts-twice",
+      "claim": "A replay of a posted document version plans nothing: the plan is the difference from what is held.",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "  for (const line of held?.lines ?? []) add(line, -1n);",
+      "replacement": "  for (const line of desired.length ? [] : (held?.lines ?? [])) add(line, -1n);",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "replaying a posted document plans nothing",
+          "expected": "replay posted twice"
+        },
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a cost transfer posts each line to expense and their sum out of prepaid, and a later edit posts only the difference",
+          "expected": "edit did not post exactly its difference"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-reversal-not-mirror",
+      "claim": "Leaving the posted states plans the exact mirror: same accounts and amounts, every side flipped.",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "      side: amount > 0n ? ('D' as const) : ('C' as const),\n      amountMinor: (amount > 0n ? amount : -amount).toString(),\n    }))",
+      "replacement": "      side: line.side,\n      amountMinor: (amount > 0n ? amount : -amount).toString(),\n    }))",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "leaving the posted states plans the exact mirror of what is held",
+          "expected": "reversal does not mirror exactly"
+        },
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a cost transfer posts each line to expense and their sum out of prepaid, and a later edit posts only the difference",
+          "expected": "edit did not post exactly its difference"
+        }
+      ]
+    }
+  ]
+}

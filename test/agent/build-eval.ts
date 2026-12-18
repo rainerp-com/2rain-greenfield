@@ -1508,6 +1508,31 @@ export async function runBuildCase(
           'The active journal does not bind the requested cost-object type and source.',
         );
     }
+    // POSTING-RULES-1: the active release carries the drafted rule; its
+    // legs name exactly the expected roles on each side.
+    if (expect.outcome === 'postingRule' && result.activated) {
+      const parsed = parseCustomizationPatch(accepted);
+      const rule =
+        parsed.status === 'parsed' && parsed.patch.kind === 'addPostingRule'
+          ? parsed.patch
+          : undefined;
+      const roles = (side: string) =>
+        (rule?.legs ?? [])
+          .filter((leg) => leg.side === side)
+          .map((leg) => leg.roleId.split('.').at(-1))
+          .sort();
+      result.e2e = result.behaviour =
+        !!rule &&
+        rule.entity === NS + ':entity.' + expect.entity &&
+        canonicalize(roles('debit')) ===
+          canonicalize([...expect.debit].sort()) &&
+        canonicalize(roles('credit')) ===
+          canonicalize([...expect.credit].sort());
+      if (!result.behaviour)
+        result.reasons.push(
+          'The drafted rule does not post the requested roles on the deposit.',
+        );
+    }
     if (expect.outcome === 'openItemPosting' && result.activated) {
       const issues = (await catalog(world)).flatMap((op) =>
         'openItem' in op &&

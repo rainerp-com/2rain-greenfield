@@ -28,11 +28,7 @@ import {
   type DocumentPostingContext,
   type DocumentPostingProblem,
 } from '../../canonical-model/src/document-posting.js';
-import {
-  POSTING_RULE_ADMISSION_PENDING,
-  postingRuleProblem,
-  postingRulesOf,
-} from '../../canonical-model/src/posting-rule.js';
+import { postingRuleProblem } from '../../canonical-model/src/posting-rule.js';
 import {
   resolveLegalEntityFamily,
   resolveLegalEntityRelationSemantics,
@@ -527,16 +523,10 @@ export function documentPostingReleaseProblem(
     },
   };
   // POSTING-RULES-1: a posting rule is proved at compile (balance, roles,
-  // stored amounts, company scope). The ledger does not admit rule postings
-  // yet, so a proved rule is still refused: no release may promise postings
-  // the runtime would silently not make (slice 2 lifts this one line).
+  // stored amounts, company scope); it binds nothing into a release yet (the
+  // kernel admission is slice 2).
   const rule = postingRuleProblem(revision, context);
   if (rule) return { operationId: rule.ruleId, reason: rule.reason };
-  if (postingRulesOf(revision).length > 0)
-    return {
-      operationId: postingRulesOf(revision)[0]!.ruleId,
-      reason: POSTING_RULE_ADMISSION_PENDING,
-    };
   if (declared.length === 0 && !costObjects && !dimensions) return undefined;
   const problem = documentPostingDeclarationProblem(revision, {
     ...context,

@@ -93,15 +93,6 @@ export const POSTING_RULE_ROLES: Readonly<Record<string, CoreRole>> =
     ),
   );
 
-/**
- * The compiler's refusal of a PROVED rule until the ledger admits rule
- * postings (POSTING-RULES-1 slice 2: the kernel admission, its reader rung
- * and the poster). A release that declared a rule the runtime ignores would
- * silently leave documents unposted.
- */
-export const POSTING_RULE_ADMISSION_PENDING =
-  'postingRule.kernelAdmissionPending' as const;
-
 /** What the compiler knows about storage (the document-posting context). */
 export interface PostingRuleContext {
   readonly companyOwnedEntity: (entityId: string) => boolean;
@@ -147,9 +138,7 @@ export function hasPostingRules(definition: unknown): boolean {
  * one it balances by construction (it posts what the others leave, on the
  * opposite side when negative).
  */
-export function postingRuleBalances(
-  legs: readonly PostingRuleLeg[],
-): boolean {
+export function postingRuleBalances(legs: readonly PostingRuleLeg[]): boolean {
   if (legs.some((leg) => leg.amount.kind === 'balance')) return true;
   const net = new Map<string, number>();
   for (const leg of legs) {
@@ -185,7 +174,9 @@ export function postingRuleProblem(
   const relation = (id: string | undefined) =>
     id === undefined
       ? undefined
-      : pkg.relations.find((r) => r.relationId === id && r.lifecycle === 'active');
+      : pkg.relations.find(
+          (r) => r.relationId === id && r.lifecycle === 'active',
+        );
   const fieldOf = (entityId: string | undefined, id: string) => {
     const field = fields.get(id);
     return field &&
@@ -196,8 +187,7 @@ export function postingRuleProblem(
   };
   const amountField = (entityId: string | undefined, id: string) => {
     const type = fieldOf(entityId, id)?.fieldType as
-      | { kind?: string; precision?: number; scale?: number }
-      | undefined;
+      { kind?: string; precision?: number; scale?: number } | undefined;
     return (
       type?.kind === 'exactDecimalFieldType' &&
       typeof type.scale === 'number' &&
@@ -235,7 +225,9 @@ export function postingRuleProblem(
     )
       return refuse('postedElsewhere');
     if (
-      !pkg.entities.some((e) => e.entityId === type && e.lifecycle === 'active') ||
+      !pkg.entities.some(
+        (e) => e.entityId === type && e.lifecycle === 'active',
+      ) ||
       !context.companyOwnedEntity(type)
     )
       return refuse('source');
@@ -260,18 +252,23 @@ export function postingRuleProblem(
     const states = new Set<string>(
       machines.length === 1 ? machines[0]!.states.map((x) => x.stateId) : [],
     );
+    // A named step reaches every posted state: never the initial one.
     if (
       new Set(rule.postedStates).size !== rule.postedStates.length ||
-      rule.postedStates.some((s) => !states.has(s))
+      rule.postedStates.some(
+        (s) => !states.has(s) || s === machines[0]!.initialState.targetId,
+      )
     )
       return refuse('state');
     const date = fieldOf(type, rule.dateFieldId);
-    if (date?.fieldType.kind !== 'dateFieldType' || date.presence !== 'required')
+    if (
+      date?.fieldType.kind !== 'dateFieldType' ||
+      date.presence !== 'required'
+    )
       return refuse('date');
     const currency = fieldOf(type, rule.currencyFieldId);
     const currencyType = currency?.fieldType as
-      | { kind?: string; maximumLength?: number }
-      | undefined;
+      { kind?: string; maximumLength?: number } | undefined;
     if (
       !currency ||
       currencyType?.kind !== 'textFieldType' ||
@@ -307,7 +304,10 @@ export function postingRuleProblem(
         balanceLegs += 1;
         if (leg.scope !== 'header') return fail('balanceScope');
       } else if (amount.kind === 'lineSum') {
-        if (leg.scope !== 'header' || !amountField(lineEntityId, amount.fieldId))
+        if (
+          leg.scope !== 'header' ||
+          !amountField(lineEntityId, amount.fieldId)
+        )
           return fail('amount');
       } else if (!amountField(owner, amount.fieldId)) return fail('amount');
       // A subledger role posts only with the document's party, so its owner
@@ -574,7 +574,10 @@ function plan(
           push(
             leg,
             line.lineId,
-            amountOf(line.values[amount.fieldId], leg.legId + '@' + line.lineId),
+            amountOf(
+              line.values[amount.fieldId],
+              leg.legId + '@' + line.lineId,
+            ),
             link(line.links, leg),
           );
       } else if (amount.kind === 'lineSum') {

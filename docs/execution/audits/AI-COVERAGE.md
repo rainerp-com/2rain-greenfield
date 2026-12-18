@@ -537,6 +537,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareDocumentMatch | yes (schema) | yes | - |
 | declareJournalCostObject | yes (schema) | yes | - |
 | declareOpenItemPosting | yes (schema) | yes | - |
+| addPostingRule | yes (schema) | yes | - |
 | arrangeLayout | yes (schema) | yes | - |
 | addLayoutRevision | yes (choice) | no | - |
 | addMapViewRevision | yes (choice) | yes | - |
