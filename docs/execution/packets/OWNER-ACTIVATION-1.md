@@ -1,68 +1,70 @@
 # OWNER-ACTIVATION-1 — An approved design goes live without a publishing-service call
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Base: `357561176` on `claude/batch-239`. Branch `packet/OWNER-ACTIVATION-1`. No migration, no grant, no Critical file edited.
 
-## Choice (written before building)
+## Choice (written before building; revised after review)
 
-1. Shape: automatic. One worker tick, `runApprovedActivations`, picks up every approved staff attempt in its realm that has no outcome yet.
-2. It needs no request from the signed-in owner, so no permission is read, added or widened, and no ERP request gains a database role.
-3. Discovery runs on the existing verifier login (`north_star_activation_verifier`), the same login that already records staff approvals.
-4. If the attempt still needs storage, the existing materializer login runs the unchanged `executeApprovedAttempt` for that attempt's own preparation.
-5. The worker re-checks the approval itself (`module_storage_read_approved_attempt`), so a wrong attempt id cannot be prepared.
-6. Activation is the unchanged `activateDecisionAttempt`: lineage check, `awaitsStorage`, then the kernel's `activate` and verification.
-7. Without the materializer the tick only reports `STORAGE_NOT_READY` and leaves the approval usable, as today.
-8. A signed-in "Make it live" action was rejected: it adds a form, a permission question and a request record for the same end state.
-9. Production runs it as `staff activations` with the two existing logins; no migration, no grant, no Critical file edited.
-10. The tick takes no attempt id from a caller; replay finds a finished verification and does nothing.
+1. Shape: automatic. The staff worker (`staff worker`, a long-running loop) runs one pass every 30 s: pending passkey decisions, then activations.
+2. No signed-in request is involved, so no permission is read, added or widened, and no ERP request gains a database role.
+3. Discovery runs on the verifier login (`north_star_activation_verifier`): staff-proof approvals by someone other than the author, with no terminal outcome and no finished verification.
+4. Each found attempt goes live only through the publishing service's new `activateApprovedAttempt`, which runs `activate` itself with the approval pinned to that attempt: every go-live check, storage preparation, swap and inventory-scope move is the publish path's own code, not a copy.
+5. The service is the installer-owned `PostgresCustomizationService`; its swap and verification run on the verifier login (as on the staff publish path) and its storage worker on the materializer login, checked on open.
+6. A refusal is reported with its code and reason, any other error as `FAILED`; after 5 failures an attempt is `GAVE_UP` (reported every pass, not retried until restart).
+7. A signed-in "Make it live" action was rejected: it adds a form, a permission question and a request record for the same end state.
+8. No storage-preparation worker process existed (only a test helper); storage is prepared inside the publish path the worker calls.
+
+## Review fixes (REVISE on `804e2afa3`)
+
+1. Go-live checks: the tick now calls `CustomizationService.activateApprovedAttempt` (`customization-service.ts`), so upgrade base, agent operations, stored-structure cycle, report-index readiness, restriction roles and the exact-swap trigger all run. Tests: revoked restriction role (`REFUSED CUSTOMIZE_TARGET_NOT_FOUND`) and disabled exact-swap trigger, each with a control.
+2. Inventory scopes: moved by the service's `#swap`; the journey posts a goods receipt (stock) after the worker's go-live. Control removes the move and the receipt refuses `INVENTORY_POSTING_RELEASE_MISMATCH`.
+3. Filters pinned: a forged self-approved row and a forged approval without a staff proof are each not picked up; one control per filter. Other tenant: a real second tenant (`ensureScope`) ticks and finds nothing.
+4. Worker: `staff worker` loops the pass (decisions, then activations); `staff activations` runs one pass. The journey's go-live is one pass of that same function.
+5. Logins: the materializer login is checked (`assertMaterializerLogin`); pools stay per role. The bare catch is gone: reasons are returned and written to stderr; `staff activations` exits 1 on `FAILED` or `GAVE_UP`; a throwing pass ends the loop non-zero. Retries are bounded (control). The record-claim head is the last code commit; only this record follows it.
 
 ## Claims
 
-- After a second person approves by passkey, one activation tick prepares storage, swaps and verifies; the signed-in reader sees the new release only after `SWAPPED_VERIFIED`, and the owner posts a bill on it (`test/postgres/staff-owner-activation.test.ts`).
-- The test makes zero publishing-service calls and gives the worker no attempt, patch or preparation.
-- Unapproved: a tick after submission finds nothing; the release is unchanged.
-- Self-approved: the author, given membership and approver eligibility, cannot open a review of their own design; a tick finds nothing.
-- Another tenant's tick finds nothing; the verifier refuses an attempt id that does not exist.
-- Storage not ready: two ticks without the storage worker report `STORAGE_NOT_READY` with no outcome, swap or verification; the next full tick activates that same approval.
-- Replay: the next tick returns nothing; outcome, swap (1) and verification (1) counts are unchanged.
-- The supplier journey (`staff-supplier-settlement`) now goes live through the same tick instead of `CustomizationService.activate`: 123 s locally against 122 s before.
+- Owner designs, a second person approves by passkey, one worker pass prepares storage, swaps and verifies; the reader sees the release only after `SWAPPED_VERIFIED`; the owner posts stock and a bill on it. Zero test-held publishing-service calls.
+- Unapproved: a pass after submission finds nothing. Self-approved: the author cannot open a review of their own design; a forged self-approved row is not picked up.
+- Storage worker unavailable (login refused): two passes report why, no outcome or swap; the approval goes live later.
+- Replay: the next pass finds nothing; swap (1) and verification (1) counts unchanged.
+- Supplier journey (`staff-supplier-settlement`) goes live through the same pass.
 
-## Controls (`test/evidence/OWNER-ACTIVATION-1.expected-red.json`, all three run red then restored)
+## Controls (`test/evidence/OWNER-ACTIVATION-1.expected-red.json`)
 
-- `activation-tick-ignores-unprepared-storage`: removing the `awaitsStorage` early return in `activateDecisionAttempt` kills the journey (`STORAGE_NOT_READY`).
-- `activation-tick-replays-verified-attempt`: removing the finished-verification filter from discovery kills it (`replay re-activated`).
-- `author-reviews-own-design`: disabling the maker check in `staff_release_target` (0092) kills it (`self-approved: ...`).
-- No single mutation reaches the other-tenant claim: the discovery filter and FORCE row-level security on attempts and approvals each hold it alone.
-- No mutation reaches the unapproved claim in this diff: an attempt row exists only with its approval (FK), and discovery reads attempts only.
+- `worker-skips-restriction-role-check`, `worker-skips-exact-swap-trigger-check`, `worker-skips-inventory-scope-move`, `worker-skips-storage-preparation`: removing each go-live step in the publish path kills the journey.
+- `worker-picks-up-self-approved-row`, `worker-picks-up-unrequested-approval`: deleting each discovery filter kills it.
+- `worker-retries-past-limit`, `activation-tick-replays-verified-attempt`, `author-reviews-own-design` (kept).
+- Replaced: `activation-tick-ignores-unprepared-storage` (its subject, the kernel-only path, is no longer the tick's path; `worker-skips-storage-preparation` holds the same claim).
+- No single mutation reaches the other-tenant claim: the discovery filter, FORCE row-level security and the service's own tenant scope each hold it alone. Unapproved: an attempt row exists only with its approval (FK).
 
 ## Gates (in lane)
 
-- `tsc --noEmit` (NODE_OPTIONS=--max-old-space-size=5120): 0 errors. ESLint and Prettier on the 8 touched files: clean.
-- PostgreSQL: `staff-owner-activation.test.ts` 1/1 pass (113 s); `staff-supplier-settlement.test.ts` 1/1 pass (123 s).
-- `test/architecture/test-reachability.test.ts` 23/23. `node scripts/regen-shared.mjs --check`: current (after regenerating the expected-red classification). Expected-red: 3/3 reproduced (11 min).
+- `tsc --noEmit` (NODE_OPTIONS=--max-old-space-size=5120): 0 errors. ESLint and Prettier on the 8 touched code/test files: clean.
+- PostgreSQL: `staff-owner-activation.test.ts` 1/1 pass (100 s); `staff-supplier-settlement.test.ts` 1/1 pass (125 s).
+- `test-reachability` + `expected-red-live-target`: 36/36. `node scripts/regen-shared.mjs --check`: current.
+- Expected-red: 9/9 reproduced red and restored (about 55 min), on committed `b39feee`; only docs changed after it.
 - Full CI not run here; it rides the orchestrator batch.
 
 ## Test it yourself
 
 1. Install PostgreSQL as in the lane brief, then run `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/staff-owner-activation.test.ts`.
-2. Expect one passing test, about two minutes. It signs in an owner, builds a supplier bill design, sends it for review, has a second person approve it, runs the activation worker and posts a 12.34 bill against expense and payable.
-3. To see a refusal, change the second `activations()` call in the test to `activations({ storage: false })`: it reports `STORAGE_NOT_READY` and the bill step never runs.
-4. In a deployment: set `STAFF_ACTIVATION_DATABASE_URL` and `STAFF_MATERIALIZER_DATABASE_URL`, then `corepack pnpm --filter @north-star/api staff activations` prints one line per approved attempt.
+2. Expect one passing test (about two minutes). It signs in an owner, builds a supplier bill design, has a second person approve it, shows refusals (storage unavailable, revoked role, disabled trigger), then one worker pass makes it live and the owner receives stock and posts a 12.34 bill.
+3. In a deployment: set `STAFF_ACTIVATION_DATABASE_URL` and `STAFF_PUBLISHING_DATABASE_URL`, then run `corepack pnpm --filter @north-star/api staff worker`; refusals print `STAFF_ACTIVATION_*` lines on stderr.
 
 ## Not verified
 
-- The worker path does not run the publishing service's extra checks (upgrade base, agent operations, stored structure cycles, report-index readiness, active restriction roles). It is the same path as the existing `staff activate <attempt>`.
-- Nothing schedules `staff activations` yet; a deployment must run it after `staff decisions`. The test runs one tick where the scheduler would.
-- Company boundary: a release is tenant-and-environment wide, so no company case applies to activation.
-- No CI run of the new file; its estimate (150 s, shard postgres-102) is from one local run.
+- `staff worker` / `staff activations` (staff-main) were not started as processes; the test runs the same pass function they run.
+- Failure counts live in the worker's memory; a restart retries given-up attempts.
+- Upgrade-base, agent-operation, stored-structure-cycle and report-index refusals run (same code as publishing) but have no test of their own here.
+- No CI run of the changed files.
 
 ## Decisions
 
-- Automatic tick over a signed-in "Make it live" action: no permission, no form, same kernel path.
-- New file placed in shard postgres-102 (265 s used); postgres-84 was already full.
-- A failure for one attempt is reported as `refused` and the tick continues with the next.
+- Route through the publishing service over copying its checks; the worker holds the installer-owned publishing login, never an ERP request.
+- Refusal = an error carrying an upper-case code; anything else is `FAILED`.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"OWNER-ACTIVATION-1","base":"357561176e49d9221cf1c4949e28b3ce22f8dc66","head":"bdbc9297f3d88237c42ae798a323527fbfcd502d","changedPaths":["apps/api/src/staff-decisions.ts","apps/api/src/staff-main.ts","docs/operations/staff-signin.md","test/helpers/staff-browser-fixture.ts","test/postgres/staff-owner-activation.test.ts","test/postgres/staff-supplier-settlement.test.ts","test/evidence/OWNER-ACTIVATION-1.expected-red.json","test/architecture/expected-red-live-target.test.ts"],"symbols":[]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"OWNER-ACTIVATION-1","base":"357561176e49d9221cf1c4949e28b3ce22f8dc66","head":"f737c3a3f2b8791851453e6e56fb4a3746912f5d","changedPaths":["apps/api/src/staff-decisions.ts","apps/api/src/staff-main.ts","apps/api/src/staff-publisher.ts","docs/operations/staff-signin.md","packages/postgres-provider/src/customization-service.ts","test/helpers/staff-browser-fixture.ts","test/postgres/staff-owner-activation.test.ts","test/postgres/staff-supplier-settlement.test.ts","test/evidence/OWNER-ACTIVATION-1.expected-red.json","test/architecture/expected-red-live-target.test.ts"],"symbols":[]}
 ```
