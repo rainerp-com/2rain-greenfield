@@ -211,7 +211,7 @@
         {
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "FX-1: an untouched form on a USD company does not convert its USD entries into CAD",
-          "expected": "the executor refused a books start that names its home currency"
+          "expected": "ledger\\.invalidOperation SEMANTIC_OPERATION_INPUT_INVALID"
         }
       ]
     },
@@ -262,7 +262,7 @@
         {
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "FX-1: an untouched form on a USD company does not convert its USD entries into CAD",
-          "expected": "an untouched form changed the stored source"
+          "expected": "source: 'default'"
         }
       ]
     },
