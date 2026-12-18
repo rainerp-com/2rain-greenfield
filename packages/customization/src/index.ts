@@ -21,6 +21,14 @@ export * from './board-revision.js';
 export * from './calendar-revision.js';
 export * from './resource-rows-revision.js';
 export * from './timeline-view-revision.js';
+export {
+  CHANGE_KINDS,
+  changeKindDescriptor,
+  repairableRefusalCodes,
+  type ChangeKindBuilderField,
+  type ChangeKindDescriptor,
+  type DescribedChangeKind,
+} from './change-kinds/index.js';
 export * from './booking-set.js';
 export * from './record-template-binding.js';
 export * from './document-template-draft.js';

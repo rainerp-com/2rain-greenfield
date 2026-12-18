@@ -1,5 +1,4 @@
 import { CustomerLinkChoice } from './customer-link.js';
-import { CalendarChoicesSchema } from './calendar-revision.js';
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
@@ -15,15 +14,24 @@ import {
   BookingSlotTasksDraft,
 } from './booking-slot.js';
 import { BookingStatesDraft } from './booking-states.js';
-import { ResourceRowsDraft } from './resource-rows-revision.js';
-import { TimelineViewDraft } from './timeline-view-revision.js';
-import { BookingSetDraft } from './booking-set.js';
 import { LinkedStepDraft } from './linked-step.js';
 import { LineStockDraft } from './line-stock-draft.js';
 import { BindRatePlanDraft } from './billing-binding-draft.js';
 import { DocumentGenerationDraft } from './document-generation-draft.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
+import { draftId, draftName } from './change-kinds/draft-ids.js';
+import {
+  CHANGE_KINDS,
+  boardView,
+  bookingSet,
+  calendarView,
+  drafterKindEntries,
+  drafterSelectionEntries,
+  inRegistryOrder,
+  resourceRowsView,
+  timelineView,
+} from './change-kinds/index.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
 import { STRUCTURE_DRAFTER_GUIDANCE } from './structure.js';
 import {
@@ -75,8 +83,8 @@ export interface DrafterException {
   readonly reason: string;
 }
 
-const id = z.string().min(1).max(180).meta({ description: 'ID' });
-const name = z.string().trim().min(1).max(80);
+const id = draftId;
+const name = draftName;
 /**
  * Consent words, counted in code points as the server counts them
  * (ConsentTextSchema), so a draft the server would take is never refused
@@ -164,22 +172,10 @@ export const DRAFTER_SELECTION_SCHEMAS = {
       listSurfaceId: id.optional(),
     }),
   }),
-  addCalendarViewRevision: z.strictObject({
-    kind: z.literal('addCalendarViewRevision'),
-    label: name,
-    surface: id.optional(),
-    entity: id.optional(),
-    choices: CalendarChoicesSchema,
-  }),
-  addBoardViewRevision: z.strictObject({
-    kind: z.literal('addBoardViewRevision'),
-    surface: id.optional(),
-    entity: id.optional(),
-    label: name,
-    stageIds: z.array(id).min(1).max(64).optional(),
-    operationIds: z.array(id).max(64).optional(),
-    factFieldIds: z.array(id).max(3).optional(),
-  }),
+  // CHANGE-KIND-SCAFFOLD-1: derived from each kind's descriptor.
+  ...drafterSelectionEntries(
+    inRegistryOrder(CHANGE_KINDS, [calendarView, boardView]),
+  ),
   addLayoutRevision: z.strictObject({
     kind: z.literal('addLayoutRevision'),
     surface: id,
@@ -463,31 +459,16 @@ export const DRAFTER_KINDS = {
     guidance:
       'Add a secondary record button using an offered Task and its input bindings. Use entry to ask the person, constant to supply a fixed value, or record to supply a field ID. Keep all inputs of an existing Task.',
   },
-  addCalendarViewRevision: {
-    input: DRAFTER_SELECTION_SCHEMAS.addCalendarViewRevision,
-    guidance:
-      'Show a record collection by a date or time. Choose its List or a newly created entity, one start field, optionally a compatible end and convention, the axis zone and up to three facts.',
-  },
-  addCalendarResourceRowsRevision: {
-    input: ResourceRowsDraft,
-    guidance:
-      'Show each owner record (a job, order or visit) on a day timeline with one row per booked resource (unit, truck, person), a bar for its agreed hours. Choose the owner by entity ID; slotIds are its declared booking roles (default: all). Declare the roles earlier in the same change set or before. To show a new role, revise the existing calendar (surface) rather than adding a second. lifecycle retired removes a listed calendar. Publishing adds no bookings and no permissions.',
-  },
-  addTimelineViewRevision: {
-    input: TimelineViewDraft,
-    guidance:
-      'Show the records of a type as bars from a start to a finish (a Gantt or project timeline), one row per record a single link of that type points to (a project, site or customer). Choose the type by entity ID; relationId is one of its listed links (default: the first); start and finish are two listed dates, or two listed date and times (default: the first two). Up to three facts. Naming an existing timeline (surface) revises it; lifecycle retired removes it. Publishing adds no permissions and changes no records.',
-  },
-  declareBookingSet: {
-    input: BookingSetDraft,
-    guidance:
-      'Book several scheduled roles of one owner record together: Hold, Confirm and Cancel all of them at once or none (a delivery needs a truck and a technician). Choose 2-20 declared named roles of the same owner, in the order the dispatcher fills them. A role that is handed over and returned (tracked) cannot join a set; book it on its own. The owner needs a resource-row calendar showing those roles; add or revise one earlier in the same change set if needed. Each of Hold, Confirm and Cancel gets its own permission; a person confirms every set action. A set name is permanent; addRoles appends roles at the end and a set never loses a role; retire stops new holds and keeps Cancel.',
-  },
-  addBoardViewRevision: {
-    input: DRAFTER_SELECTION_SCHEMAS.addBoardViewRevision,
-    guidance:
-      "A board view of a list grouped by lifecycle stage. Name a listed board collection by its list surface ID, or, inside a change set, name a record type created earlier in it (with its lifecycle declared earlier too) by its entity ID. stageIds (state IDs or state labels) default to every stage; operationIds and factFieldIds default to the builder's offer.",
-  },
+  // CHANGE-KIND-SCAFFOLD-1: derived from each kind's descriptor.
+  ...drafterKindEntries(
+    inRegistryOrder(CHANGE_KINDS, [
+      calendarView,
+      resourceRowsView,
+      timelineView,
+      bookingSet,
+      boardView,
+    ]),
+  ),
   addLayoutRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addLayoutRevision,
     guidance:
