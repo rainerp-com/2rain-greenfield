@@ -51,12 +51,17 @@
       "replacement": "  for (const cycle of [] as string[][])",
       "test": {
         "files": ["test/unit/automation-rules.test.ts"],
-        "namePattern": "a rule loop is refused at compile time"
+        "namePattern": "a rule loop is refused at compile time|review 2: "
       },
       "kills": [
         {
           "file": "test/unit/automation-rules.test.ts",
           "name": "a rule loop is refused at compile time",
+          "expected": "rule loop accepted"
+        },
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "review 2: the loop check sees capability operations, including create a document from a source",
           "expected": "rule loop accepted"
         }
       ]
@@ -81,6 +86,222 @@
           "file": "test/unit/automation-rules.test.ts",
           "name": "a step the triggering person may not do is refused, and nothing runs with borrowed authority",
           "expected": "atomic rule left a partial result"
+        }
+      ]
+    },
+    {
+      "name": "automation-interrupted-run-lost",
+      "file": "packages/runtime/src/automation-rule-runner.ts",
+      "claim": "A redelivered trigger whose run was interrupted (still RUNNING) resumes it: the actions are neither lost nor repeated.",
+      "original": "    if (begun.run.status === 'RUNNING')\n      return { status: 'resumed', run: await this.#advance(begun.run.runId) };\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/automation-rules.test.ts"],
+        "namePattern": "review 1: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "review 1: an interrupted run is resumed on redelivery, and an infrastructure failure is recorded and retryable",
+          "expected": "interrupted run lost"
+        }
+      ]
+    },
+    {
+      "name": "automation-infrastructure-failure-unrecorded",
+      "file": "packages/runtime/src/automation-rule-runner.ts",
+      "claim": "A step that throws something other than a refusal leaves the run FAILED with an infrastructure reason and an audit row, never silently RUNNING.",
+      "original": "      await this.#fail(runId, error.stepId, `infrastructure: ${error.message}`);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/automation-rules.test.ts"],
+        "namePattern": "review 1: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "review 1: an interrupted run is resumed on redelivery, and an infrastructure failure is recorded and retryable",
+          "expected": "infrastructure failure left RUNNING"
+        }
+      ]
+    },
+    {
+      "name": "automation-capability-effects-unknown-ignored",
+      "file": "packages/customization/src/automation-rule.ts",
+      "claim": "A capability operation whose effects cannot be listed is treated as firing every trigger in the loop check.",
+      "original": "  if (effect.kind === 'unknown') return trigger.kind !== 'ruleStarted';",
+      "replacement": "  if (effect.kind === 'unknown') return false;",
+      "test": {
+        "files": ["test/unit/automation-rules.test.ts"],
+        "namePattern": "review 2: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "review 2: the loop check sees capability operations, including create a document from a source",
+          "expected": "rule loop accepted"
+        }
+      ]
+    },
+    {
+      "name": "automation-docgen-creations-ignored",
+      "file": "packages/runtime/src/automation-rule-runner.ts",
+      "claim": "A create-a-document-from-a-source operation contributes a create effect for its target and lines, so two Raise rules feeding each other are a loop.",
+      "original": "        effects.push({ kind: 'create', recordTypeId });\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/automation-rules.test.ts"],
+        "namePattern": "review 2: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "review 2: the loop check sees capability operations, including create a document from a source",
+          "expected": "rule loop accepted"
+        }
+      ]
+    },
+    {
+      "name": "automation-chain-unbounded",
+      "file": "packages/runtime/src/automation-rule-runner.ts",
+      "claim": "An occurrence carrying a chain depth past the run-time bound is refused and audited.",
+      "original": "    if (depth > AUTOMATION_MAX_CHAIN_DEPTH)\n      return this.#refuseStart(occurrence, 'chain-too-deep');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/automation-rules.test.ts"],
+        "namePattern": "review 2b: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "review 2b: a chain past the run-time bound is refused and audited",
+          "expected": "chain ran past its bound"
+        }
+      ]
+    },
+    {
+      "name": "automation-unit-mismatch-accepted",
+      "file": "packages/customization/src/automation-rule.ts",
+      "claim": "A quantity is mapped only into an input counted in the same unit with as many decimals; an amount only into the same currency.",
+      "original": "        const pair = automationValuePairProblem(facts, input, mappedCurrency);\n",
+      "replacement": "        const pair = null as { code: AutomationRefusalCode; why: string } | null;\n",
+      "test": {
+        "files": ["test/unit/automation-rules.test.ts"],
+        "namePattern": "review 3: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "review 3: quantities and amounts are mapped only in the same unit and currency",
+          "expected": "hours mapped into minutes"
+        }
+      ]
+    },
+    {
+      "name": "automation-started-rule-lost",
+      "file": "packages/runtime/src/automation-rule-runner.ts",
+      "claim": "A started rule's run is stored in the same unit as the step that starts it, so a crash cannot lose it.",
+      "original": "    await unit.insertRun(child);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/automation-rules.test.ts"],
+        "namePattern": "review 4: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "review 4: a started rule is stored with the step that starts it, and a refused start fails that step",
+          "expected": "started rule lost"
+        }
+      ]
+    },
+    {
+      "name": "automation-refused-start-silent",
+      "file": "packages/runtime/src/automation-rule-runner.ts",
+      "claim": "A startRule that cannot start its rule fails the starting step on the record instead of completing silently.",
+      "original": "    if (depth > AUTOMATION_MAX_CHAIN_DEPTH)\n      throw new StepFailure('start-refused: chain-too-deep');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/automation-rules.test.ts"],
+        "namePattern": "review 4: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "review 4: a started rule is stored with the step that starts it, and a refused start fails that step",
+          "expected": "refused start left no trace"
+        }
+      ]
+    },
+    {
+      "name": "automation-stale-trigger-snapshot",
+      "file": "packages/runtime/src/automation-rule-runner.ts",
+      "claim": "A step reads the triggering record as it is when the step runs, not the values from when the trigger fired.",
+      "original": "      return record[source.field] ?? undefined;\n",
+      "replacement": "      return occurrence.record[source.field] ?? undefined;\n",
+      "test": {
+        "files": ["test/unit/automation-rules.test.ts"],
+        "namePattern": "review 5: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "review 5: a step reads the triggering record as it is when the step runs",
+          "expected": "step used the value from when the trigger fired"
+        }
+      ]
+    },
+    {
+      "name": "automation-concurrent-delivery-twice",
+      "file": "packages/runtime/src/automation-rule-runner.ts",
+      "claim": "Two concurrent deliveries of one occurrence make one run: the second insert meets the unique key and is a replay.",
+      "original": "      if (!(error instanceof AutomationRunConflict)) throw error;\n",
+      "replacement": "      throw error;\n",
+      "test": {
+        "files": ["test/unit/automation-rules.test.ts"],
+        "namePattern": "review 6: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "review 6: two concurrent deliveries make one run",
+          "expected": "already has a run"
+        }
+      ]
+    },
+    {
+      "name": "automation-own-approval",
+      "file": "packages/runtime/src/automation-rule-runner.ts",
+      "claim": "The person who caused a run (or whose authority it uses) never decides its approval, even holding the role.",
+      "original": "        deciderId === run.principalId ||\n        deciderId === run.occurrence.causedBy\n",
+      "replacement": "        false\n",
+      "test": {
+        "files": ["test/unit/automation-rules.test.ts"],
+        "namePattern": "waits for a role decision"
+      },
+      "kills": [
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "a step-by-step rule waits for a role decision, records who decided, and retries a failed step",
+          "expected": "decided their own approval"
+        }
+      ]
+    },
+    {
+      "name": "automation-refused-start-unaudited",
+      "file": "packages/runtime/src/automation-rule-runner.ts",
+      "claim": "A refused start (an unassigned service role, a type mismatch, ...) is an audit entry on the triggering record, once.",
+      "original": "      if (\n        await unit.startRefusalRecorded(occurrence.ruleId, occurrence.eventId)\n      )\n        return;\n",
+      "replacement": "      return;\n",
+      "test": {
+        "files": ["test/unit/automation-rules.test.ts"],
+        "namePattern": "review 7 and 8"
+      },
+      "kills": [
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "review 7 and 8: decisions are checked in the deciding unit; refused starts are audited once",
+          "expected": "refused start left no trace"
         }
       ]
     }

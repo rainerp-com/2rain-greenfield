@@ -1223,10 +1223,6 @@ test('review 2: the loop check sees capability operations, including create a do
           : { kind: 'unknown' },
     }),
   };
-  assert.deepEqual(catalog.operations[0]!.effects, [
-    { kind: 'create', recordTypeId: ORDER },
-  ]);
-  assert.deepEqual(catalog.operations[2]!.effects, [{ kind: 'unknown' }]);
   const press = (ruleId: string, on: string, operationId: string) => ({
     schemaVersion: AUTOMATION_RULE_VERSION,
     ruleId,
@@ -1292,6 +1288,11 @@ test('review 2: the loop check sees capability operations, including create a do
   };
   const unknown = compileAutomationRules([c], catalog);
   assert.equal(unknown.status, 'refused', 'rule loop accepted');
+
+  assert.deepEqual(catalog.operations[0]!.effects, [
+    { kind: 'create', recordTypeId: ORDER },
+  ]);
+  assert.deepEqual(catalog.operations[2]!.effects, [{ kind: 'unknown' }]);
 
   // A transition that also takes fields writes them: a field trigger on one
   // of them is fired by it.
