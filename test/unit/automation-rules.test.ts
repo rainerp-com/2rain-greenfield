@@ -27,7 +27,7 @@ import {
   compileAutomationRules,
   SaveAutomationRuleDraftSchema,
   type AutomationCatalog,
-  type AutomationRule,
+  type AutomationRuleInput as AutomationRule,
   type CompiledAutomationRule,
 } from '../../packages/customization/src/automation-rule.js';
 import {
@@ -787,7 +787,11 @@ test('a step the triggering person may not do is refused, and nothing runs with 
     stepId: 'assign',
     reason: 'permission-refused',
   });
-  assert.deepEqual(store.state.applied, [], 'atomic rule left a partial result');
+  assert.equal(
+    store.state.applied.length,
+    0,
+    'atomic rule left a partial result',
+  );
   const allowed = await runner.start(jobApproved(OWNER, 'evt-2'));
   assert.equal(allowed.status === 'started' && allowed.run.status, 'COMPLETED');
   assert.deepEqual(

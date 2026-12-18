@@ -143,6 +143,8 @@ export const AutomationRuleSchema = z.strictObject({
   runAs: AutomationRunAsSchema,
 });
 export type AutomationRule = z.infer<typeof AutomationRuleSchema>;
+/** A rule as the form or the drafter writes it (IDs not yet checked). */
+export type AutomationRuleInput = z.input<typeof AutomationRuleSchema>;
 
 /**
  * The Customize change that saves (or, with `remove`, takes off) one rule. The
@@ -160,7 +162,7 @@ export const SaveAutomationRuleDraftSchema = z.union([
     remove: z.literal(true),
   }),
 ]);
-export type SaveAutomationRuleDraft = z.infer<
+export type SaveAutomationRuleDraft = z.input<
   typeof SaveAutomationRuleDraftSchema
 >;
 
@@ -831,7 +833,7 @@ export function automationRuleLoops(
 
 /** The sentence the preview (and the approver) reads for one rule. */
 export function automationRuleSentence(
-  rule: AutomationRule,
+  rule: AutomationRuleInput,
   catalog: AutomationCatalog,
 ): string {
   const type = catalog.recordTypes.find(
@@ -890,11 +892,13 @@ export function automationRuleSentence(
 
 /** Apply a saveAutomationRule draft to an application's rule list. */
 export function applyAutomationRuleDraft(
-  current: readonly AutomationRule[],
+  current: readonly AutomationRuleInput[],
   draft: SaveAutomationRuleDraft,
 ): readonly AutomationRule[] {
   const parsed = SaveAutomationRuleDraftSchema.parse(draft);
   const id = 'rule' in parsed ? parsed.rule.ruleId : parsed.ruleId;
-  const kept = current.filter(({ ruleId: other }) => other !== id);
+  const kept = current
+    .map((rule) => AutomationRuleSchema.parse(rule))
+    .filter(({ ruleId: other }) => other !== id);
   return 'rule' in parsed ? [...kept, parsed.rule] : kept;
 }
