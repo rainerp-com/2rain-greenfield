@@ -4,7 +4,7 @@ export const QUANTITY_ENTRY_OPERATION_READER = 33;
 /** INVENTORY-FOR-CUSTOM-APPS-1: a runtime below this rung would store a
  * price per entered unit as the stock cost, so a declared price basis
  * refuses below it. */
-export const QUANTITY_PRICE_OPERATION_READER = 127;
+export const QUANTITY_PRICE_OPERATION_READER = 129;
 
 export function quantityEntrySchema(id: z.ZodType<string>) {
   const catalogue = { entityId: id, queryId: id };
