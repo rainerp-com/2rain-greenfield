@@ -1,4 +1,4 @@
-// postgres-suite: postgres-42 (estimate 300 s)
+// postgres-suite: postgres-104 (estimate 200 s)
 /**
  * INVENTORY-FOR-CUSTOM-APPS-1: an owner-built receipt entered in cases.
  * The line stores the stock quantity, the item's base unit and the cost per
