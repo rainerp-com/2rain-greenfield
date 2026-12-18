@@ -462,6 +462,10 @@ async function checkStaffAuthor(
  * permission of a composed role must be granted to the author now, through an
  * active membership, role and grant of their own (read under their context,
  * so the membership-scoped policies apply). Composing a role grants nothing.
+ * Ruling D3: a permission is delegable only where the author holds it in the
+ * company the role is assigned in. A role is offered for assignment in every
+ * company, so only an environment-wide membership (no company) counts; a
+ * permission held in one company alone is not delegable.
  */
 async function undelegablePermission(
   client: pg.PoolClient,
@@ -476,6 +480,7 @@ async function undelegablePermission(
         JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
         JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
        WHERE (m.tenant_id, m.environment_id, m.principal_id) = ($1, $2, $3)
+         AND m.legal_entity_id IS NULL
          AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
          AND g.permission_id = selected.permission_id)
       ORDER BY selected.permission_id COLLATE "C"
@@ -2264,7 +2269,18 @@ export class PostgresCustomizationService {
     signal?: AbortSignal,
     actor?: TrustedRequestContext,
   ): Promise<DraftOutcome> {
-    return this.#draft(input, channel, signal, actor);
+    try {
+      return await this.#draft(input, channel, signal, actor);
+    } catch (error) {
+      // ROLE-PUBLISH-SIGNED-1: the delegation check runs once, under the
+      // release lock; its refusal is an ordinary refused draft.
+      if (
+        error instanceof CustomizationServiceRefusal &&
+        error.code === 'CUSTOMIZE_ROLE_NOT_DELEGABLE'
+      )
+        return { status: 'refused', code: error.code, message: error.message };
+      throw error;
+    }
   }
 
   /** The host supplies the generation from the reviewed, signed-in view.
@@ -2431,26 +2447,6 @@ export class PostgresCustomizationService {
           message: 'Choose an active role to restrict.',
         });
     }
-    if (change.kind === 'saveStaffRole') {
-      const missing = await withTrustedRequestTransaction(
-        this.connection.runtimePool,
-        context,
-        (client) =>
-          undelegablePermission(
-            client,
-            context,
-            change.role.applicationPermissions,
-          ),
-      );
-      if (missing !== null) {
-        const refusal = roleNotDelegable(missing);
-        return {
-          status: 'refused',
-          code: refusal.code,
-          message: refusal.message,
-        };
-      }
-    }
     await this.#assertCurrentBase(context, active);
     const reproduced = await this.#reproduce(context, active);
     const provisional = preparePatchForRecording(
@@ -2539,6 +2535,8 @@ export class PostgresCustomizationService {
         context,
         async (client) => {
           await checkStaffAuthor(client, context, preview?.policyEpoch);
+          // ROLE-PUBLISH-SIGNED-1: the one draft-time delegation check, read
+          // in the transaction that reuses or records the patch.
           if (change.kind === 'saveStaffRole') {
             const missing = await undelegablePermission(
               client,
@@ -2835,6 +2833,51 @@ export class PostgresCustomizationService {
    * The service verifies and stages storage. Only a separate decision can
    * create an approval. Neither the candidate nor the diff comes from the host.
    */
+  /**
+   * ROLE-PUBLISH-SIGNED-1 (narrowing ruling): what the people who hold a
+   * version of a role now would lose if `permissionIds` became its selection,
+   * for the role composer's preview: how many people, and per permission how
+   * many lose it. Counts only. The narrowing itself happens when the change
+   * goes live (migration 0184), with an audit row per holder.
+   */
+  async staffRoleHolderLosses(
+    actor: TrustedRequestContext,
+    roleKey: string,
+    permissionIds: readonly string[],
+  ): Promise<{
+    readonly people: number;
+    readonly lost: readonly { permissionId: string; people: number }[];
+  }> {
+    if (!isStaffRequest(actor)) return { people: 0, lost: [] };
+    const { rows } = await this.connection.adminPool.query<{
+      permission_id: string | null;
+      people: number;
+    }>(
+      `SELECT g.permission_id, count(DISTINCT m.principal_id)::int AS people
+         FROM platform.current_policy_memberships m
+         JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+         JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
+        WHERE (m.tenant_id, m.environment_id) = ($1, $2)
+          AND m.staff_company_assignment AND m.revoked_at IS NULL
+          AND r.staff_role_version AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+          AND r.role_key = 'staff-business:' || $3 || ':' || r.role_id::text
+          AND g.permission_id NOT LIKE 'northstar.runtime:%'
+          AND NOT (g.permission_id = ANY($4::text[]))
+        GROUP BY GROUPING SETS ((g.permission_id), ())
+        ORDER BY g.permission_id COLLATE "C" NULLS FIRST`,
+      [actor.tenantId, actor.environmentId, roleKey, [...permissionIds]],
+    );
+    return {
+      people: rows.find((row) => row.permission_id === null)?.people ?? 0,
+      lost: rows
+        .filter((row) => row.permission_id !== null)
+        .map((row) => ({
+          permissionId: row.permission_id!,
+          people: row.people,
+        })),
+    };
+  }
+
   async prepareStaffReview(
     patchId: string,
     actor: TrustedRequestContext,
@@ -2886,25 +2929,28 @@ export class PostgresCustomizationService {
                 AND u.candidate_release_id=owned.resulting_release_id)`,
         [actor.tenantId, actor.environmentId, patchId, actor.principalId],
       );
+      // ROLE-PUBLISH-SIGNED-1: the author must still hold every permission
+      // of a composed role when it is made visible to reviewers, whichever
+      // channel saved it.
+      const delegable = async (row: {
+        patch_kind: string;
+        payload: Buffer;
+      }) => {
+        if (row.patch_kind !== 'saveStaffRole') return;
+        const parsed = parseCustomizationPatch(
+          JSON.parse(row.payload.toString('utf8')),
+        );
+        if (parsed.status !== 'parsed' || parsed.patch.kind !== 'saveStaffRole')
+          throw unavailable();
+        const missing = await undelegablePermission(
+          client,
+          actor,
+          parsed.patch.role.applicationPermissions,
+        );
+        if (missing !== null) throw roleNotDelegable(missing);
+      };
       if (owned.rowCount === 1) {
-        // ROLE-PUBLISH-SIGNED-1: the author must still hold every permission
-        // of a composed role when it is made visible to reviewers.
-        if (owned.rows[0]!.patch_kind === 'saveStaffRole') {
-          const parsed = parseCustomizationPatch(
-            JSON.parse(owned.rows[0]!.payload.toString('utf8')),
-          );
-          if (
-            parsed.status !== 'parsed' ||
-            parsed.patch.kind !== 'saveStaffRole'
-          )
-            throw unavailable();
-          const missing = await undelegablePermission(
-            client,
-            actor,
-            parsed.patch.role.applicationPermissions,
-          );
-          if (missing !== null) throw roleNotDelegable(missing);
-        }
+        await delegable(owned.rows[0]!);
         return;
       }
       // BUILDER-SHARED-REVIEW-1: the same author's own patch saved through
@@ -2912,10 +2958,15 @@ export class PostgresCustomizationService {
       // fresh confirmation, which the lock below proves byte for byte.
       if (!confirmed) throw unavailable();
       if (epoch === undefined) throw unavailable();
-      const confirmable = await client.query(
-        `SELECT 1 FROM platform.customization_patches AS owned
+      // ROLE-PUBLISH-SIGNED-1: an AI-drafted staff role is admitted the same
+      // way, with the same delegation check as a Builder role.
+      const confirmable = await client.query<{
+        patch_kind: string;
+        payload: Buffer;
+      }>(
+        `SELECT owned.patch_kind, owned.payload FROM platform.customization_patches AS owned
           WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3
-            AND authored_by=$4 AND channel='conversationalAi' AND patch_kind='changeSet'
+            AND authored_by=$4 AND channel='conversationalAi' AND patch_kind IN ('changeSet','saveStaffRole')
             AND NOT EXISTS (SELECT FROM platform.customization_patches other
               WHERE other.tenant_id=$1 AND other.environment_id=$2
                 AND other.resulting_release_id=owned.resulting_release_id AND other.patch_id<>$3)
@@ -2925,6 +2976,7 @@ export class PostgresCustomizationService {
         [actor.tenantId, actor.environmentId, patchId, actor.principalId],
       );
       if (confirmable.rowCount !== 1) throw unavailable();
+      await delegable(confirmable.rows[0]!);
     };
     await withTrustedRequestTransaction(pool, actor, authorize);
     return this.#locked(async (admin, context, active) => {

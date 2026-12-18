@@ -56,6 +56,33 @@ export function consumeStaffConfirmation(
 }
 
 /**
+ * ROLE-PUBLISH-SIGNED-1: the staff role composer is the other token verifier
+ * that may confirm a saved change (an AI-drafted role the signed-in author
+ * reopened, previewed and saved). Call only after verifying this request's own
+ * review token for `patchId`; the confirmation is consumed by the service and
+ * grants nothing beyond proving the rebuilt change is the saved one.
+ */
+export async function submitConfirmedStaffChange<T>(
+  patchId: string,
+  change: unknown,
+  actor: ReturnType<typeof trustedContextForRequestRuntimeView>,
+  generation: StaffPreviewBase,
+  submit: (proof: StaffPreviewConfirmation) => Promise<T>,
+): Promise<T> {
+  const proof = Object.freeze({ patchId, change });
+  verified.set(proof, {
+    actor,
+    generation: { ...generation },
+    bytes: JSON.stringify(change),
+  });
+  try {
+    return await submit(proof);
+  } finally {
+    verified.delete(proof);
+  }
+}
+
+/**
  * BUILDER-REFUND-DRAFT-1: the customer credit refund in the staff draft
  * workflow. Each call is one signed-in request: it takes the actor's issued
  * view, the paired Builder and record target and the refund choices, never a

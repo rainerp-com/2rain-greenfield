@@ -1,6 +1,9 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
-import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
+import {
+  canonicalize,
+  parseNormalizedApplicationPackageJson,
+} from '@north-star/canonical-model';
 import {
   composeStaffRole,
   staffRoleChoices,
@@ -14,6 +17,7 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import type { PostgresCustomizationService } from './customization-service.js';
 import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
+import { submitConfirmedStaffChange } from './staff-refund-draft.js';
 import {
   ACTIVE_STAFF_DEFINITION_SQL,
   pairedBuilderEntity,
@@ -25,17 +29,31 @@ export interface StaffRoleDraftRequest {
   readonly permissionIds: readonly string[];
 }
 
+/** What the people who hold the role now would lose (narrowing ruling). */
+export interface StaffRoleHolderLosses {
+  readonly people: number;
+  readonly lost: readonly {
+    readonly permissionId: string;
+    readonly label: string;
+    readonly people: number;
+  }[];
+}
+
 export type StaffRoleDraftResult =
   | {
       readonly status: 'ready' | 'invalid';
       readonly entityLabel: string;
       readonly choices: readonly StaffRolePermissionChoice[];
+      /** A saved role (from either channel) the form reopens with. */
+      readonly saved?: StaffRoleDraftRequest;
     }
   | {
       readonly status: 'preview';
       readonly entityLabel: string;
       readonly choices: readonly StaffRolePermissionChoice[];
-      readonly role: StaffRoleTerms;
+      readonly role: StaffRoleTerms & {
+        readonly losses?: StaffRoleHolderLosses;
+      };
       readonly draft: {
         readonly token: string;
         save(token: string): Promise<
@@ -73,6 +91,7 @@ export function staffRoleDraft(
     readonly key: Buffer;
     readonly write: PostgresCustomizationService['draftStaffPreview'];
     readonly submit?: PostgresCustomizationService['prepareStaffReview'];
+    readonly losses?: PostgresCustomizationService['staffRoleHolderLosses'];
   },
 ) {
   return async (
@@ -99,20 +118,62 @@ export function staffRoleDraft(
           ],
         );
         if (rows.length !== 1) return null;
-        // What the author may delegate: their own live grants.
+        // What the author may delegate: their own live grants, held in
+        // every company the role can be assigned in (ruling D3), that is
+        // through an environment-wide membership.
         const held = await client.query<{ permission_id: string }>(
           `SELECT DISTINCT g.permission_id
              FROM platform.current_policy_memberships m
              JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
              JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
             WHERE (m.tenant_id, m.environment_id, m.principal_id) = ($1, $2, $3)
+              AND m.legal_entity_id IS NULL
               AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL`,
           [context.tenantId, context.environmentId, context.principalId],
         );
+        // The author's newest saved roles on this release, from the Builder
+        // or the AI drafter: the form reopens with one the composer rebuilds
+        // byte for byte, so it can be sent for review like any draft.
+        const saved =
+          request === undefined
+            ? await client.query<{ payload: Buffer; payload_digest: string }>(
+                `SELECT saved.payload, saved.payload_digest
+                   FROM platform.customization_patches AS saved
+                   JOIN platform.tenant_releases AS parent
+                     ON parent.tenant_id = saved.tenant_id
+                    AND parent.environment_id = saved.environment_id
+                    AND parent.release_id = $3
+                    AND parent.app_package_revision_id = saved.parent_revision_id
+                  WHERE saved.tenant_id = $1 AND saved.environment_id = $2
+                    AND saved.authored_by = $4 AND saved.patch_kind = 'saveStaffRole'
+                    AND saved.channel IN ('visualBuilder','conversationalAi')
+                    AND saved.resulting_release_id <> $3
+                  ORDER BY saved.created_at DESC, saved.patch_id
+                  LIMIT 8`,
+                [
+                  context.tenantId,
+                  context.environmentId,
+                  view.release.releaseId,
+                  context.principalId,
+                ],
+              )
+            : { rows: [] };
         return {
           definition: rows[0]!.desired_state,
           policyEpoch: snapshot.policyVersion,
           held: new Set(held.rows.map((row) => row.permission_id)),
+          saved: saved.rows.flatMap((row) => {
+            if (
+              createHash('sha256').update(row.payload).digest('hex') !==
+              row.payload_digest
+            )
+              return [];
+            try {
+              return [JSON.parse(row.payload.toString('utf8')) as unknown];
+            } catch {
+              return [];
+            }
+          }),
         };
       },
     );
@@ -126,11 +187,60 @@ export function staffRoleDraft(
     )
       return null;
     const choices = staffRoleChoices(definition, source.held);
-    if (request === undefined)
+    if (request === undefined) {
+      for (const patch of source.saved) {
+        const role = (patch as { kind?: unknown; role?: unknown }).role as
+          { label?: unknown; applicationPermissions?: unknown } | undefined;
+        if ((patch as { kind?: unknown }).kind !== 'saveStaffRole' || !role)
+          continue;
+        if (
+          typeof role.label !== 'string' ||
+          !Array.isArray(role.applicationPermissions) ||
+          !role.applicationPermissions.every((id) => typeof id === 'string')
+        )
+          continue;
+        const choice = {
+          label: role.label,
+          permissionIds: role.applicationPermissions as string[],
+        };
+        const rebuilt = composeStaffRole(definition, source.held, choice);
+        if (
+          rebuilt.status !== 'proposed' ||
+          canonicalize(rebuilt.change) !== canonicalize(patch)
+        )
+          continue;
+        return {
+          status: 'ready',
+          entityLabel: paired.label,
+          choices,
+          saved: choice,
+        };
+      }
       return { status: 'ready', entityLabel: paired.label, choices };
+    }
     const composed = composeStaffRole(definition, source.held, request);
     if (composed.status !== 'proposed')
       return { status: 'invalid', entityLabel: paired.label, choices };
+    // Narrowing ruling: the preview says how many people lose what when a
+    // narrower version goes live. Nobody gains an added permission then.
+    let losses: StaffRoleHolderLosses | undefined;
+    if (composed.terms.revises && drafts.losses) {
+      const counted = await drafts.losses(
+        context,
+        composed.terms.roleKey,
+        composed.change.role.applicationPermissions,
+      );
+      const labelOf = new Map<string, string>(
+        definition.permissions.map((p) => [p.permissionId, p.label] as const),
+      );
+      losses = {
+        people: counted.people,
+        lost: counted.lost.map((entry) => ({
+          ...entry,
+          label: labelOf.get(entry.permissionId) ?? entry.permissionId,
+        })),
+      };
+    }
 
     const generation = {
       policyEpoch: source.policyEpoch,
@@ -169,7 +279,7 @@ export function staffRoleDraft(
       status: 'preview',
       entityLabel: paired.label,
       choices,
-      role: composed.terms,
+      role: { ...composed.terms, ...(losses && { losses }) },
       draft: {
         token: token.toString('hex'),
         async save(supplied: string) {
@@ -214,7 +324,17 @@ export function staffRoleDraft(
             )
               return 'stale' as const;
             try {
-              await submit(patchId, context, generation);
+              // Only now, with this request's review token verified for this
+              // patch, confirm the change this request rebuilt. The service
+              // needs it for a role the AI drafter saved and the author
+              // reopened here; it proves the saved bytes, never grants.
+              await submitConfirmedStaffChange(
+                patchId,
+                composed.change,
+                context,
+                generation,
+                (proof) => submit(patchId, context, generation, proof),
+              );
               return 'submitted' as const;
             } catch (error) {
               if (

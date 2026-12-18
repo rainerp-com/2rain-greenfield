@@ -2817,8 +2817,10 @@ function lineFillChangeSentences(
 
 /**
  * ROLE-PUBLISH-SIGNED-1: what a reviewer approves when a staff role changes:
- * each permission by its label and exact ID. A role version is sealed by its
- * permissions, so nobody holds a new or changed role until an owner assigns it.
+ * each permission by its label and exact ID. Nobody holds a new role until an
+ * owner assigns it. A changed role takes nothing added to anyone until an owner
+ * assigns that version, but what it removes, its holders lose when it goes
+ * live (orchestrator narrowing ruling; migration 0184).
  */
 function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
   const lines: string[] = [];
@@ -2882,7 +2884,7 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
         role.manageStaff ? 'adds staff management' : 'removes staff management',
       );
     lines.push(
-      `Changes the staff role “${role.label}”: ${parts.join('; ')}. People keep the version they hold until an owner assigns this one.`,
+      `Changes the staff role “${role.label}”: ${parts.join('; ')}. People who hold it lose what it removes when this goes live; nobody gains what it adds until an owner assigns this version.`,
     );
   }
   for (const [key, role] of before)

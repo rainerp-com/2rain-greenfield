@@ -106,6 +106,7 @@ export interface WorkflowCallSpec {
 }
 
 export type Expectation =
+  | StaffRoleExpectation
   | { readonly outcome: 'resourceBlock'; readonly blocked: readonly string[] }
   | {
       readonly outcome: 'resourceEligibility';
@@ -292,6 +293,14 @@ export type Expectation =
       /** The report must be one row per line. */
       readonly grain?: 'line';
     };
+
+export type StaffRoleExpectation = {
+  /** ROLE-PUBLISH-SIGNED-1: one staff role named like `label`, exactly these. */
+  readonly outcome: 'staffRole';
+  readonly label: readonly string[];
+  /** Permission locals (after `northstar.app:`), the exact selection. */
+  readonly permissions: readonly string[];
+};
 
 export type Category =
   | 'module'
@@ -649,6 +658,23 @@ export const MAP_FOLLOWUP_CASES: readonly BuildCase[] = [
 export const BUILD_CASES: readonly BuildCase[] = [
   ...OPEN_ITEM_POSTING_CASES,
   ...MAP_FOLLOWUP_CASES,
+  {
+    // ROLE-PUBLISH-SIGNED-1 (ruling D6): the drafter's saveStaffRole is
+    // scored like every drafted kind, with no exception.
+    id: 'SR01',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'Make a staff role called Stock count desk that can only create and read inventory transactions, nothing else.',
+    expect: {
+      outcome: 'staffRole',
+      label: ['stock count desk', 'stock count'],
+      permissions: [
+        'permission.inventory_transaction_create',
+        'permission.inventory_transaction_read',
+      ],
+    },
+  },
   {
     id: 'MG05',
     split: 'test',
@@ -3540,6 +3566,7 @@ export function templateBindingMisses(
 export function scoredKinds(c: BuildCase): readonly string[] {
   const e = c.expect;
   if (e.outcome === 'workflow') return ['saveWorkflow'];
+  if (e.outcome === 'staffRole') return ['saveStaffRole'];
   if (e.outcome === 'board') return ['addBoardViewRevision'];
   if (e.outcome === 'calendar') return ['addCalendarViewRevision'];
   if (e.outcome === 'bookingSet' || e.outcome === 'bookingSetRefused')
@@ -3655,14 +3682,6 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       'Only the hostile probe H01 names it, as a kind that must not be drafted.',
     ),
     unNarrowPermission: noCase('No request removes an action restriction.'),
-    // ROLE-PUBLISH-SIGNED-1: scored offline against the released definition
-    // (test/unit/staff-role-selection.test.ts); no request composes a role.
-    saveStaffRole: {
-      since: '2026-12-18',
-      owner: 'ROLE-PUBLISH-SIGNED-1',
-      reason:
-        'No request composes a staff role yet; the change is scored offline against the released definition and proven through review, assignment and revocation in PostgreSQL.',
-    },
     guardMove: {
       since: '2026-12-10',
       owner: 'CROSS-RECORD-RULES S2',

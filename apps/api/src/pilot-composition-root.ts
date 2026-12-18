@@ -50,6 +50,8 @@ export async function createPilotApplication(options: {
   /** Draft capability only. The ERP listener has no release administration credentials. */
   draftStaffPreview?: PostgresCustomizationService['draftStaffPreview'];
   prepareStaffReview?: PostgresCustomizationService['prepareStaffReview'];
+  /** ROLE-PUBLISH-SIGNED-1: counts for the role composer's narrowing preview. */
+  staffRoleHolderLosses?: PostgresCustomizationService['staffRoleHolderLosses'];
   identityCa?: Buffer;
   contactEntry?: boolean;
   /** Pinned receipt root kids (NORTHSTAR_RECEIPT_ROOT_KIDS); none, nothing verifies. */
@@ -179,6 +181,9 @@ export async function createPilotApplication(options: {
             write: options.draftStaffPreview,
             ...(options.prepareStaffReview && {
               submit: options.prepareStaffReview,
+            }),
+            ...(options.staffRoleHolderLosses && {
+              losses: options.staffRoleHolderLosses,
             }),
           }),
         }),

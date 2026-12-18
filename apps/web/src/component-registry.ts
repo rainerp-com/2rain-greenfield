@@ -2103,10 +2103,11 @@ function renderRefundSlot(
 // declares and the author holds. Preview, save and review repeat every check
 // on the server; nobody holds the role until an owner assigns it.
 function roleForm(base: string, role: StaffRoleScreen): string {
-  const chosen = new Set(role.request?.permissionIds ?? []);
+  const filled = role.request ?? role.saved;
+  const chosen = new Set(filled?.permissionIds ?? []);
   return (
     `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
-    `<label>Role name<input name="previewLabel" maxlength="80" required value="${escapeHtml(role.request?.label ?? '')}"></label>` +
+    `<label>Role name<input name="previewLabel" maxlength="80" required value="${escapeHtml(filled?.label ?? '')}"></label>` +
     '<fieldset><legend>Permissions</legend>' +
     role.choices
       .map(
@@ -2132,7 +2133,19 @@ function roleTerms(role: StaffRoleScreen): string {
       )
       .join('') +
     '</ul>';
+  // L4: a name that selects an existing role changes that role; say so
+  // before the permission list. Narrowing ruling: say who loses what.
+  const losses = terms.losses;
+  const lost = (losses?.lost ?? [])
+    .map(
+      (item) =>
+        `<li>${escapeHtml(item.label)} <code>${escapeHtml(item.permissionId)}</code>: ${item.people === 1 ? '1 person' : `${item.people} people`}</li>`,
+    )
+    .join('');
   return (
+    (terms.revises
+      ? `<p role="note">This changes the existing role <strong>${escapeHtml(terms.revises.priorLabel)}</strong>.</p>`
+      : '') +
     `<p>The role <strong>${escapeHtml(terms.label)}</strong> allows exactly:</p>${list(terms.permissions)}` +
     (terms.revises
       ? (terms.revises.added.length
@@ -2141,9 +2154,12 @@ function roleTerms(role: StaffRoleScreen): string {
         (terms.revises.removed.length
           ? `<p>Removed from the current role:</p>${list(terms.revises.removed)}`
           : '') +
-        '<p>People keep the version they hold until an owner assigns this one.</p>'
-      : '') +
-    '<p>Another person must approve it. Nobody holds it until an owner assigns it.</p>'
+        (losses && losses.people > 0
+          ? `<p>When this goes live, ${losses.people === 1 ? '1 person who holds this role loses' : `${losses.people} people who hold this role lose`}:</p><ul>${lost}</ul>`
+          : '<p>Nobody who holds this role now loses anything.</p>') +
+        '<p>Nobody gains an added permission until an owner assigns this version.</p>'
+      : '<p>Nobody holds it until an owner assigns it.</p>') +
+    '<p>Another person must approve it.</p>'
   );
 }
 
@@ -2939,7 +2955,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               ? `<details class="draft-more"${refund.saved ? ' open' : ''}><summary>${refund.saved ? 'Saved customer refund' : 'New customer refund'}</summary>${refundForm(base, refund)}</details>`
               : '') +
             (role?.choices.length
-              ? `<details class="draft-more"><summary>Staff role</summary>${roleForm(base, role)}</details>`
+              ? `<details class="draft-more"${role.saved ? ' open' : ''}><summary>${role.saved ? 'Saved staff role' : 'Staff role'}</summary>${roleForm(base, role)}</details>`
               : '')
           : '') +
         (offer && (!standalone || standaloneTerms)

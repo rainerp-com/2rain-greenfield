@@ -24,8 +24,17 @@ export interface StaffRoleTerms {
   readonly label: string;
   readonly permissions: readonly StaffRolePermission[];
   readonly revises?: {
+    /** The existing role this changes, by its current name. */
+    readonly priorLabel: string;
     readonly added: readonly StaffRolePermission[];
     readonly removed: readonly StaffRolePermission[];
+  };
+  /** Narrowing ruling: who loses what when this version goes live. */
+  readonly losses?: {
+    readonly people: number;
+    readonly lost: readonly (StaffRolePermission & {
+      readonly people: number;
+    })[];
   };
 }
 
@@ -35,6 +44,8 @@ export type StaffRoleResult =
       readonly status: 'ready' | 'invalid';
       readonly entityLabel: string;
       readonly choices: readonly StaffRolePermission[];
+      /** A saved role (Builder or AI drafter) the form reopens with. */
+      readonly saved?: StaffRoleChoice;
     }
   | {
       readonly status: 'preview';
@@ -62,6 +73,8 @@ export type StaffRoleResult =
 export interface StaffRoleScreen {
   readonly choices: readonly StaffRolePermission[];
   readonly request?: StaffRoleChoice;
+  /** The newest saved role the form reopens with, choices only. */
+  readonly saved?: StaffRoleChoice;
   readonly terms?: StaffRoleTerms;
   readonly offer?: string;
 }

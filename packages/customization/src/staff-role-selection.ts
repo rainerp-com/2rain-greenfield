@@ -166,6 +166,8 @@ export interface StaffRoleTerms {
   readonly permissions: readonly StaffRolePermissionChoice[];
   /** Present when the name selects an existing role: what changes. */
   readonly revises?: {
+    /** The existing role's current name: this changes that role. */
+    readonly priorLabel: string;
     readonly added: readonly StaffRolePermissionChoice[];
     readonly removed: readonly StaffRolePermissionChoice[];
   };
@@ -301,6 +303,7 @@ export function composeStaffRole(
     )
       return no({ reason: 'role.unchanged' });
     revises = Object.freeze({
+      priorLabel: prior.label,
       added: applicationPermissions
         .filter((id) => !before.includes(id))
         .map(choice),

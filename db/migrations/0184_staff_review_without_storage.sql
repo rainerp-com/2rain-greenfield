@@ -1,6 +1,10 @@
 -- ROLE-PUBLISH-SIGNED-1. A composed staff role is a reviewed Customize change
--- whose release changes no storage. Admit its single-patch staff review on the
--- existing no-storage preparation; everything else in 0163 is unchanged.
+-- whose release may change no storage. Admit its single-patch staff review on
+-- the existing no-storage preparation, and only for that one patch kind: every
+-- other staff-reviewed patch still needs a PREPARED storage generation. A
+-- composed role stays reviewable only while its author still holds each of its
+-- permissions in every company (an environment-wide membership). Everything
+-- else in 0163 is unchanged. Below: holders of a narrowed role are narrowed.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_release_terms(t uuid,e uuid,target uuid,kind text)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT jsonb_build_object('preparation',p.preparation_id,'candidate',r.release_id,'root',r.content_hash,
@@ -42,13 +46,123 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       AND (EXISTS (SELECT FROM north_star_internal.module_storage_generations g
         WHERE (g.tenant_id,g.environment_id,g.preparation_id)=(t,e,target)
           AND g.state='PREPARED' AND g.expires_at>clock_timestamp())
-        -- ROLE-PUBLISH-SIGNED-1: a reviewed change with no storage transition
-        -- (a composed staff role) has no generation to keep fresh. Its
-        -- preparation names no plan, no generation was ever staged for it, and
-        -- it stays reviewable within the same window as a prepared generation.
-        OR (p.transition_plan_digest IS NULL
+        -- ROLE-PUBLISH-SIGNED-1: a composed staff role whose release has no
+        -- storage transition has no generation to keep fresh. Its preparation
+        -- names no plan, no generation was ever staged for it, and it stays
+        -- reviewable within the same window as a prepared generation. No other
+        -- patch kind is admitted without prepared storage.
+        OR (x.terms->0->'change'->>'kind'='saveStaffRole'
+          AND p.transition_plan_digest IS NULL
           AND NOT EXISTS (SELECT FROM north_star_internal.module_storage_generations g
             WHERE (g.tenant_id,g.environment_id,g.preparation_id)=(t,e,target))
-          AND p.created_at > clock_timestamp() - interval '23 hours'))))
+          AND p.created_at > clock_timestamp() - interval '23 hours'))
+      -- A composed role's author must still hold every permission it names, in
+      -- every company the role can be assigned in: an environment-wide grant.
+      AND (x.terms->0->'change'->>'kind' IS DISTINCT FROM 'saveStaffRole'
+        OR NOT EXISTS (SELECT FROM jsonb_array_elements_text(x.terms->0->'change'->'role'->'applicationPermissions') selected(permission_id)
+          WHERE NOT EXISTS (SELECT FROM platform.current_policy_memberships m
+            JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+            JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+            WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,(x.terms->0->>'author')::uuid)
+              AND m.legal_entity_id IS NULL
+              AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+              AND g.permission_id=selected.permission_id)))))
     AND ((kind='customize')=(x.terms IS NOT NULL OR u.upgrade_id IS NOT NULL))
 $$;
+
+-- ROLE-PUBLISH-SIGNED-1 (orchestrator ruling): publishing a narrower version of
+-- a live role narrows the people who hold it, at activation. When a release
+-- whose staff role made of selected permissions no longer allows something a
+-- holder's sealed version allows is verified live, each such holder moves to
+-- the version that keeps only what both allow (exactly the new version when
+-- the change only removes), with one audit row per holder. Nobody gains an
+-- added permission: a wider version is held only after an owner assigns it.
+CREATE TABLE north_star_internal.staff_role_narrowings (
+  tenant_id uuid NOT NULL,
+  environment_id uuid NOT NULL,
+  narrowing_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  activation_attempt_id uuid NOT NULL,
+  release_id uuid NOT NULL,
+  fence bigint NOT NULL,
+  principal_id uuid NOT NULL,
+  legal_entity_id uuid NOT NULL,
+  role_key text NOT NULL,
+  from_role_version uuid NOT NULL,
+  to_role_version uuid,
+  removed jsonb NOT NULL CHECK (jsonb_typeof(removed)='array' AND jsonb_array_length(removed)>0),
+  narrowed_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id,environment_id,narrowing_id)
+);
+CREATE FUNCTION north_star_internal.staff_role_narrowings_append_only() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  RAISE EXCEPTION 'staff role narrowing audit is append-only'; END $$;
+CREATE TRIGGER append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON north_star_internal.staff_role_narrowings
+  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.staff_role_narrowings_append_only();
+
+CREATE FUNCTION north_star_internal.staff_narrow_role_holders() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE h record; kept jsonb; version uuid; usable boolean; at timestamptz:=clock_timestamp(); BEGIN
+  FOR h IN
+    WITH selectable AS (
+      SELECT role.value->>'roleKey' AS role_key
+        FROM jsonb_array_elements(coalesce(platform.document_app(NEW.tenant_id,NEW.environment_id,
+          NEW.activated_release_id)->'staffRoles','[]'::jsonb)) role
+       WHERE role.value->'manageStaff'='false'::jsonb
+         AND jsonb_typeof(role.value->'applicationPermissions')='array'),
+    live AS (
+      SELECT c.role_key,c.label,c.grants FROM north_star_internal.staff_role_catalog(NEW.tenant_id,NEW.environment_id) c
+        JOIN selectable USING (role_key)
+       WHERE (c.release_id,c.fence)=(NEW.activated_release_id,NEW.fence))
+    SELECT m.membership_id,m.principal_id,m.legal_entity_id,m.role_id,live.role_key,live.label,live.grants,
+      (SELECT jsonb_agg(jsonb_build_array(g.permission_id,g.resource_id) ORDER BY g.permission_id COLLATE "C",g.resource_id COLLATE "C")
+         FROM platform.current_policy_permission_grants g
+        WHERE (g.tenant_id,g.environment_id,g.role_id)=(m.tenant_id,m.environment_id,m.role_id) AND g.revoked_at IS NULL) AS held
+      FROM live
+      JOIN platform.current_policy_roles r ON (r.tenant_id,r.environment_id)=(NEW.tenant_id,NEW.environment_id)
+        AND r.staff_role_version AND r.revoked_at IS NULL
+        AND r.role_key='staff-business:'||live.role_key||':'||r.role_id::text
+      JOIN platform.current_policy_memberships m USING (tenant_id,environment_id,role_id)
+     WHERE m.staff_company_assignment AND m.revoked_at IS NULL
+     ORDER BY m.principal_id,m.legal_entity_id
+  LOOP
+    SELECT coalesce(jsonb_agg(pair ORDER BY pair->>0 COLLATE "C",pair->>1 COLLATE "C"),'[]'::jsonb) INTO kept
+      FROM jsonb_array_elements(coalesce(h.held,'[]'::jsonb)) pair WHERE h.grants @> jsonb_build_array(pair);
+    IF jsonb_array_length(kept)=jsonb_array_length(coalesce(h.held,'[]'::jsonb)) THEN CONTINUE; END IF;
+    -- The same version formula as the catalog: a pure narrowing lands on it.
+    version:=substr(encode(sha256(convert_to(jsonb_build_array('staff-role/v1',h.role_key,h.label,kept)::text,'UTF8')),
+      'hex'),1,32)::uuid;
+    INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key,staff_role_version)
+      VALUES (NEW.tenant_id,NEW.environment_id,version,'staff-business:'||h.role_key||':'||version::text,true)
+      ON CONFLICT (tenant_id,environment_id,role_id) DO NOTHING;
+    IF FOUND THEN
+      INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+        SELECT NEW.tenant_id,NEW.environment_id,version,pair->>0,pair->>1 FROM jsonb_array_elements(kept) pair;
+      usable:=true;
+    ELSE
+      usable:=EXISTS (SELECT FROM platform.current_policy_roles WHERE
+        (tenant_id,environment_id,role_id)=(NEW.tenant_id,NEW.environment_id,version) AND staff_role_version AND revoked_at IS NULL);
+    END IF;
+    UPDATE platform.current_policy_memberships SET revoked_at=at,staff_assignment_revision=staff_assignment_revision+1
+      WHERE (tenant_id,environment_id,membership_id)=(NEW.tenant_id,NEW.environment_id,h.membership_id);
+    -- A withdrawn version is never revived: the holder then keeps nothing.
+    IF usable THEN
+      INSERT INTO platform.current_policy_memberships
+        (tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id,staff_company_assignment,staff_assignment_revision,granted_at)
+        VALUES (NEW.tenant_id,NEW.environment_id,gen_random_uuid(),h.principal_id,version,h.legal_entity_id,true,1,at)
+        ON CONFLICT (tenant_id,environment_id,principal_id,role_id,legal_entity_id)
+        DO UPDATE SET revoked_at=NULL,granted_at=at,
+          staff_assignment_revision=current_policy_memberships.staff_assignment_revision+1
+          WHERE current_policy_memberships.staff_company_assignment;
+    END IF;
+    INSERT INTO north_star_internal.staff_role_narrowings(tenant_id,environment_id,activation_attempt_id,release_id,fence,
+      principal_id,legal_entity_id,role_key,from_role_version,to_role_version,removed,narrowed_at)
+      SELECT NEW.tenant_id,NEW.environment_id,NEW.activation_attempt_id,NEW.activated_release_id,NEW.fence,
+        h.principal_id,h.legal_entity_id,h.role_key,h.role_id,CASE WHEN usable THEN version END,
+        (SELECT jsonb_agg(pair ORDER BY pair->>0 COLLATE "C",pair->>1 COLLATE "C")
+           FROM jsonb_array_elements(h.held) pair WHERE NOT kept @> jsonb_build_array(pair)),at;
+  END LOOP;
+  RETURN NEW; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.staff_narrow_role_holders(),
+  north_star_internal.staff_role_narrowings_append_only() FROM PUBLIC;
+CREATE TRIGGER staff_narrow_role_holders AFTER INSERT ON platform.release_activation_verification_receipts
+  FOR EACH ROW WHEN (NEW.status='SWAPPED_VERIFIED') EXECUTE FUNCTION north_star_internal.staff_narrow_role_holders();
