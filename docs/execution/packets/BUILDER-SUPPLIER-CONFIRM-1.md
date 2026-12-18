@@ -9,7 +9,7 @@ CI tier: pending full
 - One helper, `submitConfirmed` in `staff-refund-draft.ts`, now issues the confirmation for both the customer refund and the supplier settlement screens. It runs only after the screen's own review-signature check passes. The `verified` map stays private, the proof is never returned, and the service consumes it on first use.
 - Supplier settlement only. Field, charge, chain, receipt and document submits do not change; saving never confirms.
 - A different reviewer sees the bill, payment and allocation names in the terms and approves through the existing path. The patch keeps its `conversationalAi` channel.
-- Step 5: the guided (scripted) drafter is offered the supplier types the Builder offers this actor (`supplierReadable`), using the same live read rule (`readableStaffReferences`, now shared by the Builder). A scripted AI save goes through reopen, reuse and independent review.
+- Step 5: the guided (scripted) drafter is offered `supplierReadable`, the Builder's reference types filtered by the refund's live read rule: every picker query must be readable now (`readableRefundReferences` with a target list). A scripted AI save then goes through reopen, reuse and independent review.
 
 ## Refused (tests)
 
@@ -30,8 +30,8 @@ CI tier: pending full
 - typecheck: 0 errors. eslint and prettier are clean on every touched file.
 - PostgreSQL: `staff-supplier-shared-review` 2/2, `staff-supplier-confirm-negatives` 1/1, `staff-guided-refund-review` 2/2, `staff-refund-draft` 2/2 (one was red after step 5 and is now green, see Decisions), `staff-supplier-settlement` 1/1, `staff-field-preview` 5/5.
 - Unit: `customer-credit-refund` and `customer-credit-refund-parity` pass 28/28.
-- `node scripts/regen-shared.mjs --check`: current. Expected-red: 3/3 reproduced and restored.
-- Preflight: the records, surface and lock-observability steps also fail on the base in this sandbox, because the shallow clone lacks git objects and lock timing is flaky. The shard-budget step is green after the split.
+- `node scripts/regen-shared.mjs --check`: current. Expected-red: the 3 new controls and the 2 re-pointed ones were reproduced and restored, and all 3876 entries validate.
+- Preflight (after deepening the clone): 15 of 16 steps pass. `lock-observability` fails on the base too, because its timing is flaky in this sandbox. `check-records.sh` passes.
 
 ## Test it yourself
 
@@ -47,6 +47,7 @@ CI tier: pending full
 - The confirmed change is the field path's `parsed.patch`, which is the same object the save writes.
 - `staff-refund-draft.test.ts` used to read `selection.properties.credit`. Now that a guided turn can also list suppliers, it reads the refund variant of the selection schema instead. Its assertions are unchanged.
 - The tests are split across two files (shards `postgres-102` and `postgres-104`) to stay within the 480 s shard budget.
+- Two existing controls were re-pointed at moved text, with the same mutation: `BUILDER-AI-REVIEW-1#shared-review-screen-confirms` now targets `submitConfirmed`, and `BUILDER-REFUND-READS-1#refund-relevant-picker-reads` targets the default target list. Both were run red.
 - No migration, permission, route, patch kind or live model call was added.
 
 ## Not verified
@@ -54,5 +55,5 @@ CI tier: pending full
 - The full CI matrix and a real browser run (the tests drive the signed-in HTTP transport).
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"BUILDER-SUPPLIER-CONFIRM-1","base":"357561176e49d9221cf1c4949e28b3ce22f8dc66","head":"9a34b40a4407123bc9ee5d2cd725316375f8906a","changedPaths":["packages/postgres-provider/src/customization-service.ts","packages/postgres-provider/src/staff-field-preview.ts","packages/postgres-provider/src/staff-refund-draft.ts","test/evidence/BUILDER-SUPPLIER-CONFIRM-1.expected-red.json","test/helpers/staff-ai-writer.ts","test/postgres/staff-refund-draft.test.ts","test/postgres/staff-supplier-confirm-negatives.test.ts","test/postgres/staff-supplier-shared-review.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/staff-refund-draft.ts","name":"submitConfirmed"},{"path":"packages/postgres-provider/src/staff-field-preview.ts","name":"readableStaffReferences"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"BUILDER-SUPPLIER-CONFIRM-1","base":"357561176e49d9221cf1c4949e28b3ce22f8dc66","head":"c5b80b0981f67d84a9f1ed86ea2b4bc4c8750056","changedPaths":["packages/postgres-provider/src/customization-service.ts","packages/postgres-provider/src/staff-field-preview.ts","packages/postgres-provider/src/staff-refund-draft.ts","test/evidence/BUILDER-AI-REVIEW-1.expected-red.json","test/evidence/BUILDER-REFUND-READS-1.expected-red.json","test/evidence/BUILDER-SUPPLIER-CONFIRM-1.expected-red.json","test/helpers/staff-ai-writer.ts","test/postgres/staff-refund-draft.test.ts","test/postgres/staff-supplier-confirm-negatives.test.ts","test/postgres/staff-supplier-shared-review.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/staff-refund-draft.ts","name":"submitConfirmed"},{"path":"packages/postgres-provider/src/staff-field-preview.ts","name":"readableRefundReferences"}]}
 ```
