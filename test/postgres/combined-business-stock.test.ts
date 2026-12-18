@@ -339,7 +339,15 @@ test(
                 relationId: rel('invoice_lines_parent'),
               },
             });
-            assert.equal(lines.length, 2);
+            // The invoice carries exactly the billed parts and labour.
+            assert.deepEqual(
+              lines
+                .map((l) =>
+                  canonical(String(l.values[fld('invoice_lines_amount')])),
+                )
+                .sort(),
+              ['25', '90'],
+            );
             const issued = await world.invoke('custom_invoice_action_issue', {
               recordId: draft,
               expectedRevision: (await world.read('custom_invoice', draft))
