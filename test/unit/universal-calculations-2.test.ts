@@ -836,7 +836,7 @@ test('fix round 3 (1b): a stored total over the source lines of a progress measu
   assert.match(
     refusalOf(revision),
     /cannot read a total of lines a progress measure counts/u,
-    'a stored total over progress source lines (written after the refresh) was admitted',
+    'a stored total over progress source lines, written after the refresh, was admitted',
   );
 });
 
@@ -987,7 +987,7 @@ test("fix round 3 (1d): a stored total over a line value computed from a total o
   assert.match(
     refusalOf(asRevision),
     /cannot total a value its lines compute from a total of their own lines/u,
-    "a stored total over a line value computed from the line's own lines was admitted (the line's refresh never refreshes its header)",
+    "a stored total over a line value computed from the line's own lines was admitted; the line's refresh never refreshes its header",
   );
 });
 
@@ -1050,6 +1050,6 @@ for (const [arm, change] of [
     assert.match(
       refusalOf(revision),
       /cannot read a total of lines the server, a line fill, a record template or a generation writes/u,
-      `a stored total over lines ${arm} writes (never refreshed) was admitted`,
+      `a stored total over lines ${arm} writes, never refreshed, was admitted`,
     );
   });

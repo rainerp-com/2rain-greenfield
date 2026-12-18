@@ -540,7 +540,7 @@
         {
           "file": "test/unit/universal-calculations-2.test.ts",
           "name": "fix round 3 (1b): a stored total over the source lines of a progress measure is refused by name",
-          "expected": "a stored total over progress source lines (written after the refresh) was admitted"
+          "expected": "a stored total over progress source lines, written after the refresh, was admitted"
         }
       ]
     },
@@ -574,7 +574,7 @@
         {
           "file": "test/unit/universal-calculations-2.test.ts",
           "name": "fix round 3 (1d): a stored total over a line value computed from a total of the line's own lines is refused",
-          "expected": "a stored total over a line value computed from the line's own lines was admitted (the line's refresh never refreshes its header)"
+          "expected": "a stored total over a line value computed from the line's own lines was admitted; the line's refresh never refreshes its header"
         }
       ]
     },
@@ -608,7 +608,7 @@
         {
           "file": "test/unit/universal-calculations-2.test.ts",
           "name": "fix round 3 (section 3): a stored total over lines the server writes is refused (deny by default)",
-          "expected": "a stored total over lines the server writes (never refreshed) was admitted"
+          "expected": "a stored total over lines the server writes, never refreshed, was admitted"
         }
       ]
     },
@@ -625,7 +625,7 @@
         {
           "file": "test/unit/universal-calculations-2.test.ts",
           "name": "fix round 3 (section 3): a stored total over lines a line fill writes is refused (deny by default)",
-          "expected": "a stored total over lines a line fill writes (never refreshed) was admitted"
+          "expected": "a stored total over lines a line fill writes, never refreshed, was admitted"
         }
       ]
     },
@@ -642,7 +642,7 @@
         {
           "file": "test/unit/universal-calculations-2.test.ts",
           "name": "fix round 3 (section 3): a stored total over lines a generation writes is refused (deny by default)",
-          "expected": "a stored total over lines a generation writes (never refreshed) was admitted"
+          "expected": "a stored total over lines a generation writes, never refreshed, was admitted"
         }
       ]
     },
@@ -659,7 +659,7 @@
         {
           "file": "test/unit/universal-calculations-2.test.ts",
           "name": "fix round 3 (section 3): a stored total over lines a record template writes is refused (deny by default)",
-          "expected": "a stored total over lines a record template writes (never refreshed) was admitted"
+          "expected": "a stored total over lines a record template writes, never refreshed, was admitted"
         }
       ]
     }
