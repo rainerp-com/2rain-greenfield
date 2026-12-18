@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 
 /**
  * POSTING-RULES-1: the generic press's one call into the posting kernel.
@@ -15,9 +16,24 @@ import type { PoolClient } from 'pg';
 
 interface CatalogRule {
   readonly sourceTypeId?: unknown;
-  readonly lines?: { readonly entityId?: unknown } | null;
-  readonly post?: { readonly transitionId?: unknown };
+  readonly retired?: unknown;
+  readonly stateFieldId?: unknown;
+  readonly dateFieldId?: unknown;
+  readonly currencyFieldId?: unknown;
+  readonly lines?: {
+    readonly entityId?: unknown;
+    readonly relationId?: unknown;
+  } | null;
+  readonly post?: {
+    readonly transitionId?: unknown;
+    readonly toStateId?: unknown;
+  };
   readonly reverse?: { readonly transitionId?: unknown } | null;
+  readonly legs?: readonly {
+    readonly scope?: unknown;
+    readonly amount?: { readonly kind?: unknown; readonly fieldId?: unknown };
+    readonly dimension?: { readonly relationId?: unknown } | null;
+  }[];
 }
 
 /** What a write to this record type is to a rule of the query catalog. */
@@ -148,4 +164,200 @@ export async function postRuleStep(
       );
     throw error;
   }
+}
+
+type StorageEntity = StorageTargetPayloadV1['entities'][number];
+
+/** The write the shared mutation preparation is about to make, as it will be written. */
+export interface PostingRuleLockWrite {
+  readonly effectKind: string;
+  /** The step a move takes (null for every other write). */
+  readonly transitionId: string | null;
+  readonly recordId: string;
+  readonly patch: Readonly<Record<string, unknown>>;
+  readonly relations: Readonly<Record<string, string>>;
+  readonly linkSet?:
+    Readonly<{ relationId: string; target: string | null }> | undefined;
+}
+
+const readsLines = (rule: CatalogRule) =>
+  rule.lines != null &&
+  (rule.legs ?? []).some(
+    (leg) => leg.scope === 'line' || leg.amount?.kind === 'lineSum',
+  );
+
+const lockRefusal = (reason: 'recordPosted' | 'leftPosted') =>
+  new PostingRuleRefusal(
+    'postingRule.' + reason,
+    postingRuleRefusalMessage('postingRule.' + reason, 'edit'),
+  );
+
+const quote = (identifier: string) => `"${identifier.replaceAll('"', '""')}"`;
+
+/**
+ * POSTING-RULES-1, orchestrator rulings (third round): the posted-record
+ * lock, enforced in the ONE place every field write of a record passes
+ * through -- the generic press's shared mutation preparation (create,
+ * update, move, set link, archive and restore; line fill, template and
+ * raised lines, progress source lines, and the lines a header edit
+ * re-derives all prepare through it) -- against the row as it will be
+ * written, before anything is written.
+ *
+ * The lock starts when a record stands in its active rule's posted state
+ * (the post step's to-state; the compiler refuses a rule whose posted state
+ * is the initial one, so no record is created there), whether or not any
+ * amount posted, and lasts until its reverse step. While it holds, a write
+ * that changes a field or link the rule reads (date, currency, a header
+ * amount or dimension; for a rule that reads lines, a line added, archived
+ * or restored, or a read line field or link changed), an archive, or a step
+ * out of the posted state other than the reverse step is refused with a
+ * sentence. An ended rule locks nothing here (its post step no longer
+ * posts); what it posted before stays guarded by the kernel's held-entry
+ * check after the write.
+ */
+export async function requirePostingRuleUnlocked(
+  client: PoolClient,
+  queryCatalog: unknown,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  write: PostingRuleLockWrite,
+): Promise<void> {
+  const rules = (
+    queryCatalog as { postingRules?: { rules?: readonly CatalogRule[] } } | null
+  )?.postingRules?.rules;
+  if (!Array.isArray(rules)) return;
+  const live = rules.filter((rule) => rule.retired !== true);
+  const header = live.find((rule) => rule.sourceTypeId === entity.entityId);
+  const rule =
+    header ??
+    live.find(
+      (candidate) =>
+        candidate.lines?.entityId === entity.entityId && readsLines(candidate),
+    );
+  if (!rule) return;
+  const kind = write.effectKind;
+  if (header && kind === 'createRecordEffect') return;
+  const columnOf = (target: StorageEntity, fieldId: unknown) => {
+    const column = target.columns.find(
+      (candidate) => candidate.canonicalFieldId === fieldId,
+    );
+    if (!column)
+      throw new Error(`posting rule field ${String(fieldId)} is not stored`);
+    return column.physicalName;
+  };
+  const relationColumn = (relationId: unknown) => {
+    const relation = storage.relations.find(
+      (candidate) =>
+        candidate.relationId === relationId &&
+        candidate.sourceEntityId === entity.entityId,
+    );
+    if (!relation)
+      throw new Error(`posting rule link ${String(relationId)} is not stored`);
+    return relation.relationColumn.physicalName;
+  };
+  type Leg = NonNullable<CatalogRule['legs']>[number];
+  const legs: readonly Leg[] = rule.legs ?? [];
+  const lineLeg = (leg: Leg) =>
+    leg.scope === 'line' || leg.amount?.kind === 'lineSum';
+  // What the rule reads of the written record (its document or one line).
+  const readFields = new Set<unknown>(
+    header
+      ? [
+          rule.dateFieldId,
+          rule.currencyFieldId,
+          ...legs
+            .filter((leg) => !lineLeg(leg) && leg.amount?.kind === 'field')
+            .map((leg) => leg.amount?.fieldId),
+        ]
+      : legs.filter(lineLeg).map((leg) => leg.amount?.fieldId),
+  );
+  const readRelations = new Set<unknown>(
+    legs
+      .filter((leg) => (leg.scope === 'line') === !header)
+      .map((leg) => leg.dimension?.relationId)
+      .filter((id: unknown) => id !== undefined),
+  );
+  if (!header) readRelations.add(rule.lines?.relationId);
+  const scope =
+    'tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()';
+  let documentId: string | null = write.recordId;
+  let changed = false;
+  if (kind === 'createRecordEffect')
+    documentId = write.relations[String(rule.lines?.relationId)] ?? null;
+  else {
+    // The written values against the stored row, compared in the column's
+    // own type (a parameter takes the type of the column it is compared to).
+    const values: unknown[] = [write.recordId];
+    const distinct: string[] = [];
+    for (const [fieldId, value] of Object.entries(write.patch))
+      if (readFields.has(fieldId)) {
+        values.push(value);
+        distinct.push(
+          `${quote(columnOf(entity, fieldId))} IS DISTINCT FROM $${values.length}`,
+        );
+      }
+    const links: Record<string, string | null> = { ...write.relations };
+    if (write.linkSet) links[write.linkSet.relationId] = write.linkSet.target;
+    for (const [relationId, target] of Object.entries(links))
+      if (readRelations.has(relationId)) {
+        values.push(target);
+        distinct.push(
+          `${quote(relationColumn(relationId))} IS DISTINCT FROM $${values.length}::uuid`,
+        );
+      }
+    const row = (
+      await client.query<{
+        document: string | null;
+        archived: boolean;
+        changed: boolean;
+      }>(
+        `SELECT ${header ? quote(entity.recordIdentity.column) : quote(relationColumn(rule.lines?.relationId))}::text AS document,
+                ${quote(entity.archive.archivedAtColumn)} IS NOT NULL AS archived,
+                ${distinct.length ? distinct.join(' OR ') : 'false'} AS changed
+           FROM north_star_module.${quote(entity.physicalTableName)}
+          WHERE ${scope} AND ${quote(entity.recordIdentity.column)} = $1 FOR NO KEY UPDATE`,
+        values,
+      )
+    ).rows[0];
+    if (!row) return;
+    // An archived document is not posted-and-standing (an archive of a
+    // posted one is refused below); a restore of a live line writes nothing.
+    if (header ? row.archived : kind === 'restoreRecordEffect' && !row.archived)
+      return;
+    documentId = row.document;
+    changed = row.changed;
+  }
+  if (documentId === null) return;
+  const documentEntity = header
+    ? entity
+    : storage.entities.find(
+        (candidate) => candidate.entityId === rule.sourceTypeId,
+      );
+  if (!documentEntity) throw new Error('posting rule document is not stored');
+  const document = (
+    await client.query<{ state: string | null; archived: boolean }>(
+      `SELECT ${quote(columnOf(documentEntity, rule.stateFieldId))}::text AS state,
+              ${quote(documentEntity.archive.archivedAtColumn)} IS NOT NULL AS archived
+         FROM north_star_module.${quote(documentEntity.physicalTableName)}
+        WHERE ${scope} AND ${quote(documentEntity.recordIdentity.column)} = $1${header ? '' : ' FOR SHARE'}`,
+      [documentId],
+    )
+  ).rows[0];
+  if (!document || document.archived || document.state !== rule.post?.toStateId)
+    return;
+  if (header && kind === 'archiveRecordEffect')
+    throw lockRefusal('recordPosted');
+  if (header && kind === 'transitionStateEffect') {
+    if (write.transitionId !== rule.reverse?.transitionId)
+      throw lockRefusal('leftPosted');
+    return;
+  }
+  if (
+    !header &&
+    (kind === 'createRecordEffect' ||
+      kind === 'archiveRecordEffect' ||
+      kind === 'restoreRecordEffect')
+  )
+    throw lockRefusal('recordPosted');
+  if (changed) throw lockRefusal('recordPosted');
 }

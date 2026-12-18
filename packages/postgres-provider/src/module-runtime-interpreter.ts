@@ -3,6 +3,7 @@ import {
   PostingRuleRefusal,
   postingRuleWriteOf,
   postRuleStep,
+  requirePostingRuleUnlocked,
 } from './posting-rule-step.js';
 import { requireNotInvoiced } from './docgen-invoiced-guard.js';
 import { linkGroupsBody } from '../../canonical-model/src/report-pivot.js';
@@ -2779,6 +2780,30 @@ export class PostgresModuleRuntimeInterpreter
                         'PROGRESS_SOURCE_CHANGED',
                         'The stored source disagrees with its accepted revision.',
                       );
+                    // POSTING-RULES-1 (third review R1): the guard above ran
+                    // before this deferred write, so the kernel's held-entry
+                    // check runs again on the row as written, in this same
+                    // transaction, outside the module role (the shared
+                    // preparation's lock already refused a record standing
+                    // posted under an active rule).
+                    if (ruleWrite)
+                      await postRuleStep(
+                        connection,
+                        request.view.release.releaseId,
+                        currentEntity.entityId,
+                        null,
+                        parsedInput.recordId,
+                        'edit',
+                      ).catch((error: unknown) => {
+                        throw error instanceof PostingRuleRefusal
+                          ? failure(
+                              'MODULE_POSTING_RULE_REFUSED',
+                              error.message,
+                              request.definition.operationId,
+                              { reason: error.reason },
+                            )
+                          : error;
+                      });
                   } else {
                     const sql =
                       progress.action === 'apply'
@@ -5190,7 +5215,73 @@ async function readRecordCompany(
   return owner;
 }
 
+/**
+ * The shared mutation preparation: every field write of a record prepares
+ * here before it is written (the press's create, update, move, set link,
+ * archive and restore; line fill; template and raised lines; progress source
+ * writes; the lines a header edit re-derives). POSTING-RULES-1 (orchestrator
+ * rulings, third round): the posted-record lock is enforced here, on the
+ * prepared input (the row as it will be written), so no writer can pass a
+ * posted record without meeting it. Release verification arranges records
+ * only.
+ */
 async function prepareMutationOnClient(
+  grant: QuantityGrant,
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  verifying: boolean,
+  authorizedValidationReads: ReadonlySet<string>,
+  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  authorizeAggregate?: AggregateReadAuthorizer,
+): Promise<MutationPreparation> {
+  const prepared = await prepareMutationBody(
+    grant,
+    client,
+    request,
+    storage,
+    entity,
+    input,
+    verifying,
+    authorizedValidationReads,
+    writeInvariants,
+    authorizeAggregate,
+  );
+  if (!verifying && entity.legalEntity) {
+    const { effect } = request.definition;
+    await requirePostingRuleUnlocked(
+      client,
+      request.view.projections.query.payload,
+      storage,
+      entity,
+      {
+        effectKind: effect.kind,
+        transitionId:
+          effect.kind === 'transitionStateEffect'
+            ? effect.transition.targetId
+            : null,
+        recordId: prepared.input.recordId,
+        patch: prepared.input.patch,
+        relations: prepared.input.relations,
+        linkSet: prepared.input.linkSet,
+      },
+    ).catch((error: unknown) => {
+      throw error instanceof PostingRuleRefusal
+        ? failure(
+            'MODULE_POSTING_RULE_REFUSED',
+            error.message,
+            request.definition.operationId,
+            { reason: error.reason },
+          )
+        : error;
+    });
+  }
+  return prepared;
+}
+
+async function prepareMutationBody(
   grant: QuantityGrant,
   client: PoolClient,
   request: SemanticOperationExecutionRequest,
