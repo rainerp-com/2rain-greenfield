@@ -210,6 +210,59 @@ export async function prepareLineStockWorld(
     assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
   }
 
+  /**
+   * CUSTOM-RESERVATION-SOURCE-1: a new stocked item with `qty` on hand at
+   * the van, posted as the opening balance was, so each scenario owns its
+   * stock.
+   */
+  const stockItem = async (label: string, qty: string) => {
+    const itemId = await master('item', {
+      [`${NS}field.item_sku`]: label,
+      [`${NS}field.item_name`]: label,
+    });
+    const transaction = randomUUID();
+    const at = new Date().toISOString();
+    await world.create(
+      'inventory_transaction',
+      {
+        actor_id: 'fixture',
+        effective_at: at,
+        recorded_at: at,
+        reason_code: 'SETUP',
+        reason_narrative: `Opening balance ${label}`,
+        source_id: transaction,
+        source_type: 'inventoryTransaction',
+        state: `${NS}option.inventory_transaction_state_draft`,
+        type: `${NS}option.inventory_transaction_type_adjustment`,
+      },
+      {},
+      transaction,
+    );
+    await world.create(
+      'inventory_transaction_line',
+      {
+        item_id: itemId,
+        to_location_id: van,
+        line_number: '1',
+        quantity: qty,
+        unit_id: baseUnit,
+      },
+      { transaction },
+    );
+    const op = `${NS}operation.inventory_transaction_post`;
+    const needsReview = await app.runtime.entry.run(MANAGER, async (view) =>
+      requiresIssueReview(view, op),
+    );
+    const result = needsReview
+      ? await post(await review(transaction, op), op)
+      : await world.invoke('inventory_transaction_post', {
+          recordId: transaction,
+          expectedRevision: 1,
+        });
+    assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+    return itemId;
+  };
+
   /** A repair order taking from the van, with its lines. */
   const order = async (
     name: string,
@@ -263,21 +316,22 @@ export async function prepareLineStockWorld(
   ) => world.invoke(TAKE, input as Record<string, ImmutableJsonValue>);
 
   // The active release's storage plan: physical names for raw reads.
-  const plan = (
-    await pool.query<{
-      plan: {
-        entities: {
-          entityId: string;
-          physicalTableName: string;
-          columns: { canonicalFieldId: string; physicalName: string }[];
-        }[];
-        relations: {
-          relationId: string;
-          relationColumn: { physicalName: string };
-        }[];
-      };
-    }>(
-      `SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS plan
+  const readPlan = async () =>
+    (
+      await pool.query<{
+        plan: {
+          entities: {
+            entityId: string;
+            physicalTableName: string;
+            columns: { canonicalFieldId: string; physicalName: string }[];
+          }[];
+          relations: {
+            relationId: string;
+            relationColumn: { physicalName: string };
+          }[];
+        };
+      }>(
+        `SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS plan
          FROM platform.active_release_pointers p
          JOIN platform.tenant_release_projection_links projection USING (tenant_id, environment_id, release_id)
          JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
@@ -285,9 +339,14 @@ export async function prepareLineStockWorld(
           AND blob.artifact_kind = 'projectionChunk'
         WHERE p.tenant_id = $1
           AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'`,
-      [app.runtime.identity.tenantId],
-    )
-  ).rows[0]!.plan;
+        [app.runtime.identity.tenantId],
+      )
+    ).rows[0]!.plan;
+  let plan = await readPlan();
+  /** Read the plan again after a later change is activated. */
+  const reloadPlan = async () => {
+    plan = await readPlan();
+  };
   const table = (entityId: string) =>
     `north_star_module.${escapeIdentifier(plan.entities.find((e) => e.entityId === entityId)!.physicalTableName)}`;
   const column = (entityId: string, fieldId: string) =>
@@ -347,12 +406,12 @@ export async function prepareLineStockWorld(
       [slipId, days],
     );
 
-  const onHand = async () => {
+  const onHand = async (itemId: string = item) => {
     const rows = await world.list(`${NS}query.posted_stock_balance_list`);
     return rows
       .filter(
         (row) =>
-          row.values[`${NS}field.posted_stock_balance_item_id`] === item &&
+          row.values[`${NS}field.posted_stock_balance_item_id`] === itemId &&
           row.values[`${NS}field.posted_stock_balance_location_id`] === van,
       )
       .reduce(
@@ -385,6 +444,8 @@ export async function prepareLineStockWorld(
     sku,
     baseUnit,
     order,
+    reloadPlan,
+    stockItem,
     take,
     slips,
     review,

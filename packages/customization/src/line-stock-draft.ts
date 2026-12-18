@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-import { lineStockApprovalGate } from '../../canonical-model/src/line-stock.js';
+import {
+  lineStockApprovalGate,
+  lineStockEndingMoves,
+} from '../../canonical-model/src/line-stock.js';
 import { declareLineStock } from './apply/line-stock.js';
 import { isLineEntity } from './apply/editor.js';
 import { isTenantId, namespaceOf } from './apply/shared.js';
@@ -55,10 +58,12 @@ export interface LineStockTarget {
   })[];
   /**
    * CUSTOM-RESERVATION-SOURCE-1: the record's moves, for "Hold stock when".
-   * A move back to the start (`toStart`) always releases and cannot hold.
+   * A move back to the start (`toStart`) and a move that ends the record
+   * (`ends`: into a state no move leaves) always release and cannot hold.
    */
   readonly moves: readonly (LineStockChoice & {
     readonly toStart: boolean;
+    readonly ends: boolean;
     /** APPROVAL-COMPOSES-1: the move runs only after the approval. */
     readonly approved: boolean;
   })[];
@@ -186,6 +191,7 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
         targetOf(t.toState),
       ]),
     );
+    const ending = lineStockEndingMoves(machine, rows(source, 'operations'));
     const moves = rows(source, 'operations')
       .filter(active)
       .flatMap((o) => {
@@ -197,6 +203,7 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
                 id: String(o.operationId),
                 label: String(o.label ?? o.operationId),
                 toStart: to === targetOf(machine?.initialState),
+                ends: ending.includes(String(o.operationId)),
               },
             ]
           : [];
@@ -337,7 +344,7 @@ export function draftLineStock(
       `Choose where stock comes from: ${target.locations.map((l) => `${l.label} (on the ${l.on === 'line' ? 'lines' : 'record'})`).join(', ')}.`,
     );
   if (choice.hold !== undefined) {
-    const holding = target.moves.filter((m) => !m.toStart);
+    const holding = target.moves.filter((m) => !m.toStart && !m.ends);
     if (!choice.hold.on.every((m) => holding.some((c) => c.id === m)))
       throw new Error(
         holding.length
@@ -397,7 +404,7 @@ export function lineStockTakeInSentence(
 ): string {
   const chosen = target.states.filter((st) => takeIn.includes(st.id));
   const steps = chosen.length === 1 ? 'that step' : 'those steps';
-  const base = `Take and Put back work only while the ${target.label} is ${chosen.map((st) => st.label).join(' or ')}, and the record cannot leave ${steps} while a slip waits.${holdOn.length ? ' A move out of those steps that does not hold releases the hold.' : ''}`;
+  const base = `Take and Put back work only while the ${target.label} is ${chosen.map((st) => st.label).join(' or ')}, and the record cannot leave ${steps} while a slip waits.${holdOn.length ? ' The hold is released only by a move into a step the record can only go back from or not leave (a cancellation, a rejection, a close), a move back to the start, or a confirmed slip; a move between two steps that both lead on keeps it.' : ''}`;
   if (!target.approval) return base;
   const earlyTake = chosen.filter((st) => !st.approved);
   const earlyHold = target.moves.filter(
@@ -425,6 +432,11 @@ export function lineStockHoldSentence(
 ): string {
   const label = (id: string) =>
     target.moves.find((m) => m.id === id)?.label ?? id;
-  const release = (hold.releaseOn ?? []).map(label);
-  return `Stock for the open lines is held at ${hold.on.map(label).join(', ')}, and nobody else can use it. It is released on ${[...release, 'a move back to the start'].join(', ')}, and a slip takes what it holds.`;
+  const release = [
+    ...new Set([
+      ...(hold.releaseOn ?? []),
+      ...target.moves.filter((m) => m.ends).map((m) => m.id),
+    ]),
+  ].map(label);
+  return `Stock for the open lines is held at ${hold.on.map(label).join(', ')}, and nobody else can use it. It is released on ${[...release, 'a move back to the start'].join(', ')}, and a confirmed slip takes what it holds; until then the stock stays held. A move out of a released step back into a holding one (a Reopen) holds again, and is refused in plain words when the stock is now short. What is put back while the record still holds is held for it again.${target.approval ? ' A declined approval releases a hold placed before it.' : ''}`;
 }

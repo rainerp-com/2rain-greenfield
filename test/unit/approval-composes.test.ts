@@ -365,11 +365,19 @@ test('defect 1 scenario C: a later change that opens a way around the approval, 
 });
 
 test('hold moves run after the approval unless allowed by name', () => {
+  // Requested leads on (to Rejected): a state with no way out is a release
+  // state, where no move may hold (CUSTOM-RESERVATION-SOURCE-1 ruling).
   const submit = {
     kind: 'extendLifecycle',
     entity: ent('repair_order'),
-    states: [{ label: 'Requested', role: 'inProgress' }],
-    transitions: [{ label: 'Submit', from: 'Open', to: 'Requested' }],
+    states: [
+      { label: 'Requested', role: 'inProgress' },
+      { label: 'Rejected', role: 'blocked' },
+    ],
+    transitions: [
+      { label: 'Submit', from: 'Open', to: 'Requested' },
+      { label: 'Reject', from: 'Requested', to: 'Rejected' },
+    ],
   };
   const chain = [hostChange(), submit, APPROVE];
   const holdOnSubmit = { ...TAKE_IN, hold: { on: [move('submit')] } };
@@ -419,17 +427,20 @@ test('hold moves run after the approval unless allowed by name', () => {
   );
 });
 
-test('defect 3: with a hold and take steps, every move out of them that does not hold releases it', () => {
+test('rulings (d) and (a): only a move into a step the record can only go back from releases; a move between two steps that lead on keeps the hold; a Resubmit holds again', () => {
   const extend = {
     kind: 'extendLifecycle',
     entity: ent('repair_order'),
     states: [
       { label: 'Requested', role: 'inProgress' },
+      { label: 'Under review', role: 'inProgress' },
       { label: 'Rejected', role: 'blocked' },
     ],
     transitions: [
       { label: 'Submit', from: 'Open', to: 'Requested' },
-      { label: 'Reject', from: 'Requested', to: 'Rejected' },
+      { label: 'Review', from: 'Requested', to: 'Under review' },
+      { label: 'Reject', from: 'Under review', to: 'Rejected' },
+      { label: 'Resubmit', from: 'Rejected', to: 'Requested' },
     ],
   };
   const a = applied([
@@ -446,27 +457,97 @@ test('defect 3: with a hold and take steps, every move out of them that does not
     ),
   ]);
   const host = takeOf(a).lineStock.host;
-  // Submit holds and ends outside the take steps; Reject, Cancel and
-  // Invoice are leave moves that do not hold, so the runtime releases on
-  // them in their own transaction (line-stock-hold.ts roleOf; proven on
-  // PostgreSQL in approval-composes, "a rejected record releases").
+  // Review (Requested -> Under review, both before the approval and both
+  // leading on) is not a release: the hold placed at Submit reaches the
+  // record's take step. Reject (into Rejected, whose only way out goes
+  // back), Cancel and Invoice (no way out) release. Resubmit, out of
+  // Rejected back into a holding step, holds again (ruling a).
   assert.deepEqual(host.hold, {
     placeMoves: [move('submit')],
-    releaseMoves: [],
+    releaseMoves: [move('cancel'), move('invoice'), move('reject')].sort(),
+    reholdMoves: [move('resubmit')],
+    holdingStates: [state('requested'), state('under_review')].sort(),
   });
-  assert.deepEqual(
-    (host.takeIn as Row).leaveMoves,
-    [move('cancel'), move('invoice'), move('reject'), move('submit')].sort(),
+  assert.ok(
+    !(host.hold as { releaseMoves: string[] }).releaseMoves.includes(
+      move('review'),
+    ),
   );
   assert.equal(
     lineStockDeclarationProblem(a, guardableMachineIds(a as never)),
     null,
   );
+  // A drifted derived list fails the declaration check.
+  for (const drift of [
+    (h: Row) => {
+      h.reholdMoves = [];
+    },
+    (h: Row) => {
+      h.holdingStates = [state('requested')];
+    },
+    (h: Row) => {
+      h.releaseMoves = [move('cancel'), move('invoice')];
+    },
+  ]) {
+    const copy = structuredClone(a);
+    drift(takeOf(copy).lineStock.host.hold as Row);
+    assert.equal(
+      lineStockDeclarationProblem(copy, guardableMachineIds(copy as never))
+        ?.reason,
+      'lineStock.hold',
+    );
+  }
   // The sentence tells the owner.
   const [target] = lineStockTargets(applied([hostChange(), extend, APPROVE]));
   assert.match(
     lineStockTakeInSentence(target!, [PARTS_USED, DONE], [move('submit')]),
-    /A move out of those steps that does not hold releases the hold\. Stock can be held before approval on move Submit\./u,
+    /a move between two steps that both lead on keeps it\. Stock can be held before approval on move Submit\./u,
+  );
+  // Review is offered as a hold move; Reject is not (it releases).
+  assert.deepEqual(
+    target!.moves
+      .filter((m) => m.ends)
+      .map((m) => m.id)
+      .sort(),
+    [move('cancel'), move('invoice'), move('reject')].sort(),
+  );
+  assert.doesNotMatch(
+    lineStockTakeInChoices(target!),
+    new RegExp(`hold_early:${move('reject').replaceAll('.', '\\.')}`, 'u'),
+  );
+});
+
+test('ruling (a): Cancel releases whether or not its state has a Reopen, and the Reopen holds again', () => {
+  const reopen = {
+    kind: 'extendLifecycle',
+    entity: ent('repair_order'),
+    states: [],
+    transitions: [{ label: 'Restart', from: 'Cancelled', to: 'Parts used' }],
+  };
+  const a = applied([
+    hostChange(),
+    reopen,
+    lineStockMember({ noun: 'parts' }, { hold: { on: [move('parts_used')] } }),
+  ]);
+  const hold = takeOf(a).lineStock.host.hold as Row;
+  assert.deepEqual(hold.releaseMoves, [move('cancel'), move('invoice')].sort());
+  assert.deepEqual(hold.reholdMoves, [move('restart')]);
+  assert.equal(
+    lineStockDeclarationProblem(a, guardableMachineIds(a as never)),
+    null,
+  );
+  // A later lifecycle change that moves the release states fails compile
+  // with lineStock.hold until line stock is declared again.
+  assert.match(
+    compiled([
+      hostChange(),
+      lineStockMember(
+        { noun: 'parts' },
+        { hold: { on: [move('parts_used')] } },
+      ),
+      reopen,
+    ]),
+    /lineStock\.hold/u,
   );
 });
 

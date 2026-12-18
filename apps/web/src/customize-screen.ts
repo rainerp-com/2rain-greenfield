@@ -4297,10 +4297,12 @@ function lineStockHoldChoices(t: LineStockTarget): string {
   if (!t.moves.length) return '';
   const box = (name: string, id: string, label: string) =>
     `<label><input type="checkbox" name="${name}:${escapeHtml(id)}" value="1"> ${escapeHtml(label)}</label>`;
-  return `<fieldset><legend>Hold stock for open lines (optional)</legend><p>Held stock is kept for this record and nobody else can use it. A move back to the start always releases it, and a slip takes what it holds.</p>${t.moves
-    .filter((m) => !m.toStart)
+  const ending = t.moves.filter((m) => m.ends).map((m) => m.label);
+  return `<fieldset><legend>Hold stock for open lines (optional)</legend><p>Held stock is kept for this record and nobody else can use it until a confirmed slip takes it. A move back to the start${ending.length ? ` and ${ending.join(', ')} (into a step the record can only go back from or not leave)` : ''} always release it. A declined approval releases a hold placed before it, a Reopen holds again, and what is put back while the record still holds is held for it again.</p>${t.moves
+    .filter((m) => !m.toStart && !m.ends)
     .map((m) => box('hold_on', m.id, `Hold at ${m.label}`))
     .join('')}${t.moves
+    .filter((m) => !m.ends)
     .map((m) => box('hold_release', m.id, `Release at ${m.label}`))
     .join('')}</fieldset>`;
 }
@@ -4338,7 +4340,7 @@ export function lineStockTakeInChoices(t: LineStockTarget): string {
         ),
       ),
     ...t.moves
-      .filter((m) => !m.toStart && !m.approved)
+      .filter((m) => !m.toStart && !m.ends && !m.approved)
       .map((m) =>
         box(
           'hold_early',

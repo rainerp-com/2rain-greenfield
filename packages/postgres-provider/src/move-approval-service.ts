@@ -13,6 +13,7 @@
  * operations with a trust receipt and a worklist read model; the HTTP
  * boundary repeating case 4's byte comparison.
  */
+import { releaseLineStockHoldsOnDecline } from './line-stock-hold.js';
 import type pg from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import { SurfaceDocumentEditorSchema } from '@north-star/canonical-model';
@@ -1063,7 +1064,26 @@ export class PostgresMoveApprovalService {
           narrowing.excluded,
         ],
       );
-      return outcome.rows[0]!.outcome;
+      const decided = outcome.rows[0]!.outcome;
+      // APPROVAL-COMPOSES-1 (ruling c): a declined move releases the stock
+      // the record held before the approval, in this same transaction,
+      // under the record's row lock taken above. Nobody presses Reject.
+      if (
+        decided === 'decided' &&
+        input.decision === 'DECLINED' &&
+        target.kind === 'move' &&
+        record.company !== null
+      )
+        await releaseLineStockHoldsOnDecline(
+          client,
+          storage,
+          view.projections.operation.payload,
+          context,
+          entity.entityId,
+          record.company,
+          input.recordId,
+        );
+      return decided;
     };
     return this.#begin(
       view,

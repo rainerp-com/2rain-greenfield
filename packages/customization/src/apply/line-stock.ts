@@ -16,7 +16,10 @@ import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
 import {
   lineStockApprovalGate,
+  lineStockEndingMoves,
+  lineStockHoldingStates,
   lineStockLeaveMoves,
+  lineStockReholdMoves,
 } from '../../../canonical-model/src/line-stock.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
@@ -112,7 +115,7 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
   holdLifecycle:
     'Give this record type a lifecycle first; stock is held when the record moves.',
   holdMoves:
-    'Choose moves of this record type for holding and releasing stock. A move cannot do both, and a move back to the start always releases.',
+    'Choose moves of this record type for holding and releasing stock. A move cannot do both; a move back to the start and a move that ends the record always release.',
   tooManyActions: (record: string) =>
     `The ${record} page already shows the most actions it can; taking stock needs one more.`,
 });
@@ -275,10 +278,14 @@ export function declareLineStock(
     const moves = recordMoves(authored, machine);
     const releaseOn = patch.hold.releaseOn ?? [];
     const all = [...patch.hold.on, ...releaseOn];
+    const ending = lineStockEndingMoves(machine, list(authored, 'operations'));
     if (
       new Set(all).size !== all.length ||
       all.some((m) => !moves.has(m)) ||
-      patch.hold.on.some((m) => moves.get(m) === targetOf(machine.initialState))
+      patch.hold.on.some(
+        (m) =>
+          moves.get(m) === targetOf(machine.initialState) || ending.includes(m),
+      )
     )
       return invalid(LINE_STOCK_SENTENCES.holdMoves);
   }
@@ -822,12 +829,7 @@ function mint(
         location: { on: patch.location.on, relation: patch.location.link },
         reopenMoves: reopenMoves(work, patch.recordType),
         ...takeInBinding(work, patch),
-        ...(patch.hold && {
-          hold: {
-            placeMoves: [...patch.hold.on],
-            releaseMoves: [...(patch.hold.releaseOn ?? [])],
-          },
-        }),
+        ...(patch.hold && holdBinding(work, patch.recordType, patch.hold)),
         ...beforeApprovalBinding(work, patch),
       },
       slip: {
@@ -1021,6 +1023,43 @@ function recordMoves(work: Readonly<Json>, machine: Json): Map<string, string> {
       moves.set(String(o.operationId), to);
   }
   return moves;
+}
+
+/**
+ * CUSTOM-RESERVATION-SOURCE-1: the hold block. Every move into a release
+ * state releases too (owner ruling); APPROVAL-COMPOSES-1 (rulings a, b):
+ * the Reopen moves that hold again and the states in which the record
+ * holds, derived from the same lifecycle compile re-derives them from.
+ */
+function holdBinding(
+  work: Json,
+  recordType: string,
+  hold: NonNullable<DeclareLineStock['hold']>,
+) {
+  const machine = list(work, 'stateMachines').find(
+    (m) => targetOf(m.entity) === recordType && m.lifecycle !== 'retired',
+  );
+  const operations = list(work, 'operations');
+  const releaseMoves = [
+    ...new Set([
+      ...(hold.releaseOn ?? []),
+      ...lineStockEndingMoves(machine, operations),
+    ]),
+  ];
+  const reholdMoves = lineStockReholdMoves(
+    machine,
+    operations,
+    hold.on,
+    releaseMoves,
+  );
+  return {
+    hold: {
+      placeMoves: [...hold.on],
+      releaseMoves,
+      ...(reholdMoves.length && { reholdMoves }),
+      holdingStates: lineStockHoldingStates(machine, operations, hold.on),
+    },
+  };
 }
 
 /** APPROVAL-COMPOSES-1: the take states and every move out of them. */
