@@ -32,6 +32,7 @@ import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { companyRevision } from '../helpers/staff-books-start.js';
 import {
   grantStockSetupForTest,
+  nameStockSetupForDemoManager,
   storedStockSetup,
   STOCK_SETUP_GRANT,
 } from '../helpers/stock-setup-fixture.js';
@@ -67,9 +68,10 @@ function stockSetupCommands(w: World, actor = w.manager) {
       }),
     );
   };
+  // The same signed-in actor prepares and sends (review BLOCKING 2).
   const send = (command: SemanticOperationRequestEnvelope) =>
     w.runtime.entry
-      .run(w.manager, (view) =>
+      .run(actor, (view) =>
         w.runtime.operationGateway.invoke(
           view,
           command,
@@ -187,6 +189,7 @@ async function attestDirect(
   w: World,
   principal: string,
   args: Record<string, string>,
+  human: string = principal,
 ) {
   if (!principal) throw new Error('no principal');
   const { pool } = w;
@@ -212,7 +215,7 @@ async function attestDirect(
   await pool.query(
     `INSERT INTO platform.ledger_approval_grants (tenant_id, environment_id, grant_id, capability_id,
        principal_id, human_id, release_id, fence, operation_id, request_key, input, channel)
-     VALUES ($1,$2,$3,'northstar.ledger:capability.ledger_stock_setup',$4,$4,$5,$6,$7,$8,$9,'UI')`,
+     VALUES ($1,$2,$3,'northstar.ledger:capability.ledger_stock_setup',$4,$10,$5,$6,$7,$8,$9,'UI')`,
     [
       w.scope.t,
       w.scope.e,
@@ -223,6 +226,7 @@ async function attestDirect(
       STOCK_SETUP,
       key,
       JSON.stringify(input),
+      human,
     ],
   );
   return [
@@ -242,6 +246,7 @@ async function asRuntimeValue<T>(
   w: World,
   principal: string,
   work: (client: PoolClient) => Promise<T>,
+  issuance?: string,
 ): Promise<{ value: T } | { refused: string }> {
   const client = await w.pool.connect();
   try {
@@ -251,6 +256,11 @@ async function asRuntimeValue<T>(
       "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
       [w.scope.t, w.scope.e, principal],
     );
+    if (issuance)
+      await client.query(
+        "SELECT set_config('north_star.ai_issuance_id',$1,true)",
+        [issuance],
+      );
     return { value: await work(client) };
   } catch (error) {
     return { refused: String((error as Error).message) };
@@ -265,8 +275,9 @@ async function asRuntime(
   w: World,
   principal: string,
   work: (client: PoolClient) => Promise<unknown>,
+  issuance?: string,
 ) {
-  const result = await asRuntimeValue(w, principal, work);
+  const result = await asRuntimeValue(w, principal, work, issuance);
   return 'refused' in result ? result.refused : 'admitted';
 }
 
@@ -417,6 +428,53 @@ async function activeRelease(pool: Pool) {
   ).rows[0]!.release;
 }
 
+/**
+ * Owner ruling 2026-12-18, through the real published-role path: a fresh
+ * principal holding, for COMPANY, exactly the grants the published role
+ * catalog derives for `selection` from the verified design
+ * (`staff_selected_grants`, the function `staff_role_catalog` uses). For
+ * "all" the catalog's own Admin row must carry the same grants.
+ */
+async function publishedRoleHolder(w: World, selection: 'all' | string[]) {
+  const { pool } = w;
+  const { rows } = await pool.query<{ grants: [string, string][] }>(
+    `SELECT north_star_internal.staff_selected_grants(app.definition,$3::jsonb,false) AS grants
+       FROM north_star_internal.staff_verified_app($1,$2) app`,
+    [w.scope.t, w.scope.e, JSON.stringify(selection)],
+  );
+  assert.equal(rows.length, 1, 'no verified design to derive roles from');
+  const grants = rows[0]!.grants;
+  if (selection === 'all') {
+    const admin = await pool.query<{ grants: [string, string][] }>(
+      `SELECT grants FROM north_star_internal.staff_role_catalog($1,$2) WHERE role_key='admin'`,
+      [w.scope.t, w.scope.e],
+    );
+    assert.equal(admin.rows.length, 1, 'the shipped design has no Admin role');
+    assert.ok(
+      grants.every(([permission]) =>
+        admin.rows[0]!.grants.some(([held]) => held === permission),
+      ),
+      'the Admin catalog row differs from the "all" selection',
+    );
+  }
+  const principal = randomUUID();
+  const role = randomUUID();
+  await pool.query(
+    'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
+    [w.scope.t, w.scope.e, role, 'test-published-' + role.slice(0, 8)],
+  );
+  for (const [permission, resource] of grants)
+    await pool.query(
+      'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,$5)',
+      [w.scope.t, w.scope.e, role, permission, resource],
+    );
+  await pool.query(
+    'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
+    [w.scope.t, w.scope.e, principal, role, COMPANY],
+  );
+  return { principal, permissions: grants.map(([permission]) => permission) };
+}
+
 const APPLY =
   'SELECT platform.ledger_apply_stock_setup($1,$2,$3,$4,$5,$6,$7,$8)';
 const BOOKS_CONFIGURE = 'northstar.ledger:permission.books_configure';
@@ -434,6 +492,12 @@ test(
         const principal = await w.runtime.entry.run(w.manager, (view) =>
           Promise.resolve(view.principalId),
         );
+        // Neither demo role holds stock setup implicitly (owner ruling).
+        assert.ok(
+          !(await holds(pool, realm, principal, STOCK_SETUP_GRANT[0])),
+          'the demo manager received stock setup without naming it',
+        );
+        await nameStockSetupForDemoManager(pool, realm, principal);
         // The fixture starts the books and adds 1200 (inventory) and 2100
         // (clearing); it neither enrols nor enables.
         const books = await actualReceiptBooks(pool, w.scope, undefined, true);
@@ -486,10 +550,14 @@ test(
           'the full role received the stock setup permission without including it',
         );
         const buyerRun = await stockSetupCommands(w, BUYER).run(chosen);
-        assert.notEqual(
+        console.log('BUYERRUN', buyerRun.text);
+        // The buyer both prepares and sends: the gateway refuses it for its
+        // own missing app permission, by name.
+        assert.match(
           buyerRun.text,
-          'succeeded',
-          'a books_configure role without the stock setup permission set up stock accounting',
+          /^current policy denied operation northstar\.app:operation\.bookkeeping_stock_setup .*SEMANTIC_OPERATION_POLICY_DENIED$/u,
+          'a books_configure role without the stock setup permission was not refused by the gateway for it: ' +
+            buyerRun.text,
         );
         const buyerDirect = await asRuntime(w, buyer, async (client) =>
           client.query(APPLY, await attestDirect(w, buyer, chosen)),
@@ -499,6 +567,53 @@ test(
           /ledger\.unavailable/u,
           'the stock setup wrapper admitted a books_configure-only holder (the full role): ' +
             buyerDirect,
+        );
+        assert.deepEqual(await storedStockSetup(pool, realm, COMPANY), nothing);
+
+        // Owner ruling 2026-12-18: a published role with "all" (Admin) and
+        // one listing every other bookkeeping permission hold neither stock
+        // setup permission and are refused by the ledger; a published role
+        // that names it is admitted (rolled back).
+        const bookkeeping = (
+          await pool.query<{ id: string }>(
+            `SELECT permission->>'permissionId' AS id
+               FROM north_star_internal.staff_verified_app($1,$2) app,
+                    jsonb_array_elements(app.definition->'permissions') permission
+              WHERE permission->>'permissionId' LIKE 'northstar.app:permission.bookkeeping_%'
+                AND permission->>'lifecycle'='active'`,
+            [w.scope.t, w.scope.e],
+          )
+        ).rows.map((r) => r.id);
+        const APP_STOCK = 'northstar.app:permission.bookkeeping_stock_setup';
+        assert.ok(bookkeeping.includes(APP_STOCK));
+        for (const [selection, label] of [
+          ['all', 'an all-permissions role'],
+          [bookkeeping.filter((id) => id !== APP_STOCK), 'a bookkeeping role'],
+        ] as const) {
+          const holder = await publishedRoleHolder(w, selection);
+          assert.ok(holder.permissions.includes(BOOKS_CONFIGURE));
+          const refused = await asRuntime(w, holder.principal, async (client) =>
+            client.query(
+              APPLY,
+              await attestDirect(w, holder.principal, chosen),
+            ),
+          );
+          assert.match(
+            refused,
+            /ledger\.unavailable/u,
+            label + ' set up stock accounting without naming it: ' + refused,
+          );
+        }
+        const naming = await publishedRoleHolder(w, [APP_STOCK]);
+        assert.equal(
+          await asRuntime(w, naming.principal, async (client) =>
+            client.query(
+              APPLY,
+              await attestDirect(w, naming.principal, chosen),
+            ),
+          ),
+          'admitted',
+          'a published role naming stock setup was refused',
         );
         assert.deepEqual(await storedStockSetup(pool, realm, COMPANY), nothing);
 
@@ -597,6 +712,34 @@ test(
           /stockSetup\.personOnly/u,
           'an AI employee was not refused outright: ' + aiDirect,
         );
+        // The harm case: an AI employee with a live issuance in this company,
+        // opened by the person who holds stock setup, confirming as that
+        // person. ledger_may admits it (the person's grant and its own); only
+        // the outright refusal keeps a permanent choice a person's.
+        const issuance = (
+          await pool.query<{ id: string }>(
+            `INSERT INTO platform.ai_employee_issuances(tenant_id,environment_id,principal_id,human_id,company_id)
+             VALUES ($1,$2,$3,$4,$5) RETURNING issuance_id::text AS id`,
+            [realm.tenantId, realm.environmentId, ai, principal, COMPANY],
+          )
+        ).rows[0]!.id;
+        const aiIssued = await asRuntime(
+          w,
+          ai,
+          async (client) =>
+            client.query(APPLY, await attestDirect(w, ai, chosen, principal)),
+          issuance,
+        );
+        assert.match(
+          aiIssued,
+          /stockSetup\.personOnly/u,
+          'an AI employee under a live issuance set up stock accounting: ' +
+            aiIssued,
+        );
+        await pool.query(
+          'UPDATE platform.ai_employee_issuances SET ended_at=clock_timestamp() WHERE issuance_id=$1',
+          [issuance],
+        );
         const aiRead = await asRuntime(w, ai, (client) =>
           client.query('SELECT platform.ledger_stock_setup_read($1,$2,$3)', [
             pointer.release,
@@ -643,6 +786,40 @@ test(
           'the wrapper did not refuse a wrong account kind by name: ' +
             wrongKind,
         );
+        // The last line under the wrapper: the enrolment it calls refuses a
+        // swapped pair (clearing as inventory) and stores nothing (rolled back).
+        const enrolled = await (async () => {
+          const client = await pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query(
+              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+              [realm.tenantId, realm.environmentId],
+            );
+            await client.query(
+              'SELECT north_star_internal.stock_enrol_company($1,$2,$3)',
+              [COMPANY, clearing.id, inventory.id],
+            );
+            return (
+              await client.query(
+                'SELECT FROM platform.stock_accounting_companies WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)',
+                [realm.tenantId, realm.environmentId, COMPANY],
+              )
+            ).rowCount === 1
+              ? 'stored'
+              : 'not stored';
+          } catch (error) {
+            return String((error as Error).message);
+          } finally {
+            await client.query('ROLLBACK').catch(() => undefined);
+            client.release();
+          }
+        })();
+        assert.equal(
+          enrolled,
+          'stockAccounting.unavailable',
+          'a wrong-kind account was enrolled for stock accounting: ' + enrolled,
+        );
 
         // A cost of sales account named with a receipt action is reviewed
         // and refused, never designated unreviewed.
@@ -671,6 +848,23 @@ test(
           'refused' in costReview &&
             /stockSetup\.notNeeded/u.test(costReview.refused),
           JSON.stringify(costReview),
+        );
+        // The wrapper itself refuses it too, for a caller that skips the
+        // review: no permanent cost of sales account for a receipt.
+        const costDirect = await asRuntime(w, principal, async (client) =>
+          client.query(
+            APPLY,
+            await attestDirect(w, principal, {
+              ...chosen,
+              costOfSalesAccount: await tokenFor(w, '5000'),
+            }),
+          ),
+        );
+        assert.match(
+          costDirect,
+          /stockSetup\.costNotUsed/u,
+          'the wrapper designated a cost of sales account for a receipt without the review: ' +
+            costDirect,
         );
         const unconfirmed = await run({ ...chosen, permanent: '' });
         assert.match(
@@ -856,6 +1050,20 @@ test(
           { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
           'the old release’s route carried forward to the new design',
         );
+        // The harm case for a second pair: on the new release the action has
+        // no route yet, so without the wrapper's refusal a confirmation that
+        // named another inventory account would enable the action, posting
+        // to the stored pair it never named (the apply is called directly;
+        // the test rolls it back).
+        const steerNew = await asRuntime(w, principal, async (client) =>
+          client.query(APPLY, await attestDirect(w, principal, otherPair)),
+        );
+        assert.match(
+          steerNew,
+          /stockSetup\.alreadyChosen: the inventory and clearing accounts are already set/u,
+          'a second, different pair enabled an action under accounts it does not post to: ' +
+            steerNew,
+        );
         const reconfirmed = await reviewStep(w, principal, typed);
         if (!('args' in reconfirmed)) assert.fail(JSON.stringify(reconfirmed));
         assert.deepEqual(
@@ -896,6 +1104,12 @@ test(
         const principal = await w.runtime.entry.run(w.manager, (view) =>
           Promise.resolve(view.principalId),
         );
+        // Neither demo role holds stock setup implicitly (owner ruling).
+        assert.ok(
+          !(await holds(pool, realm, principal, STOCK_SETUP_GRANT[0])),
+          'the demo manager received stock setup without naming it',
+        );
+        await nameStockSetupForDemoManager(pool, realm, principal);
         await actualReceiptBooks(pool, w.scope, undefined, true);
         // Unenrolled, the priced receipt records stock without a journal.
         const source = await pricedReceipt(w, '5');

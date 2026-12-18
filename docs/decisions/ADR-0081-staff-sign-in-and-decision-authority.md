@@ -390,31 +390,45 @@ refusal as the actual application roles.
 4. Durable drafts and task recovery across restart and two serving instances.
 5. Contact enrollment and scoped upload, view and signing links after DOCS-1.
 
-## Amendment 2026-12-18 — the install step seats the owner (proposed, owner approval pending)
+## Amendment 2026-12-18 — the install step seats the owner (accepted)
 
-**Status: proposed, owner approval pending (packet OWNER-SEAT-1). Nothing below is accepted
-until the owner approves the ruling; the packet merges only after that approval.**
+**Status: accepted. The owner approved the ruling on 2026-12-18 (packet OWNER-SEAT-1, which
+also carries STOCK-ACCOUNT-SETUP-1).**
 
 The attended installation step that provisions the first owner (above, "Provision the first
 tenant owner") also seats them, in the same transaction. "No operator" begins after it.
 
 - **Working permissions come from the seat, never from a self-assignment.** The owner holds every
-  active permission the company's currently verified published design declares, the three
-  runtime boundaries, and the engine grants those permissions' operations and read models need.
-  The seat is re-synced, add-only, whenever a newer design finishes verification. A revoked seat
-  row stays revoked. The refusal of self-assignment (0118 `staff_membership_authority`) and of
+  active permission the company's currently verified published design declares, each named one
+  by one (so explicit-only permissions are included), the three runtime boundaries, the engine
+  grants those permissions' operations and read models need, the Customize author grant and
+  books configuration. The seat is re-synced, **add-only**, whenever a newer design finishes
+  verification: a revoked seat row stays revoked, and a permission a later design retires stays
+  on the seat. The refusal of self-assignment (0118 `staff_membership_authority`) and of
   self-elevation (Staff administration, above) are unchanged.
 - **The licence to assign roles** (release approver eligibility, which a staff owner needs to
   grant a company role) is recorded by the same install step, once. A second bootstrap, raced
-  or not, is still refused.
-- **The owner names a reviewer** with a fresh passkey decision of kind `reviewer`
-  (`appoint` or `remove`). The consume step writes the subject's eligibility. The owner can never
-  name themself, an automation principal or an AI employee. Approving one's own design stays
-  impossible (0092 maker check, release approval maker-checker).
+  or not, is still refused. The owner therefore also passes the eligibility half of platform
+  release approval, design approval, workflow retry and cancel, and workflow approval steps
+  (the owner holds every installed permission, price-list override permissions included).
+- **The owner names a design reviewer** with a fresh passkey decision of kind `reviewer`
+  (`appoint` or `remove`). The consume step writes the subject's eligibility, marked by the
+  decision's proof as **design review only**: such a reviewer may approve a customization another
+  person drafted, and is refused platform release approval (`release` decisions and any release
+  approval of a preparation without customization patches) and workflow retry and cancel
+  (`retry` decisions and `workflow_apply_remedy`). The decision's terms say so in plain words.
+  The owner can never name themself, an automation principal or an AI employee. Approving one's
+  own design stays impossible (0092 maker check, release approval maker-checker).
 - **Published roles carry their engine grants.** The staff role catalog adds, for each selected
   permission, the registered capability's engine grants (the SQL mirror of
   `capabilityEngineGrants`), so an assigned bookkeeping role can start the books.
+- **Explicit-only permissions.** A capability may be explicit-only (today: setting up stock
+  accounting, a permanent choice). No role receives it implicitly: a role's `"all"` (the
+  published Admin, either local-demo role, any owner-published role) skips the app permission of
+  every operation whose effect is that capability, and so its engine grant. Only a role whose
+  permission list names it, or the owner seat, holds it.
 
 Rejected: dropping the self-assign refusal; a reviewer flag on published roles (it would change
 the canonical language); granting at company creation. Everything stays inside one tenant and
-environment; an owner of one tenant holds no row or eligibility in another.
+environment; an owner of one tenant holds no row or eligibility in another (eligibility itself is
+per tenant: the owner of a second environment of the same tenant is a tenant-wide approver).

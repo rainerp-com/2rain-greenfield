@@ -1215,9 +1215,11 @@ export async function provisionLocalDemoReleaseAuthorization(
     ...TAX_CATALOG_BINDINGS,
   ];
   const roles = localDemoRoleBindings(bindings);
-  // STOCK-ACCOUNT-SETUP-1: a permission whose capability is explicit-role-
-  // only (a permanent choice) is the owner's: the manager keeps it, the full
-  // role, granted every binding at once, does not receive it.
+  // STOCK-ACCOUNT-SETUP-1 and owner ruling 2026-12-18: a permission whose
+  // capability is explicit-role-only (a permanent choice) is granted to no
+  // role implicitly. Both local-demo roles are granted every binding at once,
+  // so neither receives it; a test that needs a holder names it on a role of
+  // its own. The published-role rule is `staff_selected_grants` (0184).
   const explicitIds = new Set(
     capabilityFactories
       .filter((factory) => factory.explicitRoleOnly)
@@ -1243,7 +1245,11 @@ export async function provisionLocalDemoReleaseAuthorization(
   await provisionLocalDemoAuthorization(
     adminPool,
     identities.manager,
-    withEngineGrants(roles['local-demo-manager']),
+    withEngineGrants(
+      roles['local-demo-manager'].filter(
+        (binding) => !explicitOnly.has(binding.permissionId),
+      ),
+    ),
     'local-demo-manager',
   );
 }
@@ -1252,7 +1258,7 @@ export async function provisionLocalDemoReleaseAuthorization(
  * The release bindings each local-demo role is granted (before engine grants).
  * The full role holds every binding but AI employee management, the address connector, template
  * publishing and purchase-order approval; the manager holds every binding.
- * `provisionLocalDemoReleaseAuthorization` also withholds from the full role
+ * `provisionLocalDemoReleaseAuthorization` also withholds from both roles
  * every permission whose capability is `explicitRoleOnly`.
  * Exported so the grant sets can be compared without PostgreSQL (RB-3a D3).
  */

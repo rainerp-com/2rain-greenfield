@@ -56,7 +56,6 @@ export async function storePostedReceipt(
     { t: f.realm.tenantId, e: f.realm.environmentId },
     selected,
     !!owner,
-    f.debts,
   );
   // The owner, not a database operator, chooses the accounts and enables
   // the receipt (STOCK-ACCOUNT-SETUP-1).

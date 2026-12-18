@@ -85,10 +85,13 @@ export interface PostgresCapabilityOperationExecutorFactory {
    */
   readonly engineGrants?: readonly CurrentPolicyPermissionBinding[];
   /**
-   * A role holds the permission of an operation whose effect is this
-   * capability only when it names that permission itself: a role granted
-   * every release binding at once (the local demo's full role) does not
-   * receive it. For a permanent choice that is the owner's.
+   * Owner ruling 2026-12-18: no role receives the permission of an operation
+   * whose effect is this capability implicitly. A published role's "all"
+   * skips it (`staff_selected_grants`, 0184, reading the `explicit_only`
+   * column of `platform.capability_engine_grants`, mirrored in
+   * CAPABILITY_ENGINE_GRANTS and `staffRoleGrants`); neither local-demo role
+   * receives it. Only a role that names the permission, or the owner seat
+   * (which names every permission), holds it.
    */
   readonly explicitRoleOnly?: boolean;
   create(

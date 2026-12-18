@@ -25,7 +25,10 @@ import {
 } from '@north-star/compiler';
 
 import { hashBytes } from '../../compiler/src/hash.js';
-import { engineGrantsForDefinition } from '../../canonical-model/src/capability-engine-grants.js';
+import {
+  engineGrantsForDefinition,
+  explicitOnlyPermissions,
+} from '../../canonical-model/src/capability-engine-grants.js';
 
 import type { CompiledCustomization } from './candidate.js';
 
@@ -217,10 +220,15 @@ export function staffRoleGrants(
     pairs.set(`${pair[0]}\u0000${pair[1]}`, pair);
   RUNTIME_BOUNDARY_GRANTS.forEach(add);
   if (role.manageStaff) add(STAFF_MANAGE_GRANT);
+  // "all" never includes an explicit-only permission (owner ruling).
+  const explicit = listed
+    ? new Set<string>()
+    : explicitOnlyPermissions(definition);
   for (const permission of definition.permissions) {
     if (permission.lifecycle !== 'active') continue;
     const permissionId = String(permission.permissionId);
     if (listed && !listed.has(permissionId)) continue;
+    if (explicit.has(permissionId)) continue;
     add([permissionId, targetId(permission.resource)]);
   }
   // OWNER-SEAT-1: the engine grants those permissions' capabilities need.

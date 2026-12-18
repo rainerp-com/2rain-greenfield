@@ -315,6 +315,33 @@ test('a signed-in owner seated at install assigns the role that covers a publish
         });
         assert.equal(await holdsIssue(), 0);
 
+        // The licence is what lets a staff owner grant (0118:83-85). An owner
+        // WITHOUT eligibility cannot assign: disclosed fixture state withdraws
+        // it (an operator-written `false` event), the same session is refused,
+        // and a second fixture event restores it for the rest of the test.
+        const eligibility = (eligible: boolean) =>
+          pool.query(
+            'SELECT platform.set_release_approver_eligibility($1,$2,$3,$4,$5)',
+            [tenantId, owner, eligible, randomUUID(), randomUUID()],
+          );
+        await eligibility(false);
+        assert.deepEqual(
+          await call('/company-roles', { company: f.company }),
+          refused,
+          'the owner was offered company roles without grant authority',
+        );
+        assert.deepEqual(
+          await call('/review', {
+            kind: 'grant',
+            outcome: 'grant',
+            company: f.company,
+            targets: [subject, adminVersion],
+          }),
+          refused,
+          'the owner reviewed the Admin assignment without grant authority',
+        );
+        await eligibility(true);
+
         // The member signs in to the ERP with their own passkey. Their
         // eligibility is read through that issued session.
         await signIn(memberPage, f);

@@ -14,7 +14,7 @@
       "kills": [
         {
           "file": "test/postgres/staff-published-assignment.test.ts",
-          "name": "a signed-in owner without grant authority cannot assign the role that covers a published stock action",
+          "name": "a signed-in owner seated at install assigns the role that covers a published stock action, never to themself",
           "expected": "the owner was offered company roles without grant authority"
         }
       ]
@@ -31,7 +31,7 @@
       "kills": [
         {
           "file": "test/postgres/staff-published-assignment.test.ts",
-          "name": "a signed-in owner without grant authority cannot assign the role that covers a published stock action",
+          "name": "a signed-in owner seated at install assigns the role that covers a published stock action, never to themself",
           "expected": "the verified revocation left the company assignment"
         }
       ]

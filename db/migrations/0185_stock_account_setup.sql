@@ -85,6 +85,14 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
   PERFORM FROM platform.ledger_companies c
     WHERE (c.tenant_id, c.environment_id, c.company_id) = (tenant, environment, company) FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;
+  -- Hold the confirmed accounts against a concurrent re-code (ledger_put_account
+  -- takes them FOR UPDATE), in account order, before reading them below.
+  PERFORM FROM platform.ledger_accounts a
+    WHERE (a.tenant_id, a.environment_id, a.company_id) = (tenant, environment, company)
+      AND a.account_id IN (SELECT (north_star_internal.stock_setup_confirmed(token)->>'accountId')::uuid
+        FROM unnest(ARRAY[args->>'inventoryAccount', args->>'clearingAccount', nullif(args->>'costOfSalesAccount', '')]) token
+        WHERE token IS NOT NULL)
+    ORDER BY a.account_id FOR SHARE;
   -- Each account by the id the person confirmed, in this company, still with
   -- the code and name the review showed, and of exactly the slot's kind.
   FOR picked IN SELECT s.slot, s.kind, c.confirmed, a.account_id, a.account_code, a.label, a.active, a.kind_role_id
@@ -105,6 +113,13 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
     CASE picked.slot WHEN 'inventory' THEN asset := picked.account_id;
       WHEN 'clearing' THEN clearing := picked.account_id; ELSE cost := picked.account_id; END CASE; END LOOP;
   IF asset IS NULL OR clearing IS NULL THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  -- A cost of sales account only for an action that issues or returns stock
+  -- (the test stock_enable_document_books makes, 0169); never designated for
+  -- a receipt, even by a caller that skips the review in front of this.
+  IF cost IS NOT NULL AND NOT EXISTS (SELECT FROM jsonb_array_elements(
+      north_star_internal.inventory_stock_plan(tenant, environment, released)#>'{documentStock,operations}') v
+      WHERE v->>'operationId' = stock_action AND v#>>'{block,effect}' IN ('issue', 'return')) THEN
+    RAISE EXCEPTION 'stockSetup.costNotUsed: this action does not use a cost of sales account'; END IF;
   SELECT b.asset_account, b.clearing_account INTO prior_asset, prior_clearing FROM platform.stock_accounting_companies b
     WHERE (b.tenant_id, b.environment_id, b.company_id) = (tenant, environment, company);
   SELECT c.cost_account INTO prior_cost FROM platform.stock_cost_of_sales_accounts c
@@ -139,7 +154,7 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
     'revision', stored, 'changes', facts); END $$;
 
 -- The facts the stock-account review reads, for a person holding the same
--- permission on the verified release only: the company's stored setup rows
+-- permission on the active release (pointer and fence) only: the company's stored setup rows
 -- (with the code and name of each chosen account, so the review can show
 -- them), the release's operation catalog, and the active accounts of the
 -- three stock kinds only (inventory asset, accrued liability, cost of
@@ -216,3 +231,11 @@ REVOKE ALL ON FUNCTION platform.ledger_apply_stock_setup(uuid,uuid,bigint,text,u
   platform.ledger_stock_setup_read(uuid,bigint,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.ledger_apply_stock_setup(uuid,uuid,bigint,text,uuid,text,text,jsonb),
   platform.ledger_stock_setup_read(uuid,bigint,uuid) TO north_star_runtime;
+
+-- Owner ruling (2026-12-18): stock setup is granted to no role implicitly.
+-- The capability's engine grant is explicit-only (0184), so a published role
+-- with "all" (Admin) or one listing the other bookkeeping permissions holds
+-- neither the app permission nor `stock_setup`; a role that names the app
+-- permission and the owner seat (which names every permission) do.
+INSERT INTO platform.capability_engine_grants(capability_id,binding,permission_id,resource_id,explicit_only) VALUES
+  ('northstar.ledger:capability.ledger_stock_setup','','northstar.ledger:permission.stock_setup','northstar.ledger:capability.books',true);

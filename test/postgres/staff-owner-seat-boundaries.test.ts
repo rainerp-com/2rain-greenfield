@@ -180,6 +180,30 @@ test('the install step seats one owner per tenant; self-assignment, self-review,
       /decision requires a separate approver/u,
     );
 
+    // The consume step is the last line: a reviewer proof whose target is
+    // its own principal records nothing (called directly, as no path can).
+    const selfProof = {
+      tenant_id: a.tenantId,
+      environment_id: a.environmentId,
+      proof_id: randomUUID(),
+      principal_id: ownerA,
+      decision_kind: 'reviewer',
+      outcome: 'appoint',
+      target_ids: [ownerA],
+    };
+    await assert.rejects(
+      pool.query(
+        `SELECT north_star_internal.staff_consume_reviewer(
+           jsonb_populate_record(NULL::platform.staff_decision_proofs,$1::jsonb),$2::jsonb)`,
+        [
+          JSON.stringify(selfProof),
+          JSON.stringify({ targets: [{ staff: ownerA, reviewer: true }] }),
+        ],
+      ),
+      /decision target unavailable/u,
+      'a reviewer decision recorded its own decider',
+    );
+
     // An invited member holds nothing and can neither assign nor name.
     assert.deepEqual(await footprint(pool, a.tenantId, member), {
       memberships: 1,
@@ -202,6 +226,32 @@ test('the install step seats one owner per tenant; self-assignment, self-review,
     });
     assert.equal(await assign(b, ownerA, ownerB), false);
     assert.equal(await nameReviewer(b, ownerA, ownerB), false);
+
+    // The owner can still remove the flag from a deactivated person (LOW).
+    await pool.query(
+      'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
+      [a.tenantId, member, ownerA, randomUUID()],
+    );
+    await pool.query(
+      "UPDATE platform.staff_accounts SET status='inactive' WHERE principal_id=$1",
+      [member],
+    );
+    const removable = await pool.query<{ terms: unknown }>(
+      `SELECT north_star_internal.staff_reviewer_target($1,$2,$3,NULL,'reviewer','remove',$4) AS terms`,
+      [a.tenantId, a.environmentId, ownerA, member],
+    );
+    assert.ok(
+      removable.rows[0]!.terms,
+      'the reviewer flag cannot be removed from a deactivated person',
+    );
+    await pool.query(
+      'SELECT platform.set_release_approver_eligibility($1,$2,false,$3,$4)',
+      [a.tenantId, member, ownerA, randomUUID()],
+    );
+    await pool.query(
+      "UPDATE platform.staff_accounts SET status='active' WHERE principal_id=$1",
+      [member],
+    );
   });
 });
 
@@ -220,6 +270,7 @@ test('the engine grants table mirrors every executor factory and read registrati
           '',
           grant.permissionId,
           grant.resourceId,
+          String(factory.explicitRoleOnly === true),
         ]),
       ),
       ...reportReadRegistration.engineGrants.map((grant) => [
@@ -227,10 +278,11 @@ test('the engine grants table mirrors every executor factory and read registrati
         reportReadRegistration.binding,
         grant.permissionId,
         grant.resourceId,
+        'false',
       ]),
     ].sort((x, y) => x.join('\n').localeCompare(y.join('\n')));
     const { rows } = await pool.query<{ row: string[] }>(
-      `SELECT ARRAY[capability_id,binding,permission_id,resource_id] AS row
+      `SELECT ARRAY[capability_id,binding,permission_id,resource_id,explicit_only::text] AS row
          FROM platform.capability_engine_grants`,
     );
     assert.deepEqual(
@@ -245,6 +297,7 @@ test('the engine grants table mirrors every executor factory and read registrati
         grant.binding,
         grant.permissionId,
         grant.resourceId,
+        String(grant.explicitOnly),
       ]).sort((x, y) => x.join('\n').localeCompare(y.join('\n'))),
       expected,
       'the role guide mirror differs from the executor factories',
@@ -292,5 +345,56 @@ test('the engine grants table mirrors every executor factory and read registrati
         !(await grantsFor(selection)).includes(configure),
         'an engine grant without an active operation of the selection',
       );
+
+    // Owner ruling 2026-12-18: "all" never includes an explicit-only
+    // permission (stock setup) nor its engine grant; naming it does.
+    const stock = {
+      ...definition,
+      permissions: [
+        ...definition.permissions,
+        {
+          permissionId: 'northstar.app:permission.stock',
+          lifecycle: 'active',
+          resource: { targetId: 'northstar.app:entity.books' },
+        },
+      ],
+      operations: [
+        ...definition.operations,
+        {
+          operationId: 'northstar.app:operation.x_stock',
+          lifecycle: 'active',
+          permission: { targetId: 'northstar.app:permission.stock' },
+          effect: {
+            kind: 'registeredCapabilityEffect',
+            capability: {
+              targetId: 'northstar.ledger:capability.ledger_stock_setup',
+            },
+          },
+        },
+      ],
+    };
+    const stockGrantsFor = async (selection: unknown) =>
+      (
+        await pool.query<{ grants: [string, string][] }>(
+          'SELECT north_star_internal.staff_selected_grants($1::jsonb,$2::jsonb,false) AS grants',
+          [JSON.stringify(stock), JSON.stringify(selection)],
+        )
+      ).rows[0]!.grants.map(([permission]) => permission);
+    const all = await stockGrantsFor('all');
+    assert.ok(all.includes(configure), 'all lost an ordinary permission');
+    assert.ok(
+      !all.includes('northstar.app:permission.stock') &&
+        !all.includes('northstar.ledger:permission.stock_setup'),
+      'an all-permissions role received stock setup without naming it',
+    );
+    assert.deepEqual(
+      (await stockGrantsFor(['northstar.app:permission.stock'])).filter((p) =>
+        p.includes('stock'),
+      ),
+      [
+        'northstar.app:permission.stock',
+        'northstar.ledger:permission.stock_setup',
+      ],
+    );
   });
 });

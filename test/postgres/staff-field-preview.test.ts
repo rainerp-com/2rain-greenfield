@@ -27,6 +27,7 @@ import {
 } from '../helpers/staff-browser-fixture.js';
 import {
   grantPreview,
+  withoutSeatAuthor,
   previewPaths,
   staffPreviewSnapshot as snapshot,
 } from '../helpers/staff-builder-preview.js';
@@ -71,6 +72,7 @@ test('staff field preview requires a live environment author and a readable reco
   await withStaffBrowser(async (f) => {
     const { pool, realm } = f;
     const session = await ownerSession(f);
+    await withoutSeatAuthor(f);
     const visit = transport(f, session);
     const { record, builder } = previewPaths(f);
     const denied = async (path: string, reason: string) => {

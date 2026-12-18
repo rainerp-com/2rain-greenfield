@@ -3,11 +3,11 @@
   "packet": "FROM-BLANK-JOURNEYS-1",
   "entries": [
     {
-      "name": "purchase-hidden-author-grant",
-      "file": "test/helpers/staff-planning-session.ts",
-      "claim": "An operator grant the purchase journey relies on cannot be hidden from its scoreboard of debts.",
-      "original": "await operatorGrantsCustomizeAuthor(f.debts, () => grantPreview(f));",
-      "replacement": "await grantPreview(f);",
+      "name": "purchase-hidden-reviewer-eligibility",
+      "file": "test/helpers/staff-passkey-review.ts",
+      "claim": "An operator step the purchase journey relies on cannot be hidden from its scoreboard of debts. (Re-pointed by OWNER-SEAT-1: the Customize author grant it named is now the install seat's, so it guards the operator's reviewer eligibility instead.)",
+      "original": "await operatorMakesReviewerEligible(f.debts, async () => {",
+      "replacement": "await operatorMakesReviewerEligible(undefined, async () => {",
       "test": {
         "files": ["test/postgres/from-blank-purchase.test.ts"],
         "namePattern": "from a blank company"
@@ -21,11 +21,11 @@
       ]
     },
     {
-      "name": "sale-hidden-cost-of-sales",
-      "file": "test/helpers/builder-stock-books.ts",
-      "claim": "An operator stock account designation the sale journey relies on cannot be hidden from its scoreboard of debts.",
-      "original": "await operatorDesignatesCostOfSales(debts, db, COMPANY, expense);",
-      "replacement": "await operatorDesignatesCostOfSales(undefined, db, COMPANY, expense);",
+      "name": "sale-hidden-first-location",
+      "file": "test/helpers/staff-browser-fixture.ts",
+      "claim": "A fixture step the sale journey relies on cannot be hidden from its scoreboard of debts. (Re-pointed by OWNER-SEAT-1: the cost of sales designation it named is now the seated owner's stock setup, so it guards the seeded first location instead.)",
+      "original": "await fixtureSeedsFirstLocation(debts, async () => {",
+      "replacement": "await fixtureSeedsFirstLocation(undefined, async () => {",
       "test": {
         "files": ["test/postgres/from-blank-sale.test.ts"],
         "namePattern": "from a blank company"

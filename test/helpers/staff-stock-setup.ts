@@ -3,7 +3,6 @@ import type { Pool } from 'pg';
 import { stockActions } from '../../packages/postgres-provider/src/stock-setup-review.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { assertBooksTaskDone, staffBooksForm } from './staff-books-form.js';
-import { grantStockSetupForTest } from './stock-setup-fixture.js';
 
 export const STOCK_SETUP_ACTION =
   'northstar.app:action.bookkeeping_stock_setup';
@@ -64,16 +63,34 @@ const reviewedValues = (html: string) =>
  * by the plain name the task offers, names the stock accounts by code on the
  * company record page's "Set up stock accounting" task, sees each account's
  * code, name and kind on the review step, confirms, then sends the same
- * confirm form again and receives the same receipt. The owner's
- * `stock_setup` grant comes from the clearly named test fixture until the
- * owner-seat packet supplies it.
+ * confirm form again and receives the same receipt. The owner holds the
+ * app permission and `stock_setup` through the install seat (OWNER-SEAT-1,
+ * owner ruling 2): no fixture grants it.
  */
 export async function staffStockSetup(
   f: BrowserStaffFixture,
   handle: string,
   principal: string,
 ) {
-  await grantStockSetupForTest(f.pool, f.realm, principal, f.company);
+  for (const permission of [
+    'northstar.app:permission.bookkeeping_stock_setup',
+    'northstar.ledger:permission.stock_setup',
+  ])
+    assert.equal(
+      (
+        await f.pool.query(
+          `SELECT FROM platform.current_policy_memberships m
+             JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+             JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+            WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3) AND r.role_key='staff-owner'
+              AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+              AND g.permission_id=$4`,
+          [f.realm.tenantId, f.realm.environmentId, principal, permission],
+        )
+      ).rowCount,
+      1,
+      'the install seat did not give the owner ' + permission,
+    );
   const form = staffBooksForm(f, handle);
   return async (choice: {
     readonly operation: string;

@@ -5,11 +5,10 @@ import type { Pool, PoolClient } from 'pg';
 import { COMPANY } from '../agent/agent-world.js';
 import { publishedPostingRoles } from '../../packages/customization/src/published-posting-requirements.js';
 import {
-  type DebtLedger,
   operatorDesignatesCostOfSales,
   operatorDesignatesStockAccounts,
   operatorEnablesStockBooksRoute,
-} from './from-blank-debts.js';
+} from './stock-operator-fixture.js';
 
 const assetRole = 'northstar.ledger:role.inventory_asset';
 const clearingRole = 'northstar.ledger:role.accrued_liability';
@@ -61,7 +60,6 @@ export async function enrolBuilderBooks(
     readonly clearing: string;
     readonly cost: string;
   }) => Promise<void>,
-  debts?: DebtLedger,
 ) {
   const { asset, clearing, expense } = selected ?? {
     asset: randomUUID(),
@@ -104,8 +102,8 @@ export async function enrolBuilderBooks(
     }
     if (ownerSetup) return;
     // Without the owner's setup, the fixture stays the database operator.
-    await operatorDesignatesStockAccounts(debts, db, COMPANY, asset, clearing);
-    await operatorDesignatesCostOfSales(debts, db, COMPANY, expense);
+    await operatorDesignatesStockAccounts(db, COMPANY, asset, clearing);
+    await operatorDesignatesCostOfSales(db, COMPANY, expense);
   });
   const codeOf = (db: PoolClient, account: string) =>
     db
@@ -149,7 +147,7 @@ export async function enrolBuilderBooks(
           }))),
         })
       : scoped(async (db) => {
-          await operatorEnablesStockBooksRoute(debts, db, COMPANY, operation);
+          await operatorEnablesStockBooksRoute(db, COMPANY, operation);
         });
   const confirmReturn = async <T>(submit: () => Promise<T>) => {
     if (!race) return submit();

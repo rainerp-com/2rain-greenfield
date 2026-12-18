@@ -23,11 +23,40 @@ export function previewPaths(f: PreviewFixture) {
 }
 
 // An author grant is distinct from having an owner account or a readable record.
+/**
+ * OWNER-SEAT-1 (owner ruling 3): the install seat gives the owner the
+ * Customize author grant tenant-wide. A test that must first observe a
+ * NON-author revokes that one seat row (disclosed fixture state; the seat
+ * sync never revives a revoked row) before `grantPreview` scopes one.
+ */
+export async function withoutSeatAuthor(f: PreviewFixture) {
+  const revoked = await f.pool.query(
+    `UPDATE platform.current_policy_permission_grants g SET revoked_at=clock_timestamp()
+       FROM platform.current_policy_roles r
+      WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+        AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+        AND g.permission_id='northstar.runtime:permission.customize_author' AND g.revoked_at IS NULL`,
+    [f.realm.tenantId, f.realm.environmentId],
+  );
+  assert.equal(revoked.rowCount, 1, 'the owner seat had no author grant');
+}
+
 export async function grantPreview(
   f: PreviewFixture,
   company: string | null = null,
 ) {
   const { pool, realm: r } = f;
+  // The fixture role becomes the owner's only author grant: the seat's row
+  // is revoked first (if `withoutSeatAuthor` has not already), so each
+  // narrowing below is observed exactly as before the seat existed.
+  await pool.query(
+    `UPDATE platform.current_policy_permission_grants g SET revoked_at=clock_timestamp()
+       FROM platform.current_policy_roles sr
+      WHERE (sr.tenant_id,sr.environment_id,sr.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+        AND sr.tenant_id=$1 AND sr.environment_id=$2 AND sr.role_key='staff-owner'
+        AND g.permission_id='northstar.runtime:permission.customize_author' AND g.revoked_at IS NULL`,
+    [r.tenantId, r.environmentId],
+  );
   const ids = [r.tenantId, r.environmentId, randomUUID()];
   await pool.query(
     "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'preview-author')",
@@ -65,6 +94,7 @@ export async function grantPreview(
 }
 
 export async function previewJourney(page: Page, f: PreviewFixture) {
+  await withoutSeatAuthor(f);
   const { record } = previewPaths(f);
   const open = () => page.goto(f.realm.erpOrigin + record);
   const customize = page.getByRole('link', { name: 'Customize', exact: true });

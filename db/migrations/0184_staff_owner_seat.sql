@@ -1,4 +1,4 @@
--- OWNER-SEAT-1 (proposed ADR-0081 amendment, owner approval pending).
+-- OWNER-SEAT-1 (ADR-0081 amendment, accepted: owner approved 2026-12-18).
 -- The attended install step that creates the owner also seats them: the owner
 -- holds everything the company's currently verified published design declares,
 -- re-synced when a newer design is verified. Nobody assigns a role to
@@ -7,11 +7,16 @@
 -- The engine grants a registered capability needs, keyed by capability (and,
 -- for a read model, its binding) only. Mirrors each executor factory's
 -- engineGrants and reportReadRegistration; a PostgreSQL test pins parity.
+-- explicit_only (owner ruling 2026-12-18): a capability no role receives
+-- implicitly. A role's "all" skips the app permission of any operation whose
+-- effect is that capability (and so its engine grant); only a role that names
+-- the permission, or the owner seat (which names every permission), holds it.
 CREATE TABLE platform.capability_engine_grants (
   capability_id text NOT NULL,
   binding text NOT NULL DEFAULT '',
   permission_id text NOT NULL,
   resource_id text NOT NULL,
+  explicit_only boolean NOT NULL DEFAULT false,
   PRIMARY KEY (capability_id, binding, permission_id)
 );
 REVOKE ALL ON platform.capability_engine_grants FROM PUBLIC,north_star_runtime,north_star_workflow_worker,north_star_identity;
@@ -44,9 +49,17 @@ $$;
 -- The grants for a selection of the design's active permissions ("all" or an
 -- array of permission IDs), plus the engine grants those permissions' active
 -- operations and read models need (capabilityEngineGrants, by permission).
+-- "all" never includes an explicit-only permission: one guarding any operation
+-- (whatever its lifecycle) whose effect is an explicit_only capability.
 CREATE FUNCTION north_star_internal.staff_selected_grants(definition jsonb, selection jsonb, manage boolean)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  WITH base AS (
+  WITH explicit AS (
+    SELECT op #>> '{permission,targetId}' AS permission
+      FROM jsonb_array_elements(coalesce(definition->'operations','[]')) op
+      JOIN platform.capability_engine_grants g ON g.explicit_only AND g.binding=''
+        AND g.capability_id=op #>> '{effect,capability,targetId}'
+     WHERE op #>> '{effect,kind}'='registeredCapabilityEffect' AND op #>> '{permission,targetId}' IS NOT NULL
+  ), base AS (
     SELECT * FROM (VALUES
       ('northstar.runtime:permission.semantic-query-boundary','northstar.runtime:gateway.semantic-query'),
       ('northstar.runtime:permission.semantic-operation-boundary','northstar.runtime:gateway.semantic-operation'),
@@ -57,7 +70,8 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     SELECT permission->>'permissionId',permission #>> '{resource,targetId}'
       FROM jsonb_array_elements(coalesce(definition->'permissions','[]')) permission
      WHERE permission->>'lifecycle'='active'
-       AND (selection='"all"'::jsonb OR selection ? (permission->>'permissionId'))
+       AND (selection ? (permission->>'permissionId') OR (selection='"all"'::jsonb
+         AND permission->>'permissionId' NOT IN (SELECT permission FROM explicit)))
   ), engine AS (
     SELECT g.permission_id AS permission, g.resource_id AS resource
       FROM platform.capability_engine_grants g
@@ -95,9 +109,12 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     'hex'),1,32)::uuid AS version, role_key, label, grants, release_id, fence FROM roles
 $$;
 
--- The owner seat: every staff-owner of (t,e) holds the verified design's full
--- selection. Add-only: a revoked seat row stays revoked, and a retired
--- permission is unreachable through the release that retired it.
+-- The owner seat: every staff-owner of (t,e) holds the verified design's
+-- every active permission, NAMED one by one (so explicit-only permissions such
+-- as stock setup are included: owner ruling 2026-12-18), their engine grants,
+-- the Customize author grant and books configuration. Add-only: a revoked
+-- seat row stays revoked, and a retired permission is unreachable through the
+-- release that retired it.
 CREATE FUNCTION north_star_internal.staff_owner_seat_sync(t uuid,e uuid)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE added integer; BEGIN
@@ -106,7 +123,12 @@ DECLARE added integer; BEGIN
       FROM platform.current_policy_roles r
       CROSS JOIN north_star_internal.staff_verified_app(t,e) app
       CROSS JOIN LATERAL jsonb_array_elements(
-        coalesce(north_star_internal.staff_selected_grants(app.definition,'"all"'::jsonb,false),'[]')) pair
+        coalesce(north_star_internal.staff_selected_grants(app.definition,
+          (SELECT coalesce(jsonb_agg(permission->>'permissionId'),'[]'::jsonb)
+             FROM jsonb_array_elements(coalesce(app.definition->'permissions','[]')) permission
+            WHERE permission->>'lifecycle'='active'),false),'[]')
+        || '[["northstar.runtime:permission.customize_author","northstar.runtime:customization.application"],
+             ["northstar.ledger:permission.books_configure","northstar.ledger:capability.books"]]'::jsonb) pair
      WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.role_key='staff-owner' AND r.revoked_at IS NULL
     ON CONFLICT DO NOTHING;
   GET DIAGNOSTICS added = ROW_COUNT;
@@ -121,6 +143,9 @@ CREATE TRIGGER staff_owner_seat_on_verified AFTER INSERT ON platform.release_act
 
 -- Called once, inside the attended bootstrap transaction, for the new owner:
 -- the seat and the licence to assign roles (release approver eligibility).
+-- It checks no trusted tenant setting: it is safe only because nothing is
+-- granted EXECUTE on it (the installer, as owner of the schema, calls it).
+-- Keep it ungranted.
 CREATE FUNCTION platform.staff_seat_owner(t uuid,e uuid,p uuid)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   IF NOT EXISTS (
@@ -151,14 +176,15 @@ RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 DECLARE staff_name text; current_eligible boolean; BEGIN
   IF target=p THEN RAISE EXCEPTION 'decision requires a separate approver'; END IF;
   SELECT display_name INTO staff_name FROM platform.staff_accounts
-    WHERE (tenant_id,environment_id,principal_id)=(t,e,target) AND status='active';
+    WHERE (tenant_id,environment_id,principal_id)=(t,e,target) AND (status='active' OR outcome='remove');
   IF NOT FOUND OR platform.is_ai_employee(t,e,target)
     OR EXISTS (SELECT FROM platform.workflow_definitions WHERE tenant_id=t AND automation_principal_id=target)
     THEN RETURN NULL; END IF;
   current_eligible := coalesce((SELECT eligible FROM platform.release_approver_eligibility_events
     WHERE tenant_id=t AND principal_id=target ORDER BY policy_version DESC LIMIT 1),false);
   IF current_eligible = (outcome='appoint') THEN RETURN NULL; END IF;
-  RETURN jsonb_build_object('staff',target,'name',staff_name,'reviewer',outcome='appoint'); END $$;
+  RETURN jsonb_build_object('staff',target,'name',staff_name,'reviewer',outcome='appoint',
+    'unlocks','approve a customization (design) another person drafted; never a platform release, workflow retry or cancel'); END $$;
 
 CREATE FUNCTION north_star_internal.staff_consume_reviewer(proof platform.staff_decision_proofs,facts jsonb)
 RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
@@ -167,9 +193,122 @@ DECLARE subject uuid:=proof.target_ids[1]; BEGIN
     OR (facts#>>'{targets,0,staff}')::uuid IS DISTINCT FROM subject
     OR (facts#>>'{targets,0,reviewer}')::boolean IS DISTINCT FROM (proof.outcome='appoint')
     THEN RAISE EXCEPTION 'decision target unavailable'; END IF;
+  -- The event's id is the proof's: staff_design_review_only reads it back.
   PERFORM platform.set_release_approver_eligibility(proof.tenant_id,subject,proof.outcome='appoint',
-    proof.principal_id,gen_random_uuid());
+    proof.principal_id,proof.proof_id);
   RETURN 'complete'; END $$;
+
+-- Owner ruling 2026-12-18 (4): the reviewer flag means design review only.
+-- It is still a release approver eligibility event (a design approval records
+-- a release approval, which the activation kernel binds to that event), but
+-- an eligibility whose latest event a `reviewer` decision wrote does not pass
+-- platform release approval ('release' decisions, and any release approval of
+-- a preparation without customization patches) or workflow retry and cancel
+-- ('retry' decisions and workflow_apply_remedy).
+CREATE FUNCTION north_star_internal.staff_design_review_only(t uuid,p uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT coalesce((SELECT EXISTS (SELECT FROM platform.staff_decision_proofs proof
+      WHERE proof.proof_id=e.authority_event_id AND proof.tenant_id=t AND proof.decision_kind='reviewer')
+    FROM platform.release_approver_eligibility_events e
+   WHERE e.tenant_id=t AND e.principal_id=p ORDER BY e.policy_version DESC LIMIT 1),false)
+$$;
+
+CREATE FUNCTION north_star_internal.staff_platform_approver_authority(t uuid,e uuid,p uuid,company uuid,kind text,answer text,ids uuid[])
+RETURNS boolean LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  PERFORM north_star_internal.staff_require_decision_authority(t,e,p,company);
+  RETURN NOT north_star_internal.staff_design_review_only(t,p); END $$;
+UPDATE platform.staff_decision_kinds SET authority_function='staff_platform_approver_authority'
+ WHERE kind IN ('release','retry');
+
+CREATE FUNCTION north_star_internal.staff_design_reviewer_scope() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  IF north_star_internal.staff_design_review_only(NEW.tenant_id,NEW.approving_human_id) AND NOT EXISTS (
+    SELECT FROM platform.release_activation_preparations prep
+     WHERE (prep.tenant_id,prep.environment_id,prep.preparation_id)=(NEW.tenant_id,NEW.environment_id,NEW.preparation_id)
+       AND (EXISTS (SELECT FROM platform.customization_patches k
+              WHERE (k.tenant_id,k.environment_id,k.resulting_release_id)=(prep.tenant_id,prep.environment_id,prep.target_release_id))
+         OR EXISTS (SELECT FROM platform.customization_upgrades u
+              WHERE (u.tenant_id,u.environment_id,u.source_release_id,u.candidate_release_id)
+                   =(prep.tenant_id,prep.environment_id,prep.expected_release_id,prep.target_release_id))))
+    THEN RAISE EXCEPTION 'decision authority refused'; END IF;
+  RETURN NEW; END $$;
+CREATE TRIGGER staff_design_reviewer_scope BEFORE INSERT ON platform.release_approvals
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.staff_design_reviewer_scope();
+
+-- workflow_apply_remedy (0054), unchanged but for the design-review-only bar.
+CREATE OR REPLACE FUNCTION platform.workflow_apply_remedy(
+  requested_run uuid, old_fence bigint, new_fence bigint, requested_action text, expected_journal_count integer
+) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  tenant uuid := nullif(current_setting('north_star.tenant_id', true), '')::uuid;
+  environment uuid := nullif(current_setting('north_star.environment_id', true), '')::uuid;
+  principal uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid;
+  request uuid := nullif(current_setting('north_star.request_id', true), '')::uuid;
+  active platform.active_release_pointers%ROWTYPE;
+  run platform.workflow_runs%ROWTYPE; BEGIN
+  IF requested_action IS NULL OR requested_action NOT IN ('retry', 'cancel')
+     OR principal IS NULL OR request IS NULL
+  THEN RETURN false; END IF;
+  PERFORM 1 FROM platform.release_activation_authority_epochs WHERE tenant_id = tenant FOR SHARE;
+  IF NOT COALESCE((
+    SELECT eligible FROM platform.release_approver_eligibility_events
+     WHERE tenant_id = tenant AND principal_id = principal
+     ORDER BY policy_version DESC LIMIT 1
+  ), false) OR north_star_internal.staff_design_review_only(tenant, principal) OR EXISTS (
+    SELECT 1 FROM platform.workflow_definitions
+     WHERE tenant_id = tenant AND automation_principal_id = principal
+  ) THEN RETURN false; END IF;
+  SELECT * INTO active FROM platform.active_release_pointers
+   WHERE tenant_id = tenant AND environment_id = environment FOR SHARE;
+  SELECT * INTO run FROM platform.workflow_runs
+   WHERE tenant_id = tenant AND environment_id = environment AND run_id = requested_run
+     AND status = 'SUSPENDED' AND execution_fence = old_fence FOR UPDATE;
+  IF NOT FOUND OR expected_journal_count IS DISTINCT FROM (
+    SELECT count(*)::int FROM platform.workflow_journal
+     WHERE tenant_id = tenant AND environment_id = environment AND run_id = requested_run
+       AND kind IN ('REQUEST', 'RESULT')
+  ) THEN RETURN false; END IF;
+
+  IF requested_action = 'retry' THEN
+    IF run.reason <> 'stale-release-pin' OR new_fence IS NULL OR new_fence <= old_fence
+       OR (active.pointer_id, active.release_id, active.fence) IS DISTINCT FROM
+          (run.pointer_id, run.release_id, new_fence)
+       OR NOT EXISTS (
+         SELECT 1
+           FROM platform.workflow_definitions AS d
+           JOIN platform.workflow_activation_watermarks AS previous USING (tenant_id, environment_id, release_id)
+           JOIN platform.workflow_activation_watermarks AS incoming USING (tenant_id, environment_id, release_id)
+          WHERE (d.tenant_id, d.environment_id, d.release_id, d.workflow_id) =
+                (tenant, environment, run.release_id, run.workflow_id)
+            AND (previous.pointer_id, previous.fence, previous.release_root) =
+                (run.pointer_id, run.initial_fence, run.release_root)
+            AND (incoming.pointer_id, incoming.fence, incoming.release_root) =
+                (run.pointer_id, new_fence, run.release_root)
+            AND previous.verified_approval_binding AND incoming.verified_approval_binding
+            AND previous.definition_bindings->d.workflow_id->>'digest' = platform.workflow_definition_digest(d)
+            AND incoming.definition_bindings->d.workflow_id = previous.definition_bindings->d.workflow_id
+       )
+    THEN RETURN false; END IF;
+    INSERT INTO platform.workflow_retry_decisions (
+      tenant_id, environment_id, run_id, fence, previous_fence, decided_by, request_id
+    ) VALUES (tenant, environment, requested_run, new_fence, old_fence, principal, request);
+    UPDATE platform.workflow_runs SET status = 'RUNNABLE', reason = NULL, execution_fence = new_fence
+     WHERE tenant_id = tenant AND environment_id = environment AND run_id = requested_run;
+  ELSE
+    UPDATE platform.workflow_runs SET status = 'CANCELLED', reason = 'operator-cancelled'
+     WHERE tenant_id = tenant AND environment_id = environment AND run_id = requested_run; END IF;
+  INSERT INTO platform.workflow_journal (tenant_id, environment_id, run_id, cursor, kind, canonical_bytes)
+  VALUES (tenant, environment, requested_run, 0, 'CONTROL', convert_to(format(
+    '{"fence":"%s","operator":"%s","reason":"%s"}',
+    CASE WHEN requested_action = 'retry' THEN new_fence ELSE old_fence END,
+    principal,
+    CASE WHEN requested_action = 'retry' THEN 'same-pin-retry' ELSE 'operator-cancelled' END
+  ), 'UTF8'));
+  RETURN true; END
+$$;
+
 
 REVOKE ALL ON FUNCTION north_star_internal.staff_verified_app(uuid,uuid),
   north_star_internal.staff_selected_grants(jsonb,jsonb,boolean),
@@ -178,6 +317,9 @@ REVOKE ALL ON FUNCTION north_star_internal.staff_verified_app(uuid,uuid),
   north_star_internal.staff_reviewer_authority(uuid,uuid,uuid,uuid,text,text,uuid[]),
   north_star_internal.staff_reviewer_target(uuid,uuid,uuid,uuid,text,text,uuid),
   north_star_internal.staff_consume_reviewer(platform.staff_decision_proofs,jsonb),
+  north_star_internal.staff_design_review_only(uuid,uuid),
+  north_star_internal.staff_platform_approver_authority(uuid,uuid,uuid,uuid,text,text,uuid[]),
+  north_star_internal.staff_design_reviewer_scope(),
   platform.staff_seat_owner(uuid,uuid,uuid) FROM PUBLIC;
 
 INSERT INTO platform.staff_decision_kinds

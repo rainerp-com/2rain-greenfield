@@ -8,6 +8,7 @@ import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
 import { bootstrapStaff } from '../../apps/api/src/staff-identity.js';
 import { csrf, type StaffRealm } from '../../apps/api/src/staff-protocol.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
+import { engineGrantsForDefinition } from '../../packages/canonical-model/src/capability-engine-grants.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   enroll,
@@ -23,14 +24,15 @@ import { field, ownerSession } from '../helpers/staff-preview-client.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 
 // OWNER-SEAT-1: a blank company run by the owner the attended install step
-// created, with none of the five fixture grants (owner working permissions,
+// created, with none of the fixture grants (owner working permissions,
 // bookkeeping role, owner's assign licence, reviewer membership and
-// eligibility, location-create role). The install step seats the owner; the
-// owner starts the books, names a reviewer by passkey, the reviewer approves
-// the owner's design, the seat follows the verified design, and the owner
-// assigns a published role. Disclosed remaining fixture state: the Builder's
-// customize_author grant (planningSession's grantPreview), which is not a
-// permission of the published design and so not part of the seat.
+// eligibility, location-create role, Customize author grant). The install
+// step seats the owner (every permission of the verified design named one by
+// one, so stock setup too, plus the Customize author grant and books
+// configuration); the owner starts the books, names a reviewer by passkey,
+// the reviewer (whose flag means design review only) approves the owner's
+// design, the seat follows the verified design, and the owner assigns a
+// published role, which never carries stock setup implicitly.
 
 const ns = 'northstar.app:';
 const BOOKS_CONFIGURE = 'northstar.ledger:permission.books_configure';
@@ -86,18 +88,58 @@ test('a blank company is run by its seated owner: books, a named reviewer, an ap
             )
           ).rows,
         );
-      const verifiedDesign = async () =>
-        sorted(
-          (
-            await pool.query<{ pair: [string, string] }>(
-              `SELECT ARRAY[pair->>0,pair->>1] AS pair
-                 FROM north_star_internal.staff_verified_app($1,$2) app
-                 CROSS JOIN LATERAL jsonb_array_elements(
-                   north_star_internal.staff_selected_grants(app.definition,'"all"'::jsonb,false)) pair`,
-              [tenantId, environmentId],
-            )
-          ).rows,
+      // What the seat must hold, derived independently of the SQL: the three
+      // runtime boundaries, every active permission of the verified design,
+      // the engine grants their operations reach, the Customize author grant
+      // and books configuration (owner rulings 2 and 3).
+      const verifiedDesign = async () => {
+        const { rows } = await pool.query<{
+          definition: {
+            permissions: {
+              permissionId: string;
+              lifecycle: string;
+              resource: { targetId: string };
+            }[];
+            operations?: unknown[];
+            queries?: unknown[];
+          };
+        }>(
+          'SELECT definition FROM north_star_internal.staff_verified_app($1,$2)',
+          [tenantId, environmentId],
         );
+        assert.equal(rows.length, 1, 'no verified design');
+        const definition = rows[0]!.definition;
+        const active = definition.permissions.filter(
+          (permission) => permission.lifecycle === 'active',
+        );
+        const pairs = new Map<string, [string, string]>();
+        for (const pair of [
+          [
+            'northstar.runtime:permission.semantic-query-boundary',
+            'northstar.runtime:gateway.semantic-query',
+          ],
+          [
+            'northstar.runtime:permission.semantic-operation-boundary',
+            'northstar.runtime:gateway.semantic-operation',
+          ],
+          [
+            'northstar.runtime:permission.legal-entity-read-scope',
+            'northstar.runtime:scope.legal-entity',
+          ],
+          ...active.map((p) => [p.permissionId, p.resource.targetId]),
+          ...engineGrantsForDefinition(
+            definition,
+            new Set(active.map((p) => p.permissionId)),
+          ),
+          [
+            'northstar.runtime:permission.customize_author',
+            'northstar.runtime:customization.application',
+          ],
+          [BOOKS_CONFIGURE, 'northstar.ledger:capability.books'],
+        ] as [string, string][])
+          pairs.set(pair[0], pair);
+        return sorted([...pairs.values()].map((pair) => ({ pair })));
+      };
       const eligible = async (principal: string) =>
         (
           await pool.query<{ eligible: boolean | null }>(
@@ -133,6 +175,28 @@ test('a blank company is run by its seated owner: books, a named reviewer, an ap
         installed.some(([permission]) => permission === BOOKS_CONFIGURE),
       );
       assert.deepEqual(await seatOf(r), installed, 'the owner seat');
+      // The seat names stock setup (ruling 2); the published Admin role's
+      // "all" never carries it (ruling 1).
+      const STOCK = [
+        'northstar.app:permission.bookkeeping_stock_setup',
+        'northstar.ledger:permission.stock_setup',
+      ];
+      for (const permission of STOCK)
+        assert.ok(
+          installed.some(([held]) => held === permission),
+          'the owner seat lacks ' + permission,
+        );
+      const adminGrants = (
+        await pool.query<{ grants: [string, string][] }>(
+          `SELECT grants FROM north_star_internal.staff_role_catalog($1,$2) WHERE role_key='admin'`,
+          [tenantId, environmentId],
+        )
+      ).rows[0]!.grants;
+      assert.ok(
+        adminGrants.some(([held]) => held === BOOKS_CONFIGURE) &&
+          !adminGrants.some(([held]) => STOCK.includes(held)),
+        'an all-permissions role set up stock accounting implicitly',
+      );
       assert.deepEqual(await seatOf(other), [], 'the other tenant seat');
       assert.equal(
         (
@@ -331,6 +395,44 @@ test('a blank company is run by its seated owner: books, a named reviewer, an ap
           assert.equal(await eligible(reviewer), null, 'named before verify');
           await verify(named);
           assert.equal(await eligible(reviewer), true, 'the named reviewer');
+          // Owner ruling 4: the reviewer flag means design review only. The
+          // reviewer may decide a customization; never a platform release or
+          // a workflow retry. The install-seated owner may decide all three.
+          const kindAuthority = (
+            principal: string,
+            kind: string,
+            company: string | null,
+          ) =>
+            pool
+              .query(
+                `SELECT north_star_internal.staff_check_kind_authority(k,$1,$2,$3,$4,k.outcomes[1],ARRAY[gen_random_uuid()])
+                   FROM platform.staff_decision_kinds k WHERE k.kind=$5`,
+                [tenantId, environmentId, principal, company, kind],
+              )
+              .then(
+                () => 'allowed',
+                (error: Error) => error.message,
+              );
+          assert.equal(
+            await kindAuthority(reviewer, 'customize', null),
+            'allowed',
+            'the named reviewer cannot review a design',
+          );
+          for (const [kind, company] of [
+            ['release', null],
+            ['retry', f.company],
+          ] as const) {
+            assert.equal(
+              await kindAuthority(reviewer, kind, company),
+              'decision authority refused',
+              'a design reviewer passed ' + kind + ' authority',
+            );
+            assert.equal(
+              await kindAuthority(owner, kind, company),
+              'allowed',
+              'the seated owner lost ' + kind + ' authority',
+            );
+          }
           assert.deepEqual(await footprint(reviewer), {
             grants: 0,
             assignments: 0,

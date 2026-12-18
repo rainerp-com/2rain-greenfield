@@ -4,11 +4,10 @@ import type { Pool, PoolClient } from 'pg';
 import { COMPANY } from '../agent/agent-world.js';
 import { setClosedThroughAsOwner } from './ledger-closed-through-fixture.js';
 import {
-  type DebtLedger,
   operatorDesignatesCostOfSales,
   operatorDesignatesStockAccounts,
   operatorEnablesStockBooksRoute,
-} from './from-blank-debts.js';
+} from './stock-operator-fixture.js';
 
 // No opening balance, supplied purchase or cost-of-sales account. The receipt
 // must establish both its own book value and its own clearing entitlement.
@@ -25,7 +24,6 @@ export async function actualReceiptBooks(
   // permission chooses the accounts and enables the route through the
   // released company task, so the fixture neither enrols nor enables.
   ownerSetup = false,
-  debts?: DebtLedger,
 ) {
   const keys = [scope.t, scope.e, COMPANY];
   const { asset, clearing } = selected ?? {
@@ -78,17 +76,11 @@ export async function actualReceiptBooks(
     }
     // Without the owner's setup, the fixture stays the database operator.
     if (!ownerSetup)
-      await operatorDesignatesStockAccounts(
-        debts,
-        db,
-        COMPANY,
-        asset,
-        clearing,
-      );
+      await operatorDesignatesStockAccounts(db, COMPANY, asset, clearing);
   });
   const enable = (op: string) =>
     scoped(async (db) => {
-      await operatorEnablesStockBooksRoute(debts, db, COMPANY, op);
+      await operatorEnablesStockBooksRoute(db, COMPANY, op);
     });
   const enableIssue = async (op: string) => {
     await assert.rejects(
@@ -98,7 +90,7 @@ export async function actualReceiptBooks(
     );
     await scoped(async (db) => {
       await addAccount(db, expense, '5000', 'cost_of_sales');
-      await operatorDesignatesCostOfSales(debts, db, COMPANY, expense);
+      await operatorDesignatesCostOfSales(db, COMPANY, expense);
     });
     await enable(op);
   };

@@ -12,6 +12,12 @@ export interface CapabilityEngineGrant {
   readonly binding: string;
   readonly permissionId: string;
   readonly resourceId: string;
+  /**
+   * Owner ruling 2026-12-18: no role receives this capability implicitly. A
+   * role's "all" skips the app permission of every operation whose effect is
+   * it; only a role naming that permission (or the owner seat) holds it.
+   */
+  readonly explicitOnly: boolean;
 }
 
 const L = 'northstar.ledger:';
@@ -20,12 +26,14 @@ const row = (
   permission: string,
   resource: string,
   binding = '',
+  explicitOnly = false,
 ): CapabilityEngineGrant =>
   Object.freeze({
     capabilityId: L + 'capability.' + capability,
     binding,
     permissionId: L + 'permission.' + permission,
     resourceId: L + 'capability.' + resource,
+    explicitOnly,
   });
 
 export const CAPABILITY_ENGINE_GRANTS: readonly CapabilityEngineGrant[] =
@@ -38,6 +46,8 @@ export const CAPABILITY_ENGINE_GRANTS: readonly CapabilityEngineGrant[] =
     row('ledger_books_close', 'journal_read', 'journal'),
     row('ledger_books_reopen', 'books_reopen', 'books'),
     row('general_ledger', 'journal_post', 'journal'),
+    // STOCK-ACCOUNT-SETUP-1 (migration 0185): explicit-only.
+    row('ledger_stock_setup', 'stock_setup', 'books', '', true),
     row(
       'ledger_report_read',
       'journal_read',
@@ -55,6 +65,32 @@ const at = (value: Json, ...path: string[]): Json =>
         : undefined,
     value,
   );
+
+/**
+ * The app permissions a role's "all" never includes: those guarding any
+ * operation (whatever its lifecycle) whose effect is an explicit-only
+ * capability. Mirrors `explicit` in north_star_internal.staff_selected_grants.
+ */
+export function explicitOnlyPermissions(definition: {
+  readonly operations?: readonly Json[];
+}): ReadonlySet<string> {
+  const explicit = new Set(
+    CAPABILITY_ENGINE_GRANTS.filter(
+      (grant) => grant.explicitOnly && grant.binding === '',
+    ).map((grant) => grant.capabilityId),
+  );
+  const permissions = new Set<string>();
+  for (const op of definition.operations ?? []) {
+    const permission = at(op, 'permission', 'targetId');
+    if (
+      at(op, 'effect', 'kind') === 'registeredCapabilityEffect' &&
+      explicit.has(String(at(op, 'effect', 'capability', 'targetId'))) &&
+      typeof permission === 'string'
+    )
+      permissions.add(permission);
+  }
+  return permissions;
+}
 
 /**
  * The engine grants owed to a holder of `held` permission IDs in a normalized

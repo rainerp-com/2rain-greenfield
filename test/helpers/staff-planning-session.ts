@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
-import { grantPreview, previewPaths } from './staff-builder-preview.js';
+import { previewPaths } from './staff-builder-preview.js';
 import { launchStaffBrowser, ownerPageFor } from './staff-browser-sign-in.js';
 import { inviteReviewer } from './staff-passkey-review.js';
 import { ownerSession, transport } from './staff-preview-client.js';
@@ -10,7 +10,6 @@ import { readVerifiedServing } from '../../packages/postgres-provider/src/servin
 import type { VersionedNormalizedApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { itemFlowsOf } from '../../packages/canonical-model/src/item-flow.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
-import { operatorGrantsCustomizeAuthor } from './from-blank-debts.js';
 export async function planningSession(f: BrowserStaffFixture) {
   return beginPlanning(f, await ownerSession(f));
 }
@@ -54,7 +53,23 @@ export async function assertEnrolledAuthor(
 async function beginPlanning(f: BrowserStaffFixture, handle: string) {
   const { pool, review, realm } = f;
   assert.ok(review);
-  await operatorGrantsCustomizeAuthor(f.debts, () => grantPreview(f));
+  // OWNER-SEAT-1 (owner ruling 3): the install seat holds the Customize
+  // author grant; no fixture or operator supplies it.
+  const author = await pool.query(
+    `SELECT FROM platform.current_policy_permission_grants g
+       JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+       JOIN platform.current_policy_memberships m USING (tenant_id,environment_id,role_id)
+       JOIN platform.staff_accounts a USING (tenant_id,environment_id,principal_id)
+      WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+        AND a.display_name='Pilot owner' AND m.revoked_at IS NULL AND r.revoked_at IS NULL
+        AND g.revoked_at IS NULL AND g.permission_id='northstar.runtime:permission.customize_author'`,
+    [realm.tenantId, realm.environmentId],
+  );
+  assert.equal(
+    author.rowCount,
+    1,
+    'the install seat did not give the owner the Customize author grant',
+  );
   const visit = transport(f, handle);
   const { builder } = previewPaths(f);
   const { tenantId, environmentId } = realm;
