@@ -176,11 +176,11 @@ test('a required link, a link to a built-in record, and a link on another built-
         ...salesOrderAgreementLink(),
         entity: 'northstar.app:entity.customer_payment',
       },
-      /optional only, to a record type you built/u,
+      /Choose a tenant record type with its own list and record page\./u,
     ],
     [
       { ...salesOrderAgreementLink(), entity: 'northstar.app:entity.party' },
-      /optional only, to a record type you built/u,
+      /Choose a tenant record type with its own list and record page\./u,
     ],
   ];
   for (const [member, message] of cases) {
