@@ -30,12 +30,12 @@ test('a changed role preview names the holders who lose something and never says
     people: 2,
     lost: [{ ...read, people: 2 }],
   });
-  assert.match(html, /When this goes live, 2 people who hold this role lose/u);
   assert.doesNotMatch(
     html,
     NOBODY,
     'the preview said nobody loses anything while holders lose',
   );
+  assert.match(html, /When this goes live, 2 people who hold this role lose/u);
 });
 
 test('a changed role preview says nobody loses anything only for a counted zero', () => {
