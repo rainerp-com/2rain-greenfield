@@ -848,16 +848,20 @@ test(
               await flow(async (client) => {
                 const { id, depositEntry } = await ready(client);
                 const before = await review(client, id);
-                assert.deepEqual(before.figures, {
-                  opening: 0,
-                  closing: 3475,
-                  cleared: 0,
-                  book: 3475,
-                  difference: 0,
-                  outstanding: 3475,
-                  statementTotal: 3475,
-                  unmatchedLines: 2,
-                });
+                assert.deepEqual(
+                  before.figures,
+                  {
+                    opening: 0,
+                    closing: 3475,
+                    cleared: 0,
+                    book: 3475,
+                    difference: 0,
+                    outstanding: 3475,
+                    statementTotal: 3475,
+                    unmatchedLines: 2,
+                  },
+                  'the review figures do not compare the closing balance with the books',
+                );
                 assert.deepEqual(
                   before.lines.map((l) =>
                     l.proposals.map((p) => [p.entryId, p.lineNumber]),
