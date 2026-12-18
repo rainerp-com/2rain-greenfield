@@ -3,6 +3,10 @@ import { randomUUID, type UUID } from 'node:crypto';
 import type { Browser, Page } from '@playwright/test';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
+import {
+  operatorMakesReviewerEligible,
+  serviceAppliesReviewerDecision,
+} from './from-blank-debts.js';
 import { enroll, passkeyDevice, signIn } from './staff-browser-sign-in.js';
 import {
   applyCustomizationProofs,
@@ -110,33 +114,41 @@ export async function inviteReviewer(
         !priorChoices.some((row) => row.target === target),
         'an invitation alone authorized a review',
       );
-      await provisionDecisionMembership(pool, {
-        tenantId,
-        environmentId,
-        principal: approver,
-        company: null,
+      await operatorMakesReviewerEligible(f.debts, async () => {
+        await provisionDecisionMembership(pool, {
+          tenantId,
+          environmentId,
+          principal: approver,
+          company: null,
+        });
+        await pool.query(
+          'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
+          [tenantId, approver, randomUUID(), randomUUID()],
+        );
       });
-      await pool.query(
-        'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
-        [tenantId, approver, randomUUID(), randomUUID()],
-      );
       provisioned = true;
     }
     const { proof, digest } = await confirm(page, origin, target);
     // One browser confirmation per design. Exercise the competing proof and
     // post-approval lookup at the same service boundary as approveSubmittedField.
-    const second = await issueReviewed(
-      { identity: f.identity, realm, handle: identity.value },
-      { tenantId, environmentId, principal: approver, company: null },
-      'customize',
-      target,
-      digest,
-    );
-    const attempt = await applyCustomizationProofs(
-      review.verifier,
-      realm,
-      proof,
-      second,
+    const { second, attempt } = await serviceAppliesReviewerDecision(
+      f.debts,
+      async () => {
+        const second = await issueReviewed(
+          { identity: f.identity, realm, handle: identity.value },
+          { tenantId, environmentId, principal: approver, company: null },
+          'customize',
+          target,
+          digest,
+        );
+        const attempt = await applyCustomizationProofs(
+          review.verifier,
+          realm,
+          proof,
+          second,
+        );
+        return { second, attempt };
+      },
     );
     const recorded = await pool.query(
       `SELECT p.proof_id, d.proof_id AS receipt, a.staff_proof_id AS approval,

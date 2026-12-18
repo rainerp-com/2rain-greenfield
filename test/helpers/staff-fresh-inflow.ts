@@ -30,6 +30,10 @@ export async function publishInflowDesign(
   session: Awaited<ReturnType<typeof planningSession>>,
   supply: boolean | 'priced' | 'booked',
   firstRoute: boolean,
+  // FROM-BLANK-JOURNEYS-1: false skips the refusal probes the staff inflow
+  // tests own (altered stock actions, ungranted sources). The grants and
+  // the publication itself are unchanged.
+  probes = true,
 ) {
   const againstLines = Boolean(supply);
   const booked = supply === 'booked';
@@ -70,7 +74,7 @@ export async function publishInflowDesign(
       'no preview for ' + form.get('previewLabel'),
     );
     const switched = async () => {
-      if (form.get('previewStock') !== mode) return;
+      if (!probes || form.get('previewStock') !== mode) return;
       for (const alternative of againstLines
         ? [
             ...(priced ? ['receiveAgainstSupply'] : []),
@@ -170,30 +174,33 @@ export async function publishInflowDesign(
   const arrival = await proposal('Arrivals', 'Arrived');
   arrival.set('previewHeaderLink', ns + 'entity.' + source);
   arrival.set('previewHeaderLinkLabel', 'Source');
-  assert.equal(
-    (await visit(builder, arrival)).status,
-    422,
-    'an unreadable source was available for receipt design',
-  );
+  if (probes)
+    assert.equal(
+      (await visit(builder, arrival)).status,
+      422,
+      'an unreadable source was available for receipt design',
+    );
   await authorize(ns + 'permission.' + source + '_read');
   // The read grant changes the policy generation in the preview digest.
   arrival.set('previewBase', field((await visit(builder)).html, 'previewBase'));
-  const available = await visit(builder, arrival);
-  assert.equal(
-    available.status,
-    200,
-    'a readable company record was unavailable',
-  );
-  assert.ok(
-    available.html.includes('value="receive"'),
-    'signed-in owner could not choose to receive stock',
-  );
-  if (againstLines) {
-    const matching = [
-      ...(booked ? [] : ['receiveAgainstLines']),
-      'receiveAgainstSupply',
-      ...(priced ? [mode] : []),
-    ];
+  const matching = againstLines
+    ? [
+        ...(booked ? [] : ['receiveAgainstLines']),
+        'receiveAgainstSupply',
+        ...(priced ? [mode] : []),
+      ]
+    : [];
+  if (probes) {
+    const available = await visit(builder, arrival);
+    assert.equal(
+      available.status,
+      200,
+      'a readable company record was unavailable',
+    );
+    assert.ok(
+      available.html.includes('value="receive"'),
+      'signed-in owner could not choose to receive stock',
+    );
     for (const choice of matching) {
       assert.ok(
         !available.html.includes('value="' + choice + '"'),
@@ -207,22 +214,26 @@ export async function publishInflowDesign(
         'owner bypassed the source line grant on submit',
       );
     }
+  }
+  if (againstLines) {
     await authorize(ns + 'permission.' + source + '_lines_read');
     arrival.set(
       'previewBase',
       field((await visit(builder)).html, 'previewBase'),
     );
-    const readable = await visit(builder, arrival);
-    if (booked)
-      assert.ok(
-        !readable.html.includes('value="receiveAgainstLines"'),
-        'an ordinary receipt guessed a quantity among several decimals',
-      );
-    for (const choice of matching)
-      assert.ok(
-        readable.html.includes('value="' + choice + '"'),
-        'the line grant did not enable ' + choice,
-      );
+    if (probes) {
+      const readable = await visit(builder, arrival);
+      if (booked)
+        assert.ok(
+          !readable.html.includes('value="receiveAgainstLines"'),
+          'an ordinary receipt guessed a quantity among several decimals',
+        );
+      for (const choice of matching)
+        assert.ok(
+          readable.html.includes('value="' + choice + '"'),
+          'the line grant did not enable ' + choice,
+        );
+    }
   }
   arrival.set('previewStock', mode);
   const setupBooks = () =>

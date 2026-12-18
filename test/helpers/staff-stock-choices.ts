@@ -24,6 +24,9 @@ export async function prepareStockAccounts(
     operations: readonly string[];
     additional: readonly StaffAccountChoice[] | 'canada-v2';
     secondAsset: boolean;
+    // FROM-BLANK-JOURNEYS-1: the listed operations only receive, so the
+    // starter chart's cost of sales account is no slot of theirs.
+    receiveOnly?: boolean;
   },
 ) {
   const setup = await provisionStaffBookkeeper(
@@ -31,6 +34,7 @@ export async function prepareStockAccounts(
     f.realm,
     principal,
     f.company,
+    f.debts,
   );
   try {
     const accounts = await staffStartBooks(
@@ -59,7 +63,7 @@ export async function prepareStockAccounts(
         f.realm,
         f.company,
         options.operations,
-        chosen,
+        options.receiveOnly ? receivingAccounts(chosen) : chosen,
         'unassigned',
         other,
       );
@@ -87,6 +91,13 @@ export async function prepareStockAccounts(
 }
 
 const ROLE = 'northstar.ledger:role.';
+
+/** The owner's accounts without cost of sales, for receive-only previews. */
+export function receivingAccounts(owned: Readonly<Record<string, string>>) {
+  return Object.fromEntries(
+    Object.entries(owned).filter(([kind]) => kind !== 'cost_of_sales'),
+  );
+}
 
 /**
  * BUILDER-STOCK-CHOICES-OWNER-1. What the existing internal preview
