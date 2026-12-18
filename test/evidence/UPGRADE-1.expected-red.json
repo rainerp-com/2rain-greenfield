@@ -69,7 +69,7 @@
       "kills": [
         {
           "file": "test/unit/customization.test.ts",
-          "name": "an upgrade compiles field and layout intent as one transition from the prior live tenant release",
+          "name": "an upgrade compiles field, layout and metric intent as one transition from the prior live tenant release",
           "expected": "2 !== 1"
         }
       ]
