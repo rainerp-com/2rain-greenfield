@@ -31,6 +31,16 @@
           "file": "test/postgres/approval-composes.test.ts",
           "name": "a revoked approver's decision moves nothing and holds nothing",
           "expected": "/LINE_STOCK_DRAFT_REFUSED/u\\. Input:\\n\\n'succeeded'"
+        },
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "a rejected record releases its hold in the Reject move itself",
+          "expected": "/LINE_STOCK_DRAFT_REFUSED: Parts can be taken from stock only at a later step/u\\. Input:\\n\\n'succeeded'"
+        },
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "the requester cannot decide their own request, and a declined decision moves and holds nothing",
+          "expected": "/LINE_STOCK_DRAFT_REFUSED/u\\. Input:\\n\\n'succeeded'"
         }
       ]
     },
@@ -111,7 +121,18 @@
       "test": {
         "files": ["test/unit/approval-composes.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "defect 2: approval plus stock with no take steps is refused, in either order",
+          "expected": "/lineStock\\\\\\.approval/u\\. Input:\\n\\n'compiled'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "defect 1 scenario C: a later change that opens a way around the approval, or takes it off, fails compile",
+          "expected": "/lineStock\\\\\\.approval/u\\. Input:\\n\\n'compiled'"
+        }
+      ]
     },
     {
       "name": "approval-composes-gate-apply",
@@ -122,18 +143,40 @@
       "test": {
         "files": ["test/unit/approval-composes.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "defect 1 scenario A: a second way into a take step without the approval is named, not hidden",
+          "expected": "\\+ 'applied'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "defect 1 scenario B: the starting state is never \"after approval\", even when its only way in needs one",
+          "expected": "\\+ 'applied'"
+        }
+      ]
     },
     {
       "name": "approval-composes-reject-releases",
-      "claim": "Review fix (defect 3, ruling 2): with take steps and a hold, a move out of the take steps that does not hold (Reject, Cancel, Invoice) releases the record's live holds in that move's transaction. The mutant drops that clause; a rejected record keeps 3 held.",
+      "claim": "Review fix (defect 3, ruling 2): with take steps and a hold, a move out of the take steps that does not hold (Reject, Cancel, Invoice) releases the record's live holds in that move's transaction. The mutant drops that clause; a rejected record keeps 3 held. Its leftover hold also leaves too little free stock for the next case's move (declared fallout).",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
       "original": "        (binding.host.takeIn?.leaveMoves.includes(write.operationId) ?? false)\n",
       "replacement": "        ((binding.host.takeIn?.leaveMoves.includes(write.operationId) ?? false) && Date.now() < 0)\n",
       "test": {
         "files": ["test/postgres/approval-composes.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "a rejected record releases its hold in the Reject move itself",
+          "expected": "\\+ \\[\\n\\+   '3'\\n\\+ \\]"
+        },
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "the requester cannot decide their own request, and a declined decision moves and holds nothing",
+          "expected": "LINE_STOCK_HOLD_REFUSED: Only 1 of OFF-100 is free at this location; line 1 needs 2\\. Nothing was held\\."
+        }
+      ]
     },
     {
       "name": "approval-composes-put-back-waits",
@@ -144,7 +187,13 @@
       "test": {
         "files": ["test/postgres/approval-composes.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "after the approval Take prepares a slip; while it waits the record cannot leave the take steps",
+          "expected": "can be put back only at a step where they can be taken\\\\\\./u\\. Input:\\n\\n'succeeded'"
+        }
+      ]
     }
   ]
 }
