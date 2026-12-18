@@ -66,6 +66,7 @@ import {
   recordTransitions,
 } from './record-creation-occurrences.js';
 import { assertRecordStateMove } from './record-state-move.js';
+import { relieveLineStockHolds } from './line-stock-hold.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
@@ -524,6 +525,17 @@ async function draftTake(
     );
   }
   await recordCreations(client, slipLine, company, slipLineIds);
+  // CUSTOM-RESERVATION-SOURCE-1: the slip takes what the hold kept.
+  await relieveLineStockHolds(
+    client,
+    input.target,
+    binding,
+    { tenantId: input.tenantId, environmentId: input.environmentId },
+    company,
+    hostId,
+    record.label,
+    toTake.map((row) => ({ lineId: row.id, quantity: row.outstanding })),
+  );
   const readied = await moveState(
     client,
     input.view,

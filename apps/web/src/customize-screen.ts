@@ -21,6 +21,7 @@ import {
 } from '../../../packages/customization/src/linked-step.js';
 import {
   draftLineStock,
+  lineStockHoldSentence,
   lineStockSentence,
   type LineStockTarget,
 } from '../../../packages/customization/src/line-stock-draft.js';
@@ -772,7 +773,16 @@ export async function renderCustomizeScreen(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Lines take stock preview"><p>${escapeHtml(
               lineStockSentence(targets.find((t) => t.lines === member.lines)!),
-            )}</p></section>`,
+            )}</p>${
+              member.hold
+                ? `<p>${escapeHtml(
+                    lineStockHoldSentence(
+                      targets.find((t) => t.lines === member.lines)!,
+                      member.hold,
+                    ),
+                  )}</p>`
+                : ''
+            }</section>`,
           );
         }
         // CUSTOMIZE-FORMS-2: a button that creates one record from another,
@@ -4262,15 +4272,39 @@ function lineStockForms(targets: readonly LineStockTarget[]): string {
   return targets
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label><p>Taken when a person presses Take; quantity only.</p><button>Review lines take stock</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label><p>Taken when a person presses Take; quantity only.</p>${lineStockHoldChoices(t)}<button>Review lines take stock</button></fieldset></form>`,
     )
     .join('');
+}
+
+/**
+ * CUSTOM-RESERVATION-SOURCE-1: "Hold stock when", one box per move (a plain
+ * form posts one value per name, so each move has its own box). Nothing is
+ * held unless the owner ticks a move.
+ */
+function lineStockHoldChoices(t: LineStockTarget): string {
+  if (!t.moves.length) return '';
+  const box = (name: string, id: string, label: string) =>
+    `<label><input type="checkbox" name="${name}:${escapeHtml(id)}" value="1"> ${escapeHtml(label)}</label>`;
+  return `<fieldset><legend>Hold stock for open lines (optional)</legend><p>Held stock is kept for this record and nobody else can use it. A move back to the start always releases it, and a slip takes what it holds.</p>${t.moves
+    .filter((m) => !m.toStart)
+    .map((m) => box('hold_on', m.id, `Hold at ${m.label}`))
+    .join('')}${t.moves
+    .map((m) => box('hold_release', m.id, `Release at ${m.label}`))
+    .join('')}</fieldset>`;
 }
 
 function lineStockSubmission(form: CustomizeScreenSubmission) {
   const [on, link] = unpair(form.location);
   const noun = String(form.noun ?? '').trim();
   const unit = String(form.unit ?? '');
+  const ticked = (prefix: string) =>
+    Object.keys(form)
+      .filter((key) => key.startsWith(`${prefix}:`) && form[key] === '1')
+      .map((key) => key.slice(prefix.length + 1))
+      .sort();
+  const holdOn = ticked('hold_on');
+  const releaseOn = ticked('hold_release');
   return {
     kind: 'declareLineStock',
     lineTable: String(form.lines ?? ''),
@@ -4279,6 +4313,9 @@ function lineStockSubmission(form: CustomizeScreenSubmission) {
     quantity: String(form.quantity ?? ''),
     ...(unit && { unit }),
     location: { on, link },
+    ...(holdOn.length && {
+      hold: { on: holdOn, ...(releaseOn.length && { releaseOn }) },
+    }),
   };
 }
 

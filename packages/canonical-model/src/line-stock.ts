@@ -27,6 +27,11 @@ export const LINE_STOCK_BINDING_VERSION = 'lineStock/v1' as const;
 export const LINE_STOCK_OPERATION_READER = 92;
 /** Older drafters take the entire outstanding quantity. */
 export const LINE_STOCK_LIMIT_OPERATION_READER = 120;
+/**
+ * CUSTOM-RESERVATION-SOURCE-1: a runtime below this rung would ignore the
+ * binding's `hold` and never hold, release or relieve stock for the record.
+ */
+export const LINE_STOCK_HOLD_OPERATION_READER = 127;
 
 /** The capability the Take and Put back draft operations run on (§5.1). */
 export const LINE_STOCK_DRAFT_CAPABILITY: string = route.capabilityId;
@@ -62,6 +67,19 @@ export const LineStockBinding = z.strictObject({
     }),
     /** Every active move into the record's initial state: each refuses while a slip waits. */
     reopenMoves: z.array(id).max(64),
+    /**
+     * CUSTOM-RESERVATION-SOURCE-1: hold stock for the open lines. The owner
+     * chooses the moves that place the hold (never implied); the reopen
+     * moves and `releaseMoves` release it; preparing a slip relieves it by
+     * what the slip takes. The hold is the supplied reservation row, so every
+     * availability check that counts reservations counts it.
+     */
+    hold: z
+      .strictObject({
+        placeMoves: z.array(id).min(1).max(64),
+        releaseMoves: z.array(id).max(64),
+      })
+      .optional(),
   }),
   slip: z.strictObject({
     issueOperation: id,
@@ -125,6 +143,15 @@ export function lineStockMintedEntities(value: unknown): ReadonlySet<string> {
 export function hasLineStock(value: unknown): boolean {
   return rows(value, 'operations').some((operation) =>
     Object.hasOwn(operation, 'lineStock'),
+  );
+}
+
+export function hasLineStockHold(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock }) =>
+      record(lineStock) &&
+      record(lineStock.host) &&
+      Object.hasOwn(lineStock.host, 'hold'),
   );
 }
 
@@ -411,6 +438,37 @@ export function lineStockDeclarationProblem(
       JSON.stringify(expected)
     )
       return fail('lineStock.reopenMoves');
+    // CUSTOM-RESERVATION-SOURCE-1: every hold move is a live move of this
+    // record's own lifecycle. A place move never enters the initial state
+    // (a reopen releases), and no move both places and releases.
+    if (b.host.hold !== undefined) {
+      const { placeMoves, releaseMoves } = b.host.hold;
+      const moveOf = (operationId: string) => {
+        const o = operations.find((x) => x.operationId === operationId);
+        const e = o && record(o.effect) ? o.effect : {};
+        if (
+          !machine ||
+          !active(o) ||
+          e.kind !== 'transitionStateEffect' ||
+          o.lifecycle === 'retired'
+        )
+          return undefined;
+        return rows(machine, 'transitions').find(
+          (t) => t.transitionId === target(e.transition),
+        );
+      };
+      const all = [...placeMoves, ...releaseMoves];
+      if (
+        new Set(all).size !== all.length ||
+        all.some((m) => moveOf(m) === undefined) ||
+        placeMoves.some(
+          (m) =>
+            b.host.reopenMoves.includes(m) ||
+            target(moveOf(m)!.toState) === target(machine!.initialState),
+        )
+      )
+        return fail('lineStock.hold');
+    }
   }
   return null;
 }

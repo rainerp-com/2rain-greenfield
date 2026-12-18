@@ -52,6 +52,11 @@ export interface LineStockTarget {
   readonly locations: readonly (LineStockChoice & {
     readonly on: 'line' | 'header';
   })[];
+  /**
+   * CUSTOM-RESERVATION-SOURCE-1: the record's moves, for "Hold stock when".
+   * A move back to the start (`toStart`) always releases and cannot hold.
+   */
+  readonly moves: readonly (LineStockChoice & { readonly toStart: boolean })[];
 }
 
 const id = z.string().min(1).max(180).meta({ description: 'ID' });
@@ -66,6 +71,13 @@ export const LineStockDraft = z.strictObject({
   quantity: id,
   unit: id.optional(),
   location: z.strictObject({ on: z.enum(['line', 'header']), link: id }),
+  /** Hold stock for open lines on these listed moves; release on the others named. */
+  hold: z
+    .strictObject({
+      on: z.array(id).min(1).max(64),
+      releaseOn: z.array(id).max(64).optional(),
+    })
+    .optional(),
 });
 
 export function lineStockTargets(source: unknown): LineStockTarget[] {
@@ -137,6 +149,30 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
       })),
     ];
     if (!items.length || !quantities.length || !locations.length) continue;
+    const machine = rows(source, 'stateMachines').find(
+      (m) => targetOf(m.entity) === recordType && active(m),
+    );
+    const into = new Map(
+      rows(machine, 'transitions').map((t) => [
+        String(t.transitionId),
+        targetOf(t.toState),
+      ]),
+    );
+    const moves = rows(source, 'operations')
+      .filter(active)
+      .flatMap((o) => {
+        const effect = (o.effect ?? {}) as Row;
+        const to = into.get(String(targetOf(effect.transition)));
+        return effect.kind === 'transitionStateEffect' && to !== undefined
+          ? [
+              {
+                id: String(o.operationId),
+                label: String(o.label ?? o.operationId),
+                toStart: to === targetOf(machine?.initialState),
+              },
+            ]
+          : [];
+      });
     const target: LineStockTarget = {
       recordType,
       label: label(recordType),
@@ -146,6 +182,7 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
       quantities,
       units,
       locations,
+      moves,
     };
     // The record-level rules: apply must accept the first choice.
     const trial = lineStockMember(target, {
@@ -184,6 +221,14 @@ function lineStockMember(
     quantity: choice.quantity,
     ...(choice.unit !== undefined && { unit: choice.unit }),
     location: { on: choice.location.on, link: choice.location.link },
+    ...(choice.hold !== undefined && {
+      hold: {
+        on: [...choice.hold.on],
+        ...(choice.hold.releaseOn !== undefined && {
+          releaseOn: [...choice.hold.releaseOn],
+        }),
+      },
+    }),
     take: { when: 'button' },
     costing: 'quantityOnly',
   } as DeclareLineStock;
@@ -226,10 +271,41 @@ export function draftLineStock(
     throw new Error(
       `Choose where stock comes from: ${target.locations.map((l) => `${l.label} (on the ${l.on === 'line' ? 'lines' : 'record'})`).join(', ')}.`,
     );
+  if (choice.hold !== undefined) {
+    const holding = target.moves.filter((m) => !m.toStart);
+    if (!choice.hold.on.every((m) => holding.some((c) => c.id === m)))
+      throw new Error(
+        holding.length
+          ? `Choose when stock is held: ${holding.map((c) => c.label).join(', ')}.`
+          : `${target.label} has no move that can hold stock.`,
+      );
+    if (
+      !(choice.hold.releaseOn ?? []).every((m) =>
+        target.moves.some((c) => c.id === m),
+      )
+    )
+      throw new Error(
+        `Choose when the hold is released: ${target.moves.map((c) => c.label).join(', ')}.`,
+      );
+  }
   return lineStockMember(target, choice);
 }
 
 /** The sentence the form shows for a target. */
 export function lineStockSentence(target: LineStockTarget): string {
   return `Each ${target.linesLabel} line of a ${target.label} that names an Item takes that many from stock when a person presses Take, and puts back what is returned. A person confirms every slip.`;
+}
+
+/** The sentence for a chosen hold (CUSTOM-RESERVATION-SOURCE-1). */
+export function lineStockHoldSentence(
+  target: LineStockTarget,
+  hold: {
+    readonly on: readonly string[];
+    readonly releaseOn?: readonly string[] | undefined;
+  },
+): string {
+  const label = (id: string) =>
+    target.moves.find((m) => m.id === id)?.label ?? id;
+  const release = (hold.releaseOn ?? []).map(label);
+  return `Stock for the open lines is held at ${hold.on.map(label).join(', ')}, and nobody else can use it. It is released on ${[...release, 'a move back to the start'].join(', ')}, and a slip takes what it holds.`;
 }
