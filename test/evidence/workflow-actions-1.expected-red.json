@@ -143,7 +143,7 @@
       "file": "packages/runtime/src/automation-rule-runner.ts",
       "claim": "A create-a-document-from-a-source operation contributes a create effect for its target and lines, so two Raise rules feeding each other are a loop.",
       "original": "        effects.push({ kind: 'create', recordTypeId });\n",
-      "replacement": "",
+      "replacement": "        void recordTypeId;\n",
       "test": {
         "files": ["test/unit/automation-rules.test.ts"],
         "namePattern": "review 2: "
