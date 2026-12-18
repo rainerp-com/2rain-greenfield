@@ -23,14 +23,16 @@ Critical: `inventory-posting-service.ts` (kernel). No migration, no permission o
 | Two sessions shipping one serial, or receiving it at two places, commit exactly one (3 rounds) | test 2 |
 | Builder checkbox and Customize form draft the identical entered-units member (merge-lane step 5) | `test/unit/stock-dimensions.test.ts` |
 
-## Controls (test/evidence/LOT-SERIAL-1.expected-red.json, run red)
-`tracked-item-without-number`, `untracked-item-with-number`, `negative-check-ignores-tracking`, `serial-received-twice`, `serial-line-moves-more-than-one`, `tracked-movement-stamped-v1`. Result in Gates.
+## Controls (test/evidence/LOT-SERIAL-1.expected-red.json, run red 5/5)
+`tracked-item-without-number`, `untracked-item-with-number`, `negative-check-ignores-tracking` (wrong lot), `serial-received-twice`, `tracked-movement-stamped-v1`: each `MUTATION_RED … 1 killed`, restored. A unit-quantity control was dropped: the on-hand-once bound refuses the same harm, so it is not a sole guard. Inherited manifests re-run (merge-lane step 7): INVENTORY-FOR-CUSTOM-APPS-1 9/9 and STOCK-DIMENSIONS-1 1/1.
 
 ## Gates (lane)
-- Typecheck clean. ESLint and Prettier clean on touched files. `regen-shared --check` current (suite membership is the file tag).
-- Compiler `g2-module-conformance` 83/83 (new case: v2 adds exactly one member). `check:app-release` green.
-- Unit: see Gates detail below. PostgreSQL: see below.
-- Expected-red: see below.
+- Typecheck clean (5120 MB). ESLint and Prettier clean on touched files. `regen-shared --check` current. `check:app-release` green.
+- Compiler `g2-module-conformance` 83/83 (new: v2 adds exactly one member; v1 and v2 shapes both compile).
+- Unit `test:unit:core` list: 2464/2491 first run; the 27 were 25 shallow-clone `git show` failures and 2 composed digests (refreshed). After fetching the history: customization, customization-board, calculated-display 98/98; date-time-field, line-logical-field, logical-field, booking-slot-ui 86/86. `stock-dimensions` 6/6.
+- PostgreSQL: `stock-tracking` 2/2 (new), `inventory-posting` 19/19, `inventory-documents` 10/10, `inventory-reconciliation` 26/26, `inventory-stock-counts` 12/12, `inventory-dimension-set-replay` 1/1, `stock-dimensions-selling-unit` 1/1, `entered-units-receipt` 2/2.
+- Architecture (34 files; `dependency-boundaries` timed out in lane, not run): 344/352. Mine fixed (first-party names, GUARD-WIDEN 12/12). **Inherited from the merged branches, red on the merge base too, not fixed:** press law PRESS006 (`apply/entered-units.ts` names `item_list`) and shard `postgres-42` at 746 s over 480 s (`entered-units-receipt` 300 s; a new shard needs `ci.yml`, outside this topic). Environment only: three lock tests (run as root), preflight digests (red on base), tenant-completeness (`docker run`).
+- Not run: `fulfillment`, `module-storage-transition`, `inventory-onhand`, `inventory-backdate-policy`, `inventory-backup-restore`, browser suites; `check-records.sh` (shallow clone).
 
 ## Test it yourself
 1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/stock-tracking.test.ts` (two tests, about 4 minutes).
@@ -47,4 +49,5 @@ No migration. The movement, item and stock-line tables gain one nullable column 
 - The tracked negative check ignores the company's negative-stock dial (a lot or serial can never go below zero).
 - Tracking fields are not searchable: a searchable field added to an existing table referenced a generated column the additive path did not create (noted, not fixed: materializer is not this topic).
 - Merge-lane conflicts resolved to STOCK-DIMENSIONS' side (one `enteredUnits` member with the needs-unit refine and named sentence); rung 127 renumbered to 129 by `regen-shared`.
+- Reconciliation classifies the movement tracking column as a declared limit (the kernel compares it with the stock line; that arm does not yet).
 - Re-pinned composed digests (inventory-definition X9 root, booking chain fixtures): the authored app gained the tracking fields.
