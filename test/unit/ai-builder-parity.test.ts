@@ -66,6 +66,14 @@ import {
   docgenTypes,
   raiseRepairOrder,
 } from '../helpers/docgen-fixture.js';
+import { billableTypes } from '../helpers/billable-fixture.js';
+import {
+  RATED,
+  ratedFormulas,
+  ratedSources,
+  ratedTypes,
+} from '../helpers/rated-fixture.js';
+import { draftCollect } from '../../packages/customization/src/collect-draft.js';
 
 type Row = Record<string, unknown>;
 type Pair = { builder: unknown; ai: unknown };
@@ -115,6 +123,7 @@ const SCREEN_SPLITS: Readonly<
   declareDocumentGeneration: {
     create: 'documentGenerationSubmission(',
     bill: 'submission.billMapping',
+    collect: 'submission.collectInvoice',
   },
   declareCustomerLink: {
     view: "submission.kind === 'declareCustomerLink'",
@@ -607,6 +616,9 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     status: { exception: true },
   },
   'screen addTimeTotal': { kind: 'addDerivedValue', status: { member: true } },
+  // UNIVERSAL-CALCULATIONS-1: the formula editor drafts addDerivedValue,
+  // which the drafter emits directly (listed at the RATED-SOURCES-1 merge).
+  'screen addFormula': { kind: 'addDerivedValue', status: { member: true } },
   'screen addTimelineViewRevision': {
     kind: 'addTimelineViewRevision',
     status: { via: 'draftTimelineViewFromInput' },
@@ -710,6 +722,35 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
           kind: 'declareDocumentGeneration',
           label: 'Bill lines',
           billMapping: key,
+        }),
+      };
+    }),
+  },
+  // RATED-SOURCES-1: the collect form and the drafter's collect choice.
+  'screen declareDocumentGeneration · collect': {
+    kind: 'declareDocumentGeneration',
+    status: measured(async () => {
+      const targets = targetsOf(
+        appliedOver(appBase, ...billableTypes(), ratedTypes(), ratedFormulas()),
+      );
+      const collect = {
+        invoice: RATED.invoice,
+        period: {
+          from: RATED.field('invoice_period_from'),
+          to: RATED.field('invoice_period_to'),
+        },
+        sources: ratedSources(),
+      };
+      return {
+        builder: draftCollect(
+          targets.collect ?? [],
+          'Collect billable',
+          collect,
+        ),
+        ai: await aiPatch(targets, 'declareDocumentGeneration', {
+          kind: 'declareDocumentGeneration',
+          label: 'Collect billable',
+          collect,
         }),
       };
     }),
