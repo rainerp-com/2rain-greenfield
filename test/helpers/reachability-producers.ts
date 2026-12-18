@@ -228,6 +228,8 @@ export const reachabilityProducers = [
     'test/unit/change-kind-descriptors.test.ts',
     'test/unit/new-change-kind.test.ts',
     'test/unit/entered-units.test.ts',
+    'test/unit/canonical-model/compile-perf-equivalence.test.ts',
+    'test/unit/compile-perf-combined.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

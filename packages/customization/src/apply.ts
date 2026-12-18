@@ -11,7 +11,10 @@ import {
   supersededBoardRevisions,
 } from './board-revision.js';
 import { historicalLayout, type LayoutReplay } from './layout-revision.js';
-import type { LayoutDefinition } from '@north-star/canonical-model';
+import {
+  copyPlainData,
+  type LayoutDefinition,
+} from '@north-star/canonical-model';
 import type {
   CustomizationPatch,
   SingleCustomizationPatch,
@@ -610,7 +613,7 @@ export function createChainApplier(): ChainApplier {
         checkLinks,
         recheck,
         decisions: decisionKeys(decisions),
-        authored: structuredClone(authored),
+        authored: copyPlainData(authored),
         previous: [...previous],
       };
     },

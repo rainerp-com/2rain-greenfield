@@ -1,4 +1,7 @@
-import { assertUnicodeScalarString } from './canonicalize.js';
+import {
+  assertUnicodeScalarString,
+  COMPILE_REFERENCE_PATH,
+} from './canonicalize.js';
 import { CanonicalModelError, diagnostic } from './diagnostics.js';
 
 export interface StrictJsonResult {
@@ -7,6 +10,20 @@ export interface StrictJsonResult {
 }
 
 export function parseStrictJson(input: string | Uint8Array): StrictJsonResult {
+  return parseStrictJsonWith(input, !COMPILE_REFERENCE_PATH);
+}
+
+/** Test seam (COMPILE-PERF-3): the strict parser alone, never the fast path. */
+export function parseStrictJsonWithoutFastPath(
+  input: string | Uint8Array,
+): StrictJsonResult {
+  return parseStrictJsonWith(input, false);
+}
+
+function parseStrictJsonWith(
+  input: string | Uint8Array,
+  fast: boolean,
+): StrictJsonResult {
   const bytes =
     typeof input === 'string' ? new TextEncoder().encode(input) : input;
   let text: string;
@@ -30,8 +47,131 @@ export function parseStrictJson(input: string | Uint8Array): StrictJsonResult {
     );
   }
   assertUnicodeScalarString(text, '$');
+  if (fast) {
+    const value = parseRegularJson(text);
+    if (value !== IRREGULAR) return { byteLength: bytes.byteLength, value };
+  }
   const parser = new StrictJsonParser(text);
   return { byteLength: bytes.byteLength, value: parser.parse() };
+}
+
+const IRREGULAR: unique symbol = Symbol('irregular');
+
+/**
+ * COMPILE-PERF-3: the same parse by character codes, for input the strict
+ * parser accepts. It builds the same values (null-prototype objects with
+ * keys in document order, arrays, the same strings and numbers) and returns
+ * IRREGULAR at the first thing it does not take on the fast path -- any
+ * error the strict parser would report, a duplicate key, a string with an
+ * escape or a control character it would hand to `JSON.parse` -- so the strict
+ * parser then runs from the start and accepts or refuses exactly as before. A
+ * string without an escape is the text between its quotes: the whole text has
+ * already passed `assertUnicodeScalarString` and the quotes cannot split a
+ * surrogate pair, and that is what `JSON.parse` returns for it.
+ */
+function parseRegularJson(source: string): unknown {
+  let index = 0;
+  const length = source.length;
+  const number = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+  const whitespace = () => {
+    let code = source.charCodeAt(index);
+    while (code === 32 || code === 10 || code === 13 || code === 9) {
+      index += 1;
+      code = source.charCodeAt(index);
+    }
+  };
+  const string = (): string | typeof IRREGULAR => {
+    const start = index + 1;
+    let at = start;
+    while (at < length) {
+      const code = source.charCodeAt(at);
+      if (code === 34) {
+        index = at + 1;
+        return source.slice(start, at);
+      }
+      if (code === 92 || code < 32) return IRREGULAR;
+      at += 1;
+    }
+    return IRREGULAR;
+  };
+  const value = (): unknown => {
+    whitespace();
+    const code = source.charCodeAt(index);
+    if (code === 123) {
+      index += 1;
+      const result: Record<string, unknown> = Object.create(null) as Record<
+        string,
+        unknown
+      >;
+      whitespace();
+      if (source.charCodeAt(index) === 125) {
+        index += 1;
+        return result;
+      }
+      while (true) {
+        whitespace();
+        if (source.charCodeAt(index) !== 34) return IRREGULAR;
+        const key = string();
+        if (key === IRREGULAR || Object.hasOwn(result, key)) return IRREGULAR;
+        whitespace();
+        if (source.charCodeAt(index) !== 58) return IRREGULAR;
+        index += 1;
+        const entry = value();
+        if (entry === IRREGULAR) return IRREGULAR;
+        result[key] = entry;
+        whitespace();
+        const delimiter = source.charCodeAt(index);
+        index += 1;
+        if (delimiter === 125) return result;
+        if (delimiter !== 44) return IRREGULAR;
+      }
+    }
+    if (code === 91) {
+      index += 1;
+      const result: unknown[] = [];
+      whitespace();
+      if (source.charCodeAt(index) === 93) {
+        index += 1;
+        return result;
+      }
+      while (true) {
+        const entry = value();
+        if (entry === IRREGULAR) return IRREGULAR;
+        result.push(entry);
+        whitespace();
+        const delimiter = source.charCodeAt(index);
+        index += 1;
+        if (delimiter === 93) return result;
+        if (delimiter !== 44) return IRREGULAR;
+      }
+    }
+    if (code === 34) return string();
+    if (code === 116) return literal('true', true);
+    if (code === 102) return literal('false', false);
+    if (code === 110) return literal('null', null);
+    if (code === 45 || (code >= 48 && code <= 57)) {
+      number.lastIndex = index;
+      const match = number.exec(source);
+      if (!match) return IRREGULAR;
+      index += match[0].length;
+      const parsed = Number(match[0]);
+      return Number.isFinite(parsed) ? parsed : IRREGULAR;
+    }
+    return IRREGULAR;
+  };
+  const literal = <T>(spelling: string, result: T): T | typeof IRREGULAR => {
+    if (!source.startsWith(spelling, index)) return IRREGULAR;
+    index += spelling.length;
+    return result;
+  };
+  try {
+    const result = value();
+    if (result === IRREGULAR) return IRREGULAR;
+    whitespace();
+    return index === length ? result : IRREGULAR;
+  } catch {
+    return IRREGULAR;
+  }
 }
 
 class StrictJsonParser {
