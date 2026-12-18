@@ -284,7 +284,7 @@
         {
           "file": "test/postgres/staff-published-assignment.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
-          "expected": "MEASURE"
+          "expected": "a role on a release with no storage change is not reviewable"
         }
       ]
     }
