@@ -1,4 +1,5 @@
 import { draftCustomerLinkFromInput } from './customer-link.js';
+import { changeKindDescriptor } from './change-kinds/index.js';
 import { draftTemplateBinding } from './record-template-binding.js';
 import {
   CONSENT_REVISION_UNREAD,
@@ -18,9 +19,6 @@ import {
 import { draftBookingClass } from './booking-class.js';
 import { draftBookableResource, draftBookingSlot } from './booking-slot.js';
 import { draftBookingStates } from './booking-states.js';
-import { draftResourceRowsRevision } from './resource-rows-revision.js';
-import { draftTimelineViewFromInput } from './timeline-view-revision.js';
-import { draftBookingSet } from './booking-set.js';
 import { draftLinkedStep } from './linked-step.js';
 import { draftLineStock } from './line-stock-draft.js';
 import { draftRatePlanBinding } from './billing-binding-draft.js';
@@ -85,11 +83,6 @@ import {
   isTenantId,
 } from './apply.js';
 import { authoringRuleLines } from './authoring-rules.js';
-import {
-  CalendarChoicesSchema,
-  draftCalendarRevision,
-} from './calendar-revision.js';
-import { defaultBoardChoices, draftBoardRevision } from './board-revision.js';
 import { calculatedDisplayDraft } from './calculated-display-draft.js';
 import {
   addressFieldMember,
@@ -381,7 +374,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Posting targets and their allowed counter roles:',
           ...targets.postingTargets.map(
             (t) =>
-              `- ${t.entityId} — ${t.label}, ${t.lined ? 'lines' : 'entered amount'}: ${t.roleIds.join(', ')}`,
+              `- ${t.entityId} — ${t.label}, ${t.lined ? 'lines' : 'entered amount'}: ${t.roleIds.join(', ')}` +
+              (t.costObjectLinks?.length
+                ? `; line links to a cost-object record (costObjectLink): ${t.costObjectLinks.map((l) => `${l.relationId} (${l.label})`).join(', ')}`
+                : ''),
           ),
         ]
       : []),
@@ -597,6 +593,14 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       (target) =>
         `- ${target.entityId} — ${target.label}${target.companyOwned ? ' (company owned)' : ''}`,
     ),
+    ...(targets.builtInLinkSources?.length
+      ? [
+          'Built-in company documents that may take a later addLink (entity), optional only, whose target is a record type you built (custom_):',
+          ...targets.builtInLinkSources.map(
+            (source) => `- ${source.entityId} — ${source.label}`,
+          ),
+        ]
+      : []),
     'Choice fields you can add a choice to:',
     ...(targets.choiceFields.length === 0
       ? ['- (none yet)']
@@ -1597,6 +1601,17 @@ function convertMember(
   const req = (input ?? {}) as Record<string, unknown>;
   const local = () =>
     (prior.length ? context.targetsAfter?.(prior) : null) ?? base;
+  // CHANGE-KIND-SCAFFOLD-1: a descriptor kind converts its own member.
+  const toMembers = changeKindDescriptor(kindOf(input))?.drafter.toMembers;
+  if (toMembers)
+    return toMembers({
+      input,
+      req,
+      base,
+      local,
+      definitionAfter: context.definitionAfter,
+      prior,
+    });
   switch (kindOf(input)) {
     case 'declareLineFill':
       return [lineFillMember(req, local())];
@@ -1703,58 +1718,6 @@ function convertMember(
       return [presentationMember(local().presentation ?? [], input)];
     case 'addPopupActionRevision':
       return [popupCommand(base.popupActions ?? [], req.button)];
-    case 'addCalendarViewRevision': {
-      const t = local().calendars?.find((t) =>
-        req.surface
-          ? t.frame.listSurfaceId === req.surface
-          : t.frame.entityId === req.entity,
-      );
-      if (!t || typeof req.label !== 'string')
-        throw new Error('Choose a Calendar collection and view name.');
-      return [
-        draftCalendarRevision(
-          t,
-          req.label,
-          CalendarChoicesSchema.parse(req.choices),
-        ),
-      ];
-    }
-    case 'addCalendarResourceRowsRevision':
-      return [
-        draftResourceRowsRevision(
-          context.definitionAfter?.(prior) ??
-            (() => {
-              throw new Error(
-                'A resource-row calendar is drafted against the published app.',
-              );
-            })(),
-          input,
-        ),
-      ];
-    case 'addTimelineViewRevision':
-      return [
-        draftTimelineViewFromInput(
-          context.definitionAfter?.(prior) ??
-            (() => {
-              throw new Error(
-                'A timeline is drafted against the published app.',
-              );
-            })(),
-          input,
-        ),
-      ];
-    case 'declareBookingSet':
-      return [
-        draftBookingSet(
-          context.definitionAfter?.(prior) ??
-            (() => {
-              throw new Error(
-                'A booking set is drafted against the published app.',
-              );
-            })(),
-          input,
-        ),
-      ];
     case 'addLinkedStep':
       return [draftLinkedStep(local().linkedSteps ?? [], input)];
     case 'declareLineStock':
@@ -1789,8 +1752,6 @@ function convertMember(
           input,
         ),
       ];
-    case 'addBoardViewRevision':
-      return [boardMember(req, local())];
     case 'addAddressField': {
       if (typeof req.entity !== 'string' || typeof req.label !== 'string')
         throw new Error('An address field names a record type and a label.');
@@ -1850,56 +1811,6 @@ function convertMember(
     default:
       return [input];
   }
-}
-
-function boardMember(
-  req: Record<string, unknown>,
-  targets: CustomizationTargets,
-) {
-  const target = targets.boards?.find(
-    (t) =>
-      !t.retireOnly &&
-      ((req.surface !== undefined && t.frame.listSurfaceId === req.surface) ||
-        (req.surface === undefined &&
-          req.entity !== undefined &&
-          t.frame.entityId === req.entity)),
-  );
-  const ids = (value: unknown): value is string[] =>
-    Array.isArray(value) && value.every((id) => typeof id === 'string');
-  if (
-    !target ||
-    typeof req.label !== 'string' ||
-    (req.stageIds !== undefined && !ids(req.stageIds)) ||
-    (req.operationIds !== undefined && !ids(req.operationIds)) ||
-    (req.factFieldIds !== undefined && !ids(req.factFieldIds))
-  )
-    throw new Error(
-      'Choose a listed board collection (or a record type created earlier in this change set, with its lifecycle declared earlier too) and its lifecycle stages.',
-    );
-  const stateIds = ids(req.stageIds)
-    ? req.stageIds.map((wanted) => {
-        const stage = target.stages.find(
-          (s) => s.stateId === wanted || sameLabel(s.label, wanted),
-        );
-        if (!stage)
-          throw new Error(
-            `There is no stage "${wanted}"; choose from ${target.stages.map((s) => s.label).join(', ')}.`,
-          );
-        return stage.stateId;
-      })
-    : target.stages.map((s) => s.stateId);
-  // The drafter may leave moves or facts to the builder's default offer; the
-  // patch still records the resulting explicit IDs.
-  const offered = defaultBoardChoices(target, stateIds);
-  return draftBoardRevision(target, req.label, {
-    stateIds,
-    operationIds: ids(req.operationIds)
-      ? req.operationIds
-      : offered.operationIds,
-    factFieldIds: ids(req.factFieldIds)
-      ? req.factFieldIds
-      : offered.factFieldIds,
-  });
 }
 
 function mapViewMember(
@@ -2389,11 +2300,12 @@ function readToolInput(
       targets.recordTypes.flatMap((type) =>
         type.parent ? [type.parent.entityId] : [],
       ),
-      new Set(
-        targets.recordTypes
+      new Set([
+        ...targets.recordTypes
           .filter((type) => !type.parent && isTenantId(type.entityId))
           .map((type) => type.entityId),
-      ),
+        ...(targets.builtInLinkSources ?? []).map((source) => source.entityId),
+      ]),
     ) ?? {
       patch: parsed.patch,
       status: 'parsed',

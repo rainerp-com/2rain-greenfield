@@ -48,6 +48,13 @@ export const LEDGER_BOOKS_REOPEN_CAPABILITY =
 /** The post of a staged document (DOCUMENT-POSTING slice 1). */
 export const LEDGER_GENERAL_LEDGER_CAPABILITY =
   'northstar.ledger:capability.general_ledger';
+/** The intercompany step (INTERCOMPANY-2), each under its own permission. */
+export const LEDGER_INTERCOMPANY_DESIGNATE_CAPABILITY =
+  'northstar.ledger:capability.ledger_intercompany_designate';
+export const LEDGER_INTERCOMPANY_POST_CAPABILITY =
+  'northstar.ledger:capability.ledger_intercompany_post';
+export const LEDGER_INTERCOMPANY_REVERSE_CAPABILITY =
+  'northstar.ledger:capability.ledger_intercompany_reverse';
 
 /**
  * The ledger's own permissions, checked in its SQL (`ledger_may`), as policy
@@ -87,6 +94,17 @@ export const LEDGER_JOURNAL_READ_GRANT = Object.freeze({
 export const LEDGER_JOURNAL_POST_GRANT = Object.freeze({
   action: 'post',
   permissionId: 'northstar.ledger:permission.journal_post',
+  resourceId: 'northstar.ledger:capability.journal',
+} as const satisfies CurrentPolicyPermissionBinding);
+
+/**
+ * intercompany_post: posting and reversing an intercompany step, checked in
+ * BOTH companies by the ledger's SQL. Its own permission: no other ledger
+ * grant implies it, and the local demo's full role is not granted it.
+ */
+export const LEDGER_INTERCOMPANY_POST_GRANT = Object.freeze({
+  action: 'post',
+  permissionId: 'northstar.ledger:permission.intercompany_post',
   resourceId: 'northstar.ledger:capability.journal',
 } as const satisfies CurrentPolicyPermissionBinding);
 
@@ -190,6 +208,50 @@ const DOCUMENT_POST: LedgerAction = Object.freeze({
   argumentKeys: Object.freeze([]),
   engineGrants: Object.freeze([LEDGER_JOURNAL_POST_GRANT]),
   target: 'document',
+});
+
+/**
+ * INTERCOMPANY-2. Designation configures this company's books and reads the
+ * partner's journal. Post previews under journal read (the preview code the
+ * person confirms) and posts under intercompany_post; reverse under
+ * intercompany_post alone.
+ */
+const INTERCOMPANY_DESIGNATE: LedgerAction = Object.freeze({
+  capabilityId: LEDGER_INTERCOMPANY_DESIGNATE_CAPABILITY,
+  apply: 'platform.ledger_apply_intercompany_designate',
+  argumentKeys: Object.freeze(['counterpartyCode', 'dueFromCode', 'dueToCode']),
+  engineGrants: Object.freeze([
+    LEDGER_BOOKS_CONFIGURE_GRANT,
+    LEDGER_JOURNAL_READ_GRANT,
+  ]),
+  target: 'company',
+});
+
+const INTERCOMPANY_POST: LedgerAction = Object.freeze({
+  capabilityId: LEDGER_INTERCOMPANY_POST_CAPABILITY,
+  apply: 'platform.ledger_apply_intercompany_post',
+  argumentKeys: Object.freeze([
+    'counterpartyCode',
+    'currency',
+    'amount',
+    'date',
+    'fromAccountCode',
+    'toAccountCode',
+    'previewDigest',
+  ]),
+  engineGrants: Object.freeze([
+    LEDGER_INTERCOMPANY_POST_GRANT,
+    LEDGER_JOURNAL_READ_GRANT,
+  ]),
+  target: 'company',
+});
+
+const INTERCOMPANY_REVERSE: LedgerAction = Object.freeze({
+  capabilityId: LEDGER_INTERCOMPANY_REVERSE_CAPABILITY,
+  apply: 'platform.ledger_apply_intercompany_reverse',
+  argumentKeys: Object.freeze(['transactionId', 'date']),
+  engineGrants: Object.freeze([LEDGER_INTERCOMPANY_POST_GRANT]),
+  target: 'company',
 });
 
 /**
@@ -620,4 +682,7 @@ export const LEDGER_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOp
     ledgerFactory(BOOKS_CLOSE),
     ledgerFactory(BOOKS_REOPEN),
     ledgerFactory(DOCUMENT_POST),
+    ledgerFactory(INTERCOMPANY_DESIGNATE),
+    ledgerFactory(INTERCOMPANY_POST),
+    ledgerFactory(INTERCOMPANY_REVERSE),
   ]);

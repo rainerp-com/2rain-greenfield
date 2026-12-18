@@ -27,6 +27,13 @@ function setting(name: string) {
 
 async function main() {
   const mode = process.argv[2];
+  if (mode === 'services') {
+    // OWNER-ACTIVATION-2: the deployment composition; each service is its own
+    // process with only its own database credentials.
+    const { superviseStaffServices } = await import('./staff-services.js');
+    await superviseStaffServices();
+    return;
+  }
   if (mode === 'scanner') {
     const { startDocumentScanner } = await import('./staged-scanner-worker.js');
     await startDocumentScanner(
@@ -147,6 +154,8 @@ async function main() {
       );
       const { openStaffPublisher, readStaffRelease } =
         await import('./staff-publisher.js');
+      const upgrades = process.env.STAFF_WORKER_UPGRADES ?? 'activate';
+      check(upgrades === 'activate' || upgrades === 'hold');
       const opened = await openStaffPublisher(
         setting('STAFF_PUBLISHING_DATABASE_URL'),
         realm,
@@ -159,6 +168,19 @@ async function main() {
             new URL('../../web/release/app.compiled.json', import.meta.url)
               .pathname,
         ),
+        {
+          logins: {
+            ...(process.env.STAFF_WORKER_RUNTIME_DATABASE_URL && {
+              runtime: process.env.STAFF_WORKER_RUNTIME_DATABASE_URL,
+            }),
+            ...(process.env.STAFF_MATERIALIZER_DATABASE_URL && {
+              materializer: process.env.STAFF_MATERIALIZER_DATABASE_URL,
+            }),
+            ...(process.env.STAFF_MODULE_RUNTIME_DATABASE_URL && {
+              moduleRuntime: process.env.STAFF_MODULE_RUNTIME_DATABASE_URL,
+            }),
+          },
+        },
       );
       closePublisher = opened.close;
       const { runStaffWorkerPass } = await import('./staff-decisions.js');
@@ -166,6 +188,7 @@ async function main() {
         verifier,
         publisher: opened.publisher,
         failures: new Map<string, { count: number; reason: string }>(),
+        upgrades: upgrades === 'activate',
       };
       const pass = async () => {
         const result = await runStaffWorkerPass(worker, realm);
@@ -183,10 +206,17 @@ async function main() {
         return result.activations.some(
           (outcome) =>
             outcome.status === 'FAILED' || outcome.status === 'GAVE_UP',
-        );
+        )
+          ? 1
+          : result.activations.some((outcome) => outcome.status === 'WAITING')
+            ? 75
+            : 0;
       };
       if (mode === 'activations') {
-        if (await pass()) process.exitCode = 1;
+        // One pass: 1 on a failure or give-up, 75 (try again) when waiting.
+        // A one-shot run keeps no failure count between runs; only the
+        // long-running `staff worker` gives an attempt up.
+        process.exitCode = await pass();
         return;
       }
       const interval =
@@ -199,13 +229,29 @@ async function main() {
           stopping = true;
           wake();
         });
-      // A pass that throws (discovery or a decision unavailable) ends the
-      // worker non-zero; per-attempt failures are bounded inside the pass.
+      // A pass that throws (database unreachable, a decision unavailable) is
+      // reported and retried with back-off up to ten intervals; the loop does
+      // not end on it. Per-attempt failures are bounded inside the pass.
+      let delay = interval;
       while (!stopping) {
-        await pass();
+        try {
+          await pass();
+          delay = interval;
+        } catch (error) {
+          process.stderr.write(
+            'STAFF_WORKER_PASS_FAILED ' +
+              JSON.stringify({
+                reason: error instanceof Error ? error.message : String(error),
+                retryInMilliseconds: delay,
+              }) +
+              '\n',
+          );
+          delay = Math.min(delay * 2, interval * 10);
+        }
         if (stopping) break;
+        const wait = delay;
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, interval);
+          const timer = setTimeout(resolve, wait);
           wake = () => {
             clearTimeout(timer);
             resolve();

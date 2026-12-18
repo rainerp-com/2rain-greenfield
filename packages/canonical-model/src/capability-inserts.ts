@@ -162,6 +162,18 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
       MODULE_WIDE,
     ),
     'northstar.ledger:capability.ledger_map_put': one('unknown', MODULE_WIDE),
+    'northstar.ledger:capability.ledger_intercompany_designate': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
+    'northstar.ledger:capability.ledger_intercompany_post': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
+    'northstar.ledger:capability.ledger_intercompany_reverse': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
     [stockRoutes.transfer.capability]: one('unknown', MODULE_WIDE),
     [moduleWriters.valuation]: one('unknown', MODULE_WIDE),
     'northstar.openitem:capability.open_item_issue': one(

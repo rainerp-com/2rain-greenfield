@@ -2,6 +2,11 @@ import {
   presentationReplayProblem,
   supersededPresentations,
 } from './presentation-revision.js';
+import {
+  changeKindDescriptor,
+  describedBoardSupersession,
+  isDescribedBoardRevision,
+} from './change-kinds/index.js';
 import { retiredBookingRules, isBookingRule } from './booking-rules.js';
 import { rebindArchivedPopup } from './popup-revision.js';
 import { retiredBookingClasses } from './booking-class.js';
@@ -69,6 +74,7 @@ const declarationKeys = {
   calculatedDisplayFields: 'fieldId',
   formulaRules: 'ruleId',
   workflows: 'workflowId',
+  logicBlocks: 'logicBlockId',
   mapPlacements: 'placementId',
   stateMachines: 'machineId',
 } as const;
@@ -100,7 +106,18 @@ function referencedIds(value: unknown, out = new Set<string>()) {
     if (/^[\w.]+:[\w.-]+$|^tenant-section\//u.test(value)) out.add(value);
   } else if (value && typeof value === 'object') {
     for (const [key, child] of Object.entries(value))
-      if (!['label', 'message', 'text', 'value', 'bodyDigest'].includes(key))
+      if (
+        ![
+          'label',
+          'message',
+          'text',
+          'value',
+          'bodyDigest',
+          // SANDBOXED-LOGIC-1: a logic block's prose and sample values.
+          'description',
+          'examples',
+        ].includes(key)
+      )
         referencedIds(child, out);
   }
   return out;
@@ -626,14 +643,23 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // CHANGE-KIND-SCAFFOLD-1: a descriptor kind whose plain sentence ends
+  // with the blocking ID, as BOOKING-SLOT below.
+  const blocking = changeKindDescriptor(patch.kind)?.replayBlockingId;
+  if (blocking) {
+    const subject = /\(([^()]+)\)$/u.exec(outcome.message)?.[1] ?? patch.kind;
+    return {
+      code: ids.has(subject) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+      subject,
+      expected: blocking.expected(patch as never),
+      observed: outcome.message,
+    };
+  }
   if (
     patch.kind === 'declareBookableResource' ||
     patch.kind === 'declareBookingSlot' ||
     patch.kind === 'addBookingSlotTasks' ||
-    patch.kind === 'limitBookingStates' ||
-    patch.kind === 'addCalendarResourceRowsRevision' ||
-    patch.kind === 'addTimelineViewRevision' ||
-    patch.kind === 'declareBookingSet'
+    patch.kind === 'limitBookingStates'
   ) {
     // BOOKING-SLOT: the plain sentence ends with the blocking ID.
     const subject = /\(([^()]+)\)$/u.exec(outcome.message)?.[1] ?? patch.kind;
@@ -646,12 +672,7 @@ function applyRefusal(
           : patch.kind === 'addBookingSlotTasks' ||
               patch.kind === 'limitBookingStates'
             ? patch.revision
-            : patch.kind === 'addCalendarResourceRowsRevision' ||
-                patch.kind === 'addTimelineViewRevision'
-              ? patch.revisionId
-              : patch.kind === 'declareBookingSet'
-                ? patch.setRevision
-                : patch.declarationRevision,
+            : patch.declarationRevision,
       observed: outcome.message,
     };
   }
@@ -769,6 +790,20 @@ function applyRefusal(
       expected: { roleKey: patch.roleKey, operationId: patch.target.id },
       observed: outcome.message,
     };
+  // CHANGE-KIND-SCAFFOLD-1: a descriptor kind that names one record type.
+  const replayEntity = changeKindDescriptor(patch.kind)?.replayEntity;
+  if (replayEntity) {
+    const entityId = replayEntity(patch as never);
+    const live = (target.entities as Member[]).some(
+      (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+    );
+    return {
+      code: live ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+      subject: entityId,
+      expected: { kind: patch.kind, entity: entityId },
+      observed: outcome.message,
+    };
+  }
   const subject =
     patch.kind === 'addPopupActionRevision'
       ? patch.actionId
@@ -801,11 +836,8 @@ export function replayCustomizationPatches(
   const failedLayouts = new Map<string, EditLocation>();
   const applied: SingleCustomizationPatch[] = [];
   const historical: SingleCustomizationPatch[] = [];
-  const superseded = {
-    addCalendarViewRevision: supersededBoardRevisions(chain),
-    addCalendarResourceRowsRevision: supersededBoardRevisions(chain),
-    addTimelineViewRevision: supersededBoardRevisions(chain),
-    addBoardViewRevision: supersededBoardRevisions(chain),
+  const superseded: Partial<Record<string, ReadonlySet<string>>> = {
+    ...describedBoardSupersession(() => supersededBoardRevisions(chain)),
     addMapViewRevision: supersededBoardRevisions(chain),
     addRecordTemplateBindingRevision: supersededBoardRevisions(
       chain,
@@ -915,14 +947,11 @@ export function replayCustomizationPatches(
         // A Board checks its own bindings by stable ID, and only on the last
         // revision of each Board surface (ADR-0086 items 4 and 5).
         const board =
-          patch.kind === 'addCalendarViewRevision' ||
-          patch.kind === 'addCalendarResourceRowsRevision' ||
-          patch.kind === 'addTimelineViewRevision' ||
-          patch.kind === 'addBoardViewRevision' ||
+          isDescribedBoardRevision(patch) ||
           patch.kind === 'addRecordTemplateBindingRevision' ||
           patch.kind === 'addMapViewRevision'
             ? {
-                check: (superseded[patch.kind].has(patch.revisionId)
+                check: (superseded[patch.kind]?.has(patch.revisionId)
                   ? 'identity'
                   : origin?.differentBase === false
                     ? 'authoring'

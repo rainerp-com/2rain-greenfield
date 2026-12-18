@@ -286,3 +286,47 @@ function patch(input: unknown): CustomizationPatch {
   if (parsed.status !== 'parsed') throw new Error(JSON.stringify(parsed));
   return parsed.patch;
 }
+
+test('COMPILE-PERF-3: a caller’s release is digested on every lookup; only a stored, frozen release keeps its digest', async () => {
+  // A fake worker: each step's release is a fresh copy of the tip, marked
+  // with its index, so no isolated compile runs.
+  const fake = (input: SandboxRequest): Promise<SandboxResponse> =>
+    Promise.resolve({
+      status: 'compiled',
+      steps: input.chain.slice(input.startAt ?? 0).map((_, offset) => ({
+        diff: {} as never,
+        release: {
+          ...structuredClone(input.tip),
+          releaseRoot: `step-${String((input.startAt ?? 0) + offset)}`,
+        },
+        rendered: {} as never,
+      })),
+    });
+  const calls: SandboxRequest[] = [];
+  const counted = (input: SandboxRequest) => {
+    calls.push(input);
+    return fake(input);
+  };
+  const cache = createSandboxStepCache();
+  const parent = structuredClone(tip);
+  const ask = () =>
+    compileInSandboxWithStepCache(
+      {
+        acknowledgement,
+        base: authored,
+        chain: [equipment, serial],
+        tip: parent,
+      },
+      cache,
+      {},
+      counted,
+    );
+  await ask();
+  await ask();
+  assert.equal(calls.length, 1, 'the same inputs are answered from the cache');
+  // The caller changes its own (unfrozen) parent release: a different input.
+  (parent as { releaseRoot: string }).releaseRoot = 'another parent';
+  await ask();
+  assert.equal(calls.length, 2, 'a changed parent release is a new input');
+  assert.equal(calls[1]!.startAt, 0);
+});

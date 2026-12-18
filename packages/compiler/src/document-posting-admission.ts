@@ -1,3 +1,4 @@
+import { quantityEntries } from '../../canonical-model/src/quantity-entry.js';
 import { physicalNameFor, postgresqlTypeFor } from './storage.js';
 import { orderStockLinesMatch } from './order-stock-lines.js';
 import { compiledCapabilityDeclarations } from '../../canonical-model/src/capability-moves.js';
@@ -589,17 +590,22 @@ export function documentPostingReleaseProblem(
           (c) => c.canonicalFieldId === id,
         );
         const column = columns[0];
+        // INVENTORY-FOR-CUSTOM-APPS-1: only the conversion writes a measured
+        // line's cost per stock unit; the stock read refuses it while empty.
+        const converted = quantityEntries(revision).some(
+          (e) => e.entityId === owner && e.price?.fieldId === id,
+        );
         if (
           source.length !== 1 ||
           source[0]?.physicalTableName !== physicalNameFor('table', owner) ||
           columns.length !== 1 ||
           column?.physicalName !== physicalNameFor('column', field.fieldId) ||
-          column.nullable !== false ||
+          column.nullable !== converted ||
           column.postgresqlType !== postgresqlTypeFor(field.fieldType) ||
           !record(column.fieldContract) ||
           column.fieldContract.fieldId !== id ||
           column.fieldContract.fieldKind !== field.fieldType.kind ||
-          column.fieldContract.required !== true
+          column.fieldContract.required !== !converted
         )
           return { operationId: o.operationId, reason: 'dependencies' };
       }

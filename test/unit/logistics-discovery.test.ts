@@ -35,6 +35,11 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 
 import {
+  assertEveryStepSameAsReferencePath,
+  assertSameAsReferencePath,
+} from '../helpers/compile-step-identity.js';
+
+import {
   canonicalize,
   normalizeApplicationPackage,
   parseNormalizedApplicationPackageJson,
@@ -638,7 +643,8 @@ const STEPS: readonly Step[] = [
   { id: 'L68 a release against the contract raises a first-party sales order (create-from onto a built-in type)', kind: 'declareDocumentGeneration (create on sales_order)', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a link on Sales order to Supply contract, so the new record points back.', keep: false,
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Release to sales order', source: ent('supply_contract'),
       target: { kind: 'create', entity: `${NS}:entity.sales_order`, backLink: rel('supply_contract_sales_order'), header: [{ from: rel('supply_contract_party'), to: `${NS}:relation.sales_order_customer` }] } }) },
-  { id: 'L69 sales order (walk-in sale) carries the shipment it came with', kind: 'addLink (sales_order)', drafter: true, expect: 'unsupported', text: 'A link can be added when a record type is first created, or later to a record type or line table you built (optional only); links on built-in record types are not supported yet',
+  // BUILTIN-LINKS-1 closed: an optional link on the built-in order to a record type the owner built.
+  { id: 'L69 sales order (walk-in sale) carries the shipment it came with', kind: 'addLink (sales_order)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => ({ kind: 'addLink', entity: `${NS}:entity.sales_order`, label: 'Shipment', target: ent('shipment'), required: false }) },
 ];
 
@@ -843,4 +849,26 @@ test('a trucking / freight company, built step by step through Customize', async
     assert.equal(compileInProcess(chain), 'compiled');
     dump(`ALL KEPT compile ms ${Date.now() - started}`);
   });
+  await t.test(
+    'COMPILE-PERF-2: the whole chain compiles in the isolated worker to the same bytes on the fast and the reference path',
+    () =>
+      assertSameAsReferencePath({
+        acknowledgement,
+        base,
+        chain,
+        startAt: chain.length - 1,
+        tip: serializeRelease(tip),
+      }),
+  );
+  await t.test(
+    'COMPILE-PERF-3: every step of the whole chain, compiled cold in one isolated request, gives the same bytes on the reference path',
+    async () => {
+      await assertEveryStepSameAsReferencePath({
+        acknowledgement,
+        base,
+        chain,
+        tip: serializeRelease(tip),
+      });
+    },
+  );
 });

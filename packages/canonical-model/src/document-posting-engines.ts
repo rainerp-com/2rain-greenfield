@@ -1,4 +1,7 @@
-import { QUANTITY_ENTRY_OPERATION_READER } from './quantity-entry-schema.js';
+import {
+  QUANTITY_ENTRY_OPERATION_READER,
+  QUANTITY_PRICE_OPERATION_READER,
+} from './quantity-entry-schema.js';
 import {
   hasStockAccounting,
   STOCK_ACCOUNTING_OPERATION_READER,
@@ -16,6 +19,8 @@ import {
   CARRY_IN_OPERATION_READER,
   declaresCarryIn,
   declaresIssueApplyContract,
+  declaresLineCostObject,
+  LINE_COST_OBJECT_OPERATION_READER,
   declaresTargetIssue,
   ISSUE_APPLY_OPERATION_READER,
   TARGET_ISSUE_OPERATION_READER,
@@ -170,6 +175,10 @@ export function postingOperationReaderFloors(
     declared.push(STOCK_ACCOUNTING_OPERATION_READER);
   // PARTS-FROM-STOCK: a runtime below rung 92 would skip "nothing waiting".
   if (hasLineStock(revision)) declared.push(LINE_STOCK_OPERATION_READER);
+  // INVENTORY-FOR-CUSTOM-APPS-1: a lower runtime would post a price per
+  // entered unit as the cost of one stock unit.
+  if (declaresQuantityPrice(revision))
+    declared.push(QUANTITY_PRICE_OPERATION_READER);
   if (hasLineStockLimit(revision))
     declared.push(LINE_STOCK_LIMIT_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
@@ -220,6 +229,10 @@ export function postingOperationReaderFloors(
   // application or post a declared stock line to expense.
   if (declaresIssueApplyContract(revision))
     declared.push(ISSUE_APPLY_OPERATION_READER);
+  // JOB-PROFITABILITY-2: a runtime below this rung would post the lines
+  // without the record they name.
+  if (declaresLineCostObject(revision))
+    declared.push(LINE_COST_OBJECT_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))
@@ -251,4 +264,21 @@ export function postingReaderMatches(
   )
     return operationFloor >= QUANTITY_ENTRY_OPERATION_READER;
   return floors.includes(operationFloor);
+}
+
+/** A quantity entry that converts a price per entered unit into stock cost. */
+export function declaresQuantityPrice(revision: unknown): boolean {
+  const entries =
+    typeof revision === 'object' && revision !== null
+      ? (revision as { quantityEntries?: unknown }).quantityEntries
+      : undefined;
+  return (
+    Array.isArray(entries) &&
+    entries.some(
+      (entry) =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        Object.hasOwn(entry, 'price'),
+    )
+  );
 }

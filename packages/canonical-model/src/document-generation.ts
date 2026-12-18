@@ -12,6 +12,10 @@ import type {
 import { canonicalize } from './canonicalize.js';
 import { TAX_CODE_PATTERN } from './document-tax.js';
 import { bindOpenItems, isOpenItemIssue } from './open-item.js';
+import {
+  PRICED_LINES_NOT_SUPPLIED,
+  pricedLineEntities,
+} from './line-pricing.js';
 
 /**
  * X5-DOCGEN slice 1, Raise (docs/design-notes/X5-DOCGEN.md §2.1, §3 "Record
@@ -552,8 +556,23 @@ export function documentGenerationProblem(
     builtIn && !!admission,
   );
   if (typeof target === 'string') return target;
-  if (source.entityId === target.entityId)
-    return `Choose another record type to create; ${source.label} cannot raise itself.`;
+  // BUILTIN-LINKS-1: a record type may raise a record of its own type (a
+  // return visit from a visit) through a link on that type to itself. The
+  // loop guard is declared, not measured: the button must be limited to
+  // states other than the one a new record starts in, so a record just
+  // raised cannot raise again until a person has moved it on, and a chain of
+  // raises never runs by itself.
+  if (source.entityId === target.entityId) {
+    const machine = v6.stateMachines.find(
+      (m) => m.entity.targetId === source.entityId && isActive(m),
+    );
+    if (
+      !machine ||
+      !decl.gateStateIds?.length ||
+      decl.gateStateIds.includes(machine.initialState.targetId)
+    )
+      return `${decl.label} makes another ${source.label} from this one; limit the button to states a new ${source.label} does not start in, so a record just raised cannot raise again by itself.`;
+  }
   const back =
     create.backLinkRelationId === undefined
       ? undefined
@@ -798,6 +817,10 @@ function billProblem(
     return 'Choose an invoice type: a receivable with lines.';
   const item = issue.item;
   const docLines = item.lines!;
+  // BILLING-RULES-REDO-1 fix lane: a billed line's amount is written as
+  // supplied; a priced line type would store it without its rules.
+  if (pricedLineEntities(def).has(docLines.entityId))
+    return `${document.label}: ${PRICED_LINES_NOT_SUPPLIED}`;
   const fieldOn = (entityId: string, fieldId: string) =>
     def.fields.find(
       (f) =>

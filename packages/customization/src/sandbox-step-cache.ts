@@ -20,8 +20,8 @@ import {
  * A step's key is a SHA-256 over: the protocol version and effective limits,
  * the base, the default acknowledgement, the role keys, the whole parent
  * release (the serialized bytes, not only its root), the chain prefix up to
- * and including the step, the step's effective acknowledgement and the
- * origins of that prefix. The compile is pure in those inputs (ADR-0013), so a
+ * and including the step (a running digest, change by change), the step's
+ * effective acknowledgement and the origins of that prefix (likewise). The compile is pure in those inputs (ADR-0013), so a
  * hit is the output the worker gave for the same input. Only compiled steps
  * are stored; a refusal or rejection is recomputed every time. Upgrade and
  * historical replays bypass the cache. Callers keep every check they run on
@@ -32,6 +32,24 @@ export interface SandboxStepCache {
   get(key: string): SandboxStep | undefined;
   set(key: string, step: SandboxStep): void;
   readonly size: number;
+}
+
+/**
+ * COMPILE-PERF-3: the digest of a cached step's release, taken once. A stored
+ * step is deep-frozen before it is stored (below), so its release can never
+ * differ from the bytes first digested; only such releases are remembered.
+ */
+const storedReleases = new WeakSet<object>();
+const releaseDigests = new WeakMap<object, string>();
+
+function releaseDigest(release: SandboxStep['release']): string {
+  if (!storedReleases.has(release)) return digest(serialize(release));
+  let known = releaseDigests.get(release);
+  if (known === undefined) {
+    known = digest(serialize(release));
+    releaseDigests.set(release, known);
+  }
+  return known;
 }
 
 export function createSandboxStepCache(maximumEntries = 32): SandboxStepCache {
@@ -51,6 +69,7 @@ export function createSandboxStepCache(maximumEntries = 32): SandboxStepCache {
     set(key, step) {
       entries.delete(key);
       entries.set(key, deepFreeze(step));
+      storedReleases.add(step.release);
       while (entries.size > maximumEntries)
         entries.delete(entries.keys().next().value!);
     },
@@ -111,17 +130,36 @@ export async function compileInSandboxWithStepCache(
       hasOrigins: request.origins !== undefined,
     }),
   );
+  // COMPILE-PERF-3: the chain prefix and its origins enter the key as running
+  // digests, each change (and origin) serialized once, so looking up a chain
+  // of N steps serializes N changes, not N squared. Each link hashes the
+  // previous digest and the change's own self-delimiting structured-clone
+  // bytes, so two prefixes share a digest only if they are equal change by
+  // change.
+  const chainDigests: string[] = [];
+  const originDigests: string[] = [];
+  for (let index = 0; index < request.chain.length; index += 1) {
+    chainDigests.push(
+      digest(serialize([chainDigests[index - 1] ?? '', request.chain[index]])),
+    );
+    if (request.origins)
+      originDigests.push(
+        digest(
+          serialize([originDigests[index - 1] ?? '', request.origins[index]]),
+        ),
+      );
+  }
   const keyOf = (index: number, parent: SandboxStep['release']) =>
     digest(
       serialize({
         constant,
-        parent: digest(serialize(parent)),
-        chain: request.chain.slice(0, index + 1),
+        parent: releaseDigest(parent),
+        chain: chainDigests[index],
         acknowledgement:
           request.stepAcknowledgements?.[index - start] ??
           request.acknowledgement,
         profile: request.stepProfiles?.[index - start] ?? null,
-        origins: request.origins?.slice(0, index + 1) ?? null,
+        origins: request.origins ? originDigests[index] : null,
       }),
     );
   const cached: SandboxStep[] = [];

@@ -21,6 +21,18 @@ export * from './board-revision.js';
 export * from './calendar-revision.js';
 export * from './resource-rows-revision.js';
 export * from './timeline-view-revision.js';
+export {
+  CHANGE_KINDS,
+  changeKindDescriptor,
+  changeKindFormInput,
+  changeKindMembers,
+  changeKindOffers,
+  repairableRefusalCodes,
+  type AnyChangeKindDescriptor,
+  type ChangeKindBuilderField,
+  type ChangeKindDescriptor,
+  type DescribedChangeKind,
+} from './change-kinds/index.js';
 export * from './booking-set.js';
 export * from './record-template-binding.js';
 export * from './document-template-draft.js';
@@ -106,3 +118,5 @@ export * from './line-stock-draft.js';
 export * from './billing-binding-draft.js';
 export * from './document-generation-draft.js';
 export * from './booking-slot-tasks-draft.js';
+export * from './logic-block-draft.js';
+export * from './logic-block-review.js';

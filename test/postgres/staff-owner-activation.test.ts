@@ -182,9 +182,9 @@ test('an independently approved owner design goes live through the activation wo
       });
 
       const zero = { outcomes: 0, swaps: 0, verified: 0 };
-      const untouched = async () => {
-        assert.deepEqual(await counts(attempt), zero);
-        assert.equal(await current(), before.release);
+      const untouched = async (message?: string) => {
+        assert.deepEqual(await counts(attempt), zero, message);
+        assert.equal(await current(), before.release, message);
       };
 
       // A real second tenant's tick and an attempt that does not exist touch nothing.
@@ -236,24 +236,29 @@ test('an independently approved owner design goes live through the activation wo
       await forge('staff_proof_id=$2', [attempt, row.staff_proof_id]);
 
       // Storage not ready: with the storage worker's login unavailable, two
-      // ticks report why and leave the same approval usable.
+      // ticks report why (retryable: WAITING, never counted toward a give-up,
+      // even for a worker whose limit is one failure) and leave the same
+      // approval usable.
       await pool.query('ALTER ROLE north_star_module_materializer NOLOGIN');
       await pool.query(
         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename='north_star_module_materializer'",
       );
+      const waiting = new Map();
       for (let i = 1; i <= 2; i++) {
-        const [refused, ...rest] = await review.activations();
+        const [refused, ...rest] = await review.activations({
+          failures: waiting,
+          retryLimit: 1,
+        });
         assert.deepEqual(rest, []);
         assert.equal(refused?.attempt, attempt);
         assert.ok(
-          refused?.status !== 'SWAPPED_VERIFIED' &&
-            refused?.status !== 'GAVE_UP' &&
-            /not permitted to log in/u.test(refused.reason) &&
-            refused.failures === i,
+          refused?.status === 'WAITING' &&
+            /not permitted to log in/u.test(refused.reason),
           'storage not ready: ' + JSON.stringify(refused),
         );
-        await untouched();
+        await untouched('storage not ready: went live');
       }
+      assert.equal(waiting.size, 0, 'a retryable refusal was counted');
       await pool.query('ALTER ROLE north_star_module_materializer LOGIN');
 
       // A role the design's action restriction names, revoked after approval:
@@ -269,26 +274,16 @@ test('an independently approved owner design goes live through the activation wo
       await untouched();
       await restriction(false);
 
-      // The exact-swap trigger disabled: refused, and a worker whose limit is
-      // one failure reports the attempt instead of retrying it.
+      // The exact-swap trigger disabled: refused. (A worker that gives an
+      // attempt up records it for good: staff-owner-activation-recovery.)
       await pool.query(
         'ALTER TABLE platform.active_release_pointers DISABLE TRIGGER active_release_pointer_exact_swap',
       );
-      const bounded = new Map();
-      const [unswapped] = await review.activations({
-        failures: bounded,
-        retryLimit: 1,
-      });
+      const [unswapped] = await review.activations({ failures: new Map() });
       assert.match(
         JSON.stringify(unswapped),
         /"status":"FAILED","reason":"active_release_pointer_exact_swap is not enabled","failures":1/u,
         'disabled swap trigger went live',
-      );
-      await untouched();
-      assert.deepEqual(
-        await review.activations({ failures: bounded, retryLimit: 1 }),
-        [{ ...unswapped, status: 'GAVE_UP' }],
-        'retried past its limit',
       );
       await untouched();
       await pool.query(

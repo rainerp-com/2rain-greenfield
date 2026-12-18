@@ -58,6 +58,7 @@ import {
   dateTimeComponentId,
   addressColumnId,
   addressComponents,
+  COMPILE_WORK,
 } from '@north-star/canonical-model';
 import {
   hasTransitionGuards,
@@ -499,6 +500,7 @@ function compileApplicationInternal(
   // parameter is refused instead of silently ungoverning the release.
   permissionGovernance: 'required' | 'callerSupplied',
 ): CompileResult {
+  COMPILE_WORK.compiles += 1;
   const maximumDiagnostics = validDiagnosticLimit(input?.limits)
     ? input.limits.maximumDiagnostics
     : DEFAULT_COMPILER_LIMITS.maximumDiagnostics;

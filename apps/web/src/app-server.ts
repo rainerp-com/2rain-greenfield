@@ -437,6 +437,9 @@ async function handleRequest(
               progressBaseUnit: true as const,
             }),
             ...(stockLimitLabel && { stockLimitLabel }),
+            ...(form.previewEnteredUnits === 'yes' && {
+              enteredUnits: true as const,
+            }),
             ...(extra?.invoice && { invoice: extra.invoice }),
             ...(extra?.columns.length && { columns: extra.columns }),
             ...(extra?.headerReference && {
@@ -484,6 +487,15 @@ async function handleRequest(
           (!stockLimitLabel && !previewOnly))) ||
       (form.previewProgressBaseUnit !== undefined &&
         (form.previewProgressBaseUnit !== 'yes' || !progressLabel)) ||
+      (form.previewEnteredUnits !== undefined &&
+        (form.previewEnteredUnits !== 'yes' ||
+          !document ||
+          fieldType !== 'exactDecimal' ||
+          !(
+            stock === 'take' ||
+            stock === 'valued' ||
+            isStaffStockReceipt(stock)
+          ))) ||
       (form.previewProgressRate !== undefined &&
         (!document ||
           form.previewProgressRate.length > 80 ||
@@ -512,6 +524,7 @@ async function handleRequest(
           (form.previewProgress === undefined ? 0 : 1) +
           (form.previewProgressRate === undefined ? 0 : 1) +
           (form.previewProgressBaseUnit === undefined ? 0 : 1) +
+          (form.previewEnteredUnits === undefined ? 0 : 1) +
           (form.previewStockLimit === undefined ? 0 : 1) +
           extra.invoiceFields +
           (charge ? (charge.product ? 3 : 2) : 0) +
@@ -1400,6 +1413,7 @@ const lineControlNames = [
   'previewProgress',
   'previewProgressRate',
   'previewProgressBaseUnit',
+  'previewEnteredUnits',
   'previewStockLimit',
   'previewInvoice',
   'previewInvoiceAmount',

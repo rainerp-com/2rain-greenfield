@@ -466,7 +466,9 @@ export function documentPostingDeclarationProblem(
               d.entityId === owner &&
               d.fieldId === field.fieldId,
           )) ||
-        (role.required && field.presence !== 'required') ||
+        (role.required &&
+          field.presence !== 'required' &&
+          !convertedOutput(pkg, key, lineEntityId, field.fieldId)) ||
         boundSources.has(field.fieldId) ||
         field.fieldId === b.state.field
       )
@@ -589,4 +591,36 @@ export function documentPostingCatalogTerms(
 
 export function hasDocumentPosting(value: unknown): boolean {
   return documentPostingCatalogTerms(value).length > 0;
+}
+
+/**
+ * INVENTORY-FOR-CUSTOM-APPS-1: a measured line's stock unit and cost per
+ * stock unit are optional fields only the conversion writes, beside a
+ * required stock quantity; the quantity entry admits the binding itself,
+ * and the stock read refuses a line whose figure is still empty.
+ * This relaxation is safe only because `invalidQuantityEntry` refuses any
+ * posting that names a measured line's group unless `stockConsumer` holds
+ * (quantity-entry.ts): change the two together.
+ */
+function convertedOutput(
+  pkg: unknown,
+  role: string,
+  lineEntityId: string,
+  fieldId: string,
+): boolean {
+  const entries = (
+    pkg as {
+      quantityEntries?: readonly {
+        entityId: string;
+        baseCodeId: string;
+        price?: { fieldId: string };
+      }[];
+    }
+  ).quantityEntries;
+  return (entries ?? []).some(
+    (e) =>
+      e.entityId === lineEntityId &&
+      ((role === 'unit' && e.baseCodeId === fieldId) ||
+        (role === 'unitCost' && e.price?.fieldId === fieldId)),
+  );
 }

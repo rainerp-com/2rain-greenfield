@@ -1,5 +1,4 @@
 import { CustomerLinkDrafterInput } from './customer-link.js';
-import { CalendarChoicesSchema } from './calendar-revision.js';
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
@@ -15,15 +14,24 @@ import {
   BookingSlotTasksDraft,
 } from './booking-slot.js';
 import { BookingStatesDraft } from './booking-states.js';
-import { ResourceRowsDraft } from './resource-rows-revision.js';
-import { TimelineViewDraft } from './timeline-view-revision.js';
-import { BookingSetDraft } from './booking-set.js';
 import { LinkedStepDraft } from './linked-step.js';
 import { LineStockDraft } from './line-stock-draft.js';
 import { BindRatePlanDraft } from './billing-binding-draft.js';
 import { DocumentGenerationDrafterInput } from './document-generation-draft.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
+import { draftId, draftName } from './change-kinds/draft-ids.js';
+import {
+  CHANGE_KINDS,
+  boardView,
+  bookingSet,
+  calendarView,
+  drafterKindEntries,
+  drafterSelectionEntries,
+  inRegistryOrder,
+  resourceRowsView,
+  timelineView,
+} from './change-kinds/index.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
 import { STRUCTURE_DRAFTER_GUIDANCE } from './structure.js';
 import {
@@ -75,8 +83,8 @@ export interface DrafterException {
   readonly reason: string;
 }
 
-const id = z.string().min(1).max(180).meta({ description: 'ID' });
-const name = z.string().trim().min(1).max(80);
+const id = draftId;
+const name = draftName;
 /**
  * Consent words, counted in code points as the server counts them
  * (ConsentTextSchema), so a draft the server would take is never refused
@@ -164,22 +172,10 @@ export const DRAFTER_SELECTION_SCHEMAS = {
       listSurfaceId: id.optional(),
     }),
   }),
-  addCalendarViewRevision: z.strictObject({
-    kind: z.literal('addCalendarViewRevision'),
-    label: name,
-    surface: id.optional(),
-    entity: id.optional(),
-    choices: CalendarChoicesSchema,
-  }),
-  addBoardViewRevision: z.strictObject({
-    kind: z.literal('addBoardViewRevision'),
-    surface: id.optional(),
-    entity: id.optional(),
-    label: name,
-    stageIds: z.array(id).min(1).max(64).optional(),
-    operationIds: z.array(id).max(64).optional(),
-    factFieldIds: z.array(id).max(3).optional(),
-  }),
+  // CHANGE-KIND-SCAFFOLD-1: derived from each kind's descriptor.
+  ...drafterSelectionEntries(
+    inRegistryOrder(CHANGE_KINDS, [calendarView, boardView]),
+  ),
   addLayoutRevision: z.strictObject({
     kind: z.literal('addLayoutRevision'),
     surface: id,
@@ -308,7 +304,7 @@ export const DRAFTER_KINDS = {
   declareLineStock: {
     input: LineStockDraft,
     guidance:
-      'Let the lines of a listed record type take parts from stock: lineTable (its listed lines ID), item (the listed Item link on those lines), quantity (a listed number field on the lines, how many are used), optional unit (a listed text or choice field), and location (a listed Location link, on the line or on the record, for where stock comes from). noun is what the lines hold in the business’s own word (default the lines table’s label). A person presses Take on the record and confirms every slip; quantity only, no cost. One per lines table.',
+      'Let the lines of a listed record type take parts from stock: lineTable (its listed lines ID), item (the listed Item link on those lines), quantity (a listed number field on the lines, how many are used), optional unit (a listed text or choice field), and location (a listed Location link, on the line or on the record, for where stock comes from). noun is what the lines hold in the business’s own word (default the lines table’s label). A person presses Take on the record and confirms every slip. costing is quantityOnly (the default) or withCost when the target lists it: withCost charges each slip to the record at moving average cost. One per lines table.',
   },
   addLinkedStep: {
     input: LinkedStepDraft,
@@ -349,7 +345,7 @@ export const DRAFTER_KINDS = {
   declareLifecycle: {
     input: member('declareLifecycle'),
     guidance:
-      'Named states and actions on a tenant record type, or on its lines (entity = the chosen line table ID from addLineTable) when each line moves on its own; a line moves while its header is in a state with an action. Only when asked to count linked lines, set progress on the header. Select its lines’ required sourceLink to another line table, their decimal quantity and text unit fields, and apply and undo action labels from and back to the initial state. A stored cap names the source lines’ decimal quantity and text unit. A net cap names the earlier consuming record type in from, optionally subtracting another in minus. To give quantity back use reduce with the consuming record type in of. All must use the same source lines. Roles: success, attention, blocked, inProgress. from, to and initial are state labels.',
+      'Named states and actions on a tenant record type, or on its lines (entity = the chosen line table ID from addLineTable) when each line moves on its own; a line moves while its header is in a state with an action. Only when asked to count linked lines, set progress on the header. Select its lines’ required sourceLink to another line table, their decimal quantity and text unit fields, and apply and undo action labels from and back to the initial state. A stored cap names the source lines’ decimal quantity and text unit. A net cap names the earlier consuming record type in from, optionally subtracting another in minus. To give quantity back use reduce with the consuming record type in of. All must use the same source lines. Roles: success, attention, blocked, inProgress. from, to and initial are state labels. On a receipt with receiveStock, enteredUnits lets each line be entered in any unit: name the optional line fields the clerk fills (quantity, unit and, on a priced receipt, unitCost per that unit); receiveStock.unit and unitCost must then be optional fields, because only the conversion writes the stock unit and the cost per stock unit.',
   },
   extendLifecycle: {
     input: member('extendLifecycle'),
@@ -369,7 +365,7 @@ export const DRAFTER_KINDS = {
   declareOpenItemPosting: {
     input: OpenItemPostingChoiceSchema,
     guidance:
-      'Set the counter role for one listed issuing type. Use only its offered roles. With line choice off, list only the default. With line choice on, choose at least two roles. Amounts, sides and taxes are calculated at issue. Refuse a second posting, extra amounts or additional legs.',
+      'Set the counter role for one listed issuing type. Use only its offered roles. With line choice off, list only the default. With line choice on, choose at least two roles. Amounts, sides and taxes are calculated at issue. To record each line against the job, project or other record its lines link to, set costObjectLink to one listed line link for that type. Refuse a second posting, extra amounts or additional legs.',
   },
   declareCustomerLink: {
     input: CustomerLinkDrafterInput,
@@ -463,31 +459,16 @@ export const DRAFTER_KINDS = {
     guidance:
       'Add a secondary record button using an offered Task and its input bindings. Use entry to ask the person, constant to supply a fixed value, or record to supply a field ID. Keep all inputs of an existing Task.',
   },
-  addCalendarViewRevision: {
-    input: DRAFTER_SELECTION_SCHEMAS.addCalendarViewRevision,
-    guidance:
-      'Show a record collection by a date or time. Choose its List or a newly created entity, one start field, optionally a compatible end and convention, the axis zone and up to three facts.',
-  },
-  addCalendarResourceRowsRevision: {
-    input: ResourceRowsDraft,
-    guidance:
-      'Show each owner record (a job, order or visit) on a day timeline with one row per booked resource (unit, truck, person), a bar for its agreed hours. Choose the owner by entity ID; slotIds are its declared booking roles (default: all). Declare the roles earlier in the same change set or before. To show a new role, revise the existing calendar (surface) rather than adding a second. lifecycle retired removes a listed calendar. Publishing adds no bookings and no permissions.',
-  },
-  addTimelineViewRevision: {
-    input: TimelineViewDraft,
-    guidance:
-      'Show the records of a type as bars from a start to a finish (a Gantt or project timeline), one row per record a single link of that type points to (a project, site or customer). Choose the type by entity ID; relationId is one of its listed links (default: the first); start and finish are two listed dates, or two listed date and times (default: the first two). Up to three facts. Naming an existing timeline (surface) revises it; lifecycle retired removes it. Publishing adds no permissions and changes no records.',
-  },
-  declareBookingSet: {
-    input: BookingSetDraft,
-    guidance:
-      'Book several scheduled roles of one owner record together: Hold, Confirm and Cancel all of them at once or none (a delivery needs a truck and a technician). Choose 2-20 declared named roles of the same owner, in the order the dispatcher fills them. A role that is handed over and returned (tracked) cannot join a set; book it on its own. The owner needs a resource-row calendar showing those roles; add or revise one earlier in the same change set if needed. Each of Hold, Confirm and Cancel gets its own permission; a person confirms every set action. A set name is permanent; addRoles appends roles at the end and a set never loses a role; retire stops new holds and keeps Cancel.',
-  },
-  addBoardViewRevision: {
-    input: DRAFTER_SELECTION_SCHEMAS.addBoardViewRevision,
-    guidance:
-      "A board view of a list grouped by lifecycle stage. Name a listed board collection by its list surface ID, or, inside a change set, name a record type created earlier in it (with its lifecycle declared earlier too) by its entity ID. stageIds (state IDs or state labels) default to every stage; operationIds and factFieldIds default to the builder's offer.",
-  },
+  // CHANGE-KIND-SCAFFOLD-1: derived from each kind's descriptor.
+  ...drafterKindEntries(
+    inRegistryOrder(CHANGE_KINDS, [
+      calendarView,
+      resourceRowsView,
+      timelineView,
+      bookingSet,
+      boardView,
+    ]),
+  ),
   addLayoutRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addLayoutRevision,
     guidance:
@@ -561,6 +542,12 @@ export const DRAFTER_KINDS = {
     input: WorkflowDraftSchema,
     guidance:
       'An automation that runs when its trigger fires (a posted goods receipt, a record of a listed type being created, moving into a listed state, reaching a date, or a condition on its own fields turning true), written as a TypeScript function body with fixtures. Only when workflow declarations are given below.',
+  },
+  // SANDBOXED-LOGIC-1: the same member the Customize form saves.
+  saveLogicBlock: {
+    input: member('saveLogicBlock'),
+    guidance:
+      'A calculation the platform has no setting for (special rates, minimum durations, customer discounts, a condition, proposed lines): declared inputs and outputs (integer, text, boolean, date, or rows of those columns; money is an integer in minor units, never a fraction), a plain-language description, a TypeScript body that is ONLY the statements inside `function compute(input: Input): Output { ... }` and returns the outputs, and one to sixteen examples (input -> expected output) that must pass. The body cannot use Date, Math.random, globalThis, Function, eval, Promise or any I/O; it can only return values. Saving the same logicBlockId again is its next version.',
   },
   changeSet: {
     input: z.strictObject({
