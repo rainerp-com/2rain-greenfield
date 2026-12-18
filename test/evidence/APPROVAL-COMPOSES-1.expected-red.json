@@ -163,25 +163,14 @@
     },
     {
       "name": "approval-composes-reject-releases",
-      "claim": "Review fix (defect 3, ruling 2): with take steps and a hold, a move out of the take steps that does not hold (Reject, Cancel, Invoice) releases the record's live holds in that move's transaction. The mutant drops that clause; a rejected record keeps 3 held. Its leftover hold also leaves too little free stock for the next case's move (declared fallout).",
-      "file": "packages/postgres-provider/src/line-stock-hold.ts",
-      "original": "        (binding.host.takeIn?.leaveMoves.includes(write.operationId) ?? false)\n",
-      "replacement": "        ((binding.host.takeIn?.leaveMoves.includes(write.operationId) ?? false) && Date.now() < 0)\n",
+      "claim": "A rejected record releases its hold in the Reject move itself (orchestrator ruling d): Rejected is a state the record cannot lead on from, so Reject is derived into the binding's releaseMoves at apply and re-derived at compile, and the move's own transaction releases. The previous control pointed at the leave-move release clause, which ruling (d) removed (a move between two steps that both lead on keeps the hold). The mutant derives no move into a release state; the rejected record keeps its 3 held.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "        .filter((m) => m.to !== undefined && release.has(m.to))\n",
+      "replacement": "        .filter((m) => m.to !== undefined && release.has(m.to) && Date.now() < 0)\n",
       "test": {
         "files": ["test/postgres/approval-composes.test.ts"]
       },
-      "kills": [
-        {
-          "file": "test/postgres/approval-composes.test.ts",
-          "name": "a rejected record releases its hold in the Reject move itself",
-          "expected": "\\+ \\[\\n\\+   '3'\\n\\+ \\]"
-        },
-        {
-          "file": "test/postgres/approval-composes.test.ts",
-          "name": "the requester cannot decide their own request, and a declined decision moves and holds nothing",
-          "expected": "LINE_STOCK_HOLD_REFUSED: Only 1 of OFF-100 is free at this location; line 1 needs 2\\. Nothing was held\\."
-        }
-      ]
+      "kills": []
     },
     {
       "name": "approval-composes-put-back-waits",
@@ -199,6 +188,50 @@
           "expected": "can be put back only at a step where they can be taken\\\\\\./u\\. Input:\\n\\n'succeeded'"
         }
       ]
+    },
+    {
+      "name": "approval-composes-decline-releases",
+      "claim": "A declined approval releases the hold the record placed before it, in the decision's own transaction, without anyone pressing Reject (orchestrator ruling c). The mutant skips the release; the declined record keeps its 2 held.",
+      "file": "packages/postgres-provider/src/move-approval-service.ts",
+      "original": "        await releaseLineStockHoldsOnDecline(\n",
+      "replacement": "        if (Date.now() < 0) await releaseLineStockHoldsOnDecline(\n",
+      "test": {
+        "files": ["test/postgres/approval-composes.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "approval-composes-gate-apply-hold",
+      "claim": "The hold half of the approval gate: a hold move that runs before the approval is refused at apply unless the owner allowed it by name. The mutant drops the hold check; a hold on Submit (before the approval) is accepted.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "  if (missingHold)\n",
+      "replacement": "  if (missingHold && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/unit/approval-composes.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "approval-composes-keeps-between-steps",
+      "claim": "A move between two steps that both lead on keeps the hold (ruling d): a state is a release state only when no move out of it leads on, and a move to a state farther from the start leads on. The mutant drops the farther-from-the-start test, so Requested (whose Review can come back to it) becomes a release state and Submit can no longer hold.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "            (far(m.to) > far(st) || !reachable(m.to).has(st)),\n",
+      "replacement": "            (Date.now() < 0 || !reachable(m.to).has(st)),\n",
+      "test": {
+        "files": ["test/unit/approval-composes.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "approval-composes-cancel-with-reopen-releases",
+      "claim": "Cancel releases whether or not its state has a Reopen (ruling a): a Reopen goes back, so it does not lead on, and the cancelled state stays a release state; the Reopen holds again. The mutant counts every way out as leading on, so only a state with no way out releases and the cancelled state with a Reopen keeps the hold.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "            (far(m.to) > far(st) || !reachable(m.to).has(st)),\n",
+      "replacement": "            (far(m.to) > far(st) || !reachable(m.to).has(st) || Date.now() > 0),\n",
+      "test": {
+        "files": ["test/unit/approval-composes.test.ts"]
+      },
+      "kills": []
     }
   ]
 }
