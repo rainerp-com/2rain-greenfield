@@ -236,6 +236,11 @@
           "file": "test/postgres/rated-sources.test.ts",
           "name": "R6: a draft follows the rate table until it is issued; after issue a changed rate never reprices it",
           "expected": "openItem\\.supplyDuplicate"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R9: the customer's discount is read from the customer at each press: a draft follows it until it is issued, and an issued invoice never reprices",
+          "expected": "openItem\\.supplyDuplicate|pressed"
         }
       ]
     }

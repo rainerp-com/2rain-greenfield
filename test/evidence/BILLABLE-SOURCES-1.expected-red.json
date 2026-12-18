@@ -41,6 +41,11 @@
           "file": "test/postgres/billable-sources.test.ts",
           "name": "C6: a record on a draft invoice that is later archived, or whose line is archived by hand, is released and collected by the next press; the restored draft bills nothing twice",
           "expected": "openItem\\.supplyDuplicate"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C8: two invoice types collecting one record type never take a record from each other's draft; the second press names the draft that holds it, and that draft issues",
+          "expected": "openItem\\.supplyDuplicate|says plainly which draft holds the record"
         }
       ]
     },
@@ -68,6 +73,11 @@
           "file": "test/postgres/billable-sources.test.ts",
           "name": "C7: a record on an issued invoice is never billed again by a later invoice",
           "expected": "openItem\\.supplyWithdrawRefused"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C8: two invoice types collecting one record type never take a record from each other's draft; the second press names the draft that holds it, and that draft issues",
+          "expected": "supplyWithdrawRefused"
         }
       ]
     },
