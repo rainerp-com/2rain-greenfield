@@ -58,19 +58,24 @@
     },
     {
       "name": "allocation-release-every-writer",
-      "claim": "Every writer of the work order's state (a person's move, document stock, line stock, fulfilment, purchasing, posting, settlement) is refused while a released technician role is live: the release check sits in the single state writer's check, not in the generic move only.",
+      "claim": "Every capability writer of an owner-built record's state is refused while a released booking role is live, driven end to end through the runtime (review fix: real writers, not synthetic definitions): document stock confirming a parts slip and posting issuing a receipt. The mutation keeps the check for a person's move only.",
       "file": "packages/postgres-provider/src/record-state-move.ts",
       "original": "  await requireBookingsReleased(client, view, move);\n}",
       "replacement": "  if (effect.kind === 'transitionStateEffect')\n    await requireBookingsReleased(client, view, move);\n}",
       "test": {
-        "files": ["test/postgres/resource-allocation.test.ts"],
-        "namePattern": "every writer"
+        "files": ["test/postgres/resource-allocation-writers.test.ts"],
+        "namePattern": "document stock and line stock|posting: a receipt"
       },
       "kills": [
         {
-          "file": "test/postgres/resource-allocation.test.ts",
-          "name": "every writer of the work order state, and archive, is refused while the technician is live; once given back each goes through",
-          "expected": "document stock \\(document-stock.ts\\) moved a work order out of Open while its technician was live"
+          "file": "test/postgres/resource-allocation-writers.test.ts",
+          "name": "document stock and line stock: a parts slip holding a Bay is neither confirmed nor discarded; once the Bay is given back both go through",
+          "expected": "document stock confirmed a parts slip out of Ready while its Bay was live"
+        },
+        {
+          "file": "test/postgres/resource-allocation-writers.test.ts",
+          "name": "posting: a receipt holding a Bay is not issued (no journal); once the Bay is given back it posts",
+          "expected": "posting issued a receipt out of Draft while its Bay was live"
         }
       ]
     },
@@ -377,6 +382,60 @@
           "file": "test/postgres/resource-allocation.test.ts",
           "name": "find first available: the earliest start each technician can take, past bookings, days off and closed days",
           "expected": "the working day after his day off"
+        }
+      ]
+    },
+    {
+      "name": "allocation-release-document-stock",
+      "claim": "Confirming a parts slip (document stock, Ready to Taken) through the runtime is refused while a released Bay role on the slip is live: document-stock.ts calls the single state writer's check.",
+      "file": "packages/postgres-provider/src/document-stock.ts",
+      "original": "  await assertRecordStateMove(client, b.view, b.definition, {",
+      "replacement": "  if (false as boolean) await assertRecordStateMove(client, b.view, b.definition, {",
+      "test": {
+        "files": ["test/postgres/resource-allocation-writers.test.ts"],
+        "namePattern": "document stock and line stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation-writers.test.ts",
+          "name": "document stock and line stock: a parts slip holding a Bay is neither confirmed nor discarded; once the Bay is given back both go through",
+          "expected": "document stock confirmed a parts slip out of Ready while its Bay was live"
+        }
+      ]
+    },
+    {
+      "name": "allocation-release-line-stock",
+      "claim": "The next Take does not discard an earlier day's waiting parts slip (line stock, Ready to Discarded) while a released Bay role on it is live: line-stock-draft.ts moveState calls the single state writer's check.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "  await assertRecordStateMove(client, view, writer, {",
+      "replacement": "  if (false as boolean) await assertRecordStateMove(client, view, writer, {",
+      "test": {
+        "files": ["test/postgres/resource-allocation-writers.test.ts"],
+        "namePattern": "document stock and line stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation-writers.test.ts",
+          "name": "document stock and line stock: a parts slip holding a Bay is neither confirmed nor discarded; once the Bay is given back both go through",
+          "expected": "line stock discarded an earlier day's parts slip while its Bay was live"
+        }
+      ]
+    },
+    {
+      "name": "allocation-release-posting",
+      "claim": "Issuing an owner-built receipt with a posting rule (open item, Draft to Open, journalled) through the runtime is refused while a released Bay role on it is live: the open-item executor calls the single state writer's check.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "      await assertRecordStateMove(client, request.view, request.definition, {",
+      "replacement": "      if (false as boolean) await assertRecordStateMove(client, request.view, request.definition, {",
+      "test": {
+        "files": ["test/postgres/resource-allocation-writers.test.ts"],
+        "namePattern": "posting: a receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation-writers.test.ts",
+          "name": "posting: a receipt holding a Bay is not issued (no journal); once the Bay is given back it posts",
+          "expected": "posting issued a receipt out of Draft while its Bay was live"
         }
       ]
     }
