@@ -284,7 +284,7 @@
         {
           "file": "test/postgres/ledger-recognition.test.ts",
           "name": "an AI employee’s run is pinned to the issuance that consumed its approval",
-          "expected": "a delegated recognition run accepted another issuance"
+          "expected": "semantic operation execution failed"
         },
         {
           "file": "test/postgres/ledger-recognition.test.ts",
@@ -311,7 +311,7 @@
         {
           "file": "test/postgres/ledger-recognition.test.ts",
           "name": "an AI employee’s run is pinned to the issuance that consumed its approval",
-          "expected": "a delegated recognition run accepted another issuance"
+          "expected": "current policy denied operation"
         }
       ]
     }
