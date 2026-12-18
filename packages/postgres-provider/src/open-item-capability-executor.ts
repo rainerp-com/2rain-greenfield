@@ -1475,6 +1475,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 mapVersion: number;
                 disposition: string;
                 postingDigest: string;
+                recognition?: {
+                  lines: {
+                    amount: string;
+                    periods: { month: string; date: string }[];
+                  }[];
+                };
                 legs: {
                   code: string;
                   label: string;
@@ -1496,6 +1502,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           if (target && plan.disposition !== 'posted')
             return refused('openItem.postingRequired');
           detail = `Account map ${plan.mapVersion}. ${plan.disposition === 'booksNotStarted' ? 'Books have not started. No journal entry.' : plan.disposition === 'zeroTotal' ? 'Zero total. No journal entry.' : ''}`;
+          // DEFERRED-REVENUE-1: the frozen schedule the digest covers.
+          for (const line of plan.recognition?.lines ?? []) {
+            const first = line.periods[0];
+            const last = line.periods.at(-1);
+            if (first && last)
+              detail += ` Deferred ${currency} ${decimal(BigInt(line.amount), plan.minorUnit)}, recognized monthly over ${String(line.periods.length)} periods from ${first.month.slice(0, 7)} to ${last.month.slice(0, 7)}.`;
+          }
           columns = [
             'Account',
             'Role',

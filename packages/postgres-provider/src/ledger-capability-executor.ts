@@ -45,6 +45,14 @@ export const LEDGER_BOOKS_CLOSE_CAPABILITY =
   'northstar.ledger:capability.ledger_books_close';
 export const LEDGER_BOOKS_REOPEN_CAPABILITY =
   'northstar.ledger:capability.ledger_books_reopen';
+/**
+ * DEFERRED-REVENUE-1: the period recognition run and its reversal, both
+ * under the recognition_run permission.
+ */
+export const LEDGER_RECOGNITION_RUN_CAPABILITY =
+  'northstar.ledger:capability.ledger_recognition_run';
+export const LEDGER_RECOGNITION_REVERSE_CAPABILITY =
+  'northstar.ledger:capability.ledger_recognition_reverse';
 /** The post of a staged document (DOCUMENT-POSTING slice 1). */
 export const LEDGER_GENERAL_LEDGER_CAPABILITY =
   'northstar.ledger:capability.general_ledger';
@@ -75,6 +83,16 @@ export const LEDGER_BOOKS_CLOSE_GRANT = Object.freeze({
 export const LEDGER_BOOKS_REOPEN_GRANT = Object.freeze({
   action: 'reopen',
   permissionId: 'northstar.ledger:permission.books_reopen',
+  resourceId: 'northstar.ledger:capability.books',
+} as const satisfies CurrentPolicyPermissionBinding);
+
+/**
+ * recognition_run: run a period's revenue recognition and reverse a run
+ * (DEFERRED-REVENUE-1). Never implied by books_close or journal_post.
+ */
+export const LEDGER_RECOGNITION_RUN_GRANT = Object.freeze({
+  action: 'recognize',
+  permissionId: 'northstar.ledger:permission.recognition_run',
   resourceId: 'northstar.ledger:capability.books',
 } as const satisfies CurrentPolicyPermissionBinding);
 
@@ -176,6 +194,26 @@ const BOOKS_REOPEN: LedgerAction = Object.freeze({
   apply: 'platform.ledger_apply_books_reopen',
   argumentKeys: Object.freeze(['date', 'expectedPrior', 'reason']),
   engineGrants: Object.freeze([LEDGER_BOOKS_REOPEN_GRANT]),
+  target: 'company',
+});
+
+/**
+ * The person confirms the reviewed due rows of one company, currency and
+ * day by their digest (platform.ledger_recognition_review).
+ */
+const RECOGNITION_RUN: LedgerAction = Object.freeze({
+  capabilityId: LEDGER_RECOGNITION_RUN_CAPABILITY,
+  apply: 'platform.ledger_apply_recognition_run',
+  argumentKeys: Object.freeze(['date', 'currency', 'digest']),
+  engineGrants: Object.freeze([LEDGER_RECOGNITION_RUN_GRANT]),
+  target: 'company',
+});
+
+const RECOGNITION_REVERSE: LedgerAction = Object.freeze({
+  capabilityId: LEDGER_RECOGNITION_REVERSE_CAPABILITY,
+  apply: 'platform.ledger_apply_recognition_reverse',
+  argumentKeys: Object.freeze(['runId']),
+  engineGrants: Object.freeze([LEDGER_RECOGNITION_RUN_GRANT]),
   target: 'company',
 });
 
@@ -619,5 +657,7 @@ export const LEDGER_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOp
     ledgerFactory(CHART_SETUP),
     ledgerFactory(BOOKS_CLOSE),
     ledgerFactory(BOOKS_REOPEN),
+    ledgerFactory(RECOGNITION_RUN),
+    ledgerFactory(RECOGNITION_REVERSE),
     ledgerFactory(DOCUMENT_POST),
   ]);

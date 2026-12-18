@@ -141,7 +141,9 @@
         "ledger_chart_setup",
         "ledger_report_read",
         "ledger_books_close",
-        "ledger_books_reopen"
+        "ledger_books_reopen",
+        "ledger_recognition_run",
+        "ledger_recognition_reverse"
       ],
       "nameScope": "engines-only",
       "businesses": [
