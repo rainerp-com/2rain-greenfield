@@ -171,7 +171,7 @@ export function fulfillmentBinding(
     key: keyof OutboundLinks,
     local: string,
     parent = false,
-    nullable = false,
+    nullable: boolean | 'either' = false,
   ) => {
     const id =
       roles === undefined ? `${namespace}:relation.${local}` : roles[key];
@@ -180,7 +180,7 @@ export function fulfillmentBinding(
     const edge = exactRelation(target, id);
     if (
       edge.ownership !== (parent ? 'parentScopedChild' : 'reference') ||
-      edge.relationColumn.nullable !== nullable
+      (nullable !== 'either' && edge.relationColumn.nullable !== nullable)
     )
       invalidBinding(`Invalid link contract for ${edge.relationId}`);
     if (roles) {
@@ -199,8 +199,9 @@ export function fulfillmentBinding(
     family: string,
     member: string,
     parent = false,
+    nullable: boolean | 'either' = false,
   ) => {
-    const edge = link(key, `${family}_${member}`, parent);
+    const edge = link(key, `${family}_${member}`, parent, nullable);
     if (!roles && edge.sourceEntityId !== entityId(family))
       invalidBinding(`Wrong source for ${edge.relationId}`);
     return edge;
@@ -208,10 +209,15 @@ export function fulfillmentBinding(
   const header = reference('documentOrder', outbound, 'order');
   const line = reference('lineOrderLine', detailFamily, 'order_line');
   const owns = link('orderLineOrder', 'sales_order_line_order', true);
+  // CUSTOM-RESERVATION-SOURCE-1: optional from this release on, so an
+  // owner-built record's hold shares these rows; the reserve and ship paths
+  // still require it. Earlier releases keep it required.
   const reserved = reference(
     'reservationOrderLine',
     'reservation',
     'order_line',
+    false,
+    'either',
   );
   const counted = reference(
     'shippedOrderLine',

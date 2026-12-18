@@ -1,0 +1,183 @@
+/**
+ * CUSTOM-RESERVATION-SOURCE-1: "Hold stock for open lines" on the existing
+ * "Lines take stock" change (`declareLineStock.hold`). The owner chooses the
+ * moves that hold and release; nothing is held unless a move is chosen; a
+ * move back to the start always releases and can never hold. The visual
+ * builder and the AI drafter share one catalog and one member builder, so
+ * they propose the same change.
+ *
+ * A repair order and a customer order are test cases only (rule 17).
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { LINE_STOCK_SENTENCES } from '../../packages/customization/src/apply/line-stock.js';
+import {
+  draftLineStock,
+  lineStockHoldSentence,
+  lineStockTargets,
+} from '../../packages/customization/src/line-stock-draft.js';
+import {
+  LINE_STOCK_HOLD_OPERATION_READER,
+  lineStockDeclarationProblem,
+} from '../../packages/canonical-model/src/line-stock.js';
+import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
+import { guardableMachineIds } from '../../packages/compiler/src/workflows.js';
+import {
+  NS,
+  applyChain,
+  ent,
+  fld,
+  hostChange,
+  lineStockMember,
+  rel,
+  type Authored,
+} from '../helpers/line-stock-fixture.js';
+
+type Row = Record<string, unknown>;
+const id = (kind: string, local: string) => `${NS}:${kind}.custom_${local}`;
+const move = (record: string, label: string) =>
+  id('operation', `${record}_action_${label}`);
+const PARTS_USED = move('repair_order', 'parts_used');
+const CANCEL = move('repair_order', 'cancel');
+const REOPEN = move('repair_order', 'reopen');
+const HOLD = { hold: { on: [PARTS_USED], releaseOn: [CANCEL] } };
+
+function applied(chain: readonly unknown[]): Authored {
+  const result = applyChain(chain);
+  assert.equal(
+    result.status,
+    'applied',
+    JSON.stringify(result.status === 'applied' ? null : result),
+  );
+  return (result as { authored: Authored }).authored;
+}
+const refusal = (chain: readonly unknown[]) => {
+  const result = applyChain(chain);
+  return result.status === 'refused'
+    ? `${result.code}: ${result.message}`
+    : result.status;
+};
+const rows = (a: Authored, key: string) => (a[key] ?? []) as Row[];
+const takeOf = (a: Authored) =>
+  rows(a, 'operations').find(
+    (o) =>
+      o.operationId === id('operation', 'repair_order_lines_stock_draft_take'),
+  ) as Row & { lineStock: { host: Row } };
+
+test('the chosen moves become the binding hold; the release asks for the hold rung', () => {
+  const a = applied([hostChange(), lineStockMember({ noun: 'parts' }, HOLD)]);
+  assert.deepEqual(takeOf(a).lineStock.host.hold, {
+    placeMoves: [PARTS_USED],
+    releaseMoves: [CANCEL],
+  });
+  assert.ok(
+    postingOperationReaderFloors(a).includes(LINE_STOCK_HOLD_OPERATION_READER),
+  );
+  assert.equal(
+    lineStockDeclarationProblem(a, guardableMachineIds(a as never)),
+    null,
+  );
+  // Nothing is held unless a move is chosen.
+  const plain = applied([hostChange(), lineStockMember({ noun: 'parts' })]);
+  assert.equal(takeOf(plain).lineStock.host.hold, undefined);
+  assert.ok(
+    !postingOperationReaderFloors(plain).includes(
+      LINE_STOCK_HOLD_OPERATION_READER,
+    ),
+  );
+});
+
+test('a hold move must be the record own move, never a move back to the start, never both', () => {
+  const code = 'CUSTOMIZE_LINE_STOCK_INVALID: ';
+  const S = LINE_STOCK_SENTENCES;
+  for (const hold of [
+    { on: [REOPEN] },
+    { on: [PARTS_USED], releaseOn: [PARTS_USED] },
+    { on: [id('operation', 'repair_order_update')] },
+    { on: [PARTS_USED], releaseOn: [id('operation', 'other_action_x')] },
+  ])
+    assert.equal(
+      refusal([hostChange(), lineStockMember({ noun: 'parts' }, { hold })]),
+      code + S.holdMoves,
+      JSON.stringify(hold),
+    );
+  assert.equal(
+    refusal([
+      hostChange({ lifecycle: false }),
+      lineStockMember({ noun: 'parts' }, { hold: { on: [PARTS_USED] } }),
+    ]),
+    code + S.holdLifecycle,
+  );
+});
+
+test('the declaration check refuses a hold that places on a reopen or names no live move', () => {
+  const a = applied([hostChange(), lineStockMember({ noun: 'parts' }, HOLD)]);
+  const broken = (change: (hold: Row) => void) => {
+    const copy = structuredClone(a);
+    change(takeOf(copy).lineStock.host.hold as Row);
+    return lineStockDeclarationProblem(copy, guardableMachineIds(copy as never))
+      ?.reason;
+  };
+  assert.equal(
+    broken((h) => {
+      h.placeMoves = [REOPEN];
+    }),
+    'lineStock.hold',
+  );
+  assert.equal(
+    broken((h) => {
+      h.releaseMoves = [id('operation', 'repair_order_update')];
+    }),
+    'lineStock.hold',
+  );
+  assert.equal(
+    broken((h) => {
+      h.releaseMoves = [PARTS_USED];
+    }),
+    'lineStock.hold',
+  );
+});
+
+test('the AI drafter and the visual builder propose the same hold from one catalog', () => {
+  const host = applied([hostChange()]);
+  const [target] = lineStockTargets(host);
+  assert.ok(target);
+  const moves = Object.fromEntries(target.moves.map((m) => [m.id, m.toStart]));
+  assert.equal(moves[PARTS_USED], false);
+  assert.equal(moves[REOPEN], true);
+  const choice = {
+    kind: 'declareLineStock',
+    lineTable: rel('repair_order_lines_parent'),
+    noun: 'parts',
+    item: rel('repair_order_lines_item'),
+    quantity: fld('repair_order_lines_qty'),
+    location: { on: 'header', link: rel('repair_order_take_from') },
+    hold: { on: [PARTS_USED], releaseOn: [CANCEL] },
+  };
+  const drafted = draftLineStock([target], choice);
+  assert.deepEqual(drafted, lineStockMember({ noun: 'parts' }, HOLD));
+  const viaDrafter = applied([hostChange(), drafted]);
+  const viaBuilder = applied([
+    hostChange(),
+    lineStockMember({ noun: 'parts' }, HOLD),
+  ]);
+  assert.deepEqual(viaDrafter, viaBuilder);
+  assert.match(
+    lineStockHoldSentence(target, choice.hold),
+    /held at Parts used.*released on Cancel, a move back to the start/u,
+  );
+  // A move back to the start is listed but can never hold.
+  assert.throws(
+    () => draftLineStock([target], { ...choice, hold: { on: [REOPEN] } }),
+    /Choose when stock is held/u,
+  );
+  assert.throws(
+    () =>
+      draftLineStock([target], {
+        ...choice,
+        hold: { on: [PARTS_USED], releaseOn: [ent('repair_order')] },
+      }),
+    /Choose when the hold is released/u,
+  );
+});

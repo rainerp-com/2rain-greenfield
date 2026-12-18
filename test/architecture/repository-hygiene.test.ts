@@ -136,6 +136,7 @@ const suiteDefinitions = [
       'test/unit/line-pricing.test.ts',
       'test/unit/line-rows.test.ts',
       'test/unit/line-stock-customize.test.ts',
+      'test/unit/line-stock-hold.test.ts',
       'test/unit/line-totals.test.ts',
       'test/unit/link-set-dependents.test.ts',
       'test/unit/link-set-later.test.ts',

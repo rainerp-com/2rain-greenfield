@@ -53,7 +53,12 @@ export async function prepareLineStockWorld(
   },
   pool: Pool,
   slug: string,
-  options: { port?: number; lineStock?: boolean } = {},
+  options: {
+    port?: number;
+    lineStock?: boolean;
+    /** CUSTOM-RESERVATION-SOURCE-1: hold stock on these moves. */
+    hold?: { on: string[]; releaseOn?: string[] };
+  } = {},
 ) {
   const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
   const app: Started = await startComposedApplication({
@@ -72,7 +77,13 @@ export async function prepareLineStockWorld(
   };
   await ship(hostChange());
   // BOM-5 reads the repair order without taking stock on it.
-  if (options.lineStock ?? true) await ship(lineStockMember({ noun: 'parts' }));
+  if (options.lineStock ?? true)
+    await ship(
+      lineStockMember(
+        { noun: 'parts' },
+        options.hold ? { hold: options.hold } : {},
+      ),
+    );
   const world = worldOver(
     app.runtime,
     String(connection.database),

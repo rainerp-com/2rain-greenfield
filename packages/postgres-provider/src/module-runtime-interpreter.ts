@@ -2,6 +2,10 @@ import type { PostgresCapabilityOperationExecutorFactory } from './capability-op
 import { requireNotInvoiced } from './docgen-invoiced-guard.js';
 import { linkGroupsBody } from '../../canonical-model/src/report-pivot.js';
 import { requireNothingWaiting } from './line-stock-guard.js';
+import {
+  applyLineStockHold,
+  lineStockHoldIdentities,
+} from './line-stock-hold.js';
 import { requireAcyclicStructure } from './structure-guard.js';
 import {
   buildSearchKeyPredicate,
@@ -2991,6 +2995,30 @@ export class PostgresModuleRuntimeInterpreter
               : null;
           });
         },
+        // CUSTOM-RESERVATION-SOURCE-1 (F2): a hold move takes the stock
+        // identity locks of the record's lines before the request key.
+        request.definition.effect.kind === 'transitionStateEffect'
+          ? async (client) => {
+              const storage = await this.#loadPinnedStorageTarget(
+                client,
+                request,
+              );
+              await withModuleRuntimeRole(client, () =>
+                lineStockHoldIdentities(
+                  client,
+                  storage,
+                  request.view.projections.operation.payload,
+                  {
+                    operationId: request.definition.operationId,
+                    effectKind: request.definition.effect.kind,
+                    entityId: request.definition.effect.entity.targetId,
+                    recordId: parsedInput.recordId,
+                  },
+                  request.context,
+                ),
+              );
+            }
+          : undefined,
       )
       .catch((error: unknown) => {
         // Workflow keeps its own refusal code for the same fence.
@@ -5452,6 +5480,29 @@ async function prepareMutationOnClient(
           ? await readRecordCompany(client, entity, input.recordId)
           : null),
     },
+    (code, message) => failure(code, message, request.definition.operationId),
+  );
+  // CUSTOM-RESERVATION-SOURCE-1: a declared hold move holds the record's
+  // open lines (or refuses), a release or reopen move releases them, and a
+  // line or archive write waits for the hold's release. Same transaction.
+  await applyLineStockHold(
+    client,
+    storage,
+    request.view.projections.operation.payload,
+    {
+      operationId: request.definition.operationId,
+      effectKind: kind,
+      entityId: entity.entityId,
+      recordId: input.recordId,
+      relations: input.relations,
+      company: async () =>
+        input.editCompany ??
+        writerCompany(entity, input) ??
+        (entity.legalEntity && kind !== 'createRecordEffect'
+          ? await readRecordCompany(client, entity, input.recordId)
+          : null),
+    },
+    request.context,
     (code, message) => failure(code, message, request.definition.operationId),
   );
   // X5-DOCGEN slice 2 (A7): a billed line with a declared lock cannot be

@@ -106,6 +106,17 @@ export const DeclareLineStockSchema = z.strictObject({
     z.strictObject({ when: z.literal('line') }),
     z.strictObject({ when: z.literal('button') }),
   ]),
+  /**
+   * CUSTOM-RESERVATION-SOURCE-1: hold stock for the open lines. Each business
+   * chooses the moves that hold (`on`) and release (`releaseOn`); a move back
+   * to the start always releases, and preparing a slip relieves the hold.
+   */
+  hold: z
+    .strictObject({
+      on: z.array(id).min(1).max(64),
+      releaseOn: z.array(id).max(64).optional(),
+    })
+    .optional(),
   /** Show full return preparation and history on the issue slip. */
   returnPanel: z.literal(true).optional(),
   /** Moves that need every line settled first (slice 2). */

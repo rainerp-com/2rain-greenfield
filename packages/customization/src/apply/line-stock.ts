@@ -92,6 +92,10 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
   movesLater:
     'Moves that wait for stock are coming soon; leave them out for now.',
   catalog: 'The recorded stock IDs do not match this record type.',
+  holdLifecycle:
+    'Give this record type a lifecycle first; stock is held when the record moves.',
+  holdMoves:
+    'Choose moves of this record type for holding and releasing stock. A move cannot do both, and a move back to the start always releases.',
   tooManyActions: (record: string) =>
     `The ${record} page already shows the most actions it can; taking stock needs one more.`,
 });
@@ -232,6 +236,19 @@ export function declareLineStock(
     const mover = foreignMover(authored, machine);
     if (mover)
       return invalid(LINE_STOCK_SENTENCES.unguardable(recordLabel, mover));
+  }
+  // ---- CUSTOM-RESERVATION-SOURCE-1: the hold moves are the record's own
+  if (patch.hold) {
+    if (!machine) return invalid(LINE_STOCK_SENTENCES.holdLifecycle);
+    const moves = recordMoves(authored, machine);
+    const releaseOn = patch.hold.releaseOn ?? [];
+    const all = [...patch.hold.on, ...releaseOn];
+    if (
+      new Set(all).size !== all.length ||
+      all.some((m) => !moves.has(m)) ||
+      patch.hold.on.some((m) => moves.get(m) === targetOf(machine.initialState))
+    )
+      return invalid(LINE_STOCK_SENTENCES.holdMoves);
   }
   // ---- recorded IDs
   const ids = patch.ids ?? deriveLineStockIds(lineEntityId);
@@ -705,6 +722,12 @@ function mint(
         ...(patch.unit === undefined ? {} : { unit: patch.unit }),
         location: { on: patch.location.on, relation: patch.location.link },
         reopenMoves: reopenMoves(work, patch.recordType),
+        ...(patch.hold && {
+          hold: {
+            placeMoves: [...patch.hold.on],
+            releaseMoves: [...(patch.hold.releaseOn ?? [])],
+          },
+        }),
       },
       slip: {
         issueOperation: ids.issueOperationId,
@@ -875,6 +898,28 @@ function mint(
       supportStatus: 'supported',
     });
   return null;
+}
+
+/** The record's live moves, each with the state it enters. */
+function recordMoves(work: Readonly<Json>, machine: Json): Map<string, string> {
+  const into = new Map(
+    ((machine.transitions as Json[] | undefined) ?? []).map((t) => [
+      String(t.transitionId),
+      String(targetOf(t.toState)),
+    ]),
+  );
+  const moves = new Map<string, string>();
+  for (const o of list(work, 'operations')) {
+    const effect = o.effect as Json;
+    const to = into.get(String(targetOf(effect.transition)));
+    if (
+      o.lifecycle !== 'retired' &&
+      effect.kind === 'transitionStateEffect' &&
+      to !== undefined
+    )
+      moves.set(String(o.operationId), to);
+  }
+  return moves;
 }
 
 /** Every active move into the record's initial state (the reopen moves). */
