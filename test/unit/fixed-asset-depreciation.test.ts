@@ -175,7 +175,9 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
     for (const match of readFileSync(
       join('db/migrations', file),
       'utf8',
-    ).matchAll(/'([a-z][A-Za-z]*\.(?:[a-z][A-Za-z]*(?:Void|Mirror)|void|mirror))'/gu))
+    ).matchAll(
+      /'([a-z][A-Za-z]*\.(?:[a-z][A-Za-z]*(?:Void|Mirror)|void|mirror))'/gu,
+    ))
       found.add(match[1]!);
   assert.deepEqual([...found].sort(), known);
   const stands = readFileSync(
