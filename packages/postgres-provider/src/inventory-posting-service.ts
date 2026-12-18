@@ -39,10 +39,7 @@ import {
 } from '@north-star/runtime';
 import type { Pool, PoolClient } from 'pg';
 
-import {
-  INVENTORY_CONTRACT_V1,
-  STOCK_TRACKING_UNSPECIFIED_MEMBER,
-} from '../../domain/src/inventory/contracts.js';
+import { INVENTORY_CONTRACT_V1 } from '../../domain/src/inventory/contracts.js';
 import {
   ACTION_INVOCATION_VERSION,
   BUSINESS_CHANGE_DOCUMENT_VERSION,
@@ -4063,7 +4060,7 @@ function validateTrackingNumber(line: {
     value.length > 80 ||
     value.trim() !== value ||
     /\p{Cc}/u.test(value) ||
-    value === STOCK_TRACKING_UNSPECIFIED_MEMBER
+    value === INVENTORY_CONTRACT_V1.stockDimensionSet.v2.unspecifiedMember
   )
     throw postingError(
       'INVENTORY_TRACKING_NUMBER_INVALID',
