@@ -116,7 +116,7 @@
         {
           "file": "test/unit/universal-calculations-2.test.ts",
           "name": "S1: a record's link to its own type reads the linked record, never the record's own field",
-          "expected": "a self-link read the record’s own field"
+          "expected": "a self-link read the record\u2019s own field"
         },
         {
           "file": "test/unit/universal-calculations-2.test.ts",
@@ -340,6 +340,23 @@
           "file": "test/unit/universal-calculations-2.test.ts",
           "name": "L4: a total named like a value the record already has is refused by name, never reused silently",
           "expected": "a formula reused a total of the same name without checking it"
+        }
+      ]
+    },
+    {
+      "name": "posted-document-read-in-company",
+      "claim": "Re-review section 0: the posted-document lookup of a line write finds the document only in the line's own company; another company's issued document is answered as not found (never MODULE_POSTED_AMOUNT_FROZEN) and is never locked.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (document.legalEntity)\n      predicates.push(\n        `${quoted(document.legalEntity.column)} = $${String(values.push(company))}::uuid`,",
+      "replacement": "    if (false && document.legalEntity)\n      predicates.push(\n        `${quoted(document.legalEntity.column)} = $${String(values.push(company))}::uuid`,",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2-posted.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "a line created in one company naming another company's issued document is refused as not found, never FROZEN, and that document is never locked",
+          "expected": "a write in one company read or locked another company's document"
         }
       ]
     }

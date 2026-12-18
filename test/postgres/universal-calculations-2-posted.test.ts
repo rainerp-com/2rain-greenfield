@@ -102,6 +102,21 @@ test(
               ) as Record<string, unknown>,
             };
           };
+          const storagePlan = async () =>
+            (
+              await pool.query<{ plan: StoragePlan }>(
+                `SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS plan
+                     FROM platform.active_release_pointers p
+                     JOIN platform.tenants tn ON tn.id = p.tenant_id
+                     JOIN platform.tenant_release_projection_links projection USING (tenant_id, environment_id, release_id)
+                     JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
+                     JOIN platform.release_artifact_blobs blob ON blob.content_hash = chunk.chunk_hash
+                       AND blob.artifact_kind = 'projectionChunk'
+                    WHERE tn.slug = $1
+                      AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'`,
+                [tenantSlug],
+              )
+            ).rows[0]!.plan;
           const account = await world.invoke('custom_account_create', {
             recordId: randomUUID(),
             relations: {},
@@ -265,20 +280,7 @@ test(
                 .revision;
               // The issue's commit, as the core makes it: the document row is
               // moved out of draft inside a transaction that holds its lock.
-              const plan = (
-                await pool.query<{ plan: StoragePlan }>(
-                  `SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS plan
-                     FROM platform.active_release_pointers p
-                     JOIN platform.tenants tn ON tn.id = p.tenant_id
-                     JOIN platform.tenant_release_projection_links projection USING (tenant_id, environment_id, release_id)
-                     JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
-                     JOIN platform.release_artifact_blobs blob ON blob.content_hash = chunk.chunk_hash
-                       AND blob.artifact_kind = 'projectionChunk'
-                    WHERE tn.slug = $1
-                      AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'`,
-                  [tenantSlug],
-                )
-              ).rows[0]!.plan;
+              const plan = await storagePlan();
               const entity = plan.entities.find(
                 (entry) => entry.entityId === NOTE,
               )!;
@@ -323,6 +325,144 @@ test(
                 ],
                 '2',
               );
+            },
+          );
+
+          await t.test(
+            "a line created in one company naming another company's issued document is refused as not found, never FROZEN, and that document is never locked",
+            async () => {
+              const second = randomUUID();
+              const company = await world.invoke('legal_entity_create', {
+                recordId: second,
+                values: {
+                  'northstar.app:field.legal_entity_code': 'UC2P-B',
+                  'northstar.app:field.legal_entity_name': 'Second company',
+                  'northstar.app:field.legal_entity_is_default': false,
+                  'northstar.app:field.legal_entity_status':
+                    'northstar.app:option.legal_entity_status_active',
+                },
+              });
+              assert.equal(
+                company.outcome,
+                'succeeded',
+                JSON.stringify(company),
+              );
+              const other = worldOver(
+                runtime,
+                String(connection.database),
+                databaseUrl,
+                tenantSlug,
+                second,
+              );
+              const foreignNote = await other.invoke('custom_fee_note_create', {
+                recordId: randomUUID(),
+                legalEntityId: second,
+                values: {
+                  [note('name')]: 'Foreign',
+                  [note('currency')]: 'CAD',
+                  [note('hours')]: '1',
+                  [note('hour_rate')]: '10',
+                },
+                relations: { [NOTE_ACCOUNT]: account.readBack!.recordId },
+              });
+              assert.equal(
+                foreignNote.outcome,
+                'succeeded',
+                JSON.stringify(foreignNote),
+              );
+              const foreignId = foreignNote.readBack!.recordId;
+              const foreignLine = await other.invoke(
+                'custom_fee_note_lines_create',
+                {
+                  recordId: randomUUID(),
+                  legalEntityId: second,
+                  values: {
+                    [line('line_number')]: '1',
+                    [line('item')]: 'Service',
+                    [line('amount')]: '10',
+                    [line('units')]: '1',
+                  },
+                  relations: { [NOTE_LINES_PARENT]: foreignId },
+                },
+              );
+              assert.equal(
+                foreignLine.outcome,
+                'succeeded',
+                JSON.stringify(foreignLine),
+              );
+              const foreignLineId = foreignLine.readBack!.recordId;
+              const foreignIssued = await other.invoke(
+                'custom_fee_note_action_issue',
+                {
+                  recordId: foreignId,
+                  expectedRevision: (
+                    await other.read('custom_fee_note', foreignId)
+                  ).revision,
+                  arguments: {
+                    total: '10.00',
+                    lineSetDigest: openItemLineSetDigest([
+                      {
+                        recordId: foreignLineId,
+                        revision: (
+                          await other.read(
+                            'custom_fee_note_lines',
+                            foreignLineId,
+                          )
+                        ).revision,
+                      },
+                    ]),
+                  },
+                },
+              );
+              assert.equal(
+                foreignIssued.outcome,
+                'succeeded',
+                JSON.stringify(foreignIssued),
+              );
+              // Company B's document is held by another transaction for the
+              // whole of company A's write: if A's write locked it, A waits.
+              const holding = await pool.connect();
+              try {
+                await holding.query('BEGIN');
+                const plan = await storagePlan();
+                const entity = plan.entities.find(
+                  (entry) => entry.entityId === NOTE,
+                )!;
+                await holding.query(
+                  `SELECT 1 FROM north_star_module.${escapeIdentifier(entity.physicalTableName)}
+                    WHERE record_id = $1 FOR UPDATE`,
+                  [foreignId],
+                );
+                let settled = false;
+                const crossing = codeOf(() =>
+                  world.invoke('custom_fee_note_lines_create', {
+                    recordId: randomUUID(),
+                    legalEntityId: COMPANY,
+                    values: {
+                      [line('line_number')]: '2',
+                      [line('item')]: 'Service',
+                      [line('amount')]: '10',
+                      [line('units')]: '4',
+                    },
+                    relations: { [NOTE_LINES_PARENT]: foreignId },
+                  }),
+                ).finally(() => {
+                  settled = true;
+                });
+                await new Promise((resolve) => setTimeout(resolve, 1_500));
+                const waited = !settled;
+                await holding.query('ROLLBACK');
+                const result = await crossing;
+                assert.ok(
+                  !waited &&
+                    result !== 'MODULE_POSTED_AMOUNT_FROZEN' &&
+                    result !== 'succeeded' &&
+                    /NOT_FOUND/u.test(String(result)),
+                  `a write in one company read or locked another company's document (${String(result)}, waited: ${String(waited)})`,
+                );
+              } finally {
+                holding.release();
+              }
             },
           );
         } finally {

@@ -4649,9 +4649,21 @@ async function documentIsPosted(
     const document = requiredEntity(storage, relation.targetEntityId);
     let documentId: string | null =
       input.relations[relation.relationId] ?? null;
+    // UNIVERSAL-CALCULATIONS-2 re-review (section 0): the document is looked
+    // up in the line's own company only (the writer's on a create, the
+    // stored line's on an update), the predicate `readHeaderOperands` uses.
+    // Another company's document is indistinguishable from a missing one:
+    // never read, never locked, counted "not posted", so the write's own
+    // by-name not-found refusal answers.
+    let company: string | null =
+      input.editCompany ?? writerCompany(entity, input);
     if (prior) {
       const row = await client.query<QueryResultRow>(
-        `SELECT ${quoted(relation.relationColumn.physicalName)} AS document_id
+        `SELECT ${quoted(relation.relationColumn.physicalName)} AS document_id${
+          entity.legalEntity
+            ? `, ${quoted(entity.legalEntity.column)} AS owner`
+            : ''
+        }
            FROM north_star_module.${quoted(entity.physicalTableName)}
           WHERE tenant_id = north_star_internal.trusted_tenant_id()
             AND environment_id = north_star_internal.trusted_environment_id()
@@ -4660,22 +4672,31 @@ async function documentIsPosted(
       );
       const value = row.rows[0]?.document_id;
       documentId = typeof value === 'string' ? value : null;
+      const owner = row.rows[0]?.owner;
+      company = typeof owner === 'string' ? owner : null;
     }
     if (documentId === null) continue;
+    if (document.legalEntity && company === null) continue;
+    const values: unknown[] = [documentId];
+    const predicates = [
+      'tenant_id = north_star_internal.trusted_tenant_id()',
+      'environment_id = north_star_internal.trusted_environment_id()',
+      `${quoted(document.recordIdentity.column)} = $1`,
+    ];
+    if (document.legalEntity)
+      predicates.push(
+        `${quoted(document.legalEntity.column)} = $${String(values.push(company))}::uuid`,
+      );
     const found = await client.query<QueryResultRow>(
       selectSql(
         document,
-        [
-          'tenant_id = north_star_internal.trusted_tenant_id()',
-          'environment_id = north_star_internal.trusted_environment_id()',
-          `${quoted(document.recordIdentity.column)} = $1`,
-        ],
+        predicates,
         // S4 (review): read under the header lock (own row, then header),
         // so a posting committing beside this write is waited for, never
         // read as draft.
         'LIMIT 1 FOR NO KEY UPDATE',
       ),
-      [documentId],
+      values,
     );
     const row = found.rows[0];
     if (
