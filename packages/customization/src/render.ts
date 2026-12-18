@@ -8,7 +8,10 @@ import { postingRoleLabel } from './open-item-posting.js';
 import { relationLabels } from './relation-labels.js';
 import { formulaText } from './formula-text.js';
 import type { DerivedValueTerm } from './derived-value.js';
-import { derivedOperandIds } from '../../canonical-model/src/line-totals.js';
+import {
+  derivedOperandIds,
+  termHeaderReads,
+} from '../../canonical-model/src/line-totals.js';
 import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
 import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
 import {
@@ -2832,12 +2835,26 @@ function documentGenerationSentence(
           ? `${own} of ${label(to.entities, 'entityId', lookup.tableEntityId)}`
           : own;
       };
+      // RATED-SOURCES-2: a number read through a link, at the press.
+      const hops = termHeaderReads(calc.expression as DerivedTerm);
+      const linkOf = relationLabels(to);
       const formula = formulaText(
         calc.expression as unknown as DerivedValueTerm,
-        [...derivedOperandIds(calc.expression as DerivedTerm)].map(
-          (fieldId) => ({ fieldId, label: valueLabel(fieldId) }),
-        ),
+        [
+          ...hops.map((hop) => ({
+            fieldId: hop.fieldId,
+            label: valueLabel(hop.fieldId),
+            relationId: hop.relationId,
+            link: linkOf(hop.relationId),
+          })),
+          ...[...derivedOperandIds(calc.expression as DerivedTerm)].map(
+            (fieldId) => ({ fieldId, label: valueLabel(fieldId) }),
+          ),
+        ],
       );
+      const linked = hops.length
+        ? `; ${and(hops.map((hop) => `[${linkOf(hop.relationId)}].[${valueLabel(hop.fieldId)}]`))} ${hops.length > 1 ? 'are' : 'is'} read from the linked record at each press (not when the billed record was last saved): a draft follows it until it is issued, and an issued invoice never reprices`
+        : '';
       const each = lookups.map((lookup) => {
         const sheet = lookup.match?.length
           ? ` whose ${and(lookup.match.map((m) => `${named(m.tableKey)} is its ${named(m.recordKey)}`))}`
@@ -2855,7 +2872,7 @@ function documentGenerationSentence(
       const tables = lookups.length
         ? `, where ${and(each)}; every live row of the table counts, whatever its state, and a plain-number rate is billed in the record's currency; a draft follows the table until it is issued, and an issued invoice never reprices`
         : '';
-      return `the price ${formula}${tables}`;
+      return `the price ${formula}${tables}${linked}`;
     };
     const kinds = target.sources.map((src) => {
       const quantity =

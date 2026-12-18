@@ -21,7 +21,7 @@ import {
   PRICED_LINES_NOT_SUPPLIED,
   pricedLineEntities,
 } from './line-pricing.js';
-import { derivedOperandIds } from './line-totals.js';
+import { derivedOperandIds, termHeaderReads } from './line-totals.js';
 import type { DerivedTerm } from './line-totals-schema.js';
 
 /**
@@ -1087,6 +1087,15 @@ function billProblem(
   }
   const lines = lineTable(def, source.entityId, bill.lines.relationId);
   if (!lines) return `Choose a line table of ${source.label} to bill.`;
+  // RATED-SOURCES-2: one billing path per record type, in either order of
+  // declaration (`collectProblem` refuses a collect of a billed type).
+  const collected = documentGenerationsOf(def).find(
+    (g) =>
+      g.target.kind === 'collect' &&
+      g.target.sources.some((src) => src.entityId === source.entityId),
+  );
+  if (collected)
+    return `${source.label} is collected by ${collected.label} already; bill it one way.`;
   // A11: a stored amount of the line, in cents at most.
   const amount = fieldOn(lines.entityId, bill.lines.amountFieldId);
   const amountType = amount?.fieldType;
@@ -1684,6 +1693,7 @@ function termDepth(term: DerivedTerm): number {
   switch (term.kind) {
     case 'field':
     case 'decimalLiteral':
+    case 'path':
       return 0;
     case 'round':
       return 1 + termDepth(term.operand);
@@ -1749,7 +1759,39 @@ function calculatedPriceProblem(
       return `The price formula of ${label} looks the same value up twice; look it up once.`;
     looked.set(lookup.valueFieldId, lookup);
   }
-  const operands = derivedOperandIds(price.expression);
+  // RATED-SOURCES-2: a number read through a link of the billed record (one
+  // hop, a live reference link) is read at the press. Each such field is
+  // named once: values are keyed by field ID, so one field read through two
+  // links, or a field the record or a lookup also holds, is refused.
+  const linkedReads = termHeaderReads(price.expression as DerivedTerm);
+  const viaLink = new Set<string>();
+  for (const hop of linkedReads) {
+    const relation = def.relations.find(
+      (r) =>
+        r.relationId === hop.relationId &&
+        r.sourceEntity.targetId === src.entityId &&
+        r.ownership === 'reference' &&
+        isActive(r),
+    );
+    if (!relation || relation.targetEntity.targetId === src.entityId)
+      return `The price formula of ${label} reads through a link ${label} does not have.`;
+    if (
+      viaLink.has(hop.fieldId) ||
+      looked.has(hop.fieldId) ||
+      fieldTermIds(price.expression).has(hop.fieldId)
+    )
+      return `The price formula of ${label} reads one value two ways; read it once.`;
+    viaLink.add(hop.fieldId);
+    const field = fieldOf(relation.targetEntity.targetId, hop.fieldId);
+    if (!priceLike(field))
+      return `The price formula of ${label} reads a value that is not a stored number of the record it links to.`;
+    read.push(field!);
+  }
+  const operands = new Set(
+    [...derivedOperandIds(price.expression as DerivedTerm)].filter(
+      (fieldId) => !viaLink.has(fieldId),
+    ),
+  );
   for (const fieldId of operands) {
     const lookup = looked.get(fieldId);
     const field = lookup
@@ -1765,6 +1807,18 @@ function calculatedPriceProblem(
     if (!operands.has(fieldId))
       return `The price formula of ${label} looks a value up it never reads; read it or remove the lookup.`;
   return read;
+}
+
+/** RATED-SOURCES-2: the field IDs a price term reads as `field` terms. */
+function fieldTermIds(term: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(term)) for (const t of term) fieldTermIds(t, out);
+  else if (term && typeof term === 'object') {
+    const node = term as { kind?: unknown; fieldId?: unknown };
+    if (node.kind === 'field' && typeof node.fieldId === 'string')
+      out.add(node.fieldId);
+    for (const value of Object.values(term)) fieldTermIds(value, out);
+  }
+  return out;
 }
 
 /** RATED-SOURCES-1: why one owner-table lookup cannot bind, or null. */
@@ -1984,4 +2038,4 @@ export function selectRow(
  * RATED-SOURCES-1: the schema of a calculated price's expression, the one
  * number-only term of the formula language (Customize parses with it).
  */
-export { numberTermSchema as collectPriceTermSchema } from './line-totals-schema.js';
+export { collectPriceTermSchema } from './line-totals-schema.js';

@@ -17,6 +17,9 @@
  * - C4: three deliveries in one month land on one invoice per customer.
  * - C5: a record changed after it was collected holds the invoice; the next
  *   press replaces its line and the invoice issues.
+ * - C8 (RATED-SOURCES-2): two invoice types collect one record type; a
+ *   record belongs to the first open draft that collected it, the other
+ *   type's press says which draft holds it, and that draft still issues.
  *
  * Time entries, parts and deliveries are a test case only (rule 17).
  */
@@ -37,6 +40,8 @@ import {
   BILLABLE,
   billableTypes,
   collectBillable,
+  collectProgress,
+  progressInvoiceType,
 } from '../helpers/billable-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -84,6 +89,8 @@ test(
           };
           for (const change of billableTypes()) await ship(change);
           await ship(collectBillable());
+          await ship(progressInvoiceType());
+          await ship(collectProgress());
 
           const world = worldOver(app.runtime, String(connection.database));
           const { tenant, environment } = (
@@ -666,6 +673,88 @@ test(
                 1,
                 'a record on an issued invoice keeps one live row',
               );
+            },
+          );
+          await t.test(
+            "C8: two invoice types collecting one record type never take a record from each other's draft; the second press names the draft that holds it, and that draft issues",
+            async () => {
+              const start = day(-300);
+              const end = day(-271);
+              const progress = async (name: string, from = start, to = end) =>
+                create(
+                  'progress_invoice',
+                  {
+                    [f('progress_invoice_name')]: name,
+                    [f('progress_invoice_currency')]: 'CAD',
+                    [f('progress_invoice_period_from')]: from,
+                    [f('progress_invoice_period_to')]: to,
+                  },
+                  { [b.progressClient]: acme },
+                );
+              const pressProgress = async (id: string) => {
+                try {
+                  const result = await world.invoke(
+                    'custom_progress_invoice_collect_generate',
+                    {
+                      recordId: id,
+                      expectedRevision: await revision(b.progress, id),
+                    },
+                  );
+                  return result.outcome === 'succeeded'
+                    ? (result.capabilityResult as { drafted: number })
+                    : JSON.stringify(result);
+                } catch (error) {
+                  return (error as Error).message;
+                }
+              };
+              const r1 = await delivery('X-1', acme, '2', '10.00', day(-290));
+              const x = await invoice(acme, start, end, 'Draft X');
+              assert.equal((await press(x)).drafted, 1);
+              const y = await progress('Draft Y');
+              assert.equal(
+                await pressProgress(y),
+                'Nothing new to collect for this customer and period. X-1 (delivery) is already on draft invoice “Draft X”; it stays there.',
+                "the other invoice type's press says plainly which draft holds the record",
+              );
+              assert.equal(await live(r1), 1, 'one live row: still on draft X');
+              assert.deepEqual(
+                (await lines(x)).map((l) => [l.item, l.amount]),
+                [['X-1', '20.00']],
+              );
+              assert.equal(
+                await issue(x, '20.00'),
+                'succeeded',
+                'draft X issues: its row was never released',
+              );
+              assert.equal(
+                await pressProgress(y),
+                'Nothing new to collect for this customer and period.',
+                'an issued record is not offered again',
+              );
+              // The other way round: a Progress invoice draft that is
+              // archived does not strand its record; an Invoice collects it.
+              const r2 = await delivery('X-2', acme, '1', '10.00', day(-280));
+              const z = await progress('Draft Z');
+              const onZ = await pressProgress(z);
+              assert.equal(
+                typeof onZ === 'string' ? onZ : onZ.drafted,
+                1,
+                'the archived-draft case starts from a Progress invoice draft',
+              );
+              await pool.query(
+                `UPDATE ${tableOf(b.progress)} SET archived_at = clock_timestamp(), revision = revision + 1
+                  WHERE tenant_id=$1 AND record_id=$2`,
+                [tenant, z],
+              );
+              const w = await invoice(acme, start, end, 'Draft W');
+              const result = await press(w);
+              assert.equal(result.drafted, 1, JSON.stringify(result));
+              assert.deepEqual(
+                (await lines(w)).map((l) => [l.item, l.amount]),
+                [['X-2', '10.00']],
+                "a record on another type's archived draft is released and collected",
+              );
+              assert.equal(await live(r2), 1);
             },
           );
         } finally {

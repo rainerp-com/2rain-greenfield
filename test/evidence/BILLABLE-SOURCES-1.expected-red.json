@@ -41,6 +41,11 @@
           "file": "test/postgres/billable-sources.test.ts",
           "name": "C6: a record on a draft invoice that is later archived, or whose line is archived by hand, is released and collected by the next press; the restored draft bills nothing twice",
           "expected": "openItem\\.supplyDuplicate"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C8: two invoice types collecting one record type never take a record from each other's draft; the second press names the draft that holds it, and that draft issues",
+          "expected": "openItem\\.supplyDuplicate|says plainly which draft holds the record"
         }
       ]
     },
@@ -68,6 +73,11 @@
           "file": "test/postgres/billable-sources.test.ts",
           "name": "C7: a record on an issued invoice is never billed again by a later invoice",
           "expected": "openItem\\.supplyWithdrawRefused"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C8: two invoice types collecting one record type never take a record from each other's draft; the second press names the draft that holds it, and that draft issues",
+          "expected": "supplyWithdrawRefused"
         }
       ]
     },
@@ -139,7 +149,7 @@
       "name": "billable-collect-archived-releases",
       "claim": "Lost revenue, no message: a record collected onto a draft invoice that is later archived (or whose line is archived by hand) is released by the next press and collected there. Counting every live row on another invoice as billed strands it as billed forever.",
       "file": "packages/postgres-provider/src/docgen-collect.ts",
-      "original": "          const strand =\n            !other ||\n            other.archived ||\n            other.documentArchived ||\n            !other.documentDraft;\n",
+      "original": "          const strand =\n            other.archived || other.documentArchived || !other.documentDraft;\n",
       "replacement": "          const strand = false;\n",
       "test": {
         "files": ["test/postgres/billable-sources.test.ts"]
@@ -149,6 +159,11 @@
           "file": "test/postgres/billable-sources.test.ts",
           "name": "C6: a record on a draft invoice that is later archived, or whose line is archived by hand, is released and collected by the next press; the restored draft bills nothing twice",
           "expected": "a record stranded on an archived draft is collected again|Nothing new to collect"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C8: two invoice types collecting one record type never take a record from each other's draft; the second press names the draft that holds it, and that draft issues",
+          "expected": "Nothing new to collect"
         }
       ]
     },

@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-import { numberTermSchema, type NumberTerm } from './line-totals-schema.js';
+import {
+  collectPriceTermSchema,
+  type CollectPriceTerm,
+} from './line-totals-schema.js';
 
 /** RATED-SOURCES-1: most lookups one calculated price reads. */
 export const COLLECT_LOOKUP_CAP = 4;
@@ -85,7 +88,10 @@ export interface DocumentGenerationBillableSource {
  * + - x /, min, max, round, if/else), evaluated at the press. A `field` term
  * reads a stored number of the billed record (a typed value or a stored
  * formula), or the `valueFieldId` of one of `lookups`: the value of the row of
- * an owner-built table the lookup picks. There is no closed list of price
+ * an owner-built table the lookup picks. A `path` term (RATED-SOURCES-2)
+ * reads a number of the record the billed record links to, at the press (a
+ * customer's discount as it is when the button is pressed, not as it was when
+ * the billed record was last saved). There is no closed list of price
  * kinds: a band, a zone, a weight break or a customer rate is a lookup, and
  * anything done to it is the formula. A draft is repriced from the current
  * tables at every press until it is issued; the open-item core posts exactly
@@ -93,7 +99,7 @@ export interface DocumentGenerationBillableSource {
  */
 export interface DocumentGenerationCalculatedPrice {
   readonly kind: 'calculated';
-  readonly expression: NumberTerm;
+  readonly expression: CollectPriceTerm;
   readonly lookups?: readonly DocumentGenerationLookup[] | undefined;
 }
 
@@ -373,7 +379,7 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
                 // and the values of owner-table lookups.
                 z.strictObject({
                   kind: z.literal('calculated'),
-                  expression: numberTermSchema(canonicalId, decimal),
+                  expression: collectPriceTermSchema(canonicalId, decimal),
                   lookups: z
                     .array(
                       z.strictObject({

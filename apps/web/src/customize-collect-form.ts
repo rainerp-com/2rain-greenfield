@@ -213,7 +213,7 @@ function sourceSlot(t: CollectTarget, k: number): string {
       'Choose a quantity',
     ),
     select(`${p}price`, 'Price per unit', price, 'Choose a price'),
-    `<label>Price formula <input name="${escapeHtml(`${p}formula`)}" maxlength="500" placeholder="[Per kg of Freight rate] * (1 - [Discount] / 100)"></label>`,
+    `<label>Price formula <input name="${escapeHtml(`${p}formula`)}" maxlength="500" placeholder="[Per kg of Freight rate] * (1 - [Client].[Discount percent] * 0.01)"></label><p>A number of a record it links to is written [Link].[Field] and read when the button is pressed.</p>`,
     lookups,
     t.roles
       ? select(
@@ -308,6 +308,13 @@ export function collectSubmission(
         ...[...(record?.numbers ?? []), ...(record?.amounts ?? [])].map(
           (n) => ({ fieldId: n.id, label: n.label }),
         ),
+        // RATED-SOURCES-2: a number of a linked record, read at the press.
+        ...(record?.linkedPrices ?? []).map((l) => ({
+          fieldId: l.fieldId,
+          label: l.fieldLabel,
+          relationId: l.via,
+          link: l.link,
+        })),
         ...lookups.map((l) => {
           const table = target?.tables.find((x) => x.entity === l.table);
           const own = [

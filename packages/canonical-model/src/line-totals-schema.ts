@@ -565,6 +565,67 @@ export function numberTermSchema(
   return numberTerm;
 }
 
+/**
+ * RATED-SOURCES-2: a collected record's price term: the number terms, plus a
+ * number of a record the billed record links to (one hop), read when the
+ * collect button is pressed. Derived totals keep `NumberTerm` (no link).
+ */
+export type CollectPriceTerm =
+  | {
+      readonly kind: 'least' | 'greatest';
+      readonly left: CollectPriceTerm;
+      readonly right: CollectPriceTerm;
+    }
+  | {
+      readonly kind: 'round';
+      readonly operand: CollectPriceTerm;
+      readonly scale: number;
+      readonly rounding: CalculationRounding;
+    }
+  | {
+      readonly kind: 'conditional';
+      readonly when: DerivedCondition<CollectPriceTerm>;
+      readonly then: CollectPriceTerm;
+      readonly else: CollectPriceTerm;
+    }
+  | { readonly kind: 'field'; readonly fieldId: string }
+  | { readonly kind: 'decimalLiteral'; readonly value: string }
+  | {
+      readonly kind: 'arithmetic';
+      readonly operator: DerivedArithmetic;
+      readonly left: CollectPriceTerm;
+      readonly right: CollectPriceTerm;
+      readonly scale?: number | undefined;
+      readonly rounding?: (typeof QUOTIENT_ROUNDINGS)[number] | undefined;
+    }
+  | {
+      readonly kind: 'path';
+      readonly relationIds: readonly [string];
+      readonly fieldId: string;
+    };
+
+export function collectPriceTermSchema(
+  canonicalId: z.ZodType<string>,
+  decimal: z.ZodType<string>,
+): z.ZodType<CollectPriceTerm> {
+  const priceTerm: z.ZodType<CollectPriceTerm> = z.lazy(() =>
+    z.union([
+      z.discriminatedUnion('kind', [
+        z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
+        z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
+        arithmetic(priceTerm),
+        z.strictObject({
+          kind: z.literal('path'),
+          relationIds: z.tuple([canonicalId]),
+          fieldId: canonicalId,
+        }),
+      ]),
+      ...calculation(priceTerm),
+    ]),
+  ) as z.ZodType<CollectPriceTerm>;
+  return priceTerm;
+}
+
 export function lineTotalsSchemas(
   canonicalId: z.ZodType<string>,
   label: z.ZodType<string>,
