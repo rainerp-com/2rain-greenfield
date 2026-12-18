@@ -24,7 +24,7 @@ import { PostgresMoveApprovalService } from '../../packages/postgres-provider/sr
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { ent, lineStockMember } from '../helpers/line-stock-fixture.js';
+import { ent } from '../helpers/line-stock-fixture.js';
 import { MANAGER, prepareLineStockWorld } from '../helpers/line-stock-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,

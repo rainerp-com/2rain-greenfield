@@ -332,8 +332,8 @@ export async function requireNothingWaiting(
       leave
         ? `${noun} slip ${waiting[0]!} is waiting. Take or discard it before this move.`
         : reopen
-        ? `${noun} slip ${waiting[0]!} is waiting. Take or discard it before reopening.`
-        : `${noun} slip ${waiting[0]!} is waiting. Take or discard it before changing the lines.`,
+          ? `${noun} slip ${waiting[0]!} is waiting. Take or discard it before reopening.`
+          : `${noun} slip ${waiting[0]!} is waiting. Take or discard it before changing the lines.`,
     );
   }
 }

@@ -62,7 +62,9 @@ export interface LineStockTarget {
    * while the record is". `approved` names a state entered only through a
    * move that needs an approval.
    */
-  readonly states: readonly (LineStockChoice & { readonly approved: boolean })[];
+  readonly states: readonly (LineStockChoice & {
+    readonly approved: boolean;
+  })[];
 }
 
 const id = z.string().min(1).max(180).meta({ description: 'ID' });
