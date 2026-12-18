@@ -27,7 +27,11 @@ case "$cmd" in
     [[ -d $ROOT/$name ]] || { echo "Error: No such object: $name" >&2; exit 1; }
     echo running ;;
   exec)
-    name=$1; "$BIN/pg_isready" -h 127.0.0.1 -p "$(cat "$ROOT/$name/port")" -U postgres ;;
+    [[ ${1:-} == -i ]] && shift
+    name=$1; tool=${2:-}; shift 2 || true
+    port=$(cat "$ROOT/$name/port")
+    if [[ $tool == pg_isready ]]; then "$BIN/pg_isready" -h 127.0.0.1 -p "$port" -U postgres
+    else PGHOST=127.0.0.1 PGPORT=$port "$BIN/$tool" "$@"; fi ;;
   rm)
     name=${@: -1}
     [[ -d $ROOT/$name ]] || { echo "Error: No such container: $name" >&2; exit 1; }
