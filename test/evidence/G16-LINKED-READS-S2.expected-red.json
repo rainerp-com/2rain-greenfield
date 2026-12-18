@@ -87,8 +87,8 @@
       "name": "line-reads-header-under-lock",
       "claim": "A line write reads its header FOR NO KEY UPDATE, so a line created while the header changes stores the committed new value, never the old one (amendment 1).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      selectSql(header, predicates, 'LIMIT 1 FOR NO KEY UPDATE'),",
-      "replacement": "      selectSql(header, predicates, 'LIMIT 1'),",
+      "original": "        linked ? 'LIMIT 1 FOR KEY SHARE' : 'LIMIT 1 FOR NO KEY UPDATE',",
+      "replacement": "        linked ? 'LIMIT 1 FOR KEY SHARE' : 'LIMIT 1',",
       "test": {
         "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
       },
@@ -373,8 +373,8 @@
       "name": "header-read-closure",
       "claim": "A stored value that reads another stored value of its row which shows a header field shows that field too, and owes I6 and the reader proof (fix round 1).",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "        for (const sourceId of carried.sourceIds) sourceIds.add(sourceId);",
-      "replacement": "        void carried.sourceIds;",
+      "original": "      for (const operand of termFields(entry.expression)) {",
+      "replacement": "      for (const operand of [] as string[]) {",
       "test": {
         "files": ["test/unit/g16-linked-reads-s2.test.ts"]
       },
