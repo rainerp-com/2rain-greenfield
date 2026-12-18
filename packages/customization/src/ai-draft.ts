@@ -374,7 +374,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Posting targets and their allowed counter roles:',
           ...targets.postingTargets.map(
             (t) =>
-              `- ${t.entityId} — ${t.label}, ${t.lined ? 'lines' : 'entered amount'}: ${t.roleIds.join(', ')}`,
+              `- ${t.entityId} — ${t.label}, ${t.lined ? 'lines' : 'entered amount'}: ${t.roleIds.join(', ')}` +
+              (t.costObjectLinks?.length
+                ? `; line links to a cost-object record (costObjectLink): ${t.costObjectLinks.map((l) => `${l.relationId} (${l.label})`).join(', ')}`
+                : ''),
           ),
         ]
       : []),

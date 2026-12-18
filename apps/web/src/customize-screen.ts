@@ -1728,7 +1728,11 @@ function postingForms(targets: CustomizationTargets): string {
         t.lined && t.roleIds.length > 1
           ? `<label><input type="checkbox" name="lineChoosesAccount"> Each line chooses its role</label><fieldset><legend>Additional roles available to lines</legend>${t.roleIds.map((id) => `<label><input type="checkbox" name="role:${escapeHtml(id)}">${escapeHtml(postingRoleLabel(id))}</label>`).join('')}</fieldset>`
           : '';
-      return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}<button class="primary-action">Review posting rule</button></fieldset></form>`;
+      // JOB-PROFITABILITY-2: record each line against the job it links to.
+      const links = t.costObjectLinks?.length
+        ? `<label>Record each line against<select name="costObjectLink"><option value="">Nothing</option>${t.costObjectLinks.map((l) => `<option value="${escapeHtml(l.relationId)}">${escapeHtml(l.label)}</option>`).join('')}</select></label>`
+        : '';
+      return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}${links}<button class="primary-action">Review posting rule</button></fieldset></form>`;
     })
     .join('');
 }
@@ -2396,6 +2400,9 @@ export function patchFromForm(
         defaultRoleId,
         allowedRoleIds,
         lineChoosesAccount: form.lineChoosesAccount === 'on',
+        ...(form.costObjectLink
+          ? { costObjectLink: String(form.costObjectLink) }
+          : {}),
       };
     }
     case 'addDateTimeField': {

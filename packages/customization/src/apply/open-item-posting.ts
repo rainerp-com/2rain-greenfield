@@ -5,6 +5,7 @@ import {
 import { catalogDefinition } from '../document-generation-draft.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
+  postingCostObjectLinks,
   postingRoleLabel,
   postingRoles,
   postingPin,
@@ -215,6 +216,16 @@ export function declareOpenItemPosting(
         'Choose the required product and receipt links and a stored quantity on these bill lines.',
       );
   }
+  if (
+    patch.costObjectLink &&
+    !postingCostObjectLinks(
+      authored as Parameters<typeof postingCostObjectLinks>[0],
+      shape.lineEntityId,
+    ).some((l) => l.relationId === patch.costObjectLink)
+  )
+    return reject(
+      'Choose a link from these lines to a record type marked as a cost object.',
+    );
   const rules = (authored.openItemPostings ?? []) as Json[];
   const id = postingRuleId(patch);
   if (patch.shape && patch.shape.ruleId !== id)
@@ -284,6 +295,9 @@ export function declareOpenItemPosting(
         allowedRoleIds: [...allowedRoleIds].sort(),
         ...(lineRoleFieldId ? { lineRoleFieldId } : {}),
         ...(patch.stockLines ? { stockLines: { ...patch.stockLines } } : {}),
+        ...(patch.costObjectLink
+          ? { costObjectLink: patch.costObjectLink }
+          : {}),
       },
     },
   ];

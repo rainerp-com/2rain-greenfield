@@ -230,6 +230,7 @@ export const reachabilityProducers = [
     'test/unit/entered-units.test.ts',
     'test/unit/canonical-model/compile-perf-equivalence.test.ts',
     'test/unit/compile-perf-combined.test.ts',
+    'test/unit/open-item-line-cost-object.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

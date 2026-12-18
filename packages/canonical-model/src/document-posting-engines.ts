@@ -19,6 +19,8 @@ import {
   CARRY_IN_OPERATION_READER,
   declaresCarryIn,
   declaresIssueApplyContract,
+  declaresLineCostObject,
+  LINE_COST_OBJECT_OPERATION_READER,
   declaresTargetIssue,
   ISSUE_APPLY_OPERATION_READER,
   TARGET_ISSUE_OPERATION_READER,
@@ -227,6 +229,10 @@ export function postingOperationReaderFloors(
   // application or post a declared stock line to expense.
   if (declaresIssueApplyContract(revision))
     declared.push(ISSUE_APPLY_OPERATION_READER);
+  // JOB-PROFITABILITY-2: a runtime below this rung would post the lines
+  // without the record they name.
+  if (declaresLineCostObject(revision))
+    declared.push(LINE_COST_OBJECT_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))

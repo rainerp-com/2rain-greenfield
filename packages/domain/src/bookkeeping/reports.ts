@@ -15,9 +15,16 @@ export function journalInquiryQueries(
     schemaVersion: 'v6',
   });
   const permissionId = reportPermissionId(namespace);
-  return ['trialBalance', 'generalLedger'].map((output, i) => {
-    const local =
-      i === 0 ? 'bookkeeping_trial_balance' : 'bookkeeping_gl_detail';
+  // JOB-PROFITABILITY-2: the income statement and balance sheet, each beside
+  // the period before it, are two more outputs of the same read model.
+  return (
+    [
+      ['trialBalance', 'bookkeeping_trial_balance'],
+      ['generalLedger', 'bookkeeping_gl_detail'],
+      ['incomeStatement', 'bookkeeping_income_statement'],
+      ['balanceSheet', 'bookkeeping_balance_sheet'],
+    ] as const
+  ).map(([output, local]) => {
     const parameterId = id('parameter', local + '_legal_entity_scope');
     return {
       ...owner,

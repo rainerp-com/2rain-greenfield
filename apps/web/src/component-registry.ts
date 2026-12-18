@@ -3302,6 +3302,16 @@ function htmlTable(caption: string, head: string[], rows: string[][]) {
   );
 }
 
+// JOB-PROFITABILITY-2: an owner must never read a journals-only margin as the
+// job's whole margin. Stock issued and time recorded never carry the link yet.
+export function profitabilityCoverage(
+  sources: AvailableProfitAndLoss['sources'],
+): string {
+  return sources?.includes('document')
+    ? 'Margin counts journals and the invoice or bill lines that name this record. Stock issued and time recorded are not in it.'
+    : 'Margin counts manual journals only. Invoices, bills, stock issued and time recorded for this record are not in it.';
+}
+
 // JOB-PROFITABILITY-1: revenue and cost by account group, the margin, and the
 // posted lines behind them. The server withholds all of it unless it ties.
 export function renderRecordProfitability(
@@ -3310,6 +3320,9 @@ export function renderRecordProfitability(
   const { totals, accounts, postings } = report;
   if (!totals?.length || !accounts || !postings) return '';
   return (
+    '<p class="profitability-coverage">' +
+    escapeHtml(profitabilityCoverage(report.sources)) +
+    '</p>' +
     htmlTable(
       'Margin',
       ['Currency', 'Revenue', 'Cost', 'Margin'],
