@@ -69,3 +69,5 @@ Branch `claude/fix-243` pushed at `8e7590bacb3d4459f26da63c3922362f3ed89f11`, on
   3. Fast-forward `claude/batch-243` (`git push origin <sha>:refs/heads/claude/batch-243`).
   4. Write `combined243-head` and `preflight243-url`.
 - Worktrees `/home/rvham/2rain-fix243` and `/home/rvham/2rain-bisect243` (scratch) can be removed.
+
+ORCHESTRATOR NOTE 13:38Z: the hosted preflight for 8e7590bacb3d4459f26da63c3922362f3ed89f11 was already dispatched from the laptop: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50306641457 . Read its result (gh run view, or the public run page) before dispatching another. The helper later reported the five outstanding architecture tests passed 47/47 on that tree; only typecheck has no local result.
