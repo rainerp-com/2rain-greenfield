@@ -250,6 +250,164 @@ export async function activateDecisionAttempt(
   return kernel.activate(system, command);
 }
 
+/** A failing attempt is retried on this many ticks, then reported, not retried. */
+export const ACTIVATION_RETRY_LIMIT = 5;
+
+/** The publishing service's go-live entry; nothing else of it is reachable. */
+export interface StaffPublisher {
+  activateApprovedAttempt(attempt: string): Promise<unknown>;
+}
+
+/**
+ * One activation worker: the verifier login, the publishing service and the
+ * failures it has seen, kept for the worker's lifetime (a restart resets them).
+ */
+export interface ActivationWorker {
+  readonly verifier: pg.Pool;
+  readonly publisher: StaffPublisher;
+  readonly failures: Map<string, { count: number; reason: string }>;
+  readonly retryLimit?: number;
+}
+
+export type ActivationResult =
+  | { attempt: MintedUuid; status: 'SWAPPED_VERIFIED' }
+  | {
+      attempt: MintedUuid;
+      status: 'REFUSED' | 'FAILED' | 'GAVE_UP';
+      reason: string;
+      failures: number;
+    };
+
+/**
+ * OWNER-ACTIVATION-1: one worker tick that makes independently approved staff
+ * designs live without anyone holding an attempt id. Discovery runs on the
+ * verifier login and reads only attempts whose own approval came from a staff
+ * proof by a person other than the author, with no terminal outcome and no
+ * finished verification. Each one goes live only through the publishing
+ * service's `activateApprovedAttempt`: the same go-live checks, storage
+ * preparation, swap and inventory-scope move as a publish. A refusal is
+ * reported with its reason (`REFUSED`), any other error as `FAILED`; after
+ * `retryLimit` failures the attempt is reported `GAVE_UP` and not retried.
+ */
+export async function runApprovedActivations(
+  worker: ActivationWorker,
+  realm: ReleaseScope,
+): Promise<ActivationResult[]> {
+  const system = await contextFor(
+    realm,
+    SYSTEM_EXECUTION_PRINCIPAL.principalId,
+  );
+  const approved = await withActivationVerifierTransaction(
+    worker.verifier,
+    system,
+    async (client) =>
+      (
+        await client.query<{ attempt: MintedUuid }>(
+          `SELECT attempt.activation_attempt_id AS attempt
+             FROM platform.release_activation_attempts AS attempt
+             JOIN platform.release_approvals AS approval
+               ON approval.tenant_id = attempt.tenant_id
+              AND approval.environment_id = attempt.environment_id
+              AND approval.approval_id = attempt.approval_id
+              AND approval.activation_attempt_id = attempt.activation_attempt_id
+            WHERE attempt.tenant_id = $1 AND attempt.environment_id = $2
+              AND approval.staff_proof_id IS NOT NULL
+              AND approval.approving_human_id <> approval.initiating_human_id
+              AND NOT EXISTS (
+                SELECT FROM platform.release_activation_attempt_outcomes AS outcome
+                 WHERE outcome.tenant_id = attempt.tenant_id
+                   AND outcome.environment_id = attempt.environment_id
+                   AND outcome.activation_attempt_id = attempt.activation_attempt_id
+                   AND outcome.terminal)
+              AND NOT EXISTS (
+                SELECT FROM platform.release_activation_verification_receipts AS receipt
+                 WHERE receipt.activation_attempt_id = attempt.activation_attempt_id
+                   AND receipt.status IN ('SWAPPED_VERIFIED', 'SUPERSEDED'))
+            ORDER BY approval.decided_at, attempt.activation_attempt_id`,
+          [realm.tenantId, realm.environmentId],
+        )
+      ).rows,
+  );
+  const limit = worker.retryLimit ?? ACTIVATION_RETRY_LIMIT;
+  const results: ActivationResult[] = [];
+  for (const { attempt } of approved) {
+    const failed = worker.failures.get(attempt);
+    if (failed && failed.count >= limit) {
+      results.push({
+        attempt,
+        status: 'GAVE_UP',
+        reason: failed.reason,
+        failures: failed.count,
+      });
+      continue;
+    }
+    let refusal: { status: 'REFUSED' | 'FAILED'; reason: string };
+    try {
+      await worker.publisher.activateApprovedAttempt(attempt);
+      if (await verifiedAttempt(worker.verifier, system, attempt)) {
+        worker.failures.delete(attempt);
+        results.push({ attempt, status: 'SWAPPED_VERIFIED' });
+        continue;
+      }
+      refusal = {
+        status: 'FAILED',
+        reason: 'the release went live without this attempt verifying',
+      };
+    } catch (error) {
+      refusal = describeRefusal(error);
+    }
+    const count = (failed?.count ?? 0) + 1;
+    worker.failures.set(attempt, { count, reason: refusal.reason });
+    results.push({ attempt, ...refusal, failures: count });
+  }
+  return results;
+}
+
+async function verifiedAttempt(
+  pool: pg.Pool,
+  system: TrustedRequestContext,
+  attempt: MintedUuid,
+) {
+  return withActivationVerifierTransaction(pool, system, async (client) =>
+    Boolean(
+      (
+        await client.query(
+          `SELECT FROM platform.release_activation_verification_receipts
+            WHERE activation_attempt_id = $1 AND status = 'SWAPPED_VERIFIED'`,
+          [attempt],
+        )
+      ).rowCount,
+    ),
+  );
+}
+
+// A refusal carries a string code from the publishing service or the storage
+// worker; anything else is unexpected and reported as FAILED with its message.
+function describeRefusal(error: unknown): {
+  status: 'REFUSED' | 'FAILED';
+  reason: string;
+} {
+  const message = error instanceof Error ? error.message : String(error);
+  const code =
+    error instanceof Error && 'code' in error ? error.code : undefined;
+  return typeof code === 'string' && /^[A-Z][A-Z_]+$/u.test(code)
+    ? { status: 'REFUSED', reason: code + ': ' + message }
+    : { status: 'FAILED', reason: message };
+}
+
+/**
+ * One pass of the staff worker: apply pending passkey decisions, then make the
+ * independently approved designs live. `staff worker` runs it on its loop.
+ */
+export async function runStaffWorkerPass(
+  worker: ActivationWorker,
+  realm: StaffRealm,
+) {
+  const decisions = await runDecisionVerifier(worker.verifier, realm);
+  const activations = await runApprovedActivations(worker, realm);
+  return { decisions, activations };
+}
+
 export async function runDecisionVerifier(
   pool: pg.Pool,
   realm: StaffRealm,

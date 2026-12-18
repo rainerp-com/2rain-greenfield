@@ -94,6 +94,19 @@ export interface DocumentGenerationCreateTarget {
         /** The target's line table relation (line -> target). */
         readonly toRelationId: string;
         readonly map: readonly DocumentGenerationMapping[];
+        /**
+         * DOCUMENT-FROM-SOURCE-1: copy only the source lines whose needed
+         * quantity is more than what they have, writing the difference
+         * (needed less have) into a target line field. Both are stored
+         * decimals of the source line; an empty cell counts as zero.
+         */
+        readonly shortfall?:
+          | {
+              readonly neededFieldId: string;
+              readonly haveFieldId: string;
+              readonly toFieldId: string;
+            }
+          | undefined;
       }
     | undefined;
   /**
@@ -126,6 +139,13 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
             fromRelationId: canonicalId,
             toRelationId: canonicalId,
             map: map.min(1),
+            shortfall: z
+              .strictObject({
+                neededFieldId: canonicalId,
+                haveFieldId: canonicalId,
+                toFieldId: canonicalId,
+              })
+              .optional(),
           })
           .optional(),
         perLine: z.strictObject({ relationId: canonicalId }).optional(),

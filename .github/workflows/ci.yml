@@ -686,7 +686,7 @@ jobs:
         # CI-POSTGRES-ORDER-1. Start long jobs early in the matrix. In
         # 49733555031 shard 79 waited 639 s before its 1374 s of work.
         # Keep the remaining shards in numerical order.
-        # LIST-SEARCH-TYPO-T1: list-search-vocabulary (300 s), shard 116 (113-115 held by COMBINED-BUSINESS-1); no shard had room.
+        # LIST-SEARCH-TYPO-T1: list-search-vocabulary (300 s), shard 116; no shard had room.
         shard:
           [
             79,
@@ -798,6 +798,9 @@ jobs:
             110,
             111,
             112,
+            113,
+            114,
+            115,
             116,
           ]
     runs-on: ubuntu-24.04
@@ -1152,6 +1155,15 @@ jobs:
       - name: Run PostgreSQL shard 112
         if: matrix.shard == 112
         run: corepack pnpm test:postgres:112
+      - name: Run PostgreSQL shard 113
+        if: matrix.shard == 113
+        run: corepack pnpm test:postgres:113
+      - name: Run PostgreSQL shard 114
+        if: matrix.shard == 114
+        run: corepack pnpm test:postgres:114
+      - name: Run PostgreSQL shard 115
+        if: matrix.shard == 115
+        run: corepack pnpm test:postgres:115
       - name: Run PostgreSQL shard 116
         if: matrix.shard == 116
         run: corepack pnpm test:postgres:116

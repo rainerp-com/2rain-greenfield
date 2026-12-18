@@ -1042,7 +1042,8 @@ test('docgen: every listed choice applies; an unlisted one is refused before app
         label: 'Make next',
         raiseFrom: t.source,
         creates: t.entity,
-        backLink: t.backLinks[0]!.id,
+        // DOCUMENT-FROM-SOURCE-1: a built-in document has no link back.
+        backLink: t.builtIn ? '' : t.backLinks[0]!.id,
         copy: withRequired(t.header, []),
       };
       const applies = (choice: Row) =>
@@ -1068,19 +1069,57 @@ test('docgen: every listed choice applies; an unlisted one is refused before app
                 ]),
               },
             });
+      // DOCUMENT-FROM-SOURCE-1: every listed shortfall applies (any two of
+      // an entry's numbers, the difference into that entry's field), beside
+      // the required copies and at least one copy of its own.
+      for (const lines of t.lineTables)
+        for (const into of lines.short ?? []) {
+          const others = lines.copies.filter((c) => c.to !== into.id);
+          const required = withRequired(others, []);
+          const copy = required.length
+            ? required
+            : others
+                .slice(0, 1)
+                .map((c) => ({ from: c.from[0]!.id, to: c.to }));
+          if (!copy.length) continue;
+          for (const needed of into.numbers)
+            for (const have of into.numbers)
+              if (needed.id !== have.id)
+                applies({
+                  ...base,
+                  copyLines: {
+                    from: lines.from,
+                    to: lines.to,
+                    copy,
+                    onlyShort: {
+                      needed: needed.id,
+                      have: have.id,
+                      into: into.id,
+                    },
+                  },
+                });
+        }
       for (const state of t.states)
         applies({ ...base, whenStates: [state.id] });
-      applies({ ...base, repeat: 'eachPress' });
+      if (t.builtIn)
+        assert.throws(
+          () =>
+            draftDocumentGeneration(offered, { ...base, repeat: 'eachPress' }),
+          /once per/u,
+        );
+      else applies({ ...base, repeat: 'eachPress' });
       const required = t.header.find((c) => c.required);
       const wrong: [Row, RegExp][] = [
         [
           { ...base, creates: t.source },
           /Choose a listed pair of company-owned/u,
         ],
-        [
-          { ...base, backLink: `${t.backLinks[0]!.id}_x` },
-          /Choose the link on .* that points back/u,
-        ],
+        t.builtIn
+          ? [{ ...base, backLink: 'x' }, /has no link back/u]
+          : [
+              { ...base, backLink: `${t.backLinks[0]!.id}_x` },
+              /Choose the link on .* that points back/u,
+            ],
         [
           { ...base, whenStates: ['northstar.app:state.x'] },
           /Choose states of .*|has no lifecycle/u,

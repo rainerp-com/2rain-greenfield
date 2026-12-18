@@ -128,6 +128,96 @@ async function main() {
     }
     return;
   }
+  if (mode === 'worker' || mode === 'activations') {
+    // OWNER-ACTIVATION-1: the staff worker. Each pass applies pending passkey
+    // decisions on the verifier login, then makes independently approved
+    // designs live through the publishing service (its own installer-owned
+    // login; its storage worker on the materializer login, checked on open).
+    // `worker` runs the pass on its loop; `activations` runs one pass.
+    const verifier = new pg.Pool({
+      connectionString: setting('STAFF_ACTIVATION_DATABASE_URL'),
+      max: 2,
+    });
+    let closePublisher: (() => Promise<unknown>) | undefined;
+    try {
+      await assertPilotDatabase(
+        verifier,
+        'north_star_activation_verifier',
+        realm,
+      );
+      const { openStaffPublisher, readStaffRelease } =
+        await import('./staff-publisher.js');
+      const opened = await openStaffPublisher(
+        setting('STAFF_PUBLISHING_DATABASE_URL'),
+        realm,
+        verifier,
+        await readStaffRelease(
+          process.env.STAFF_AUTHORED_APPLICATION_FILE ??
+            new URL('../../web/release/app.authored.json', import.meta.url)
+              .pathname,
+          process.env.STAFF_COMPILED_APPLICATION_FILE ??
+            new URL('../../web/release/app.compiled.json', import.meta.url)
+              .pathname,
+        ),
+      );
+      closePublisher = opened.close;
+      const { runStaffWorkerPass } = await import('./staff-decisions.js');
+      const worker = {
+        verifier,
+        publisher: opened.publisher,
+        failures: new Map<string, { count: number; reason: string }>(),
+      };
+      const pass = async () => {
+        const result = await runStaffWorkerPass(worker, realm);
+        process.stdout.write(JSON.stringify(result) + '\n');
+        // Refusals and failures announce themselves with their reasons.
+        for (const outcome of result.activations)
+          if (outcome.status !== 'SWAPPED_VERIFIED')
+            process.stderr.write(
+              'STAFF_ACTIVATION_' +
+                outcome.status +
+                ' ' +
+                JSON.stringify(outcome) +
+                '\n',
+            );
+        return result.activations.some(
+          (outcome) =>
+            outcome.status === 'FAILED' || outcome.status === 'GAVE_UP',
+        );
+      };
+      if (mode === 'activations') {
+        if (await pass()) process.exitCode = 1;
+        return;
+      }
+      const interval =
+        1000 * Number(process.env.STAFF_WORKER_INTERVAL_SECONDS ?? '30');
+      check(Number.isInteger(interval) && interval >= 1000);
+      let stopping = false;
+      let wake = () => {};
+      for (const signal of ['SIGINT', 'SIGTERM'])
+        process.once(signal, () => {
+          stopping = true;
+          wake();
+        });
+      // A pass that throws (discovery or a decision unavailable) ends the
+      // worker non-zero; per-attempt failures are bounded inside the pass.
+      while (!stopping) {
+        await pass();
+        if (stopping) break;
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, interval);
+          wake = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+        });
+      }
+    } finally {
+      await closePublisher?.();
+      await verifier.end();
+    }
+    return;
+  }
   if (mode === 'bootstrap' || mode === 'recover-owner') {
     const { bootstrapStaff } = await import('./staff-identity.js');
     const name = setting('STAFF_OWNER_NAME'),

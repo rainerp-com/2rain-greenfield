@@ -1,0 +1,9 @@
+{
+  "packet": "DOCUMENT-FROM-SOURCE-1",
+  "rationale": {
+    "unobserved": "DOCUMENT-FROM-SOURCE-1 lets a document generation copy only the short lines (needed more than have, the difference into a target line field) through lines.shortfall. No first-party sample declares one; test/unit/document-from-source.test.ts drafts, applies, compiles and refuses it through the shared catalog (screen form and scripted drafter alike), and test/postgres/document-from-source.test.ts raises a document from a tenant-built source on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.lines.shortfall.$presence"
+  ]
+}

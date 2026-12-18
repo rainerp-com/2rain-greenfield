@@ -9,6 +9,7 @@ import { staffStockCommands } from './staff-priced-receipt.js';
 import {
   checkStockChoices,
   prepareStockAccounts,
+  receivingAccounts,
 } from './staff-stock-choices.js';
 
 const ns = 'northstar.app:';
@@ -28,6 +29,8 @@ export async function storePostedReceipt(
   handle: string,
   supplier?: string,
   owner?: string,
+  // FROM-BLANK-JOURNEYS-1: the owner chooses the Canadian starter chart.
+  chart: 'individual' | 'canada-v2' = 'individual',
 ) {
   const item = await createMaterial(f, handle);
   const operationId = ns + 'operation.' + receipt + '_action_receive_stock';
@@ -37,8 +40,9 @@ export async function storePostedReceipt(
     owned = await prepareStockAccounts(f, handle, owner, {
       startDate: '2020-01-01',
       operations: [operationId],
-      additional: [],
+      additional: chart === 'canada-v2' ? chart : [],
       secondAsset: true,
+      receiveOnly: chart === 'canada-v2',
     });
     assert.ok(owned.inventory_asset && owned.accrued_liability);
     selected = {
@@ -50,6 +54,7 @@ export async function storePostedReceipt(
     f.pool,
     { t: f.realm.tenantId, e: f.realm.environmentId },
     selected,
+    f.debts,
   );
   // After the privileged enrolment, the same slots are fixed on them.
   if (owned)
@@ -58,7 +63,7 @@ export async function storePostedReceipt(
       f.realm,
       f.company,
       [operationId],
-      owned,
+      receivingAccounts(owned),
       'assigned',
     );
   const { create, invoke } = await staffStockCommands(f, handle);
@@ -151,5 +156,5 @@ export async function storePostedReceipt(
     item,
     ns + 'entity.' + receipt,
   );
-  return { order, orderLine, delivery, deliveryLine, item };
+  return { order, orderLine, delivery, deliveryLine, item, accounts: owned };
 }

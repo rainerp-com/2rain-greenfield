@@ -634,7 +634,8 @@ const STEPS: readonly Step[] = [
       { kind: 'addLink', entity: ent('supply_contract_lines'), label: 'Item', target: `${NS}:entity.item`, required: false },
     ] }) },
   // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers declareDocumentGeneration; this variant is not offered (registered only).
-  { id: 'L68 a release against the contract raises a first-party sales order (create-from onto a built-in type)', kind: 'declareDocumentGeneration (create on sales_order)', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to create.', keep: false,
+  // DOCUMENT-FROM-SOURCE-1 re-record: the built-in sales order is now a target, with no link back; this probe asks for one (and fills the customer from the Party link, which a button cannot do), so it still refuses.
+  { id: 'L68 a release against the contract raises a first-party sales order (create-from onto a built-in type)', kind: 'declareDocumentGeneration (create on sales_order)', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a link on Sales order to Supply contract, so the new record points back.', keep: false,
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Release to sales order', source: ent('supply_contract'),
       target: { kind: 'create', entity: `${NS}:entity.sales_order`, backLink: rel('supply_contract_sales_order'), header: [{ from: rel('supply_contract_party'), to: `${NS}:relation.sales_order_customer` }] } }) },
   { id: 'L69 sales order (walk-in sale) carries the shipment it came with', kind: 'addLink (sales_order)', drafter: true, expect: 'unsupported', text: 'A link can be added when a record type is first created, or later to a record type or line table you built (optional only); links on built-in record types are not supported yet',

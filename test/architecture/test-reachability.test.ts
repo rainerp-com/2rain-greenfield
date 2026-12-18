@@ -625,11 +625,6 @@ const RESERVED_POSTGRES_SHARDS = new Set([
   'postgres-55',
   'postgres-67',
   'postgres-82',
-  // LIST-SEARCH-TYPO-T1 took shard 116: 113-115 belong to the open
-  // COMBINED-BUSINESS-1 lane.
-  'postgres-113',
-  'postgres-114',
-  'postgres-115',
 ]);
 test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   assert.ok(postgresShardIds.length >= 20);
