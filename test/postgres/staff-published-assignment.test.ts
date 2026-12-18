@@ -2155,7 +2155,11 @@ test('a signed-in owner composes a two-permission role, another person approves 
             desk.version,
             'publishing a narrower role left its holder on the wider version',
           );
-          assert.notEqual(narrowedTo, narrower.version);
+          assert.notEqual(
+            narrowedTo,
+            narrower.version,
+            'a narrowing gave its holder the new version with its additions',
+          );
           assert.equal(
             await readable(),
             'ineligible',
