@@ -1,4 +1,4 @@
-// postgres-suite: postgres-107 (estimate 770 s)
+// postgres-suite: postgres-107 (estimate 840 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -1413,7 +1413,10 @@ test('a signed-in owner composes a two-permission role, another person approves 
                 WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
               [tenantId, environmentId, patch],
             )
-          ).rows as { preparation: MintedUuid; terms: any }[];
+          ).rows as {
+            preparation: MintedUuid;
+            terms: { diff: string } | null;
+          }[];
 
         // L1: the company already runs an owner-built field, so its release
         // has module storage when the role is composed (the normal case).
@@ -2107,7 +2110,7 @@ test('a signed-in owner composes a two-permission role, another person approves 
           const narrowPatch = narrowToken.split('.')[0]! as MintedUuid;
           const [narrowTerms] = await termsOf(narrowPatch);
           assert.match(
-            narrowTerms!.terms.diff,
+            narrowTerms!.terms!.diff,
             /Changes the staff role “Stock count desk”: removes .*inventory_transaction_read.*People who hold it lose what it removes when this goes live/u,
           );
           // Nothing changes for the holder before go-live.
