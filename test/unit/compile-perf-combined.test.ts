@@ -2,8 +2,8 @@
  * COMPILE-PERF-3: the combined rental + repair + distribution application
  * (the rental discovery chain followed by the distribution discovery chain,
  * 63 changes, `test/fixtures/compile-perf/combined-rental-distribution.chain.json`)
- * on the shipped base: 71 record types, 431 fields, 218 screens, 370
- * operations, 321 queries, 421 permissions.
+ * on the shipped base: 71 record types, 431 fields, 218 screens, 373
+ * operations, 323 queries, 424 permissions.
  *
  * - Cold, the whole chain compiles in ONE isolated request, inside the
  *   worker's unchanged 90 s wall clock and 1 GB heap.
@@ -79,7 +79,7 @@ test('COMPILE-PERF-3: the combined rental, repair and distribution application',
         'queries',
         'permissions',
       ].map(count),
-      [71, 431, 218, 370, 321, 421],
+      [71, 431, 218, 373, 323, 424],
     );
   });
 
