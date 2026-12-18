@@ -283,6 +283,16 @@ export function declareEnteredUnits(
     }
     evidence[role] = fieldId;
   }
+  // The record type the lines' Item link points at (the callers admit only
+  // a link to the Item record type), and that record type's own list query
+  // by the builder's `<record type>_list` naming, as item-flow.ts addresses
+  // a record type's list: generic code names no catalog query.
+  const itemEntity = target(
+    list(work, 'relations').find((r) => r.relationId === roles.item)
+      ?.targetEntity,
+  );
+  if (itemEntity === '')
+    return invalid('Choose a link on these lines to an Item.');
   const entry: QuantityEntry = {
     entityId: line,
     fieldId: roles.quantity,
@@ -293,8 +303,8 @@ export function declareEnteredUnits(
     unit: catalogue.unit,
     conversion: catalogue.conversion,
     owner: {
-      entityId: `${namespace}:entity.item`,
-      queryId: `${namespace}:query.item_list`,
+      entityId: itemEntity,
+      queryId: `${namespace}:query.${localOf(itemEntity)}_list`,
       relationId: roles.item,
       baseCodeId: `${namespace}:field.item_base_unit`,
     },
