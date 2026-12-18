@@ -324,7 +324,7 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
       // Pin the composed fixture (re-pinned at TRAIN-10: the draft gained its reversal date).
       assert.equal(
         result.releaseRoot,
-        'ea8b4cc79c910b9535aaaca787ab15e9f67559eb106042f525c7747ca8529882',
+        '78431484a33cf279a0ce1c149cd64af3eaf5b095257812ca0c946cff25d4657c',
       );
     }
     const issued = operations.operations.find(

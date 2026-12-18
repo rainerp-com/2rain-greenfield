@@ -282,6 +282,176 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
             );
           };
           await t.test(
+            'the company report shows the home currency, and that an owed one is still owed',
+            async () => {
+              const notes = async () =>
+                (await gateway(false, { asOf: '2026-10-15', pageSize: 1 }))
+                  .notes;
+              assert.ok(
+                (await notes()).includes('Home currency CAD'),
+                'the report does not show the home currency',
+              );
+              // As the backfill leaves a company with entries in two currencies
+              // (this one has CAD and USD entries).
+              const owe = (home: string | null, source: string | null) =>
+                admin.query(
+                  `UPDATE platform.ledger_companies SET home_currency = $4::text, home_currency_owed = ($4::text IS NULL),
+                     home_currency_source = $5 WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3)`,
+                  [tenant_id, environment_id, COMPANY, home, source],
+                );
+              await owe(null, null);
+              try {
+                assert.ok(
+                  (await notes()).some((note) =>
+                    note.startsWith('Home currency owed:'),
+                  ),
+                  'the report does not say the home currency is owed',
+                );
+              } finally {
+                await owe('CAD', 'default');
+              }
+            },
+          );
+          // ME-1a confirm2 ruling 1: the company page itself shows the stored
+          // home currency, the books-start form starts at it (required, never
+          // "Not set"), and once the company has an entry it is shown
+          // read-only: the Task that could change it is not offered.
+          await t.test(
+            'the company form shows the stored home currency, read-only once postings exist',
+            async () => {
+              const action = ns + 'action.bookkeeping_books_start_set';
+              const input = ns + 'input.bookkeeping_books_start_home_currency';
+              const page = (company: string) => {
+                const url = new URL('/', app.baseUrl);
+                url.searchParams.set(
+                  'surface',
+                  ns + 'surface.legal_entity_detail',
+                );
+                url.searchParams.set('record', company);
+                return url;
+              };
+              const html = async (company: string, form?: object) => {
+                const response = await fetch(page(company), {
+                  signal: AbortSignal.timeout(20_000),
+                  ...(form
+                    ? {
+                        method: 'POST',
+                        headers: {
+                          'content-type': 'application/x-www-form-urlencoded',
+                        },
+                        body: new URLSearchParams(
+                          form as Record<string, string>,
+                        ).toString(),
+                      }
+                    : {}),
+                });
+                assert.equal(response.status, 200);
+                return response.text();
+              };
+              // The page's Home currency fact, whether the Task is offered,
+              // and the Task's Home currency control as it first opens.
+              const shown = async (company: string) => {
+                const body = await html(company);
+                const fact = /<dt>Home currency<\/dt><dd>([^<]*)<\/dd>/u.exec(
+                  body,
+                )?.[1];
+                const offered = body.includes(`value="${action}"`);
+                const select = offered
+                  ? new RegExp(
+                      `<select name="${input.replaceAll('.', '\\.')}"[^>]*>[\\s\\S]*?</select>`,
+                      'u',
+                    ).exec(
+                      await html(company, { compositionAction: action }),
+                    )?.[0]
+                  : undefined;
+                return {
+                  fact,
+                  offered,
+                  required: select
+                    ? /^<select[^>]* required/u.test(select)
+                    : null,
+                  selected: select
+                    ? [
+                        ...select.matchAll(
+                          /<option value="([^"]*)"[^>]* selected>([^<]*)/gu,
+                        ),
+                      ]
+                        .map((m) => m[2])
+                        .join(',')
+                    : null,
+                  notSet: select ? select.includes('Not set') : null,
+                };
+              };
+              const fresh = randomUUID();
+              assert.equal(
+                (
+                  await world.invoke('legal_entity_create', {
+                    recordId: fresh,
+                    relations: {},
+                    values: {
+                      [ns + 'field.legal_entity_code']: 'LRF',
+                      [ns + 'field.legal_entity_name']: 'Fresh company',
+                      [ns + 'field.legal_entity_is_default']: false,
+                      [ns + 'field.legal_entity_status']:
+                        ns + 'option.legal_entity_status_active',
+                    },
+                  })
+                ).outcome,
+                'succeeded',
+              );
+              // A new company: nothing stored, so the choice starts empty and
+              // is required.
+              assert.deepEqual(
+                await shown(fresh),
+                {
+                  fact: '—',
+                  offered: true,
+                  required: true,
+                  selected: 'Choose home currency',
+                  notSet: false,
+                },
+                'a company without a home currency is not asked for one',
+              );
+              // USD stored, no entry yet: shown, and the form starts at USD.
+              await admin.query(
+                'SELECT north_star_internal.ledger_provision_company($1)',
+                [fresh],
+              );
+              await admin.query(
+                "SELECT north_star_internal.ledger_set_books_start($1,'2026-01-01')",
+                [fresh],
+              );
+              await admin.query(
+                `UPDATE platform.ledger_companies SET home_currency = 'USD', home_currency_source = 'owner'
+                  WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3)`,
+                [tenant_id, environment_id, fresh],
+              );
+              assert.deepEqual(
+                await shown(fresh),
+                {
+                  fact: 'USD',
+                  offered: true,
+                  required: true,
+                  selected: 'USD',
+                  notSet: false,
+                },
+                'the company form does not show the stored home currency',
+              );
+              // With entries: shown, and no Task offers to change it.
+              assert.deepEqual(
+                await shown(COMPANY),
+                {
+                  fact: 'CAD',
+                  offered: false,
+                  required: null,
+                  selected: null,
+                  notSet: null,
+                },
+                'the home currency is offered for change after postings',
+              );
+            },
+          );
+          await t.test(
             'released trial balance opens the corresponding GL lines',
             async () => {
               const tb = await gateway(false, {
@@ -672,6 +842,96 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                 (await report(COMPANY, false, null, null, 'CAD'))!.summary,
                 prior,
               );
+            },
+          );
+          // ME-1a confirm3 ruling 2: a reader who may open the company but not
+          // read the journal (no journal_read) gets the state `unavailable`:
+          // no stored currency is shown and the Task that could change it is
+          // withheld, even on a company that is still open (USD, no entry).
+          // Last, because withholding the grant moves the policy epoch.
+          await t.test(
+            'a reader without journal_read sees the home currency unavailable and is not offered the books-start Task',
+            async () => {
+              const open = randomUUID();
+              assert.equal(
+                (
+                  await world.invoke('legal_entity_create', {
+                    recordId: open,
+                    relations: {},
+                    values: {
+                      [ns + 'field.legal_entity_code']: 'LRU',
+                      [ns + 'field.legal_entity_name']: 'Unreadable company',
+                      [ns + 'field.legal_entity_is_default']: false,
+                      [ns + 'field.legal_entity_status']:
+                        ns + 'option.legal_entity_status_active',
+                    },
+                  })
+                ).outcome,
+                'succeeded',
+              );
+              await admin.query(
+                'SELECT north_star_internal.ledger_provision_company($1)',
+                [open],
+              );
+              await admin.query(
+                "SELECT north_star_internal.ledger_set_books_start($1,'2026-01-01')",
+                [open],
+              );
+              await admin.query(
+                `UPDATE platform.ledger_companies SET home_currency = 'USD', home_currency_source = 'owner'
+                  WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3)`,
+                [tenant_id, environment_id, open],
+              );
+              const shown = async () => {
+                const url = new URL('/', app.baseUrl);
+                url.searchParams.set(
+                  'surface',
+                  ns + 'surface.legal_entity_detail',
+                );
+                url.searchParams.set('record', open);
+                const response = await fetch(url, {
+                  signal: AbortSignal.timeout(20_000),
+                });
+                assert.equal(response.status, 200);
+                const body = await response.text();
+                return {
+                  fact: /<dt>Home currency<\/dt><dd>([^<]*)<\/dd>/u.exec(
+                    body,
+                  )?.[1],
+                  offered: body.includes(
+                    `value="${ns}action.bookkeeping_books_start_set"`,
+                  ),
+                };
+              };
+              // With journal_read the company is open: the Task is offered.
+              assert.equal((await shown()).offered, true);
+              const withheld = (
+                await admin.query<{ role_id: string }>(
+                  `UPDATE platform.current_policy_permission_grants SET revoked_at = now()
+                    WHERE (tenant_id, environment_id, permission_id) = ($1,$2,'northstar.ledger:permission.journal_read')
+                      AND revoked_at IS NULL RETURNING role_id`,
+                  [tenant_id, environment_id],
+                )
+              ).rows.map((row) => row.role_id);
+              assert.ok(
+                withheld.length > 0,
+                'no journal_read grant to withhold',
+              );
+              try {
+                assert.deepEqual(
+                  await shown(),
+                  { fact: '—', offered: false },
+                  'the books-start Task is offered to a reader without journal_read',
+                );
+              } finally {
+                await admin.query(
+                  `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
+                    WHERE (tenant_id, environment_id, permission_id) = ($1,$2,'northstar.ledger:permission.journal_read')
+                      AND role_id = ANY($3::uuid[])`,
+                  [tenant_id, environment_id, withheld],
+                );
+              }
+              assert.equal((await shown()).offered, true);
             },
           );
         } finally {

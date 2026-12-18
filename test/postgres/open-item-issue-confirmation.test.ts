@@ -87,7 +87,7 @@ test('the Issue task binds exactly the four displayed legs and reopens review af
       const accounts = new Map<string, string>();
       const scope = [w.tenant, w.environment, COMPANY];
       await w.pool.query(
-        "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES($1,$2,$3,'2020-01-01')",
+        "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start,home_currency,home_currency_source) VALUES($1,$2,$3,'2020-01-01','CAD','default')",
         scope,
       );
       await w.pool.query(

@@ -178,9 +178,21 @@ test('the released books-start Task binds the operation arguments its contract a
           surfaceId: string;
           composition?: {
             actions: {
+              inputs: {
+                inputId: string;
+                required: boolean;
+                presentation?: {
+                  kind: string;
+                  options?: { value: string }[];
+                  defaultValue?: string;
+                };
+              }[];
               steps: {
                 operation: { targetId: string };
-                bindings: { path: string[] }[];
+                bindings: {
+                  path: string[];
+                  value: { source: string; inputId?: string };
+                }[];
               }[];
             }[];
           };
@@ -199,9 +211,35 @@ test('the released books-start Task binds the operation arguments its contract a
     [
       'arguments.date',
       'arguments.expectedPrior',
+      'arguments.homeCurrency',
       'expectedRevision',
       'recordId',
     ],
+  );
+  // ME-1a confirm2 ruling 1: the choice is required and starts at the stored
+  // home currency the page reads (bookkeeping_company_get), never at a
+  // declared CAD; the choices are the ledger's currencies (0071).
+  const homeInput = step.bindings.find(
+    (binding) => binding.path.join('.') === 'arguments.homeCurrency',
+  )?.value.inputId;
+  const home = page?.composition?.actions
+    .flatMap((action) => action.inputs)
+    .find((input) => input.inputId === homeInput);
+  assert.equal(home?.required, true, 'the home currency input is optional');
+  assert.deepEqual(
+    home?.presentation,
+    {
+      kind: 'choice',
+      options: ['CAD', 'EUR', 'USD'].map((code) => ({
+        value: code,
+        label: code,
+      })),
+      defaultFrom: {
+        source: 'record',
+        field: 'northstar.app:metric.bookkeeping_company_home_currency',
+      },
+    },
+    'the books-start form does not start at the stored home currency',
   );
   // Putting an account: the same contract, its six arguments bound by its Task.
   const accountPut = 'northstar.app:operation.bookkeeping_account_put';
