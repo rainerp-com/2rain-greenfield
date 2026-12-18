@@ -192,6 +192,11 @@
       "kills": [
         {
           "file": "test/postgres/rated-sources.test.ts",
+          "name": "R2: a re-press and a second invoice for the same period bill nothing again",
+          "expected": "openItem\\.supply|pressed"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
           "name": "R5: a changed rate does not reprice the issued invoice; the next invoice reads the new rate",
           "expected": "pressing another invoice leaves the issued lines as issued|issued"
         },
