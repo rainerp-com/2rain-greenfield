@@ -57,6 +57,12 @@ export const DOCGEN_PER_LINE_SURFACE_READER = 109;
  * built-in record type (X5-DOCGEN-3b: no back link, stamped fields).
  */
 export const DOCGEN_BUILT_IN_SURFACE_READER = 110;
+/**
+ * Surface manifest reader rung of a release declaring a Raise that copies
+ * only the lines short of what they need (DOCUMENT-FROM-SOURCE-1,
+ * `lines.shortfall`): a runtime that would copy every line refuses it.
+ */
+export const DOCGEN_SHORTFALL_SURFACE_READER = 115;
 /** Most records one per-line press raises (design note §Cap, am. 5). */
 export const DOCGEN_PER_LINE_CAP = 25;
 /** Most header cells one supplied row may be fenced on (0159 header_fence). */
@@ -261,6 +267,9 @@ export function documentGenerationCopyProblem(
   from: DocumentGenerationHolder,
   to: DocumentGenerationHolder,
   skip: ReadonlySet<string>,
+  // DOCUMENT-FROM-SOURCE-1: an admitted built-in target (its own create
+  // refuses an over-long text by name), as the binder treats it.
+  builtInTarget = false,
 ): string | null {
   if (def.languageVersion !== 'v6') return 'Choose a v6 release.';
   const currency = documentGenerationCurrencyCopy(def, pair, from, to);
@@ -271,6 +280,7 @@ export function documentGenerationCopyProblem(
     to,
     skip,
     new Map(currency ? [[currency.to, currency.from]] : []),
+    builtInTarget,
   );
 }
 
@@ -580,7 +590,9 @@ export function documentGenerationProblem(
     if (create.lines) {
       if (admission!.lines?.relation !== create.lines.toRelationId)
         return `${target.label} lines cannot be filled by a button.`;
-      const lineOutside = create.lines.map.find((p) => !lineAllowed.has(p.to));
+      const lineOutside = lineCopies(create.lines).find(
+        (p) => !lineAllowed.has(p.to),
+      );
       if (lineOutside)
         return `${labelOf(lineOutside.to)} cannot be filled by a button on ${target.label}.`;
     }
@@ -606,7 +618,7 @@ export function documentGenerationProblem(
   }
   // Every copy of the button, target to source (header and line IDs differ).
   const copied = new Map(
-    [...create.header, ...(create.lines?.map ?? [])].map(
+    [...create.header, ...(create.lines ? lineCopies(create.lines) : [])].map(
       (p) => [p.to, p.from] as const,
     ),
   );
@@ -626,9 +638,42 @@ export function documentGenerationProblem(
     if (!fromLines) return `Choose a line table of ${source.label} to copy.`;
     const toLines = lineTable(v6, target.entityId, lines.toRelationId);
     if (!toLines) return `Choose a line table of ${target.label} to copy into.`;
+    const short = lines.shortfall;
+    if (short) {
+      const fieldOf = (id: string) =>
+        v6.fields.find(
+          (f) =>
+            f.fieldId === id &&
+            f.entity.targetId === fromLines.entityId &&
+            isActive(f),
+        );
+      const needed = fieldOf(short.neededFieldId);
+      const have = fieldOf(short.haveFieldId);
+      const numeric = (f: Field | undefined): f is Field =>
+        f?.fieldType.kind === 'exactDecimalFieldType' ||
+        f?.fieldType.kind === 'quantityFieldType';
+      if (
+        !numeric(needed) ||
+        !numeric(have) ||
+        needed.fieldId === have.fieldId ||
+        needed.fieldType.kind !== have.fieldType.kind ||
+        readOnlyComputed(v6).has(have.fieldId)
+      )
+        return `Choose two different stored numbers of ${fromLines.label}, counted alike, for what a line needs and what it has.`;
+      // Both operands copy into the target field (the needed one through the
+      // line copies below), so the difference fits its decimals and unit.
+      const into = v6.fields.find(
+        (f) =>
+          f.fieldId === short.toFieldId &&
+          f.entity.targetId === toLines.entityId &&
+          isActive(f),
+      );
+      const haveProblem = into && copyProblem(have, into);
+      if (haveProblem) return haveProblem;
+    }
     const problem = mappingProblem(
       v6,
-      lines.map,
+      lineCopies(lines),
       fromLines,
       toLines,
       new Set([
@@ -641,6 +686,27 @@ export function documentGenerationProblem(
     if (problem) return problem;
   }
   return operationProblem(def, decl, source);
+}
+
+/**
+ * DOCUMENT-FROM-SOURCE-1: the line copies a Raise makes, the shortfall's
+ * difference included (it is copied as the needed field, so every pair rule
+ * and the required-field check apply to it).
+ */
+function lineCopies(
+  lines: NonNullable<
+    Extract<
+      DocumentGenerationDeclaration['target'],
+      { kind: 'create' }
+    >['lines']
+  >,
+): readonly DocumentGenerationMapping[] {
+  return lines.shortfall
+    ? [
+        ...lines.map,
+        { from: lines.shortfall.neededFieldId, to: lines.shortfall.toFieldId },
+      ]
+    : lines.map;
 }
 
 /** The button's own operation: a docgen capability reading the source. */

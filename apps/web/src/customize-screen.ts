@@ -4462,16 +4462,25 @@ function documentGenerationForms(
   return targets
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>A button on ${escapeHtml(t.sourceLabel)} creates a ${escapeHtml(t.entityLabel)}</legend><p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)} that links back, with the values below copied. It never sets an amount you did not copy.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="raiseFrom" value="${escapeHtml(t.source)}"><input type="hidden" name="creates" value="${escapeHtml(t.entity)}"><label>Button name <input name="label" maxlength="60" required value="${escapeHtml(`Create ${t.entityLabel.toLowerCase()}`)}"></label><label>Link back <select name="backLink">${choose(
-          t.backLinks.map((b) => [b.id, b.label] as const),
-          t.sourceLabel,
-          (id) => t.backLinks.find((b) => b.id === id)?.label ?? '',
-        )}</select></label><fieldset><legend>Copy into the ${escapeHtml(t.entityLabel)}</legend>${t.header.map((c) => copySelect(`copy ${c.to}`, c)).join('')}</fieldset>${
+        `<form method="post"><fieldset class="panel"><legend>A button on ${escapeHtml(t.sourceLabel)} creates a ${escapeHtml(t.entityLabel)}</legend><p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)}${t.builtIn ? '' : ' that links back'}, with the values below copied. It never sets an amount you did not copy.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="raiseFrom" value="${escapeHtml(t.source)}"><input type="hidden" name="creates" value="${escapeHtml(t.entity)}"><label>Button name <input name="label" maxlength="60" required value="${escapeHtml(`Create ${t.entityLabel.toLowerCase()}`)}"></label>${
+          // DOCUMENT-FROM-SOURCE-1: a built-in document has no link back.
+          t.builtIn
+            ? `<input type="hidden" name="backLink" value=""><p>The new ${escapeHtml(t.entityLabel)} is a draft that goes through its own review and approval. Pressing again names the one it made.</p>`
+            : `<label>Link back <select name="backLink">${choose(
+                t.backLinks.map((b) => [b.id, b.label] as const),
+                t.sourceLabel,
+                (id) => t.backLinks.find((b) => b.id === id)?.label ?? '',
+              )}</select></label>`
+        }<fieldset><legend>Copy into the ${escapeHtml(t.entityLabel)}</legend>${t.header.map((c) => copySelect(`copy ${c.to}`, c)).join('')}</fieldset>${
           t.lineTables.length
             ? `<label>Copy lines <select name="lines"><option value="">No lines</option>${options(t.lineTables.map((l) => [pair(l.from, l.to), `each ${l.fromLabel} line as a ${l.toLabel} line`]))}</select></label>${t.lineTables
                 .map(
                   (l) =>
-                    `<fieldset><legend>${escapeHtml(l.fromLabel)} into ${escapeHtml(l.toLabel)} (when chosen above)</legend>${l.copies.map((c) => copySelect(`line ${l.from} ${l.to} ${c.to}`, c)).join('')}</fieldset>`,
+                    `<fieldset><legend>${escapeHtml(l.fromLabel)} into ${escapeHtml(l.toLabel)} (when chosen above)</legend>${l.copies.map((c) => copySelect(`line ${l.from} ${l.to} ${c.to}`, c)).join('')}${
+                      l.short
+                        ? `<fieldset><legend>Only lines short of what they need (optional)</legend><label>What a line needs <select name="${escapeHtml(`short ${l.from} ${l.to} needed`)}"><option value="">Copy every line</option>${options(shortNumbers(l.short))}</select></label><label>What it has <select name="${escapeHtml(`short ${l.from} ${l.to} have`)}"><option value="">Choose...</option>${options(shortNumbers(l.short))}</select></label><label>Put the difference in <select name="${escapeHtml(`short ${l.from} ${l.to} into`)}"><option value="">Choose...</option>${options(l.short.map((n) => [n.id, n.label]))}</select></label></fieldset>`
+                        : ''
+                    }</fieldset>`,
                 )
                 .join('')}`
             : ''
@@ -4479,9 +4488,18 @@ function documentGenerationForms(
           t.states.length
             ? `<fieldset><legend>Only while the ${escapeHtml(t.sourceLabel)} is (none ticked: always)</legend>${t.states.map((st, i) => `<label><input type="checkbox" name="state ${String(i)}" value="${escapeHtml(st.id)}"> ${escapeHtml(st.label)}</label>`).join('')}</fieldset>`
             : ''
-        }<label>How often <select name="repeat"><option value="once">Once per ${escapeHtml(t.sourceLabel)}</option><option value="eachPress">Every press creates another</option></select></label><button>Review button</button></fieldset></form>`,
+        }<label>How often <select name="repeat"><option value="once">Once per ${escapeHtml(t.sourceLabel)}</option>${t.builtIn ? '' : '<option value="eachPress">Every press creates another</option>'}</select></label><button>Review button</button></fieldset></form>`,
     )
     .join('');
+}
+
+/** Every number any difference field takes, once, in field order. */
+function shortNumbers(
+  short: NonNullable<DocumentGenerationTarget['lineTables'][number]['short']>,
+): (readonly [string, string])[] {
+  const seen = new Map<string, string>();
+  for (const n of short.flatMap((i) => i.numbers)) seen.set(n.id, n.label);
+  return [...seen];
 }
 
 function documentGenerationSubmission(
@@ -4521,6 +4539,14 @@ function documentGenerationSubmission(
         copy: lines
           ? chosen(lines.copies, `line ${lines.from} ${lines.to} `)
           : [],
+        // DOCUMENT-FROM-SOURCE-1: "What a line needs" chosen turns it on.
+        ...(value(`short ${fromLines} ${toLines} needed`) && {
+          onlyShort: {
+            needed: value(`short ${fromLines} ${toLines} needed`),
+            have: value(`short ${fromLines} ${toLines} have`),
+            into: value(`short ${fromLines} ${toLines} into`),
+          },
+        }),
       },
     }),
     ...(repeat && { repeat }),
