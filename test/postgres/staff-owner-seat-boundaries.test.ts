@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
+import { CAPABILITY_ENGINE_GRANTS } from '../../packages/canonical-model/src/capability-engine-grants.js';
 import { bootstrapStaff } from '../../apps/api/src/staff-identity.js';
 import type { StaffRealm } from '../../apps/api/src/staff-protocol.js';
 import { reportReadRegistration } from '../../packages/postgres-provider/src/ledger-report-read-model.js';
@@ -236,6 +237,16 @@ test('the engine grants table mirrors every executor factory and read registrati
         .map(({ row }) => row)
         .sort((x, y) => x.join('\n').localeCompare(y.join('\n'))),
       expected,
+    );
+    assert.deepEqual(
+      CAPABILITY_ENGINE_GRANTS.map((grant) => [
+        grant.capabilityId,
+        grant.binding,
+        grant.permissionId,
+        grant.resourceId,
+      ]).sort((x, y) => x.join('\n').localeCompare(y.join('\n'))),
+      expected,
+      'the role guide mirror differs from the executor factories',
     );
 
     // A selection gets an engine grant only through an active operation of

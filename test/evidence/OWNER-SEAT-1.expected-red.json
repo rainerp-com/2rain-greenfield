@@ -41,8 +41,8 @@
       "name": "owner-seat-sync-at-install",
       "claim": "The attended install step seats the owner with the verified design; without the sync the journey cannot run (the seat is the only source of the owner's permissions).",
       "file": "db/migrations/0184_staff_owner_seat.sql",
-      "original": "  RETURN north_star_internal.staff_owner_seat_sync(t,e); END $$;",
-      "replacement": "  RETURN 0; END $$;",
+      "original": "  RETURN north_star_internal.staff_owner_seat_sync(t,e); END",
+      "replacement": "  RETURN 0; END",
       "test": {
         "files": ["test/postgres/staff-owner-seat-journey.test.ts"]
       },

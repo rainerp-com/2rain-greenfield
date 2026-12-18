@@ -25,6 +25,7 @@ import {
 } from '@north-star/compiler';
 
 import { hashBytes } from '../../compiler/src/hash.js';
+import { engineGrantsForDefinition } from '../../canonical-model/src/capability-engine-grants.js';
 
 import type { CompiledCustomization } from './candidate.js';
 
@@ -194,8 +195,8 @@ export function guideRoleKeys(release: CompiledCustomization): string[] {
 
 /**
  * C1a: the mirror of `staff_role_catalog` for one role of one release --
- * runtime boundaries, the staff-manage grant, and every ACTIVE permission the
- * role lists -- and its role version, byte for byte as SQL hashes
+ * runtime boundaries, the staff-manage grant, every ACTIVE permission the
+ * role lists and their engine grants (OWNER-SEAT-1) -- and its role version, byte for byte as SQL hashes
  * `jsonb_build_array('staff-role/v1', role_key, label, grants)::text`.
  */
 export function staffRoleGrants(
@@ -222,6 +223,11 @@ export function staffRoleGrants(
     if (listed && !listed.has(permissionId)) continue;
     add([permissionId, targetId(permission.resource)]);
   }
+  // OWNER-SEAT-1: the engine grants those permissions' capabilities need.
+  engineGrantsForDefinition(
+    definition,
+    new Set([...pairs.values()].map(([permissionId]) => permissionId)),
+  ).forEach(add);
   const grants = [...pairs.values()].sort(
     (left, right) =>
       byCodeUnit(left[0], right[0]) || byCodeUnit(left[1], right[1]),

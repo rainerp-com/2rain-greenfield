@@ -5,6 +5,7 @@ import {
   LEDGER_BOOKS_GRANT,
   assertSeatedBookkeeper,
   staffStartBooks,
+  unseatOwner,
 } from './staff-books-start.js';
 import { randomUUID } from 'node:crypto';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
@@ -117,6 +118,13 @@ export async function settleRefund(
   // The application's create (the refund issue's apply leg) is granted
   // only after its absence is shown to deny the refund's review.
   const grantApply = () => grant(ns + 'permission.' + application + '_create');
+  // OWNER-SEAT-1: the seat already holds it from the verified design; unseat
+  // it so its absence can be shown (disclosed fixture state).
+  await unseatOwner(
+    f.pool,
+    f.realm,
+    ns + 'permission.' + application + '_create',
+  );
   const scope = [f.realm.tenantId, f.realm.environmentId, f.company];
   // OWNER-SEAT-1: the install step seated the owner with the books grant;
   // no fixture membership. Both source designs use the same company forms,
