@@ -514,6 +514,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    // RATED-SOURCES-1: the Customize screen's collect button choices.
+    ...(targets.collect?.length
+      ? [
+          "Invoice types a collect button can be put on (declareDocumentGeneration with label and collect: {invoice, period: {from, to} two listed invoice dates, sources: one per listed record type}). Per record type: entity, counterparty (a listed customer link), currency ({fieldId} a listed currency field, or {code}), states (listed states that make it billable), earned (a listed date), quantity ({fieldId} a listed number, stored or calculated, or {start, end} two listed instants measured in hours), price ({fieldId} a listed number or amount; {via, fieldId} a listed linked price; or {table, from, rate, on?, match?} a band of a listed rate table: from where each band starts, rate its price, on the record number that picks the band (default the quantity), match up to 2 {table, record} listed keys of the same kind that pick the record's rows, such as a zone or a rate sheet), roleId (a listed role, when roles are listed), taxCode when taxed, copy up to 2 {from, to}:",
+          ...targets.collect.map((t) => JSON.stringify(t)),
+        ]
+      : []),
     ...(targets.bookingSlotTasks?.length
       ? [
           "Booking roles whose owner's page lacks their Tasks (addBookingSlotTasks):",
