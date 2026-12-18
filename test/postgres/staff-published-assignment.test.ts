@@ -1433,6 +1433,7 @@ test('a signed-in owner composes a two-permission role, another person approves 
         assert.match(
           (await visit(builder, fieldForm)).html,
           /Sent for review/u,
+          'the storage-bearing field was not sent for review with its storage',
         );
         const fieldPatch = fieldToken.split('.')[0]! as MintedUuid;
         const [fieldTerms] = await termsOf(fieldPatch);
@@ -2118,6 +2119,17 @@ test('a signed-in owner composes a two-permission role, another person approves 
             (await f.review.activate(narrowPatch)).status,
             'activated',
           );
+          // Going live gives the author and the approver nothing.
+          assert.deepEqual(
+            await grantsOf(owner),
+            ownerBeforeNarrow,
+            'activating a narrower role changed what its author holds',
+          );
+          assert.deepEqual(
+            await grantsOf(decided.approver),
+            reviewerBeforeNarrow,
+            'activating a narrower role changed what its approver holds',
+          );
           const narrower = (await catalog()).find(
             (role) => role.label === roleLabel,
           );
@@ -2162,17 +2174,6 @@ test('a signed-in owner composes a two-permission role, another person approves 
               },
             ],
             'the narrowing left no audit row for its holder',
-          );
-          // Going live narrowed the holder only: author and approver unchanged.
-          assert.deepEqual(
-            await grantsOf(owner),
-            ownerBeforeNarrow,
-            'activating a narrower role changed what its author holds',
-          );
-          assert.deepEqual(
-            await grantsOf(decided.approver),
-            reviewerBeforeNarrow,
-            'activating a narrower role changed what its approver holds',
           );
 
           // After the verified revocation the employee can do nothing.
