@@ -237,6 +237,9 @@ export const reachabilityProducers = [
     'test/unit/builtin-links-2.test.ts',
     'test/unit/language-coverage-recursion.test.ts',
     'test/unit/universal-calculations.test.ts',
+    'test/unit/billable-sources-customize.test.ts',
+    'test/unit/rated-sources.test.ts',
+    'test/unit/universal-calculations-2.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

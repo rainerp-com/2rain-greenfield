@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "packet": "UNIVERSAL-CALCULATIONS-2",
+  "entries": [
+    {
+      "name": "link-read-in-company",
+      "claim": "(a) A formula's read through a link (the client's discount) finds the linked record only in the record's own company: a contract linking another company's client refuses by name, nothing is read.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (header.legalEntity)\n      predicates.push(",
+      "replacement": "    if (false && header.legalEntity)\n      predicates.push(",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "a formula's link read never reads another company's record",
+          "expected": "a formula read another company's client"
+        }
+      ]
+    },
+    {
+      "name": "read-link-not-relinkable",
+      "claim": "(a) A link a formula reads has no set-later operation (deny by default for an unclassified dependent), so the stored value cannot silently disagree with a changed link.",
+      "file": "packages/canonical-model/src/link-set-dependents.ts",
+      "original": "        : 'unclassified',",
+      "replacement": "        : 'emit',",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "(a) the link a formula reads gets no set-later operation: the read cannot go stale by relinking",
+          "expected": "a link a formula reads could be changed after create"
+        }
+      ]
+    },
+    {
+      "name": "aggregate-totals-the-named-field",
+      "claim": "(b) sum([Lines].[Rental net]) in a formula places a total of exactly that field of exactly that collection; the owner's total is never another column.",
+      "file": "packages/customization/src/formula-text.ts",
+      "original": "        ...(hit ? { aggregandFieldId: hit.fieldId } : {}),",
+      "replacement": "        ...(hit ? { aggregandFieldId: members[0]!.fieldId } : {}),",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "(b) the editor totals a collection inside a formula: one changeSet of a total and a derived total, sampled by the total",
+          "expected": "the formula totals another column than the one named"
+        },
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "(b) a total over the records linking to this one: count and sum on the client",
+          "expected": "A total sums a derived value or a required stored decimal of its lines."
+        }
+      ]
+    },
+    {
+      "name": "issued-document-counts-as-posted",
+      "claim": "(d) An issued open item (every state but draft) counts as posted for the platform's never-recalculate rule; its stored amounts are not rewritten. Unit level: the runtime check reads this same rule.",
+      "file": "packages/canonical-model/src/posted-amounts.ts",
+      "original": "  return rule.draft !== undefined && state !== rule.draft;",
+      "replacement": "  return false;",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "(d) the platform reads each posted or issued document, and its lines, from the operation catalog",
+          "expected": "an issued open item would be recalculated"
+        }
+      ]
+    }
+  ]
+}

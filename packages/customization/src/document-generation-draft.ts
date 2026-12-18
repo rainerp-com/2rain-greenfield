@@ -21,6 +21,11 @@ import {
   type DeclareDocumentGeneration,
 } from './document-generation.js';
 import { relationLabels } from './relation-labels.js';
+import {
+  CollectDraft,
+  draftCollect,
+  type CollectTarget,
+} from './collect-draft.js';
 
 /**
  * CUSTOMIZE-FORMS-2 (X5-DOCGEN §2.1, D13): the catalog the Customize screen
@@ -925,6 +930,14 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   copyLines: z.strictObject({ from: id, to: id, copy: pairs }).optional(),
   repeat: z.enum(['once', 'eachPress']).optional(),
   billMapping: z.string().min(1).max(2000).optional(),
+  // RATED-SOURCES-1: the Customize screen's collect form (collect-draft.ts).
+  collect: CollectDraft.optional(),
+});
+
+const CollectButtonDraft = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().trim().min(1).max(60),
+  collect: CollectDraft,
 });
 
 // The label is passed as the screen passes it to draftLineBilling (untrimmed).
@@ -938,9 +951,27 @@ export function draftDocumentGenerationFromInput(
   targets: {
     readonly documentGenerations?: readonly DocumentGenerationTarget[];
     readonly lineBilling?: readonly LineBillingTarget[];
+    readonly collect?: readonly CollectTarget[];
   },
   input: unknown,
 ): DeclareDocumentGeneration {
+  // RATED-SOURCES-1: a collect choice names only kind, label and collect.
+  if (
+    input &&
+    typeof input === 'object' &&
+    (input as { collect?: unknown }).collect !== undefined
+  ) {
+    const parsed = CollectButtonDraft.safeParse(input);
+    if (!parsed.success)
+      throw new Error(
+        'A collect button has only kind, label and collect (an invoice, its period and the record types it collects, all listed).',
+      );
+    return draftCollect(
+      targets.collect ?? [],
+      parsed.data.label,
+      parsed.data.collect,
+    );
+  }
   if (
     !input ||
     typeof input !== 'object' ||

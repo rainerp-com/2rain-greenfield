@@ -57,6 +57,9 @@ export const HEADER_FIELDS = [
   { label: 'Split amount', ...money },
   { label: 'Eighth share', ...money },
   { label: 'Third share', ...money },
+  // UNIVERSAL-CALCULATIONS-2: read from the linked client record.
+  { label: 'Linked discount', type: 'decimal', scale: 2 },
+  { label: 'Client rebate', ...money },
 ];
 export const LINE_FIELDS = [
   { label: 'Start', type: 'date' },

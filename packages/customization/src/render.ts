@@ -6,6 +6,10 @@ import { guardMoveRuleSentence } from './guard-move.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { relationLabels } from './relation-labels.js';
+import { formulaText } from './formula-text.js';
+import type { DerivedValueTerm } from './derived-value.js';
+import { derivedOperandIds } from '../../canonical-model/src/line-totals.js';
+import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
 import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
 import {
   canonicalize,
@@ -1350,6 +1354,18 @@ export function renderReleaseDiff(input: {
         )?.label ??
         fieldId,
     );
+  // UNIVERSAL-CALCULATIONS-2 (a): a read through a reference link names the
+  // link and when it is read; a read through a line's parent is the header.
+  const linkLabelOf = relationLabels(to);
+  const linkedRead = (term: Json): string => {
+    const relationId = String((term.relationIds as unknown[])[0]);
+    const relation = (to.relations as readonly Json[] | undefined)?.find(
+      (candidate) => candidate.relationId === relationId,
+    );
+    return relation?.ownership === 'reference'
+      ? `the “${valueLabel(String(term.fieldId))}” of the linked ${linkLabelOf(relationId)} (read when this record is saved)`
+      : `the header's “${valueLabel(String(term.fieldId))}”`;
+  };
   // X7: a duration names its unit, ends and rounding; a shift its amount.
   const rounded = (term: Json): string =>
     `${
@@ -1392,7 +1408,7 @@ export function renderReleaseDiff(input: {
       ? `“${valueLabel(String(term.fieldId))}”`
       : // G16-LINKED-READS-S2: a number of the line's own header.
         term.kind === 'path'
-        ? `the header's “${valueLabel(String(term.fieldId))}”`
+        ? linkedRead(term)
         : term.kind === 'decimalLiteral'
           ? String(term.value)
           : term.kind === 'duration'
@@ -2795,6 +2811,84 @@ function documentGenerationSentence(
     ? ` (when it is ${stateNames(generation.gateStateIds)})`
     : '';
   const target = generation.target;
+  // BILLABLE-SOURCES-1: the collect button, one sentence per record type.
+  if (target.kind === 'collect') {
+    const document = entity(generation.sourceEntityId);
+    // RATED-SOURCES-1: a calculated price in words: its formula, then each
+    // lookup it reads.
+    const calculatedWords = (
+      calc: Extract<
+        (typeof target.sources)[number]['price'],
+        { kind: 'calculated' }
+      >,
+      hours: boolean,
+    ) => {
+      const lookups = calc.lookups ?? [];
+      const valueLabel = (fieldId: string) => {
+        const lookup = lookups.find((l) => l.valueFieldId === fieldId);
+        const field = to.fields.find((f) => f.fieldId === fieldId);
+        const own = String(field?.label ?? fieldId);
+        return lookup
+          ? `${own} of ${label(to.entities, 'entityId', lookup.tableEntityId)}`
+          : own;
+      };
+      const formula = formulaText(
+        calc.expression as unknown as DerivedValueTerm,
+        [...derivedOperandIds(calc.expression as DerivedTerm)].map(
+          (fieldId) => ({ fieldId, label: valueLabel(fieldId) }),
+        ),
+      );
+      const each = lookups.map((lookup) => {
+        const sheet = lookup.match?.length
+          ? ` whose ${and(lookup.match.map((m) => `${named(m.tableKey)} is its ${named(m.recordKey)}`))}`
+          : '';
+        if (!lookup.band)
+          return `[${valueLabel(lookup.valueFieldId)}] is the ${named(lookup.valueFieldId)} of the one ${entity(lookup.tableEntityId)} row${sheet}`;
+        const by =
+          lookup.band.measureFieldId !== undefined
+            ? `its ${named(lookup.band.measureFieldId)}`
+            : hours
+              ? 'its hours'
+              : 'its quantity';
+        return `[${valueLabel(lookup.valueFieldId)}] is the ${named(lookup.valueFieldId)} of the ${entity(lookup.tableEntityId)} row${sheet} with the largest ${named(lookup.band.fromFieldId)} at or below ${by} (a value on a band's edge takes the band that starts there)`;
+      });
+      const tables = lookups.length
+        ? `, where ${and(each)}; every live row of the table counts, whatever its state, and a plain-number rate is billed in the record's currency; a draft follows the table until it is issued, and an issued invoice never reprices`
+        : '';
+      return `the price ${formula}${tables}`;
+    };
+    const kinds = target.sources.map((src) => {
+      const quantity =
+        src.quantity.kind === 'field'
+          ? named(src.quantity.fieldId)
+          : `the hours from ${named(src.quantity.startFieldId)} to ${named(src.quantity.endFieldId)}`;
+      const price =
+        src.price.kind === 'field'
+          ? named(src.price.fieldId)
+          : src.price.kind === 'linked'
+            ? `${named(src.price.fieldId)} of its ${named(src.price.relationId)}`
+            : calculatedWords(src.price, src.quantity.kind === 'duration');
+      const role = src.role
+        ? `, posting to ${postingRoleLabel(src.role.roleId)}`
+        : '';
+      const tax = !src.taxCode
+        ? ''
+        : 'code' in src.taxCode
+          ? `, tax ${src.taxCode.code}`
+          : `, tax code from ${named(src.taxCode.fieldId)}`;
+      const copied = src.copy?.length
+        ? `, copying ${and(src.copy.map((m) => `${named(m.from)} into ${named(m.to)}`))}`
+        : '';
+      return `each ${entity(src.entityId)} that is ${stateNames(src.billableStateIds)}, for the invoice's customer through ${named(src.counterpartyRelationId)}, in ${'code' in src.currency ? src.currency.code : `its ${named(src.currency.fieldId)}`}, earned on its ${named(src.earnedFieldId)} inside the period, becomes one line of ${quantity} × ${price}, rounded half to even to the cent${role}${tax}${copied}`;
+    });
+    return (
+      `“${generation.label}” on a draft ${document}${gate}: ${and(kinds)}. ` +
+      `The period runs from the invoice's ${named(target.periodFromFieldId)} to its ${named(target.periodToFieldId)}, both days included. ` +
+      'A record is billed once across every invoice; voiding its invoice frees it to be collected again. A record that changes after it was collected keeps the invoice from issuing until the next press replaces its line. A zero amount is skipped and named; a negative amount is refused. ' +
+      'A plain-number price is billed in the record’s currency; amounts are rounded to the cent. ' +
+      'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice; the press reads the chosen record types, the records their prices link to and the rate tables they look up for that person, without checking that person’s own read on them, and names a record it cannot bill. A person confirms each press, also when the assistant proposes it.'
+    );
+  }
   if (target.kind === 'bill') {
     const lines = target.lines;
     const role = lines.role;

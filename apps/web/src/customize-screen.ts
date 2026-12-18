@@ -205,6 +205,7 @@ interface CustomizationTargets {
   readonly lineStock?: ServiceTargets['lineStock'];
   readonly ratePlanBindings?: ServiceTargets['ratePlanBindings'];
   readonly lineBilling?: ServiceTargets['lineBilling'];
+  readonly collect?: ServiceTargets['collect'];
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
   readonly workLogs?: ServiceTargets['workLogs'];
@@ -355,6 +356,8 @@ import type { TrustedRequestContext } from '@north-star/runtime';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import { displayInstant } from './date-time-field.js';
 import { escapeHtml } from './html.js';
+import { collectForms, collectSubmission } from './customize-collect-form.js';
+import { draftCollect } from '../../../packages/customization/src/collect-draft.js';
 import {
   logicBlockFromForm,
   type LogicBlockForm,
@@ -885,6 +888,21 @@ export async function renderCustomizeScreen(
         // CUSTOMIZE-FORMS-2: a button that creates one record from another,
         // and a booking role's missing Tasks.
         if (submission.kind === 'declareDocumentGeneration') {
+          // RATED-SOURCES-1: the collect form, by the drafter's own builder.
+          if (submission.collectInvoice !== undefined) {
+            const member = draftCollect(
+              (await loadTargets()).collect ?? [],
+              String(submission.label ?? '').trim(),
+              collectSubmission(
+                submission,
+                (await loadTargets()).collect ?? [],
+              ),
+            );
+            return drafted(
+              await service.draft(member, 'visualBuilder', undefined, actor),
+              `<section class="panel" aria-label="Collect button preview"><p>${escapeHtml(`“${member.label}” collects open billable records onto a draft invoice for its customer and period, one line each, billed once.`)}</p><p>A person confirms each press. Issuing the invoice is a separate action.</p></section>`,
+            );
+          }
           if (submission.billMapping !== undefined) {
             const { member, description } = draftLineBilling(
               (await loadTargets()).lineBilling ?? [],
@@ -1592,6 +1610,7 @@ function overviewGroups(
         popupPicker(targets.popupActions ?? []),
         documentGenerationForms(targets.documentGenerations ?? []),
         lineBillingForm(targets.lineBilling ?? []),
+        collectForms(targets.collect ?? []),
         bookingSlotTasksForms(targets.bookingSlotTasks ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
