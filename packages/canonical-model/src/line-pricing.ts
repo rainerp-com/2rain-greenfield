@@ -153,16 +153,14 @@ interface Exact {
  * `-0.125` -> `-0.12`. The result is a coefficient AT the target scale.
  */
 export function roundHalfEven(value: Exact, scale: number): bigint {
-  if (value.scale <= scale)
-    return value.coefficient * 10n ** BigInt(scale - value.scale);
-  const divisor = 10n ** BigInt(value.scale - scale);
-  const negative = value.coefficient < 0n;
-  const magnitude = negative ? -value.coefficient : value.coefficient;
-  let quotient = magnitude / divisor;
-  const twice = (magnitude % divisor) * 2n;
-  if (twice > divisor || (twice === divisor && quotient % 2n === 1n))
-    quotient += 1n;
-  return negative ? -quotient : quotient;
+  // One rounding site: an exact decimal is the ratio over 10^scale.
+  return roundRatioHalfEven(
+    {
+      numerator: value.coefficient,
+      denominator: 10n ** BigInt(value.scale),
+    },
+    scale,
+  );
 }
 
 /**

@@ -45,6 +45,11 @@
         },
         {
           "file": "test/unit/line-pricing.test.ts",
+          "name": "fix lane: a gross that divides is carried exactly and rounded once",
+          "expected": "0\\.25 / 2 at 0%"
+        },
+        {
+          "file": "test/unit/line-pricing.test.ts",
           "name": "the member places a priced line that binds, pins and floors exactly",
           "expected": "5.13"
         },
