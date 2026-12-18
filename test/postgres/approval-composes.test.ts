@@ -1,0 +1,287 @@
+// postgres-suite: postgres-63 (estimate 240 s)
+/**
+ * APPROVAL-COMPOSES-1 on PostgreSQL: a repair order an owner built in
+ * Customize, whose "Parts used" move needs a staff approval, also takes,
+ * holds and puts back stock through the same "Lines take stock" change. The
+ * approval gates the generic move: the move's own transaction consumes the
+ * decision, places the hold and checks "nothing waiting" under the record's
+ * row lock. Take works only in the steps the owner chose (Parts used, Done),
+ * so an unapproved record never takes, and while a slip waits the record
+ * cannot leave those steps. A repair order is a test case only (rule 17).
+ *
+ * Claims with an expected-red control (test/evidence/APPROVAL-COMPOSES-1.
+ * expected-red.json): an unapproved record cannot take stock; a replayed
+ * approved move holds once; a revoked approver's decision moves and holds
+ * nothing; the record cannot leave the take steps while a slip waits.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import pg from 'pg';
+
+import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { ent, lineStockMember } from '../helpers/line-stock-fixture.js';
+import { MANAGER, prepareLineStockWorld } from '../helpers/line-stock-world.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+
+const NS = 'northstar.app';
+const op = (local: string) => `${NS}:operation.custom_${local}`;
+const state = (local: string) => `${NS}:state.custom_repair_order_${local}`;
+const RESERVATION = `${NS}:entity.reservation`;
+const rf = (name: string) => `${NS}:field.reservation_${name}`;
+const DECIDER = `${NS}:permission.custom_repair_order_approve_parts_used`;
+const PARTS_USED = op('repair_order_action_parts_used');
+const REQUIRED = 'MODULE_MOVE_APPROVAL_REQUIRED';
+
+const outcome = async (run: () => Promise<unknown>) => {
+  try {
+    const r = (await run()) as {
+      outcome?: string;
+      error?: { code?: string; message?: string };
+    };
+    return r.outcome === 'succeeded'
+      ? 'succeeded'
+      : `${String(r.error?.code ?? r.outcome)}: ${String(r.error?.message ?? '')}`;
+  } catch (error) {
+    const e = error as { code?: string; message?: string };
+    return `${String(e.code)}: ${String(e.message)}`;
+  }
+};
+
+test(
+  'APPROVAL-COMPOSES-1: an owner-built record with a staff approval takes, holds and puts back stock only after the approval',
+  { timeout: 1_500_000 },
+  async (t) => {
+    await withEphemeralPostgres(
+      'approval-composes',
+      async ({ connection, pool }) => {
+        const w = await prepareLineStockWorld(
+          connection,
+          pool,
+          'approval-composes',
+          {
+            before: [
+              {
+                kind: 'requireApproval',
+                entity: ent('repair_order'),
+                action: 'Parts used',
+              },
+            ],
+            hold: { on: [PARTS_USED] },
+            member: {
+              take: {
+                when: 'button',
+                inStates: [state('parts_used'), state('done')],
+              },
+            },
+          },
+        );
+        const runtimePool = new pg.Pool({
+          ...connection,
+          max: 4,
+          user: 'north_star_runtime',
+        });
+        try {
+          const view = <T>(run: (v: RequestRuntimeView) => Promise<T>) =>
+            w.app.runtime.entry.run(MANAGER, run);
+          const [tenantId, environmentId, managerId] = await view(async (v) => [
+            v.tenantId,
+            v.environmentId,
+            v.principalId,
+          ]);
+          const contextFor = (principalId: string) =>
+            new AuthenticatedRequestEntryAdapter(async () => ({
+              tenantId,
+              environmentId,
+              principalId,
+            })).enter({});
+          /** A principal holding the decider grant in this company. */
+          const decider = async () => {
+            const principalId = randomUUID();
+            const roleId = randomUUID();
+            await pool.query(
+              `INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
+               VALUES ($1, $2, $3, $4)`,
+              [tenantId, environmentId, roleId, `ac-${roleId.slice(0, 8)}`],
+            );
+            await pool.query(
+              `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+               VALUES ($1, $2, $3, $4, $5)`,
+              [tenantId, environmentId, roleId, DECIDER, ent('repair_order')],
+            );
+            await pool.query(
+              `INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
+               VALUES ($1, $2, $3, $4, $5, $6)`,
+              [
+                tenantId,
+                environmentId,
+                randomUUID(),
+                principalId,
+                roleId,
+                COMPANY,
+              ],
+            );
+            return { principalId, roleId };
+          };
+          const approvals = new PostgresMoveApprovalService(runtimePool);
+          const request = (recordId: string, revision: number) =>
+            view(async (v) =>
+              approvals.request(v, await contextFor(managerId), {
+                operationId: PARTS_USED,
+                recordId,
+                expectedRevision: revision,
+              }),
+            );
+          const decide = (
+            principalId: string,
+            recordId: string,
+            approvalId: string,
+          ) =>
+            view(async (v) =>
+              approvals.decide(v, await contextFor(principalId), {
+                operationId: PARTS_USED,
+                recordId,
+                approvalId,
+                decision: 'APPROVED',
+              }),
+            );
+          const move = (
+            recordId: string,
+            local: string,
+            revision: number,
+            idempotencyKey?: string,
+          ) =>
+            outcome(() =>
+              w.world.invoke(
+                `custom_repair_order_action_${local}`,
+                { recordId, expectedRevision: revision },
+                idempotencyKey ? { idempotencyKey } : {},
+              ),
+            );
+          const holds = async (recordId: string) =>
+            (
+              await pool.query<{ quantity: string; state: string }>(
+                `SELECT trim_scale(${w.column(RESERVATION, rf('quantity'))})::text AS quantity,
+                        ${w.column(RESERVATION, rf('state'))} AS state
+                   FROM ${w.table(RESERVATION)}
+                  WHERE ${w.column(RESERVATION, rf('held_for_record'))} = $1
+                    AND ${w.column(RESERVATION, rf('state'))} = $2`,
+                [recordId, `${NS}:option.reservation_state_active`],
+              )
+            ).rows.map((r) => r.quantity);
+          const revision = async (recordId: string) =>
+            (await w.world.read('custom_repair_order', recordId)).revision;
+
+          assert.equal(await w.onHand(), 10);
+          const job = await w.order('JOB-1', [
+            { description: 'Hose', qty: '6', item: w.item },
+          ]);
+
+          await t.test(
+            'an unapproved record cannot take stock, and its approved move neither moves nor holds without a decision',
+            async () => {
+              assert.match(
+                await outcome(() => w.take(job.recordId)),
+                /LINE_STOCK_DRAFT_REFUSED: Parts can be taken from stock only at a later step/u,
+              );
+              assert.deepEqual(await w.slips(job.recordId), []);
+              assert.match(
+                await move(job.recordId, 'parts_used', 1),
+                new RegExp(`^${REQUIRED}`, 'u'),
+              );
+              assert.deepEqual(await holds(job.recordId), []);
+              assert.equal(await w.onHand(), 10);
+            },
+          );
+
+          await t.test(
+            'with a decision the move holds once, and a replay of the same move holds nothing more',
+            async () => {
+              const { principalId } = await decider();
+              const approval = await request(job.recordId, 1);
+              assert.equal(
+                await decide(principalId, job.recordId, approval),
+                'decided',
+              );
+              const key = randomUUID();
+              assert.equal(
+                await move(job.recordId, 'parts_used', 1, key),
+                'succeeded',
+              );
+              assert.deepEqual(await holds(job.recordId), ['6']);
+              // The same request again is answered from its receipt.
+              assert.equal(
+                await move(job.recordId, 'parts_used', 1, key),
+                'succeeded',
+              );
+              assert.deepEqual(await holds(job.recordId), ['6']);
+              assert.equal(await revision(job.recordId), 2);
+            },
+          );
+
+          await t.test(
+            'after the approval Take prepares a slip; while it waits the record cannot leave the take steps',
+            async () => {
+              w.succeeded(await w.take(job.recordId));
+              const [slip] = await w.slips(job.recordId);
+              assert.ok(slip);
+              // The hold is relieved by what the slip takes.
+              assert.deepEqual(await holds(job.recordId), []);
+              // Done is a take step: allowed while the slip waits.
+              assert.equal(await move(job.recordId, 'done', 2), 'succeeded');
+              // Invoice leaves the take steps: refused while the slip waits.
+              assert.match(
+                await move(job.recordId, 'invoice', 3),
+                /LINE_STOCK_SLIP_WAITING: Parts slip .+ is waiting\. Take or discard it before this move\./u,
+              );
+              w.succeeded(await w.post(await w.review(slip.id)));
+              assert.equal(await w.onHand(), 4);
+              assert.equal(await move(job.recordId, 'invoice', 3), 'succeeded');
+            },
+          );
+
+          await t.test(
+            "a revoked approver's decision moves nothing and holds nothing",
+            async () => {
+              const second = await w.order('JOB-2', [
+                { description: 'Valve', qty: '2', item: w.item },
+              ]);
+              const revoked = await decider();
+              const approval = await request(second.recordId, 1);
+              assert.equal(
+                await decide(revoked.principalId, second.recordId, approval),
+                'decided',
+              );
+              await pool.query(
+                `UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp()
+                  WHERE role_id = $1`,
+                [revoked.roleId],
+              );
+              assert.match(
+                await move(second.recordId, 'parts_used', 1),
+                new RegExp(`^${REQUIRED}`, 'u'),
+              );
+              assert.deepEqual(await holds(second.recordId), []);
+              assert.match(
+                await outcome(() => w.take(second.recordId)),
+                /LINE_STOCK_DRAFT_REFUSED/u,
+              );
+              assert.equal(await w.onHand(), 4);
+            },
+          );
+        } finally {
+          await runtimePool.end();
+          await w.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);

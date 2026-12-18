@@ -58,6 +58,10 @@ export async function prepareLineStockWorld(
     lineStock?: boolean;
     /** CUSTOM-RESERVATION-SOURCE-1: hold stock on these moves. */
     hold?: { on: string[]; releaseOn?: string[] };
+    /** APPROVAL-COMPOSES-1: changes shipped after the host, before line stock. */
+    before?: readonly unknown[];
+    /** APPROVAL-COMPOSES-1: more keys on the line-stock member. */
+    member?: Record<string, unknown>;
   } = {},
 ) {
   const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
@@ -76,12 +80,16 @@ export async function prepareLineStockWorld(
     return drafted;
   };
   await ship(hostChange());
+  for (const change of options.before ?? []) await ship(change);
   // BOM-5 reads the repair order without taking stock on it.
   if (options.lineStock ?? true)
     await ship(
       lineStockMember(
         { noun: 'parts' },
-        options.hold ? { hold: options.hold } : {},
+        {
+          ...(options.hold ? { hold: options.hold } : {}),
+          ...options.member,
+        },
       ),
     );
   const world = worldOver(
