@@ -1,4 +1,4 @@
-// postgres-suite: postgres-83 (estimate 240 s)
+// postgres-suite: postgres-104 (estimate 205 s)
 /**
  * LINKED-STEP-MOVE slice 1a (docs/design-notes/LINKED-STEP-MOVE.md, Status
  * AMENDED, §10): completing a Delivery, confirmed by a person, also does Send
@@ -312,12 +312,73 @@ test('M-T9: a replay with the same key returns the receipt; the visit moves once
     const again = await s.confirm(prepared, key(9));
     assert.equal(again.trust?.invocationId, first.trust?.invocationId);
     assert.equal((await s.runs()).length, 1);
+    // The same reviewed confirmation under a fresh key is no second move.
+    await assert.rejects(s.confirm(prepared, key(90)));
+    assert.equal((await s.runs()).length, 1);
+    assert.equal(await s.visitState(), OUT);
     assert.equal(
       (await s.visitDocuments()).filter((d) =>
         JSON.stringify(d.changes).includes(OUT),
       ).length,
       1,
     );
+  });
+});
+
+test('M-T17 (LINKED-MOVE-REDO-1): the delivery fails at commit after the visit moved -> neither record moves', async () => {
+  await within('m-t17', 'Gate 17', async (s) => {
+    // A fault that fires only at COMMIT, after both UPDATEs ran in A's
+    // transaction: a deferred constraint trigger on the delivery's own row.
+    const tables = (
+      await s.admin.query<{ table_name: string }>(
+        "SELECT table_name FROM information_schema.columns WHERE table_schema='north_star_module' AND column_name='record_id'",
+      )
+    ).rows;
+    let table: string | undefined;
+    for (const { table_name } of tables)
+      if (
+        (
+          await s.admin
+            .query(
+              `SELECT 1 FROM north_star_module."${table_name}" WHERE record_id=$1`,
+              [s.delivery.recordId],
+            )
+            .catch(() => ({ rowCount: 0 }))
+        ).rowCount
+      )
+        table = table_name;
+    assert.ok(table, 'the delivery row was not found');
+    const fault = `linked_move_commit_fault_${randomUUID().replaceAll('-', '')}`;
+    await s.admin.query(
+      `CREATE FUNCTION public.${fault}() RETURNS trigger LANGUAGE plpgsql AS $f$
+         BEGIN RAISE EXCEPTION 'linked move commit fault'; END $f$`,
+    );
+    await s.admin.query(
+      `CREATE CONSTRAINT TRIGGER ${fault} AFTER UPDATE ON north_star_module."${table}"
+         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+         WHEN (NEW.record_id = '${s.delivery.recordId}'::uuid)
+         EXECUTE FUNCTION public.${fault}()`,
+    );
+    try {
+      const prepared = await s.review();
+      assert.equal(prepared.review.moveLines?.[0]?.outcome, 'move');
+      const before = await s.deliveryRevision();
+      const docsBefore = (await s.visitDocuments()).length;
+      await assert.rejects(s.confirm(prepared, key(17)));
+      assert.equal(await s.deliveryRevision(), before);
+      assert.equal(
+        await s.visitState(),
+        RESERVED,
+        'the visit moved although the delivery rolled back',
+      );
+      assert.equal((await s.visitDocuments()).length, docsBefore);
+      assert.equal((await s.runs()).length, 0);
+    } finally {
+      await s.admin.query(
+        `DROP TRIGGER IF EXISTS ${fault} ON north_star_module."${table}"`,
+      );
+      await s.admin.query(`DROP FUNCTION IF EXISTS public.${fault}()`);
+    }
   });
 });
 
