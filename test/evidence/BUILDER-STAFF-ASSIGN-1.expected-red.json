@@ -26,7 +26,8 @@
       "original": "AND (proof.outcome='revoke' OR role_id<>version);",
       "replacement": "AND (false AND role_id<>version);",
       "test": {
-        "files": ["test/postgres/staff-published-assignment.test.ts"]
+        "files": ["test/postgres/staff-published-assignment.test.ts"],
+        "namePattern": "a signed-in owner seated at install"
       },
       "kills": [
         {
