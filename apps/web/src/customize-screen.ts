@@ -337,6 +337,11 @@ import type { TrustedRequestContext } from '@north-star/runtime';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import { displayInstant } from './date-time-field.js';
 import { escapeHtml } from './html.js';
+import {
+  formulaForm,
+  formulaSelector,
+  formulaSubmission,
+} from './customize-formula.js';
 import { FONT_STYLESHEET_HREF } from './surface-assets.js';
 
 /** The page shape the app server writes; the stylesheet is the runtime's own. */
@@ -608,6 +613,17 @@ export async function renderCustomizeScreen(
               'This link is no longer available. Choose a linked record with stages.',
             );
       }
+      // UNIVERSAL-CALCULATIONS-1: the formula editor.
+      const formula = url.searchParams.get('formula');
+      if (formula)
+        return page(
+          'Calculate a field',
+          formulaForm(
+            (await loadTargets()).validationTargets?.find(
+              (target) => target.entityId === formula,
+            ),
+          ),
+        );
       const ratio = url.searchParams.get('ratio');
       if (ratio)
         return page(
@@ -921,6 +937,27 @@ export async function renderCustomizeScreen(
                 : { kind: 'changeSet', patches: members },
               'visualBuilder',
             ),
+          );
+        }
+        // UNIVERSAL-CALCULATIONS-1: Check re-shows the editor with the
+        // sample result; Draft proposes one addDerivedValue member.
+        if (submission.kind === 'addFormula') {
+          const result = formulaSubmission(
+            (await loadTargets()).validationTargets?.find(
+              (target) => target.entityId === submission.entity,
+            ),
+            submission,
+          );
+          if (result.status === 'form')
+            return page('Calculate a field', result.html);
+          return drafted(
+            await service.draft(
+              result.member,
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+            result.preview,
           );
         }
         if (submission.kind === 'addStageTotal') {
@@ -1434,6 +1471,7 @@ function overviewGroups(
         bookingStatesForms(targets.bookingStates ?? []),
         metricPicker(targets),
         calculatedDisplaySelector(targets),
+        formulaSelector(targets.validationTargets),
         ratioSelector(targets),
         structureSelector(targets),
       ].join(''),

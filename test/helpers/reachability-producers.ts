@@ -221,6 +221,7 @@ export const reachabilityProducers = [
     'test/unit/linked-step-move.test.ts',
     'test/unit/ai-builder-parity.test.ts',
     'test/unit/billable-sources-customize.test.ts',
+    'test/unit/universal-calculations.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

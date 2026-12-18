@@ -212,6 +212,7 @@ const suiteDefinitions = [
       'test/unit/time-totals.test.ts',
       'test/unit/unique-scope.test.ts',
       'test/unit/unit-down.test.ts',
+      'test/unit/universal-calculations.test.ts',
       'test/unit/ux-empty-wording.test.ts',
       'test/unit/viewer-filters.test.ts',
       'test/unit/web-surface-generic-styling-ratchet.test.ts',

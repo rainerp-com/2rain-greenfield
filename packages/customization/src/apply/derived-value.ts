@@ -14,6 +14,7 @@ import { normalizeApplicationPackage } from '../../../canonical-model/src/index.
 import { declaresHeaderReads } from '../../../canonical-model/src/header-reads.js';
 import {
   DEFAULT_NESTED_QUOTIENT_SCALE,
+  type DerivedValueCondition,
   type DerivedValueTerm,
 } from '../derived-value.js';
 import type { SingleCustomizationPatch } from '../patch.js';
@@ -62,62 +63,10 @@ export function addDerivedValue(
     return hit ? String(hit.fieldId) : null;
   };
   let missing: string | null = null;
-  // FAB-GAPS-2: the places of the value a division fills when it is the
-  // whole value (rounded once); inside a larger expression, six.
-  let ownScale = 0;
-  // x 100 keeps two more places in a nested quotient, so the value is
-  // rounded once (as ratio-draft.ts does).
-  const multiplierPlaces = (term: DerivedValueTerm): number => {
-    if (term.kind !== 'arithmetic') return 0;
-    const power = (side: DerivedValueTerm): number =>
-      side.kind === 'decimalLiteral' && /^10*$/u.test(side.value)
-        ? side.value.length - 1
-        : 0;
-    return Math.max(
-      term.operator === 'multiply'
-        ? Math.max(power(term.left), power(term.right))
-        : 0,
-      multiplierPlaces(term.left),
-      multiplierPlaces(term.right),
-    );
-  };
-  let nestedScale = DEFAULT_NESTED_QUOTIENT_SCALE;
-  const resolve = (term: DerivedValueTerm, top = false): Json => {
-    switch (term.kind) {
-      case 'value': {
-        const fieldId = byLabel(term.label);
-        if (!fieldId) missing ??= term.label;
-        return { kind: 'field', fieldId: fieldId ?? '' };
-      }
-      case 'arithmetic':
-        return {
-          kind: 'arithmetic',
-          operator: term.operator,
-          left: resolve(term.left),
-          right: resolve(term.right),
-          ...(term.operator === 'divide'
-            ? {
-                scale: term.scale ?? (top ? ownScale : nestedScale),
-                rounding: 'halfAwayFromZero',
-              }
-            : {}),
-        };
-      // X7: a duration or shift is placed as is, its operands resolved.
-      case 'duration':
-        return {
-          ...term,
-          from: resolve(term.from),
-          to: resolve(term.to),
-        };
-      case 'shift':
-        return {
-          ...term,
-          from: resolve(term.from),
-          amount: resolve(term.amount),
-        };
-      default:
-        return { ...term };
-    }
+  const resolve = (term: DerivedValueTerm, ownScale: number): Json => {
+    const placed = placeDerivedTerm(term, ownScale, byLabel);
+    missing ??= placed.missing;
+    return placed.expression;
   };
   const [, entityLocal = 'record'] = patch.entity.split(':entity.');
   const newId = (text: string) =>
@@ -169,12 +118,13 @@ export function addDerivedValue(
       const target = list(authored, 'fields').find(
         (entry) => entry.fieldId === value.fieldId,
       );
-      ownScale = Number(
-        (target?.fieldType as Json | undefined)?.scale ??
-          DEFAULT_NESTED_QUOTIENT_SCALE,
+      const expression = resolve(
+        value.expression,
+        Number(
+          (target?.fieldType as Json | undefined)?.scale ??
+            DEFAULT_NESTED_QUOTIENT_SCALE,
+        ),
       );
-      nestedScale = ownScale + multiplierPlaces(value.expression);
-      const expression = resolve(value.expression, true);
       if (missing !== null)
         return refusal(
           'CUSTOMIZE_TARGET_NOT_FOUND',
@@ -316,9 +266,7 @@ export function addDerivedValue(
         });
         return null;
       }
-      ownScale = value.scale;
-      nestedScale = ownScale + multiplierPlaces(value.expression);
-      const expression = resolve(value.expression, true);
+      const expression = resolve(value.expression, value.scale);
       if (missing !== null)
         return refusal(
           'CUSTOMIZE_TARGET_NOT_FOUND',
@@ -350,9 +298,28 @@ function readsHeader(term: DerivedValueTerm): boolean {
       return readsHeader(term.from) || readsHeader(term.to);
     case 'shift':
       return readsHeader(term.from) || readsHeader(term.amount);
+    case 'least':
+    case 'greatest':
+      return readsHeader(term.left) || readsHeader(term.right);
+    case 'round':
+      return readsHeader(term.operand);
+    case 'dayCount':
+      return readsHeader(term.from) || readsHeader(term.to);
+    case 'conditional':
+      return (
+        conditionReadsHeader(term.when) ||
+        readsHeader(term.then) ||
+        readsHeader(term.else)
+      );
     default:
       return false;
   }
+}
+
+function conditionReadsHeader(condition: DerivedValueCondition): boolean {
+  return condition.kind === 'compare'
+    ? readsHeader(condition.left) || readsHeader(condition.right)
+    : condition.terms.some(conditionReadsHeader);
 }
 
 type Condition = NonNullable<
@@ -538,4 +505,108 @@ export function headerReadsStatus(authored: Json): BindStatus {
   return declaresHeaderReads(authored)
     ? bindStatus(authored)
     : { status: 'unknown' };
+}
+
+/**
+ * The canonical expression Customize places for an authored term filling a
+ * value of `ownScale` places: labels resolved to field IDs (`byLabel`), a
+ * division's default places set (FAB-GAPS-2), every other term placed as is.
+ * UNIVERSAL-CALCULATIONS-1: the formula editor's live sample result
+ * evaluates exactly this expression, so the preview and the stored value
+ * read one placement.
+ */
+export function placeDerivedTerm(
+  term: DerivedValueTerm,
+  ownScale: number,
+  byLabel: (label: string) => string | null = () => null,
+): { readonly expression: Json; readonly missing: string | null } {
+  let missing: string | null = null;
+  // FAB-GAPS-2: the places of the value a division fills when it is the
+  // whole value (rounded once); inside a larger expression, six.
+  // x 100 keeps two more places in a nested quotient, so the value is
+  // rounded once (as ratio-draft.ts does).
+  const multiplierPlaces = (term: DerivedValueTerm): number => {
+    if (term.kind !== 'arithmetic') return 0;
+    const power = (side: DerivedValueTerm): number =>
+      side.kind === 'decimalLiteral' && /^10*$/u.test(side.value)
+        ? side.value.length - 1
+        : 0;
+    return Math.max(
+      term.operator === 'multiply'
+        ? Math.max(power(term.left), power(term.right))
+        : 0,
+      multiplierPlaces(term.left),
+      multiplierPlaces(term.right),
+    );
+  };
+  const nestedScale = ownScale + multiplierPlaces(term);
+  const resolve = (term: DerivedValueTerm, top = false): Json => {
+    switch (term.kind) {
+      case 'value': {
+        const fieldId = byLabel(term.label);
+        if (!fieldId) missing ??= term.label;
+        return { kind: 'field', fieldId: fieldId ?? '' };
+      }
+      case 'arithmetic':
+        return {
+          kind: 'arithmetic',
+          operator: term.operator,
+          left: resolve(term.left),
+          right: resolve(term.right),
+          ...(term.operator === 'divide'
+            ? {
+                scale: term.scale ?? (top ? ownScale : nestedScale),
+                rounding: 'halfAwayFromZero',
+              }
+            : {}),
+        };
+      // X7: a duration or shift is placed as is, its operands resolved.
+      case 'duration':
+        return {
+          ...term,
+          from: resolve(term.from),
+          to: resolve(term.to),
+        };
+      case 'shift':
+        return {
+          ...term,
+          from: resolve(term.from),
+          amount: resolve(term.amount),
+        };
+      // UNIVERSAL-CALCULATIONS-1: placed as is, operands resolved.
+      case 'least':
+      case 'greatest':
+        return {
+          kind: term.kind,
+          left: resolve(term.left),
+          right: resolve(term.right),
+        };
+      case 'round':
+        return { ...term, operand: resolve(term.operand) };
+      case 'dayCount':
+        return { ...term, from: resolve(term.from), to: resolve(term.to) };
+      case 'conditional':
+        return {
+          kind: 'conditional',
+          when: resolveCondition(term.when),
+          then: resolve(term.then),
+          else: resolve(term.else),
+        };
+      default:
+        return { ...term };
+    }
+  };
+  const resolveCondition = (condition: DerivedValueCondition): Json =>
+    condition.kind === 'compare'
+      ? {
+          kind: 'compare',
+          operator: condition.operator,
+          left: resolve(condition.left),
+          right: resolve(condition.right),
+        }
+      : {
+          kind: condition.kind,
+          terms: condition.terms.map(resolveCondition),
+        };
+  return { expression: resolve(term, true), missing };
 }
