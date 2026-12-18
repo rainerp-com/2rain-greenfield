@@ -253,6 +253,7 @@ test(
               const second = await w.order('JOB-2', [
                 { description: 'Valve', qty: '2', item: w.item },
               ]);
+              const before = await w.onHand();
               const revoked = await decider();
               const approval = await request(second.recordId, 1);
               assert.equal(
@@ -273,7 +274,7 @@ test(
                 await outcome(() => w.take(second.recordId)),
                 /LINE_STOCK_DRAFT_REFUSED/u,
               );
-              assert.equal(await w.onHand(), 4);
+              assert.equal(await w.onHand(), before);
             },
           );
         } finally {

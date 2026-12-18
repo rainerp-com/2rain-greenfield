@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "APPROVAL-COMPOSES-1",
+  "entries": [
+    {
+      "name": "approval-composes-unapproved-take",
+      "claim": "An unapproved record cannot take stock: Take prepares a slip only while the record is in a declared take step, read under the record's row lock in the draft step's transaction, and the only way into the first take step is the approved move. The mutant skips the step check; the record still at Open gets a Ready slip.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "  if (takeIn && !takeIn.states.includes(String(record.state)))\n",
+      "replacement": "  if (takeIn && !takeIn.states.includes(String(record.state)) && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/postgres/approval-composes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "an unapproved record cannot take stock, and its approved move neither moves nor holds without a decision",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "approval-composes-replay-holds-once",
+      "claim": "A replay of the approved move is answered from its stored receipt: the decision is consumed and the hold placed once. The mutant treats a stored receipt as a miss; the replay re-executes and is refused instead of returning the first result.",
+      "file": "packages/postgres-provider/src/trust/postgres-trust-service.ts",
+      "original": "      if (existing) {\n",
+      "replacement": "      if (existing && Date.now() < 0) {\n",
+      "test": {
+        "files": ["test/postgres/approval-composes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "with a decision the move holds once, and a replay of the same move holds nothing more",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "approval-composes-revoked-approver",
+      "claim": "An approved move with a hold consumes a decision only while its decider still holds the grant in the record's company, re-evaluated in the move's transaction; a revoked approver's decision moves and holds nothing. The mutant drops the re-evaluation; the record moves and holds stock.",
+      "file": "db/migrations/0119_record_move_approvals.sql",
+      "original": "     AND north_star_internal.move_approval_holds(\n           a.decided_by, a.decider_permission_id, a.decider_resource_id, a.legal_entity_id,\n           p_decider_excluded)\n  RETURNING a.approval_id INTO chosen;",
+      "replacement": "  RETURNING a.approval_id INTO chosen;",
+      "test": {
+        "files": ["test/postgres/approval-composes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "a revoked approver's decision moves nothing and holds nothing",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "approval-composes-leave-while-waiting",
+      "claim": "While a slip waits, the record cannot leave its take steps: every move out of them is refused in the move's transaction under the record's row lock. The mutant ignores the leave moves; Invoice runs with the slip still waiting.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "      (binding.host.takeIn?.leaveMoves.includes(write.operationId) ?? false);\n",
+      "replacement": "      (binding.host.takeIn?.leaveMoves.includes(write.operationId) ?? false) &&\n      Date.now() < 0;\n",
+      "test": {
+        "files": ["test/postgres/approval-composes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "after the approval Take prepares a slip; while it waits the record cannot leave the take steps",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "approval-composes-leave-moves-exact",
+      "claim": "A release whose take-step binding lists fewer leave moves than the record's lifecycle has is refused at compile, activation and load, so no move out of the take steps escapes the waiting check. The mutant drops the exact comparison; a binding missing a leave move is admitted.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "        states.some((st) => !known.has(st)) ||\n        JSON.stringify([...leaveMoves].sort()) !==\n",
+      "replacement": "        states.some((st) => !known.has(st)) ||\n        Date.now() < 0 && JSON.stringify([...leaveMoves].sort()) !==\n",
+      "test": {
+        "files": ["test/unit/approval-composes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "the declaration check refuses take states whose leave moves, field or states drift",
+          "expected": "TBD"
+        }
+      ]
+    }
+  ]
+}
