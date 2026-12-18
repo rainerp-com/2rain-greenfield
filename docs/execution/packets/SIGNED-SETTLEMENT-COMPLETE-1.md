@@ -31,7 +31,7 @@ over-application accepted by the form, and by the engine; cross-party applicatio
 
 ## Gates (lane)
 
-See the final lane message for counts. Typecheck, eslint and prettier on touched files, `regen-shared --check`, and the PostgreSQL files listed under "Test it yourself".
+Typecheck passed. ESLint and Prettier are clean on the 7 touched helpers and the manifest. `regen-shared --check` is current. Local PostgreSQL 16 runs, all passing: supplier settlement 1/1, receipt payable 1/1, return with refund 1/1, refund settlement 1/1, deposit settlement 1/1, stock cycle 1/1, stock planning 2/2 (shares the customer helper). Expected-red: 5 of 5 reproduced and restored.
 
 ## Test it yourself
 
