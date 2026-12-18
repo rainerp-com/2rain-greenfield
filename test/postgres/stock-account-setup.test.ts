@@ -1,3 +1,4 @@
+// postgres-suite: postgres-102 (estimate 120 s)
 /**
  * STOCK-ACCOUNT-SETUP-1. The holder of the ledger's own `stock_setup`
  * permission chooses the stock accounts by code on the company's released
@@ -13,7 +14,9 @@ import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type SemanticOperationRequestEnvelope,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { activateMapFixtureChange } from '../helpers/planner-map-fixture.js';
 import { actualReceiptBooks } from '../helpers/actual-receipt-books.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { companyRevision } from '../helpers/staff-books-start.js';
@@ -328,6 +331,49 @@ test(
         const posted = await w.post(reviewed);
         assert.equal(posted.outcome, 'succeeded');
         await books.check(source, w.item, f.block.header.entity);
+
+        // Publish another design. The route stays keyed to its release:
+        // nothing carries it forward until the permission holder enables
+        // the action again with the same, already fixed, accounts.
+        const opened = await openCustomizeService({
+          compiledApplication: f.application,
+          databaseUrl: w.databaseUrl,
+          tenantSlug: w.slug,
+        });
+        try {
+          await activateMapFixtureChange(opened.service, {
+            kind: 'addRecordType',
+            companyOwnership: 'entityOwned',
+            label: 'Shelf note',
+            fields: [{ type: 'text', label: 'Name', required: true }],
+          });
+        } finally {
+          await opened.close();
+        }
+        const republished = await activeRelease(pool);
+        assert.notEqual(republished, release, 'no new release was published');
+        assert.deepEqual(
+          await storedStockSetup(pool, realm, COMPANY),
+          stored,
+          'publishing changed the stock setup',
+        );
+        const next = await pricedReceipt(w, '1');
+        await assert.rejects(
+          w.review(next.id),
+          { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
+          'the old release’s route carried forward to the new design',
+        );
+        const reenabled = await run(chosen);
+        assert.equal(reenabled.text, 'succeeded', reenabled.text);
+        assert.deepEqual(await storedStockSetup(pool, realm, COMPANY), {
+          ...stored,
+          routes: [
+            { release, operation: receive },
+            { release: republished, operation: receive },
+          ].sort((a, b) => a.release.localeCompare(b.release)),
+        });
+        const nextPosted = await w.post(await w.review(next.id));
+        assert.equal(nextPosted.outcome, 'succeeded');
       },
       true,
       'enrol',
