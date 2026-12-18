@@ -430,8 +430,8 @@
       "name": "line-never-reads-total-formula-of-header",
       "claim": "Ruling 3: a line's stored value never reads, through its header, a header value computed from the line's own lines (the line write refreshing it would leave the line stale).",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "        if (totalReads.has(fieldId))",
-      "replacement": "        if (false && totalReads.has(fieldId))",
+      "original": "        if (fromTotals.has(fieldId))",
+      "replacement": "        if (false && fromTotals.has(fieldId))",
       "test": {
         "files": ["test/unit/universal-calculations-2.test.ts"]
       },
@@ -440,6 +440,11 @@
           "file": "test/unit/universal-calculations-2.test.ts",
           "name": "ruling 3: a line never reads, through its header, a value computed from its own lines",
           "expected": "a line read a header value computed from its own lines"
+        },
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1c): a line never reads a header value derived, through any chain, from a total of its lines",
+          "expected": "a line read a header value derived from a total of its own lines"
         }
       ]
     },
