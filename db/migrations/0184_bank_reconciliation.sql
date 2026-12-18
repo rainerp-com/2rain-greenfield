@@ -155,19 +155,20 @@ CREATE TABLE platform.bank_reconciliation_events (
 -- operations (a deposit to voided; a match to not live; a reconciliation
 -- between open and completed with its revision advanced).
 CREATE FUNCTION north_star_internal.bank_rows_guard() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE old_row jsonb; new_row jsonb; moving text[]; BEGIN
   IF TG_OP <> 'UPDATE' THEN RAISE EXCEPTION 'bank.appendOnly'; END IF;
-  IF TG_TABLE_NAME = 'bank_deposits' AND NOT (OLD.state = 'posted' AND NEW.state = 'voided'
-      AND (to_jsonb(NEW) - 'state' - 'void_entry_id' - 'void_reason' - 'void_invocation_id')
-        = (to_jsonb(OLD) - 'state' - 'void_entry_id' - 'void_reason' - 'void_invocation_id')) THEN
-    RAISE EXCEPTION 'bank.appendOnly'; END IF;
-  IF TG_TABLE_NAME = 'bank_deposit_items' AND NOT (OLD.live AND NOT NEW.live
-      AND (to_jsonb(NEW) - 'live') = (to_jsonb(OLD) - 'live')) THEN RAISE EXCEPTION 'bank.appendOnly'; END IF;
-  IF TG_TABLE_NAME = 'bank_reconciliation_matches' AND NOT (OLD.live AND NOT NEW.live
-      AND (to_jsonb(NEW) - 'live' - 'unmatch_invocation_id') = (to_jsonb(OLD) - 'live' - 'unmatch_invocation_id')) THEN
-    RAISE EXCEPTION 'bank.appendOnly'; END IF;
-  IF TG_TABLE_NAME = 'bank_reconciliations' AND NOT (NEW.revision = OLD.revision + 1
-      AND (to_jsonb(NEW) - 'state' - 'revision' - 'completed_at') = (to_jsonb(OLD) - 'state' - 'revision' - 'completed_at')) THEN
+  old_row := to_jsonb(OLD); new_row := to_jsonb(NEW);
+  moving := CASE TG_TABLE_NAME
+    WHEN 'bank_deposits' THEN ARRAY['state','void_entry_id','void_reason','void_invocation_id']
+    WHEN 'bank_reconciliations' THEN ARRAY['state','revision','completed_at']
+    ELSE ARRAY['live','unmatch_invocation_id'] END;
+  IF (new_row - moving) <> (old_row - moving)
+     OR (TG_TABLE_NAME = 'bank_deposits' AND NOT (old_row->>'state' = 'posted' AND new_row->>'state' = 'voided'))
+     OR (TG_TABLE_NAME = 'bank_reconciliations'
+       AND (new_row->>'revision')::bigint <> (old_row->>'revision')::bigint + 1)
+     OR (TG_TABLE_NAME IN ('bank_deposit_items','bank_reconciliation_matches')
+       AND NOT ((old_row->>'live')::boolean AND NOT (new_row->>'live')::boolean)) THEN
     RAISE EXCEPTION 'bank.appendOnly'; END IF;
   RETURN NEW; END $$;
 CREATE FUNCTION north_star_internal.bank_rows_frozen() RETURNS trigger
@@ -358,19 +359,19 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
     'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact', 'deposit',
       'old', jsonb_build_object('depositId', d.deposit_id, 'state', 'posted'),
-      'new', jsonb_build_object('depositId', d.deposit_id, 'state', 'voided', 'entryId', entry))))); END $$;
+      'new', jsonb_build_object('depositId', d.deposit_id, 'state', 'voided', 'entryId', entry)))); END $$;
 
 CREATE FUNCTION north_star_internal.bank_event(company uuid, reconciliation uuid, action text, reason text,
   detail jsonb, invocation uuid) RETURNS void
 LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
   INSERT INTO platform.bank_reconciliation_events (tenant_id, environment_id, company_id, reconciliation_id,
       event_number, action, reason, detail, principal_id, invocation_id)
-    SELECT north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company,
-      reconciliation, coalesce(max(v.event_number), 0) + 1, action, reason, detail,
-      nullif(current_setting('north_star.principal_id', true), '')::uuid, invocation
+    SELECT north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1,
+      $2, coalesce(max(v.event_number), 0) + 1, $3, $4, $5,
+      nullif(current_setting('north_star.principal_id', true), '')::uuid, $6
     FROM platform.bank_reconciliation_events v
     WHERE (v.tenant_id, v.environment_id, v.reconciliation_id) = (north_star_internal.trusted_tenant_id(),
-      north_star_internal.trusted_environment_id(), reconciliation)
+      north_star_internal.trusted_environment_id(), $2)
 $$;
 
 -- Start a reconciliation from a statement. Arguments: reconciliationId,
@@ -431,7 +432,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
     'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact',
       'reconciliation', 'old', NULL, 'new', jsonb_build_object('reconciliationId', reconciliation, 'state', 'open',
-        'lines', jsonb_array_length(lines), 'revision', 1))))); END $$;
+        'lines', jsonb_array_length(lines), 'revision', 1)))); END $$;
 
 -- The open reconciliation, locked, at the revision the person saw.
 CREATE FUNCTION north_star_internal.bank_open_reconciliation(company uuid, args jsonb)
@@ -513,7 +514,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
     'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact',
       'reconciliation', 'old', jsonb_build_object('revision', r.revision), 'new', jsonb_build_object(
-        'revision', r.revision + 1, 'matched', matched, 'unmatched', unmatched))))); END $$;
+        'revision', r.revision + 1, 'matched', matched, 'unmatched', unmatched)))); END $$;
 
 -- The figures of a reconciliation: cleared is the sum of its live matched
 -- journal lines (signed), difference = closing - (opening + cleared).
@@ -558,7 +559,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
     'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact',
       'reconciliation', 'old', jsonb_build_object('state', 'open', 'revision', r.revision),
-      'new', jsonb_build_object('state', 'completed', 'revision', r.revision + 1))))); END $$;
+      'new', jsonb_build_object('state', 'completed', 'revision', r.revision + 1)))); END $$;
 
 -- Reopen (un-reconcile) the latest completed reconciliation of its account and
 -- currency, with a typed reason, under its own permission.
@@ -587,7 +588,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
     'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact',
       'reconciliation', 'old', jsonb_build_object('state', 'completed', 'revision', r.revision),
-      'new', jsonb_build_object('state', 'open', 'revision', r.revision + 1))))); END $$;
+      'new', jsonb_build_object('state', 'open', 'revision', r.revision + 1)))); END $$;
 
 -- The read access of the bank reads: the pointer at the pinned fence, the
 -- permission on the bank capability, a live company. False when not allowed.

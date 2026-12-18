@@ -505,6 +505,7 @@ test(
                 assert.equal(first.outcome, 'admitted', first.outcome);
                 const second = await deposit(client, [r3], 400);
                 assert.equal(second.outcome, 'admitted', second.outcome);
+                await client.query('SAVEPOINT raw');
                 const raced = await settled(
                   client.query(
                     `INSERT INTO platform.bank_deposit_items (tenant_id,environment_id,company_id,deposit_id,entry_id,line_number,amount)
@@ -760,6 +761,7 @@ test(
                   { statementLine: 1, entryId: depositEntry, lineNumber: 1 },
                 ]);
                 assert.equal(first.outcome, 'admitted', first.outcome);
+                await client.query('SAVEPOINT raw');
                 const twice = await settled(
                   client.query(
                     `INSERT INTO platform.bank_reconciliation_matches (tenant_id,environment_id,company_id,reconciliation_id,
@@ -773,6 +775,7 @@ test(
                   /bank_matches_entry_once/u,
                   `a journal line was matched to two statement lines: ${twice.outcome}`,
                 );
+                await client.query('ROLLBACK TO SAVEPOINT raw');
                 const again = await match(client, id, 2, [
                   { statementLine: 2, entryId: depositEntry, lineNumber: 1 },
                 ]);
@@ -915,8 +918,8 @@ test(
                   periodStart: '2026-05-01',
                   periodEnd: '2026-05-31',
                   lines: [{ date: '2026-05-02', amount: 1, description: '' }],
-                  openingBalance: 3575,
-                  closingBalance: 3576,
+                  openingBalance: 3475,
+                  closingBalance: 3476,
                 });
                 assert.match(second.outcome, /bank_reconciliations_one_open/u);
               });
