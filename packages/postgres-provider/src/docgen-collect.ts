@@ -88,9 +88,11 @@ import { holdBusinessWriteFence } from './write-fence.js';
  *    earned day).
  *
  * The amount is quantity x price, rounded half-even to the cent
- * (`billableCents`); the open-item core posts exactly the line amounts. A
- * price read through a link is the price at the press: changing it later does
- * not hold the invoice (press again to re-read it after withdrawing).
+ * (`billableCents`); the open-item core posts exactly the line amounts.
+ * Every press prices every candidate again: a draft line whose amount moved
+ * (a changed rate row, linked price or linked value a formula reads) is
+ * withdrawn and drafted at the new amount. Issue never re-reads a price: an
+ * issued invoice keeps the amounts of the last press before it.
  */
 type Entity = StorageTargetPayloadV1['entities'][number];
 
@@ -118,6 +120,10 @@ interface Candidate {
   readonly name: string | null;
   readonly cells: Record<string, string | null>;
 }
+
+type LineState = NonNullable<
+  ReturnType<Awaited<ReturnType<typeof suppliedLineStates>>['get']>
+>;
 
 interface SuppliedRow {
   readonly line_id: string;
@@ -175,6 +181,23 @@ export async function executeCollect(
         binding.item.entityId === generation.sourceEntityId,
     );
   if (!isOpenItemIssue(issue) || !issue.item.lines) throw unbound();
+  // RATED-SOURCES-2: every invoice type with lines in the release. A supply
+  // key names no invoice type (a record is billed once across all of them),
+  // so a live row on another type's draft is looked up in THAT type's line
+  // table, never judged by this type's alone.
+  const issues = [
+    issue,
+    ...catalog
+      .flatMap((o) => ('openItem' in o && o.openItem ? [o.openItem] : []))
+      .filter(isOpenItemIssue)
+      .filter(
+        (binding, i, all) =>
+          binding.item.lines !== undefined &&
+          binding.item.entityId !== issue.item.entityId &&
+          all.findIndex((b) => b.item.entityId === binding.item.entityId) ===
+            i,
+      ),
+  ];
   const item = issue.item;
   const invoice = entityOf(item.entityId);
   if (!invoice.legalEntity) throw unbound();
@@ -662,13 +685,52 @@ export async function executeCollect(
       // Every live, not issued row: on this invoice, or on another draft
       // (whose document or line may have been archived since).
       const open = supplied.filter((row) => !row.issued);
-      const states = await suppliedLineStates(
-        client,
-        storage,
-        issue,
-        tenantScope,
-        open.map((row) => row.line_id),
-      );
+      const states = new Map<string, LineState>();
+      /** The invoice type whose line table holds each looked-up line. */
+      const holder = new Map<string, Entity>();
+      for (const binding of issues) {
+        const lineIds = open
+          .map((row) => row.line_id)
+          .filter((id) => !states.has(id));
+        if (!lineIds.length) break;
+        for (const [id, state] of await suppliedLineStates(
+          client,
+          storage,
+          binding,
+          tenantScope,
+          lineIds,
+        )) {
+          states.set(id, state);
+          holder.set(id, entityOf(binding.item.entityId));
+        }
+      }
+      /** "draft invoice “Name”": the document another draft row is on. */
+      const draftNamed = async (row: SuppliedRow): Promise<string> => {
+        const entity = holder.get(row.line_id);
+        const text = entity?.columns.find(
+          (c) => c.fieldContract.fieldKind === 'textFieldType',
+        )?.physicalName;
+        const kind = String(entity?.entityId.split('.').pop() ?? 'invoice')
+          .replace(/^custom_/u, '')
+          .replace(/_/gu, ' ');
+        const named =
+          entity && text
+            ? blank(
+                (
+                  await withModuleRuntimeRole(client, () =>
+                    client.query<{ name: string | null }>(
+                      `SELECT ${identifier(text)}::text AS name FROM ${fulfillmentTable(entity)}
+                        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+                      [...scope, row.item_id],
+                    ),
+                  )
+                ).rows[0]?.name,
+              )
+            : null;
+        return `draft ${kind} “${named ?? row.item_id}”`;
+      };
+      /** Candidates another live draft already holds, named once each. */
+      const held: string[] = [];
       const covered = new Set<string>();
       const withdraw: string[] = [];
       const notes: string[] = [];
@@ -681,17 +743,25 @@ export async function executeCollect(
           continue;
         }
         if (row.item_id !== invoiceId) {
-          // On another invoice: covered while that invoice is a live draft
-          // and the line is live. A draft archived since (or a line archived
-          // by hand) would strand the record as billed forever: its row is
-          // withdrawn and released, and the record is collected here (as
-          // Bill and Generate do with a stale row).
+          // On another invoice, of this type or another: a record belongs to
+          // the first open draft that collected it, so it is covered while
+          // that draft and its line are live. A draft archived since (or a
+          // line archived by hand) would strand the record as billed
+          // forever: its row is withdrawn and released, and the record is
+          // collected here (as Bill and Generate do with a stale row). A
+          // line found in no invoice type's table is never released on a
+          // guess: it stays covered.
           const other = states.get(row.line_id);
+          if (!other) {
+            covered.add(key);
+            if (byKey.has(key))
+              held.push(
+                `${nameOf(byKey.get(key)!)} is already on another invoice.`,
+              );
+            continue;
+          }
           const strand =
-            !other ||
-            other.archived ||
-            other.documentArchived ||
-            !other.documentDraft;
+            other.archived || other.documentArchived || !other.documentDraft;
           if (strand) {
             withdraw.push(row.line_id);
             notes.push(
@@ -699,7 +769,13 @@ export async function executeCollect(
                 ? `Released ${nameOf(byKey.get(key)!)} from an invoice that was archived; it is collected here.`
                 : 'Released a record from an invoice that was archived.',
             );
-          } else covered.add(key);
+          } else {
+            covered.add(key);
+            if (byKey.has(key))
+              held.push(
+                `${nameOf(byKey.get(key)!)} is already on ${await draftNamed(row)}; it stays there.`,
+              );
+          }
           continue;
         }
         const now = states.get(row.line_id);
@@ -794,7 +870,11 @@ export async function executeCollect(
         if (refusals.length) refused(refusals.join(' '));
         if (skipped && skipped === pending.length)
           refused('Every open record comes to 0.00; nothing was billed.');
-        refused('Nothing new to collect for this customer and period.');
+        refused(
+          ['Nothing new to collect for this customer and period.', ...held].join(
+            ' ',
+          ),
+        );
       }
       // The core writes one line set per call: copied cells must agree, so
       // lines of types that copy different fields go in separate calls.
@@ -903,7 +983,7 @@ export async function executeCollect(
         documentId: invoiceId,
         drafted: lines.length,
         withdrawn: withdraw.length,
-        notes: [...notes, ...refusals],
+        notes: [...notes, ...held, ...refusals],
       };
       const metadata = {
         companyId: { classification: 'INTERNAL' as const, value: company },

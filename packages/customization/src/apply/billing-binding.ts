@@ -28,6 +28,7 @@ import {
   type AuthoredBillingPlan,
 } from '../../../canonical-model/src/billing.js';
 import { billingPlanRoles } from '../../../canonical-model/src/billing-role-sources.js';
+import { documentGenerationsOf } from '../../../canonical-model/src/document-generation.js';
 import { BOOKING_USAGE_BINDING } from '../../../canonical-model/src/booking.js';
 import {
   SERVICE_USE_PROTOCOL,
@@ -252,6 +253,17 @@ export function bindRatePlan(
   const before = normalizeApplicationPackage(
     authored,
   ) as VersionedNormalizedApplicationPackage;
+  // RATED-SOURCES-2: one billing path per record type (the compiler refuses
+  // it too, in `collectProblem`); said here so the owner hears it at apply.
+  const collected = documentGenerationsOf(before).find(
+    (g) =>
+      g.target.kind === 'collect' &&
+      g.target.sources.some((src) => src.entityId === patch.billedType),
+  );
+  if (collected)
+    return invalid(
+      `${billedLabel} is collected by ${collected.label} already; bill it one way.`,
+    );
   let document:
     | {
         entityId: string;

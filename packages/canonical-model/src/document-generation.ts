@@ -788,6 +788,15 @@ function billProblem(
   }
   const lines = lineTable(def, source.entityId, bill.lines.relationId);
   if (!lines) return `Choose a line table of ${source.label} to bill.`;
+  // RATED-SOURCES-2: one billing path per record type, in either order of
+  // declaration (`collectProblem` refuses a collect of a billed type).
+  const collected = documentGenerationsOf(def).find(
+    (g) =>
+      g.target.kind === 'collect' &&
+      g.target.sources.some((src) => src.entityId === source.entityId),
+  );
+  if (collected)
+    return `${source.label} is collected by ${collected.label} already; bill it one way.`;
   // A11: a stored amount of the line, in cents at most.
   const amount = fieldOn(lines.entityId, bill.lines.amountFieldId);
   const amountType = amount?.fieldType;

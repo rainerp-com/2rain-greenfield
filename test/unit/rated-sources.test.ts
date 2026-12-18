@@ -16,6 +16,7 @@ import {
   compareDecimal,
   DOCGEN_COLLECT_SURFACE_READER,
   DOCGEN_RATED_SURFACE_READER,
+  documentGenerationProblems,
   documentGenerationsOf,
   lookupReadKey,
   selectBand,
@@ -34,6 +35,7 @@ import {
   collectSubmission,
 } from '../../apps/web/src/customize-collect-form.js';
 import { compileOpenItems } from '../helpers/open-item-fixture.js';
+import { billingDraftsAuthored } from '../helpers/billing-drafts-fixture.js';
 import { billableTypes } from '../helpers/billable-fixture.js';
 import {
   collectRated,
@@ -69,12 +71,13 @@ for (const member of [
   assert.ok(outcome.status === 'applied', JSON.stringify(outcome));
   types = outcome.authored as Json;
 }
-const refusal = (member: Json) => {
-  const outcome = apply(member, types);
+const refusalOn = (member: Json, on: Json) => {
+  const outcome = apply(member, on);
   return outcome.status === 'refused'
     ? `${outcome.code}: ${outcome.message}`
     : outcome.status;
 };
+const refusal = (member: Json) => refusalOn(member, types);
 const sources = ratedSources();
 const withSource = (index: number, patch: Json) =>
   collectRated({
@@ -438,6 +441,200 @@ test('the preview names the rate table, its keys, the band rule and that an issu
     text,
     /“Weight” × the price \[Express per kg of Freight rate\], where \[Express per kg of Freight rate\] is the “Express per kg” of the “Freight rate” row whose “Sheet” is its “Service” and “Zone” is its “Zone”/u,
   );
+});
+
+// --------------------------------------------- one billing path per type
+
+/**
+ * RATED-SOURCES-2 (review: the guard the STOP rests on had no test): a
+ * record type billed by a rate plan or a Bill button is never also a collect
+ * source, in either order. A real bindRatePlan binds Shipment on two logical
+ * date-times; the Bill button bills its line table onto the invoice.
+ */
+const startsAt = 'northstar.app:field.custom_shipment_starts_at';
+const planSteps = (billedType: string = r.shipment) => {
+  const local = billedType.split('custom_')[1]!;
+  const start = `northstar.app:field.custom_${local}_starts_at`;
+  const end = `northstar.app:field.custom_${local}_ends_at`;
+  return [
+    ...[
+      [start, 'Starts at'],
+      [end, 'Ends at'],
+    ].map(([fieldId, label]) => ({
+      kind: 'addDateTimeField',
+      schemaVersion: 'northstar.date-time-field/v1',
+      target: { kind: 'tenantRecordType', recordTypeId: billedType },
+      fieldId,
+      label,
+      required: false,
+      zoneSource: { kind: 'perRecordIana', version: 'v1' },
+    })),
+    {
+      kind: 'addRatePlanVersion',
+      schemaVersion: 'v6',
+      ratePlan: {
+        schemaVersion: 'v6',
+        id: 'hire',
+        version: '1',
+        currency: 'CAD',
+        serviceUnit: 'hire',
+        schedule: { kind: 'onServiceEnd' },
+        slots: [{ kind: 'money', id: 'daily', currency: 'CAD', scale: 2 }],
+        components: [
+          {
+            id: 'time',
+            kind: 'time',
+            base: 'serviceInterval',
+            stage: 'beforeMinimum',
+            taxClassification: 'standard',
+            rates: { day: 'daily' },
+          },
+        ],
+      },
+    },
+    {
+      kind: 'bindRatePlan',
+      schemaVersion: 'v6',
+      plan: { id: 'hire', version: '1' },
+      billedType,
+      roles: {
+        customer: `northstar.app:relation.custom_${local}_client`,
+        currency: f(`${local}_currency`),
+        start,
+        end,
+        zone: 'America/Edmonton',
+      },
+      source: { kind: 'agreedInterval' },
+    },
+  ];
+};
+const shipmentLines = {
+  kind: 'addLineTable',
+  entity: r.shipment,
+  label: 'Lines',
+  fields: [
+    { label: 'Description', type: 'text' },
+    {
+      label: 'Charge',
+      type: 'money',
+      currency: { kind: 'stored', fieldLabel: 'Currency' },
+    },
+    { label: 'Done on', type: 'date' },
+  ],
+};
+const billShipment = {
+  kind: 'declareDocumentGeneration',
+  schemaVersion: 'v6',
+  label: 'Bill shipment',
+  source: r.shipment,
+  gate: { states: [r.state('shipment_done')] },
+  target: {
+    kind: 'bill',
+    document: r.invoice,
+    counterparty: r.shipmentClient,
+    currency: { fieldId: f('shipment_currency') },
+    lines: {
+      kind: 'relation',
+      relation: 'northstar.app:relation.custom_shipment_lines_parent',
+      amount: f('shipment_lines_charge'),
+      role: { roleId: 'northstar.ledger:role.revenue' },
+    },
+    earned: { kind: 'field', fieldId: f('shipment_lines_done_on') },
+  },
+};
+/** Apply members in order; the first refusal's sentence, or the package. */
+const applyAll = (members: readonly unknown[]) => {
+  let on = types;
+  for (const member of members) {
+    const outcome = apply(member as Json, on);
+    if (outcome.status !== 'applied')
+      return outcome.status === 'refused' ? outcome.message : outcome.status;
+    on = outcome.authored as Json;
+  }
+  return on;
+};
+const problems = (authored: Json) =>
+  documentGenerationProblems(normalizeApplicationPackage(authored) as never).map(
+    (p) => p.message,
+  );
+const billedByPlan = 'Shipment is billed by a rate plan already; bill it one way.';
+const collectedAlready =
+  'Shipment is collected by Collect billable already; bill it one way.';
+
+test('a type billed by a rate plan on logical date-times is never a collect source, in either order', () => {
+  // Rate plan first, then collect: the collect is refused.
+  const planned = applyAll(planSteps());
+  assert.ok(typeof planned !== 'string', String(planned));
+  const plan = (planned.billingPlans as Json[]).find((p) => p.id === 'hire')!;
+  assert.equal(
+    (plan.bindings as { agreedInterval: { startFieldId: string } })
+      .agreedInterval.startFieldId,
+    startsAt,
+    'bindRatePlan writes the agreed interval: its start is the logical date-time',
+  );
+  assert.equal(refusalOn(collectRated(), planned), `${code}: ${billedByPlan}`);
+  // Collect first, then the rate plan: bindRatePlan is refused.
+  assert.equal(
+    applyAll([collectRated(), ...planSteps()]),
+    collectedAlready,
+    'bindRatePlan refuses a type a collect button already bills',
+  );
+  // The whole-package check the compiler runs (compiler.ts) refuses both
+  // on one package, whichever was declared first.
+  const collected = applyAll([collectRated(), ...planSteps().slice(0, 3)]);
+  assert.ok(typeof collected !== 'string', String(collected));
+  const both = structuredClone(collected);
+  (both.billingPlans as Json[]).find((p) => p.id === 'hire')!.bindings =
+    plan.bindings;
+  assert.deepEqual(problems(both), [billedByPlan]);
+  // A plan on a type no collect names leaves the collect alone.
+  const elsewhere = applyAll([...planSteps(r.delivery), collectRated()]);
+  assert.ok(typeof elsewhere !== 'string', String(elsewhere));
+  assert.deepEqual(problems(elsewhere), []);
+});
+
+test('a type billed by a rate plan on booking possession is never a collect source, in either order', () => {
+  // A real possession binding (the billing-drafts world): bindRatePlan
+  // writes the agreed interval for booking possession too, and the guard
+  // reads only that; its arrears source is the booking evidence.
+  const possession = (
+    billingDraftsAuthored({ possession: {} }).authored.billingPlans as Json[]
+  ).find((p) => p.bindings)!.bindings as Json;
+  assert.equal(
+    (possession.arrearsSource as { kind: string }).kind,
+    'evidenceQuery',
+  );
+  assert.ok(
+    (possession.agreedInterval as { startFieldId?: string }).startFieldId,
+  );
+  const planned = applyAll(planSteps());
+  assert.ok(typeof planned !== 'string', String(planned));
+  const plan = (planned.billingPlans as Json[]).find((p) => p.id === 'hire')!;
+  plan.bindings = {
+    ...(plan.bindings as Json),
+    arrearsSource: possession.arrearsSource,
+  };
+  assert.equal(refusalOn(collectRated(), planned), `${code}: ${billedByPlan}`);
+  const collected = applyAll([collectRated(), ...planSteps().slice(0, 3)]);
+  assert.ok(typeof collected !== 'string', String(collected));
+  (collected.billingPlans as Json[]).find((p) => p.id === 'hire')!.bindings =
+    plan.bindings;
+  assert.deepEqual(problems(collected), [billedByPlan]);
+});
+
+test('a type a Bill button bills is never a collect source, in either order', () => {
+  const billed = applyAll([shipmentLines, billShipment]);
+  assert.ok(typeof billed !== 'string', String(billed));
+  assert.equal(
+    refusalOn(collectRated(), billed),
+    `${code}: Shipment is billed by Bill shipment already; bill it one way.`,
+  );
+  assert.equal(
+    applyAll([shipmentLines, collectRated(), billShipment]),
+    collectedAlready,
+    'the Bill button refuses a type a collect button already bills',
+  );
+  assert.deepEqual(problems(billed), [], 'the Bill button alone binds');
 });
 
 // ------------------------------------------- one catalog: form and drafter

@@ -23,6 +23,8 @@ export const BILLABLE = {
   deliveryClient: `${NS}relation.custom_delivery_client`,
   field: (local: string) => `${NS}field.custom_${local}`,
   state: (local: string) => `${NS}state.custom_${local}`,
+  progress: `${NS}entity.custom_progress_invoice`,
+  progressClient: `${NS}relation.custom_progress_invoice_client`,
   operation: `${NS}operation.custom_invoice_collect_generate`,
   permission: `${NS}permission.custom_invoice_collect_generate`,
 } as const;
@@ -66,6 +68,107 @@ function billableType(
 }
 
 /**
+ * An invoice type: a receivable with a period, lines (Item, Amount), a
+ * client link and line-chosen posting. RATED-SOURCES-2 builds a second one
+ * ("Progress invoice") to prove two invoice types collecting one record
+ * type never take a record from each other's draft.
+ */
+function invoiceType(label: string, local: string, prefix: string) {
+  const b = BILLABLE;
+  const f = b.field;
+  const entity = `${NS}entity.custom_${local}`;
+  return [
+    {
+      kind: 'addRecordType',
+      label,
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Currency', type: 'currency', required: true },
+        { label: 'Number', type: 'text' },
+        { label: 'Document date', type: 'date' },
+        { label: 'Period from', type: 'date' },
+        { label: 'Period to', type: 'date' },
+        { label: 'Subtotal', type: 'money', currency: stored },
+        { label: 'Total', type: 'money', currency: stored },
+        { label: 'Applied', type: 'money', currency: stored },
+        { label: 'Balance', type: 'money', currency: stored },
+      ],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity,
+      initial: 'Draft',
+      states: [
+        { label: 'Draft' },
+        { label: 'Open' },
+        { label: 'Partially settled' },
+        { label: 'Settled' },
+        { label: 'Void' },
+      ],
+      transitions: [
+        { label: 'Issue', from: 'Draft', to: 'Open' },
+        { label: 'Void', from: 'Open', to: 'Void' },
+      ],
+    },
+    {
+      kind: 'addLineTable',
+      entity,
+      label: 'Lines',
+      fields: [
+        { label: 'Item', type: 'text' },
+        { label: 'Amount', type: 'money', currency: stored },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity,
+      label: 'Client',
+      target: b.client,
+      required: true,
+    },
+    {
+      kind: 'declareOpenItem',
+      entity,
+      direction: 'receivable',
+      side: 'debit',
+      counterparty: `${NS}relation.custom_${local}_client`,
+      currencyField: f(`${local}_currency`),
+      numberField: f(`${local}_number`),
+      documentDateField: f(`${local}_document_date`),
+      subtotalField: f(`${local}_subtotal`),
+      totalField: f(`${local}_total`),
+      appliedField: f(`${local}_applied`),
+      balanceField: f(`${local}_balance`),
+      lines: {
+        relation: `${NS}relation.custom_${local}_lines_parent`,
+        amountField: f(`${local}_lines_amount`),
+      },
+      states: {
+        draft: b.state(`${local}_draft`),
+        open: b.state(`${local}_open`),
+        partiallySettled: b.state(`${local}_partially_settled`),
+        settled: b.state(`${local}_settled`),
+        void: b.state(`${local}_void`),
+      },
+      issue: `${NS}transition.custom_${local}_issue`,
+      void: `${NS}transition.custom_${local}_void`,
+      numbering: { prefix },
+    },
+    {
+      kind: 'declareOpenItemPosting',
+      entity,
+      defaultRoleId: 'northstar.ledger:role.revenue',
+      allowedRoleIds: [
+        'northstar.ledger:role.revenue',
+        'northstar.ledger:role.other_income',
+      ],
+      lineChoosesAccount: true,
+    },
+  ];
+}
+
+/**
  * Two change sets (a change set holds at most 16 members): the client, the
  * part and the invoice with its period and posting; then the three types.
  */
@@ -88,93 +191,7 @@ export function billableTypes() {
         { label: 'Price', type: 'decimal', scale: 2 },
       ],
     },
-    {
-      kind: 'addRecordType',
-      label: 'Invoice',
-      companyOwnership: 'entityOwned',
-      fields: [
-        { label: 'Name', type: 'text', required: true },
-        { label: 'Currency', type: 'currency', required: true },
-        { label: 'Number', type: 'text' },
-        { label: 'Document date', type: 'date' },
-        { label: 'Period from', type: 'date' },
-        { label: 'Period to', type: 'date' },
-        { label: 'Subtotal', type: 'money', currency: stored },
-        { label: 'Total', type: 'money', currency: stored },
-        { label: 'Applied', type: 'money', currency: stored },
-        { label: 'Balance', type: 'money', currency: stored },
-      ],
-    },
-    {
-      kind: 'declareLifecycle',
-      entity: b.invoice,
-      initial: 'Draft',
-      states: [
-        { label: 'Draft' },
-        { label: 'Open' },
-        { label: 'Partially settled' },
-        { label: 'Settled' },
-        { label: 'Void' },
-      ],
-      transitions: [
-        { label: 'Issue', from: 'Draft', to: 'Open' },
-        { label: 'Void', from: 'Open', to: 'Void' },
-      ],
-    },
-    {
-      kind: 'addLineTable',
-      entity: b.invoice,
-      label: 'Lines',
-      fields: [
-        { label: 'Item', type: 'text' },
-        { label: 'Amount', type: 'money', currency: stored },
-      ],
-    },
-    {
-      kind: 'addLink',
-      entity: b.invoice,
-      label: 'Client',
-      target: b.client,
-      required: true,
-    },
-    {
-      kind: 'declareOpenItem',
-      entity: b.invoice,
-      direction: 'receivable',
-      side: 'debit',
-      counterparty: b.invoiceClient,
-      currencyField: f('invoice_currency'),
-      numberField: f('invoice_number'),
-      documentDateField: f('invoice_document_date'),
-      subtotalField: f('invoice_subtotal'),
-      totalField: f('invoice_total'),
-      appliedField: f('invoice_applied'),
-      balanceField: f('invoice_balance'),
-      lines: {
-        relation: b.invoiceLinesParent,
-        amountField: f('invoice_lines_amount'),
-      },
-      states: {
-        draft: b.state('invoice_draft'),
-        open: b.state('invoice_open'),
-        partiallySettled: b.state('invoice_partially_settled'),
-        settled: b.state('invoice_settled'),
-        void: b.state('invoice_void'),
-      },
-      issue: `${NS}transition.custom_invoice_issue`,
-      void: `${NS}transition.custom_invoice_void`,
-      numbering: { prefix: 'IN' },
-    },
-    {
-      kind: 'declareOpenItemPosting',
-      entity: b.invoice,
-      defaultRoleId: 'northstar.ledger:role.revenue',
-      allowedRoleIds: [
-        'northstar.ledger:role.revenue',
-        'northstar.ledger:role.other_income',
-      ],
-      lineChoosesAccount: true,
-    },
+    ...invoiceType('Invoice', 'invoice', 'IN'),
     ...billableType(
       'Time entry',
       b.time,
@@ -276,5 +293,53 @@ export function collectBillable(
       ],
     },
     ...overrides,
+  };
+}
+
+/**
+ * RATED-SOURCES-2: a second invoice type, "Progress invoice", whose own
+ * "Collect billable" button also collects Delivery (one record type billed
+ * by two invoice types: a record is billed once across both).
+ */
+export function progressInvoiceType() {
+  return {
+    kind: 'changeSet',
+    patches: invoiceType('Progress invoice', 'progress_invoice', 'PI'),
+  } as const;
+}
+
+export function collectProgress(): Record<string, unknown> {
+  const b = BILLABLE;
+  const f = b.field;
+  return {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Collect billable',
+    source: b.progress,
+    target: {
+      kind: 'collect',
+      period: {
+        from: f('progress_invoice_period_from'),
+        to: f('progress_invoice_period_to'),
+      },
+      sources: [
+        {
+          entity: b.delivery,
+          counterparty: b.deliveryClient,
+          currency: { fieldId: f('delivery_currency') },
+          states: [b.state('delivery_delivered')],
+          earned: f('delivery_delivered_on'),
+          quantity: { fieldId: f('delivery_qty') },
+          price: { fieldId: f('delivery_rate') },
+          roleId: 'northstar.ledger:role.revenue',
+          copy: [
+            {
+              from: f('delivery_name'),
+              to: f('progress_invoice_lines_item'),
+            },
+          ],
+        },
+      ],
+    },
   };
 }
