@@ -6,8 +6,8 @@
       "name": "worker-skips-cut-verification-resume",
       "claim": "A go-live whose swap committed but whose verification was cut is finished by the deployed worker process (started by `staff services`) with no operator command; readers see it only after verification.",
       "file": "apps/api/src/staff-decisions.ts",
-      "original": "      if (swapped) await resumeVerification(worker.verifier, system, attempt);\n      else await worker.publisher.activateApprovedAttempt(attempt);\n",
-      "replacement": "      await worker.publisher.activateApprovedAttempt(attempt);\n",
+      "original": "      const outcome = swapped\n        ? await resumeVerification(worker.verifier, system, attempt)\n        : await worker.publisher.activateApprovedAttempt(attempt);\n",
+      "replacement": "      const outcome = await worker.publisher.activateApprovedAttempt(attempt);\n",
       "test": {
         "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
         "namePattern": "deployed staff worker process"
