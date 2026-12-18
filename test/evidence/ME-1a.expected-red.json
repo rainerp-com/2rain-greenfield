@@ -96,6 +96,11 @@
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "an untouched form on a USD company moves books start and leaves USD with its source unchanged",
           "expected": "an untouched form changed the stored home currency"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "FX-1: an untouched form on a USD company does not convert its USD entries into CAD",
+          "expected": "ledger.homeCurrencyProvisional"
         }
       ]
     },
