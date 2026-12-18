@@ -234,6 +234,34 @@ export class PostgresReleaseActivationService {
   }
 
   /**
+   * A staff approval can arrive before the storage worker finishes. Consult
+   * the swap's own evidence before asking it to decide an unused attempt.
+   * Existing decisions still go through normal replay, even when the
+   * generation is no longer ready. A false result never authorizes a swap.
+   */
+  async awaitsStorage(
+    context: TrustedRequestContext,
+    command: ActivateReleaseCommand,
+  ): Promise<boolean> {
+    assertTrustedRequestContext(context);
+    const { activationAttemptId } = command;
+    assertAttemptIdentity(activationAttemptId);
+    return this.#transaction(this.pool, context, async (client) => {
+      await setSwapLockTimeout(client);
+      const record = await loadAttemptRecord(
+        client,
+        context,
+        activationAttemptId,
+      );
+      assertExecutionPrincipal(context, record);
+      if (record.transition_plan_digest === null || record.readiness_valid)
+        return false;
+      if (await loadSwapReceipt(client, activationAttemptId)) return false;
+      return (await loadOutcome(client, activationAttemptId)) === null;
+    });
+  }
+
+  /**
    * X12 fix round 2 (ADR-0094 gaps b and c): every activation, whichever
    * caller asks for it (Customize, a rollback, the staff verifier), checks
    * on its own swap transaction, after the live pointer row is locked FOR

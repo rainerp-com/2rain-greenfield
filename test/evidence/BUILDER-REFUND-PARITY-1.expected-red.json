@@ -24,7 +24,7 @@
       "name": "refund-choice-recomputed",
       "file": "packages/customization/src/ai-draft.ts",
       "claim": "Refund choices come only from the provider's readable list, never from caller targets.",
-      "original": "if (!options.definition || !options.refundReadable) return rest;",
+      "original": "if (!options.definition || !options.refundReadable) return withSuppliers;",
       "replacement": "if (!options.definition || !options.refundReadable) return targets;",
       "test": {
         "files": ["test/unit/customer-credit-refund-parity.test.ts"],
