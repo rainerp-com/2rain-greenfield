@@ -25,6 +25,7 @@ import { ZodError } from 'zod';
 import {
   canonicalize,
   COMPILE_REFERENCE_PATH,
+  COMPILE_WORK,
   copyPlainData,
 } from './canonicalize.js';
 import {
@@ -210,6 +211,7 @@ function sameInput(
 function parseNormalizedApplicationPackageJsonUncached(
   input: string | Uint8Array,
 ): VersionedNormalizedApplicationPackage {
+  COMPILE_WORK.normalizedParses += 1;
   const parsed = parseStrictJson(input);
   if (parsed.byteLength > STRUCTURAL_LIMITS_V0.maximumNormalizedBytes) {
     throw new CanonicalModelError([
@@ -328,6 +330,7 @@ function normalizeParsed(
    */
   authoredWithinLimit = false,
 ): NormalizedWithText {
+  COMPILE_WORK.normalizations += 1;
   // Byte lengths only: the UTF-8 length of the canonical text, without
   // materializing its bytes (canonical strings are well-formed).
   if (
@@ -1153,6 +1156,7 @@ function validateNormalizedDerivation(
   normalized: VersionedNormalizedApplicationPackage,
   text: string,
 ): void {
+  COMPILE_WORK.derivationChecks += 1;
   if (COMPILE_REFERENCE_PATH) {
     const renormalized = normalizeApplicationPackage(
       canonicalAuthoredProjection(normalized),

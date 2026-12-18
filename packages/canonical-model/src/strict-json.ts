@@ -10,6 +10,20 @@ export interface StrictJsonResult {
 }
 
 export function parseStrictJson(input: string | Uint8Array): StrictJsonResult {
+  return parseStrictJsonWith(input, !COMPILE_REFERENCE_PATH);
+}
+
+/** Test seam (COMPILE-PERF-3): the strict parser alone, never the fast path. */
+export function parseStrictJsonWithoutFastPath(
+  input: string | Uint8Array,
+): StrictJsonResult {
+  return parseStrictJsonWith(input, false);
+}
+
+function parseStrictJsonWith(
+  input: string | Uint8Array,
+  fast: boolean,
+): StrictJsonResult {
   const bytes =
     typeof input === 'string' ? new TextEncoder().encode(input) : input;
   let text: string;
@@ -33,7 +47,7 @@ export function parseStrictJson(input: string | Uint8Array): StrictJsonResult {
     );
   }
   assertUnicodeScalarString(text, '$');
-  if (!COMPILE_REFERENCE_PATH) {
+  if (fast) {
     const value = parseRegularJson(text);
     if (value !== IRREGULAR) return { byteLength: bytes.byteLength, value };
   }

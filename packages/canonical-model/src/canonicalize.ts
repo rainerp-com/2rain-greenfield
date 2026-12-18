@@ -21,7 +21,30 @@ export const COMPILE_REFERENCE_PATH =
   (globalThis as { process?: { env?: Record<string, string | undefined> } })
     .process?.env?.NORTH_STAR_COMPILE_REFERENCE_PATH === '1';
 
+/**
+ * COMPILE-PERF-3: the work meter. Step counters (never the wall clock) for
+ * the whole-package passes one Customize step pays for: normalizations,
+ * derivation checks, uncached normalized-package parses, compiles, and every
+ * character `canonicalize` prints (a pass over a subtree prints it). The
+ * chain-work budget test (`test/unit/compile-chain-work.test.ts`) reads them,
+ * so a new pass over the package, or a repeated one, fails a counted budget.
+ * Counting is a few additions per pass; nothing reads the meter to decide.
+ */
+export const COMPILE_WORK = {
+  canonicalCharacters: 0,
+  compiles: 0,
+  derivationChecks: 0,
+  normalizations: 0,
+  normalizedParses: 0,
+};
+
 export function canonicalize(value: unknown): string {
+  const text = canonicalText(value);
+  COMPILE_WORK.canonicalCharacters += text.length;
+  return text;
+}
+
+function canonicalText(value: unknown): string {
   if (COMPILE_REFERENCE_PATH) return appendCanonical('', value);
   const sorted = sortedPlainCopy(value);
   return sorted === UNSORTABLE
@@ -35,14 +58,14 @@ export function canonicalize(value: unknown): string {
  * undefined, ordinary arrays without holes or extra properties, and objects
  * whose prototype is `Object.prototype` or null (copied as ordinary objects,
  * own enumerable string keys in enumeration order) -- exactly what the
- * structured clone gives for them. Anything else -- another prototype, a
- * function, a symbol, a bigint, a `__proto__` key, or one object reached
- * twice (a shared or cyclic reference, which the clone keeps shared) --
- * makes it hand the whole value to `structuredClone`, so the result (or the
- * error) is the clone's.
+ * structured clone gives for them. An object reached twice (a shared or a
+ * cyclic reference) gets its one copy both times, as the clone does. Anything
+ * else -- another prototype, a function, a symbol, a bigint, a `__proto__`
+ * key -- makes it hand the whole value to `structuredClone`, so the result
+ * (or the error) is the clone's.
  */
 export function copyPlainData<T>(value: T): T {
-  const seen = new Set<object>();
+  const copies = new Map<object, unknown>();
   const copy = (entry: unknown): unknown => {
     if (entry === null) return entry;
     switch (typeof entry) {
@@ -56,12 +79,12 @@ export function copyPlainData<T>(value: T): T {
       default:
         return UNCOPIED;
     }
-    if (seen.has(entry)) return UNCOPIED;
-    seen.add(entry);
+    if (copies.has(entry)) return copies.get(entry);
     if (Array.isArray(entry)) {
       if (Object.getPrototypeOf(entry) !== Array.prototype) return UNCOPIED;
       const length = entry.length;
       const result = new Array<unknown>(length);
+      copies.set(entry, result);
       for (let index = 0; index < length; index += 1) {
         const item = entry[index] as unknown;
         if (item === undefined && !(index in entry)) return UNCOPIED;
@@ -75,6 +98,7 @@ export function copyPlainData<T>(value: T): T {
     if (prototype !== Object.prototype && prototype !== null) return UNCOPIED;
     const record = entry as Record<string, unknown>;
     const result: Record<string, unknown> = {};
+    copies.set(entry, result);
     const keys = Object.keys(record);
     for (let index = 0; index < keys.length; index += 1) {
       const key = keys[index]!;
@@ -128,6 +152,11 @@ function sortedPlainCopy(value: unknown): unknown {
     default:
       return UNSORTABLE;
   }
+  // COMPILE-PERF-3 (review of COMPILE-PERF-2, item 1): an own `toJSON`,
+  // enumerable or not, is something `JSON.stringify` would call on the value
+  // returned as it is, while the copy (and the builder) never carried it, so
+  // the builder prints such a node.
+  if (Object.hasOwn(value, 'toJSON')) return UNSORTABLE;
   if (Array.isArray(value)) {
     // Only an ordinary array prints itself the way its copy would.
     let copy: unknown[] | undefined =

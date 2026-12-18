@@ -181,6 +181,7 @@ export {
   canonicalizeAndHash,
   canonicalTextAndHash,
   COMPILE_REFERENCE_PATH,
+  COMPILE_WORK,
   type CanonicalizedContent,
 } from './canonicalize.js';
 export {

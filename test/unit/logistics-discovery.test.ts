@@ -34,7 +34,10 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
-import { assertSameAsReferencePath } from '../helpers/compile-step-identity.js';
+import {
+  assertEveryStepSameAsReferencePath,
+  assertSameAsReferencePath,
+} from '../helpers/compile-step-identity.js';
 
 import {
   canonicalize,
@@ -853,5 +856,16 @@ test('a trucking / freight company, built step by step through Customize', async
         startAt: chain.length - 1,
         tip: serializeRelease(tip),
       }),
+  );
+  await t.test(
+    'COMPILE-PERF-3: every step of the whole chain, compiled cold in one isolated request, gives the same bytes on the reference path',
+    async () => {
+      await assertEveryStepSameAsReferencePath({
+        acknowledgement,
+        base,
+        chain,
+        tip: serializeRelease(tip),
+      });
+    },
   );
 });
