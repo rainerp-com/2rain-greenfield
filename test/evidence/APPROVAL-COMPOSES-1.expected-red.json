@@ -136,6 +136,11 @@
           "file": "test/unit/approval-composes.test.ts",
           "name": "defect 1 scenario C: a later change that opens a way around the approval, or takes it off, fails compile",
           "expected": "/lineStock\\\\\\.approval/u\\. Input:\\n\\n'compiled'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 3 item 1: a Resubmit that holds again for a never-approved record goes through the approval gate",
+          "expected": "\\+ undefined\\n- 'lineStock\\.approval'"
         }
       ]
     },
@@ -236,14 +241,24 @@
           "file": "test/unit/approval-composes.test.ts",
           "name": "hold moves run after the approval unless allowed by name",
           "expected": "\\+ 'applied'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "rulings (d) and (a): only a move into a step the record can only go back from releases; a move between two steps that lead on keeps the hold; a Resubmit holds again",
+          "expected": "\\+ 'applied'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 3 item 1: a Resubmit that holds again for a never-approved record goes through the approval gate",
+          "expected": "\\+ 'applied'"
         }
       ]
     },
     {
       "name": "approval-composes-keeps-between-steps",
-      "claim": "A move between two steps that both lead on keeps the hold (ruling d): a state is a release state only when no move out of it leads on, and a move to a state farther from the start leads on. The mutant drops the farther-from-the-start test, so Requested (whose Review can come back to it) becomes a release state and Submit can no longer hold.",
+      "claim": "A move between two steps that both lead on keeps the hold (ruling d): a state is a release state only when no move out of it leads on, and a move to a state farther from the start leads on. The mutant drops the farther-from-the-start test, so Requested (whose Review can come back to it) becomes a release state and Submit can no longer hold. Review round 3: the rule is now dominance (a move leads on when every way from the start to its target passes through its state), not distance; the mutant still drops it.",
       "file": "packages/canonical-model/src/line-stock.ts",
-      "original": "            (far(m.to) > far(st) || !reachable(m.to).has(st)),\n",
+      "original": "            (dominates(st, m.to) || !reachable(m.to).has(st)),\n",
       "replacement": "            (Date.now() < 0 || !reachable(m.to).has(st)),\n",
       "test": {
         "files": ["test/unit/approval-composes.test.ts"]
@@ -252,7 +267,12 @@
         {
           "file": "test/unit/approval-composes.test.ts",
           "name": "rulings (d) and (a): only a move into a step the record can only go back from releases; a move between two steps that lead on keeps the hold; a Resubmit holds again",
-          "expected": "\\+ 'refused'"
+          "expected": "\\+ 'CUSTOMIZE_LINE_STOCK_INVALID: Choose moves of this record type for holding and releasing stock\\."
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 3 item 1: a Resubmit that holds again for a never-approved record goes through the approval gate",
+          "expected": "\\+ 'CUSTOMIZE_LINE_STOCK_INVALID: Choose moves of this record type for holding and releasing stock\\."
         }
       ]
     },
@@ -260,8 +280,8 @@
       "name": "approval-composes-cancel-with-reopen-releases",
       "claim": "Cancel releases whether or not its state has a Reopen (ruling a): a Reopen goes back, so it does not lead on, and the cancelled state stays a release state; the Reopen holds again. The mutant counts every way out as leading on, so only a state with no way out releases and the cancelled state with a Reopen keeps the hold.",
       "file": "packages/canonical-model/src/line-stock.ts",
-      "original": "            (far(m.to) > far(st) || !reachable(m.to).has(st)),\n",
-      "replacement": "            (far(m.to) > far(st) || !reachable(m.to).has(st) || Date.now() > 0),\n",
+      "original": "            (dominates(st, m.to) || !reachable(m.to).has(st)),\n",
+      "replacement": "            (dominates(st, m.to) || !reachable(m.to).has(st) || Date.now() > 0),\n",
       "test": {
         "files": ["test/unit/approval-composes.test.ts"]
       },
@@ -269,12 +289,100 @@
         {
           "file": "test/unit/approval-composes.test.ts",
           "name": "rulings (d) and (a): only a move into a step the record can only go back from releases; a move between two steps that lead on keeps the hold; a Resubmit holds again",
-          "expected": "\\+     'northstar\\.app:state\\.custom_repair_order_rejected',"
+          "expected": "\\+ 'applied'"
         },
         {
           "file": "test/unit/approval-composes.test.ts",
           "name": "ruling (a): Cancel releases whether or not its state has a Reopen, and the Reopen holds again",
           "expected": "-   'northstar\\.app:operation\\.custom_repair_order_action_cancel',"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 3 item 1: a Resubmit that holds again for a never-approved record goes through the approval gate",
+          "expected": "\\+ 'applied'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 3 item 2: Cancel releases even when it can be pressed from the first step and the Reopen lands deeper",
+          "expected": "-   'northstar\\.app:operation\\.custom_repair_order_action_drop',"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "ruling 5: a step whose only way out goes back releases (Pause), and Resume holds again",
+          "expected": "The expression evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "approval-composes-rehold-gate",
+      "claim": "Review round 3 item 1 (ruling 1): a move that holds again (a Resubmit out of a rejected step) goes through the same approval gate as a hold move, at apply and at compile, so nothing is held for a never-approved record unless the owner named the move. The mutant leaves the derived moves out of the gate: apply accepts the lifecycle without the exemption and the card would say nothing is held before the approval.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "      ...lineStockReholdMoves(machine, operations, placeMoves, releaseMoves),\n",
+      "replacement": "      ...[],\n",
+      "test": {
+        "files": ["test/unit/approval-composes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "rulings (d) and (a): only a move into a step the record can only go back from releases; a move between two steps that lead on keeps the hold; a Resubmit holds again",
+          "expected": "\\+ 'applied'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 3 item 1: a Resubmit that holds again for a never-approved record goes through the approval gate",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    },
+    {
+      "name": "approval-composes-release-by-dominance",
+      "claim": "Review round 3 item 2 (ruling 2): Cancel releases whatever step it can be pressed from and wherever its Reopen lands. The mutant puts back the shortest-distance rule: a Cancelled step one move from the start whose Reopen lands two moves deep is no release step, and a cancelled record keeps its stock.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "  const dominates = (st: string, to: string) => {\n    if (to === st) return false;\n    const seen = new Set<string>([initial]);\n    const queue = [initial];\n    while (queue.length) {\n      const from = queue.shift()!;\n      for (const t of transitions)\n        if (t.from === from && t.to !== st && !seen.has(t.to)) {\n          seen.add(t.to);\n          queue.push(t.to);\n        }\n    }\n    return !seen.has(to);\n  };\n",
+      "replacement": "  const dominates = (st: string, to: string) => {\n    const depth = new Map<string, number>([[initial, 0]]);\n    const queue = [initial];\n    while (queue.length) {\n      const from = queue.shift()!;\n      for (const t of transitions) {\n        if (t.from !== from || depth.has(t.to)) continue;\n        depth.set(t.to, depth.get(from)! + 1);\n        queue.push(t.to);\n      }\n    }\n    return (depth.get(to) ?? Infinity) > (depth.get(st) ?? Infinity);\n  };\n",
+      "test": {
+        "files": ["test/unit/approval-composes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 3 item 2: Cancel releases even when it can be pressed from the first step and the Reopen lands deeper",
+          "expected": "-   'northstar\\.app:operation\\.custom_repair_order_action_drop',"
+        }
+      ]
+    },
+    {
+      "name": "approval-composes-decline-scoped",
+      "claim": "Ruling 3: a declined approval releases only the hold of a record at a step before its approval. The mutant drops the step check: a record past its first approval loses its hold when a later approval is declined.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "    if (!(binding.host.hold.waitingStates ?? []).includes(at)) continue;\n",
+      "replacement": "    if (!(binding.host.hold.waitingStates ?? []).includes(at) && Date.now() < 0) continue;\n",
+      "test": {
+        "files": ["test/postgres/approval-composes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "ruling 3: a declined approval past the first approval keeps the hold",
+          "expected": "- \\[\\n-   '1'\\n- \\]"
+        }
+      ]
+    },
+    {
+      "name": "approval-composes-approved-holds-again",
+      "claim": "Ruling 3: a record whose hold a declined approval released is held again by the approved move when it is approved later. The mutant leaves approved moves out of the moves that hold again: the re-approved record reaches its take step holding nothing.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "            (release.has(m.from) || (m.approval && holding.has(m.from))) &&\n",
+      "replacement": "            (release.has(m.from) || (Date.now() < 0 && m.approval && holding.has(m.from))) &&\n",
+      "test": {
+        "files": ["test/postgres/approval-composes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "ruling (c): a declined approval releases the hold placed before it, in the decision itself",
+          "expected": "- \\[\\n-   '2'\\n- \\]"
         }
       ]
     }
