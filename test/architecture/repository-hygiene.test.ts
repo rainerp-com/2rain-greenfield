@@ -132,6 +132,7 @@ const suiteDefinitions = [
       'test/unit/line-fill-member.test.ts',
       'test/unit/line-fill.test.ts',
       'test/unit/line-logical-field.test.ts',
+      'test/unit/line-pricing.test.ts',
       'test/unit/line-rows.test.ts',
       'test/unit/line-stock-customize.test.ts',
       'test/unit/line-totals.test.ts',
