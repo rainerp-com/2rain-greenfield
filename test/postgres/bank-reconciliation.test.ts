@@ -427,6 +427,7 @@ test(
           const reconciler = await principalWith([RECONCILE]);
           const unreconciler = await principalWith([UNRECONCILE]);
           const nobody = await principalWith([]);
+          const voider = await principalWith([DEPOSIT]);
           const bOnly = await principalWith([DEPOSIT, RECONCILE], b.id);
           const r1 = await receipt(a, '2026-03-02', 1000);
           const r2 = await receipt(a, '2026-03-03', 2500);
@@ -617,6 +618,144 @@ test(
             },
           );
 
+          /** The open-item void of a receipt: the writer's mirror with reason openItem.void. */
+          const voidReceipt = async (
+            client: PoolClient,
+            receiptLine: { entryId: string },
+            day: string,
+          ) => {
+            const source = (
+              await client.query<{ type: string; record: string }>(
+                'SELECT source_type_id AS type, record_id::text AS record FROM platform.ledger_entries WHERE entry_id=$1',
+                [receiptLine.entryId],
+              )
+            ).rows[0]!;
+            await client.query(
+              "SELECT set_config('north_star.ledger_entry_written','',true)",
+            );
+            await client.query('SAVEPOINT receipt_void');
+            const outcome = await settled(
+              client.query(
+                'SELECT north_star_internal.ledger_write_entry($1,$2,$3,$4,$5,NULL,$6,$7)',
+                [
+                  (await pointer()).release,
+                  a.id,
+                  'posting',
+                  JSON.stringify({ civil: day }),
+                  'CAD',
+                  JSON.stringify({
+                    sourceTypeId: source.type,
+                    recordId: source.record,
+                    sourceHeaderRevision: 1,
+                    sourceLineSetVersion: 1,
+                    ruleId: 'test.receipt',
+                    ruleVersion: 1,
+                    reasonCode: 'openItem.void',
+                  }),
+                  receiptLine.entryId,
+                ],
+              ),
+            );
+            await client.query(
+              outcome.outcome === 'admitted'
+                ? 'RELEASE SAVEPOINT receipt_void'
+                : 'ROLLBACK TO SAVEPOINT receipt_void',
+            );
+            return outcome.outcome;
+          };
+
+          await t.test(
+            'a deposited receipt cannot be voided until its deposit is voided',
+            async () => {
+              await flow(async (client) => {
+                const made = await deposit(client, [r1, r2], 3500);
+                assert.equal(made.outcome, 'admitted', made.outcome);
+                const voided = await voidReceipt(client, r1, '2026-03-06');
+                assert.match(
+                  voided,
+                  /bank\.receiptDeposited/u,
+                  `a deposited receipt was voided: ${voided}`,
+                );
+                const undone = await applyIn(client, depositor, 'void', a.id, {
+                  depositId: made.result.changes[0].new.depositId,
+                  date: '2026-03-06',
+                  reason: 'Receipt bounced',
+                });
+                assert.equal(undone.outcome, 'admitted', undone.outcome);
+                assert.equal(
+                  await voidReceipt(client, r1, '2026-03-07'),
+                  'admitted',
+                );
+                // A voided receipt is no longer one a deposit can take.
+                const again = await deposit(client, [r1], 1000);
+                assert.match(again.outcome, /bank\.notUndepositedReceipt/u);
+              });
+            },
+          );
+
+          await t.test(
+            'deposit and void dates follow the money; the voider is kept; the deposit permission is its own',
+            async () => {
+              await flow(async (client) => {
+                const byReconciler = await deposit(
+                  client,
+                  [r1],
+                  1000,
+                  {},
+                  reconciler,
+                );
+                assert.match(
+                  byReconciler.outcome,
+                  /ledger\.unavailable/u,
+                  `a principal without bank_deposit deposited: ${byReconciler.outcome}`,
+                );
+                const early = await deposit(client, [r1, r3], 1400, {
+                  date: '2026-03-03',
+                });
+                assert.match(
+                  early.outcome,
+                  /bank\.depositBeforeReceipt: 2026-03-04/u,
+                  `a deposit dated before its receipt was admitted: ${early.outcome}`,
+                );
+                const made = await deposit(client, [r1], 1000);
+                assert.equal(made.outcome, 'admitted', made.outcome);
+                const id = made.result.changes[0].new.depositId;
+                const backdated = await applyIn(client, voider, 'void', a.id, {
+                  depositId: id,
+                  date: '2026-03-04',
+                  reason: 'Wrong account',
+                });
+                assert.match(
+                  backdated.outcome,
+                  /bank\.voidBeforeDeposit/u,
+                  `a void dated before its deposit was admitted: ${backdated.outcome}`,
+                );
+                const voided = await applyIn(client, voider, 'void', a.id, {
+                  depositId: id,
+                  date: '2026-03-05',
+                  reason: 'Wrong account',
+                });
+                assert.equal(voided.outcome, 'admitted', voided.outcome);
+                const row = (
+                  await client.query<{ by: string; at: boolean }>(
+                    'SELECT void_principal_id::text AS by, voided_at IS NOT NULL AS at FROM platform.bank_deposits WHERE deposit_id=$1',
+                    [id],
+                  )
+                ).rows[0]!;
+                assert.equal(
+                  row.by,
+                  voider,
+                  `the voider was not stored: ${row.by}`,
+                );
+                assert.equal(row.at, true);
+                const reused = await deposit(client, [r2], 2500, {
+                  depositId: id,
+                });
+                assert.match(reused.outcome, /bank\.depositExists/u);
+              });
+            },
+          );
+
           // Reconciliation fixtures on company A's bank account: a deposit of
           // 3500 (posted in each flow), a fee of 25 posted by a manual journal
           // (Dr bank fees, Cr bank), and the statement for March.
@@ -763,7 +902,11 @@ test(
                     reason: 'mistake',
                   },
                 );
-                assert.match(voidLocked.outcome, /bank\.depositReconciled/u);
+                assert.match(
+                  voidLocked.outcome,
+                  /bank\.depositReconciled/u,
+                  `a matched deposit was voided: ${voidLocked.outcome}`,
+                );
                 const events = await client.query<{ action: string }>(
                   'SELECT action FROM platform.bank_reconciliation_events WHERE reconciliation_id=$1 ORDER BY event_number',
                   [id],
@@ -789,6 +932,7 @@ test(
                 assert.match(
                   offByOne.outcome,
                   /bank\.statementDoesNotAddUp: 1/u,
+                  `a statement that does not add up was started: ${offByOne.outcome}`,
                 );
                 // The statement adds up and every line is matched, but the
                 // books hold one more bank payment of 1.00 (a cheque written
@@ -820,10 +964,6 @@ test(
                 assert.equal(started.outcome, 'admitted', started.outcome);
                 const id = started.result.changes[0].new.reconciliationId;
                 const depositEntry = made.result.changes[0].new.entryId;
-                assert.equal(
-                  (await review(client, id)).figures.difference,
-                  100,
-                );
                 const matched = await match(client, id, 1, [
                   { statementLine: 1, entryId: depositEntry, lineNumber: 1 },
                   { statementLine: 2, entryId: fee, lineNumber: 2 },
@@ -834,6 +974,11 @@ test(
                   done.outcome,
                   /bank\.differenceNotZero: 100/u,
                   `a reconciliation completed with a difference: ${done.outcome}`,
+                );
+                const figures = (await review(client, id)).figures;
+                assert.deepEqual(
+                  [figures.difference, figures.book, figures.outstanding],
+                  [100, 3375, -100],
                 );
               });
             },
@@ -1024,6 +1169,94 @@ test(
                   closingBalance: 3476,
                 });
                 assert.match(second.outcome, /bank\.reconciliationOpen/u);
+              });
+            },
+          );
+
+          await t.test(
+            "a voided deposit's entries are not matched (the match shares the deposit's lock)",
+            async () => {
+              await flow(async (client) => {
+                const { id, depositEntry } = await ready(client);
+                const depositId = (
+                  await client.query<{ id: string }>(
+                    'SELECT deposit_id::text AS id FROM platform.bank_deposits WHERE entry_id=$1',
+                    [depositEntry],
+                  )
+                ).rows[0]!.id;
+                const voided = await applyIn(client, depositor, 'void', a.id, {
+                  depositId,
+                  date: '2026-03-06',
+                  reason: 'Slip lost',
+                });
+                assert.equal(voided.outcome, 'admitted', voided.outcome);
+                const matched = await match(client, id, 1, [
+                  { statementLine: 1, entryId: depositEntry, lineNumber: 1 },
+                ]);
+                assert.match(
+                  matched.outcome,
+                  /bank\.depositVoided/u,
+                  `a voided deposit's entry was matched: ${matched.outcome}`,
+                );
+              });
+            },
+          );
+
+          await t.test(
+            'an unfinished reconciliation is discarded with a reason; its matches are released',
+            async () => {
+              await flow(async (client) => {
+                const { id, depositEntry } = await ready(client);
+                const matched = await match(client, id, 1, [
+                  { statementLine: 1, entryId: depositEntry, lineNumber: 1 },
+                ]);
+                assert.equal(matched.outcome, 'admitted', matched.outcome);
+                const byNobody = await applyIn(
+                  client,
+                  nobody,
+                  'discard',
+                  a.id,
+                  {
+                    reconciliationId: id,
+                    reconciliationRevision: 2,
+                    reason: 'Wrong file',
+                  },
+                );
+                assert.match(byNobody.outcome, /ledger\.unavailable/u);
+                const discarded = await applyIn(
+                  client,
+                  reconciler,
+                  'discard',
+                  a.id,
+                  {
+                    reconciliationId: id,
+                    reconciliationRevision: 2,
+                    reason: 'Wrong file',
+                  },
+                );
+                assert.equal(discarded.outcome, 'admitted', discarded.outcome);
+                const live = await client.query<{ n: number }>(
+                  'SELECT count(*)::int AS n FROM platform.bank_reconciliation_matches WHERE reconciliation_id=$1 AND live',
+                  [id],
+                );
+                assert.equal(live.rows[0]!.n, 0);
+                const after = await match(client, id, 3, [
+                  { statementLine: 1, entryId: depositEntry, lineNumber: 1 },
+                ]);
+                assert.match(after.outcome, /bank\.reconciliationLocked/u);
+                const next = await statement(client);
+                assert.equal(next.outcome, 'admitted', next.outcome);
+                const events = await client.query<{
+                  action: string;
+                  reason: string | null;
+                }>(
+                  'SELECT action, reason FROM platform.bank_reconciliation_events WHERE reconciliation_id=$1 ORDER BY event_number',
+                  [id],
+                );
+                assert.deepEqual(events.rows.at(-1), {
+                  action: 'discard',
+                  reason: 'Wrong file',
+                });
               });
             },
           );
