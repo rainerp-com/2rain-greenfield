@@ -1773,6 +1773,68 @@ function matchesPostedChange(
   return !!pinned && isDeepStrictEqual(pinned, patch);
 }
 
+/**
+ * BUILDER-SUPPLIER-REOPEN-CHOICE-1: the editable terms of a saved supplier
+ * expense settlement, or `undefined`. Terms are returned only when
+ * `draftSupplierSettlement` rebuilds the whole persisted change from them
+ * exactly, posting pins included; this is the supplier replay of
+ * `matchesLinkedDocument`. Nothing else in the saved change is trusted.
+ */
+export function savedSupplierSettlement(
+  authored: unknown,
+  patch: unknown,
+): ({ readonly label: string } & StaffPayableChoice) | undefined {
+  const parsed = parseCustomizationPatch(patch);
+  if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
+    return undefined;
+  return supplierTermsFromChange(authored, patch, parsed.patch);
+}
+
+// The review matcher has already parsed the change. Compare the new recording
+// against the original saved object in both paths, never the parsed projection.
+function supplierTermsFromChange(
+  authored: unknown,
+  patch: unknown,
+  change: Extract<CustomizationPatch, { kind: 'changeSet' }>,
+) {
+  const [header, link, lines, ...rest] = change.patches;
+  if (
+    header?.kind !== 'addRecordType' ||
+    link?.kind !== 'declareLifecycle' ||
+    lines?.kind !== 'addLineTable'
+  )
+    return undefined;
+  const [supplier, bill, , payment, , , credit, , allocation] = rest;
+  if (
+    supplier?.kind !== 'addLink' ||
+    bill?.kind !== 'declareOpenItem' ||
+    payment?.kind !== 'addRecordType' ||
+    credit?.kind !== 'declareOpenItem' ||
+    allocation?.kind !== 'addRecordType'
+  )
+    return undefined;
+  const choice: StaffPayableChoice = {
+    target: supplier.target,
+    prefix: bill.numbering.prefix,
+    paymentLabel: payment.label,
+    paymentPrefix: credit.numbering.prefix,
+    applicationLabel: allocation.label,
+  };
+  const expected = parseCustomizationPatch(
+    draftSupplierSettlement(authored, header.label, choice),
+  );
+  if (
+    expected.status !== 'parsed' ||
+    !matchesPostedChange(
+      authored,
+      preparePatchForRecording(expected.patch),
+      patch,
+    )
+  )
+    return undefined;
+  return { label: header.label, ...choice };
+}
+
 /** Reconstruct from the few choices the signed-in Builder allows and compare
  * the whole persisted change, including the generated ids and fixed fields. */
 export function matchesLinkedDocument(
@@ -1846,31 +1908,8 @@ export function matchesLinkedDocument(
         );
       }
       // Expense settlements also include the payment and allocation.
-      const [supplier, bill, , payment, , , credit, , allocation] = rest;
-      if (
-        supplier?.kind !== 'addLink' ||
-        bill?.kind !== 'declareOpenItem' ||
-        payment?.kind !== 'addRecordType' ||
-        credit?.kind !== 'declareOpenItem' ||
-        allocation?.kind !== 'addRecordType'
-      )
-        return false;
-      const expected = parseCustomizationPatch(
-        draftSupplierSettlement(authored, header.label, {
-          target: supplier.target,
-          prefix: bill.numbering.prefix,
-          paymentLabel: payment.label,
-          paymentPrefix: credit.numbering.prefix,
-          applicationLabel: allocation.label,
-        }),
-      );
       return (
-        expected.status === 'parsed' &&
-        matchesPostedChange(
-          authored,
-          preparePatchForRecording(expected.patch),
-          patch,
-        )
+        supplierTermsFromChange(authored, patch, parsed.patch) !== undefined
       );
     }
     const [item, , application, , invoice] = rest;
