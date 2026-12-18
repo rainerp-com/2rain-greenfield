@@ -39,6 +39,7 @@ test('a signed-in owner publishes an expense bill and payment with separate sett
       );
       const opened = await visit(builder);
       assert.equal(opened.status, 200);
+      assert.doesNotMatch(opened.html, /Saved supplier bills and payments/u);
       assert.match(
         opened.html,
         /name="previewPayableTarget"/u,
@@ -74,7 +75,65 @@ test('a signed-in owner publishes an expense bill and payment with separate sett
       const token = field(saved.html, 'previewReview');
       form.set('previewReview', token);
       await changedTerms();
-      const sent = await visit(builder, form);
+      // Open the Builder again through the other request. Read the values
+      // from the returned controls, not the preview we already hold.
+      const reopened = await visit(builder);
+      assert.equal(reopened.status, 200);
+      const section = reopened.html.match(
+        /<summary>Saved supplier bills and payments<\/summary>([\s\S]*?)<\/details>/u,
+      )?.[1];
+      assert.ok(section, 'reopen: no saved supplier form');
+      assert.doesNotMatch(section, /previewSave|previewReview/u);
+      assert.ok(!section.includes(token.split('.')[0]!));
+      const filled = new URLSearchParams({
+        _csrf: csrf(handle),
+        previewBase: field(section, 'previewBase'),
+      });
+      for (const key of [
+        'previewPayableTarget',
+        'previewLabel',
+        'previewBillPrefix',
+        'previewPayment',
+        'previewPaymentPrefix',
+        'previewAllocation',
+      ]) {
+        const value: string | undefined =
+          key === 'previewPayableTarget'
+            ? section.match(/<option value="([^"]+)" selected>/u)?.[1]
+            : section.match(
+                new RegExp('name="' + key + '"[^>]*value="([^"]*)"', 'u'),
+              )?.[1];
+        assert.ok(value, 'reopen: missing ' + key);
+        assert.equal(form.get(key), value);
+        filled.set(key, value);
+      }
+      const edited = new URLSearchParams(filled);
+      edited.set('previewPaymentPrefix', 'EDIT');
+      const editedPage = await visit(builder, edited);
+      assert.equal(editedPage.status, 200);
+      assert.match(
+        editedPage.html,
+        /name="previewPaymentPrefix" value="EDIT"/u,
+      );
+      assert.doesNotMatch(
+        editedPage.html,
+        /Saved supplier bills and payments/u,
+      );
+      const repeated = await visit(builder, filled);
+      assert.equal(repeated.status, 200);
+      filled.set('previewSave', field(repeated.html, 'previewSave'));
+      const reused = await visit(builder, filled);
+      assert.equal(reused.status, 200);
+      const fresh = field(reused.html, 'previewReview');
+      assert.equal(
+        fresh.split('.')[0],
+        token.split('.')[0],
+        'reopening created another draft',
+      );
+      filled.delete('previewSave');
+      filled.set('previewReview', fresh);
+      assert.equal((await active()).release, before.release);
+      const sent = await visit(builder, filled);
       assert.equal(sent.status, 200, 'expected a submitted payable');
       assert.match(sent.html, /Sent for review/u);
       assert.equal((await active()).release, before.release);
