@@ -4811,14 +4811,14 @@ async function rederiveAfterLogicBlocks(
     classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),
   };
   if (!derived.length || !setFieldIds.length) return unchanged;
-  const values: Record<string, ImmutableJsonValue> = {
+  const image: Record<string, ImmutableJsonValue> = {
     ...(prior?.values ?? {}),
     ...input.patch,
   };
   const headerReads = derivedHeaderReads(derived);
   if (headerReads.size)
     Object.assign(
-      values,
+      image,
       await readHeaderOperands(
         client,
         storage,
@@ -4837,7 +4837,7 @@ async function rederiveAfterLogicBlocks(
     if (!derivedOperandsChanged(field, changed)) continue;
     let outcome: ReturnType<typeof evaluateDerivedField>;
     try {
-      outcome = evaluateDerivedField(field, values);
+      outcome = evaluateDerivedField(field, image);
     } catch {
       throw failure(
         'MODULE_FIELD_VALUE_INVALID',
@@ -4849,9 +4849,9 @@ async function rederiveAfterLogicBlocks(
     if (outcome.kind === 'zoneMismatch') zoneMismatch ??= field.fieldId;
     const value =
       outcome.kind === 'value' ? (outcome.value as ImmutableJsonValue) : null;
-    if (!sameDerivedValue(field, values[field.fieldId] ?? null, value))
+    if (!sameDerivedValue(field, image[field.fieldId] ?? null, value))
       changed.add(field.fieldId);
-    values[field.fieldId] = value;
+    image[field.fieldId] = value;
     if (
       prior &&
       sameDerivedValue(field, prior.values[field.fieldId] ?? null, value)
