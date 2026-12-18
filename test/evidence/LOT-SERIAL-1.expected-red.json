@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "packet": "LOT-SERIAL-1",
+  "entries": [
+    {
+      "name": "tracked-item-without-number",
+      "claim": "A tracked item's movement without a tracking number would post as untracked stock of a tracked item: stock nobody can issue by lot and a recall that misses it. The kernel refuses it under the item lock (INVENTORY_TRACKING_NUMBER_REQUIRED); deleting the refusal lets the missing-number post commit.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "  if (movement.trackingNumber === null)\n    throw postingError(\n      'INVENTORY_TRACKING_NUMBER_REQUIRED',",
+      "replacement": "  if (movement.trackingNumber === '\\u0000never')\n    throw postingError(\n      'INVENTORY_TRACKING_NUMBER_REQUIRED',",
+      "test": {
+        "files": [
+          "test/postgres/stock-tracking.test.ts"
+        ],
+        "namePattern": "refuses a missing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1: the kernel keeps stock per tracking number and refuses a missing, wrong or duplicated one",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "untracked-item-with-number",
+      "claim": "A tracking number on an untracked item would split its stock into identities its own documents cannot see. The kernel refuses it (INVENTORY_TRACKING_NUMBER_NOT_TRACKED); deleting the refusal lets it commit.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "  if (mode === 'none') {\n    if (movement.trackingNumber !== null)",
+      "replacement": "  if (mode === 'none') {\n    if (movement.trackingNumber === '\\u0000never')",
+      "test": {
+        "files": [
+          "test/postgres/stock-tracking.test.ts"
+        ],
+        "namePattern": "refuses a missing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1: the kernel keeps stock per tracking number and refuses a missing, wrong or duplicated one",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "negative-check-ignores-tracking",
+      "claim": "Issuing a lot that is not at the place (or more than the lot holds) would commit while the item as a whole has enough: a wrong quantity per lot. The per-identity projection includes the tracking number; projecting per (company, item, place) only lets L-99 leave with 15 of other lots on hand.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      const member = movement.trackingNumber ?? null;\n      const balance = (projected.get(member) ?? 0n) + movement.quantityScaled;",
+      "replacement": "      const member = null as string | null;\n      const balance = (projected.get(member) ?? 0n) + movement.quantityScaled;",
+      "test": {
+        "files": [
+          "test/postgres/stock-tracking.test.ts"
+        ],
+        "namePattern": "refuses a missing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1: the kernel keeps stock per tracking number and refuses a missing, wrong or duplicated one",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "serial-received-twice",
+      "claim": "A unit-tracked number received twice (here, or at a second place while still on hand at the first) would show one serial as two units. The company-wide running projection refuses on-hand above one; removing the bound lets the duplicate commit.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      if (onHand <= SCALED_ONE) continue;",
+      "replacement": "      continue;",
+      "test": {
+        "files": [
+          "test/postgres/stock-tracking.test.ts"
+        ],
+        "namePattern": "refuses a missing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1: the kernel keeps stock per tracking number and refuses a missing, wrong or duplicated one",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "serial-line-moves-more-than-one",
+      "claim": "A unit-tracked line moving 2 under one serial would post two units under one number. The kernel refuses (INVENTORY_TRACKING_UNIT_QUANTITY); deleting the refusal lets it commit.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "  if (mode === 'unit' && absolute(movement.quantityScaled) !== SCALED_ONE)",
+      "replacement": "  if (mode === 'unit' && absolute(movement.quantityScaled) === 0n)",
+      "test": {
+        "files": [
+          "test/postgres/stock-tracking.test.ts"
+        ],
+        "namePattern": "refuses a missing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1: the kernel keeps stock per tracking number and refuses a missing, wrong or duplicated one",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "tracked-movement-stamped-v1",
+      "claim": "A movement carrying a tracking number stamped v1 would hide the era boundary ADR-0016 exists to declare: the stamp is how history says which member set a movement was posted under. Stamping by the command's version instead of the member's presence commits v1 rows with numbers; the read-back accepts them because it compares against the plan, and the stamps the test reads from PostgreSQL differ.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "    stockDimensionSetVersion:\n      trackingNumberOf(line) === null ? command.stockDimensionSetVersion : 'v2',",
+      "replacement": "    stockDimensionSetVersion: command.stockDimensionSetVersion,",
+      "test": {
+        "files": [
+          "test/postgres/stock-tracking.test.ts"
+        ],
+        "namePattern": "refuses a missing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1: the kernel keeps stock per tracking number and refuses a missing, wrong or duplicated one",
+          "expected": "v1"
+        }
+      ]
+    }
+  ]
+}
