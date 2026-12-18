@@ -687,12 +687,12 @@ test(
                 )
               ).rows[0]!.day;
               const undo = await run(owner, today);
-              assert.equal(undo.outcome, 'admitted');
               assert.deepEqual(
                 undo.reviewed.rows.map((r) => [r.period, r.effect]),
                 [[1, -1]],
-                'the run did not only undo the recognized period of the voided invoice',
+                'revenue of the voided invoice was due for recognition after the void',
               );
+              assert.equal(undo.outcome, 'admitted');
               const after = await balances(owner);
               assert.deepEqual(
                 [

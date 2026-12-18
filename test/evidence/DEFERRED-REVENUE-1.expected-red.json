@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "packet": "DEFERRED-REVENUE-1",
+  "entries": [
+    {
+      "name": "revrec-recognized-twice",
+      "claim": "A line-period is recognized at most once while it stands: a row's postings are numbered without a gap and alternate +1/-1 from zero. Without the row order, a second run (or any second posting) recognizes a standing period again.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "  IF NEW.sequence <> prior + 1 OR NOT ((state = 0 AND NEW.effect = 1) OR (state = 1 AND NEW.effect = -1)) THEN\n",
+      "replacement": "  IF false AND (NEW.sequence <> prior + 1 OR NOT ((state = 0 AND NEW.effect = 1) OR (state = 1 AND NEW.effect = -1))) THEN\n",
+      "test": {
+        "files": ["test/postgres/ledger-recognition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a line-period stands recognized at most once in storage",
+          "expected": "a standing line-period was recognized a second time: admitted"
+        }
+      ]
+    },
+    {
+      "name": "revrec-total-differs",
+      "claim": "Recognized shares sum exactly to the line: the amount through period k is round_half_even(amount*k/n), so the last period absorbs the remainder. With an equal share per period and no remainder, 100.00 over 3 months recognizes 99.99; the issue plan refuses it and the SQL schedule no longer matches the TypeScript one.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "      'amount', (north_star_internal.ledger_round_half_even(amount::numeric * k, periods)\n        - north_star_internal.ledger_round_half_even(amount::numeric * (k - 1), periods))::bigint::text) ORDER BY k)\n",
+      "replacement": "      'amount', north_star_internal.ledger_round_half_even(amount::numeric, periods)::bigint::text) ORDER BY k)\n",
+      "test": {
+        "files": ["test/postgres/ledger-recognition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "issue defers the dated lines and freezes their exact schedule",
+          "expected": "recognition\\.totalMismatch"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "each period is recognized once, and a second confirmation finds nothing due",
+          "expected": "recognition\\.totalMismatch"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "the SQL schedule is the TypeScript schedule, and an incomplete line refuses",
+          "expected": "schedule differs for"
+        }
+      ]
+    },
+    {
+      "name": "revrec-after-void",
+      "claim": "A voided invoice is never recognized again; its recognized periods are undone. Without the void exclusion its remaining periods are due for recognition after the void.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "  FROM candidates r WHERE r.state = 0 AND NOT r.voided AND r.accounting_date <= day AND r.amount_minor > 0\n",
+      "replacement": "  FROM candidates r WHERE r.state = 0 AND r.accounting_date <= day AND r.amount_minor > 0\n",
+      "test": {
+        "files": ["test/postgres/ledger-recognition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a void stops recognition and undoes the revenue already recognized",
+          "expected": "revenue of the voided invoice was due for recognition after the void"
+        }
+      ]
+    },
+    {
+      "name": "revrec-closed-period",
+      "claim": "A recognition run never posts into closed books: the one ledger writer refuses an entry dated on or before closed-through, and the run adds no path around it. Without the writer's check a run dated in a closed month commits.",
+      "file": "db/migrations/0155_open_item_carry_in.sql",
+      "original": "  IF period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;\n",
+      "replacement": "  IF false AND period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;\n",
+      "test": {
+        "files": ["test/postgres/ledger-recognition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "recognition into closed books is refused, and the month is caught up later",
+          "expected": "a run posted into closed books"
+        }
+      ]
+    }
+  ]
+}
