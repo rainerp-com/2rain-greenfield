@@ -685,6 +685,17 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
       ),
     })),
   },
+  // RESOURCE-ALLOCATION-1 (review fix): the screen's resource-plan form drafts
+  // through draftResourcePlanChange, which builds on draftResourceBlock, the
+  // function the drafter calls; the plan bytes are compared in
+  // test/unit/resource-allocation.test.ts, not here (batch 245).
+  'screen declareResourceBlock': {
+    kind: 'declareResourceBlock',
+    status: {
+      unmeasured:
+        'the screen wraps draftResourceBlock in draftResourcePlanChange; the drafter calls draftResourceBlock directly',
+    },
+  },
   'screen declareDocumentGeneration · create': {
     kind: 'declareDocumentGeneration',
     status: measured(async () => {
@@ -919,7 +930,6 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
  * so the matrix has no builder variation for them.
  */
 const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
-  'declareResourceBlock',
   'declareResourceEligibility',
   'declareBookingClass',
   'declareBookableResource',
@@ -935,6 +945,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareBookingSet',
   'declareOpenItemCarryIn',
   'saveWorkflow',
+  // ROLE-PUBLISH-SIGNED-1: the staff role composer (staff-role-draft.ts) is
+  // outside the enumerated builder option sets (batch 245).
+  'saveStaffRole',
 ];
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [
@@ -1067,5 +1080,6 @@ test('the counted gaps and unmeasured rows (closing one is a one-line status cha
     'staff receipt',
   ]);
   assert.equal(gaps.length, 16);
-  assert.equal(unmeasured.length, 9);
+  // Batch 245: + 'screen declareResourceBlock' (RESOURCE-ALLOCATION-1).
+  assert.equal(unmeasured.length, 10);
 });
