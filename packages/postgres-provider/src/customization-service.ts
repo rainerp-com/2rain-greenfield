@@ -175,6 +175,7 @@ import {
 } from './workflow-sdk.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
 import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
+import { LogicBlockReleaseRefusal } from './logic-block-runtime.js';
 import type { LogicBlockDefinition } from '@north-star/canonical-model';
 import { LogicBlockDefinitionSchema } from '@north-star/canonical-model';
 import {
@@ -3172,6 +3173,10 @@ export class PostgresCustomizationService {
         candidate,
       ).catch(refuseStoredComputationOnRows);
       const identity = await this.#identity(context, record.resultingReleaseId);
+      // Review announce item: a release whose calculation fails its own
+      // examples is refused with that sentence, as a Customize refusal, not
+      // as a generic failure. Admission runs under this scope lock: at most
+      // 32 calculations, each example through two fresh workers in turn.
       const admit = () =>
         ensureReleaseAdmitted(
           this.connection.runtimePool,
@@ -3182,7 +3187,14 @@ export class PostgresCustomizationService {
           this.options.writeInvariants,
           this.options.capabilityOperationExecutorFactories ?? [],
           this.connection.adminPool,
-        );
+        ).catch((error: unknown) => {
+          if (error instanceof LogicBlockReleaseRefusal)
+            throw new CustomizationServiceRefusal(
+              'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',
+              error.message,
+            );
+          throw error;
+        });
       // SANDBOXED-LOGIC-1: each added or changed calculation passes every
       // example again at approval, or nothing is approved.
       const logicIssues = await changedLogicBlockIssues(

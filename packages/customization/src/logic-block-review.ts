@@ -80,7 +80,8 @@ export function logicBlockSummary(
         (guard) =>
           `  refuses the save unless ${guard.port} is yes, saying “${visible(guard.message)}”;`,
       ),
-      '  each value is checked against its field before it is saved, with the rest of the save.',
+      '  each value is checked against its field before it is saved, with the rest of the save, and the platform recalculates its own formulas that read it;',
+      `  ${named(use.entityId, labels)} records already stored keep their values until each is next written.`,
     ]),
     'It cannot read other records, post, approve or call anything; it only returns these values, and every example must pass again at approval.',
     ...block.examples.map(

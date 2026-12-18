@@ -1,3 +1,4 @@
+import { derivedOperandIds, type DerivedTerm } from './line-totals.js';
 import type { LogicBlockDefinition, LogicBlockUse } from './logic-block.js';
 import { quantityOutputs } from './quantity-entry.js';
 import type { QuantityEntry } from './quantity-entry-schema.js';
@@ -111,6 +112,9 @@ export function logicBlockUseFieldProblem(
 /** The slice of a compiled operation the target check reads. */
 export interface LogicBlockCatalogOperation {
   readonly lifecycle?: string;
+  readonly changeApproval?: {
+    readonly writer?: { readonly fieldIds: readonly string[] };
+  };
   readonly effect: {
     readonly kind: string;
     readonly entity?: { readonly targetId: string };
@@ -122,8 +126,16 @@ export interface LogicBlockCatalogOperation {
       readonly classification?: string;
     }[];
     readonly assignedFields?: readonly { readonly fieldId: string }[];
-    readonly derivedFields?: readonly { readonly fieldId: string }[];
-    readonly resolvedValues?: readonly { readonly fieldId: string }[];
+    readonly derivedFields?: readonly {
+      readonly fieldId: string;
+      readonly expression?: DerivedTerm;
+      readonly absentAs?: Readonly<Record<string, string>>;
+    }[];
+    readonly resolvedValues?: readonly {
+      readonly fieldId: string;
+      readonly referenceFieldId?: string;
+      readonly rows?: { readonly quantityFieldId?: string };
+    }[];
     readonly createOnlyFieldIds?: readonly string[];
     readonly quantityEntries?: readonly QuantityEntry[];
   };
@@ -185,6 +197,22 @@ export function logicBlockTargetProblem(
     )
   )
     return 'is written by the platform from a quantity entry';
+  // Review N1 (orchestrator ruling): a field a formula reads MAY be set --
+  // the write re-derives every formula and quantity entry reading it after
+  // the block. A resolved price or value is looked up (with its override
+  // authority) before the block runs and cannot be looked up again from a
+  // block's value without passing that value off as a manual entry, so a
+  // field the lookup reads is refused rather than left stale.
+  if (
+    any(
+      (op) =>
+        !!op.inputContract?.resolvedValues?.some(
+          (rule) =>
+            rule.referenceFieldId === id || rule.rows?.quantityFieldId === id,
+        ),
+    )
+  )
+    return 'is read by the platform’s price or value lookup, which runs before a calculation; set the looked-up field’s inputs another way';
   const writers = own.filter(
     (op) =>
       (op.effect.kind === 'createRecordEffect' ||
@@ -193,6 +221,18 @@ export function logicBlockTargetProblem(
   );
   if (!writers.length)
     return 'is not a field the record’s create or edit actions write (the platform writes it)';
+  // Review L1 (orchestrator ruling): an edit under change approval is applied
+  // by its declared amendment writer, which sees and may post only the fields
+  // it declares; a block may set a field there only when it is declared.
+  if (
+    writers.some(
+      (op) =>
+        op.effect.kind === 'updateRecordEffect' &&
+        !!op.changeApproval?.writer &&
+        !op.changeApproval.writer.fieldIds.includes(id),
+    )
+  )
+    return 'is not one of the fields its approved-change amendment writes; declare it in what the amendment writes first';
   if (
     set.when === 'always' &&
     (any((op) => !!op.inputContract?.createOnlyFieldIds?.includes(id)) ||
@@ -219,6 +259,89 @@ export function logicBlockTargetProblems(
         );
       }
     }
+  return problems;
+}
+
+/**
+ * Review N1 (orchestrator ruling): the fields the platform calculates on
+ * records of `entityId` from each field -- formulas (derived fields, by
+ * operand and absence default) and quantity entries (entered amount and unit
+ * to base quantity and evidence). A write re-derives these after its blocks,
+ * once, in dependency order.
+ */
+export function platformDerivationEdges(
+  operations: readonly LogicBlockCatalogOperation[],
+  entityId: string,
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const edges = new Map<string, Set<string>>();
+  const add = (from: string, to: string) =>
+    edges.set(from, (edges.get(from) ?? new Set()).add(to));
+  for (const op of operations) {
+    if (op.lifecycle === 'retired' || op.effect.entity?.targetId !== entityId)
+      continue;
+    for (const field of op.inputContract?.derivedFields ?? []) {
+      if (field.expression)
+        for (const id of derivedOperandIds(field.expression))
+          add(id, field.fieldId);
+      for (const id of Object.keys(field.absentAs ?? {}))
+        add(id, field.fieldId);
+    }
+    for (const entry of op.inputContract?.quantityEntries ?? []) {
+      if (entry.entityId !== entityId) continue;
+      for (const from of [entry.enteredFieldId, entry.enteredCodeId]) {
+        add(from, entry.fieldId);
+        for (const to of quantityOutputs(entry)) add(from, to);
+      }
+      for (const to of quantityOutputs(entry)) add(entry.fieldId, to);
+    }
+  }
+  return edges;
+}
+
+/**
+ * Review N1 (orchestrator ruling): a calculation may not read a value the
+ * platform calculates from a field a calculation on the same record type
+ * sets. The block runs once, on the values before re-derivation, so it would
+ * read the stale value; the cycle is refused at drafting, approval and in the
+ * write hook, by label.
+ */
+export function logicBlockCycleProblems(
+  operations: readonly LogicBlockCatalogOperation[],
+  bound: readonly {
+    readonly block: Pick<LogicBlockDefinition, 'label'>;
+    readonly use: LogicBlockUse;
+  }[],
+  fieldOf: (fieldId: string) => LogicBlockUseField | undefined,
+): string[] {
+  const problems: string[] = [];
+  const name = (id: string) => {
+    const field = fieldOf(id);
+    return field ? fieldName(field) : id;
+  };
+  for (const entityId of new Set(bound.map(({ use }) => use.entityId))) {
+    const edges = platformDerivationEdges(operations, entityId);
+    const here = bound.filter(({ use }) => use.entityId === entityId);
+    // Every field calculated from a set field, through one formula or more.
+    const reached = new Map<string, { from: string; by: string }>();
+    for (const { block, use } of here)
+      for (const set of use.sets) {
+        const queue = [...(edges.get(set.fieldId) ?? [])];
+        while (queue.length) {
+          const id = queue.shift()!;
+          if (reached.has(id)) continue;
+          reached.set(id, { from: set.fieldId, by: block.label });
+          queue.push(...(edges.get(id) ?? []));
+        }
+      }
+    for (const { block, use } of here)
+      for (const input of use.inputs) {
+        const origin = reached.get(input.fieldId);
+        if (origin)
+          problems.push(
+            `“${block.label}” reads ${name(input.fieldId)}, which the platform calculates from ${name(origin.from)}, a field “${origin.by}” sets: a calculation cannot read a value calculated from a calculation’s own result.`,
+          );
+      }
+  }
   return problems;
 }
 

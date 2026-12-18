@@ -14,6 +14,7 @@ import test from 'node:test';
 
 import {
   LogicBlockDefinitionSchema,
+  logicBlockCycleProblems,
   logicBlockSetClassification,
   logicBlockTargetProblem,
   logicBlockUseFieldProblem,
@@ -35,6 +36,7 @@ import {
   releaseLogicBlockIssues,
   runLogicBlockIsolate,
 } from '../../packages/postgres-provider/src/logic-block-runtime.js';
+import { stateWriteInvariantRefusal } from '../../packages/postgres-provider/src/module-write-invariants.js';
 
 const ENTITY = 'northstar.app:entity.custom_rental';
 const f = (slug: string) => `northstar.app:field.custom_rental_${slug}`;
@@ -599,5 +601,233 @@ test('evaluations are capped per tenant: a full tenant waits, then is refused; a
       )
     ).status,
     'evaluated',
+  );
+});
+
+/** Charge = Days x Day rate; Deposit = Charge x 2 (a formula on a formula). */
+const FORMULA_CATALOG: LogicBlockCatalogOperation[] = [
+  op('createRecordEffect', {
+    fields: writable(f('days'), f('day_rate'), f('note')),
+    derivedFields: [
+      {
+        fieldId: f('charge'),
+        expression: {
+          kind: 'arithmetic',
+          operator: 'multiply',
+          left: { kind: 'field', fieldId: f('days') },
+          right: { kind: 'field', fieldId: f('day_rate') },
+        } as never,
+      },
+      {
+        fieldId: f('deposit'),
+        expression: {
+          kind: 'arithmetic',
+          operator: 'multiply',
+          left: { kind: 'field', fieldId: f('charge') },
+          right: { kind: 'decimalLiteral', value: '2' },
+        } as never,
+      },
+    ],
+    resolvedValues: [
+      {
+        fieldId: f('price'),
+        referenceFieldId: f('item'),
+        rows: { quantityFieldId: f('quantity') },
+      },
+    ],
+  }),
+  op('updateRecordEffect', {
+    fields: writable(f('days'), f('day_rate'), f('note'), f('item')),
+  }),
+];
+const RATE_USE = (inputFieldId: string) =>
+  LogicBlockDefinitionSchema.parse({
+    logicBlockId: 'tiered-rate',
+    label: 'Tiered day rate',
+    description: 'From seven days the day rate is 80.00, otherwise 100.00.',
+    inputs: [{ key: 'days', label: 'Days', type: 'integer' }],
+    outputs: [{ key: 'rate', label: 'Day rate (cents)', type: 'integer' }],
+    body: 'return { rate: input.days >= 7 ? 8000 : 10000 };',
+    examples: [
+      { label: 'Short', input: { days: 3 }, output: { rate: 10000 } },
+      { label: 'Long', input: { days: 10 }, output: { rate: 8000 } },
+    ],
+    uses: [
+      {
+        entityId: ENTITY,
+        inputs: [{ port: 'days', fieldId: inputFieldId }],
+        sets: [
+          {
+            port: 'rate',
+            fieldId: f('day_rate'),
+            when: 'always',
+            decimals: 2,
+          },
+        ],
+        guards: [],
+      },
+    ],
+  });
+
+test('a calculation may set a field a formula reads, but never read a value calculated from a calculation’s own result', () => {
+  // Review N1 (orchestrator ruling): Day rate feeds the platform's Charge
+  // formula; a block may set it (the write re-derives Charge after it).
+  assert.equal(
+    logicBlockTargetProblem(FORMULA_CATALOG, ENTITY, {
+      fieldId: f('day_rate'),
+      when: 'always',
+    }),
+    null,
+  );
+  const fieldOf = (id: string) =>
+    [...FIELDS, field('deposit', 'Deposit', money)].find(
+      (candidate) => candidate.fieldId === id,
+    );
+  const uses = (block: LogicBlockDefinition) =>
+    (block.uses ?? []).map((use) => ({ block, use }));
+  assert.deepEqual(
+    logicBlockCycleProblems(
+      FORMULA_CATALOG,
+      uses(RATE_USE(f('days'))),
+      fieldOf,
+    ),
+    [],
+  );
+  // Reading Charge (or Deposit, through two formulas) while setting Day rate
+  // would read the value before it is re-derived: refused, by label.
+  for (const [read, label] of [
+    [f('charge'), '“Charge”'],
+    [f('deposit'), '“Deposit”'],
+  ] as const) {
+    const problems = logicBlockCycleProblems(
+      FORMULA_CATALOG,
+      uses(RATE_USE(read)),
+      fieldOf,
+    );
+    assert.equal(
+      problems.length,
+      1,
+      'a calculation reading a value calculated from its own result was accepted',
+    );
+    assert.match(
+      problems[0]!,
+      new RegExp(
+        `^“Tiered day rate” reads ${label}, which the platform calculates from “Day rate”, a field “Tiered day rate” sets`,
+        'u',
+      ),
+    );
+  }
+  // Across two calculations on the same record type, too.
+  const reader = LogicBlockDefinitionSchema.parse({
+    ...PRICE,
+    logicBlockId: 'charge-reader',
+    label: 'Charge reader',
+    uses: [
+      {
+        entityId: ENTITY,
+        inputs: [
+          { port: 'days', fieldId: f('days') },
+          { port: 'rate', fieldId: f('charge'), decimals: 2 },
+          { port: 'discount', fieldId: f('discount') },
+        ],
+        sets: [{ port: 'charge', fieldId: f('paid_days'), when: 'always' }],
+        guards: [],
+      },
+    ],
+  });
+  assert.equal(
+    logicBlockCycleProblems(
+      FORMULA_CATALOG,
+      [...uses(RATE_USE(f('days'))), ...uses(reader)],
+      fieldOf,
+    ).length,
+    1,
+  );
+});
+
+test('a field a price lookup reads, or one an approved-change amendment does not write, is never a target', () => {
+  assert.equal(
+    logicBlockTargetProblem(FORMULA_CATALOG, ENTITY, {
+      fieldId: f('item'),
+      when: 'always',
+    }),
+    'is read by the platform’s price or value lookup, which runs before a calculation; set the looked-up field’s inputs another way',
+    'a field the price lookup reads was a target',
+  );
+  // Review L1: an edit under change approval is applied by its amendment
+  // writer, which declares Days only.
+  const approved: LogicBlockCatalogOperation[] = [
+    op('createRecordEffect', { fields: writable(f('days'), f('day_rate')) }),
+    {
+      ...op('updateRecordEffect', {
+        fields: writable(f('days'), f('day_rate')),
+      }),
+      changeApproval: { writer: { fieldIds: [f('days')] } },
+    },
+  ];
+  assert.equal(
+    logicBlockTargetProblem(approved, ENTITY, {
+      fieldId: f('day_rate'),
+      when: 'always',
+    }),
+    'is not one of the fields its approved-change amendment writes; declare it in what the amendment writes first',
+    'a calculation set a field the amendment writer does not declare',
+  );
+  assert.equal(
+    logicBlockTargetProblem(approved, ENTITY, {
+      fieldId: f('days'),
+      when: 'always',
+    }),
+    null,
+  );
+});
+
+test('the reviewer is told stored records keep their values until next written', () => {
+  const lines = customization.logicBlockReviewLines(undefined, [PRICE]);
+  assert.ok(
+    lines.some((line) =>
+      /records already stored keep their values until each is next written\.$/u.test(
+        line,
+      ),
+    ),
+    'the review does not say stored records are not recalculated',
+  );
+});
+
+test('a locked-state edit of another field passes the state’s frozen-field check', async () => {
+  // Review S3 (announce item): Charge is frozen in the Closed state. An edit
+  // of Discount that leaves Charge unchanged adds nothing to the change, so
+  // the state's invariant does not refuse it; an edit that changes Charge is
+  // refused by the same invariant.
+  const stage = f('stage');
+  const invariants = [
+    {
+      entityId: ENTITY,
+      stateFieldId: stage,
+      guardedStateId: 'closed',
+      appliesToRecordsWithFieldId: f('charge'),
+      frozenFields: [{ fieldId: f('charge'), refusal: 'Charge is frozen.' }],
+    },
+  ];
+  const prior = {
+    [f('days')]: '3',
+    [f('day_rate')]: '100.00',
+    [f('discount')]: null,
+    [f('charge')]: '300.00',
+    [stage]: 'closed',
+  };
+  const note = { [f('discount')]: '0' };
+  const added = await write(PRICE, note, { prior, submitted: note });
+  assert.deepEqual(added, {});
+  assert.equal(
+    stateWriteInvariantRefusal(invariants, prior, { ...note, ...added }),
+    null,
+    'a locked-state edit of another field was refused',
+  );
+  const longer = { [f('days')]: '4' };
+  const changed = await write(PRICE, longer, { prior, submitted: longer });
+  assert.equal(
+    stateWriteInvariantRefusal(invariants, prior, { ...longer, ...changed }),
+    'Charge is frozen.',
   );
 });

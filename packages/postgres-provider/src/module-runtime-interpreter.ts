@@ -375,6 +375,7 @@ import {
 } from './logic-block-binding.js';
 import { evaluateApprovedLogicBlock } from './logic-block-runtime.js';
 import {
+  logicBlockCycleProblems,
   logicBlockSetClassification,
   logicBlockTargetProblem,
   type LogicBlockCatalogOperation,
@@ -4620,8 +4621,17 @@ async function applyLogicBlocksToWrite(
   readonly input: MutationInput;
   readonly prior: RawRecord | null;
   readonly classifications: ReadonlyMap<string, 'PUBLIC' | 'INTERNAL'>;
+  /** Review N1: the fields the blocks set on this write (re-derived from). */
+  readonly setFieldIds: readonly string[];
+  readonly operations: readonly LogicBlockCatalogOperation[];
 }> {
-  const none = { input, prior: lockedPrior, classifications: new Map() };
+  const none = {
+    input,
+    prior: lockedPrior,
+    classifications: new Map(),
+    setFieldIds: [] as string[],
+    operations: [] as LogicBlockCatalogOperation[],
+  };
   const { effect } = request.definition;
   if (verifying) return none;
   if (
@@ -4673,11 +4683,16 @@ async function applyLogicBlocksToWrite(
       )));
   // A missing row is refused by name further down the preparation.
   if (!create && !prior) return none;
-  const operations = parsePinnedOperationCatalog(
+  const operations = logicBlockCatalog(
     request.view.projections.operation.payload,
-  ) as unknown as readonly LogicBlockCatalogOperation[];
+  );
   const fieldOf = (fieldId: string) =>
     definition.fields?.find((field) => field.fieldId === fieldId);
+  // Review N1: the write re-derives after the blocks, once; a block reading
+  // a value calculated from a block's own result would read it stale, so
+  // that use is refused (drafting and approval refuse it first).
+  const cycle = logicBlockCycleProblems(operations, bound, fieldOf)[0];
+  if (cycle) throw failure('MODULE_LOGIC_BLOCK_REFUSED', cycle, null);
   let added: Record<string, string | boolean>;
   try {
     added = await applyLogicBlockUses({
@@ -4708,13 +4723,15 @@ async function applyLogicBlocksToWrite(
       throw failure(error.code, error.message, error.fieldId);
     throw error;
   }
-  if (!Object.keys(added).length) return { ...none, prior };
+  if (!Object.keys(added).length) return { ...none, prior, operations };
   return {
     input: Object.freeze({
       ...input,
       patch: Object.freeze({ ...input.patch, ...added }),
     }),
     prior,
+    setFieldIds: Object.keys(added),
+    operations,
     // The audit classifies a value a block set as the actions that write
     // its field do, even when this action's own field list omits it.
     classifications: new Map(
@@ -4723,6 +4740,133 @@ async function applyLogicBlocksToWrite(
         logicBlockSetClassification(operations, fieldOf(fieldId), fieldId),
       ]),
     ),
+  };
+}
+
+/**
+ * Review announce item: the pinned operation catalog, parsed once per pinned
+ * release payload rather than on every write of a type with a calculation.
+ */
+const logicBlockCatalogs = new WeakMap<
+  object,
+  readonly LogicBlockCatalogOperation[]
+>();
+function logicBlockCatalog(
+  payload: unknown,
+): readonly LogicBlockCatalogOperation[] {
+  const key = typeof payload === 'object' && payload !== null ? payload : null;
+  const cached = key ? logicBlockCatalogs.get(key) : undefined;
+  if (cached) return cached;
+  const parsed = parsePinnedOperationCatalog(
+    payload,
+  ) as unknown as readonly LogicBlockCatalogOperation[];
+  if (key) logicBlockCatalogs.set(key, parsed);
+  return parsed;
+}
+
+/**
+ * Review N1 (orchestrator ruling): after the approved blocks of a write have
+ * set their fields, the platform's own formulas that read one of them are
+ * re-derived, once, in the pinned evaluation order, from the record as the
+ * write now leaves it. Only a value whose operands include a field a block
+ * set (or a value re-derived before it) is recomputed; every other value
+ * keeps what this write already derived. A move without arguments carries no
+ * formulas in its contract, so the record type's own (from its edit action)
+ * are used. A recomputed value equal to the stored one leaves the change.
+ */
+async function rederiveAfterLogicBlocks(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  definition:
+    | RegisteredRecordOperationDefinition
+    | RegisteredTransitionOperationDefinition,
+  operations: readonly LogicBlockCatalogOperation[],
+  input: MutationInput,
+  prior: RawRecord | null,
+  setFieldIds: readonly string[],
+): Promise<{
+  readonly input: MutationInput;
+  readonly overflow: string | null;
+  readonly zoneMismatch: string | null;
+  readonly classifications: ReadonlyMap<string, 'PUBLIC' | 'INTERNAL'>;
+}> {
+  const own = definition.inputContract?.derivedFields;
+  const derived = (
+    own?.length
+      ? own
+      : (operations.find(
+          (op) =>
+            op.lifecycle !== 'retired' &&
+            op.effect.entity?.targetId === entity.entityId &&
+            op.effect.kind ===
+              (prior ? 'updateRecordEffect' : 'createRecordEffect') &&
+            op.inputContract?.derivedFields?.length,
+        )?.inputContract?.derivedFields ?? [])
+  ) as readonly CompiledDerivedField[];
+  const unchanged = {
+    input,
+    overflow: null,
+    zoneMismatch: null,
+    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),
+  };
+  if (!derived.length || !setFieldIds.length) return unchanged;
+  const values: Record<string, ImmutableJsonValue> = {
+    ...(prior?.values ?? {}),
+    ...input.patch,
+  };
+  const headerReads = derivedHeaderReads(derived);
+  if (headerReads.size)
+    Object.assign(
+      values,
+      await readHeaderOperands(
+        client,
+        storage,
+        entity,
+        input,
+        prior !== null,
+        headerReads,
+      ),
+    );
+  const patch: Record<string, ImmutableJsonValue> = { ...input.patch };
+  const changed = new Set(setFieldIds);
+  const classifications = new Map<string, 'PUBLIC' | 'INTERNAL'>();
+  let overflow: string | null = null;
+  let zoneMismatch: string | null = null;
+  for (const field of derived) {
+    if (!derivedOperandsChanged(field, changed)) continue;
+    let outcome: ReturnType<typeof evaluateDerivedField>;
+    try {
+      outcome = evaluateDerivedField(field, values);
+    } catch {
+      throw failure(
+        'MODULE_FIELD_VALUE_INVALID',
+        'a derived value reads an operand that is not a decimal',
+        field.fieldId,
+      );
+    }
+    if (outcome.kind === 'overflow') overflow ??= field.fieldId;
+    if (outcome.kind === 'zoneMismatch') zoneMismatch ??= field.fieldId;
+    const value =
+      outcome.kind === 'value' ? (outcome.value as ImmutableJsonValue) : null;
+    if (!sameDerivedValue(field, values[field.fieldId] ?? null, value))
+      changed.add(field.fieldId);
+    values[field.fieldId] = value;
+    if (
+      prior &&
+      sameDerivedValue(field, prior.values[field.fieldId] ?? null, value)
+    ) {
+      delete patch[field.fieldId];
+      continue;
+    }
+    patch[field.fieldId] = value;
+    if (!own?.length) classifications.set(field.fieldId, field.classification);
+  }
+  return {
+    input: Object.freeze({ ...input, patch: Object.freeze(patch) }),
+    overflow,
+    zoneMismatch,
+    classifications,
   };
 }
 
@@ -4901,7 +5045,26 @@ async function rederiveHeaderLines(
   verifying: boolean,
   writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
 ): Promise<readonly BusinessFieldChangeInput[]> {
-  const dependents = request.definition.inputContract?.headerDependents;
+  // Review N1: a move without arguments carries no header dependents; when a
+  // calculation set header fields on it, the lines re-derive as the record
+  // type's edit would have them.
+  const dependents =
+    request.definition.inputContract?.headerDependents ??
+    (request.definition.effect.kind === 'transitionStateEffect' &&
+    Object.keys(patch).length
+      ? (
+          parsePinnedOperationCatalog(
+            request.view.projections.operation.payload,
+          ).find(
+            (op) =>
+              op.lifecycle === 'active' &&
+              op.effect.kind === 'updateRecordEffect' &&
+              op.effect.entity.targetId === header.entityId &&
+              'inputContract' in op &&
+              !!op.inputContract?.headerDependents?.length,
+          ) as RegisteredRecordOperationDefinition | undefined
+        )?.inputContract?.headerDependents
+      : undefined);
   if (!dependents?.length) return [];
   const changes: BusinessFieldChangeInput[] = [];
   for (const dependent of dependents) {
@@ -5397,6 +5560,9 @@ async function prepareMutationOnClient(
     (code, message) => failure(code, message, request.definition.operationId),
   );
   let lockedPrior: RawRecord | null = null;
+  // Review N1: what the write submitted before the platform prepared its
+  // quantities, re-prepared with a block's values when a block sets one.
+  const submitted = input;
   if (entries?.length) {
     lockedPrior =
       kind === 'createRecordEffect'
@@ -5462,6 +5628,87 @@ async function prepareMutationOnClient(
   );
   input = logic.input;
   lockedPrior = logic.prior;
+  let classifications = logic.classifications;
+  // Review N1 (orchestrator ruling): the platform's own derivations that
+  // read a field a block set run again, once, before any check below.
+  if (logic.setFieldIds.length) {
+    const blockValues = Object.fromEntries(
+      logic.setFieldIds.map((id) => [id, input.patch[id]!]),
+    );
+    const own = entries?.filter((entry) => entry.entityId === entity.entityId);
+    if (
+      own?.some((entry) =>
+        [entry.enteredFieldId, entry.enteredCodeId, entry.fieldId].some((id) =>
+          logic.setFieldIds.includes(id),
+        ),
+      )
+    ) {
+      // A block set an entered quantity, its unit or the base quantity: the
+      // quantity entry is prepared again from what was submitted plus the
+      // block's values (its own completeness rules apply), then every
+      // formula is derived from that, as on any write.
+      const patch = await prepareQuantities(
+        {
+          client,
+          storage,
+          entity,
+          company:
+            input.editCompany ??
+            input.systemInput?.value ??
+            (entity.legalEntity
+              ? await readRecordCompany(client, entity, input.recordId)
+              : null),
+          recordId: input.recordId,
+          relations: input.relations,
+          patch: { ...submitted.patch, ...blockValues },
+          prior: lockedPrior?.values ?? null,
+          restore: false,
+          grant,
+          refuse: failure,
+        },
+        entries!,
+        (id) =>
+          request.definition.inputContract?.fields.find((f) => f.fieldId === id)
+            ?.bounds,
+      );
+      const derived = await deriveStoredDecimals(
+        client,
+        storage,
+        entity,
+        request.definition,
+        { ...input, patch: { ...patch, ...blockValues } },
+        lockedPrior,
+      );
+      input = derived.input;
+      quantityOverflow = derived.overflow;
+      quantityZoneMismatch = derived.zoneMismatch;
+    } else if (
+      request.definition.effect.kind !== 'setRelationEffect' &&
+      request.definition.effect.kind !== 'archiveRecordEffect' &&
+      request.definition.effect.kind !== 'restoreRecordEffect'
+    ) {
+      const rederived = await rederiveAfterLogicBlocks(
+        client,
+        storage,
+        entity,
+        request.definition as
+          | RegisteredRecordOperationDefinition
+          | RegisteredTransitionOperationDefinition,
+        logic.operations,
+        input,
+        lockedPrior,
+        logic.setFieldIds,
+      );
+      input = rederived.input;
+      quantityOverflow ??= rederived.overflow;
+      quantityZoneMismatch ??= rederived.zoneMismatch;
+      if (rederived.classifications.size)
+        classifications = new Map([
+          ...classifications,
+          ...rederived.classifications,
+        ]);
+    }
+  }
   const formula = request.view.projections.formulaRule;
   const bindings = validationBindingsFor(request, input);
   const guards =
@@ -5502,7 +5749,7 @@ async function prepareMutationOnClient(
       changes: createChanges(
         request.definition.inputContract,
         input,
-        logic.classifications,
+        classifications,
       ),
       expectedRevision: null,
       input,
@@ -5690,7 +5937,7 @@ async function prepareMutationOnClient(
           request.definition.inputContract,
           prior,
           input.patch,
-          logic.classifications,
+          classifications,
         )
       : // A transition's change document records the state move, not an
         // archive flip. The old and new states are both compiled, so the
@@ -5703,7 +5950,7 @@ async function prepareMutationOnClient(
                   request.definition.inputContract,
                   prior,
                   input.patch,
-                  logic.classifications,
+                  classifications,
                 )
               : []),
             Object.freeze({
@@ -6734,11 +6981,24 @@ async function applyDeclaredChangeWriter(
       'This proposed change was not found.',
       writer.operationId,
     );
-  const { patch } = request.input as {
+  const { patch: submitted } = request.input as {
     patch: Readonly<Record<string, unknown>>;
   };
+  // Review L1: the capability (which may post the amendment) sees the values
+  // the write stores for every field it declares -- a calculation's value
+  // included. A calculation may set a field on such a type only when the
+  // writer declares it (`logicBlockTargetProblem`, at drafting, approval and
+  // in the write hook).
+  const patch: Readonly<Record<string, unknown>> = {
+    ...submitted,
+    ...Object.fromEntries(
+      Object.entries(input.patch).filter(([id]) =>
+        writer.fieldIds.includes(id),
+      ),
+    ),
+  };
   if (
-    !Object.keys(patch).length ||
+    !Object.keys(submitted).length ||
     Object.keys(patch).some((id) => !writer.fieldIds.includes(id))
   )
     throw failure(

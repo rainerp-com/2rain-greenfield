@@ -403,7 +403,7 @@
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "claim": "Review S1: the one shared site in prepareMutationOnClient runs every approved block and its guard on create and update; removing it leaves that writer storing a stale calculated value and skipping the guard.",
       "original": "  const logic = await applyLogicBlocksToWrite(\n    client,\n    request,\n    storage,\n    entity,\n    input,\n    verifying,\n    lockedPrior,\n  );\n",
-      "replacement": "  const logic = {\n    input,\n    prior: lockedPrior,\n    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),\n  };\n",
+      "replacement": "  const logic = {\n    input,\n    prior: lockedPrior,\n    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),\n    setFieldIds: [] as string[],\n    operations: [],\n  };\n",
       "test": {
         "files": ["test/postgres/logic-block-record.test.ts"]
       },
@@ -416,11 +416,28 @@
       ]
     },
     {
+      "name": "logic-block-site-move",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review S1: the one shared site in prepareMutationOnClient runs every approved block and its guard on a move with arguments; removing it leaves that writer storing a stale calculated value and skipping the guard.",
+      "original": "  const logic = await applyLogicBlocksToWrite(\n    client,\n    request,\n    storage,\n    entity,\n    input,\n    verifying,\n    lockedPrior,\n  );\n",
+      "replacement": "  const logic = {\n    input,\n    prior: lockedPrior,\n    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),\n    setFieldIds: [] as string[],\n    operations: [],\n  };\n",
+      "test": {
+        "files": ["test/postgres/logic-block-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-move.test.ts",
+          "name": "a move with arguments recomputes a calculated field and meets its guard (Extend sets Days to 90, 60-day guard)",
+          "expected": "the move did not recompute the calculated field"
+        }
+      ]
+    },
+    {
       "name": "logic-block-site-line-fill",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "claim": "Review S1: the one shared site in prepareMutationOnClient runs every approved block and its guard on line fill; removing it leaves that writer storing a stale calculated value and skipping the guard.",
       "original": "  const logic = await applyLogicBlocksToWrite(\n    client,\n    request,\n    storage,\n    entity,\n    input,\n    verifying,\n    lockedPrior,\n  );\n",
-      "replacement": "  const logic = {\n    input,\n    prior: lockedPrior,\n    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),\n  };\n",
+      "replacement": "  const logic = {\n    input,\n    prior: lockedPrior,\n    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),\n    setFieldIds: [] as string[],\n    operations: [],\n  };\n",
       "test": {
         "files": ["test/postgres/logic-block-line-fill.test.ts"]
       },
@@ -437,7 +454,7 @@
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "claim": "Review S1: the one shared site in prepareMutationOnClient runs every approved block and its guard on template lines; removing it leaves that writer storing a stale calculated value and skipping the guard.",
       "original": "  const logic = await applyLogicBlocksToWrite(\n    client,\n    request,\n    storage,\n    entity,\n    input,\n    verifying,\n    lockedPrior,\n  );\n",
-      "replacement": "  const logic = {\n    input,\n    prior: lockedPrior,\n    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),\n  };\n",
+      "replacement": "  const logic = {\n    input,\n    prior: lockedPrior,\n    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),\n    setFieldIds: [] as string[],\n    operations: [],\n  };\n",
       "test": {
         "files": ["test/postgres/logic-block-template-lines.test.ts"]
       },
@@ -514,6 +531,163 @@
           "file": "test/postgres/logic-block-release.test.ts",
           "name": "a release whose calculation fails its own examples is not admitted",
           "expected": "a release whose calculation fails its own example was admitted"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-rederive-after-block",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review N1 (orchestrator ruling): after the approved blocks of a write set their fields, the platform re-derives every formula that reads one of them, once, before any check, on every writer; without it Charge (Days x Day rate) is stored from the rate before the block (1000.00 instead of 800.00).",
+      "original": "  if (logic.setFieldIds.length) {\n",
+      "replacement": "  if (false) {\n",
+      "test": {
+        "files": ["test/postgres/logic-block-formula.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-formula.test.ts",
+          "name": "the platform re-derives its formulas after a calculation sets a field they read (create, edit, move with arguments), and refuses a calculation that reads its own result",
+          "expected": "a formula reading a field a calculation sets was not re-derived after it"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-formula-cycle",
+      "file": "packages/postgres-provider/src/logic-block-verification.ts",
+      "claim": "Review N1 (orchestrator ruling): drafting refuses, by label, a calculation that reads a value the platform calculates from a field a calculation on the same record type sets (it would read the value before re-derivation).",
+      "original": "  issues.push(\n    ...logicBlockCycleProblems(\n",
+      "replacement": "  [].push(\n    ...logicBlockCycleProblems(\n",
+      "test": {
+        "files": ["test/postgres/logic-block-formula.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-formula.test.ts",
+          "name": "the platform re-derives its formulas after a calculation sets a field they read (create, edit, move with arguments), and refuses a calculation that reads its own result",
+          "expected": "a calculation reading a value calculated from its own result was drafted"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-approval-use-check",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "Review controls (missing): approval re-checks every calculation use against the candidate it would make live, so a draft recorded without the drafting check (an earlier build) is refused at approval.",
+      "original": "      if (useIssues.length)\n        throw new CustomizationServiceRefusal(\n",
+      "replacement": "      if (false)\n        throw new CustomizationServiceRefusal(\n",
+      "test": {
+        "files": ["test/postgres/logic-block-formula.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-formula.test.ts",
+          "name": "the platform re-derives its formulas after a calculation sets a field they read (create, edit, move with arguments), and refuses a calculation that reads its own result",
+          "expected": "approval did not re-check a calculation use it would make live"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-set-classification",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review controls (missing): the audit classifies a value a block set as the actions that write its field do, although the move's own field list omits it; without it the move with arguments cannot record its change.",
+      "original": "  if (!field && logicFields.has(fieldId)) return logicFields.get(fieldId)!;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/logic-block-formula.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-formula.test.ts",
+          "name": "the platform re-derives its formulas after a calculation sets a field they read (create, edit, move with arguments), and refuses a calculation that reads its own result",
+          "expected": "pinned operation lacks canonical field classification"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-no-argument-move",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review controls (missing): a move without arguments runs no calculation when none reads the state (none can); without the branch, closing a record stored before the block re-runs its guard on the old values.",
+      "original": "    !Object.keys(input.patch).length &&\n    !bound.some(({ use }) =>\n",
+      "replacement": "    false &&\n    !bound.some(({ use }) =>\n",
+      "test": {
+        "files": ["test/postgres/logic-block-formula.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-formula.test.ts",
+          "name": "the platform re-derives its formulas after a calculation sets a field they read (create, edit, move with arguments), and refuses a calculation that reads its own result",
+          "expected": "A rental is at most 60 days."
+        }
+      ]
+    },
+    {
+      "name": "logic-block-cycle-check",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "claim": "Review N1: the shared cycle check (drafting, approval and the write hook) names every calculation input calculated, through one formula or more, from a field a calculation on that record type sets.",
+      "original": "        if (origin)\n          problems.push(\n",
+      "replacement": "        if (false)\n          problems.push(\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "never read a value calculated"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "a calculation may set a field a formula reads, but never read a value calculated from a calculation’s own result",
+          "expected": "a calculation reading a value calculated from its own result was accepted"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-resolved-reader",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "claim": "Review N1: a field the platform's price or value lookup reads is never a block target; the lookup runs before the block and cannot be re-run from a block's value without passing it off as a manual entry, so it is refused rather than left stale.",
+      "original": "            rule.referenceFieldId === id || rule.rows?.quantityFieldId === id,\n",
+      "replacement": "            false,\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "a field a price lookup reads"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "a field a price lookup reads, or one an approved-change amendment does not write, is never a target",
+          "expected": "a field the price lookup reads was a target"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-change-approval-target",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "claim": "Review L1 (orchestrator ruling): on a record type whose edits run through an approved-change amendment writer, a block may set only fields that writer declares, so the writer (which may post the amendment) sees every value stored.",
+      "original": "        !!op.changeApproval?.writer &&\n",
+      "replacement": "        false &&\n",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "a field a price lookup reads"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "a field a price lookup reads, or one an approved-change amendment does not write, is never a target",
+          "expected": "a calculation set a field the amendment writer does not declare"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-stored-records-line",
+      "file": "packages/customization/src/logic-block-review.ts",
+      "claim": "Review L2: the approver is told that records already stored keep their values until each is next written (a block does not recalculate them).",
+      "original": "      `  ${named(use.entityId, labels)} records already stored keep their values until each is next written.`,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/logic-block-review-fixes.test.ts"],
+        "namePattern": "stored records keep their values"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-review-fixes.test.ts",
+          "name": "the reviewer is told stored records keep their values until next written",
+          "expected": "the review does not say stored records are not recalculated"
         }
       ]
     }

@@ -243,11 +243,15 @@ export async function evaluateCompiledLogicBlock(
  * tenant's calculations can hold open. A save waits at most `waitMs` for a
  * slot, behind at most `waiting` others of its tenant; past either it is
  * refused, never queued without bound. The bound is per serving process.
+ * Review announce item (pool): a waiting save holds its pooled connection
+ * and row lock, so one tenant's calculation writes hold at most
+ * `perTenant + waiting` = 4 connections of its runtime's 6 (each for at most
+ * `waitMs` plus one evaluation), leaving 2 for everything else.
  */
 export const LOGIC_BLOCK_EVALUATION_LIMITS = Object.freeze({
   perTenant: 2,
   process: 8,
-  waiting: 16,
+  waiting: 2,
   waitMs: 5_000,
 });
 

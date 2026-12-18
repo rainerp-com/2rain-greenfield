@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   canonicalize,
+  logicBlockCycleProblems,
   logicBlockTargetProblems,
   logicBlockUseFieldProblem,
   logicBlockValuesProblem,
@@ -188,5 +189,16 @@ export function logicBlockUseIssues(
     }
     issues.push(...logicBlockTargetProblems(operations, block, fieldOf));
   }
+  // Review N1: no calculation reads a value the platform calculates from a
+  // field a calculation on the same record type sets.
+  issues.push(
+    ...logicBlockCycleProblems(
+      operations,
+      blocks.flatMap((block) =>
+        (block.uses ?? []).map((use) => ({ block, use })),
+      ),
+      fieldOf,
+    ),
+  );
   return issues;
 }
