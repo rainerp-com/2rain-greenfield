@@ -527,6 +527,9 @@ export async function staffFreshInflow(
         f.company,
       ),
     );
+  // OWNER-SEAT-1: a verified design now seats its permissions on the owner;
+  // unseat the post permission so the denial without it is still observed.
+  await unseatOwner(pool, f.realm, ns + 'permission.' + action);
   await assert.rejects(
     prepare,
     { code: 'SEMANTIC_OPERATION_POLICY_DENIED' },
