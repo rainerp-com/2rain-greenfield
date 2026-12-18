@@ -46,7 +46,7 @@ CI tier: pending full
 - `submitConfirmed` keeps the signature the brief specified. Safety comes from the service, which consumes the proof once, binds it to the actor and generation, and checks the stored bytes and the author.
 - The confirmed change is the field path's `parsed.patch`, which is the same object the save writes.
 - `staff-refund-draft.test.ts` used to read `selection.properties.credit`. Now that a guided turn can also list suppliers, it reads the refund variant of the selection schema instead. Its assertions are unchanged.
-- The tests are split across two files (shards `postgres-102` and `postgres-104`) to stay within the 480 s shard budget.
+- The tests are split across two files to stay within the 480 s shard budget; the batch-241 merge moved them to new shards `postgres-111` and `postgres-112`.
 - No migration, permission, route, patch kind or live model call was added.
 
 ## Not verified

@@ -27,7 +27,7 @@ Base `origin/claude/batch-239` `357561176`; branch `packet/LINKED-MOVE-REDO-1`. 
 - Atomicity uses the linked-step path, not the Task block. On this base the Task block is not transactional (brief premise corrected); the linked step is the one place where both moves share A's transaction.
 - `furtherCommands` (base) and `linkedCommands` (port) are both persisted in the trust service, furtherCommands first.
 - B's re-derivation of header-dependent lines (G16-LINKED-READS-S2, landed after #242) is not called: it acts only on patch fields, and a linked move's patch is empty.
-- Shards: move journey in `postgres-104` (estimate 205 s, local 154 s), controls file in `postgres-102` (190 s, local 180 s). Both are under the 480 s budget, with no new shard.
+- Shards: move journey in `postgres-104` (estimate 205 s, local 154 s), controls file in `postgres-111` (190 s, local 180 s; new at the batch-241 merge, where 102 and 104 ran over the 480 s budget).
 - #242's 15-control manifest is not carried. Several of its controls mutate the dropped migration. This packet's three controls are the ones the brief names.
 
 ## Controls (`test/evidence/LINKED-MOVE-REDO-1.expected-red.json`)
