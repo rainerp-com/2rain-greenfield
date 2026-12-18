@@ -52,6 +52,11 @@
           "file": "test/postgres/line-pricing-posting.test.ts",
           "name": "priced lines post their discounted, half-even amounts on a purchase and a sale, and an issued document never changes",
           "expected": "priced_bill: stored line amounts"
+        },
+        {
+          "file": "test/postgres/line-pricing-posting.test.ts",
+          "name": "an owner prices both documents through the Customize service: the preview names the rules, the change is approved and activated, and new lines are priced",
+          "expected": "priced_bill: the activated rule prices a new line"
         }
       ]
     },
