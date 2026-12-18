@@ -247,7 +247,7 @@ test(
           };
           assert.match(
             renderedDiff,
-            /sets northstar\.app:field\.custom_rental_charge from charge on every save/u,
+            /sets Charge \(northstar\.app:field\.custom_rental_charge\) from charge on every save/u,
           );
           await live(patchId);
           // The form drafts the guard and the default.
