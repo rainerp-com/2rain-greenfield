@@ -1,6 +1,7 @@
 # FIXED-ASSETS-1 — Fixed assets and straight-line depreciation on the shared journal
 
-Status: STOP (review fixes done, gates green in lane; the product wiring (gateway, audit rows, role catalog, Customize and AI drafter) is not built: it needs the release mount chain and a Customize design decision, see Stop)
+Status: STOP (review fixes done, gates green in lane; the product wiring (gateway, audit rows, role catalog, Customize and AI drafter) is not built: it needs the release mount chain and a Customize design decision, see Stop) Built part verified in batch 244 at 4754e6419 (merged at ee4aa28c0 as groundwork).
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50340332397
 Branch `packet/FIXED-ASSETS-1` from `claude/batch-240` at `3071170a5`. Migration `0191_fixed_asset_register.sql` (0184 on its base, renumbered at the batch-244 merge; `CLASSIFIED` and `expectedTableCount` regenerated). Critical path: `db/migrations/**`.
 Merge: only after owner approves the rulings below
 
@@ -41,7 +42,10 @@ No tax treatment and no variance role are chosen.
 FIXED-ASSETS-2 gateway, trust rows and owner-only permission; FIXED-ASSETS-3 Customize/drafter declaration and record liveness; FIXED-ASSETS-4 declining balance, split lines; FIXED-ASSETS-5 sale by invoice, reversing a disposal, void through the asset; FIXED-ASSETS-6 carry-in of assets older than books start with opening accumulated depreciation.
 
 ## Gates
-CI tier: pending full. Lane at `2c48827`: typecheck 0 errors; eslint and prettier clean on touched files; `fixed-assets` 22/22; unit `fixed-asset-depreciation` 8/8; `expected-red-live-target` 13/13; expected-red 11/11 red and restored; `regen-shared --check` current; neighbours (journal core 41, books by hand 50, close 23, document post 23, carry-in 11, open-item posting 9, builder payable 1, bill clearing 1) green. Local `migrations.test.ts` reds 3 snapshot checks on this machine's collation, identically on the base; the regenerated snapshot equals the committed one as a set.
+
+## Integration (batch 244)
+
+Batch-244 integrator: Critical: migration 0191. The Stop stands: the register is groundwork only.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"FIXED-ASSETS-1","base":"3071170a5acda7a1bd0b53bcec4081c6be1a32cc","head":"2c4882725e6b1960448f6837747a5765e77854f2","changedPaths":["db/migrations/0191_fixed_asset_register.sql","db/schema.snapshot.json","docs/architecture/posting-kernel-guarantees.md","docs/execution/packets/FIXED-ASSETS-1.md","package.json","packages/canonical-model/src/fixed-asset-depreciation.ts","packages/postgres-provider/src/fixed-asset-service.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/fixed-assets-1.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/fixed-assets.test.ts","test/unit/fixed-asset-depreciation.test.ts"],"symbols":[]}

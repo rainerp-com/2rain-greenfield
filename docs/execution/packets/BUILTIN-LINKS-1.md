@@ -1,7 +1,7 @@
 # BUILTIN-LINKS-1 — built-in orders link to owner records, and a record type raises its own type
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: Built (merged at bf2685300); integrated batch-244 verified at 4754e6419
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50340332397
 Lane 2026-12-18, `packet/BUILTIN-LINKS-1` from `fc2b52794` (batch-241), charter P2 of `SMALLEST-CAPABILITY-SET` §4.2. No migration, no new grant, permission or change kind. Critical paths: none.
 Merged first (never rebased): `origin/packet/DOCUMENT-FROM-SOURCE-1` at `186fbe4dd` (BUILT, line 3 of its record). Its derived-file conflict was resolved by `regen-shared`.
 
@@ -46,6 +46,10 @@ Not verified: full CI and the fresh-tenant replay snapshot (no storage schema ch
 1. `node --import tsx --test test/unit/builtin-links.test.ts`: 7 pass. The catalog offers Purchase order and Sales order as link sources. The form and the drafter make the same link and buttons.
 2. With PostgreSQL (see brief): `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/builtin-links.test.ts`. A sales order keeps its agreement link, and another company's agreement is refused. "Release order" makes one draft sales order linked back. "Book return visit" on a Done visit makes one Scheduled visit pointing back. Pressing again says "this record already raised one".
 3. In the app: Customize -> Add a link -> On "Sales order" -> Links to your own record type -> Draft link. Then a button on your record that creates a Sales order offers "Link back (optional)".
+
+## Integration (batch 244)
+
+Batch-244 integrator: Behavioral: no migration, grant or Critical path touched.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"BUILTIN-LINKS-1","base":"fc2b52794874a42b2bfbf0adf867b9910281a4cb","head":"e54d72735","changedPaths":["apps/web/src/customize-screen.ts","packages/canonical-model/src/document-generation.ts","packages/customization/src/ai-draft.ts","packages/customization/src/apply.ts","packages/customization/src/apply/link.ts","packages/customization/src/document-generation-draft.ts","packages/customization/src/targets.ts","test/evidence/BUILTIN-LINKS-1.expected-red.json","test/helpers/builtin-links-fixture.ts","test/postgres/builtin-links.test.ts","test/unit/builtin-links.test.ts"],"symbols":["linkableBuiltInHeader","builtInLinkSources","raisesItself"]}

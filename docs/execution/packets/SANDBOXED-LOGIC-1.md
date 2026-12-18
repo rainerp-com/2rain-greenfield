@@ -1,7 +1,7 @@
 # SANDBOXED-LOGIC-1 — Owner-written calculations as pure, example-checked logic blocks through Customize
 
-Status: Built (merged at bf36866a7); integrated batch-243 verified at 71f535e13
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50280373328
+Status: Built (merged at bf36866a7); integrated batch-243 verified at 4754e6419
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50340332397
 Branch `packet/SANDBOXED-LOGIC-1` from `claude/batch-240` at `3071170a5`. No migration, no grant or permission change, no new AI authoring exception (still six).
 
 ## Design (what existed, what was missing, what this builds)
@@ -17,7 +17,7 @@ Branch `packet/SANDBOXED-LOGIC-1` from `claude/batch-240` at `3071170a5`. No mig
 1. A block receives only its declared inputs, copied from what the caller already holds; an undeclared field or column never reaches it (`projectLogicBlockInput`, then the type check of the projected input).
 2. A block cannot use the clock, randomness, globals, code generation or I/O: refused at compile (ban list, a superset of the workflow list) and absent in the isolate (only pure language globals remain; checked by enumeration).
 3. Same inputs, same outputs: every evaluation runs twice in fresh isolates; differing outputs are refused (`LOGIC_BLOCK_NONDETERMINISTIC`).
-4. An endless loop is stopped by the isolate's CPU deadline (50 ms); a 1 s watchdog terminates the worker if the engine ever fails to.
+4. An endless loop is stopped by the isolate's CPU deadline (50 ms); a 1 s watchdog terminates the worker if the engine ever fails to. The engine is warmed before the 50 ms guest clock starts (commit 91f9c241b); the limit is unchanged.
 5. Examples run at draft (form and assistant) in the forked sandbox; a failing example records nothing. Approval by the separate approver runs every added or changed block's examples again and refuses on any failure; the parent recomputes each verdict from the returned values, never the child's word.
 6. A block has no authority: the code that runs it imports nothing that reads, writes, posts or approves; it returns frozen plain values only.
 7. The AI drafter emits the same member the form saves (no exception); a failing example goes back to it as a repair diagnostic.

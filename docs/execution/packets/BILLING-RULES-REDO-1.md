@@ -1,7 +1,7 @@
 # BILLING-RULES-REDO-1 — pricing rules on owner-built priced lines: no charge, percent off, amount off; half-even; posted exactly
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: Built (merged at 13dea37ff); integrated batch-244 verified at 4754e6419
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50340332397
 Lane 2026-12-18, `packet/BILLING-RULES-REDO-1` from `claude/batch-239` at `357561176`; fix lane 2026-12-18 (review items 1-6). Tier Critical (money). The fix lane touches one §4 Critical path, `release-verification-service.ts` (`derivedOperandValues`: pricing inputs get values that always price, so verification of a priced release is not refused); a Critical read is owed before queueing.
 No migration. Operation reader rung 128 (`LINE_PRICING_OPERATION_READER`; 127 on its base, renumbered at the batch-241 merge because LINKED-MOVE-REDO-1 also took 127).
 Redo of PR #259 (design PR #240), which is not merged. #259 hung rules on the X5 Bill button with its own v6 key and migration; this redo adds one
@@ -65,6 +65,10 @@ supplier refusals), architecture suite.
 ## Review
 
 Review of the first part: ACCEPT with one medium defect (a gross containing a division rounded twice, by at most one cent); this fix lane closes it (claim 2). Reader rung after integration: line pricing 128.
+
+## Integration (batch 244)
+
+Batch-244 integrator: Critical (money): `release-verification-service.ts` is a Critical path; the Critical read stays owed. Its Customize PostgreSQL test uses the larger install volume preset (commit 1a731fb2d).
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"BILLING-RULES-REDO-1","base":"357561176e49d9221cf1c4949e28b3ce22f8dc66","head":"d8481d9f10cac82cb000611f23ae41cdcbbc8ef1","changedPaths":["package.json","packages/canonical-model/src/document-generation.ts","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/index.ts","packages/canonical-model/src/line-pricing.ts","packages/canonical-model/src/line-totals-schema.ts","packages/canonical-model/src/line-totals.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/billing.ts","packages/customization/src/apply/billing-binding.ts","packages/customization/src/apply/derived-value.ts","packages/customization/src/derived-value.ts","packages/customization/src/render.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","packages/postgres-provider/src/release-verification-service.ts","test/architecture/repository-hygiene.test.ts","test/evidence/BILLING-RULES-REDO-1.expected-red.json","test/fixtures/g2/language-conformance/decisions/BILLING-RULES-REDO-1.json","test/helpers/line-pricing-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/line-pricing-posting.test.ts","test/unit/line-pricing.test.ts"],"symbols":[{"path":"packages/canonical-model/src/line-pricing.ts","name":"priceLine"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"roundHalfEven"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"bindingMinorUnit"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"declaresLinePricing"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"LINE_PRICING_OPERATION_READER"},{"path":"packages/canonical-model/src/line-totals.ts","name":"evaluateDerivedField"},{"path":"packages/canonical-model/src/line-totals.ts","name":"derivedOperandsChanged"},{"path":"packages/canonical-model/src/line-totals.ts","name":"parseCompiledDerivedFields"},{"path":"packages/canonical-model/src/line-totals.ts","name":"bindLineTotals"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"roundRatioHalfEven"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"pricedLineEntities"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"PRICED_LINES_NOT_SUPPLIED"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"PRICING_INVALID"}]}

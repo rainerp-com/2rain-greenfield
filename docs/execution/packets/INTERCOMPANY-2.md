@@ -1,7 +1,7 @@
 # INTERCOMPANY-2 — The intercompany step reachable safely: confirmed, audited, live-checked, matched per direction
 
-Status: STOP (Customize and AI-drafter setup of the step not built: a design fork the plan does not settle, see Stops; the rest is built, gates green in lane)
-CI tier: pending full
+Status: STOP (Customize and AI-drafter setup of the step not built: a design fork the plan does not settle, see Stops; the rest is built, gates green in lane) Built part verified in batch 244 at 4754e6419 (merged at 25fea36bf as groundwork).
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50340332397
 Merge: only after owner approves the rulings below
 Branch `packet/INTERCOMPANY-2` from `origin/packet/INTERCOMPANY-1` at `01f594db9` (accepted engine). Critical: migration **0189** (0185 on its branch, renumbered at the batch-244 merge after JOB-PROFITABILITY-2's 0186-0188; INTERCOMPANY-1's engine, 0184 on this branch, is 0185 in the batch). New permission and grants: the brief asks for them.
 
@@ -56,6 +56,10 @@ Typecheck exit 0; eslint and prettier clean on touched files; `regen-shared --ch
 
 ## Stops
 - Customize and AI drafter: no Customize kind can create a general-ledger posting binding today (the ledger's documentPosting is first-party only), and whether a designation is release structure (Customize) or ledger data (a confirmed Task, as built) is a product fork; the account-designation pattern belongs to another lane (gap b). Needs an orchestrator charter.
+
+## Integration (batch 244)
+
+Batch-244 integrator: Critical: migration 0189. Under ruling 5 the default local-demo person cannot open Admin's guide or tour until intercompany post/reverse is granted. The Stop stands.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"INTERCOMPANY-2","base":"01f594db9a7a231afb6c8d40d404c1cea107a2a2","head":"d2c2a9c7236674ac84aa376fcdbd6826f66f1e67","changedPaths":["apps/web/release/app.authored.json","apps/web/release/app.compiled.json","apps/web/release/current-policy-bindings.json","db/migrations/0189_ledger_intercompany_gateway.sql","db/schema.snapshot.json","docs/architecture/posting-kernel-guarantees.md","docs/execution/audits/AI-COVERAGE.md","packages/canonical-model/src/capability-inserts.ts","packages/domain/src/app/capability-children.ts","packages/domain/src/bookkeeping/definition.ts","packages/domain/src/bookkeeping/index.ts","packages/domain/src/bookkeeping/intercompany.ts","packages/domain/src/bookkeeping/workspace.ts","packages/postgres-provider/src/composed-application-runtime.ts","packages/postgres-provider/src/ledger-capability-executor.ts","test/architecture/engines.manifest.json","test/architecture/expected-red-live-target.test.ts","test/evidence/intercompany-1.expected-red.json","test/evidence/intercompany-2.expected-red.json","test/fixtures/booking-slot/v1-rental-chain.base-79fdcdac3.json","test/fixtures/booking-slot/v2-rental-chain.base-79fdcdac3.json","test/helpers/assert-composed-inventory.ts","test/postgres/ledger-intercompany-gateway.test.ts","test/postgres/ledger-intercompany.test.ts","test/unit/inventory-definition.test.ts","test/unit/learn-tour.test.ts"],"symbols":[{"path":"packages/domain/src/bookkeeping/intercompany.ts","name":"bookkeepingIntercompanyActions"},{"path":"packages/postgres-provider/src/ledger-capability-executor.ts","name":"LEDGER_CAPABILITY_EXECUTOR_FACTORIES"},{"path":"packages/postgres-provider/src/composed-application-runtime.ts","name":"localDemoRoleBindings"}]}

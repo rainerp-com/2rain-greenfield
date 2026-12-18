@@ -1,9 +1,9 @@
 # JOB-PROFITABILITY-2 — Invoice and bill lines name their job; statements beside the prior period; each job's figures stand alone
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: Built (merged at 72faee385); integrated batch-244 verified at 4754e6419
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50340332397
 Branch `packet/JOB-PROFITABILITY-2` from `origin/packet/JOB-PROFITABILITY-1` at `ed2d866c7` (accepted, merging as-is). Critical paths: migrations 0186-0188 (0185-0187 on its base, renumbered at the batch-244 merge after intercompany's 0185), reader rung 130 (127 on its base, renumbered at the batch-244 merge). No table, permission or role; one EXECUTE grant on the new read `platform.ledger_statement_page` to `north_star_runtime`, the same role and gate (`ledger_report_access`) as `ledger_report_page`.
 Merge: only after owner approves the rulings below
-CI tier: pending full
 
 ## What exists, what was missing, what this slice builds (≤ 20 lines)
 - Existed (JP1 review): only manual and owner-built journal lines carried a record link (X21/ME-3a); "Margin" on a job was journals only and the screen did not say so; one archived or unreadable job blanked every job's panel (the page leaned on the company report, 0102 `ledger_read_cost_object_pl`); the reconciliation compared two sums of the same rows (L1); no income statement or balance sheet.
@@ -58,6 +58,9 @@ In plain terms: mark Project as a cost object; add a Project link to your invoic
 
 ## Decisions
 - Wrapped the existing facts and plan functions (rename + new body), so no earlier control's target moves; statements scan posted lines (exact; whole-month sums are FIN-STATEMENTS-2).
+
+## Integration (batch 244)
+Batch-244 integrator: Critical: migrations 0186-0188. The rulings above still gate merge.
 
 ```record-claim
 {"schemaVersion": "northstar.record-claim/v1", "packet": "JOB-PROFITABILITY-2",

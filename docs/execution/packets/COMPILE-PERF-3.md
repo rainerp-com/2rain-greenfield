@@ -1,7 +1,7 @@
 # COMPILE-PERF-3 — combined application profiled, fewer repeated passes, every step proved; 30 s target missed
 
-Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: Built (merged at c43038f00); integrated batch-244 verified at 4754e6419
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50340332397
 Branch `packet/COMPILE-PERF-3` from `origin/packet/COMPILE-PERF-2` at `99b5d527` (accepted, merging as is). No migration, permission, grant, `.github/` or AGENTS.md change. 90 s wall clock and 1 GB heap unchanged.
 
 **Today (evidence).** A cold request compiles every prefix (`sandbox-chain.ts` `compileChain`, moved out of `sandbox-worker.ts` so a profile runs exactly it). The combined application is the rental chain then the distribution chain (63 changes, `test/fixtures/compile-perf/combined-rental-distribution.chain.json`): 71 record types, 431 fields, 218 screens, 370 operations, 321 queries, 421 permissions. A step costs 430 ms at the start of the chain and 850 ms at the end (linear in package size). **Missing:** a whole-pass work budget, every-step identity, linear step-cache keys. **Slice:** remove the repeated work the profile shows without weakening a check; meter and budget the real passes; prove every step. **Not built (follow-up):** element-level incremental normalize, parse and compile (below).
@@ -62,6 +62,10 @@ In plain terms: the 71-record-type application compiles from nothing in one isol
 - The combined application is a fixture built from the two discovery chains, not a new walkthrough.
 - `COMPILE_WORK` is a module counter read only by tests; nothing decides on it.
 - Missing the 30 s target is reported, not worked around: no limit, check or flag changed.
+
+## Integration (batch 244)
+
+Batch-244 integrator: Behavioral: canonicalize, normalize, strict-json, sandbox chain; no Critical path touched. The 30 s target is still missed.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"COMPILE-PERF-3","base":"99b5d527648292d2a4c7ae45dae9226d0b28b090","head":"444c6719bcd5e98d3593a8dada86964b15995890","changedPaths":["package.json","packages/canonical-model/src/canonicalize.ts","packages/canonical-model/src/index.ts","packages/canonical-model/src/normalize.ts","packages/canonical-model/src/strict-json.ts","packages/compiler/src/compiler.ts","packages/customization/src/apply.ts","packages/customization/src/sandbox-chain.ts","packages/customization/src/sandbox-step-cache.ts","packages/customization/src/sandbox-worker.ts","test/architecture/repository-hygiene.test.ts","test/evidence/COMPILE-PERF-3.expected-red.json","test/fixtures/compile-perf/combined-rental-distribution.chain.json","test/helpers/compile-step-identity.ts","test/helpers/reachability-producers.ts","test/unit/canonical-model/compile-perf-equivalence.test.ts","test/unit/compile-chain-work.test.ts","test/unit/compile-perf-combined.test.ts","test/unit/customization-sandbox-step-cache.test.ts","test/unit/dist-discovery.test.ts","test/unit/fab-project-discovery.test.ts","test/unit/handyman-discovery.test.ts","test/unit/logistics-discovery.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/customization/src/sandbox-chain.ts","name":"compileChain"},{"path":"packages/canonical-model/src/canonicalize.ts","name":"copyPlainData"},{"path":"packages/canonical-model/src/canonicalize.ts","name":"COMPILE_WORK"},{"path":"packages/canonical-model/src/strict-json.ts","name":"parseStrictJsonWithoutFastPath"},{"path":"packages/customization/src/sandbox-step-cache.ts","name":"compileInSandboxWithStepCache"},{"path":"test/helpers/compile-step-identity.ts","name":"assertEveryStepSameAsReferencePath"}]}

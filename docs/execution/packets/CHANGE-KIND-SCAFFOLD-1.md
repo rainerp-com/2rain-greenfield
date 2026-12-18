@@ -1,7 +1,7 @@
 # CHANGE-KIND-SCAFFOLD-1 — Declare Customize change kinds once, derive the registries, scaffold new kinds
 
-Status: Built (merged at 257402237); integrated batch-243 verified at 71f535e13
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50280373328
+Status: Built (merged at 257402237); integrated batch-243 verified at 4754e6419
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50340332397
 Branch `packet/CHANGE-KIND-SCAFFOLD-1` from `claude/batch-240` at `3071170a5`. No migration, grant, permission, AI exception or owner-visible change.
 
 ## Today, missing, slice, follow-ups

@@ -1,7 +1,7 @@
 # INVENTORY-FOR-CUSTOM-APPS-1 — Owner-built receipts and shipments take any unit; line stock can charge its record at cost from either drafter
 
-Status: Merged at c4b2423f2 (LEAD packet); integrated batch-243 verified at 71f535e13
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50280373328
+Status: Merged at c4b2423f2 (LEAD packet); integrated batch-243 verified at 4754e6419
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50340332397
 Branch `packet/INVENTORY-FOR-CUSTOM-APPS-1` from `claude/batch-240` at `3071170a5`. No migration, permission, grant, reservation or stock-account change. Record-claim head `06cbae457` is the final code head; only this record's docs commit follows it.
 
 ## Today, missing, slice (≤20 lines)

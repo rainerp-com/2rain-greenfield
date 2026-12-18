@@ -1,7 +1,7 @@
 # COMPILE-PERF-2 — chain compiles do linear replay work, same bytes, no limit raised
 
-Status: Built (merged at 99b5d5276); integrated batch-243 verified at 71f535e13
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50280373328
+Status: Built (merged at 99b5d5276); integrated batch-243 verified at 4754e6419
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50340332397
 Branch `packet/COMPILE-PERF-2` from `claude/batch-240` at `3071170a`. No Critical path, no migration, no permission or grant change. 90 s wall clock and 1 GB heap unchanged.
 
 **Today (evidence).** One isolated request compiles every prefix (`sandbox-worker.ts` `compileChain`, steps[i] = chain[0..i]); each prefix replayed every change from the base (`apply.ts` `applyCustomizationPatches`). The service already skips recorded prefixes (`sandbox-step-cache.ts`), but the fab discovery test sent the whole chain at every step (35 requests × up to 35 prefixes) and rental sent the whole chain for each probe.

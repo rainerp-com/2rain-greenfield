@@ -1,7 +1,7 @@
 # OWNER-ACTIVATION-2 — The deployment starts the staff worker, and approved designs go live with no operator command
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: Built (merged at 42c78db2d); integrated batch-244 verified at 4754e6419
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50340332397
 Base: `3a68f1910` (`packet/OWNER-ACTIVATION-1`, accepted). Migration `0190_staff_activation_give_ups` (new table, one grant pair, below). `.github/workflows/ci.yml`: the recovery journey runs in its own shard (111 on its base; 122 in batch-244, which already had 111-121), wired as shard 121 was.
 
 ## What the review left -> what changed
@@ -49,6 +49,10 @@ Base: `3a68f1910` (`packet/OWNER-ACTIVATION-1`, accepted). Migration `0190_staff
 ## Not verified
 
 - `STAFF_WORKER_UPGRADES=hold` (no staff-approved upgrade fixture); `identity`/`erp` under `staff services` (unit test of their environment only); supervisor restart timing.
+
+## Integration (batch 244)
+
+Batch-244 integrator: Critical: migration 0190. Its direct grants (verifier INSERT+SELECT, runtime SELECT on `platform.staff_activation_give_ups`) were added to `application-grants.tsv` at integration and are owed a post-merge Critical read.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"OWNER-ACTIVATION-2","base":"3a68f1910477fa28a63f61d42981c769a7db8d82","head":"92e95ce6b4904a770566544fab28eabdda9e2a0f","changedPaths":[".github/workflows/ci.yml","apps/api/src/staff-decisions.ts","apps/api/src/staff-main.ts","apps/api/src/staff-publisher.ts","apps/api/src/staff-services.ts","apps/web/src/component-registry.ts","apps/web/src/surface-runtime.ts","db/migrations/0190_staff_activation_give_ups.sql","db/schema.snapshot.json","docs/operations/staff-signin.md","package.json","packages/postgres-provider/src/customization-service.ts","packages/postgres-provider/src/staff-field-preview.ts","scripts/run-matrix.sh","test/architecture/repository-hygiene.test.ts","test/architecture/tenant-completeness.manifest.json","test/architecture/test-lock-observability.test.ts","test/evidence/OWNER-ACTIVATION-1.expected-red.json","test/evidence/OWNER-ACTIVATION-2.expected-red.json","test/helpers/reachability-producers.ts","test/helpers/staff-browser-fixture.ts","test/postgres/staff-owner-activation-recovery.test.ts","test/postgres/staff-owner-activation.test.ts","test/unit/staff-services.test.ts"],"symbols":[]}
