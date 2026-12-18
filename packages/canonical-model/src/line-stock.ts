@@ -76,9 +76,10 @@ export const LineStockBinding = z.strictObject({
     /**
      * CUSTOM-RESERVATION-SOURCE-1: hold stock for the open lines. The owner
      * chooses the moves that place the hold (never implied); the reopen
-     * moves and `releaseMoves` release it; preparing a slip relieves it by
-     * what the slip takes. The hold is the supplied reservation row, so every
-     * availability check that counts reservations counts it.
+     * moves and `releaseMoves` (always including every move that ends the
+     * record) release it; posting a slip relieves it by what the slip takes.
+     * The hold is the supplied reservation row, so every availability check
+     * that counts reservations counts it.
      */
     hold: z
       .strictObject({
@@ -143,6 +144,40 @@ const target = (value: unknown): string | undefined =>
   record(value) && typeof value.targetId === 'string'
     ? value.targetId
     : undefined;
+
+/**
+ * CUSTOM-RESERVATION-SOURCE-1 (orchestrator ruling, 2026-12-18): every
+ * active move of a record into a state that no active move leaves (a
+ * cancellation, a close). Each always releases the record's hold, so a hold
+ * never outlives the record's life; a hold is never placed by one.
+ */
+export function lineStockEndingMoves(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+): string[] {
+  if (!record(machine)) return [];
+  const moves = operations.flatMap((o) => {
+    const e = record(o.effect) ? o.effect : {};
+    if (o.lifecycle === 'retired' || e.kind !== 'transitionStateEffect')
+      return [];
+    const t = rows(machine, 'transitions').find(
+      (x) => x.transitionId === target(e.transition),
+    );
+    return t
+      ? [
+          {
+            id: String(o.operationId),
+            from: target(t.fromState),
+            to: target(t.toState),
+          },
+        ]
+      : [];
+  });
+  const left = new Set(moves.map((m) => m.from));
+  return [
+    ...new Set(moves.filter((m) => !left.has(m.to)).map((m) => m.id)),
+  ].sort();
+}
 
 /** Every operation of a definition or catalog that carries the binding. */
 export function lineStockBindings(
@@ -604,9 +639,12 @@ export function lineStockDeclarationProblem(
         );
       };
       const all = [...placeMoves, ...releaseMoves];
+      // Every move that ends the record releases (owner ruling); none holds.
+      const ending = lineStockEndingMoves(machine, operations);
       if (
         new Set(all).size !== all.length ||
         all.some((m) => moveOf(m) === undefined) ||
+        ending.some((m) => !releaseMoves.includes(m)) ||
         placeMoves.some(
           (m) =>
             b.host.reopenMoves.includes(m) ||

@@ -492,7 +492,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.lineStock?.length
       ? [
-          "Lines that can take stock (declareLineStock): lines, Item links, quantity and unit fields, Location links on the lines or the record, and the record's moves (optional hold: on = moves that hold stock for open lines, never one with toStart; releaseOn = moves that release it):",
+          "Lines that can take stock (declareLineStock): lines, Item links, quantity and unit fields, Location links on the lines or the record, and the record's moves (optional hold: on = moves that hold stock for open lines, never one with toStart or ends; releaseOn = moves that release it; moves with toStart or ends always release):",
           ...targets.lineStock.map((o) => JSON.stringify(o)),
         ]
       : []),

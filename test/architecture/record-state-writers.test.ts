@@ -71,6 +71,12 @@ interface StateWriter {
   /** The generic transition writer: it names each move it makes. */
   readonly names?: true;
   /**
+   * Names each move of a choice field (no machine: nothing a guard or an
+   * approval binds), so a `recordTransitioned` subscription on it never
+   * misses one. It moves no machine, so X15's machine check does not apply.
+   */
+  readonly namesChoice?: true;
+  /**
    * Fills only NULL state cells with a newly declared machine's initial state,
    * outside any governed command: no transition runs, so no move is named
    * (orchestrator confirmation, 2026-11-28).
@@ -133,6 +139,12 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       names: true,
       reason:
         'PARTS-FROM-STOCK: the draft step readies the slip it made and discards a stale Ready slip or return, each a declared capability move (assertRecordStateMove) applied only from its from-state (recordTransitions).',
+    },
+    'packages/postgres-provider/src/line-stock-hold.ts': {
+      updates: 2,
+      namesChoice: true,
+      reason:
+        'CUSTOM-RESERVATION-SOURCE-1: a hold (a supplied reservation row) moves Active -> Released only from Active, by a release move of its record or by the posting that takes it; each release names its move (recordTransitions).',
     },
     'packages/postgres-provider/src/fulfillment-projections.ts': {
       updates: 1,
@@ -459,7 +471,7 @@ test('each admitted TypeScript writer names its moves at one call site', () => {
     callers,
     Object.fromEntries(
       Object.entries(RECORD_STATE_WRITERS)
-        .filter(([, writer]) => writer.names)
+        .filter(([, writer]) => writer.names || writer.namesChoice)
         .map(([path]) => [path, 1]),
     ),
     'each admitted writer has one emitting call site',
