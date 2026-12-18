@@ -5,7 +5,9 @@ import type {
 import { createHash } from 'node:crypto';
 
 import type {
+  DocumentGenerationBillableSource,
   DocumentGenerationBillTarget,
+  DocumentGenerationCollectTarget,
   DocumentGenerationDeclaration,
   DocumentGenerationMapping,
 } from './document-generation-schema.js';
@@ -62,9 +64,19 @@ export const DOCGEN_PER_LINE_CAP = 25;
 /** Most header cells one supplied row may be fenced on (0159 header_fence). */
 export const DOCGEN_HEADER_FENCE_CAP = 12;
 
+/**
+ * BILLABLE-SOURCES-1: surface manifest reader rung of a release declaring a
+ * `collect` generation; a runtime that cannot parse it refuses it.
+ */
+export const DOCGEN_COLLECT_SURFACE_READER = 115;
+/** Most records one collect press bills (each is one invoice line). */
+export const DOCGEN_COLLECT_CAP = 200;
+
 export {
   documentGenerationSchemas,
+  type DocumentGenerationBillableSource,
   type DocumentGenerationBillTarget,
+  type DocumentGenerationCollectTarget,
   type DocumentGenerationDeclaration,
   type DocumentGenerationMapping,
 } from './document-generation-schema.js';
@@ -529,6 +541,10 @@ export function documentGenerationProblem(
     const problem = billProblem(v6, decl, decl.target, source);
     return problem ?? operationProblem(def, decl, source);
   }
+  if (decl.target.kind === 'collect') {
+    const problem = collectProblem(v6, decl, decl.target, source);
+    return problem ?? operationProblem(def, decl, source);
+  }
   const create = decl.target;
   // X5-DOCGEN-3b (design note §3b): a built-in record type is a target only
   // when its own module admits its create (`generationTarget`), never by name.
@@ -662,7 +678,7 @@ function operationProblem(
     return `${decl.label} has no button operation reading ${source.label}.`;
   // D7, fix round 1: a bill press drafts money onto an invoice, so a person
   // confirms it; a compiled package cannot declare it with confirmation none.
-  if (decl.target.kind === 'bill' && op.confirmation !== 'humanRequired')
+  if (decl.target.kind !== 'create' && op.confirmation !== 'humanRequired')
     return `${decl.label} bills money; a person must confirm each press.`;
   const twin = documentGenerationsOf(def).filter(
     (g) => g.operationId === decl.operationId,
@@ -986,4 +1002,314 @@ export function billFenceKeys(
   for (const key of bill.fenceFieldIds ?? [])
     if (!keys.includes(key)) keys.push(key);
   return keys.slice(0, DOCGEN_HEADER_FENCE_CAP);
+}
+
+/**
+ * BILLABLE-SOURCES-1: the refusal of one `collect` generation, in a plain
+ * sentence; null when it binds. The source is the invoice type itself (the
+ * press is on a draft invoice); each billable source names a record type the
+ * press reads, its customer link, currency, billable states, earned day,
+ * quantity and price. Customize apply and the compiler call this once.
+ */
+function collectProblem(
+  def: Def,
+  decl: DocumentGenerationDeclaration,
+  collect: DocumentGenerationCollectTarget,
+  invoice: DocumentGenerationHolder,
+): string | null {
+  const bound = bindOpenItems(def);
+  const issue =
+    bound.status === 'bound'
+      ? [...bound.binding.operations.values()].find(
+          (b) => isOpenItemIssue(b) && b.item.entityId === invoice.entityId,
+        )
+      : undefined;
+  if (
+    !isOpenItemIssue(issue) ||
+    issue.item.direction !== 'receivable' ||
+    issue.item.side !== 'debit' ||
+    !issue.item.lines ||
+    issue.item.scale < 2
+  )
+    return 'Put the collect button on an invoice type: a receivable with lines.';
+  const item = issue.item;
+  const docLines = item.lines!;
+  // The press only fills a draft: the gate, when given, is the draft state.
+  if (decl.gateStateIds?.some((s) => s !== item.states.draft))
+    return `${decl.label} only fills a draft ${invoice.label}.`;
+  const fieldOn = (entityId: string, fieldId: string) =>
+    def.fields.find(
+      (f) =>
+        f.fieldId === fieldId && f.entity.targetId === entityId && isActive(f),
+    );
+  const computed = readOnlyComputed(def);
+  const stored = (entityId: string, fieldId: string) => {
+    const field = fieldOn(entityId, fieldId);
+    return field && !computed.has(field.fieldId) ? field : undefined;
+  };
+  const from = stored(invoice.entityId, collect.periodFromFieldId);
+  const to = stored(invoice.entityId, collect.periodToFieldId);
+  if (
+    from?.fieldType.kind !== 'dateFieldType' ||
+    to?.fieldType.kind !== 'dateFieldType' ||
+    from.fieldId === to.fieldId
+  )
+    return `Choose two dates of ${invoice.label} for the period it collects.`;
+  const party = def.relations.find(
+    (r) => r.relationId === item.counterpartyRelationId,
+  );
+  const roleFieldId = item.posting?.counterRole.lineRoleFieldId;
+  const allowed = new Set<string>(
+    item.posting?.counterRole.allowedRoleIds ?? [],
+  );
+  const docLineEntity = docLines.entityId;
+  const docLineLabel =
+    def.entities.find((e) => e.entityId === docLineEntity)?.label ??
+    docLineEntity;
+  const written = new Set<string>([
+    docLines.amountFieldId,
+    ...(roleFieldId ? [roleFieldId] : []),
+    ...(issue.tax ? [issue.tax.lineTaxCodeFieldId] : []),
+    docgenLineNumberFieldId(docLineEntity),
+  ]);
+  const calculated = serverWritten(def);
+  const copied = new Set<string>();
+  const seenTypes = new Set<string>();
+  const numeric = (field: Field | undefined) =>
+    field?.fieldType.kind === 'exactDecimalFieldType' ||
+    field?.fieldType.kind === 'moneyFieldType' ||
+    field?.fieldType.kind === 'integerFieldType' ||
+    field?.fieldType.kind === 'quantityFieldType';
+  for (const src of collect.sources) {
+    const entity = def.entities.find((e) => e.entityId === src.entityId);
+    const isLine = def.relations.some(
+      (r) =>
+        r.ownership === 'parentScopedChild' &&
+        r.sourceEntity.targetId === src.entityId &&
+        isActive(r),
+    );
+    if (
+      !entity ||
+      !isActive(entity) ||
+      !/:entity\.custom_/u.test(src.entityId) ||
+      (entity as { companyOwnership?: string }).companyOwnership !==
+        'entityOwned' ||
+      isLine ||
+      src.entityId === invoice.entityId
+    )
+      return 'Choose company-owned record types you built to collect.';
+    if (seenTypes.has(src.entityId))
+      return `${entity.label} is collected twice; name it once.`;
+    seenTypes.add(src.entityId);
+    const label = entity.label;
+    const link = def.relations.find(
+      (r) =>
+        r.relationId === src.counterpartyRelationId &&
+        r.sourceEntity.targetId === src.entityId &&
+        r.ownership === 'reference' &&
+        isActive(r),
+    );
+    if (!link || link.targetEntity.targetId !== party?.targetEntity.targetId)
+      return `Choose a link of ${label} to the ${invoice.label}'s customer.`;
+    if ('fieldId' in src.currency) {
+      const currency = stored(src.entityId, src.currency.fieldId);
+      if (!currency)
+        return `Choose a stored currency field of ${label}.`;
+    }
+    const states = statesOf(def, src.entityId);
+    if (src.billableStateIds.some((s) => !states.has(s)))
+      return `Choose states of ${label} that make it billable.`;
+    const earned = stored(src.entityId, src.earnedFieldId);
+    if (earned?.fieldType.kind !== 'dateFieldType')
+      return `Choose a date of ${label} for the day it is earned.`;
+    // The quantity: a stored number, or the hours between two instants.
+    if (src.quantity.kind === 'field') {
+      const quantity = stored(src.entityId, src.quantity.fieldId);
+      if (!numeric(quantity) || amountCurrency(def, quantity!))
+        return `Choose a number of ${label} for the quantity billed.`;
+    } else {
+      const start = stored(src.entityId, src.quantity.startFieldId);
+      const end = stored(src.entityId, src.quantity.endFieldId);
+      const instant = (f: Field | undefined) =>
+        f?.fieldType.kind === 'dateTimeFieldType' &&
+        f.fieldType.timezoneSemantics === 'utcInstant';
+      if (!instant(start) || !instant(end) || start!.fieldId === end!.fieldId)
+        return `Choose a start and an end time of ${label} to measure the hours billed.`;
+    }
+    // The price: a number of the record, or of the record it links to.
+    let priceHolder = src.entityId;
+    if (src.price.kind === 'linked') {
+      const priced = def.relations.find(
+        (r) =>
+          r.relationId === (src.price as { relationId: string }).relationId &&
+          r.sourceEntity.targetId === src.entityId &&
+          r.ownership === 'reference' &&
+          isActive(r),
+      );
+      if (!priced)
+        return `Choose a link of ${label} to the record that holds its price.`;
+      priceHolder = priced.targetEntity.targetId;
+    }
+    const price = stored(priceHolder, src.price.fieldId);
+    if (!numeric(price) || price!.fieldType.kind === 'quantityFieldType')
+      return `Choose a price of ${label}: a number or an amount.`;
+    const priceCurrency = lineAmountCurrency(def, price!);
+    if (priceCurrency?.kind === 'fixed') {
+      if (
+        !('code' in src.currency) ||
+        src.currency.code !== priceCurrency.currencyCode
+      )
+        return `${price!.label} is in ${priceCurrency.currencyCode}; collect ${label} in ${priceCurrency.currencyCode}.`;
+    } else if (priceCurrency?.kind === 'stored') {
+      // A stored-currency price bills only in that same currency field.
+      if (
+        src.price.kind !== 'field' ||
+        !('fieldId' in src.currency) ||
+        priceCurrency.fieldId !== src.currency.fieldId
+      )
+        return `${price!.label} keeps its currency in another field; collect ${label} in that currency.`;
+    }
+    // The posting role: one per billed record type when lines choose.
+    if (roleFieldId !== undefined) {
+      if (!src.role)
+        return `${invoice.label} lines choose their account; choose a posting role for ${label}.`;
+      if (!allowed.has(src.role.roleId))
+        return `Choose a posting role ${invoice.label} allows.`;
+    } else if (src.role)
+      return `${invoice.label} has one account for every line; a posting role cannot be chosen per record type.`;
+    const code = src.taxCode;
+    if (issue.tax) {
+      if (!code) return `${invoice.label} is taxed; choose a tax code for ${label}.`;
+      if ('code' in code && !TAX_CODE_PATTERN.test(code.code))
+        return 'Choose a tax code from the catalog.';
+      if ('fieldId' in code) {
+        const field = stored(src.entityId, code.fieldId);
+        if (!field || field.fieldType.kind !== 'textFieldType')
+          return `Choose a text field of ${label} for the tax code.`;
+      }
+    } else if (code)
+      return `${invoice.label} is not taxed; leave the tax code out.`;
+    const seen = new Set<string>();
+    for (const pair of src.copy ?? []) {
+      const fromField = stored(src.entityId, pair.from);
+      const toField = fieldOn(docLineEntity, pair.to);
+      if (!fromField) return `Choose a stored field of ${label} to copy.`;
+      if (!toField) return `Choose a field of ${docLineLabel} to copy into.`;
+      if (
+        seen.has(pair.to) ||
+        written.has(pair.to) ||
+        calculated.has(pair.to) ||
+        amountCurrency(def, fromField) ||
+        amountCurrency(def, toField)
+      )
+        return `${toField.label} is calculated on the invoice; it cannot be copied.`;
+      seen.add(pair.to);
+      copied.add(pair.to);
+      const problem = copyProblem(fromField, toField);
+      if (problem) return problem;
+    }
+  }
+  // Nothing else a collected line cannot fill may be required on a line.
+  const required = def.fields.find(
+    (f) =>
+      isActive(f) &&
+      f.presence === 'required' &&
+      f.entity.targetId === docLineEntity &&
+      !written.has(f.fieldId) &&
+      !calculated.has(f.fieldId) &&
+      !collect.sources.every((src) =>
+        (src.copy ?? []).some((p) => p.to === f.fieldId),
+      ),
+  );
+  if (required)
+    return `${required.label} is required on ${docLineLabel}; collected lines cannot fill it.`;
+  const requiredLink = def.relations.find(
+    (r) =>
+      isActive(r) &&
+      r.required &&
+      r.sourceEntity.targetId === docLineEntity &&
+      r.relationId !== docLines.relationId,
+  );
+  if (requiredLink)
+    return `${docLineLabel} requires a link collected lines cannot fill.`;
+  // One collect button per invoice type.
+  const twins = documentGenerationsOf(def).filter(
+    (g) =>
+      g.operationId !== decl.operationId &&
+      g.target.kind === 'collect' &&
+      g.sourceEntityId === invoice.entityId,
+  );
+  if (twins.length > 0)
+    return `${invoice.label} already collects through ${twins[0]!.label}; add the record type to it instead.`;
+  return null;
+}
+
+/**
+ * BILLABLE-SOURCES-1: the supply key of one collected record. It names the
+ * record type and record only (no invoice type, no declaration), so a record
+ * is billed once across every invoice type until its invoice is voided.
+ */
+export function collectSupplyKey(entityId: string, recordId: string): string {
+  return JSON.stringify(['$billable', entityId, recordId]);
+}
+
+/** The supply key prefix of every collected record of one type. */
+export function collectSupplyKeyPrefix(entityId: string): string {
+  return JSON.stringify(['$billable', entityId]).slice(0, -1) + ',';
+}
+
+/**
+ * The digest a collected line is drafted under (quantity, price, role, tax,
+ * copied cells, earned day): a draft row with another digest is re-collected.
+ */
+export function collectSourceDigest(
+  src: DocumentGenerationBillableSource,
+): string {
+  return createHash('sha256')
+    .update(
+      canonicalize({
+        quantity: src.quantity,
+        price: src.price,
+        role: src.role ?? null,
+        taxCode: src.taxCode ?? null,
+        earned: src.earnedFieldId,
+        copy: src.copy ?? [],
+      }),
+    )
+    .digest('hex');
+}
+
+/**
+ * BILLABLE-SOURCES-1: quantity times price, rounded half-even to the cent.
+ * Each operand is an exact decimal string; `divisor` scales the quantity
+ * (3,600,000,000 for microseconds measured into hours). Undefined when an
+ * operand is not a plain decimal.
+ */
+export function billableCents(
+  quantity: string,
+  price: string,
+  divisor: bigint = 1n,
+): bigint | undefined {
+  const parse = (value: string) => {
+    const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value.trim());
+    if (!match) return undefined;
+    const fraction = match[3] ?? '';
+    const units = BigInt(match[2]! + fraction);
+    return {
+      units: match[1] ? -units : units,
+      scale: 10n ** BigInt(fraction.length),
+    };
+  };
+  const q = parse(quantity);
+  const p = parse(price);
+  if (!q || !p || divisor <= 0n) return undefined;
+  const numerator = q.units * p.units * 100n;
+  const denominator = q.scale * p.scale * divisor;
+  const negative = numerator < 0n;
+  const n = negative ? -numerator : numerator;
+  let whole = n / denominator;
+  const twice = (n % denominator) * 2n;
+  if (twice > denominator || (twice === denominator && whole % 2n === 1n))
+    whole += 1n;
+  return negative ? -whole : whole;
 }

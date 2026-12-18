@@ -6,6 +6,7 @@ import {
 import {
   DOCGEN_BILL_SURFACE_READER,
   DOCGEN_BUILT_IN_SURFACE_READER,
+  DOCGEN_COLLECT_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_SURFACE_READER,
   documentGenerationsOf,
@@ -1143,6 +1144,10 @@ export function lowerBaseProjectionPayloads(
             !/:entity\.custom_/u.test(g.target.entityId),
         )
           ? DOCGEN_BUILT_IN_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // BILLABLE-SOURCES-1: a collect generation needs its reader.
+        generations.some((g) => g.target.kind === 'collect')
+          ? DOCGEN_COLLECT_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
