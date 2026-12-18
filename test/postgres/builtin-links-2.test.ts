@@ -105,12 +105,6 @@ test(
               dropShipChoice(),
             ),
           );
-          const orderTarget = (
-            await opened.service.targets()
-          ).validationTargets!.find((v) => v.entityId === L.salesOrder)!;
-          await ship(
-            fieldComparisonValidationDraft(orderTarget, PARTY_RULE_INPUT),
-          );
 
           const world = worldOver(app.runtime, String(connection.database));
           const succeeded = (result: {
@@ -327,6 +321,27 @@ test(
           await t.test(
             "the party rule: an order keeps its own customer's agreement; another customer's agreement in the same company is refused, on create and on an edit",
             async () => {
+              // The rule goes live here: activation runs its proved examples
+              // through the runtime, so a runtime that would not refuse the
+              // violating example never lets the rule go live.
+              const orderTarget = (
+                await opened.service.targets()
+              ).validationTargets!.find((v) => v.entityId === L.salesOrder)!;
+              const drafted = await opened.service.draft(
+                fieldComparisonValidationDraft(orderTarget, PARTY_RULE_INPUT),
+                'visualBuilder',
+              );
+              assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+              await opened.service.approve(drafted.patchId);
+              const live = await opened.service.activate(drafted.patchId).then(
+                (activated) => String(activated.status),
+                (error: unknown) => String(error),
+              );
+              assert.equal(
+                live,
+                'activated',
+                "the party rule goes live only when another customer's agreement is refused",
+              );
               const mine = await agreement('AGR-10 mine', COMPANY);
               const theirs = await agreement(
                 'AGR-11 another customer',
@@ -433,7 +448,11 @@ test(
                 );
                 const orders = await countOf(L.salesOrder);
                 const written = await outcomeText(salesOrder(mine.recordId));
-                assert.doesNotMatch(written, /"outcome":"succeeded"/u);
+                assert.doesNotMatch(
+                  written,
+                  /"outcome":"succeeded"/u,
+                  'the write is refused without the agreement read',
+                );
                 assert.match(
                   written,
                   /MODULE_VALIDATION_OPERAND_UNREADABLE/u,

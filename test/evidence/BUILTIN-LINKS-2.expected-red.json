@@ -21,7 +21,7 @@
     },
     {
       "name": "bl2-party-rule-reads-the-agreement",
-      "claim": "Crossed party: a sales order linked to another customer's agreement in the same company is refused, on create and on an edit of the customer, because the write reads the linked agreement's customer in its own transaction.",
+      "claim": "Crossed party: a sales order linked to another customer's agreement in the same company is refused, on create and on an edit of the customer, because the write reads the linked agreement's customer in its own transaction; a runtime that would not refuse it cannot even take the rule live (activation runs the proved examples), and without the agreement read the write is refused, not answered.",
       "file": "packages/runtime/src/formula-validation.ts",
       "original": "        if (related === null) return { status: 'absent' };\n",
       "replacement": "        if (related !== undefined) return { status: 'absent' };\n",
@@ -29,7 +29,12 @@
         {
           "file": "test/postgres/builtin-links-2.test.ts",
           "name": "the party rule: an order keeps its own customer's agreement; another customer's agreement in the same company is refused, on create and on an edit",
-          "expected": "a link to another customer's agreement is refused"
+          "expected": "another customer's agreement is refused"
+        },
+        {
+          "file": "test/postgres/builtin-links-2.test.ts",
+          "name": "without the agreement read grant, no agreement value is shown through the link and the party rule refuses rather than reads",
+          "expected": "the write is refused without the agreement read"
         }
       ],
       "test": {
