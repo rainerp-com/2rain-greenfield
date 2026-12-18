@@ -54,6 +54,10 @@ import {
   DIVISION_OPERATION_READER,
 } from './derived-division.js';
 import {
+  CALCULATION_OPERATION_READER,
+  declaresCalculation,
+} from './derived-calculation.js';
+import {
   BOOKING_STATE_LIMIT_OPERATION_READER,
   BOOKING_PLAN_OPERATION_READER,
   BOOKING_RELEASE_OPERATION_READER,
@@ -213,6 +217,10 @@ export function postingOperationReaderFloors(
   // line's rules or its half-even rounding.
   if (declaresLinePricing(revision))
     declared.push(LINE_PRICING_OPERATION_READER);
+  // UNIVERSAL-CALCULATIONS-1: a runtime below rung 134 cannot read a least,
+  // greatest, round, if/else or day-count term.
+  if (declaresCalculation(revision))
+    declared.push(CALCULATION_OPERATION_READER);
   // LINKED-STEP S2: a runtime below rung 108 would refuse a Return step.
   if (declaresLinkedReturn(revision))
     declared.push(LINKED_STEP_RETURN_OPERATION_READER);

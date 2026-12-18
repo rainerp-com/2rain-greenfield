@@ -1357,11 +1357,37 @@ export function renderReleaseDiff(input: {
         ceiling: 'rounded up',
         floor: 'rounded down',
         halfAwayFromZero: 'rounded half away from zero',
+        halfEven: 'rounded half to even',
       }[String(term.rounding) as 'ceiling']
     } to ${String(term.scale)} decimal places`;
+  // UNIVERSAL-CALCULATIONS-1: an if/else names its condition in words.
+  const comparisonWords = {
+    equal: 'is',
+    notEqual: 'is not',
+    lessThan: 'is less than',
+    lessThanOrEqual: 'is at most',
+    greaterThan: 'is more than',
+    greaterThanOrEqual: 'is at least',
+  } as const;
+  const when = (condition: Json): string =>
+    condition.kind === 'compare'
+      ? `${formula(condition.left as Json)} ${comparisonWords[String(condition.operator) as 'equal']} ${formula(condition.right as Json)}`
+      : `(${((condition.terms ?? []) as Json[])
+          .map(when)
+          .join(condition.kind === 'all' ? ' and ' : ' or ')})`;
   // Fix lane: a priced gross keeps its quotient exact (rounded once, with
   // the line), so the priced preview says so instead of a quotient rounding.
   const formula = (term: Json, exact = false): string =>
+    term.kind === 'least' || term.kind === 'greatest'
+      ? `(the ${term.kind === 'least' ? 'smaller' : 'larger'} of ${formula(term.left as Json, exact)} and ${formula(term.right as Json, exact)})`
+      : term.kind === 'round'
+        ? `(${formula(term.operand as Json, exact)}, ${rounded(term)})`
+        : term.kind === 'conditional'
+          ? `(if ${when(term.when as Json)} then ${formula(term.then as Json, exact)} otherwise ${formula(term.else as Json, exact)}; empty while a compared value is empty)`
+          : term.kind === 'dayCount'
+            ? `(the ${term.days === 'weekdays' ? 'weekdays (Monday to Friday)' : 'weekend days (Saturday and Sunday)'} from ${formula(term.from as Json)} up to ${formula(term.to as Json)})`
+            : formulaBase(term, exact);
+  const formulaBase = (term: Json, exact = false): string =>
     term.kind === 'field'
       ? `“${valueLabel(String(term.fieldId))}”`
       : // G16-LINKED-READS-S2: a number of the line's own header.

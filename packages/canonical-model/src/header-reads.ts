@@ -1,3 +1,5 @@
+import { pinnedSubterms } from './derived-calculation.js';
+
 /**
  * G16-LINKED-READS-S2: a stored derived value on a line reads a field of the
  * line's own header through the line table's parent relation (one hop), and
@@ -14,11 +16,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 function readsHeader(term: unknown, depth = 0): boolean {
-  if (!isRecord(term) || depth > 8) return false;
+  if (!isRecord(term) || depth > 16) return false;
   if (term.kind === 'path') return true;
-  return ['left', 'right', 'from', 'to', 'amount'].some((key) =>
-    readsHeader(term[key], depth + 1),
-  );
+  return pinnedSubterms(term).some((sub) => readsHeader(sub, depth + 1));
 }
 
 /** The package declares a stored derived value that reads its header. */
@@ -32,11 +32,10 @@ export function declaresHeaderReads(revision: unknown): boolean {
 }
 
 function fieldReads(term: unknown, out: Set<string>, depth = 0): void {
-  if (!isRecord(term) || depth > 8) return;
+  if (!isRecord(term) || depth > 16) return;
   if (term.kind === 'field' && typeof term.fieldId === 'string')
     out.add(term.fieldId);
-  for (const key of ['left', 'right', 'from', 'to', 'amount'])
-    fieldReads(term[key], out, depth + 1);
+  for (const sub of pinnedSubterms(term)) fieldReads(sub, out, depth + 1);
 }
 
 /**

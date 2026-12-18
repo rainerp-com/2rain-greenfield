@@ -235,6 +235,8 @@ export const reachabilityProducers = [
     'test/unit/bank-receipt-selection.test.ts',
     'test/unit/bank-statement-csv.test.ts',
     'test/unit/builtin-links-2.test.ts',
+    'test/unit/language-coverage-recursion.test.ts',
+    'test/unit/universal-calculations.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
