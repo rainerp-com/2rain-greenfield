@@ -418,7 +418,7 @@
     {
       "name": "logic-block-site-move",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "claim": "Review S1: the one shared site in prepareMutationOnClient runs every approved block and its guard on a move with arguments; removing it leaves that writer storing a stale calculated value and skipping the guard.",
+      "claim": "Review S1: the one shared site in prepareMutationOnClient runs every approved block on every writer of the move test's record; removed, the record's create already stores no calculated Charge (the move itself is proven by logic-block-move-kind).",
       "original": "  const logic = await applyLogicBlocksToWrite(\n    client,\n    request,\n    storage,\n    entity,\n    input,\n    verifying,\n    lockedPrior,\n  );\n",
       "replacement": "  const logic = {\n    input,\n    prior: lockedPrior,\n    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),\n    setFieldIds: [] as string[],\n    operations: [],\n  };\n",
       "test": {
@@ -428,7 +428,7 @@
         {
           "file": "test/postgres/logic-block-move.test.ts",
           "name": "a move with arguments recomputes a calculated field and meets its guard (Extend sets Days to 90, 60-day guard)",
-          "expected": "the move did not recompute the calculated field"
+          "expected": "null !== '300.00'"
         }
       ]
     },
