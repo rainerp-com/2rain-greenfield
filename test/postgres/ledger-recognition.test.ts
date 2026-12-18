@@ -553,6 +553,7 @@ test(
             invoiceId: string,
             amount: string,
             customer = party,
+            beforeIssue?: (recordId: string) => Promise<void>,
           ) => {
             const recordId = randomUUID();
             await ok(
@@ -586,6 +587,7 @@ test(
                 },
               }),
             );
+            if (beforeIssue) await beforeIssue(recordId);
             const issued = await world
               .invoke(
                 'custom_credit_note_action_issue',
@@ -1006,6 +1008,19 @@ test(
                 await revenueByMonth(owner),
                 { '2026-01': jan },
                 'a refused reversal moved closed January revenue',
+              );
+              // The company page's review door says so before anyone confirms.
+              await assert.rejects(
+                app.entry.run(MANAGER, (view) =>
+                  app.operationGateway.prepareIssueConfirmation(
+                    view,
+                    REVERSE,
+                    owner,
+                    owner,
+                  ),
+                ),
+                /recognition\.reversalPeriodClosed: 2026-01-31; reopen the books to reverse this run/u,
+                'the page offered to confirm a reversal of a closed month',
               );
               // The reversal's own writer call, below the refusal: the writer
               // refuses it too, so the reversal has no path around it.
@@ -1605,9 +1620,67 @@ test(
               assert.notEqual(
                 foreign,
                 'succeeded',
-                'a credit note of another company reduced this invoice',
+                'the product linked a credit note to another company’s invoice',
               );
               assert.deepEqual(await balances(elsewhere), {});
+              // The relation layer refuses that link; the engine refuses it
+              // too. Below the relation layer (triggers and foreign keys set
+              // aside), a credit note of the other company is re-pointed at
+              // this invoice before its issue.
+              const link = (
+                await pool.query<{ table: string; column: string }>(
+                  `WITH chunks AS (
+                     SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS x
+                     FROM platform.active_release_pointers p
+                     JOIN platform.tenant_release_projection_links projection USING (tenant_id, environment_id, release_id)
+                     JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
+                     JOIN platform.release_artifact_blobs blob ON blob.content_hash = chunk.chunk_hash
+                       AND blob.artifact_kind = 'projectionChunk'
+                     WHERE (p.tenant_id, p.environment_id) = ($1,$2)
+                       AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target')
+                   SELECT h->>'physicalTableName' AS table, r#>>'{relationColumn,physicalName}' AS column
+                   FROM chunks rc CROSS JOIN jsonb_array_elements(rc.x->'relations') r
+                   JOIN chunks hc ON true CROSS JOIN jsonb_array_elements(hc.x->'entities') h
+                   WHERE r->>'relationId' = $3 AND h->>'entityId' = r->>'sourceEntityId' LIMIT 1`,
+                  [
+                    ...scope,
+                    `${NS}relation.custom_credit_note_credits_invoice`,
+                  ],
+                )
+              ).rows[0]!;
+              const local = await invoice(elsewhere, '2026-01-15', [
+                { amount: '30', role: OTHER },
+              ]);
+              const repointed = await creditNote(
+                elsewhere,
+                '2026-02-10',
+                local.recordId,
+                '30',
+                party,
+                async (recordId) =>
+                  trusted(async (client) => {
+                    await client.query('BEGIN');
+                    await client.query(
+                      "SET LOCAL session_replication_role = 'replica'",
+                    );
+                    await client.query(
+                      `UPDATE north_star_module."${link.table}" SET "${link.column}" = $4
+                       WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
+                      [...scope, recordId, doc.recordId],
+                    );
+                    await client.query('COMMIT');
+                  }),
+              );
+              assert.match(
+                repointed.issued,
+                /recognition\.creditOtherCompany/u,
+                'a credit note of another company was admitted against this invoice',
+              );
+              assert.deepEqual(
+                await balances(owner),
+                before,
+                'a credit note of another company touched this company’s books',
+              );
               // An issued invoice with no deferred line: the credit is
               // admitted and nothing is recorded for recognition.
               const plain = await invoice(owner, '2026-01-15', [

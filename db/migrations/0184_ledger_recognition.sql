@@ -526,19 +526,17 @@ CREATE FUNCTION north_star_internal.ledger_recognition_record_credit(item jsonb,
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   invoice uuid := (facts#>>'{credits,recordId}')::uuid; net bigint := north_star_internal.ledger_recognition_net(facts);
-  invoice_net bigint; currency text; credited bigint; day date; issued_in uuid; BEGIN
+  invoice_net bigint; currency text; credited bigint; day date; issued_in uuid; invoice_company uuid; BEGIN
   IF invoice IS NULL OR net = 0 OR d.entry_id IS NULL THEN RETURN; END IF;
   -- The invoice's rows, locked so no run reads them half-credited and no void
   -- of the invoice commits between the checks below and the record.
   PERFORM FROM platform.ledger_recognition_schedule s
     WHERE (s.tenant_id, s.environment_id, s.entity_id, s.record_id) = (t, e, facts#>>'{credits,entityId}', invoice)
     ORDER BY s.schedule_id FOR UPDATE;
-  IF EXISTS (SELECT FROM platform.ledger_recognition_schedule s
-      WHERE (s.tenant_id, s.environment_id, s.entity_id, s.record_id) = (t, e, facts#>>'{credits,entityId}', invoice)
-        AND s.company_id <> d.company_id) THEN
-    RAISE EXCEPTION 'recognition.creditOtherCompany: the credit note and the invoice it names belong to different companies'; END IF;
-  SELECT min(s.invoice_net_minor), min(s.currency_code) INTO invoice_net, currency FROM platform.ledger_recognition_schedule s
-    WHERE (s.tenant_id, s.environment_id, s.company_id, s.entity_id, s.record_id) = (t, e, d.company_id, facts#>>'{credits,entityId}', invoice);
+  -- An invoice's rows are all of one company (its issue).
+  SELECT min(s.invoice_net_minor), min(s.currency_code), min(s.company_id::text)::uuid INTO invoice_net, currency, invoice_company
+    FROM platform.ledger_recognition_schedule s
+    WHERE (s.tenant_id, s.environment_id, s.entity_id, s.record_id) = (t, e, facts#>>'{credits,entityId}', invoice);
   IF invoice_net IS NULL THEN
     SELECT min(v.company_id::text)::uuid INTO issued_in FROM platform.open_item_post_dispositions v
       WHERE (v.tenant_id, v.environment_id, v.entity_id, v.record_id, v.reason_code) = (t, e, facts#>>'{credits,entityId}', invoice, 'openItem.issue');
@@ -546,8 +544,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     IF issued_in <> d.company_id THEN
       RAISE EXCEPTION 'recognition.creditOtherCompany: the credit note and the invoice it names belong to different companies'; END IF;
     RETURN; END IF;
+  IF invoice_company <> d.company_id THEN
+    RAISE EXCEPTION 'recognition.creditOtherCompany: the credit note and the invoice it names belong to different companies'; END IF;
   IF EXISTS (SELECT FROM platform.ledger_recognition_schedule s
-      WHERE (s.tenant_id, s.environment_id, s.company_id, s.entity_id, s.record_id) = (t, e, d.company_id, facts#>>'{credits,entityId}', invoice)
+      WHERE (s.tenant_id, s.environment_id, s.entity_id, s.record_id) = (t, e, facts#>>'{credits,entityId}', invoice)
         AND s.counterparty_id IS DISTINCT FROM (facts->>'party')::uuid) THEN
     RAISE EXCEPTION 'recognition.creditOtherCustomer: the credit note names an invoice of another customer'; END IF;
   IF currency IS DISTINCT FROM d.currency_code THEN RAISE EXCEPTION 'recognition.creditCurrency'; END IF;
