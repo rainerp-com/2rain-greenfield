@@ -55,7 +55,7 @@
     },
     {
       "name": "revrec-closed-period",
-      "claim": "A recognition run never posts into closed books: the one ledger writer (0155, not this packet) refuses an entry dated on or before closed-through, and the run adds no path around it. Without the writer's check a run dated in a closed month commits.",
+      "claim": "A recognition run and a recognition reversal never post into closed books: the one ledger writer (0155, not this packet) refuses an entry dated on or before closed-through, and neither adds a path around it. Without the writer's check the reversal's own writer call (dated the run's closed day) and a run dated in a closed month both commit; the reversal's named refusal (recognition.reversalPeriodClosed) is only the readable message in front of the writer.",
       "file": "db/migrations/0155_open_item_carry_in.sql",
       "original": "  IF period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;\n",
       "replacement": "  IF false AND period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;\n",
@@ -65,7 +65,12 @@
       "kills": [
         {
           "file": "test/postgres/ledger-recognition.test.ts",
-          "name": "recognition into closed books is refused, Close waits for recognition, and the month is caught up later",
+          "name": "Close waits for recognition, and a run in closed books is reversed only after a reopen, on its own day",
+          "expected": "a reversal posted into closed books"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a share left in a closed month is caught up by the next run, never posted into closed books",
           "expected": "a run posted into closed books"
         }
       ]
@@ -94,7 +99,7 @@
     },
     {
       "name": "revrec-negative-line",
-      "claim": "Review defect 7: a negative dated line is refused by name in the schedule itself (recognition.lineNegative), never left to the order of later calls. Without it the line falls through to the minor-unit conversion (still refused there, ledger.amountNotPositive), which the named refusal no longer relies on.",
+      "claim": "Name-only control (it shows no money harm): review defect 7 asks a negative dated line to be refused by name in the schedule itself (recognition.lineNegative). Without the named check the line is still refused, later, by the minor-unit conversion (ledger.amountNotPositive); the control proves only that the named refusal is the one the test sees.",
       "file": "db/migrations/0184_ledger_recognition.sql",
       "original": "    IF (l->>'base')::numeric < 0 THEN RAISE EXCEPTION 'recognition.lineNegative: %', d->>'lineId'; END IF;\n",
       "replacement": "    IF false AND (l->>'base')::numeric < 0 THEN RAISE EXCEPTION 'recognition.lineNegative: %', d->>'lineId'; END IF;\n",
@@ -111,14 +116,19 @@
     },
     {
       "name": "revrec-reversal-date",
-      "claim": "Review defect 3: a reversal is dated the run's own day while that day is open, so a re-run restores exactly the original months. Dated the business day instead, the open month is booked twice and today's month goes negative.",
+      "claim": "Orchestrator correction (ruling 5): a reversal is the exact mirror dated the run's own day, never moved to another date. Dated the business day instead, the reversal of an open month lands in December (the re-run then books the month twice), and a closed month reopened and reversed is mirrored in another month.",
       "file": "db/migrations/0184_ledger_recognition.sql",
-      "original": "  day := CASE WHEN closed IS NULL OR original.run_date > closed THEN original.run_date\n",
-      "replacement": "  day := CASE WHEN false THEN original.run_date\n",
+      "original": "    jsonb_build_object('instant', north_star_internal.ledger_recognition_instant(company, original.run_date)),\n",
+      "replacement": "    jsonb_build_object('instant', north_star_internal.ledger_recognition_instant(company, north_star_internal.ledger_business_day(company, clock_timestamp()))),\n",
       "test": {
         "files": ["test/postgres/ledger-recognition.test.ts"]
       },
       "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "Close waits for recognition, and a run in closed books is reversed only after a reopen, on its own day",
+          "expected": "the reversal was not dated the run’s own day"
+        },
         {
           "file": "test/postgres/ledger-recognition.test.ts",
           "name": "reversing a run and running again restores exactly the original months",
@@ -127,12 +137,12 @@
         {
           "file": "test/postgres/ledger-recognition.test.ts",
           "name": "a run is reversed by its mirror and can run again; only a permitted person runs",
-          "expected": "strictly deep-equal"
+          "expected": "the reversal is not the exact mirror on the run’s own day"
         },
         {
           "file": "test/postgres/ledger-recognition.test.ts",
           "name": "the company page reviews the next run and the last run, and confirms them through the executor",
-          "expected": "strictly deep-equal"
+          "expected": "the page’s reversal landed in another month"
         }
       ]
     },
@@ -155,7 +165,7 @@
     },
     {
       "name": "revrec-ai-pin",
-      "claim": "Review defect 4: an AI employee's recognition run (and reversal) is pinned to the issuance that consumed the approval, as Close is (0157). Without the pin another session's issuance is accepted.",
+      "claim": "Review defect 4: an AI employee's recognition run (and reversal) is pinned to the issuance that consumed the approval, as Close is (0157). Without the pin another session's issuance is accepted. The kill expects node's missing-rejection text, so this red is told apart from revrec-reachable's on the same test.",
       "file": "db/migrations/0184_ledger_recognition.sql",
       "original": "       'northstar.ledger:capability.ledger_recognition_run', 'northstar.ledger:capability.ledger_recognition_reverse')\n",
       "replacement": "       'northstar.ledger:capability.unused_a', 'northstar.ledger:capability.unused_b')\n",
@@ -182,7 +192,7 @@
       "kills": [
         {
           "file": "test/postgres/ledger-recognition.test.ts",
-          "name": "recognition into closed books is refused, Close waits for recognition, and the month is caught up later",
+          "name": "Close waits for recognition, and a run in closed books is reversed only after a reopen, on its own day",
           "expected": "the books closed while recognition was due"
         }
       ]
@@ -312,6 +322,175 @@
           "file": "test/postgres/ledger-recognition.test.ts",
           "name": "an AI employee’s run is pinned to the issuance that consumed its approval",
           "expected": "a delegated recognition run accepted another issuance"
+        }
+      ]
+    },
+    {
+      "name": "revrec-permission-reverse",
+      "claim": "Only a person holding recognition_run reverses a run. With the reversal checking books_close instead, a person without recognition_run reverses revenue recognition.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "      'northstar.ledger:permission.recognition_run') a;\n  IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN RAISE EXCEPTION 'ledger.stalePolicy'; END IF;\n  IF stored IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN RAISE EXCEPTION 'ledger.staleRevision'; END IF;\n  SELECT * INTO original",
+      "replacement": "      'northstar.ledger:permission.books_close') a;\n  IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN RAISE EXCEPTION 'ledger.stalePolicy'; END IF;\n  IF stored IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN RAISE EXCEPTION 'ledger.staleRevision'; END IF;\n  SELECT * INTO original",
+      "test": {
+        "files": ["test/postgres/ledger-recognition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a run is reversed by its mirror and can run again; only a permitted person runs",
+          "expected": "a person without recognition_run reversed revenue recognition"
+        }
+      ]
+    },
+    {
+      "name": "revrec-permission-review",
+      "claim": "Only a person holding recognition_run sees the recognition review (due moves, accounts and amounts). With the review checking books_close instead, a person holding only Close reads it.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "  IF NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.recognition_run', 'northstar.ledger:capability.books')\n",
+      "replacement": "  IF NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.books_close', 'northstar.ledger:capability.books')\n",
+      "test": {
+        "files": ["test/postgres/ledger-recognition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a run is reversed by its mirror and can run again; only a permitted person runs",
+          "expected": "a person without recognition_run reviewed revenue recognition"
+        }
+      ]
+    },
+    {
+      "name": "revrec-company-credit",
+      "claim": "A run books only its own company's credit notes. Without the company in the credit reads of the due set (the credits and the invoice lines they spread over), a run of one company picks up another company's unbooked credit note.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "  FOR c IN SELECT k.* FROM platform.ledger_recognition_credits k\n    WHERE (k.tenant_id, k.environment_id, k.company_id, k.currency_code) = (t, e, company, currency) AND k.credit_date <= day\n      AND coalesce(north_star_internal.ledger_recognition_void_day(t, e, k.credit_entity_id, k.credit_record_id) > day, true)\n      AND coalesce(north_star_internal.ledger_recognition_void_day(t, e, k.invoice_entity_id, k.invoice_record_id) > day, true)\n      AND NOT EXISTS (SELECT FROM platform.ledger_recognition_reductions q\n        WHERE (q.tenant_id, q.environment_id, q.company_id, q.credit_record_id) = (k.tenant_id, k.environment_id, k.company_id, k.credit_record_id)\n        GROUP BY q.schedule_id HAVING sum(q.amount_minor) > 0)\n    ORDER BY k.credit_date, k.credit_record_id LOOP\n    before := 0; running := 0;\n    FOR ln IN SELECT s.line_id AS lid, min(s.line_total_minor) AS total, min(s.invoice_net_minor) AS net, min(s.role_id) AS role\n      FROM platform.ledger_recognition_schedule s\n      WHERE (s.tenant_id, s.environment_id, s.company_id, s.entity_id, s.record_id) = (t, e, company, c.invoice_entity_id, c.invoice_record_id)\n",
+      "replacement": "  FOR c IN SELECT k.* FROM platform.ledger_recognition_credits k\n    WHERE (k.tenant_id, k.environment_id, k.currency_code) = (t, e, currency) AND k.credit_date <= day\n      AND coalesce(north_star_internal.ledger_recognition_void_day(t, e, k.credit_entity_id, k.credit_record_id) > day, true)\n      AND coalesce(north_star_internal.ledger_recognition_void_day(t, e, k.invoice_entity_id, k.invoice_record_id) > day, true)\n      AND NOT EXISTS (SELECT FROM platform.ledger_recognition_reductions q\n        WHERE (q.tenant_id, q.environment_id, q.company_id, q.credit_record_id) = (k.tenant_id, k.environment_id, k.company_id, k.credit_record_id)\n        GROUP BY q.schedule_id HAVING sum(q.amount_minor) > 0)\n    ORDER BY k.credit_date, k.credit_record_id LOOP\n    before := 0; running := 0;\n    FOR ln IN SELECT s.line_id AS lid, min(s.line_total_minor) AS total, min(s.invoice_net_minor) AS net, min(s.role_id) AS role\n      FROM platform.ledger_recognition_schedule s\n      WHERE (s.tenant_id, s.environment_id, s.entity_id, s.record_id) = (t, e, c.invoice_entity_id, c.invoice_record_id)\n",
+      "test": {
+        "files": ["test/postgres/ledger-recognition.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "revrec-credit-exceeds",
+      "claim": "Credit notes naming a deferred invoice never exceed its net in total. Without the check a credit note larger than the invoice is recorded against it.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "  IF credited + net > invoice_net THEN RAISE EXCEPTION 'recognition.creditExceedsInvoice'; END IF;\n",
+      "replacement": "  IF false AND credited + net > invoice_net THEN RAISE EXCEPTION 'recognition.creditExceedsInvoice'; END IF;\n",
+      "test": {
+        "files": ["test/postgres/ledger-recognition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a credit note reduces the remaining periods pro rata, and its void restores them",
+          "expected": "a credit note larger than the invoice was recorded against it"
+        }
+      ]
+    },
+    {
+      "name": "revrec-entry-mismatch",
+      "claim": "A run's journal entry is exactly its postings and reductions, checked at commit for any writer. Without the check a run row stands on an entry whose lines are not its postings.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "    RAISE EXCEPTION 'recognition.entryMismatch: %', NEW.run_id; END IF;\n",
+      "replacement": "    NULL; END IF;\n",
+      "test": {
+        "files": ["test/postgres/ledger-recognition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a recognition run whose entry is not its postings is refused at commit",
+          "expected": "a recognition run was stored whose entry is not its postings: admitted"
+        }
+      ]
+    },
+    {
+      "name": "revrec-preview-changed",
+      "claim": "A confirmation posts exactly the moves the person reviewed (the digest binds them). Without the digest comparison a credit note issued after the review is booked by a confirmation that never showed it.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "  IF plan->>'digest' IS DISTINCT FROM args->>'digest' THEN RAISE EXCEPTION 'recognition.previewChanged'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ledger-recognition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "each period is recognized once, and a second confirmation finds nothing due",
+          "expected": "a stale confirmation was not refused by its digest"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a confirmation runs exactly the reviewed moves, or is refused",
+          "expected": "a run posted moves the person did not review"
+        }
+      ]
+    },
+    {
+      "name": "revrec-over-reduced",
+      "claim": "A schedule row is never reduced below zero, whatever writes the reduction. Without the check a second credit's reduction takes more than the row's share.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "    RAISE EXCEPTION 'recognition.overReduced: %', NEW.schedule_id; END IF;\n",
+      "replacement": "    NULL; END IF;\n",
+      "test": {
+        "files": ["test/postgres/ledger-recognition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a schedule row is never reduced below zero in storage",
+          "expected": "a schedule row was reduced below zero: admitted"
+        }
+      ]
+    },
+    {
+      "name": "revrec-credit-customer",
+      "claim": "Orchestrator ruling 2: a credit note reduces a deferred invoice only when it is for the invoice's own customer. Without the check a credit note of another customer reduces this invoice's deferred revenue.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "    RAISE EXCEPTION 'recognition.creditOtherCustomer: the credit note names an invoice of another customer'; END IF;\n",
+      "replacement": "    NULL; END IF;\n",
+      "test": {
+        "files": ["test/postgres/ledger-recognition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a credit note is for the same company and customer as the invoice it names",
+          "expected": "a credit note of another customer reduced this invoice"
+        }
+      ]
+    },
+    {
+      "name": "revrec-credit-company",
+      "claim": "Orchestrator ruling 2: a credit note names only an invoice of its own company. Without the two company checks a credit note of another company naming a deferred invoice is admitted.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "    RAISE EXCEPTION 'recognition.creditOtherCompany: the credit note and the invoice it names belong to different companies'; END IF;\n  SELECT min(s.invoice_net_minor), min(s.currency_code) INTO invoice_net, currency FROM platform.ledger_recognition_schedule s\n    WHERE (s.tenant_id, s.environment_id, s.company_id, s.entity_id, s.record_id) = (t, e, d.company_id, facts#>>'{credits,entityId}', invoice);\n  IF invoice_net IS NULL THEN\n    SELECT min(v.company_id::text)::uuid INTO issued_in FROM platform.open_item_post_dispositions v\n      WHERE (v.tenant_id, v.environment_id, v.entity_id, v.record_id, v.reason_code) = (t, e, facts#>>'{credits,entityId}', invoice, 'openItem.issue');\n    IF issued_in IS NULL THEN RAISE EXCEPTION 'recognition.creditInvoiceNotIssued'; END IF;\n    IF issued_in <> d.company_id THEN\n      RAISE EXCEPTION 'recognition.creditOtherCompany: the credit note and the invoice it names belong to different companies'; END IF;\n",
+      "replacement": "    NULL; END IF;\n  SELECT min(s.invoice_net_minor), min(s.currency_code) INTO invoice_net, currency FROM platform.ledger_recognition_schedule s\n    WHERE (s.tenant_id, s.environment_id, s.company_id, s.entity_id, s.record_id) = (t, e, d.company_id, facts#>>'{credits,entityId}', invoice);\n  IF invoice_net IS NULL THEN\n    SELECT min(v.company_id::text)::uuid INTO issued_in FROM platform.open_item_post_dispositions v\n      WHERE (v.tenant_id, v.environment_id, v.entity_id, v.record_id, v.reason_code) = (t, e, facts#>>'{credits,entityId}', invoice, 'openItem.issue');\n    IF issued_in IS NULL THEN RAISE EXCEPTION 'recognition.creditInvoiceNotIssued'; END IF;\n    IF issued_in <> d.company_id THEN\n      NULL; END IF;\n",
+      "test": {
+        "files": ["test/postgres/ledger-recognition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a credit note is for the same company and customer as the invoice it names",
+          "expected": "a credit note of another company reduced this invoice"
+        }
+      ]
+    },
+    {
+      "name": "revrec-contra-role",
+      "claim": "Review low item: a dated line recognizes only into a credit-normal income role, never a debit-normal contra such as discounts given. Without the normal-balance condition a line is deferred into discounts given.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "        WHERE r.role_id = l->>'role' AND r.role_class = 'income' AND r.normal_balance = 'C' AND r.control_subledger_id IS NULL\n",
+      "replacement": "        WHERE r.role_id = l->>'role' AND r.role_class = 'income' AND r.control_subledger_id IS NULL\n",
+      "test": {
+        "files": ["test/postgres/ledger-recognition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "the SQL schedule is the TypeScript schedule, and an incomplete or wrong line refuses",
+          "expected": "a dated line recognized into"
         }
       ]
     }
