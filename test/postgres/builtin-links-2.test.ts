@@ -327,16 +327,18 @@ test(
               const orderTarget = (
                 await opened.service.targets()
               ).validationTargets!.find((v) => v.entityId === L.salesOrder)!;
-              const drafted = await opened.service.draft(
-                fieldComparisonValidationDraft(orderTarget, PARTY_RULE_INPUT),
-                'visualBuilder',
-              );
-              assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
-              await opened.service.approve(drafted.patchId);
-              const live = await opened.service.activate(drafted.patchId).then(
-                (activated) => String(activated.status),
-                (error: unknown) => String(error),
-              );
+              const live = await (async () => {
+                const drafted = await opened.service.draft(
+                  fieldComparisonValidationDraft(orderTarget, PARTY_RULE_INPUT),
+                  'visualBuilder',
+                );
+                if (drafted.status !== 'drafted')
+                  return JSON.stringify(drafted);
+                await opened.service.approve(drafted.patchId);
+                return String(
+                  (await opened.service.activate(drafted.patchId)).status,
+                );
+              })().catch((error: unknown) => String(error));
               assert.equal(
                 live,
                 'activated',
