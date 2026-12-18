@@ -59,7 +59,10 @@ export function bookkeepingIntercompanyActions(
     orderKey,
     conditions: [],
     inputs: inputs.map(([argument, inputLabel], index) => ({
-      inputId: id('input', `bookkeeping_intercompany_${name}_${snake(argument)}`),
+      inputId: id(
+        'input',
+        `bookkeeping_intercompany_${name}_${snake(argument)}`,
+      ),
       label: inputLabel,
       orderKey: (index + 1) * 10,
       type: 'text',

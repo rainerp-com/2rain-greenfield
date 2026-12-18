@@ -26,8 +26,8 @@
     },
     {
       "name": "intercompany-elimination-hides-difference",
-      "claim": "C2: consolidation never hides an unmatched intercompany difference: what eliminating both companies' designated balances leaves is its own line per company pair.",
-      "file": "db/migrations/0184_ledger_intercompany.sql",
+      "claim": "C2: consolidation never hides an unmatched intercompany difference: what eliminating both companies' designated balances leaves is its own line per direction (INTERCOMPANY-2 retargeted this entry at the live 0185 read).",
+      "file": "db/migrations/0185_ledger_intercompany_gateway.sql",
       "original": "NULL::uuid, -sum(x.amount)::bigint",
       "replacement": "NULL::uuid, 0::bigint",
       "test": {
@@ -43,8 +43,8 @@
     },
     {
       "name": "intercompany-one-company-member-posts",
-      "claim": "C3: a person permitted in only one company cannot create (or reverse) the pair: intercompany_post is required in BOTH companies.",
-      "file": "db/migrations/0184_ledger_intercompany.sql",
+      "claim": "C3: a person permitted in only one company cannot create (or reverse) the pair: intercompany_post is required in BOTH companies. (Retargeted at the live 0185 engine post.)",
+      "file": "db/migrations/0185_ledger_intercompany_gateway.sql",
       "original": "IF NOT north_star_internal.ledger_may_intercompany(from_company) OR NOT north_star_internal.ledger_may_intercompany(to_company)",
       "replacement": "IF NOT north_star_internal.ledger_may_intercompany(from_company)",
       "test": {
@@ -60,10 +60,10 @@
     },
     {
       "name": "intercompany-consolidation-unreadable-company",
-      "claim": "C4: consolidation refuses as a whole when the reader cannot read any selected company's journal; it never includes an unreadable company.",
-      "file": "db/migrations/0184_ledger_intercompany.sql",
-      "original": "IF NOT north_star_internal.ledger_may_read(c) THEN RAISE EXCEPTION 'ledger.readUnavailable'",
-      "replacement": "IF false THEN RAISE EXCEPTION 'ledger.readUnavailable'",
+      "claim": "C4: consolidation refuses as a whole when the reader cannot read any selected company's journal; it never includes an unreadable company. (Retargeted at the live 0185 read.)",
+      "file": "db/migrations/0185_ledger_intercompany_gateway.sql",
+      "original": "IF platform.ledger_report_access(c, released, pinned_fence, epoch) IS NOT TRUE THEN",
+      "replacement": "IF false THEN",
       "test": {
         "files": ["test/postgres/ledger-intercompany.test.ts"]
       },
