@@ -556,8 +556,23 @@ export function documentGenerationProblem(
     builtIn && !!admission,
   );
   if (typeof target === 'string') return target;
-  if (source.entityId === target.entityId)
-    return `Choose another record type to create; ${source.label} cannot raise itself.`;
+  // BUILTIN-LINKS-1: a record type may raise a record of its own type (a
+  // return visit from a visit) through a link on that type to itself. The
+  // loop guard is declared, not measured: the button must be limited to
+  // states other than the one a new record starts in, so a record just
+  // raised cannot raise again until a person has moved it on, and a chain of
+  // raises never runs by itself.
+  if (source.entityId === target.entityId) {
+    const machine = v6.stateMachines.find(
+      (m) => m.entity.targetId === source.entityId && isActive(m),
+    );
+    if (
+      !machine ||
+      !decl.gateStateIds?.length ||
+      decl.gateStateIds.includes(machine.initialState.targetId)
+    )
+      return `${decl.label} makes another ${source.label} from this one; limit the button to states a new ${source.label} does not start in, so a record just raised cannot raise again by itself.`;
+  }
   const back =
     create.backLinkRelationId === undefined
       ? undefined

@@ -165,7 +165,7 @@ test('D11: each refusal in its plain sentence', () => {
     [
       'a source that raises itself',
       raise({ entity: DOCGEN.inspection }),
-      `${code}: Choose another record type to create; Inspection cannot raise itself.`,
+      `${code}: Raise repair order makes another Inspection from this one; limit the button to states a new Inspection does not start in, so a record just raised cannot raise again by itself.`,
     ],
     [
       'a back link that is not a link to the source',

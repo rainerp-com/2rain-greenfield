@@ -110,6 +110,7 @@ export {
   ADD_LINK_LATER_CAPABILITY,
   addLinkLaterRefusal,
   checkCreateTimeLinks,
+  linkableBuiltInHeader,
   linkableLaterTypes,
   REQUIRED_LINK_LATER_CAPABILITY,
   requiredLinkLaterRefusal,
