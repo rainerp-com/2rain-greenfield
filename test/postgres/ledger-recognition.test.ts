@@ -1020,7 +1020,7 @@ test(
                   ),
                 ),
                 /recognition\.reversalPeriodClosed: 2026-01-31; reopen the books to reverse this run/u,
-                'the page offered to confirm a reversal of a closed month',
+                'the company page did not refuse the closed reversal by name',
               );
               // The reversal's own writer call, below the refusal: the writer
               // refuses it too, so the reversal has no path around it.

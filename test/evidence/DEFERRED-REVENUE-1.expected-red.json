@@ -340,6 +340,11 @@
       "kills": [
         {
           "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "Close waits for recognition, and a run in closed books is reversed only after a reopen, on its own day",
+          "expected": "the company page did not refuse the closed reversal by name"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
           "name": "the company page reviews the next run and the last run, and confirms them through the executor",
           "expected": "the company page could not review a run"
         },
