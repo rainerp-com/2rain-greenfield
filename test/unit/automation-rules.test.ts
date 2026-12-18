@@ -33,7 +33,9 @@ import {
 import {
   automationCatalogOperations,
   AutomationRuleRunner,
+  AutomationRunConflict,
   automationStepKey,
+  AUTOMATION_MAX_CHAIN_DEPTH,
   type AutomationAuditEntry,
   type AutomationJson,
   type AutomationOccurrence,
@@ -66,6 +68,8 @@ function contract(
       fieldId,
       fieldKind,
       required,
+      bounds: { maximumLength: null, precision: null, scale: null },
+      enumOptionIds: [],
     })),
     relationInputs: relations.map(([relationId, required]) => ({
       relationId,
@@ -202,7 +206,11 @@ const DESK: AutomationCatalog = {
       fields: [],
     },
   ],
-  operations: automationCatalogOperations(DESK_OPERATIONS),
+  operations: automationCatalogOperations(DESK_OPERATIONS, {
+    // Reserving and assigning write engine tables only (capabilityInserts
+    // reads `none` for such a capability); nothing else is assumed.
+    capabilityInserts: () => ({ kind: 'none' }),
+  }),
   roles: [{ roleKey: 'supervisor', label: 'Supervisor' }],
 };
 const DESK_RULE: AutomationRule = {
@@ -403,15 +411,25 @@ interface State {
   applied: {
     operationId: string;
     principalId: string;
+    chainDepth: number;
     input: Record<string, AutomationJson>;
   }[];
+  records: Record<string, Record<string, AutomationJson>>;
 }
+
+const SEEDED_RECORDS: State['records'] = {
+  'job-1': { [`${S}:field.custom_parts_qty`]: '3' },
+  'booking-1': { [`${H}:field.custom_total`]: '120.00' },
+  'booking-2': { [`${H}:field.custom_total`]: '50.00' },
+};
 
 function memory(options: {
   grants: Record<string, readonly string[]>;
   refuse?: Set<string>;
   roles?: Record<string, readonly string[]>;
   serviceRoles?: Record<string, string>;
+  /** Throw a plain Error from the next dispatch of these operations. */
+  crashOn?: Set<string>;
 }) {
   let state: State = {
     runs: {},
@@ -419,19 +437,34 @@ function memory(options: {
     audit: [],
     receipts: {},
     applied: [],
+    records: structuredClone(SEEDED_RECORDS),
   };
   let dispatches = 0;
   let ids = 0;
+  /** The process "dies" right after this many more units commit. */
+  let dieAfter: number | null = null;
   const ports: AutomationPorts = {
     async unit(work) {
       const draft = structuredClone(state);
+      const inserted: AutomationRun[] = [];
       const unit: AutomationUnit = {
         findRun: async (ruleId, eventId) =>
           Object.values(draft.runs).find(
             (r) => r.ruleId === ruleId && r.eventId === eventId,
           ) ?? null,
         readRun: async (runId) => draft.runs[runId] ?? null,
+        insertRun: async (run) => {
+          if (
+            Object.values(draft.runs).some(
+              (r) => r.ruleId === run.ruleId && r.eventId === run.eventId,
+            )
+          )
+            throw new AutomationRunConflict(run.ruleId, run.eventId);
+          inserted.push(run);
+          draft.runs[run.runId] = structuredClone(run);
+        },
         saveRun: async (run) => {
+          if (!draft.runs[run.runId]) throw new Error('saveRun of a new run');
           draft.runs[run.runId] = structuredClone(run);
         },
         readDecision: async (runId, stepId) =>
@@ -444,10 +477,25 @@ function memory(options: {
         audit: async (entry) => {
           draft.audit.push(entry);
         },
+        startRefusalRecorded: async (ruleId, eventId) =>
+          draft.audit.some(
+            (e) =>
+              e.event === 'startRefused' &&
+              e.ruleId === ruleId &&
+              e.eventId === eventId,
+          ),
+        readRecord: async ({ recordId }) =>
+          draft.records[recordId] ? { ...draft.records[recordId] } : null,
+        holdsRole: async (principalId, roleKey) =>
+          (options.roles?.[principalId] ?? []).includes(roleKey),
         dispatch: async (request) => {
           dispatches += 1;
           const receipt = draft.receipts[request.idempotencyKey];
           if (receipt) return { outcome: 'succeeded', output: receipt };
+          if (options.crashOn?.has(request.operationId)) {
+            options.crashOn.delete(request.operationId);
+            throw new Error('connection terminated unexpectedly');
+          }
           if (options.refuse?.has(request.operationId))
             return { outcome: 'refused', reason: 'operation-refused' };
           const output = {
@@ -457,13 +505,26 @@ function memory(options: {
           draft.applied.push({
             operationId: request.operationId,
             principalId: request.principalId,
+            chainDepth: request.chainDepth,
             input: { ...request.input },
           });
           return { outcome: 'succeeded', output };
         },
       };
       const result = await work(unit);
+      // The unique key on (rule, eventId), checked again when committing.
+      for (const run of inserted)
+        if (
+          Object.values(state.runs).some(
+            (r) => r.ruleId === run.ruleId && r.eventId === run.eventId,
+          )
+        )
+          throw new AutomationRunConflict(run.ruleId, run.eventId);
       state = draft;
+      if (dieAfter !== null && --dieAfter < 0) {
+        dieAfter = null;
+        throw new Error('the process died');
+      }
       return result;
     },
     authorize: async ({ principalId, permissionId, legalEntityId }) =>
@@ -471,8 +532,6 @@ function memory(options: {
       (options.grants[principalId] ?? []).includes(permissionId),
     serviceRolePrincipal: async (roleKey) =>
       options.serviceRoles?.[roleKey] ?? null,
-    holdsRole: async (principalId, roleKey) =>
-      (options.roles?.[principalId] ?? []).includes(roleKey),
     newRunId: () => `run-${++ids}`,
   };
   return {
@@ -480,8 +539,14 @@ function memory(options: {
     get state() {
       return state;
     },
+    set records(value: State['records']) {
+      state = { ...state, records: value };
+    },
     get dispatches() {
       return dispatches;
+    },
+    dieAfterUnits(n: number) {
+      dieAfter = n;
     },
   };
 }
@@ -509,7 +574,7 @@ function jobApproved(
     recordId: 'job-1',
     legalEntityId: COMPANY,
     causedBy,
-    record: { [`${S}:field.custom_parts_qty`]: 3 },
+    record: { [`${S}:field.custom_parts_qty`]: '3' },
   };
 }
 
@@ -806,7 +871,10 @@ test('a step the triggering person may not do is refused, and nothing runs with 
     ],
   );
   // The reserve step got its quantity from the triggering record.
-  assert.equal(store.state.applied[0]!.input[`${S}:field.custom_parts_qty`], 3);
+  assert.equal(
+    store.state.applied[0]!.input[`${S}:field.custom_parts_qty`],
+    '3',
+  );
   // No person: a person-caused trigger never falls back to another authority.
   assert.deepEqual(await runner.start(jobApproved(null, 'evt-3')), {
     status: 'refused',
@@ -859,7 +927,7 @@ test('a step-by-step rule waits for a role decision, records who decided, and re
   const refuse = new Set([update]);
   const store = memory({
     grants: { [CLERK]: allOf(HIRE) },
-    roles: { [MANAGER]: ['manager'] },
+    roles: { [MANAGER]: ['manager'], [CLERK]: ['manager'] },
     refuse,
   });
   const runner = new AutomationRuleRunner(
@@ -877,8 +945,15 @@ test('a step-by-step rule waits for a role decision, records who decided, and re
   });
   assert.equal(started.status === 'started' && started.run.status, 'WAITING');
   const runId = started.status === 'started' ? started.run.runId : '';
+  // The clerk caused the run; even holding the manager role (granted below
+  // for this check), they never decide their own approval.
   await assert.rejects(
     runner.decide(runId, 'check', CLERK, 'approved'),
+    /never decides their own approval/,
+    'decided their own approval',
+  );
+  await assert.rejects(
+    runner.decide(runId, 'check', OWNER, 'approved'),
     /does not hold the deciding role/,
   );
   const afterDecision = await runner.decide(
@@ -1048,5 +1123,625 @@ test('the form and the assistant produce the same change through one schema', ()
       ...formChange,
       rule: { ...DESK_RULE, actions: [] },
     }),
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Review fixes (REVISE 241a878b): one test per silent defect.
+// ---------------------------------------------------------------------------
+
+test('review 1: an interrupted run is resumed on redelivery, and an infrastructure failure is recorded and retryable', async () => {
+  const store = memory({ grants: { [CLERK]: allOf(DESK) } });
+  const runner = new AutomationRuleRunner(
+    compiled([DESK_RULE], DESK),
+    store.ports,
+  );
+  // The process dies right after the run is stored, before any step.
+  store.dieAfterUnits(0);
+  await assert.rejects(runner.start(jobApproved(CLERK)), /the process died/);
+  assert.equal(Object.values(store.state.runs)[0]!.status, 'RUNNING');
+  assert.equal(store.state.applied.length, 0);
+  // The feed redelivers the same occurrence: the run is resumed, not lost.
+  const redelivered = await runner.start(jobApproved(CLERK));
+  assert.equal(redelivered.status, 'resumed', 'interrupted run lost');
+  assert.equal(
+    redelivered.status === 'resumed' && redelivered.run.status,
+    'COMPLETED',
+    'interrupted run lost',
+  );
+  assert.equal(store.state.applied.length, 3, 'interrupted run lost');
+  // Once more: nothing is done twice.
+  assert.equal((await runner.start(jobApproved(CLERK))).status, 'alreadyRan');
+  assert.equal(store.state.applied.length, 3);
+
+  // A dispatch that throws a plain error (a dropped connection) marks the
+  // run FAILED with an infrastructure reason, rethrows, and can be retried.
+  const crashing = memory({
+    grants: { [CLERK]: allOf(DESK) },
+    crashOn: new Set([`${S}:operation.order_create`]),
+  });
+  const second = new AutomationRuleRunner(
+    compiled([DESK_RULE], DESK),
+    crashing.ports,
+  );
+  await assert.rejects(
+    second.start(jobApproved(CLERK)),
+    /connection terminated/,
+  );
+  const failed = Object.values(crashing.state.runs)[0]!;
+  assert.equal(failed.status, 'FAILED', 'infrastructure failure left RUNNING');
+  assert.match(
+    failed.failure!.reason,
+    /^infrastructure: connection terminated/,
+  );
+  assert.equal(
+    crashing.state.applied.length,
+    0,
+    'atomic rule left a partial result',
+  );
+  assert.deepEqual(
+    crashing.state.audit.map(({ event }) => event),
+    ['started', 'stepRefused', 'failed'],
+  );
+  const retried = await second.retry(failed.runId);
+  assert.equal(retried.status, 'COMPLETED');
+  assert.equal(crashing.state.applied.length, 3);
+});
+
+test('review 2: the loop check sees capability operations, including create a document from a source', () => {
+  // Two "Raise" buttons (docgen capability operations): each creates the
+  // other's record type (capabilityInserts: its generated target and lines).
+  const ORDER = `${S}:entity.custom_order`;
+  const raise = (id: string, label: string) =>
+    ({
+      operationId: id,
+      label,
+      permissionId: `${id}.permission`,
+      lifecycle: 'active',
+      inputContract: contract([]),
+      effect: {
+        kind: 'registeredCapabilityEffect',
+        capability: { targetId: 'northstar.docgen:capability.generate' },
+      },
+    }) as unknown as RegisteredOperationDefinition;
+  const definitions = [
+    raise(`${S}:operation.raise_order`, 'Raise order'),
+    raise(`${S}:operation.raise_job`, 'Raise job'),
+    capability(`${S}:operation.mystery`, 'Mystery', [], []),
+  ];
+  const creates: Record<string, string[]> = {
+    [`${S}:operation.raise_order`]: [ORDER],
+    [`${S}:operation.raise_job`]: [JOB],
+  };
+  const catalog: AutomationCatalog = {
+    ...DESK,
+    recordTypes: DESK.recordTypes,
+    operations: automationCatalogOperations(definitions, {
+      capabilityInserts: (definition) =>
+        creates[definition.operationId]
+          ? { kind: 'entities', ids: creates[definition.operationId]! }
+          : { kind: 'unknown' },
+    }),
+  };
+  assert.deepEqual(catalog.operations[0]!.effects, [
+    { kind: 'create', recordTypeId: ORDER },
+  ]);
+  assert.deepEqual(catalog.operations[2]!.effects, [{ kind: 'unknown' }]);
+  const press = (ruleId: string, on: string, operationId: string) => ({
+    schemaVersion: AUTOMATION_RULE_VERSION,
+    ruleId,
+    label: ruleId,
+    trigger: { kind: 'recordCreated', triggerVersion: 'v1', recordTypeId: on },
+    actions: [
+      {
+        kind: 'operation',
+        stepId: 'press',
+        operationId,
+        inputs: [
+          { key: 'recordId', value: { from: 'trigger', field: 'recordId' } },
+        ],
+      },
+    ],
+    execution: 'atomic',
+    runAs: { kind: 'triggeringPerson' },
+  });
+  // raise_* act on a record? They are capabilities: no recordId input.
+  const a = {
+    ...press('a-job', JOB, `${S}:operation.raise_order`),
+    actions: [
+      {
+        kind: 'operation',
+        stepId: 'press',
+        operationId: `${S}:operation.raise_order`,
+        inputs: [],
+      },
+    ],
+  };
+  const b = {
+    ...press('b-order', ORDER, `${S}:operation.raise_job`),
+    actions: [
+      {
+        kind: 'operation',
+        stepId: 'press',
+        operationId: `${S}:operation.raise_job`,
+        inputs: [],
+      },
+    ],
+  };
+  compiled([a] as never, catalog);
+  compiled([b] as never, catalog);
+  const both = compileAutomationRules([a, b], catalog);
+  assert.equal(both.status, 'refused', 'rule loop accepted');
+  assert.equal(
+    both.status === 'refused' && both.refusals[0]!.sentence,
+    'These rules would start each other without end: a-job → b-order → a-job.',
+  );
+  // A capability whose creations are unknown fires every trigger: it cannot
+  // be pressed by a rule on a record it might create.
+  const c = {
+    ...a,
+    ruleId: 'c-mystery',
+    actions: [
+      {
+        kind: 'operation',
+        stepId: 'press',
+        operationId: `${S}:operation.mystery`,
+        inputs: [],
+      },
+    ],
+  };
+  const unknown = compileAutomationRules([c], catalog);
+  assert.equal(unknown.status, 'refused', 'rule loop accepted');
+
+  // A transition that also takes fields writes them: a field trigger on one
+  // of them is fired by it.
+  const [stamp] = automationCatalogOperations([
+    {
+      ...transition(
+        `${S}:operation.job_stamp`,
+        'Stamp',
+        JOB,
+        `${S}:state.approved`,
+      ),
+      inputContract: contract([
+        [`${S}:field.custom_note`, 'textFieldType', true],
+      ]),
+    } as unknown as RegisteredOperationDefinition,
+  ]);
+  assert.deepEqual(stamp!.effects[1], {
+    kind: 'update',
+    recordTypeId: JOB,
+    fieldIds: [`${S}:field.custom_note`],
+  });
+});
+
+test('review 2b: a chain past the run-time bound is refused and audited', async () => {
+  const store = memory({ grants: { [CLERK]: allOf(DESK) } });
+  const runner = new AutomationRuleRunner(
+    compiled([DESK_RULE], DESK),
+    store.ports,
+  );
+  const deep = {
+    ...jobApproved(CLERK, 'evt-deep'),
+    chainDepth: AUTOMATION_MAX_CHAIN_DEPTH + 1,
+  };
+  assert.deepEqual(await runner.start(deep), {
+    status: 'refused',
+    reason: 'chain-too-deep',
+  });
+  assert.equal(store.state.applied.length, 0, 'chain ran past its bound');
+  assert.deepEqual(
+    store.state.audit.map(({ event, detail }) => [event, detail]),
+    [['startRefused', 'chain-too-deep']],
+  );
+  // Each dispatched step stamps the next depth on the changes it causes.
+  await runner.start(jobApproved(CLERK, 'evt-shallow'));
+  assert.deepEqual(
+    store.state.applied.map(({ chainDepth }) => chainDepth),
+    [1, 1, 1],
+  );
+});
+
+test('review 3: quantities and amounts are mapped only in the same unit and currency', () => {
+  const qty = `${S}:field.custom_parts_qty`;
+  const withFacts = (
+    input: Record<string, unknown>,
+    field: Record<string, unknown>,
+  ): AutomationCatalog => ({
+    ...DESK,
+    recordTypes: DESK.recordTypes.map((type) =>
+      type.recordTypeId === JOB
+        ? {
+            ...type,
+            fields: [
+              ...type.fields.map((f) =>
+                f.fieldId === qty ? { ...f, ...field } : f,
+              ),
+              {
+                fieldId: `${S}:field.custom_hours`,
+                label: 'Hours',
+                kind: 'decimal',
+              },
+              {
+                fieldId: `${S}:field.custom_cur`,
+                label: 'Currency',
+                kind: 'text',
+              },
+            ],
+          }
+        : type,
+    ),
+    operations: DESK.operations.map((op) =>
+      op.operationId === `${S}:operation.parts_reserve`
+        ? {
+            ...op,
+            inputs: op.inputs.map((i) =>
+              i.key === qty ? { ...i, ...input } : i,
+            ),
+          }
+        : op,
+    ),
+  });
+  const codes = (catalog: AutomationCatalog, rule: unknown = DESK_RULE) => {
+    const result = compileAutomationRules([rule], catalog);
+    return result.status === 'refused'
+      ? result.refusals.map((r) => r.code)
+      : [];
+  };
+  // Hours into minutes.
+  assert.deepEqual(
+    codes(withFacts({ baseUnit: 'unit.minute' }, { baseUnit: 'unit.hour' })),
+    ['UNIT_MISMATCH'],
+    'hours mapped into minutes',
+  );
+  // Fewer decimals.
+  assert.deepEqual(
+    codes(withFacts({ baseUnit: 'u', scale: 0 }, { baseUnit: 'u', scale: 2 })),
+    ['FEWER_DECIMALS'],
+  );
+  // Same unit and decimals: compiles.
+  assert.deepEqual(
+    codes(withFacts({ baseUnit: 'u', scale: 2 }, { baseUnit: 'u', scale: 2 })),
+    [],
+  );
+  // A bare decimal never becomes a quantity in a unit.
+  const fromHours = {
+    ...DESK_RULE,
+    actions: [
+      {
+        ...DESK_RULE.actions[0]!,
+        inputs: [
+          (DESK_RULE.actions[0] as { inputs: unknown[] }).inputs[0],
+          {
+            key: qty,
+            value: { from: 'trigger', field: `${S}:field.custom_hours` },
+          },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(codes(withFacts({ baseUnit: 'u' }, {}), fromHours), [
+    'TYPE_MISMATCH',
+  ]);
+  // Amounts: CAD into USD, a stored currency without its currency mapped.
+  const money = (
+    input: Record<string, unknown>,
+    field: Record<string, unknown>,
+  ) => withFacts({ kind: 'money', ...input }, { kind: 'money', ...field });
+  assert.deepEqual(
+    codes(
+      money(
+        { currency: { kind: 'fixed', code: 'USD' } },
+        { currency: { kind: 'fixed', code: 'CAD' } },
+      ),
+    ),
+    ['CURRENCY_MISMATCH'],
+    'CAD mapped into USD',
+  );
+  assert.deepEqual(
+    codes(money({ currency: { kind: 'fixed', code: 'USD' } }, {})),
+    ['CURRENCY_MISMATCH'],
+  );
+  assert.deepEqual(
+    codes(
+      money(
+        { currency: { kind: 'stored', fieldId: `${S}:field.custom_cur_in` } },
+        { currency: { kind: 'stored', fieldId: `${S}:field.custom_cur` } },
+      ),
+    ),
+    ['CURRENCY_MISMATCH'],
+  );
+  // Typed values are checked now, not when the step runs.
+  const typed = (value: unknown) => ({
+    ...DESK_RULE,
+    actions: [
+      DESK_RULE.actions[0]!,
+      {
+        ...DESK_RULE.actions[1]!,
+        inputs: [
+          (DESK_RULE.actions[1] as { inputs: unknown[] }).inputs[0],
+          {
+            key: `${S}:field.custom_order_qty`,
+            value: { from: 'value', value },
+          },
+        ],
+      },
+      DESK_RULE.actions[2]!,
+    ],
+  });
+  assert.deepEqual(codes(DESK, typed('1.5')), []);
+  assert.deepEqual(codes(DESK, typed('one')), ['BAD_LITERAL']);
+  assert.throws(() => compileAutomationRules([typed(0.1)], DESK), /int/i);
+});
+
+test('review 4: a started rule is stored with the step that starts it, and a refused start fails that step', async () => {
+  const follow: AutomationRule = {
+    ...DESK_RULE,
+    ruleId: 'job-follow',
+    label: 'Follow up',
+    trigger: { kind: 'ruleStarted', triggerVersion: 'v1', recordTypeId: JOB },
+    actions: [DESK_RULE.actions[2]!],
+  };
+  const lead: AutomationRule = {
+    ...DESK_RULE,
+    execution: 'stepByStep',
+    actions: [
+      DESK_RULE.actions[0]!,
+      { kind: 'startRule', stepId: 'next', ruleId: 'job-follow' },
+    ],
+  };
+  const store = memory({ grants: { [CLERK]: allOf(DESK) } });
+  const runner = new AutomationRuleRunner(
+    compiled([lead, follow], DESK),
+    store.ports,
+  );
+  // Units: store the run, read it, reserve, next. Die right after "next".
+  store.dieAfterUnits(3);
+  await assert.rejects(runner.start(jobApproved(CLERK)), /the process died/);
+  const child = Object.values(store.state.runs).find(
+    (r) => r.ruleId === 'job-follow',
+  );
+  assert.ok(child, 'started rule lost');
+  assert.equal(child.status, 'RUNNING');
+  assert.equal(child.principalId, CLERK);
+  assert.equal(child.chainDepth, 1);
+  // Crash recovery resumes both (the parent saw the error after its step
+  // committed and recorded it): the parent completes, the child runs once.
+  for (const run of Object.values(store.state.runs))
+    if (run.status === 'RUNNING' || run.status === 'FAILED')
+      await runner.retry(run.runId);
+  assert.deepEqual(
+    Object.values(store.state.runs).map((r) => [r.ruleId, r.status]),
+    [
+      ['job-approved', 'COMPLETED'],
+      ['job-follow', 'COMPLETED'],
+    ],
+  );
+  assert.deepEqual(
+    store.state.applied.map(({ operationId }) => operationId.split('.').pop()),
+    ['parts_reserve', 'technician_assign'],
+  );
+
+  // A start that cannot be made (past the chain bound) fails the step, on
+  // the record, instead of completing the parent silently.
+  const deepStore = memory({ grants: { [CLERK]: allOf(DESK) } });
+  const deepRunner = new AutomationRuleRunner(
+    compiled([lead, follow], DESK),
+    deepStore.ports,
+  );
+  const parent = await deepRunner.start({
+    ...jobApproved(CLERK, 'evt-deep'),
+    chainDepth: AUTOMATION_MAX_CHAIN_DEPTH,
+  });
+  assert.equal(
+    parent.status === 'started' && parent.run.status,
+    'FAILED',
+    'refused start left no trace',
+  );
+  assert.deepEqual(parent.status === 'started' && parent.run.failure, {
+    stepId: 'next',
+    reason: 'start-refused: chain-too-deep',
+  });
+});
+
+test('review 5: a step reads the triggering record as it is when the step runs', async () => {
+  const store = memory({
+    grants: { [CLERK]: allOf(HIRE) },
+    roles: { [MANAGER]: ['manager'] },
+  });
+  const runner = new AutomationRuleRunner(
+    compiled([HIRE_CONFIRMED], HIRE),
+    store.ports,
+  );
+  const started = await runner.start({
+    ruleId: 'booking-confirmed',
+    eventId: 'evt-fresh',
+    recordTypeId: BOOKING,
+    recordId: 'booking-1',
+    legalEntityId: COMPANY,
+    causedBy: CLERK,
+    record: { [`${H}:field.custom_total`]: '120.00' },
+  });
+  const runId = started.status === 'started' ? started.run.runId : '';
+  // While the decision is pending, the clerk lowers the total.
+  store.records = {
+    ...store.state.records,
+    'booking-1': { [`${H}:field.custom_total`]: '40.00' },
+  };
+  await runner.decide(runId, 'check', MANAGER, 'approved');
+  assert.equal(
+    store.state.applied[0]!.input[`${H}:field.custom_amount`],
+    '40.00',
+    'step used the value from when the trigger fired',
+  );
+  // A record gone (or no longer visible to the run's person) fails the step.
+  const gone = memory({ grants: { [CLERK]: allOf(DESK) } });
+  gone.records = {};
+  const goneRun = await new AutomationRuleRunner(
+    compiled([DESK_RULE], DESK),
+    gone.ports,
+  ).start(jobApproved(CLERK));
+  assert.deepEqual(goneRun.status === 'started' && goneRun.run.failure, {
+    stepId: 'reserve',
+    reason: 'record-not-found',
+  });
+});
+
+test('review 6: two concurrent deliveries make one run', async () => {
+  const store = memory({ grants: { [CLERK]: allOf(DESK) } });
+  // Both deliveries looked before either stored: the second insert meets
+  // the unique key and is answered as a replay.
+  const runner = new AutomationRuleRunner(
+    compiled([DESK_RULE], DESK),
+    store.ports,
+  );
+  await runner.start(jobApproved(CLERK));
+  let blind = true;
+  const racing: AutomationPorts = {
+    ...store.ports,
+    unit: (work) =>
+      store.ports.unit((unit) => {
+        const look = blind;
+        blind = false;
+        return work(look ? { ...unit, findRun: async () => null } : unit);
+      }),
+  };
+  const late = await new AutomationRuleRunner(
+    compiled([DESK_RULE], DESK),
+    racing,
+  ).start(jobApproved(CLERK));
+  assert.equal(late.status, 'alreadyRan', 'occurrence ran twice');
+  assert.equal(Object.keys(store.state.runs).length, 1, 'occurrence ran twice');
+  assert.equal(store.state.applied.length, 3);
+  // Truly concurrent: both start together.
+  const together = memory({ grants: { [CLERK]: allOf(DESK) } });
+  const both = new AutomationRuleRunner(
+    compiled([DESK_RULE], DESK),
+    together.ports,
+  );
+  const results = await Promise.all([
+    both.start(jobApproved(CLERK, 'evt-c')),
+    both.start(jobApproved(CLERK, 'evt-c')),
+  ]);
+  assert.equal(
+    Object.keys(together.state.runs).length,
+    1,
+    'occurrence ran twice',
+  );
+  assert.equal(together.state.applied.length, 3, 'occurrence ran twice');
+  assert.ok(results.some((r) => r.status === 'started'));
+});
+
+test('review 7 and 8: decisions are checked in the deciding unit; refused starts are audited once', async () => {
+  // 8: a date rule whose service role was never assigned is on the record.
+  const store = memory({ grants: { [SCHEDULER]: allOf(HIRE) } });
+  const runner = new AutomationRuleRunner(
+    compiled([HIRE_REMINDER], HIRE),
+    store.ports,
+  );
+  const occurrence: AutomationOccurrence = {
+    ruleId: 'booking-prepare',
+    eventId: 'booking-1:starts:2027-03-01',
+    recordTypeId: BOOKING,
+    recordId: 'booking-1',
+    legalEntityId: COMPANY,
+    causedBy: null,
+    record: {},
+  };
+  await runner.start(occurrence);
+  await runner.start(occurrence);
+  assert.deepEqual(
+    store.state.audit.map(({ event, detail, recordId }) => [
+      event,
+      detail,
+      recordId,
+    ]),
+    [['startRefused', 'service-role-unassigned', 'booking-1']],
+    'refused start left no trace',
+  );
+  // 7: a role revoked before the deciding unit decides nothing.
+  const roles: Record<string, string[]> = { [MANAGER]: ['manager'] };
+  const hire = memory({ grants: { [CLERK]: allOf(HIRE) }, roles });
+  const hireRunner = new AutomationRuleRunner(
+    compiled([HIRE_CONFIRMED], HIRE),
+    hire.ports,
+  );
+  const started = await hireRunner.start({
+    ruleId: 'booking-confirmed',
+    eventId: 'evt-r',
+    recordTypeId: BOOKING,
+    recordId: 'booking-1',
+    legalEntityId: COMPANY,
+    causedBy: CLERK,
+    record: {},
+  });
+  roles[MANAGER] = [];
+  const runId = started.status === 'started' ? started.run.runId : '';
+  await assert.rejects(
+    hireRunner.decide(runId, 'check', MANAGER, 'approved'),
+    /does not hold the deciding role/,
+  );
+  assert.equal(hire.state.decisions[`${runId}/check`]!.decision, null);
+});
+
+test('announced issues: optional inputs, cancel after a rule change, and the preview of a later decision', async () => {
+  // An empty trigger field mapped to an optional input is left out.
+  const noteRule: AutomationRule = {
+    ...DESK_RULE,
+    ruleId: 'job-note',
+    actions: [
+      {
+        kind: 'operation',
+        stepId: 'note',
+        operationId: `${S}:operation.job_update`,
+        inputs: [
+          { key: 'recordId', value: { from: 'trigger', field: 'recordId' } },
+          {
+            key: `${S}:field.custom_note`,
+            value: { from: 'trigger', field: `${S}:field.custom_note` },
+          },
+        ],
+      },
+    ],
+  };
+  const store = memory({ grants: { [CLERK]: allOf(DESK) } });
+  const runner = new AutomationRuleRunner(
+    compiled([noteRule], DESK),
+    store.ports,
+  );
+  const done = await runner.start({
+    ...jobApproved(CLERK),
+    ruleId: 'job-note',
+  });
+  assert.equal(done.status === 'started' && done.run.status, 'COMPLETED');
+  assert.deepEqual(Object.keys(store.state.applied[0]!.input), ['recordId']);
+  // A failed run whose rule changed can be cancelled (retry refuses it).
+  const failing = memory({
+    grants: { [CLERK]: allOf(DESK) },
+    refuse: new Set([`${S}:operation.order_create`]),
+  });
+  const before = await new AutomationRuleRunner(
+    compiled([DESK_RULE], DESK),
+    failing.ports,
+  ).start(jobApproved(CLERK));
+  const changed = new AutomationRuleRunner(
+    compiled([{ ...DESK_RULE, label: 'Job approved (v2)' }], DESK),
+    failing.ports,
+  );
+  const runId = before.status === 'started' ? before.run.runId : '';
+  await assert.rejects(changed.retry(runId), /rule changed/);
+  await assert.rejects(changed.cancel(runId, MANAGER), /own people/);
+  assert.equal((await changed.cancel(runId, CLERK)).status, 'CANCELLED');
+  assert.equal(failing.state.audit.at(-1)!.event, 'cancelled');
+  // The preview says a later decline keeps the earlier steps.
+  assert.match(
+    automationRuleSentence(
+      {
+        ...HIRE_CONFIRMED,
+        actions: [HIRE_CONFIRMED.actions[1]!, HIRE_CONFIRMED.actions[0]!],
+      },
+      HIRE,
+    ),
+    /later decision is declined, the steps already done stay done/,
   );
 });

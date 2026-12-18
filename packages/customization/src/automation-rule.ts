@@ -64,7 +64,19 @@ export const AutomationValueSourceSchema = z.discriminatedUnion('from', [
   }),
   z.strictObject({
     from: z.literal('value'),
-    value: z.union([z.string().max(1024), z.number().finite(), z.boolean()]),
+    /**
+     * A decimal, amount or quantity is written as a decimal STRING ("1.50"),
+     * never a binary number; a JS number is accepted only as a safe integer.
+     */
+    value: z.union([
+      z.string().max(1024),
+      z
+        .number()
+        .int()
+        .min(Number.MIN_SAFE_INTEGER)
+        .max(Number.MAX_SAFE_INTEGER),
+      z.boolean(),
+    ]),
   }),
 ]);
 export type AutomationValueSource = z.infer<typeof AutomationValueSourceSchema>;
@@ -208,18 +220,35 @@ export type AutomationEffect =
       readonly kind: 'update';
       readonly recordTypeId: string;
       readonly fieldIds: readonly string[];
-    };
+    }
+  /** A capability whose effects cannot be listed: it fires every trigger. */
+  | { readonly kind: 'unknown' };
+
+/**
+ * What a value means beyond its kind (the same facts document generation
+ * checks a copy by): its decimals, the unit a quantity is counted in, the
+ * currency an amount is in (fixed, or a stored currency field beside it).
+ */
+export interface AutomationValueFacts {
+  readonly scale?: number;
+  readonly baseUnit?: string;
+  readonly currency?:
+    | { readonly kind: 'fixed'; readonly code: string }
+    | { readonly kind: 'stored'; readonly fieldId: string };
+  /** A choice's option IDs. */
+  readonly options?: readonly string[];
+}
 
 export interface AutomationCatalogOperation {
   readonly operationId: string;
   readonly label: string;
   readonly permissionId: string;
   readonly lifecycle: 'active' | 'retired';
-  readonly inputs: readonly {
+  readonly inputs: readonly ({
     readonly key: string;
     readonly kind: AutomationValueKind;
     readonly required: boolean;
-  }[];
+  } & AutomationValueFacts)[];
   /** Results a later step may read (a create publishes `recordId`). */
   readonly outputs: readonly {
     readonly field: string;
@@ -233,11 +262,11 @@ export interface AutomationCatalog {
   readonly recordTypes: readonly {
     readonly recordTypeId: string;
     readonly label: string;
-    readonly fields: readonly {
+    readonly fields: readonly ({
       readonly fieldId: string;
       readonly label: string;
       readonly kind: AutomationValueKind;
-    }[];
+    } & AutomationValueFacts)[];
     readonly stateIds: readonly string[];
   }[];
   readonly operations: readonly AutomationCatalogOperation[];
@@ -260,6 +289,7 @@ export type CompiledAutomationStep =
       readonly permissionId: string;
       readonly inputs: readonly {
         readonly key: string;
+        readonly required: boolean;
         readonly value: AutomationValueSource;
       }[];
     }
@@ -296,6 +326,10 @@ export type AutomationRefusalCode =
   | 'UNKNOWN_INPUT'
   | 'MISSING_INPUT'
   | 'TYPE_MISMATCH'
+  | 'UNIT_MISMATCH'
+  | 'CURRENCY_MISMATCH'
+  | 'FEWER_DECIMALS'
+  | 'BAD_LITERAL'
   | 'DUPLICATE_STEP'
   | 'FORWARD_STEP'
   | 'UNKNOWN_STEP_RESULT'
@@ -325,32 +359,152 @@ export type AutomationCompileResult =
       readonly refusals: readonly AutomationRefusal[];
     };
 
-const NUMERIC_WIDENING: Readonly<
-  Partial<Record<AutomationValueKind, readonly AutomationValueKind[]>>
-> = {
-  decimal: ['integer'],
-  quantity: ['integer', 'decimal'],
-  money: ['integer', 'decimal'],
-};
-
+/**
+ * A bare integer or decimal widens into a decimal; into a quantity or an
+ * amount only when the target has no unit or currency (a number from a field
+ * never becomes "hours" or "CAD" by being mapped).
+ */
 function accepts(
-  target: AutomationValueKind,
+  target: AutomationValueKind & string,
+  targetFacts: AutomationValueFacts,
   source: AutomationValueKind,
 ): boolean {
-  return target === source || (NUMERIC_WIDENING[target] ?? []).includes(source);
+  if (target === source) return true;
+  if (target === 'decimal') return source === 'integer';
+  if (target === 'quantity')
+    return (
+      targetFacts.baseUnit === undefined &&
+      (source === 'integer' || source === 'decimal')
+    );
+  if (target === 'money')
+    return (
+      targetFacts.currency === undefined &&
+      (source === 'integer' || source === 'decimal')
+    );
+  return false;
 }
 
-function literalKind(
+const DECIMAL_TEXT = /^-?(0|[1-9][0-9]{0,17})(\.[0-9]{1,12})?$/u;
+const DATE_TEXT = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/u;
+const TIME_TEXT = /^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$/u;
+const DATE_TIME_TEXT =
+  /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]{1,3})?)?(Z|[+-][0-9]{2}:[0-9]{2})$/u;
+const UUID_TEXT =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+const decimalsOf = (text: string) => text.split('.')[1]?.length ?? 0;
+
+/**
+ * Why a typed value cannot go into an input, or null. Format is checked at
+ * compile time, not when the step runs: a date is YYYY-MM-DD, a record is
+ * its ID, a choice one of the input's options, a number a decimal string
+ * with no more decimals than the input keeps.
+ */
+function literalProblem(
   value: string | number | boolean,
-): readonly AutomationValueKind[] {
-  if (typeof value === 'boolean') return ['boolean'];
+  kind: AutomationValueKind,
+  facts: AutomationValueFacts,
+): string | null {
+  if (typeof value === 'boolean')
+    return kind === 'boolean' ? null : `takes a ${kind}, not yes or no`;
+  if (kind === 'boolean') return 'takes yes or no';
   if (typeof value === 'number')
-    return Number.isInteger(value)
-      ? ['integer', 'decimal', 'quantity', 'money']
-      : ['decimal', 'quantity', 'money'];
-  // A text value may stand for any text-encoded kind; the operation's own
-  // input contract validates its format when the step runs.
-  return ['text', 'choice', 'date', 'dateTime', 'time', 'recordId'];
+    return kind === 'integer' ||
+      kind === 'decimal' ||
+      kind === 'quantity' ||
+      kind === 'money'
+      ? null
+      : `takes a ${kind}, not a number`;
+  switch (kind) {
+    case 'integer':
+      return /^-?(0|[1-9][0-9]{0,15})$/u.test(value)
+        ? null
+        : `takes a whole number, not "${value}"`;
+    case 'decimal':
+    case 'quantity':
+    case 'money':
+      if (!DECIMAL_TEXT.test(value))
+        return `takes a number written like 12.50, not "${value}"`;
+      return facts.scale !== undefined && decimalsOf(value) > facts.scale
+        ? `keeps ${facts.scale} decimals, fewer than "${value}"`
+        : null;
+    case 'date':
+      return DATE_TEXT.test(value)
+        ? null
+        : `takes a date (YYYY-MM-DD), not "${value}"`;
+    case 'time':
+      return TIME_TEXT.test(value)
+        ? null
+        : `takes a time (HH:MM), not "${value}"`;
+    case 'dateTime':
+      return DATE_TIME_TEXT.test(value)
+        ? null
+        : `takes a date and time with its offset, not "${value}"`;
+    case 'recordId':
+      return UUID_TEXT.test(value) ? null : `takes a record ID, not "${value}"`;
+    case 'choice':
+      return facts.options === undefined || facts.options.includes(value)
+        ? null
+        : `takes one of its choices, not "${value}"`;
+    case 'address':
+      return 'takes an address, which a rule cannot type';
+    case 'text':
+      return null;
+  }
+}
+
+/**
+ * Why a value read from a field cannot go into an input (document
+ * generation's pair rules, `copyProblem` / `amountProblem`): a quantity only
+ * into the same unit, never into fewer decimals; an amount only into the same
+ * fixed currency, or, when both keep a stored currency, with the source's
+ * currency field mapped into the target's in the same step.
+ */
+export function automationValuePairProblem(
+  from: AutomationValueFacts & { readonly kind: AutomationValueKind },
+  to: AutomationValueFacts & { readonly kind: AutomationValueKind },
+  mappedCurrency: (targetCurrencyFieldId: string) => string | undefined,
+): { code: AutomationRefusalCode; why: string } | null {
+  if (
+    (to.kind === 'decimal' || to.kind === 'quantity' || to.kind === 'money') &&
+    to.scale !== undefined &&
+    (from.scale ?? Number.POSITIVE_INFINITY) > to.scale &&
+    from.kind !== 'integer'
+  )
+    return { code: 'FEWER_DECIMALS', why: `keeps fewer decimals` };
+  if (from.kind === 'quantity' && to.kind === 'quantity') {
+    if (from.baseUnit !== to.baseUnit)
+      return { code: 'UNIT_MISMATCH', why: 'is counted in a different unit' };
+  }
+  if (to.kind === 'money' || from.kind === 'money') {
+    const a = from.currency,
+      b = to.currency;
+    if (!a && !b) return null;
+    if (!a || !b)
+      return {
+        code: 'CURRENCY_MISMATCH',
+        why: 'is an amount in a currency and the other is not',
+      };
+    if (a.kind === 'fixed' && b.kind === 'fixed')
+      return a.code === b.code
+        ? null
+        : {
+            code: 'CURRENCY_MISMATCH',
+            why: 'is an amount in another currency',
+          };
+    if (a.kind !== 'stored' || b.kind !== 'stored')
+      return {
+        code: 'CURRENCY_MISMATCH',
+        why: 'keeps its currency differently',
+      };
+    return mappedCurrency(b.fieldId) === a.fieldId
+      ? null
+      : {
+          code: 'CURRENCY_MISMATCH',
+          why: `needs ${b.fieldId} mapped from ${a.fieldId} in the same step`,
+        };
+  }
+  return null;
 }
 
 function digestOf(value: unknown): string {
@@ -440,7 +594,7 @@ export function compileAutomationRules(
       );
       continue;
     }
-    const fieldKind = new Map(
+    const fieldKind = new Map<string, AutomationValueKind>(
       type.fields.map((field) => [field.fieldId, field.kind] as const),
     );
     const trigger = rule.trigger;
@@ -508,16 +662,22 @@ export function compileAutomationRules(
 
     const stepResults = new Map<string, Map<string, AutomationValueKind>>();
     const steps: CompiledAutomationStep[] = [];
-    const kindOf = (
-      source: AutomationValueSource,
+    const fieldFacts = new Map(
+      type.fields.map((field) => [field.fieldId, field] as const),
+    );
+    type SourceFacts = AutomationValueFacts & {
+      readonly kind: AutomationValueKind;
+    };
+    /** The kind and facts of a non-literal source, or null (refused). */
+    const factsOf = (
+      source: Exclude<AutomationValueSource, { from: 'value' }>,
       step: string,
-    ): readonly AutomationValueKind[] | null => {
-      if (source.from === 'value') return literalKind(source.value);
+    ): SourceFacts | null => {
       if (source.from === 'trigger') {
         if (source.field === 'recordId' || source.field === 'legalEntityId')
-          return ['recordId'];
-        const kind = fieldKind.get(source.field);
-        if (!kind) {
+          return { kind: 'recordId' };
+        const field = fieldFacts.get(source.field);
+        if (!field) {
           refuse(
             rule.ruleId,
             step,
@@ -526,7 +686,7 @@ export function compileAutomationRules(
           );
           return null;
         }
-        return [kind];
+        return field;
       }
       const results = stepResults.get(source.stepId);
       if (!results) {
@@ -548,7 +708,7 @@ export function compileAutomationRules(
         );
         return null;
       }
-      return [kind];
+      return { kind };
     };
     const bindOperation = (
       step: string,
@@ -565,6 +725,10 @@ export function compileAutomationRules(
       const declared = new Map(
         operation.inputs.map((input) => [input.key, input] as const),
       );
+      const mappedCurrency = (targetFieldId: string) => {
+        const source = mapped.find(({ key }) => key === targetFieldId)?.value;
+        return source?.from === 'trigger' ? source.field : undefined;
+      };
       for (const { key, value } of mapped) {
         const input = declared.get(key);
         if (!input) {
@@ -576,13 +740,49 @@ export function compileAutomationRules(
           );
           continue;
         }
-        const kinds = kindOf(value, step);
-        if (kinds && !kinds.some((kind) => accepts(input.kind, kind)))
+        if (value.from === 'value') {
+          const problem = literalProblem(value.value, input.kind, input);
+          if (problem)
+            refuse(
+              rule.ruleId,
+              step,
+              'BAD_LITERAL',
+              `${rule.label}, step ${step}: ${operation.label}'s ${key} ${problem}.`,
+            );
+          // A typed amount into a stored-currency input needs its currency.
+          const stored =
+            input.currency?.kind === 'stored' ? input.currency.fieldId : null;
+          if (
+            !problem &&
+            stored !== null &&
+            !mapped.some(({ key: other }) => other === stored)
+          )
+            refuse(
+              rule.ruleId,
+              step,
+              'CURRENCY_MISMATCH',
+              `${rule.label}, step ${step}: ${operation.label}'s ${key} is an amount in the currency ${stored}; map that too.`,
+            );
+          continue;
+        }
+        const facts = factsOf(value, step);
+        if (!facts) continue;
+        if (!accepts(input.kind, input, facts.kind)) {
           refuse(
             rule.ruleId,
             step,
             'TYPE_MISMATCH',
-            `${rule.label}, step ${step}: ${operation.label}'s ${key} takes a ${input.kind}, not a ${kinds.join(' or ')}.`,
+            `${rule.label}, step ${step}: ${operation.label}'s ${key} takes a ${input.kind}${input.baseUnit ? ` in ${input.baseUnit}` : ''}${input.currency ? ' in a currency' : ''}, not a ${facts.kind}.`,
+          );
+          continue;
+        }
+        const pair = automationValuePairProblem(facts, input, mappedCurrency);
+        if (pair)
+          refuse(
+            rule.ruleId,
+            step,
+            pair.code,
+            `${rule.label}, step ${step}: ${operation.label}'s ${key} cannot take ${value.from === 'trigger' ? value.field : `step ${value.stepId}'s ${value.field}`}: it ${pair.why}.`,
           );
       }
       for (const input of operation.inputs)
@@ -602,7 +802,11 @@ export function compileAutomationRules(
         stepId: step,
         operationId: operation.operationId,
         permissionId: operation.permissionId,
-        inputs: mapped.map(({ key, value }) => ({ key, value })),
+        inputs: mapped.map(({ key, value }) => ({
+          key,
+          required: declared.get(key)?.required ?? true,
+          value,
+        })),
       });
     };
 
@@ -757,6 +961,9 @@ export function effectFires(
   effect: AutomationEffect,
   trigger: AutomationTrigger,
 ): boolean {
+  // Conservative means: an effect that cannot be listed fires everything a
+  // record change can fire (only a startRule starts a ruleStarted rule).
+  if (effect.kind === 'unknown') return trigger.kind !== 'ruleStarted';
   if (effect.recordTypeId !== trigger.recordTypeId) return false;
   switch (trigger.kind) {
     case 'recordTransitioned':
@@ -886,8 +1093,18 @@ export function automationRuleSentence(
   const who =
     rule.runAs.kind === 'serviceRole'
       ? `as the ${role(rule.runAs.roleKey)} role`
-      : 'as the person who caused it, with their own permissions';
-  return `${when}: ${actions.join(', then ')}. Runs ${how}, ${who}.`;
+      : trigger.kind === 'ruleStarted'
+        ? 'as whoever the starting rule runs as'
+        : 'as the person who caused it, with their own permissions';
+  // Step by step, a decision declined after earlier steps does not undo them.
+  const keeps =
+    rule.execution === 'stepByStep' &&
+    rule.actions.some(
+      (action, index) => action.kind === 'requestApproval' && index > 0,
+    )
+      ? ' If a later decision is declined, the steps already done stay done.'
+      : '';
+  return `${when}: ${actions.join(', then ')}. Runs ${how}, ${who}.${keeps}`;
 }
 
 /** Apply a saveAutomationRule draft to an application's rule list. */
