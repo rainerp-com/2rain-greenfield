@@ -33,6 +33,10 @@ import {
   RecordTransitionedTriggerSchema,
   ScheduledOnFieldTriggerSchema,
 } from '../../canonical-model/src/schemas.js';
+import {
+  capabilityInserts,
+  type CapabilityInserts,
+} from '../../canonical-model/src/capability-inserts.js';
 import { canonicalize } from '../../canonical-model/src/index.js';
 
 export const AUTOMATION_RULE_VERSION = 'northstar.automation-rule/v1';
@@ -1118,4 +1122,27 @@ export function applyAutomationRuleDraft(
     .map((rule) => AutomationRuleSchema.parse(rule))
     .filter(({ ruleId: other }) => other !== id);
   return 'rule' in parsed ? [...kept, parsed.rule] : kept;
+}
+
+/**
+ * What each capability operation of a release creates, for the catalog
+ * reader's `capabilityInserts` option (runtime `automationCatalogOperations`):
+ * canonical-model `capabilityInserts` over the release, so a "create a
+ * document from a source" button contributes its generated target and that
+ * target's lines, a writer of platform tables only contributes nothing, and
+ * every capability without a narrowed row stays `unknown` (fires every
+ * trigger). An operation the release does not hold is `unknown` too.
+ */
+export function automationCapabilityInserts(
+  revision: Parameters<typeof capabilityInserts>[1],
+): (definition: { readonly operationId: string }) => CapabilityInserts {
+  const operations = new Map<string, (typeof revision.operations)[number]>(
+    revision.operations.map((operation) => [operation.operationId, operation]),
+  );
+  return ({ operationId }) => {
+    const operation = operations.get(operationId);
+    return operation
+      ? capabilityInserts(operation, revision)
+      : { kind: 'unknown' };
+  };
 }

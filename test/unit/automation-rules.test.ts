@@ -20,6 +20,7 @@ import test from 'node:test';
 
 import {
   applyAutomationRuleDraft,
+  automationCapabilityInserts,
   automationRuleSentence,
   AUTOMATION_RULE_DRAFTER_GUIDANCE,
   automationRuleDrafterJsonSchema,
@@ -1743,4 +1744,52 @@ test('announced issues: optional inputs, cancel after a rule change, and the pre
     ),
     /later decision is declined, the steps already done stay done/,
   );
+});
+
+test('review 2a: the release reader gives a Raise button its target and lines, and an unlisted capability stays unknown', () => {
+  const ORDER = `${S}:entity.custom_order`;
+  const LINE = `${S}:entity.custom_order_line`;
+  const op = (operationId: string, targetId: string) => ({
+    operationId,
+    effect: { kind: 'registeredCapabilityEffect', capability: { targetId } },
+    readBack: { targetId: `${operationId}.read` },
+  });
+  const revision = {
+    operations: [
+      op(`${S}:operation.raise_order`, 'northstar.docgen:capability.generate'),
+      op(`${S}:operation.clock_in`, 'northstar.time:capability.entries'),
+      op(`${S}:operation.vendor`, 'acme.vendor:capability.anything'),
+    ],
+    relations: [
+      {
+        relationId: `${S}:relation.custom_line_order`,
+        ownership: 'parentScopedChild',
+        sourceEntity: { targetId: LINE },
+        targetEntity: { targetId: ORDER },
+      },
+    ],
+    entities: [],
+    permissions: [],
+    queries: [],
+    documentGenerations: [
+      {
+        operationId: `${S}:operation.raise_order`,
+        target: { kind: 'create', entityId: ORDER },
+      },
+    ],
+  } as unknown as Parameters<typeof automationCapabilityInserts>[0];
+  const inserts = automationCapabilityInserts(revision);
+  assert.deepEqual(inserts({ operationId: `${S}:operation.raise_order` }), {
+    kind: 'entities',
+    ids: [ORDER, LINE],
+  });
+  assert.deepEqual(inserts({ operationId: `${S}:operation.clock_in` }), {
+    kind: 'none',
+  });
+  assert.deepEqual(inserts({ operationId: `${S}:operation.vendor` }), {
+    kind: 'unknown',
+  });
+  assert.deepEqual(inserts({ operationId: `${S}:operation.absent` }), {
+    kind: 'unknown',
+  });
 });
