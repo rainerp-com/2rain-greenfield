@@ -1,68 +1,61 @@
 # BANK-RECONCILIATION-1 — Bank deposits and bank reconciliation on the ledger
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Merge: only after owner approves the rulings below
-Branch `packet/BANK-RECONCILIATION-1` from `claude/batch-240` at `3071170a5`. Migration 0184 (next free; Critical `db/migrations/**`). The writer `ledger_write_entry` is not edited. Stops: none.
+Branch `packet/BANK-RECONCILIATION-1` from `claude/batch-240` at `3071170a5`; fix lane on review `271f7776a` (REVISE). Migration 0184 (number also claimed by DEFERRED-REVENUE-1: renumber at integration). Writer `ledger_write_entry` not edited. Stops: none.
 
-## Starting point (what exists, what is missing, this slice)
-- Exists: receipts post Dr `undeposited_funds` through the open-item engine (`customization/src/open-item-posting.ts:19`, role in `0071`); one writer with closed-day, balance, company and one-entry-per-transaction guards (`0155` `ledger_write_entry`); the confirmation-class apply pattern with its own permission (`0152` close/reopen, `0074` grants).
-- Missing: no deposit, no statement, no match, no reconciliation state anywhere in the tree.
-- Built: six SQL operations and two reads on the ledger, each under an explicit ledger permission on `northstar.ledger:capability.bank`; a CSV statement parser; tests and controls.
-- Not built (follow-ups below): the operations are not yet registered in the ledger executor, screens, Customize or the AI drafter.
+## What this packet is now (plain)
+Before the fix it was a SQL library nothing could reach. Now the owner reaches it on the company page: eight Tasks (Deposit receipts, Void deposit, Start bank reconciliation from a CSV, Match statement lines, Post bank fee or interest, Complete, Reopen, Discard), run by eight ledger capabilities in the ledger executor, as released operations under three new permissions (deposit, reconcile, un-reconcile) that only the owner role holds (`localDemoRoleBindings` keeps them from the full role). Inputs are plain text: account codes, journal entry numbers, decimal amounts, a CSV file; the ledger resolves and re-checks them. An AI employee's bank step is pinned like Close (0157's rule). Owner-built receipts (Customize receipt form, `draftCustomerReceipt`) post to undeposited funds and so are what a deposit takes; the AI drafter now offers the same receipt as a guided selection (`customerReceipt`), built by the form's builder and replayed by staged-change approval (`matchesLinkedDocument`). Not built: a bank review/proposals screen (the `bank_reconciliation_review` and `bank_deposit_candidates` reads exist but no read model shows them; entry numbers come from the journal page), and no new Customize screen (the existing receipt form is the screen path).
 
-## Claims
-1. A deposit names receipt lines (debits of an undeposited-funds account by a posted document, not voided, one currency, this company) and posts one `manual` entry: Dr the chosen bank (cash-role) account for the total, Cr each undeposited account for its share.
-2. A receipt line is in at most one live deposit (named refusal `bank.receiptAlreadyDeposited`; store backstop `bank_deposit_items_once`).
-3. Voiding a deposit posts the exact mirror entry on the void date with a typed reason; its receipts can be deposited again. Refused while the deposit is matched in a reconciliation.
-4. A statement (account, currency, period, opening, closing, lines) starts a reconciliation; after a completed one it must start later and open at its closing balance.
-5. The review proposes, per unmatched line, journal lines on the account with the exact signed amount within a date window (0-31 days, nearest first, at most 5).
-6. A person confirms matches; a journal line is matched once (`bank_matches_entry_once`), only in the same company and on the same account, amount equal, dated on or before the period end.
-7. Completion requires every line matched and difference = closing - opening - cleared = 0. A completed reconciliation refuses every match change.
-8. Reopen is a separate permission (`bank_unreconcile`), needs a reason, only for the latest one, and is an audit row like every other step.
-9. The reconciliation never writes a journal entry; a fee or interest line is posted through an existing document (today a manual journal) and then matched.
+## Review items -> what changed
+- D1 receipt void while deposited -> trigger `bank_receipt_void_guard` on journal inserts with reason `openItem.void` refuses `bank.receiptDeposited`; deposit and guard share one advisory lock (`bank_receipt_lock`), both taken after the writer's company counter; deposit re-checks voids under it. Test + control `bank-receipt-void-guard`; also committed in the product test.
+- D2 dead end -> import refuses `bank.statementDoesNotAddUp: <gap>`; new `bank_apply_discard` (reconcile permission, reason, audit row `discard`, releases matches, state `discarded`, frees the one-open slot); empty statements allowed. Tests + control `bank-statement-adds-up`.
+- D3 zero difference never read the books -> difference = closing - book balance of the bank account at the period end (ruling); review shows `book`, `cleared`, `outstanding`. Complete locks the bank account FOR SHARE. Control `bank-difference-books`; `bank-complete-difference` kept unchanged.
+- D4 void racing a match -> match takes the deposit row FOR SHARE (void holds it FOR UPDATE) and refuses a voided deposit's entries `bank.depositVoided`. Control `bank-match-voided-deposit`.
+- D5 dates -> `bank.depositBeforeReceipt`, `bank.voidBeforeDeposit`; any other day in open books (writer). Control `bank-deposit-before-receipt`.
+- D6 voider not stored -> `void_principal_id`, `voided_at` (shape check). Control `bank-void-principal`.
+- D7 AI approvals -> `ledger_grant_immutable` replaced with the eight bank capabilities added to the pin. Product test (another session's issuance at consumption is refused) + control `bank-ai-pin`.
+- Missing controls -> `bank-deposit-permission`, `bank-void-while-matched`; `bank-completed-locked` now also kills the discard test.
+- Fee/interest not built -> `bank_apply_line_post`: a negative line posts Dr bank-fees/other-expense / Cr bank, a positive line Dr bank / Cr other-income, through the writer (reason `bank.fee`/`bank.interest`, dated the line date), matched to the line, audit row `post`.
+- Zero-line statement refused -> allowed (closing = opening). Second open statement -> `bank.reconciliationOpen`. Reused IDs -> `bank.depositExists` / `bank.reconciliationExists` (IDs may also be left out and generated). Retired account on void -> named `bank.accountRetired` (reactivate to void). REVOKE now also from `north_star_runtime`. Apply results return old/new as text (the executor's evidence shape).
+- Manual-journal surface: deposit entries are kind `manual` with no source record; the manual-journal "reverse" needs a scheduled-reversal obligation from a journal document, so it cannot reverse them. Journal list shows them with reason `bank.deposit`/`bank.depositVoid`.
+- Snapshot: regenerated locally from the migration stream; the two `attest_booking_approval` overload entries sort differently under the sandbox collation and were kept in committed order. Regenerate on CI (`evidence.yml` mode=snapshots) at integration.
+- Committed path: `test/postgres/bank-reconciliation-product.test.ts` runs every step through the gateway and COMMITS (trust receipt and balance triggers fire; no trigger disabled).
 
-## Rulings for the owner (recommended first; rejected after "not")
-1. A "receipt waiting for deposit" is money debited to an undeposited-funds account by a posted document; not also by hand-made journal entries.
-2. A voided deposit is reversed by a new entry dated the day you void it; not by an entry back-dated to the deposit day.
-3. Voiding a receipt that is already in a deposit should be refused until the deposit is voided (follow-up below, the receipt engine's code); not undo the deposit automatically.
-4. A reconciliation completes only when every statement line is matched and the difference is zero; not "difference zero" alone.
-5. One statement line matches one ledger line, exact amount; not partial or grouped matches in this slice.
-6. The first reconciliation's opening balance is what you type; later ones must start from the last completed closing balance; not derived from the books.
-7. An imported statement need not add up to its closing balance; any gap shows as the difference; not refused at import.
-8. A ledger line dated before the statement period (an old uncleared cheque) may be matched; one dated after the period end may not.
-9. Only the latest completed reconciliation can be reopened, and its matches are kept; not reopening an older one.
-10. Three new permissions: deposit (post and void), reconcile (statement, match, complete), un-reconcile (reopen). No role receives them here.
+## Rulings for the owner (recommended first; rejected after "not") — orchestrator rulings 2, 3, 7 recorded as taken
+1. A "receipt waiting for deposit" is money debited to an undeposited-funds account by a posted document; not hand-made journal entries.
+2. (taken) A deposit and its void may be dated any day in open books, a deposit on or after its latest receipt, a void on or after its deposit; not "the day you void it".
+3. (taken) Voiding a receipt that is in a deposit is refused until the deposit is voided; not undoing the deposit automatically.
+4. Completion needs every statement line matched and the statement's closing balance equal to the books' bank balance at the statement end; not statement arithmetic alone. Consequence: a cheque written in the period but not yet cashed by the bank makes the books differ from the statement, so that month cannot complete until it clears (follow-up BANK-OUTSTANDING).
+5. One statement line matches one ledger line, exact amount; not grouped or partial matches.
+6. The first reconciliation's opening balance is typed; later ones start from the last completed closing; not derived from the books.
+7. (taken) A statement must add up to be started, and an unfinished one can always be discarded with a reason; not "any gap shows as the difference".
+8. A ledger line dated before the period may be matched; one after the period end may not.
+9. Only the latest completed reconciliation can be reopened; its matches are kept.
+10. Three permissions (deposit; reconcile incl. fee post and discard; un-reconcile), owner only by default. A reconcile holder sees bank-account journal lines in the review read without `journal_read`.
+11. A bank fee posts to a bank-fees or other-expense account, interest to an other-income account; not any account.
 No variance or tax role is chosen (ADR-0093 lines 431-451 untouched).
 
-## Decisions
-- Deposit and void are `manual` entries with reasons `bank.deposit`/`bank.depositVoid`, so the writer stays unedited; the writer refuses a closed day.
-- Company target and record revision as in close/reopen, so the existing ledger executor can host the operations unchanged in shape.
-- A receipt is voided when its record has an `openItem.void` entry (the ledger's own reason code); no record type is named.
-- Statement line amounts are signed minor units; the CSV parser refuses rather than guesses (no thousands separators, symbols or extra decimals).
-- Tests call the applies in rolled-back transactions; several steps share one, clearing the one-writer tripwire between them.
-- The schema snapshot was regenerated locally; two lines that only changed order under the local collation were restored.
-
-## Controls (test/evidence/BANK-RECONCILIATION-1.expected-red.json; 6/6 MUTATION_RED, restored, on `c91e69a5`)
-bank-deposit-once -> claim 2 · bank-match-entry-once -> 6 · bank-complete-difference -> 7 · bank-match-company -> 6 · bank-reopen-permission -> 8 · bank-completed-locked -> 7
+## Controls (test/evidence/BANK-RECONCILIATION-1.expected-red.json; 15 entries)
+15/15 MUTATION_RED and restored green (16 passing each; product suite for bank-ai-pin), last executable change of each covered: bank-deposit-once, bank-match-entry-once, bank-complete-difference, bank-match-company, bank-reopen-permission (original six, unchanged); bank-completed-locked; bank-receipt-void-guard -> D1; bank-statement-adds-up -> D2; bank-difference-books -> D3 (2 kills); bank-match-voided-deposit -> D4; bank-deposit-before-receipt -> D5; bank-void-principal -> D6; bank-ai-pin -> D7; bank-deposit-permission (widened, not replaced); bank-void-while-matched. Runs at heads 9dd50a4..ca2502e; between them only test assertion messages and control JSON changed, never the migration. TRAIN-10 `delegated-ledger-grant-identity` retargeted to 0184's live `ledger_grant_immutable` (same text) and re-run: MUTATION_RED, restored 3 passing.
 
 ## Gates
-typecheck clean; eslint and prettier clean on touched files; `test/postgres/bank-reconciliation.test.ts` 12/12 pass; `test/unit/bank-statement-csv.test.ts` 2/2; tenant-completeness 8/8; `regen-shared --check` current. Not run: full CI, the whole architecture suite (too slow here).
+typecheck clean; eslint + prettier clean on touched files; PostgreSQL: `bank-reconciliation.test.ts` 16/16, `bank-reconciliation-product.test.ts` 6/6 (committed), `ledger-close.test.ts` 23/23, `delegated-ledger.test.ts` 3/3 (in the TRAIN-10 control run); unit: bank-statement-csv 3/3, bank-receipt-selection 3/3, customer-credit-refund-parity 9/9, customization-ai-draft 17/17, customization-two-stage-draft 9/9, learn-tour 8/8 (counts 54/176 -> 62/184: eight new Tasks), fab-gaps-3-s1 11/11, ai-coverage-reachability 4/4, report-field-bindings 4/4, regen-shared 18/18; architecture: module-press-law 75/75, ledger-journal-core 4/4, expected-red-live-target 13/13, tenant-completeness 8/8; `regen-shared --check` current; `compile-app-release --check` current; expected-red validate OK. Environment-only reds (no docker here): 3 matrix-guard tests in dependency-boundaries, 1 in repository-hygiene. Not run: full CI, module-runtime and stock-serializer (they assert the company page's Task list through `assert-composed-inventory`, updated).
 
 ## Test it yourself
-1. Install PostgreSQL as in the brief, then: `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/bank-reconciliation.test.ts` — 11 named checks: deposit, deposit once, void and redeposit, refusals, closed day, proposals and completion, one-cent difference refused, matched once, other company refused, reopen, next statement.
-2. `node --import tsx --test test/unit/bank-statement-csv.test.ts` — a bank CSV becomes lines; bad dates, amounts and quotes are refused.
-There is no screen yet; follow-up 1 adds it.
+1. Install PostgreSQL as in the brief; `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/bank-reconciliation-product.test.ts` — the owner deposits two receipts by journal number, a receipt void is refused while deposited, a statement CSV is imported, matched, a fee and interest are posted from its lines, it completes; a wrong file is discarded; a person without the permission and another AI session are refused.
+2. Same for `test/postgres/bank-reconciliation.test.ts` (15 checks) and `node --import tsx --test test/unit/bank-statement-csv.test.ts test/unit/bank-receipt-selection.test.ts`.
+3. In the app as the owner: company page -> "Deposit receipts" (bank account code, receipts `12, 13`, total `35.00`), then "Start bank reconciliation" with a CSV.
 
-## Filed (follow-ups, one line each)
-1. BANK-RECONCILIATION-2: register the six operations in the ledger executor and bookkeeping module (forms, review cards, CSV upload), engine grants, learn tour.
-2. BANK-RECONCILIATION-3: Customize change kind for a deposit document on an owner-built receipt type, and the scripted AI drafter drafting it.
-3. BANK-RECEIPT-VOID-GUARD: refuse a receipt void while its line is in a live deposit (open-item engine, ruling 3).
-4. BANK-MATCH-MANY: grouped and partial matches, tolerance, confirm-all of proposals.
-5. BANK-FEE-PREFILL: open a prefilled fee or interest document from an unmatched statement line.
-6. BANK-IMPORT-FORMATS: OFX/CAMT; duplicate-line detection across statements.
-7. BANK-CLOSE-CHECK: a books-close finding for unreconciled bank activity in the period.
+## Filed (one line each)
+1. BANK-REVIEW-READ: a read model and screen for `bank_reconciliation_review` / `bank_deposit_candidates` (proposals, figures, waiting receipts).
+2. BANK-MATCH-MANY: grouped and partial matches, confirm-all of proposals.
+3. BANK-OUTSTANDING: carry uncleared items across statements instead of requiring them in the period's books balance.
+4. BANK-IMPORT-FORMATS: OFX/CAMT; duplicate-line detection.
+5. BANK-CLOSE-CHECK: a books-close finding for unreconciled bank activity.
+6. BANK-ROLE-CUSTOMIZE: grant the bank permissions to a staff role from Customize (no role path exists today).
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"BANK-RECONCILIATION-1","base":"3071170a5acda7a1bd0b53bcec4081c6be1a32cc","head":"3aeef17189ae45d354d0bd4cc1bab6272ac9a23a","changedPaths":["db/migrations/0184_bank_reconciliation.sql","db/schema.snapshot.json","package.json","packages/domain/src/bookkeeping/bank-statement.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/BANK-RECONCILIATION-1.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/bank-reconciliation.test.ts","test/unit/bank-statement-csv.test.ts"],"symbols":[{"path":"packages/domain/src/bookkeeping/bank-statement.ts","name":"parseBankStatementCsv"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"BANK-RECONCILIATION-1","base":"3071170a5acda7a1bd0b53bcec4081c6be1a32cc","head":"ca2502e0d01a7c8cc2d0589006f4a36e8f4e15aa","changedPaths":["apps/web/release/app.authored.json","apps/web/release/app.compiled.json","apps/web/release/current-policy-bindings.json","db/migrations/0184_bank_reconciliation.sql","db/schema.snapshot.json","docs/execution/audits/AI-COVERAGE.md","package.json","packages/canonical-model/src/bank-statement.ts","packages/canonical-model/src/capability-inserts.ts","packages/canonical-model/src/ledger-bank.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/targets.ts","packages/domain/src/app/capability-children.ts","packages/domain/src/bookkeeping/bank-statement.ts","packages/domain/src/bookkeeping/bank.ts","packages/domain/src/bookkeeping/definition.ts","packages/domain/src/bookkeeping/index.ts","packages/domain/src/bookkeeping/workspace.ts","packages/postgres-provider/src/composed-application-runtime.ts","packages/postgres-provider/src/ledger-capability-executor.ts","test/architecture/engines.manifest.json","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/BANK-RECONCILIATION-1.expected-red.json","test/evidence/TRAIN-10.expected-red.json","test/helpers/assert-composed-inventory.ts","test/helpers/reachability-producers.ts","test/postgres/bank-reconciliation-product.test.ts","test/postgres/bank-reconciliation.test.ts","test/unit/bank-receipt-selection.test.ts","test/unit/bank-statement-csv.test.ts","test/unit/learn-tour.test.ts"],"symbols":[{"path":"packages/canonical-model/src/bank-statement.ts","name":"parseBankStatementCsv"},{"path":"packages/canonical-model/src/bank-statement.ts","name":"parseBankStatementCsvText"},{"path":"packages/canonical-model/src/ledger-bank.ts","name":"bankArgumentsFromPage"},{"path":"packages/domain/src/bookkeeping/bank.ts","name":"bookkeepingBankActions"},{"path":"packages/postgres-provider/src/ledger-capability-executor.ts","name":"LEDGER_BANK_DEPOSIT_GRANT"}]}
 ```
