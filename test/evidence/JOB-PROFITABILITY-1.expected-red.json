@@ -16,6 +16,11 @@
           "file": "test/postgres/ledger-record-profitability.test.ts",
           "name": "revenue, cost by account group and margin tie to the ledger",
           "expected": "a posted journal line lost its dimension link"
+        },
+        {
+          "file": "test/postgres/ledger-record-profitability.test.ts",
+          "name": "the scheduled reversal nets the record and keeps both postings",
+          "expected": "the reversal did not net the record"
         }
       ]
     },
@@ -50,6 +55,11 @@
           "file": "test/postgres/ledger-record-profitability.test.ts",
           "name": "revenue, cost by account group and margin tie to the ledger",
           "expected": "record breakdown differs from the ledger"
+        },
+        {
+          "file": "test/postgres/ledger-record-profitability.test.ts",
+          "name": "the scheduled reversal nets the record and keeps both postings",
+          "expected": "the reversal did not net the record"
         }
       ]
     },

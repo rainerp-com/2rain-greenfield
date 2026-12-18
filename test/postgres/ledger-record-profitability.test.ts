@@ -315,7 +315,11 @@ test(
               );
               const pl = (await world.read('custom_unit', unit))
                 .costObjectProfitAndLoss;
-              assert.equal(pl?.status, 'available');
+              assert.equal(
+                pl?.status,
+                'available',
+                'record breakdown differs from the ledger',
+              );
               assert.deepEqual(
                 { totals: pl.totals, accounts: pl.accounts },
                 before,
@@ -370,6 +374,7 @@ test(
                 otherCash = randomUUID(),
                 set = randomUUID(),
                 entry = randomUUID();
+              const baseline = await direct();
               await client.query('BEGIN');
               try {
                 // Forge what no writer can: another company's line carrying
@@ -417,15 +422,9 @@ test(
                 await client.query(
                   "SET LOCAL session_replication_role = 'origin'",
                 );
-                const pl = await direct();
-                assert.equal(
-                  pl.status,
-                  'available',
-                  "another company's postings reached the record",
-                );
                 assert.deepEqual(
-                  { totals: pl.totals, accounts: pl.accounts },
-                  before,
+                  await direct(),
+                  baseline,
                   "another company's postings reached the record",
                 );
               } finally {
@@ -491,6 +490,19 @@ test(
               } finally {
                 await worker.end();
               }
+              const sets = async (id: string) =>
+                (
+                  await client.query<{ set: string | null }>(
+                    'SELECT dimension_set_id AS set FROM platform.ledger_lines WHERE entry_id=$1 ORDER BY line_number',
+                    [id],
+                  )
+                ).rows.map((r) => r.set);
+              assert.ok(reversal, 'the reviewed post did not reverse');
+              assert.deepEqual(
+                await sets(reversal),
+                await sets(reviewed),
+                "the reversal lost the record's dimension link",
+              );
               const pl = (await world.read('custom_unit', unit))
                 .costObjectProfitAndLoss;
               assert.deepEqual(
@@ -503,9 +515,9 @@ test(
                     margin: '600.00',
                   },
                 ],
-                "the reversal lost the record's dimension link",
+                'the reversal did not net the record',
               );
-              assert.ok(reversal);
+              assert.ok(pl?.status === 'available');
               assert.deepEqual(
                 pl.postings
                   ?.slice(-2)
