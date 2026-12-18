@@ -162,8 +162,8 @@
       "name": "reviewer-release-approval-trigger",
       "claim": "A design reviewer's release approval of a preparation without customization patches is never stored (release activated that should be refused); without the trigger's refusal the row is stored.",
       "file": "db/migrations/0184_staff_owner_seat.sql",
-      "original": "    THEN RAISE EXCEPTION 'decision authority refused'; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER staff_design_reviewer_scope",
-      "replacement": "    THEN NULL; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER staff_design_reviewer_scope",
+      "original": "    THEN RAISE EXCEPTION 'decision authority refused'; END IF;\n  RETURN NEW; END",
+      "replacement": "    THEN NULL; END IF;\n  RETURN NEW; END",
       "test": {
         "files": ["test/postgres/staff-owner-seat-journey.test.ts"]
       },
