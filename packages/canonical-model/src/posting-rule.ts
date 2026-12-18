@@ -116,8 +116,9 @@ export interface PostingRuleProblem {
   readonly reason: string;
 }
 
-/** Exact numbers a rule reads: at most 14 integer digits and 4 decimals. */
-const RULE_AMOUNT = { integerDigits: 14, scale: 4 } as const;
+/** Exact numbers a rule reads: precision at most 18 (whole minor units fit a
+ * bigint) and at most 4 decimals. */
+const RULE_AMOUNT = { precision: 18, scale: 4 } as const;
 
 export function postingRulesOf(
   revision: VersionedNormalizedApplicationPackage,
@@ -202,7 +203,7 @@ export function postingRuleProblem(
       typeof type.scale === 'number' &&
       typeof type.precision === 'number' &&
       type.scale <= RULE_AMOUNT.scale &&
-      type.precision - type.scale <= RULE_AMOUNT.integerDigits
+      type.precision <= RULE_AMOUNT.precision
     );
   };
   const dimensionTargets = new Set([
@@ -252,22 +253,16 @@ export function postingRuleProblem(
         return refuse('lines');
       lineEntityId = lines.sourceEntity.targetId;
     }
-    const state = fieldOf(type, rule.stateFieldId);
-    const stateType = state?.fieldType as
-      | { kind?: string; options?: readonly { optionId?: string }[] }
-      | undefined;
-    const options = new Set(
-      stateType?.kind === 'enumFieldType'
-        ? (stateType.options ?? []).flatMap((o) =>
-            typeof o.optionId === 'string' ? [o.optionId] : [],
-          )
-        : [],
+    // The posted states belong to the one lifecycle of the type.
+    const machines = pkg.stateMachines.filter(
+      (m) => m.entity.targetId === type,
+    );
+    const states = new Set<string>(
+      machines.length === 1 ? machines[0]!.states.map((x) => x.stateId) : [],
     );
     if (
-      !state ||
-      state.presence !== 'required' ||
       new Set(rule.postedStates).size !== rule.postedStates.length ||
-      rule.postedStates.some((s) => !options.has(s))
+      rule.postedStates.some((s) => !states.has(s))
     )
       return refuse('state');
     const date = fieldOf(type, rule.dateFieldId);
@@ -358,6 +353,7 @@ export interface PostingDocumentSnapshot {
   readonly companyId: string;
   /** The source version the posting reads (the header revision). */
   readonly revision: number;
+  /** The lifecycle state ID the document is in. */
   readonly state: string;
   /** YYYY-MM-DD. */
   readonly date: string;
@@ -475,16 +471,6 @@ const keyOf = (line: Omit<PostingEntryLine, 'side' | 'amountMinor'>) =>
 
 const signed = (line: PostingEntryLine) =>
   (line.side === 'D' ? 1n : -1n) * BigInt(line.amountMinor);
-
-/** The exact mirror of an entry: every line, same account, opposite side. */
-export function mirrorPostingLines(
-  lines: readonly PostingEntryLine[],
-): readonly PostingEntryLine[] {
-  return lines.map((line) => ({
-    ...line,
-    side: line.side === 'D' ? ('C' as const) : ('D' as const),
-  }));
-}
 
 class Refusal extends Error {}
 
@@ -637,9 +623,18 @@ function plan(
       side: amount > 0n ? ('D' as const) : ('C' as const),
       amountMinor: (amount > 0n ? amount : -amount).toString(),
     }))
-    .sort((left, right) =>
-      keyOf(left) < keyOf(right) ? -1 : keyOf(left) > keyOf(right) ? 1 : 0,
-    );
+    .sort((left, right) => {
+      // The rule's leg order, then document line, then identity.
+      const order = (line: PostingEntryLine) => {
+        const index = rule.legs.findIndex((leg) => leg.legId === line.legId);
+        return index < 0 ? rule.legs.length : index;
+      };
+      const a = [order(left), left.lineId ?? '', keyOf(left)] as const;
+      const b = [order(right), right.lineId ?? '', keyOf(right)] as const;
+      if (a[0] !== b[0]) return a[0] - b[0];
+      if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
+      return a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0;
+    });
   if (lines.length === 0) return { status: 'nothing' };
   if (lines.reduce((sum, line) => sum + signed(line), 0n) !== 0n)
     refuse('unbalanced');

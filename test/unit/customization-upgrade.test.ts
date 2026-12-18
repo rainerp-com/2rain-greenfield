@@ -33,6 +33,7 @@ import {
 } from '../../packages/customization/src/booking-slot.js';
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
+import * as postingRuleFixture from '../helpers/posting-rule-fixture.js';
 import * as matchFixture from '../fixtures/document-match.js';
 import * as lineStockFixture from '../helpers/line-stock-fixture.js';
 import { fillHostPatches } from '../helpers/line-fill-fixture.js';
@@ -495,6 +496,15 @@ const taxableFeeNotes = openItemAuthored().authored as Base;
 const postedFeeNotes = openItemAuthored({ posting: true }).authored as Base;
 const carriedFeeNotes = openItemAuthored({ posting: true, carryIn: true })
   .authored as Base;
+// POSTING-RULES-1: owner-built deposits, and the same with deposits retired.
+const deposits = postingRuleFixture.postingRuleCustomized().authored as Base;
+const retiredDeposits = structuredClone(deposits);
+declaration(
+  retiredDeposits,
+  'entities',
+  'entityId',
+  postingRuleFixture.DEPOSIT,
+).lifecycle = 'retired';
 const retiredFeeNotes = structuredClone(taxableFeeNotes);
 declaration(retiredFeeNotes, 'entities', 'entityId', FEE_NOTE).lifecycle =
   'retired';
@@ -1297,6 +1307,15 @@ const cases = {
     ),
     code: 'INCOMPATIBLE_TYPE',
     subject: FEE_NOTE,
+  },
+  // POSTING-RULES-1: the rule replays verbatim; a destination that retired
+  // the record type identifies it.
+  addPostingRule: {
+    source: deposits,
+    conflict: retiredDeposits,
+    change: postingRuleFixture.forfeitMember,
+    code: 'RETIRED_TARGET',
+    subject: postingRuleFixture.DEPOSIT,
   },
   // OO-2a: the carry-in replays onto posted fee notes; a destination that
   // already declares one collides on its action.

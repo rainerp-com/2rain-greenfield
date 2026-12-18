@@ -40,6 +40,7 @@ import {
 } from './apply/document.js';
 import { addDerivedValue, headerReadsStatus } from './apply/derived-value.js';
 import { declareOpenItemPosting } from './apply/open-item-posting.js';
+import { addPostingRule } from './apply/posting-rule.js';
 import { declareDocumentTax } from './apply/document-tax.js';
 import { declareDocumentMatch } from './apply/document-match.js';
 import { addDateTimeField, addField } from './apply/field.js';
@@ -363,6 +364,8 @@ export function applyOne(
       return declareJournalCostObject(authored, patch);
     case 'declareOpenItemPosting':
       return declareOpenItemPosting(authored, patch, previous);
+    case 'addPostingRule':
+      return addPostingRule(authored, patch);
     case 'declareResourceBlock':
     case 'declareResourceEligibility':
       return declareBookingRule(authored, patch, previous, identityOnly);

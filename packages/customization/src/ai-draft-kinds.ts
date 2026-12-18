@@ -371,6 +371,11 @@ export const DRAFTER_KINDS = {
     guidance:
       'Set the counter role for one listed issuing type. Use only its offered roles. With line choice off, list only the default. With line choice on, choose at least two roles. Amounts, sides and taxes are calculated at issue. Refuse a second posting, extra amounts or additional legs.',
   },
+  addPostingRule: {
+    input: member('addPostingRule'),
+    guidance:
+      'Make a listed record type post to the books while it is in chosen lifecycle states (deposits forfeited, internal transfers approved, any document no other posting covers). Name only listed IDs: the type, its required date and currency fields, its lifecycle state IDs, optionally its line table relation and a required customer or supplier link. Each leg is a side, an account role (northstar.ledger:role.<name>; never an account, code or number) and an amount: a stored number field of the type (field), the sum of one line field (lineSum), a line field per line (scope line) or balance (at most one leg: what the others leave). Customer or supplier roles (receivable, payable, customer_deposits, customer_credit, supplier_prepayments, supplier_credit) set openItem true and need the party link. Debits and credits must read the same amounts equally often, or use one balance leg. Never inventory, cost of sales, tax or opening balance roles; for those return unsupported. Refuse a second rule on a type that already posts.',
+  },
   declareCustomerLink: {
     input: CustomerLinkChoice,
     guidance:

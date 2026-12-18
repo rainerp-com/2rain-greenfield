@@ -47,6 +47,7 @@ import {
   type CalculatedDisplayField,
   type FormulaValidationRule,
 } from '@north-star/canonical-model';
+import { postingRuleLegSchema } from '../../canonical-model/src/posting-rule-schema.js';
 import { z } from 'zod';
 import {
   ResourceBlockPatch,
@@ -363,6 +364,32 @@ export const AddDateTimeFieldSchema = z.strictObject({
 // block names, by IDs generated from the entity and fixed labels, and appends
 // the `documentTaxes` entry; the platform assesses tax at issue.
 export const OpenItemPostingChoiceSchema = postingChoiceSchema(canonicalId);
+// POSTING-RULES-1 (ADR-0093 §2): a declarative posting rule on an
+// owner-built record type. Legs name account ROLES, never accounts; amounts
+// are stored exact numbers of the type or its own lines, or one balance leg.
+export const AddPostingRuleSchema = z.strictObject({
+  kind: z.literal('addPostingRule'),
+  schemaVersion: z.literal('v6'),
+  entity: canonicalId.describe('The record type the rule posts, by its ID.'),
+  lineRelation: canonicalId
+    .optional()
+    .describe('Its line table relation, when a leg reads lines.'),
+  postedStates: z
+    .array(canonicalId)
+    .min(1)
+    .max(16)
+    .describe(
+      'Lifecycle state IDs of the type that its named step reaches: while the record is in one, the books hold the legs; leaving them posts the exact mirror.',
+    ),
+  dateField: canonicalId.describe('A required date field: the accounting date.'),
+  currencyField: canonicalId.describe('A required currency field of the type.'),
+  partyRelation: canonicalId
+    .optional()
+    .describe(
+      'A required link to the customer or supplier; needed by an openItem leg.',
+    ),
+  legs: z.array(postingRuleLegSchema(canonicalId)).min(2).max(32),
+});
 export const DeclareDocumentTaxSchema = z.strictObject({
   kind: z.literal('declareDocumentTax'),
   schemaVersion: z.literal('v6'),
@@ -526,6 +553,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   addLinkedStep,
   DeclareDocumentTaxSchema,
   DeclareDocumentMatchSchema,
+  AddPostingRuleSchema,
   OpenItemPostingChoiceSchema.extend({
     // Available to structured authoring only. The assistant's role chooser
     // has no catalogue of eligible receipt lines.
@@ -753,6 +781,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareDocumentMatch',
   'declareJournalCostObject',
   'declareOpenItemPosting',
+  'addPostingRule',
   'arrangeLayout',
   'addLayoutRevision',
   'addMapViewRevision',

@@ -45,8 +45,7 @@ export interface PostingRuleDeclaration {
   readonly sourceTypeId: string;
   /** Its line table: a required parent-scoped child relation of the type. */
   readonly lineRelationId?: string | undefined;
-  /** The document's state field (a choice) and the states that hold legs. */
-  readonly stateFieldId: string;
+  /** States of the type's lifecycle that hold the legs (its step reaches them). */
   readonly postedStates: readonly string[];
   /** The accounting date (a calendar date field of the document). */
   readonly dateFieldId: string;
@@ -59,13 +58,16 @@ export interface PostingRuleDeclaration {
 
 export const POSTING_RULE_ROLE_PATTERN = /^northstar\.ledger:role\.[a-z][a-z_]*$/u;
 
-export function postingRuleSchemas(canonicalId: z.ZodType<string>) {
+/** One leg, as the rule and the Customize member state it. */
+export function postingRuleLegSchema(
+  canonicalId: z.ZodType<string>,
+): z.ZodType<PostingRuleLeg> {
   const amount: z.ZodType<PostingRuleAmount> = z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
     z.strictObject({ kind: z.literal('lineSum'), fieldId: canonicalId }),
     z.strictObject({ kind: z.literal('balance') }),
   ]);
-  const leg: z.ZodType<PostingRuleLeg> = z.strictObject({
+  return z.strictObject({
     legId: z
       .string()
       .regex(/^[a-z][a-z0-9_]{0,39}$/u)
@@ -82,13 +84,16 @@ export function postingRuleSchemas(canonicalId: z.ZodType<string>) {
     openItem: z.literal(true).optional(),
     dimensionRelationId: canonicalId.optional(),
   });
+}
+
+export function postingRuleSchemas(canonicalId: z.ZodType<string>) {
+  const leg = postingRuleLegSchema(canonicalId);
   const declaration: z.ZodType<PostingRuleDeclaration> = z.strictObject({
     schemaVersion: z.literal('v6'),
     ruleId: canonicalId,
     version: z.number().int().min(1).max(1_000_000),
     sourceTypeId: canonicalId,
     lineRelationId: canonicalId.optional(),
-    stateFieldId: canonicalId,
     postedStates: z.array(canonicalId).min(1).max(16),
     dateFieldId: canonicalId,
     currencyFieldId: canonicalId,

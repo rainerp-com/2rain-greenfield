@@ -360,6 +360,17 @@ function applyRefusal(
         observed: { fieldId: collision.fieldId, label: collision.label },
       };
   }
+  // POSTING-RULES-1: a retired type, or one the destination already posts.
+  if (patch.kind === 'addPostingRule')
+    return {
+      code:
+        ids.has(patch.entity) && ids.get(patch.entity)!.lifecycle !== 'retired'
+          ? 'INCOMPATIBLE_TYPE'
+          : 'RETIRED_TARGET',
+      subject: patch.entity,
+      expected: { kind: patch.kind, entity: patch.entity },
+      observed: outcome.message,
+    };
   if (patch.kind === 'declareOpenItemPosting') {
     const entity = ids.get(patch.entity);
     const collision =
