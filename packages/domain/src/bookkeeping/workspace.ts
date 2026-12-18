@@ -245,19 +245,21 @@ function chartSetupAction(id: (kind: string, name: string) => string) {
 }
 
 /**
- * "Set up stock accounting" (STOCK-ACCOUNT-SETUP-1): the person names the
- * inventory, received-not-billed clearing and, for selling, cost-of-sales
- * accounts by code and enables one published stock action. The accounts are
- * permanent once chosen; the starter chart may suggest codes but never
- * chooses them. After a new design is published, the same task enables the
- * action again with the same accounts.
+ * "Set up stock accounting" (STOCK-ACCOUNT-SETUP-1): the person picks one
+ * published stock action by its plain name (the task offers them) and names
+ * the inventory, received-not-billed clearing and, for selling, cost-of-sales
+ * accounts by code. The review step shows each account's code, name and kind
+ * and the confirmation binds those exact accounts. The accounts are permanent
+ * once chosen; the starter chart may suggest codes but never chooses them.
+ * After a new design is published, the same task enables the action again
+ * with the same accounts.
  */
 function stockSetupAction(id: (kind: string, name: string) => string) {
   const inputs = [
     [
       'operation',
       'operationId',
-      'Stock action to enable (its identifier)',
+      'Stock action to enable',
       true,
     ],
     ['inventory', 'inventoryAccount', 'Inventory account code', true],
@@ -270,7 +272,7 @@ function stockSetupAction(id: (kind: string, name: string) => string) {
     [
       'cost',
       'costOfSalesAccount',
-      'Cost of sales account code (needed to sell or issue stock)',
+      'Cost of sales account code (only for an action that sells or issues stock)',
       false,
     ],
     [
@@ -284,7 +286,7 @@ function stockSetupAction(id: (kind: string, name: string) => string) {
     actionId: id('action', 'bookkeeping_stock_setup'),
     label: 'Set up stock accounting',
     description:
-      'Choose the accounts stock posts to and enable one published stock action. The inventory, clearing and cost of sales accounts are permanent once chosen. Enable each action again after a new design is published.',
+      'Choose the accounts stock posts to and enable one published stock action. The review shows each account by code, name and kind. The accounts are permanent once chosen. Enable each action again after a new design is published.',
     orderKey: 35,
     conditions: [],
     inputs: inputs.map(([name, , label, required], index) => ({

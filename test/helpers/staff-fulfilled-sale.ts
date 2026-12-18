@@ -408,8 +408,6 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
     ? await incoming(books, item, check)
     : await staffPricedReceipt(f, handle, item);
   await books.check('receipt', movement);
-  // The owner's setup ran with the receipt; every sale slot is now fixed.
-  if (incoming) await assigned();
   let { create, invoke } = await staffStockCommands(f, handle);
   const customer = await create('party', {
     number: 'C-01',
@@ -439,6 +437,9 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
   };
   const complete = await open('Order 1', '8');
   await staffBookedIssue(f, handle, item, complete.recordId, stock, books);
+  // The owner named cost of sales when enabling the first sale action; every
+  // sale slot is now fixed.
+  if (incoming) await assigned();
   await check(0, 6, 10);
   await invoke(local + '_action_close', {
     recordId: complete.recordId,

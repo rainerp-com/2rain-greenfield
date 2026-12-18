@@ -24,14 +24,14 @@ import type {
 import type { CurrentPolicyPermissionBinding } from './current-policy.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import type { PoolClient } from 'pg';
+import { authorisedStockBooksSource } from './published-stock-books-choices.js';
 import {
-  authorisedStockBooksSource,
-  previewStockBooksChoices,
-} from './published-stock-books-choices.js';
-import {
-  reviewStockBooksSelection,
-  type SlotSelection,
-} from './published-stock-books-selection.js';
+  parseConfirmedAccount,
+  reviewStockSetupChoice,
+  STOCK_SETUP_SLOTS,
+  type ConfirmedAccount,
+  type StockSetupSlot,
+} from './stock-setup-review.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
 /**
@@ -208,19 +208,13 @@ const BOOKS_REOPEN: LedgerAction = Object.freeze({
   target: 'company',
 });
 
-/** The typed account code of each stock slot, by its argument. */
-const SLOT_ARGUMENT = Object.freeze({
-  inventoryAsset: 'inventoryAccount',
-  receiptClearing: 'clearingAccount',
-  costOfSales: 'costOfSalesAccount',
-} as const);
-
 /**
- * BUILDER-STOCK-SELECTION-1's read-only review, run in the write transaction
- * through the authorised read (0184): each open slot the released operation
- * needs gets the account the person named by code, and the review must find
- * every selection valid. A slot already set stays fixed; the apply refuses
- * a different account for it by name. Nothing here defaults an account.
+ * BUILDER-STOCK-SELECTION-1's read-only review, run again in the write
+ * transaction through the authorised read (0184), over exactly the accounts
+ * the person confirmed (id, code and name; `stock-setup-review.ts`). Every
+ * account named is reviewed, and a slot the action does not use refuses its
+ * account. Values are taken as sent: the review step normalised them and the
+ * apply refuses any that are not. Nothing here defaults an account.
  */
 async function reviewStockSetup(
   client: PoolClient,
@@ -229,43 +223,27 @@ async function reviewStockSetup(
 ): Promise<void> {
   const args = object(request.input) ? request.input.arguments : undefined;
   if (!object(args) || typeof args.operationId !== 'string') return refused();
-  const source = authorisedStockBooksSource(client, request.view.pointer.fence);
-  const ask = {
-    companyId: company,
-    releaseId: request.view.release.releaseId,
-    operationId: args.operationId.trim(),
-  };
-  const preview = await previewStockBooksChoices(client, ask, source);
-  if (preview.kind !== 'preview')
-    return refused('stockSetup.reviewRefused: ' + preview.reason);
-  const selections: SlotSelection[] = [];
-  for (const slot of preview.slots) {
-    if (slot.state !== 'choose' && slot.state !== 'noEligibleAccount') continue;
-    const typed = args[SLOT_ARGUMENT[slot.slot]];
-    const code = typeof typed === 'string' ? typed.trim() : '';
-    const match = [
-      ...slot.eligible,
-      ...slot.blocked.map((b) => b.candidate),
-    ].find((c) => c.accountCode === code);
-    selections.push({
-      slot: slot.slot,
-      accountId: match?.accountId ?? 'no account with code ' + code,
-    });
+  const accounts: Partial<Record<StockSetupSlot, ConfirmedAccount>> = {};
+  for (const { slot, argument } of STOCK_SETUP_SLOTS) {
+    const token = args[argument];
+    if (token === undefined || token === null || token === '') continue;
+    const account = parseConfirmedAccount(token);
+    if (!account) return refused('stockSetup.notConfirmed');
+    accounts[slot] = account;
   }
-  const review = await reviewStockBooksSelection(
+  const companyId = company.toLowerCase();
+  const releaseId = request.view.release.releaseId.toLowerCase();
+  const review = await reviewStockSetupChoice(
     client,
-    { ...ask, selections },
-    source,
+    authorisedStockBooksSource(
+      client,
+      request.view.pointer.fence,
+      companyId,
+      releaseId,
+    ),
+    { companyId, releaseId, operationId: args.operationId, accounts },
   );
-  if (review.kind !== 'selectionReview')
-    return refused('stockSetup.reviewRefused: ' + review.reason);
-  if (!review.selectionsValid)
-    return refused(
-      'stockSetup.reviewRefused: ' +
-        review.problems
-          .map((p) => p.kind + ' ' + ('slot' in p ? p.slot : p.slots.join('/')))
-          .join(', '),
-    );
+  if (review.kind === 'refused') return refused(review.message);
 }
 
 const STOCK_SETUP: LedgerAction = Object.freeze({

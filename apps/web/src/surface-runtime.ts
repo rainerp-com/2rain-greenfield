@@ -83,6 +83,7 @@ import {
   compositionValueResolver,
   allowedStates,
   type CompositionData,
+  type TaskInputReviewGateway,
 } from './surface-composition.js';
 import {
   bookingRefusal,
@@ -500,6 +501,8 @@ export interface SurfaceRuntimeGateways {
       }
   >;
   readonly recordApprovals?: RecordApprovalGateway;
+  /** STOCK-ACCOUNT-SETUP-1: a Task's optional input review step. */
+  readonly taskInputReview?: TaskInputReviewGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
   readonly timeClock?: TimeClockPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */

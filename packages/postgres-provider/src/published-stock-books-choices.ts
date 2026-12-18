@@ -176,7 +176,23 @@ export interface StockBooksSource {
   facts(ask: StockBooksChoicesAsk): Promise<StockBooksFactsRead>;
   operations(releaseId: string): Promise<unknown>;
   candidates(companyId: string, roles: readonly string[]): Promise<unknown>;
+  /** The accounts already chosen for the company, with code and name. */
+  chosen?(): Promise<readonly ChosenAccount[]>;
 }
+
+export interface ChosenAccount {
+  readonly accountId: string;
+  readonly roleId: string;
+  readonly accountCode: string;
+  readonly label: string;
+}
+
+const chosenRow = z.strictObject({
+  accountId: z.uuid(),
+  roleId: z.string().min(1),
+  accountCode: z.string(),
+  label: z.string(),
+});
 
 const directSource = (client: PoolClient): StockBooksSource => ({
   facts: (ask) => readPublishedStockBooksFacts(client, ask),
@@ -189,45 +205,58 @@ const directSource = (client: PoolClient): StockBooksSource => ({
 });
 
 /**
- * The authorised source, inside the caller's trusted transaction under
- * the runtime role, for the release and fence the caller verified.
+ * The authorised source for one company and one verified release, inside
+ * the caller's trusted transaction under the runtime role. One read answers
+ * every question; any other company or release reads nothing.
  */
 export function authorisedStockBooksSource(
   client: PoolClient,
   fence: number,
+  companyId: string,
+  releaseId: string,
 ): StockBooksSource {
-  const read = async (
-    releaseId: string,
-    companyId: string,
-    roles: readonly string[],
-  ) =>
-    (
-      await client.query<{ read: Record<string, unknown> | null }>(
-        'SELECT platform.ledger_stock_setup_read($1,$2,$3,$4) AS read',
-        [releaseId, fence, companyId, [...roles]],
+  let row: Promise<Record<string, unknown> | undefined> | undefined;
+  const read = () =>
+    (row ??= client
+      .query<{ read: Record<string, unknown> | null }>(
+        'SELECT platform.ledger_stock_setup_read($1,$2,$3) AS read',
+        [releaseId, fence, companyId],
       )
-    ).rows[0]?.read ?? undefined;
-  // One company and release per preview: the facts read names both first.
-  let release = '';
-  let company = '';
-  let catalog: unknown;
+      .then((result) => result.rows[0]?.read ?? undefined));
+  const ours = (company: string, release = releaseId) =>
+    company.toLowerCase() === companyId && release.toLowerCase() === releaseId;
   return {
     facts: async (ask) => {
-      company = ask.companyId.toLowerCase();
-      release = ask.releaseId.toLowerCase();
-      const row = await read(release, company, []);
-      if (!row) return interpretStockBooksFacts([], company, release);
-      const { operations, candidates, ...facts } = row;
+      if (!ours(ask.companyId, ask.releaseId))
+        return interpretStockBooksFacts([], ask.companyId, ask.releaseId);
+      const found = await read();
+      if (!found) return interpretStockBooksFacts([], companyId, releaseId);
+      const { operations, candidates, chosen, ...facts } = found;
+      void operations;
       void candidates;
-      catalog = operations;
-      return interpretStockBooksFacts([facts], company, release);
+      void chosen;
+      return interpretStockBooksFacts([facts], companyId, releaseId);
     },
-    operations: (releaseId) =>
-      Promise.resolve(releaseId === release ? catalog : undefined),
-    candidates: async (companyId, roles) =>
-      companyId === company
-        ? (await read(release, company, roles))?.candidates
+    operations: async (release) =>
+      release.toLowerCase() === releaseId
+        ? (await read())?.operations
         : undefined,
+    candidates: async (company, roles) => {
+      if (!ours(company)) return undefined;
+      const all = (await read())?.candidates;
+      return Array.isArray(all)
+        ? all.filter(
+            (c) =>
+              !!c &&
+              typeof c === 'object' &&
+              roles.includes(String((c as { roleId?: unknown }).roleId)),
+          )
+        : all;
+    },
+    chosen: async () => {
+      const parsed = z.array(chosenRow).safeParse((await read())?.chosen);
+      return parsed.success ? parsed.data : [];
+    },
   };
 }
 

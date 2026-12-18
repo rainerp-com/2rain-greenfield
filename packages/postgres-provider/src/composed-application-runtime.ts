@@ -136,6 +136,7 @@ import {
   AI_EMPLOYEE_MANAGE_BINDING,
   type CurrentPolicyPermissionBinding,
 } from './current-policy.js';
+import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
 import { TAX_CATALOG_BINDINGS } from './tax-catalog.js';
 
@@ -258,6 +259,8 @@ export interface ComposedApplicationRuntime {
   readonly timeClock: TimeClockGateway;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
+  /** STOCK-ACCOUNT-SETUP-1: the stock setup Task's review step. */
+  readonly taskInputReview: ReturnType<typeof stockSetupTaskInputReview>;
   readonly documents: DocumentGateway | null;
   readonly freshTenantInstallEvidence: FreshTenantInstallEvidence | null;
   readonly identity: AuthenticatedIdentity;
@@ -569,6 +572,7 @@ export async function createComposedApplicationRuntime(
       recordApprovals,
       timeClock,
       viewer,
+      taskInputReview: stockSetupTaskInputReview(runtimePool),
       documents,
       recordImports:
         scanner && scannerPool
@@ -1227,7 +1231,7 @@ export async function provisionLocalDemoReleaseAuthorization(
 /**
  * The release bindings each local-demo role is granted (before engine grants).
  * The full role holds every binding but AI employee management, the address connector, template
- * publishing and purchase-order approval; the manager holds every binding.
+ * publishing, purchase-order approval and stock accounting setup; the manager holds every binding.
  * Exported so the grant sets can be compared without PostgreSQL (RB-3a D3).
  */
 export function localDemoRoleBindings(
@@ -1248,7 +1252,11 @@ export function localDemoRoleBindings(
         ) &&
         !/:permission\.purchase_order_approve(?:_release_order|_line_changes)?$/u.test(
           binding.permissionId,
-        ),
+        ) &&
+        // STOCK-ACCOUNT-SETUP-1: a permanent stock account choice is the
+        // owner's (the manager); a role must include it by name, so the
+        // full role's books_configure never brings it along.
+        !/:permission\.bookkeeping_stock_setup$/u.test(binding.permissionId),
     ),
     'local-demo-manager': bindings,
   });

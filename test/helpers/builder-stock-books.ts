@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
 import type { Pool, PoolClient } from 'pg';
 import { COMPANY } from '../agent/agent-world.js';
+import { publishedPostingRoles } from '../../packages/customization/src/published-posting-requirements.js';
 
 const assetRole = 'northstar.ledger:role.inventory_asset';
 const clearingRole = 'northstar.ledger:role.accrued_liability';
@@ -117,6 +118,24 @@ export async function enrolBuilderBooks(
         assert.equal(r.rows.length, 1, 'no account ' + account);
         return r.rows[0]!.code;
       });
+  // A cost of sales account is named only for an action that uses one; the
+  // review refuses it on any other (STOCK-ACCOUNT-SETUP-1 review finding 5).
+  const usesCost = (db: PoolClient, operation: string) =>
+    db
+      .query<{ operations: unknown; release: string }>(
+        `SELECT p.release_id::text AS release, north_star_internal.ledger_release_projection(p.release_id,
+           'northstar.compiler:projection-family.operation-catalog')->'operations' AS operations
+           FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=($1,$2)`,
+        [scope[0], scope[1]],
+      )
+      .then(({ rows }) => {
+        const roles = publishedPostingRoles(
+          { releaseId: rows[0]!.release, operations: rows[0]!.operations },
+          operation,
+        );
+        assert.ok(!('kind' in roles), operation + ' is not a stock action');
+        return roles.slots.some((s) => s.slot === 'costOfSales');
+      });
   const enable = async (operation: string) =>
     ownerSetup
       ? ownerSetup({
@@ -124,7 +143,9 @@ export async function enrolBuilderBooks(
           ...(await scoped(async (db) => ({
             inventory: await codeOf(db, asset),
             clearing: await codeOf(db, clearing),
-            cost: await codeOf(db, expense),
+            cost: (await usesCost(db, operation))
+              ? await codeOf(db, expense)
+              : '',
           }))),
         })
       : scoped(async (db) => {
