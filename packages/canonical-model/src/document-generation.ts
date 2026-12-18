@@ -1115,6 +1115,31 @@ function collectProblem(
       return `${entity.label} is collected twice; name it once.`;
     seenTypes.add(src.entityId);
     const label = entity.label;
+    // One billing path per record type: a record a rate plan or a Bill
+    // button already bills would be billed twice (their supply keys differ,
+    // so consume-once cannot see it).
+    const rated = (
+      (def as { billingPlans?: readonly { bindings?: unknown }[] })
+        .billingPlans ?? []
+    ).some((plan) => {
+      const start = (
+        plan.bindings as
+          { agreedInterval?: { startFieldId?: string } } | undefined
+      )?.agreedInterval?.startFieldId;
+      return (
+        start !== undefined &&
+        def.fields.some(
+          (f) => f.fieldId === start && f.entity.targetId === src.entityId,
+        )
+      );
+    });
+    if (rated)
+      return `${label} is billed by a rate plan already; bill it one way.`;
+    const billed = documentGenerationsOf(def).find(
+      (g) => g.target.kind === 'bill' && g.sourceEntityId === src.entityId,
+    );
+    if (billed)
+      return `${label} is billed by ${billed.label} already; bill it one way.`;
     const link = def.relations.find(
       (r) =>
         r.relationId === src.counterpartyRelationId &&
@@ -1646,8 +1671,8 @@ export function selectRow(
     b !== null &&
     (numeric ? compareDecimal(a, b) === 0 : a === b);
   const hits = rows.filter((row) =>
-    recordKeys.every((key, k) =>
-      same(row.keys[k] ?? null, key, numericKeys[k] ?? false),
+    recordKeys.every((value, k) =>
+      same(row.keys[k] ?? null, value, numericKeys[k] ?? false),
     ),
   );
   if (!hits.length) return { kind: 'none' };

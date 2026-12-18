@@ -31,6 +31,11 @@
           "file": "test/postgres/billable-sources.test.ts",
           "name": "C5: a record changed after it was collected holds the invoice until the next press replaces its line",
           "expected": "openItem\\.supplyDuplicate"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C7: a record on an issued invoice is never billed again by a later invoice",
+          "expected": "a record on an issued invoice is never billed again"
         }
       ]
     },
@@ -112,6 +117,74 @@
           "file": "test/postgres/billable-sources.test.ts",
           "name": "C3: voiding the invoice frees its records; the next invoice collects them again",
           "expected": "openItem\\.notOpen"
+        }
+      ]
+    },
+    {
+      "name": "billable-collect-archived-releases",
+      "claim": "Lost revenue, no message: a record collected onto a draft invoice that is later archived (or whose line is archived by hand) is released by the next press and collected there. Counting every live row on another invoice as billed strands it as billed forever.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "          const strand =\n            !other ||\n            other.archived ||\n            other.documentArchived ||\n            !other.documentDraft;\n",
+      "replacement": "          const strand = false;\n",
+      "test": {
+        "files": ["test/postgres/billable-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C6: a record on a draft invoice that is later archived, or whose line is archived by hand, is released and collected by the next press; the restored draft bills nothing twice",
+          "expected": "a record stranded on an archived draft is collected again|Nothing new to collect"
+        }
+      ]
+    },
+    {
+      "name": "billable-collect-confirmed",
+      "claim": "Bypassed approval: the shared binder refuses a compiled collect press a person does not confirm (confirmation none). Without the clause a package collects money with no person confirming.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (decl.target.kind !== 'create' && op.confirmation !== 'humanRequired')\n",
+      "replacement": "  if (decl.target.kind !== 'create' && op.confirmation === 'never-a-confirmation')\n",
+      "test": {
+        "files": ["test/unit/billable-sources-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billable-sources-customize.test.ts",
+          "name": "a compiled package cannot declare a collect button a person does not confirm",
+          "expected": "the shared binder refuses a collect press with confirmation none"
+        }
+      ]
+    },
+    {
+      "name": "collect-source-in-company",
+      "claim": "Crossed company: a press collects only records of the invoice's company. Without the company filter, another company's record linked to the same customer lands on this company's invoice.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "                AND s.${identifier(entity.legalEntity!.column)} = $4\n",
+      "replacement": "                AND $4::text IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/rated-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R8: another company's records and another company's linked price never reach this company's invoice",
+          "expected": "another company's record is never collected here|pressed"
+        }
+      ]
+    },
+    {
+      "name": "collect-linked-price-in-company",
+      "claim": "Crossed company: a price read through a link to a company-owned record is read only from the invoice's company. Without the join's company predicate, another company's price is billed.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "                    ? ` AND p.${identifier(plan.priced.entity.legalEntity.column)} = $4`\n",
+      "replacement": "                    ? ''\n",
+      "test": {
+        "files": ["test/postgres/rated-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R8: another company's records and another company's linked price never reach this company's invoice",
+          "expected": "another company's linked price is never billed|pressed"
         }
       ]
     }

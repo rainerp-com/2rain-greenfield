@@ -245,3 +245,27 @@ test('a collected record is keyed by its type and ID only: billed once across in
     !collectSupplyKey(b.use, 'x').startsWith(collectSupplyKeyPrefix(b.time)),
   );
 });
+
+test('a compiled package cannot declare a collect button a person does not confirm', () => {
+  const outcome = apply(collectBillable(), types);
+  assert.ok(outcome.status === 'applied');
+  const authored = structuredClone(outcome.authored as Json);
+  const action = rows(authored, 'operations').find(
+    (o) => o.operationId === b.operation,
+  )!;
+  action.confirmation = 'none';
+  const compiled = compileOpenItems(
+    authored as never,
+    outcome.permissionBindings,
+  );
+  assert.notEqual(
+    compiled.status,
+    'compiled',
+    'the shared binder refuses a collect press with confirmation none',
+  );
+  assert.match(
+    JSON.stringify(compiled),
+    /Collect billable bills money; a person must confirm each press\./u,
+    'the shared binder refuses a collect press with confirmation none',
+  );
+});

@@ -28,7 +28,7 @@
         {
           "file": "test/postgres/rated-sources.test.ts",
           "name": "R5: a changed rate does not reprice the issued invoice; the next invoice reads the new rate",
-          "expected": "96549"
+          "expected": "96749"
         }
       ]
     },
@@ -36,8 +36,8 @@
       "name": "rated-table-in-company",
       "claim": "Crossed company: a press reads only the rate rows of the invoice's company when the rate table is company-owned. Without the filter, another company's rows join this company's sheet (here two bands start at 100 and the press is refused; with different starts it would silently bill the other company's rate).",
       "file": "packages/postgres-provider/src/docgen-collect.ts",
-      "original": "                  ? ` AND t.${identifier(table.legalEntity.column)} = $3`\n",
-      "replacement": "                  ? ` AND $3::text IS NOT NULL`\n",
+      "original": "                    ? ` AND t.${identifier(table.legalEntity.column)} = $3`\n",
+      "replacement": "                    ? ` AND $3::text IS NOT NULL`\n",
       "test": {
         "files": ["test/postgres/rated-sources.test.ts"]
       },
@@ -51,6 +51,11 @@
           "file": "test/postgres/rated-sources.test.ts",
           "name": "R5: a changed rate does not reprice the issued invoice; the next invoice reads the new rate",
           "expected": "Two rates of"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R3: another company's rate rows are never read",
+          "expected": "120 x 0.90 from this company|108\\.00"
         }
       ]
     },
@@ -100,7 +105,7 @@
         {
           "file": "test/postgres/rated-sources.test.ts",
           "name": "R5: a changed rate does not reprice the issued invoice; the next invoice reads the new rate",
-          "expected": "96549"
+          "expected": "96749"
         }
       ]
     },
@@ -122,7 +127,80 @@
         {
           "file": "test/postgres/rated-sources.test.ts",
           "name": "R5: a changed rate does not reprice the issued invoice; the next invoice reads the new rate",
-          "expected": "96549"
+          "expected": "96749"
+        }
+      ]
+    },
+    {
+      "name": "rated-read-shape-cache",
+      "claim": "Wrong amount, no message: two record types priced from one rate table read their own price column and match keys. Rows read once per press are cached by the table AND what is read from each row; cached by the table alone, the second type is priced from the first type's column and keys.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "        readKey: lookupReadKey(decl),\n",
+      "replacement": "        readKey: decl.tableEntityId,\n",
+      "test": {
+        "files": ["test/postgres/rated-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R7: two record types priced from one rate table read their own price column and keys in one press",
+          "expected": "each type is priced from its own column and keys of the one table|has no rate in the rate table"
+        }
+      ]
+    },
+    {
+      "name": "rated-draft-reprices",
+      "claim": "Price frozen at issue, not at the press (orchestrator ruling 1): a line still on a draft is drafted under its amount; a re-press whose evaluated amount differs (a changed rate row) withdraws and re-drafts it. Without the amount in the comparison the draft keeps the rate read at the first press and issues at a price the table no longer holds.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "          row.declaration_digest !== lineDigest(candidate) ||\n",
+      "replacement": "          row.declaration_digest !== row.declaration_digest ||\n",
+      "test": {
+        "files": ["test/postgres/rated-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R6: a draft follows the rate table until it is issued; after issue a changed rate never reprices it",
+          "expected": "a re-press reprices the draft from the current table|Nothing new to collect"
+        }
+      ]
+    },
+    {
+      "name": "rated-issued-never-reprices",
+      "claim": "A changed table never reprices an issued invoice: a row on an issued invoice is covered and never reviewed, withdrawn or re-drafted. Treated like a row on another draft, the issued invoice's line is withdrawn by the next press of another invoice and its record billed again.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "        if (row.issued) {\n",
+      "replacement": "        if (row.issued && row.item_id === invoiceId) {\n",
+      "test": {
+        "files": ["test/postgres/rated-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R5: a changed rate does not reprice the issued invoice; the next invoice reads the new rate",
+          "expected": "pressing another invoice leaves the issued lines as issued|issued"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R6: a draft follows the rate table until it is issued; after issue a changed rate never reprices it",
+          "expected": "an issued invoice never reprices|Nothing new to collect|issued"
+        }
+      ]
+    },
+    {
+      "name": "rated-collect-once",
+      "claim": "Repeated billing of a rated record: each collected record is supplied consume-once, so a second invoice for the same period after the first is issued bills it never again until that invoice is voided. Supplied without consume_once, the press does not see the issued row and drafts the record a second time.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "              consumeOnce: true,\n",
+      "replacement": "              consumeOnce: false,\n",
+      "test": {
+        "files": ["test/postgres/rated-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R2: a re-press and a second invoice for the same period bill nothing again",
+          "expected": "pressed|Nothing new to collect"
         }
       ]
     }
