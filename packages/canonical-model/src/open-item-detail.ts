@@ -169,6 +169,8 @@ export interface OpenItemDetailRow {
   residual: string;
 }
 
+export { units as openItemUnits };
+
 function units(amount: string, scale: number) {
   if (!/^\d+(?:\.\d+)?$/u.test(amount))
     throw new RangeError('Invalid open-item amount');

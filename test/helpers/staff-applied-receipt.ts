@@ -7,6 +7,8 @@ import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
 import {
   checkStaffPostingReview,
+  checkStaffVoidReview,
+  checkOpenBalances,
   enterStaffPayment,
   retryStaffIssue,
 } from './staff-payment-form.js';
@@ -227,6 +229,22 @@ export async function staffAppliedReceipt(
   await unallocated();
   await retryIssue();
   await unallocated();
+  const form =
+    issueVia === 'form'
+      ? await checkOpenBalances(
+          f,
+          session.visit,
+          receipt,
+          payment,
+          received[0]!.number,
+          allocation,
+          bill,
+          invoice,
+          billed[0]!.number,
+          '33.06',
+        )
+      : null;
+  await unallocated();
   const apply = (applicationId: string, amount: string) =>
     request(allocation + '_create', {
       recordId: payment,
@@ -238,8 +256,7 @@ export async function staffAppliedReceipt(
     /openItem\.exceedsBalance/u,
   );
   await unallocated();
-  const id = randomUUID();
-  const command = await apply(id, '33.06');
+  const id = form?.applicationId ?? randomUUID();
   const settled = async (expectedBooks = books) => {
     assert.deepEqual(
       await allocations(),
@@ -270,9 +287,20 @@ export async function staffAppliedReceipt(
       'allocation changed the books',
     );
   };
-  const result = await invoke(command);
-  await settled();
-  assert.deepEqual((await invoke(command)).trust, result.trust);
+  if (form) {
+    const submitted = await form.confirm();
+    await settled();
+    await retryStaffIssue(
+      session,
+      ns + 'operation.' + allocation + '_create',
+      submitted,
+    );
+  } else {
+    const command = await apply(id, '33.06');
+    const result = await invoke(command);
+    await settled();
+    assert.deepEqual((await invoke(command)).trust, result.trust);
+  }
   await settled();
   // Capture every non-stock journal, including unrelated or newly
   // generated record IDs. The stock fixture separately checks the entire
@@ -446,14 +474,7 @@ export async function staffAppliedReceipt(
     const issued = await entries();
     assert.equal(issued.length, 4);
     const voided = new Set<string>();
-    for (const [entity, prior] of [
-      [receipt, reopenedReceipt],
-      [bill, reopenedBill],
-    ] as const) {
-      const cancel = await withdraw(entity, prior.id, prior.revision);
-      const cancelled = await invoke(cancel);
-      assert.deepEqual((await invoke(cancel)).trust, cancelled.trust);
-      voided.add(prior.id);
+    const checkCorrections = async () => {
       await checkReleased();
       const now = await entries();
       assert.deepEqual(
@@ -495,6 +516,32 @@ export async function staffAppliedReceipt(
         otherEntries(returned),
         'a financial correction changed stock entries',
       );
+    };
+    for (const [entity, prior] of [
+      [receipt, reopenedReceipt],
+      [bill, reopenedBill],
+    ] as const) {
+      if (issueVia === 'form') {
+        const confirm = await checkStaffVoidReview(
+          f,
+          session,
+          entity,
+          prior.id,
+          prior.revision,
+        );
+        // Neither preview nor the rejected revision may post the correction.
+        await checkCorrections();
+        const submitted = await confirm();
+        voided.add(prior.id);
+        await checkCorrections();
+        await submitted.retry();
+      } else {
+        const cancel = await withdraw(entity, prior.id, prior.revision);
+        const cancelled = await invoke(cancel);
+        assert.deepEqual((await invoke(cancel)).trust, cancelled.trust);
+        voided.add(prior.id);
+      }
+      await checkCorrections();
     }
     const coverage = await f.pool.query(
       `SELECT released_at IS NOT NULL AS released FROM platform.open_item_supplied_lines

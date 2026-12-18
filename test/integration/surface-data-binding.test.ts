@@ -1,3 +1,9 @@
+import {
+  APPLY,
+  type Authored,
+  compileOpenItems,
+  openItemAuthored,
+} from '../helpers/open-item-fixture.js';
 import { utcCivilDays } from '../../packages/runtime/src/civil-date.js';
 import {
   inventoryValuationReadModel,
@@ -16962,4 +16968,69 @@ test("UI-POLISH-1 fix round 1: an owner-built record type folds its empty fields
     data,
   );
   assert.match(declared, /<div><dt>Pinned<\/dt>/u);
+});
+
+test('the payment form binds only an unconditional application and refuses a restricted review', async () => {
+  for (const permitted of [true, false]) {
+    const { authored, bindings } = openItemAuthored({ posting: true });
+    const apply = authored.operations.find(
+      (op: Authored) => op.operationId === APPLY,
+    );
+    assert.ok(apply);
+    apply.precondition = {
+      kind: 'booleanPredicate',
+      schemaVersion: 'v6',
+      value: permitted,
+    };
+    const compiled = compileOpenItems(authored, bindings);
+    assert.equal(compiled.status, 'compiled');
+    const policy = new RecordingPolicy('ALLOW');
+    const view = await issuedView(
+      runtimeEntry(compiled, policy, {
+        a: identity(tenantA, environmentA, principalA),
+      }),
+      'a',
+    );
+    const surfaceId = 'northstar.app:surface.custom_receipt_detail';
+    const surface = readCompiledSurfaceManifest(view).surfaces.find(
+      (s) => s.surfaceId === surfaceId,
+    );
+    assert.ok(surface);
+    const binding = readCompiledSurfaceDataBinding(view, surface);
+    const offered = binding.operations.some(
+      (op) => op.operationId === APPLY && op.paymentApplication,
+    );
+    assert.equal(
+      offered,
+      permitted,
+      'the payment form must respect the declared precondition',
+    );
+    if (permitted) continue;
+    const executor = new OrderEntryExecutor();
+    const entry = surface.workspace!.entry!;
+    const company = executor.seed('legal_entity', {
+      [entry.companyStateFieldId]: entry.activeStateId,
+      [entry.companyNameFieldId]: 'Company',
+    });
+    const params = new URLSearchParams({
+      surface: surfaceId,
+      record: randomUUID(),
+      [binding.query.legalEntityScope!.operand.parameterId]: company,
+    });
+    const rejected = await submitSurfaceRuntimeIntent(
+      view,
+      '/?' + params,
+      {
+        operationId: APPLY,
+        paymentAction: 'review',
+        expectedRevision: '1',
+        balanceTarget: randomUUID(),
+        balanceAmount: '12.33',
+      },
+      semanticGateways(policy, executor),
+    );
+    assert.equal(rejected.statusCode, 422);
+    assert.match(rejected.html, /Operation unavailable/u);
+    assert.deepEqual(executor.calls, []);
+  }
 });

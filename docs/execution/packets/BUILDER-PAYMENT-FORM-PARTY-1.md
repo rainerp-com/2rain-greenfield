@@ -1,6 +1,6 @@
 # BUILDER-PAYMENT-FORM-PARTY-1 — Enter customer receipts and supplier payments from their published forms
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #340](https://github.com/rainerp-com/2rain-greenfield/pull/340) at `7c66da8b5`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50157125162).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50146986886
 
 ## Claims

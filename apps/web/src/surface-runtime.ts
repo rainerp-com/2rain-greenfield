@@ -18,10 +18,15 @@ import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-car
 import {
   isOpenItemIssue,
   isOpenItemTargetIssue,
+  OPEN_ITEM_APPLY_CAPABILITY,
   OPEN_ITEM_VOID_CAPABILITY,
+  type OpenItemTypeBinding,
   type OpenItemOperationBinding,
 } from '../../../packages/canonical-model/src/open-item.js';
-import { openItemDetailQueryId } from '../../../packages/canonical-model/src/open-item-detail.js';
+import {
+  openItemDetailQueryId,
+  openItemUnits,
+} from '../../../packages/canonical-model/src/open-item-detail.js';
 import { calendarSlots } from './calendar.js';
 import {
   RecordImportRefusal,
@@ -148,6 +153,7 @@ import {
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
+  type SharedListCoverage,
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
 } from '../../../packages/runtime/src/list-behavior/index.js';
@@ -1598,6 +1604,19 @@ async function renderSurfaceRuntimeWithDataInContext(
         if (company)
           data = {
             ...data,
+            openBalances:
+              legalEntitySelection.length === 1
+                ? await openBalances(
+                    view,
+                    gateways,
+                    data.records[0],
+                    company,
+                    binding,
+                    selection.selected.surfaceId,
+                    selection.surfaces,
+                    url.searchParams.get('openBalances'),
+                  )
+                : '',
             bookingSetActions: await bookingSetActions(
               view,
               entityLabel(selection.selected),
@@ -2376,6 +2395,8 @@ export async function offeredSurfaceOperations(
   legalEntitySelection: readonly string[],
   previewListCreate = false,
 ): Promise<CompiledSurfaceDataBinding['operations']> {
+  // Payment applications require the balance picker and a signed review.
+  operations = operations.filter((operation) => !operation.paymentApplication);
   const presentation = surface.composition?.presentation;
   const previewTransitions =
     surface.surfaceRole === 'record' &&
@@ -2989,6 +3010,23 @@ async function submitSurfaceRuntimeIntentInContext(
       new URL(requestUrl, 'http://surface-runtime.local'),
     ),
   );
+  if (Object.hasOwn(submission, 'paymentAction')) {
+    if (!sameOrigin || fragment)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    const selected = boundOperation(binding, submission.operationId);
+    if (!selected?.paymentApplication)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+    return submitPayment(
+      selected,
+      view,
+      gateways,
+      binding,
+      selection.selected,
+      selection.surfaces,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+      submission,
+    );
+  }
   if (selection.selected.recordImport) {
     if (!sameOrigin) return { statusCode: 403, html: '' };
     const url = new URL(requestUrl, 'http://surface-runtime.local');
@@ -3562,6 +3600,7 @@ async function submitSurfaceRuntimeIntentInContext(
   const operation = boundOperation(binding, submission.operationId);
   if (
     !operation ||
+    operation.paymentApplication ||
     (boardOperation && boardOperation !== operation) ||
     !surfaceSupportsRuntimeIntent(
       view,
@@ -4551,7 +4590,7 @@ function renderSelectedSurface(
     !!selected.popupActions;
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
-      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
+      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.openBalances ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
   // their create dialog, and is emitted only when this response renders one.
@@ -5730,6 +5769,734 @@ export function targetIssueSourceChoices(
   });
 }
 
+// No amount arithmetic or currency conversion. The issuer's own state and
+// exact, visible residual determine whether a row belongs in this view.
+function outstanding(
+  item: OpenItemTypeBinding,
+  row: SemanticRecordDto,
+  currency: string,
+) {
+  const v = row.values;
+  const state = v[item.stateFieldId];
+  const balance = v[item.balanceFieldId];
+  if (
+    row.entityId !== item.entityId ||
+    row.archived ||
+    (state !== item.states.open && state !== item.states.partiallySettled) ||
+    v[item.currencyFieldId] !== currency ||
+    typeof balance !== 'string' ||
+    !/^[0-9]+(?:\.[0-9]+)?$/u.test(balance) ||
+    !/[1-9]/u.test(balance) ||
+    (balance.split('.')[1]?.length ?? 0) > item.scale
+  )
+    return null;
+  return balance;
+}
+
+export function openBalanceRows(
+  item: OpenItemTypeBinding,
+  currency: string,
+  display: string | null,
+  records: readonly SemanticRecordDto[],
+) {
+  const allowed = new Map<string, string>();
+  for (const r of records) {
+    const amount = outstanding(item, r, currency);
+    if (amount) allowed.set(r.recordId, amount);
+  }
+  // Check ambiguity against every document on the list, including settled ones.
+  return targetIssueSourceChoices(
+    records,
+    display,
+    item.numberFieldId,
+  ).options.flatMap(({ recordId, label }) => {
+    const balance = allowed.get(recordId);
+    return balance ? [{ recordId, label, balance }] : [];
+  });
+}
+
+const balancesUnavailable =
+  '<p role="status">Open balances could not be shown. Check the document list.</p>';
+
+// Resolve the one ordinary application from the pinned release. A form
+// cannot choose an operation, a party, a company or the direction of payment.
+function paymentRoute(detail: CompiledSurfaceDataBinding) {
+  const get = detail.query;
+  if (
+    get.queryType !== 'get' ||
+    get.readModel ||
+    get.lifecycle !== 'active' ||
+    get.legalEntityScope?.cardinality !== 'exactlyOne'
+  )
+    return null;
+  const candidates = detail.operations.filter((op) => op.paymentApplication);
+  const operation = candidates[0];
+  if (candidates.length !== 1 || !operation?.paymentApplication) return null;
+  return {
+    operation,
+    operationId: operation.operationId,
+    ...operation.paymentApplication,
+    get,
+    scope: get.legalEntityScope.operand.parameterId,
+  };
+}
+type PaymentRoute = NonNullable<ReturnType<typeof paymentRoute>>;
+type PaymentGateways = Pick<
+  SurfaceRuntimeGateways,
+  'queryGateway' | 'operationGateway'
+>;
+
+async function paymentAccess(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: PaymentGateways,
+  route: PaymentRoute,
+  company: string,
+  surfaces: readonly CompiledSurfaceDefinition[],
+) {
+  const {
+    operationId,
+    item: { target },
+  } = route;
+  if (
+    (await gateways.operationGateway.previewTaskEligibility(
+      view,
+      [operationId],
+      company,
+    )) !== 'eligible'
+  )
+    return null;
+  return paymentList(view, surfaces, target.entityId);
+}
+
+function paymentList(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  entityId: string,
+) {
+  const list = pickerListSurfaceFor(view, surfaces, entityId);
+  if (!list || list.binding.query.queryType !== 'list') return null;
+  const query = pickerEnumerationQuery(view, list.surface, list.binding.query);
+  if (
+    query.queryType !== 'list' ||
+    query.readModel ||
+    query.sourceEntityId !== entityId ||
+    !query.legalEntityScope
+  )
+    return null;
+  return {
+    list,
+    query,
+    companyParameter: query.legalEntityScope.operand.parameterId,
+    single: query.legalEntityScope.cardinality === 'exactlyOne',
+  };
+}
+
+async function readPayment(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: PaymentGateways,
+  route: PaymentRoute,
+  company: string,
+  recordId: string,
+) {
+  const {
+    item: { source },
+    get,
+    scope,
+  } = route;
+  const result = await gateways.queryGateway.invoke(view, {
+    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    queryId: get.queryId,
+    arguments: {
+      [scope]: company,
+      recordId,
+      relationTargets: [source.counterpartyRelationId],
+    },
+  });
+  const current = result.records[0];
+  if (
+    result.outcome !== 'exact' ||
+    result.records.length !== 1 ||
+    current?.recordId !== recordId ||
+    current.entityId !== source.entityId ||
+    current.archived
+  )
+    return null;
+  const party =
+    current.relationLabels?.[source.counterpartyRelationId]?.recordId;
+  if (!party) return null;
+  return { current, party };
+}
+
+async function paymentTargets(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: PaymentGateways,
+  access: NonNullable<Awaited<ReturnType<typeof paymentAccess>>>,
+  route: PaymentRoute,
+  company: string,
+  party: string,
+  currency: string,
+) {
+  const { target } = route.item;
+  const referenceScope = {
+    relationId: target.counterpartyRelationId,
+    recordId: party,
+  };
+  const records = await scopedPaymentRows(
+    view,
+    gateways,
+    access,
+    company,
+    referenceScope,
+  );
+  if (!records) return null;
+  const rows = openBalanceRows(
+    target,
+    currency,
+    access.list.binding.displayFieldId,
+    records,
+  );
+  return rows;
+}
+
+async function scopedPaymentRows(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: PaymentGateways,
+  access: NonNullable<ReturnType<typeof paymentList>>,
+  company: string,
+  referenceScope: { relationId: string; recordId: string },
+  relationLabels: {
+    relationId: string;
+    queryId: string;
+    fieldId: string;
+  }[] = [],
+) {
+  const { query, single, companyParameter } = access;
+  const page = await gateways.queryGateway.invoke(view, {
+    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    queryId: query.queryId,
+    arguments: {
+      [companyParameter]: single ? company : [company],
+      includeArchived: false,
+      list: {
+        cursor: null,
+        matchMode: 'substring',
+        pageSize: query.maximumResultCount,
+        relationLabels,
+        schemaVersion: SHARED_LIST_QUERY_VERSION,
+        search: '',
+        sort: [],
+        referenceScope,
+      },
+    },
+  });
+  if (page.outcome !== 'exact') return null;
+  const { records, listCoverage } = requireSharedListResult(page);
+  if (!coversParty(listCoverage, referenceScope)) return null;
+  return records;
+}
+
+// A partial list could look just like a fully explained payment. Disclose no
+// lines unless every label is readable and the exact sum agrees with the
+// payment. The same document can legitimately receive multiple applications.
+export function appliedPaymentRows(
+  item: PaymentRoute['item'],
+  applied: string,
+  currency: string,
+  documents: readonly SemanticRecordDto[],
+  records: readonly SemanticRecordDto[],
+) {
+  const { application, source, target } = item;
+  const visible = new Map(
+    documents
+      .filter(
+        (row) =>
+          row.entityId === target.entityId &&
+          !row.archived &&
+          row.values[target.currencyFieldId] === currency,
+      )
+      .map((row) => [row.recordId, row.values[target.numberFieldId]]),
+  );
+  const seen = new Set<string>();
+  const numbers = new Map<string, string>();
+  const rows: { number: string; amount: string }[] = [];
+  let total = 0n;
+  try {
+    for (const record of records) {
+      const link = record.relationLabels?.[application.targetRelationId];
+      const value = link?.recordId && visible.get(link.recordId);
+      const number = typeof value === 'string' ? value.trim() : null;
+      const amount = record.values[application.amountFieldId];
+      if (
+        record.archived ||
+        record.entityId !== application.entityId ||
+        !record.recordId ||
+        seen.has(record.recordId) ||
+        !number ||
+        !link?.recordId ||
+        link.label?.trim() !== number ||
+        (numbers.has(number) && numbers.get(number) !== link.recordId) ||
+        typeof amount !== 'string'
+      )
+        return null;
+      const units = openItemUnits(amount, source.scale);
+      if (units <= 0n) return null;
+      seen.add(record.recordId);
+      numbers.set(number, link.recordId);
+      total += units;
+      rows.push({ number, amount });
+    }
+    if (total === 0n || total !== openItemUnits(applied, source.scale))
+      return null;
+  } catch {
+    return null;
+  }
+  return rows;
+}
+
+async function appliedPaymentDetails(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: PaymentGateways,
+  route: PaymentRoute,
+  company: string,
+  record: SemanticRecordDto,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  currency: string,
+) {
+  const unavailable =
+    '<p role="status">Applied amounts could not be verified. Check the payment and the application list.</p>';
+  try {
+    const { application, source, target } = route.item;
+    const applied = record.values[source.appliedFieldId];
+    const lines = paymentList(view, surfaces, application.entityId);
+    const documents = paymentList(view, surfaces, target.entityId);
+    if (!lines || !documents || typeof applied !== 'string') return unavailable;
+    const read = await readPayment(
+      view,
+      gateways,
+      route,
+      company,
+      record.recordId,
+    );
+    if (!read || read.current.revision !== record.revision) return unavailable;
+    // List the documents under their own read policy. A relation label
+    // alone does not establish that a document is visible to this user.
+    const visible = await scopedPaymentRows(
+      view,
+      gateways,
+      documents,
+      company,
+      {
+        relationId: target.counterpartyRelationId,
+        recordId: read.party,
+      },
+    );
+    if (!visible) return unavailable;
+    const records = await scopedPaymentRows(
+      view,
+      gateways,
+      lines,
+      company,
+      { relationId: application.sourceRelationId, recordId: record.recordId },
+      [
+        {
+          relationId: application.targetRelationId,
+          fieldId: target.numberFieldId,
+          queryId: documents.query.queryId,
+        },
+      ],
+    );
+    const rows =
+      records &&
+      appliedPaymentRows(route.item, applied, currency, visible, records);
+    if (!rows) return unavailable;
+    return (
+      '<section aria-label="Applied amounts"><h2>Applied amounts</h2><table><thead><tr><th scope="col">Document</th><th scope="col">Amount applied</th></tr></thead><tbody>' +
+      rows
+        .map(
+          (row) =>
+            '<tr><td>' +
+            escapeHtml(row.number) +
+            '</td><td>' +
+            escapeHtml(currency + ' ' + row.amount) +
+            '</td></tr>',
+        )
+        .join('') +
+      '</tbody></table></section>'
+    );
+  } catch {
+    return unavailable;
+  }
+}
+
+function paymentPath(
+  surface: string,
+  record: string,
+  scope: string,
+  company: string,
+  openBalances = '1',
+) {
+  return (
+    '/?' +
+    new URLSearchParams({
+      surface,
+      record,
+      [scope]: company,
+      openBalances,
+    })
+  );
+}
+
+async function openBalances(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: PaymentGateways,
+  record: SemanticRecordDto,
+  company: string,
+  detail: CompiledSurfaceDataBinding,
+  surfaceId: string,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  show: string | null,
+): Promise<string> {
+  const route = paymentRoute(detail);
+  if (!route) return '';
+  const { source } = route.item;
+  const currency = record.values[source.currencyFieldId];
+  if (typeof currency !== 'string' || !currency.trim()) return '';
+  const available = outstanding(source, record, currency);
+  const applied = record.values[source.appliedFieldId];
+  const state = record.values[source.stateFieldId];
+  const hasApplications =
+    (state === source.states.partiallySettled ||
+      state === source.states.settled) &&
+    typeof applied === 'string' &&
+    /^[0-9]+(?:\.[0-9]+)?$/u.test(applied) &&
+    /[1-9]/u.test(applied);
+  if (hasApplications && show === 'applied')
+    return appliedPaymentDetails(
+      view,
+      gateways,
+      route,
+      company,
+      record,
+      surfaces,
+      currency,
+    );
+  const link = hasApplications
+    ? '<a href="' +
+      escapeHtml(
+        paymentPath(
+          surfaceId,
+          record.recordId,
+          route.scope,
+          company,
+          'applied',
+        ),
+      ) +
+      '">Show applied amounts</a>'
+    : '';
+  if (!available) return link;
+  try {
+    const access = await paymentAccess(
+      view,
+      gateways,
+      route,
+      company,
+      surfaces,
+    );
+    if (!access) return link;
+    const href = escapeHtml(
+      paymentPath(surfaceId, record.recordId, route.scope, company),
+    );
+    if (show !== '1')
+      return link + '<a href="' + href + '">Show open balances</a>';
+    const read = await readPayment(
+      view,
+      gateways,
+      route,
+      company,
+      record.recordId,
+    );
+    if (
+      !read ||
+      read.current.revision !== record.revision ||
+      outstanding(source, read.current, currency) !== available
+    )
+      return balancesUnavailable;
+    const rows = await paymentTargets(
+      view,
+      gateways,
+      access,
+      route,
+      company,
+      read.party,
+      currency,
+    );
+    if (!rows) return balancesUnavailable;
+    const code = escapeHtml(currency);
+    const body = rows.length
+      ? '<form method="post" action="' +
+        href +
+        '">' +
+        '<input type="hidden" name="operationId" value="' +
+        escapeHtml(route.operationId) +
+        '">' +
+        '<input type="hidden" name="paymentAction" value="review">' +
+        '<input type="hidden" name="expectedRevision" value="' +
+        String(record.revision) +
+        '">' +
+        '<label>Document<select required name="balanceTarget"><option value="">Choose a document</option>' +
+        rows
+          .map(
+            (row) =>
+              '<option value="' +
+              escapeHtml(row.recordId) +
+              '">' +
+              escapeHtml(row.label) +
+              ' · ' +
+              code +
+              ' ' +
+              escapeHtml(row.balance) +
+              '</option>',
+          )
+          .join('') +
+        '</select></label><label>Amount to apply (' +
+        code +
+        ')<input name="balanceAmount" inputmode="decimal" required></label>' +
+        '<button type="submit" class="primary-action">Review payment</button></form>'
+      : '<p>No distinct open documents to show in ' + code + '.</p>';
+    return (
+      '<section class="panel" aria-label="Open balances"><h2>Open balances</h2><p>Available to apply · ' +
+      code +
+      ' ' +
+      escapeHtml(available) +
+      '</p>' +
+      body +
+      '<p>Only matching documents with distinct references are shown. Review before confirming.</p></section>'
+    );
+  } catch {
+    return show === '1' ? balancesUnavailable : link;
+  }
+}
+
+// Same scale on both ends by the published application binding. Never round
+// an entered amount or send a floating point value to the operation.
+export function paymentAmountFits(
+  amount: string,
+  available: string,
+  owed: string,
+  scale: number,
+) {
+  if (
+    !/^(?:0|[1-9]\d{0,19})(?:\.\d{1,18})?$/u.test(amount) ||
+    (amount.split('.')[1]?.length ?? 0) > scale
+  )
+    return false;
+  const units = openItemUnits(amount, scale);
+  return (
+    units > 0n &&
+    units <= openItemUnits(available, scale) &&
+    units <= openItemUnits(owed, scale)
+  );
+}
+
+async function submitPayment(
+  selectedOperation: CompiledSurfaceDataBinding['operations'][number],
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  detail: CompiledSurfaceDataBinding,
+  surface: CompiledSurfaceDefinition,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  url: URL,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const invalid = () => operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const denied = () => operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  const stale = () => operationDiagnostic('OPERATION_CONFIRMATION_STALE', 422);
+  const route = paymentRoute(detail);
+  const companies = legalEntitySelectionForSurface(detail, url);
+  const company = companies.length === 1 ? companies[0] : null;
+  const [recordId, ...others] = url.searchParams.getAll('record');
+  const {
+    paymentAction,
+    balanceTarget: target,
+    balanceAmount: amount,
+    expectedRevision: revision,
+    confirmationGrant: grant,
+  } = submission;
+  const confirm = paymentAction === 'apply';
+  const allowed = [
+    'operationId',
+    'paymentAction',
+    'balanceTarget',
+    'balanceAmount',
+    'expectedRevision',
+    ...(confirm ? ['confirmationGrant', 'applicationId'] : []),
+  ];
+  if (
+    !route ||
+    route.operation !== selectedOperation ||
+    surface.surfaceRole !== 'record' ||
+    !company ||
+    !recordId ||
+    others.length ||
+    (paymentAction !== 'review' && !confirm) ||
+    !target ||
+    !amount ||
+    !revision ||
+    !/^[1-9]\d*$/u.test(revision) ||
+    !Number.isSafeInteger(Number(revision)) ||
+    Object.keys(submission).some((key) => !allowed.includes(key))
+  )
+    return invalid();
+  const {
+    operationId,
+    item: { source },
+  } = route;
+  const applicationId = confirm ? submission.applicationId : randomUUID();
+  if (!applicationId || (confirm && !grant)) return invalid();
+  const input = {
+    recordId,
+    expectedRevision: Number(revision),
+    arguments: { lines: [{ applicationId, target, amount }] },
+  };
+  try {
+    const access = await paymentAccess(
+      view,
+      gateways,
+      route,
+      company,
+      surfaces,
+    );
+    if (!access) return denied();
+    const read = await readPayment(view, gateways, route, company, recordId);
+    if (!read) return denied();
+    const path = paymentPath(surface.surfaceId, recordId, route.scope, company);
+    if (confirm) {
+      // The signed line ID is also the retry key. Let the gateway recover an
+      // accepted result even when that application has settled the payment.
+      gateways.operationMediation.assertConfirmationGrant(
+        view,
+        route.definition,
+        input,
+        grant!,
+      );
+      const result = await gateways.operationGateway.invoke(
+        view,
+        semanticOperationRequestFor(
+          selectedOperation,
+          input,
+          grant!,
+          applicationId,
+        ),
+        gateways.operationMediation.issueInvocation(view, 'UI', company),
+      );
+      if (result.outcome !== 'succeeded')
+        return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+      return { statusCode: 303, location: path, html: '' };
+    }
+    const { current } = read;
+    if (current.revision !== input.expectedRevision) return stale();
+    const currency = current.values[source.currencyFieldId];
+    const number = current.values[source.numberFieldId];
+    if (
+      typeof currency !== 'string' ||
+      !currency.trim() ||
+      typeof number !== 'string' ||
+      !number.trim()
+    )
+      return invalid();
+    const available = outstanding(source, current, currency);
+    if (!available) return stale();
+    const rows = await paymentTargets(
+      view,
+      gateways,
+      access,
+      route,
+      company,
+      read.party,
+      currency,
+    );
+    if (!rows) return denied();
+    const selected = rows.find((row) => row.recordId === target);
+    if (
+      !selected ||
+      !paymentAmountFits(amount, available, selected.balance, source.scale)
+    )
+      return invalid();
+    const confirmation = gateways.operationMediation.issueOrdinaryGrant(
+      view,
+      operationId,
+      input,
+    );
+    return renderConfirmationTransition(
+      surface,
+      {
+        label: 'payment application',
+        capabilityId: OPEN_ITEM_APPLY_CAPABILITY,
+      },
+      {
+        operationId,
+        paymentAction: 'apply',
+        expectedRevision: revision,
+        balanceTarget: target,
+        balanceAmount: amount,
+        applicationId,
+      },
+      confirmation,
+      path,
+      {
+        input,
+        summary:
+          'Apply ' +
+          currency +
+          ' ' +
+          amount +
+          ' from ' +
+          number +
+          ' to ' +
+          selected.label +
+          '?',
+        columns: ['Payment available', 'Document balance', 'Amount to apply'],
+        rows: [
+          [available, selected.balance, amount].map(
+            (value) => currency + ' ' + value,
+          ),
+        ],
+      },
+    );
+  } catch (error) {
+    const code = operationMessageRef(error).code;
+    if (code === 'OPERATION_PERMISSION_DENIED') return denied();
+    if (code === 'OPERATION_RELEASE_MOVED')
+      return operationDiagnostic(code, 409);
+    // The allocation may have committed before its readback failed. Never
+    // suggest another preview (and new line ID) for an unknown outcome.
+    if (!confirm) return invalid();
+    if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+  }
+}
+
+export function coversParty(
+  coverage: Pick<
+    SharedListCoverage,
+    | 'hasMore'
+    | 'pageOffset'
+    | 'includeArchived'
+    | 'referenceScope'
+    | 'nextCursor'
+  >,
+  expected: { relationId: string; recordId: string },
+) {
+  return (
+    coverage.hasMore === false &&
+    coverage.nextCursor === null &&
+    coverage.pageOffset === 0 &&
+    coverage.includeArchived === false &&
+    coverage.referenceScope?.relationId === expected.relationId &&
+    coverage.referenceScope.recordId === expected.recordId
+  );
+}
+
 /**
  * The credits of one company, in one list read under this person's own list
  * access (no read per credit). Null when the list cannot be read whole.
@@ -5866,7 +6633,10 @@ export function renderTargetIssueSourceChoice(
 
 function renderConfirmationTransition(
   surface: CompiledSurfaceDefinition,
-  operation: CompiledSurfaceDataBinding['operations'][number],
+  operation: Pick<
+    CompiledSurfaceDataBinding['operations'][number],
+    'label' | 'capabilityId'
+  >,
   submission: SurfaceRuntimeSubmission,
   grant: string,
   requestUrl: string,

@@ -14,6 +14,7 @@ import { staffSupplierSettlement } from '../helpers/staff-supplier-settlement.js
 test('a signed-in owner publishes an expense bill and payment with separate settlement', async () => {
   await withStaffBrowser(
     async (f) => {
+      const session = await planningSession(f);
       const {
         pool,
         review,
@@ -24,7 +25,7 @@ test('a signed-in owner publishes an expense bill and payment with separate sett
         environmentId,
         actor,
         active,
-      } = await planningSession(f);
+      } = session;
       const before = await active();
       const ns = 'northstar.app:';
       const prefix = ns + 'permission.custom_supplier_';
@@ -135,7 +136,7 @@ test('a signed-in owner publishes an expense bill and payment with separate sett
         number: 'S-02',
         name: 'Supplier B',
       });
-      await staffSupplierSettlement(f, handle, supplier);
+      await staffSupplierSettlement(f, session, supplier);
       assert.equal(
         (
           await pool.query(

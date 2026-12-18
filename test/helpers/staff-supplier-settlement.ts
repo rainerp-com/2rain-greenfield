@@ -1,3 +1,13 @@
+import type { planningSession } from './staff-planning-session.js';
+import { checkOpenBalances, retryStaffIssue } from './staff-payment-form.js';
+import {
+  PARAMETERIZED_PREDICATE_LOWERING_PLAN_VERSION,
+  PREDICATE_POSITION_PROFILE_VERSION,
+  canonicalizeAndHash,
+} from '../../packages/canonical-model/src/index.js';
+import { submitSurfaceRuntimeIntent } from '../../apps/web/src/surface-runtime.js';
+import { staffDocumentGateway } from './staff-document-stock.js';
+import { field as hidden } from './staff-preview-client.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
@@ -11,9 +21,10 @@ import { staffStockCommands } from './staff-priced-receipt.js';
 // stored figures and ledger directly. No stock or bank movement is implied.
 export async function staffSupplierSettlement(
   f: BrowserStaffFixture,
-  handle: string,
+  session: Awaited<ReturnType<typeof planningSession>>,
   supplier: string,
 ): Promise<void> {
+  const { handle } = session;
   const ns = 'northstar.app:';
   const billType = 'custom_supplier_bill';
   const paymentType = 'custom_supplier_payment';
@@ -33,7 +44,7 @@ export async function staffSupplierSettlement(
   const { create } = await staffStockCommands(f, handle);
   const field = (local: string) =>
     physicalNameFor('column', ns + 'field.' + local);
-  const header = async (type: string) => {
+  const header = async (type: string, record?: string) => {
     const column = (name: string) => field(type + '_' + name);
     const state = physicalNameFor(
       'column',
@@ -45,8 +56,8 @@ export async function staffSupplierSettlement(
           trim_scale(${column('total')})::text AS total,
           trim_scale(${column('applied')})::text AS applied,
           trim_scale(${column('balance')})::text AS balance
-         FROM ${table(type)} WHERE ${live}`,
-      scope,
+         FROM ${table(type)} WHERE ${live} ${record ? 'AND record_id=$4' : ''}`,
+      record ? [...scope, record] : scope,
     );
     assert.equal(rows.length, 1, 'expected exactly one ' + type);
     return rows[0]!;
@@ -96,6 +107,8 @@ export async function staffSupplierSettlement(
     prefix: RegExp,
     debit: string,
     credit: string,
+    party = supplier,
+    value = total,
   ) => {
     const before = await ledger();
     const operationId = ns + 'operation.' + type + '_action_issue';
@@ -107,12 +120,12 @@ export async function staffSupplierSettlement(
         f.company,
       ),
     );
-    assert.match(review.summary, /^Total CAD 32\.47\./u);
+    assert.ok(review.summary.startsWith('Total CAD ' + value + '.'));
     assert.deepEqual(
       review.rows.map((row) => row.slice(1)).sort(),
       [
-        [debit, '', total, ''],
-        [credit, '', '', total],
+        [debit, '', value, ''],
+        [credit, '', '', value],
       ].sort(),
     );
     assert.deepEqual(await ledger(), before, 'preview posted a journal');
@@ -125,18 +138,18 @@ export async function staffSupplierSettlement(
     } as const;
     const result = await invoke(command);
     assert.equal(result.readBack?.recordId, id);
-    const row = await header(type);
+    const row = await header(type, id);
     assert.match(row.number, prefix);
     assert.deepEqual(row, {
       id,
       revision: result.readBack!.revision,
-      supplier,
+      supplier: party,
       number: row.number,
       currency: 'CAD',
       state: ns + 'state.' + type + '_open',
-      total,
+      total: value,
       applied: '0',
-      balance: total,
+      balance: value,
     });
     const after = await ledger();
     assert.deepEqual(
@@ -150,7 +163,7 @@ export async function staffSupplierSettlement(
       reason_code: 'openItem.issue',
       entry_kind: 'posting',
       currency_code: 'CAD',
-      amount: '3247',
+      amount: value.replace('.', ''),
     };
     const role = 'northstar.ledger:role.';
     assert.deepEqual(
@@ -162,7 +175,7 @@ export async function staffSupplierSettlement(
     );
     assert.deepEqual((await invoke(command)).trust, result.trust);
     assert.deepEqual(await ledger(), after, 'issue replay changed the books');
-    assert.deepEqual(await header(type), row);
+    assert.deepEqual(await header(type, id), row);
     return row;
   };
   const billed = await issue(billType, bill, /^SB-0*1$/u, 'expense', 'payable');
@@ -220,19 +233,187 @@ export async function staffSupplierSettlement(
     ['12.34', '12.34', '20.13', 'partially_settled'],
     ['20.13', total, '0', 'settled'],
   ] as const) {
-    const id = randomUUID();
-    const command = await allocate(id, amount);
-    const result = await invoke(command);
-    expected.push({ id, payment, bill, amount });
-    await check(applied, balance, state);
-    assert.deepEqual((await invoke(command)).trust, result.trust);
-    await check(applied, balance, state);
     if (balance !== '0') {
+      // Lose the allocation readback only after a separate connection sees
+      // the committed partial payment. Both balances still permit a duplicate.
+      let failures = 0;
+      let line = '';
+      const surface = await staffDocumentGateway(f, handle, {
+        async narrow({ definition }) {
+          if (
+            line &&
+            !failures &&
+            definition.queryType === 'get' &&
+            definition.sourceEntityId === ns + 'entity.' + allocation &&
+            (await applications()).some((row) => row.id === line)
+          ) {
+            failures++;
+            throw new Error('lost partial application readback');
+          }
+          const filter = {
+            kind: 'booleanPredicate',
+            schemaVersion: 'v6',
+            value: true,
+          };
+          return {
+            filter,
+            filterPlan: {
+              costClass: 'tenantBoundedScan',
+              kind: 'predicateLoweringPlan',
+              positionProfileVersion: PREDICATE_POSITION_PROFILE_VERSION,
+              predicateDigest: canonicalizeAndHash(filter).contentHash,
+              root: { kind: 'booleanPredicate', value: true },
+              schemaVersion: PARAMETERIZED_PREDICATE_LOWERING_PLAN_VERSION,
+            },
+          };
+        },
+      });
+      const path =
+        '/?' +
+        new URLSearchParams({
+          surface: ns + 'surface.' + paymentType + '_detail',
+          record: payment,
+          [ns + 'parameter.' + paymentType + '_get_legal_entity_scope']:
+            f.company,
+          openBalances: '1',
+        });
+      const submit = (fields: Record<string, string>) =>
+        surface.entry.run({}, (view) =>
+          submitSurfaceRuntimeIntent(view, path, fields, surface),
+        );
+      const selection = {
+        operationId: ns + 'operation.' + allocation + '_create',
+        expectedRevision: String(paid.revision),
+        balanceTarget: bill,
+        balanceAmount: amount,
+      };
+      const preview = await submit({ ...selection, paymentAction: 'review' });
+      assert.equal(preview.statusCode, 200);
+      line = hidden(preview.html, 'applicationId');
+      const confirm = {
+        ...selection,
+        paymentAction: 'apply',
+        applicationId: line,
+        confirmationGrant: hidden(preview.html, 'confirmationGrant'),
+      };
+      const interrupted = await submit(confirm);
+      assert.equal(failures, 1);
+      expected.push({ id: line, payment, bill, amount });
+      await check(applied, balance, state);
+      assert.equal(interrupted.statusCode, 503);
+      assert.match(
+        interrupted.html,
+        /data-diagnostic-code="OPERATION_UNAVAILABLE"/u,
+      );
+      assert.match(interrupted.html, /Check the record/u);
+      assert.doesNotMatch(interrupted.html, /Preview this operation again/u);
+      const replay = await submit(confirm);
+      assert.equal(replay.statusCode, 303);
+      assert.equal(replay.location, path);
+      await check(applied, balance, state);
       await assert.rejects(
         async () => invoke(await allocate(randomUUID(), '20.14')),
         /openItem\.exceedsBalance/u,
       );
       await check(applied, balance, state);
+    } else {
+      const id = randomUUID();
+      const command = await allocate(id, amount);
+      const result = await invoke(command);
+      expected.push({ id, payment, bill, amount });
+      await check(applied, balance, state);
+      assert.deepEqual((await invoke(command)).trust, result.trust);
+      await check(applied, balance, state);
     }
   }
+
+  // Two open bills have identical amounts and currency. The owner can
+  // apply a smaller payment only to the bill of its stored supplier.
+  const another = await create('party', { number: 'S-03', name: 'Supplier C' });
+  const newBill = async (party: string, prefix: RegExp) => {
+    const id = await create(
+      billType,
+      { name: 'Additional charge', ...terms },
+      { supplier: party },
+    );
+    await create(
+      billType + '_lines',
+      { line_number: '1', item: 'Service', amount: total },
+      { parent: id },
+    );
+    return issue(billType, id, prefix, 'expense', 'payable', party);
+  };
+  const unrelated = await newBill(another, /^SB-0*2$/u);
+  const selected = await newBill(supplier, /^SB-0*3$/u);
+  const smaller = '12.33';
+  const paymentId = await create(
+    paymentType,
+    { name: 'Part payment', ...terms, amount: smaller },
+    { supplier },
+  );
+  const partial = await issue(
+    paymentType,
+    paymentId,
+    /^SP-0*2$/u,
+    'payable',
+    'cash',
+    supplier,
+    smaller,
+  );
+  const before = await ledger();
+  const form = await checkOpenBalances(
+    f,
+    session.visit,
+    paymentType,
+    paymentId,
+    partial.number,
+    allocation,
+    billType,
+    selected.id,
+    selected.number,
+    smaller,
+    {
+      balance: total,
+      otherPartyDocument: unrelated.id,
+      overPayment: '12.34',
+    },
+  );
+  assert.deepEqual(await applications(), expected);
+  assert.deepEqual(await header(paymentType, paymentId), partial);
+  assert.deepEqual(await header(billType, selected.id), selected);
+  assert.deepEqual(await header(billType, unrelated.id), unrelated);
+  assert.deepEqual(await ledger(), before);
+  const submitted = await form.confirm();
+  expected.unshift({
+    id: form.applicationId,
+    payment: paymentId,
+    bill: selected.id,
+    amount: smaller,
+  });
+  const reconciled = async () => {
+    assert.deepEqual(await applications(), expected);
+    assert.deepEqual(await header(paymentType, paymentId), {
+      ...partial,
+      revision: partial.revision + 1,
+      state: ns + 'state.' + paymentType + '_settled',
+      applied: smaller,
+      balance: '0',
+    });
+    assert.deepEqual(await header(billType, selected.id), {
+      ...selected,
+      revision: selected.revision + 1,
+      state: ns + 'state.' + billType + '_partially_settled',
+      applied: smaller,
+      balance: '20.14',
+    });
+    assert.deepEqual(await header(billType, unrelated.id), unrelated);
+    assert.deepEqual(await ledger(), before);
+  };
+  await reconciled();
+  await retryStaffIssue(
+    session,
+    ns + 'operation.' + allocation + '_create',
+    submitted,
+  );
+  await reconciled();
 }

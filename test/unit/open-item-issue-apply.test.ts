@@ -27,6 +27,10 @@ import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres
 import type { RegisteredCapabilityOperationAuthorizationRequest } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { projectionPayload } from '../compiler/helpers.js';
 import {
+  coversParty,
+  appliedPaymentRows,
+  openBalanceRows,
+  paymentAmountFits,
   renderTargetIssueSourceChoice,
   targetIssueSourceChoices,
 } from '../../apps/web/src/surface-runtime.js';
@@ -811,4 +815,179 @@ test('credit choices withhold duplicated references and keep unrelated ordinary 
     ['Post', 'Stop'],
   );
   assert.equal(choices.withheld, 3);
+});
+
+test('open balances show only current, distinct documents in the payment currency', () => {
+  const apply = bound(
+    openItemAuthored({ posting: true }).authored,
+  ).operations.get(APPLY);
+  assert.ok(apply?.bindingVersion === 'openItem.apply/v1');
+  const item = apply.target;
+  const row = (
+    id: string,
+    number: string,
+    state = item.states.open,
+    currency = 'CAD',
+    amount = '32.47',
+  ) => ({
+    entityId: item.entityId,
+    recordId: id,
+    revision: 1,
+    archived: false,
+    values: {
+      [item.numberFieldId]: number,
+      [item.stateFieldId]: state,
+      [item.currencyFieldId]: currency,
+      [item.balanceFieldId]: amount,
+    },
+  });
+  const visible = openBalanceRows(item, 'CAD', null, [
+    row('keep', 'D-1'),
+    row('also', 'D-2', item.states.partiallySettled),
+    row('settled', 'D-3', item.states.settled),
+    row('foreign', 'D-4', item.states.open, 'USD'),
+    row('zero', 'D-5', item.states.open, 'CAD', '0.00'),
+    row('hidden', ''),
+    row('duplicate-a', 'D-7'),
+    row('duplicate-b', 'D-7'),
+    { ...row('old', 'D-8'), archived: true },
+    row('void', 'D-9', item.states.void),
+  ]);
+  assert.deepEqual(visible, [
+    { recordId: 'keep', label: 'D-1', balance: '32.47' },
+    { recordId: 'also', label: 'D-2', balance: '32.47' },
+  ]);
+});
+
+test('an open balance list requires a complete read and the exact party restriction', () => {
+  const referenceScope = { relationId: 'party', recordId: 'chosen' };
+  const page = {
+    referenceScope,
+    hasMore: false,
+    nextCursor: null,
+    pageOffset: 0,
+    includeArchived: false,
+  };
+  assert.ok(coversParty(page, referenceScope));
+  assert.equal(
+    coversParty(
+      {
+        hasMore: false,
+        nextCursor: null,
+        pageOffset: 0,
+        includeArchived: false,
+      },
+      referenceScope,
+    ),
+    false,
+  );
+  for (const changed of [
+    { hasMore: true },
+    { nextCursor: 'next' },
+    { pageOffset: 1 },
+    { includeArchived: true },
+
+    { referenceScope: { ...referenceScope, recordId: 'other' } },
+    { referenceScope: { ...referenceScope, relationId: 'other' } },
+  ])
+    assert.equal(coversParty({ ...page, ...changed }, referenceScope), false);
+});
+
+test('payment review compares both residuals exactly without rounding', () => {
+  assert.ok(paymentAmountFits('19.99', '32.47', '20', 2));
+  assert.ok(paymentAmountFits('20', '20.00', '32.47', 2));
+  assert.ok(paymentAmountFits('1', '2', '1', 0));
+  assert.ok(paymentAmountFits('0.000000000000000001', '1', '1', 18));
+  assert.ok(
+    !paymentAmountFits(
+      '9007199254740992.01',
+      '9007199254740992.00',
+      '9007199254740993.00',
+      2,
+    ),
+  );
+  assert.ok(!paymentAmountFits('20.01', '32.47', '20', 2));
+  assert.ok(!paymentAmountFits('20.01', '20', '32.47', 2));
+  for (const amount of [
+    '0',
+    '0.00',
+    '-1',
+    '2e0',
+    '2.001',
+    '01',
+    '1,00',
+    ' 1',
+    '1.',
+    'NaN',
+    '',
+    '100000000000000000000',
+  ])
+    assert.ok(!paymentAmountFits(amount, '20', '32.47', 2), amount);
+});
+
+test('applied amounts require the full payment and readable matching documents', () => {
+  const item = bound(
+    openItemAuthored({ posting: true }).authored,
+  ).operations.get(APPLY);
+  assert.ok(item?.bindingVersion === 'openItem.apply/v1');
+  const { application, target } = item;
+  const document = (recordId: string, number: string, currency = 'CAD') => ({
+    recordId,
+    revision: 1,
+    archived: false,
+    entityId: target.entityId,
+    values: {
+      [target.currencyFieldId]: currency,
+      [target.numberFieldId]: number,
+    },
+  });
+  const line = (
+    recordId: string,
+    amount: string,
+    id = 'a',
+    label: string | null = 'A',
+  ) => ({
+    recordId,
+    revision: 1,
+    archived: false,
+    entityId: application.entityId,
+    values: { [application.amountFieldId]: amount },
+    relationLabels: { [application.targetRelationId]: { recordId: id, label } },
+  });
+  const docs = [document('a', 'A'), document('b', 'B')];
+  const first = line('one', '12.34');
+  const second = line('two', '20.13', 'b', 'B');
+  const read = (rows: ReturnType<typeof line>[], visible = docs) =>
+    appliedPaymentRows(item, '32.47', 'CAD', visible, rows);
+  assert.deepEqual(read([first, second]), [
+    { number: 'A', amount: '12.34' },
+    { number: 'B', amount: '20.13' },
+  ]);
+  assert.equal(read([first, line('two', '20.13')])?.length, 2);
+  for (const rows of [
+    [],
+    [first],
+    [first, { ...second, archived: true }],
+    [first, { ...second, recordId: 'one' }],
+    [line('one', '32.47', 'a', null)],
+    [line('one', '32.47', 'a', 'B')],
+    [line('one', '32.47001')],
+    [line('one', '32.47'), line('two', '0')],
+    [line('one', '32.47', 'other')],
+    [{ ...line('one', '32.47'), entityId: target.entityId }],
+  ])
+    assert.equal(read(rows), null);
+  for (const visible of [
+    [],
+    [document('a', 'A', 'USD')],
+    [{ ...docs[0]!, archived: true }],
+  ])
+    assert.equal(read([line('one', '32.47')], visible), null);
+  assert.equal(
+    read(
+      [first, line('two', '20.13', 'b', 'A')],
+      [docs[0]!, document('b', 'A')],
+    ),
+    null,
+  );
 });
