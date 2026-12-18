@@ -52,7 +52,10 @@ import {
   unpricedApplication,
   type PricedKind,
 } from '../helpers/line-pricing-fixture.js';
-import { withEphemeralPostgres } from '../helpers/postgres.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 
 const table = (type: string) =>
@@ -673,6 +676,10 @@ test(
           await runtime.close();
         }
       },
+      // Installs the base release, then activates a customized successor and
+      // retries a refused one: past the default 256 MB data volume on CI
+      // (run 50326323898, "could not write init file"; local peak 341 MB).
+      LINEAGE_INSTALL_VOLUME,
     );
   },
 );
