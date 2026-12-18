@@ -6,8 +6,6 @@ import {
   type LogicBlockPort,
 } from '@north-star/canonical-model';
 
-import { WORKFLOW_FORBIDDEN_NAMES } from './workflow-compile.js';
-
 /**
  * SANDBOXED-LOGIC-1: a logic block body is the inside of
  * `function compute(input: Input): Output`, type-checked under strict
@@ -18,7 +16,51 @@ import { WORKFLOW_FORBIDDEN_NAMES } from './workflow-compile.js';
 export const LOGIC_BLOCK_SIGNATURE =
   'function compute(input: Input): Output' as const;
 
-const forbidden = new Set([...WORKFLOW_FORBIDDEN_NAMES, 'sdk', 'compute']);
+/**
+ * The workflow compiler's ban list and more (test/unit/logic-block.test.ts
+ * holds it a superset). Kept here so this module imports nothing that can
+ * reach a reader, writer or operation.
+ */
+export const LOGIC_BLOCK_FORBIDDEN_NAMES: ReadonlySet<string> = new Set([
+  'arguments',
+  'Date',
+  'Temporal',
+  'performance',
+  'crypto',
+  'process',
+  'require',
+  'module',
+  'fetch',
+  'XMLHttpRequest',
+  'WebSocket',
+  'EventSource',
+  'navigator',
+  'Deno',
+  'Bun',
+  'std',
+  'os',
+  'readFile',
+  'writeFile',
+  'setTimeout',
+  'setInterval',
+  'globalThis',
+  'eval',
+  'Function',
+  'WebAssembly',
+  'WeakRef',
+  'FinalizationRegistry',
+  'Atomics',
+  'SharedArrayBuffer',
+  'Promise',
+  'Proxy',
+  'Intl',
+  'random',
+  'sdk',
+  'compute',
+  'constructor',
+  '__proto__',
+]);
+const forbidden = LOGIC_BLOCK_FORBIDDEN_NAMES;
 
 function scalarType(type: LogicBlockPort['type']): string {
   switch (type) {

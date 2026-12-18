@@ -337,6 +337,11 @@ import type { TrustedRequestContext } from '@north-star/runtime';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import { displayInstant } from './date-time-field.js';
 import { escapeHtml } from './html.js';
+import {
+  logicBlockEditor,
+  type LogicBlockCheckView,
+} from './logic-block-editor.js';
+import { logicBlockFromForm } from '../../../packages/customization/src/logic-block-draft.js';
 import { FONT_STYLESHEET_HREF } from './surface-assets.js';
 
 /** The page shape the app server writes; the stylesheet is the runtime's own. */
@@ -409,6 +414,11 @@ export interface CustomizeScreenService {
   status(actor?: TrustedRequestContext): Promise<CustomizationStatus>;
   targets(actor?: TrustedRequestContext): Promise<CustomizationTargets>;
   workflows?(actor?: TrustedRequestContext): Promise<readonly LiveWorkflow[]>;
+  /** SANDBOXED-LOGIC-1: run a calculation's examples; nothing is recorded. */
+  checkLogicBlock?(
+    block: unknown,
+    actor?: TrustedRequestContext,
+  ): Promise<LogicBlockCheckView>;
 }
 
 const FIELD_ROWS = 6;
@@ -608,6 +618,8 @@ export async function renderCustomizeScreen(
               'This link is no longer available. Choose a linked record with stages.',
             );
       }
+      if (url.searchParams.get('logicBlock') !== null)
+        return page('Add a calculation', logicBlockEditor() + backLink());
       const ratio = url.searchParams.get('ratio');
       if (ratio)
         return page(
@@ -618,6 +630,29 @@ export async function renderCustomizeScreen(
     }
     switch (submission.action) {
       case 'draft':
+        // SANDBOXED-LOGIC-1: a calculation; "Run examples" records nothing.
+        if (submission.kind === 'saveLogicBlock') {
+          const member = logicBlockFromForm(submission);
+          if (typeof member === 'string')
+            return page(
+              'Add a calculation',
+              logicBlockEditor(submission, undefined, member) + backLink(),
+            );
+          if (submission.intent === 'check') {
+            if (!service.checkLogicBlock)
+              return failure('Running examples is not set up here.');
+            return page(
+              'Add a calculation',
+              logicBlockEditor(
+                submission,
+                await service.checkLogicBlock(member.block, actor),
+              ) + backLink(),
+            );
+          }
+          return drafted(
+            await service.draft(member, 'visualBuilder', undefined, actor),
+          );
+        }
         // TIME-CLOCK §5.4: the time block, drafted with the recommended
         // rules when the release has none (added at draft, A3).
         if (submission.kind === 'addTimeEntries') {
@@ -1435,6 +1470,7 @@ function overviewGroups(
         metricPicker(targets),
         calculatedDisplaySelector(targets),
         ratioSelector(targets),
+        logicBlockSelector(),
         structureSelector(targets),
       ].join(''),
     },
@@ -2016,6 +2052,11 @@ function ratioTargets(targets: CustomizationTargets) {
     const operands = ratioOperandsOf(target);
     return operands.length >= 2 ? [{ target, operands }] : [];
   });
+}
+
+/** SANDBOXED-LOGIC-1: the way into the calculation form. */
+function logicBlockSelector(): string {
+  return '<form method="get" data-customize-form="logicBlockPicker"><fieldset class="panel"><legend>Add a calculation</legend><p>A rule the settings do not cover, such as weekend rates, a minimum rental length or a customer discount, written as code with examples you can check.</p><input type="hidden" name="customize" value=""><input type="hidden" name="logicBlock" value="new"><p><button class="primary-action">Set up a calculation</button></p></fieldset></form>';
 }
 
 function ratioSelector(targets: CustomizationTargets): string {

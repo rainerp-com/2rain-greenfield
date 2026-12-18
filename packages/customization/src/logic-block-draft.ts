@@ -1,0 +1,140 @@
+import {
+  LogicBlockDefinitionSchema,
+  LOGIC_BLOCK_SCALAR_TYPES,
+  type LogicBlockDefinition,
+  type LogicBlockPort,
+} from '../../canonical-model/src/logic-block.js';
+import { canonicalize } from '../../canonical-model/src/canonicalize.js';
+
+/**
+ * SANDBOXED-LOGIC-1: the Customize form for a calculation, as plain text the
+ * owner can read and edit, converted to and from the one `saveLogicBlock`
+ * member the AI drafter also emits. Ports are one per line,
+ * `key | type | Label`, with a list's columns indented under it; examples are
+ * one per line, `Label | {inputs} | {expected outputs}`.
+ */
+export interface LogicBlockForm {
+  readonly id: string;
+  readonly label: string;
+  readonly description: string;
+  readonly inputs: string;
+  readonly outputs: string;
+  readonly body: string;
+  readonly examples: string;
+}
+
+function portLines(ports: readonly LogicBlockPort[], indent = ''): string[] {
+  return ports.flatMap((port) => [
+    `${indent}${port.key} | ${port.type} | ${port.label}`,
+    ...(port.type === 'rows' ? portLines(port.columns, '  ') : []),
+  ]);
+}
+
+export function logicBlockForm(block: LogicBlockDefinition): LogicBlockForm {
+  return {
+    id: block.logicBlockId,
+    label: block.label,
+    description: block.description,
+    inputs: portLines(block.inputs).join('\n'),
+    outputs: portLines(block.outputs).join('\n'),
+    body: block.body,
+    examples: block.examples
+      .map(
+        ({ label, input, output }) =>
+          `${label} | ${canonicalize(input)} | ${canonicalize(output)}`,
+      )
+      .join('\n'),
+  };
+}
+
+function parsePorts(text: string, side: string): LogicBlockPort[] {
+  const ports: LogicBlockPort[] = [];
+  for (const [index, raw] of text.split(/\r?\n/u).entries()) {
+    if (!raw.trim()) continue;
+    const parts = raw.split('|').map((part) => part.trim());
+    const [key, type, label] = parts;
+    if (parts.length !== 3 || !key || !type || !label)
+      throw new Error(
+        `${side} line ${String(index + 1)}: write key | type | Label.`,
+      );
+    const column = /^\s/u.test(raw);
+    if (column) {
+      const parent = ports.at(-1);
+      if (parent?.type !== 'rows' || type === 'rows')
+        throw new Error(
+          `${side} line ${String(index + 1)}: an indented column belongs under a rows line.`,
+        );
+      (parent.columns as LogicBlockPort[]).push({
+        key,
+        label,
+        type: type as never,
+      });
+    } else if (type === 'rows') {
+      ports.push({ key, label, type: 'rows', columns: [] });
+    } else if ((LOGIC_BLOCK_SCALAR_TYPES as readonly string[]).includes(type)) {
+      ports.push({ key, label, type: type as never });
+    } else {
+      throw new Error(
+        `${side} line ${String(index + 1)}: the type is one of ${LOGIC_BLOCK_SCALAR_TYPES.join(', ')} or rows.`,
+      );
+    }
+  }
+  return ports;
+}
+
+function parseExamples(text: string) {
+  return text
+    .split(/\r?\n/u)
+    .filter((line) => line.trim())
+    .map((line, index) => {
+      const bar = line.indexOf('|');
+      const label = line.slice(0, bar).trim();
+      const rest = line.slice(bar + 1);
+      for (
+        let at = rest.indexOf('|');
+        at >= 0;
+        at = rest.indexOf('|', at + 1)
+      ) {
+        try {
+          const input: unknown = JSON.parse(rest.slice(0, at));
+          const output: unknown = JSON.parse(rest.slice(at + 1));
+          if (bar > 0) return { label, input, output };
+        } catch {
+          // Try the next bar: a text value may contain one.
+        }
+      }
+      throw new Error(
+        `Example ${String(index + 1)}: write Label | {inputs} | {expected outputs}.`,
+      );
+    });
+}
+
+/** The member, or a sentence the form shows the owner. */
+export function logicBlockFromForm(
+  form: Readonly<Partial<Record<keyof LogicBlockForm, string>>>,
+):
+  | { readonly kind: 'saveLogicBlock'; readonly block: LogicBlockDefinition }
+  | string {
+  try {
+    const parsed = LogicBlockDefinitionSchema.safeParse({
+      logicBlockId: (form.id ?? '').trim(),
+      label: form.label ?? '',
+      description: form.description ?? '',
+      inputs: parsePorts(form.inputs ?? '', 'Inputs'),
+      outputs: parsePorts(form.outputs ?? '', 'Outputs'),
+      body: form.body ?? '',
+      examples: parseExamples(form.examples ?? ''),
+    });
+    if (!parsed.success)
+      return parsed.error.issues
+        .slice(0, 3)
+        .map(
+          (issue) =>
+            `${issue.path.join(' ') || 'The calculation'}: ${issue.message}`,
+        )
+        .join(' ');
+    return { kind: 'saveLogicBlock', block: parsed.data };
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}

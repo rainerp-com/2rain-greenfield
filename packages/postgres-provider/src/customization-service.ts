@@ -174,7 +174,8 @@ import {
   workflowDraftOperationIds,
 } from './workflow-sdk.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
-import { logicBlockCheckIssues } from './logic-block.js';
+import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
+import { LogicBlockDefinitionSchema } from '@north-star/canonical-model';
 import {
   changedLogicBlockIssues,
   verifyLogicBlockInSandbox,
@@ -2234,6 +2235,29 @@ export class PostgresCustomizationService {
     actor?: TrustedRequestContext,
   ): Promise<DraftOutcome> {
     return this.#draft(input, channel, signal, actor);
+  }
+
+  /**
+   * SANDBOXED-LOGIC-1: compile a calculation and run its examples in the
+   * sandbox for the Customize form's "Run examples". Nothing is recorded;
+   * drafting and approval run the same check again.
+   */
+  async checkLogicBlock(
+    input: unknown,
+    actor?: TrustedRequestContext,
+  ): Promise<LogicBlockCheck> {
+    await this.#context(actor);
+    const parsed = LogicBlockDefinitionSchema.safeParse(input);
+    if (!parsed.success)
+      return {
+        status: 'refused',
+        code: 'LOGIC_BLOCK_COMPILE_REFUSED',
+        message: parsed.error.issues
+          .slice(0, 3)
+          .map((issue) => `${issue.path.join(' ')}: ${issue.message}`)
+          .join(' '),
+      };
+    return verifyLogicBlockInSandbox(parsed.data, this.options.sandbox);
   }
 
   /** The host supplies the generation from the reviewed, signed-in view.

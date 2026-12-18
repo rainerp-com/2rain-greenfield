@@ -564,6 +564,10 @@ export async function openCustomizeService(
      * keeps the sandbox default.
      */
     readonly sandboxWallClockMilliseconds?: number;
+    /** Test seam: replaces the isolated child's launch (SANDBOXED-LOGIC-1). */
+    readonly sandboxLaunch?: NonNullable<
+      Parameters<typeof openCustomizationService>[0]['sandbox']
+    >['launch'];
     /**
      * The release-activation kernel Customize swaps through; tests inject one
      * on a pool of their choosing (WRITE-FENCE-1: a REPEATABLE READ default).
@@ -594,10 +598,13 @@ export async function openCustomizeService(
       String((firstPartyAuthored.package as Record<string, unknown>).packageId),
       firstPartyAuthored,
     ),
-    ...(options.sandboxWallClockMilliseconds
+    ...(options.sandboxWallClockMilliseconds || options.sandboxLaunch
       ? {
           sandbox: {
-            wallClockLimitMilliseconds: options.sandboxWallClockMilliseconds,
+            ...(options.sandboxWallClockMilliseconds && {
+              wallClockLimitMilliseconds: options.sandboxWallClockMilliseconds,
+            }),
+            ...(options.sandboxLaunch && { launch: options.sandboxLaunch }),
           },
         }
       : {}),
