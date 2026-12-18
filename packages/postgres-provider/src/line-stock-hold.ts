@@ -124,17 +124,22 @@ function holdColumns(target: StorageTargetPayloadV1): HoldColumns | null {
   };
 }
 
-/** The bindings that hold, with the write's role for each. */
+/** The bindings that hold, each with the moves that hold again (ruling a). */
 function holdingBindings(catalog: unknown) {
-  return lineStockBindings(catalog).filter(
-    (
-      b,
-    ): b is typeof b & {
-      binding: LineStockBinding & {
-        host: { hold: NonNullable<LineStockBinding['host']['hold']> };
-      };
-    } => b.binding.host.hold !== undefined,
-  );
+  return lineStockBindings(catalog)
+    .filter(
+      (
+        b,
+      ): b is typeof b & {
+        binding: LineStockBinding & {
+          host: { hold: NonNullable<LineStockBinding['host']['hold']> };
+        };
+      } => b.binding.host.hold !== undefined,
+    )
+    .map((b) => ({
+      ...b,
+      reholdMoves: b.binding.host.hold.reholdMoves ?? [],
+    }));
 }
 
 interface HoldWrite {
@@ -147,19 +152,29 @@ interface HoldWrite {
 }
 
 type Role = 'place' | 'release' | 'lines' | 'location' | 'archive' | null;
-function roleOf(binding: LineStockBinding, write: HoldWrite): Role {
+function roleOf(
+  binding: LineStockBinding,
+  reholdMoves: readonly string[],
+  write: HoldWrite,
+): Role {
   const hold = binding.host.hold;
   if (!hold) return null;
   if (write.entityId === binding.host.entity) {
     if (write.effectKind === 'transitionStateEffect') {
-      if (hold.placeMoves.includes(write.operationId)) return 'place';
-      // APPROVAL-COMPOSES-1 (review fix): with take steps, a move out of
-      // them that does not hold releases too (Take cannot use the hold up
-      // there), so a Reject or Cancel frees the stock in its own transaction.
+      // A Reopen out of a release state into a holding state holds again
+      // (ruling a), exactly as a hold move does.
+      if (
+        hold.placeMoves.includes(write.operationId) ||
+        reholdMoves.includes(write.operationId)
+      )
+        return 'place';
+      // Every move into a release state (a cancellation, rejection or
+      // close; compile pins them all into `releaseMoves`) and every reopen
+      // releases. A move between two steps that both lead on keeps the
+      // hold (ruling d).
       if (
         hold.releaseMoves.includes(write.operationId) ||
-        binding.host.reopenMoves.includes(write.operationId) ||
-        (binding.host.takeIn?.leaveMoves.includes(write.operationId) ?? false)
+        binding.host.reopenMoves.includes(write.operationId)
       )
         return 'release';
       return null;
@@ -648,9 +663,10 @@ export async function lineStockHoldIdentities(
 ): Promise<void> {
   if (write.effectKind !== 'transitionStateEffect') return;
   const placing = holdingBindings(catalog).filter(
-    ({ binding }) =>
+    ({ binding, reholdMoves }) =>
       binding.host.entity === write.entityId &&
-      binding.host.hold.placeMoves.includes(write.operationId),
+      (binding.host.hold.placeMoves.includes(write.operationId) ||
+        reholdMoves.includes(write.operationId)),
   );
   if (!placing.length || !holdColumns(target)) return;
   const storage = new LineStockStorage(target);
@@ -690,8 +706,8 @@ export async function applyLineStockHold(
   const bindings = holdingBindings(catalog);
   if (!bindings.length) return;
   const storage = new LineStockStorage(target);
-  for (const { operationId: take, binding } of bindings) {
-    const role = roleOf(binding, write);
+  for (const { operationId: take, binding, reholdMoves } of bindings) {
+    const role = roleOf(binding, reholdMoves, write);
     if (role === null) continue;
     const cols = holdColumns(target);
     if (!cols)
@@ -769,6 +785,8 @@ export async function applyLineStockHold(
       continue;
     }
     // Place: the stock identity locks first, then the record's row lock.
+    // A Reopen holding again says so when the stock is now short (ruling a).
+    const reholding = !binding.host.hold.placeMoves.includes(write.operationId);
     const discovered = await readLines(
       client,
       target,
@@ -855,7 +873,7 @@ export async function applyLineStockHold(
       if (free < need)
         throw refuse(
           LINE_STOCK_HOLD_REFUSED,
-          `Only ${fulfillmentDecimal(free > 0n ? free : 0n)} of ${what} is free at this location; line ${line.number} needs ${fulfillmentDecimal(need)}. Nothing was held.`,
+          `Only ${fulfillmentDecimal(free > 0n ? free : 0n)} of ${what} is free at this location; line ${line.number} needs ${fulfillmentDecimal(need)}. Nothing was held.${reholding ? ' This move holds the stock again, so it waits until that much is free.' : ''}`,
         );
       await insertHold(client, cols, scope, company, hostId, {
         label,
@@ -906,6 +924,323 @@ export interface LineStockHoldRelief {
   readonly label: string | null;
   readonly slipName: string;
   readonly rows: readonly LineStockHoldReliefRow[];
+  /**
+   * APPROVAL-COMPOSES-1 (ruling b): set when this is a put-back of a record
+   * that still holds. `rows` then carry what came back per record line and
+   * place in `relief` (`holdId` empty, nothing is released), and the apply
+   * step holds that much again for the record.
+   */
+  readonly putBack?: {
+    readonly target: StorageTargetPayloadV1;
+    readonly catalog: unknown;
+    readonly take: string;
+    readonly binding: LineStockBinding;
+  };
+}
+
+/**
+ * The record's state field: the take steps' field, else the state field
+ * every move of the record carries in the compiled catalog.
+ */
+function stateFieldOf(
+  catalog: unknown,
+  binding: LineStockBinding,
+): string | undefined {
+  if (binding.host.takeIn) return binding.host.takeIn.field;
+  const operations =
+    (catalog as { operations?: readonly Row[] } | null)?.operations ?? [];
+  for (const o of operations) {
+    const e = o.effect as Row | undefined;
+    if (
+      e?.kind === 'transitionStateEffect' &&
+      (e.entity as { targetId?: string } | undefined)?.targetId ===
+        binding.host.entity &&
+      typeof e.stateFieldId === 'string'
+    )
+      return e.stateFieldId;
+  }
+  return undefined;
+}
+
+/**
+ * Whether the record is in a state in which it holds (ruling b), read under
+ * a lock the caller already has or takes here (`lock`).
+ */
+export async function lineStockRecordHolds(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  binding: LineStockBinding,
+  company: string,
+  hostId: string,
+): Promise<boolean> {
+  const states = binding.host.hold?.holdingStates ?? [];
+  const field = stateFieldOf(catalog, binding);
+  if (!states.length || field === undefined) return false;
+  const storage = new LineStockStorage(target);
+  const host = storage.entity(binding.host.entity);
+  const found = await client.query<{ state: string | null }>(
+    `SELECT ${storage.column(host, field)}::text AS state
+       FROM ${storage.table(host)}
+      WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid
+        AND ${storage.archived(host)} IS NULL`,
+    [hostId, company],
+  );
+  return states.includes(String(found.rows[0]?.state));
+}
+
+/**
+ * APPROVAL-COMPOSES-1 (ruling b). Inside the posting kernel's transaction,
+ * after its stock identity locks: a confirmed put-back of a record that is
+ * still in a holding state holds what came back again for the record, per
+ * record line and place. The record's row is locked here (identity locks,
+ * then the record, as a hold move), so a Cancel and the put-back run one
+ * after the other. Null when the record holds nothing any more.
+ */
+export async function planLineStockPutBackHold(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  operationId: string,
+  scope: Scope,
+  company: string,
+  slipId: string,
+  returned: readonly {
+    readonly slipLineId: string;
+    readonly itemId: string;
+    readonly locationId: string;
+    readonly unitId: string;
+    readonly quantity: string;
+  }[],
+): Promise<LineStockHoldRelief | null> {
+  const found = holdingBindings(catalog).find(
+    ({ binding }) => binding.return.returnOperation === operationId,
+  );
+  if (!found) return null;
+  const cols = holdColumns(target);
+  if (!cols) return null;
+  const { operationId: take, binding } = found;
+  const storage = new LineStockStorage(target);
+  const machines = lineStockMachines(catalog, take, binding);
+  const issue = (
+    (catalog as { operations?: readonly Row[] }).operations ?? []
+  ).find((o) => o.operationId === binding.slip.issueOperation)
+    ?.documentPosting as { lines: { relation: string } } | undefined;
+  const slipLineEntityId = target.relations.find(
+    (r) => r.relationId === issue?.lines.relation,
+  )?.sourceEntityId;
+  if (!issue || !slipLineEntityId)
+    throw new Error(`line-stock hold catalog is malformed for ${take}`);
+  const slip = storage.entity(machines.slip.entityId);
+  const slipLine = storage.entity(slipLineEntityId);
+  const host = storage.entity(binding.host.entity);
+  const head = await client.query<{ host: string; name: string }>(
+    `SELECT ${storage.relation(slip, binding.slip.host)}::text AS host,
+            ${storage.column(slip, machines.slip.nameFieldId)}::text AS name
+       FROM ${storage.table(slip)}
+      WHERE ${storage.id(slip)} = $1 AND ${storage.company(slip)} = $2::uuid`,
+    [slipId, company],
+  );
+  const hostId = head.rows[0]?.host;
+  if (!hostId) return null;
+  const locked = await client.query<{ label: string | null }>(
+    `SELECT ${storage.column(host, `${binding.host.entity.replace(':entity.', ':field.')}_name`)}::text AS label
+       FROM ${storage.table(host)}
+      WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid
+      FOR UPDATE`,
+    [hostId, company],
+  );
+  if (
+    locked.rowCount !== 1 ||
+    !(await lineStockRecordHolds(
+      client,
+      target,
+      catalog,
+      binding,
+      company,
+      hostId,
+    ))
+  )
+    return null;
+  const lines = await client.query<{ id: string; host_line: string }>(
+    `SELECT ${storage.id(slipLine)}::text AS id,
+            ${storage.relation(slipLine, binding.slip.hostLine)}::text AS host_line
+       FROM ${storage.table(slipLine)}
+      WHERE ${storage.relation(slipLine, issue.lines.relation)} = $1
+        AND ${storage.company(slipLine)} = $2::uuid`,
+    [slipId, company],
+  );
+  const hostLineOf = new Map(lines.rows.map((r) => [r.id, r.host_line]));
+  const back = new Map<string, LineStockHoldReliefRow>();
+  for (const r of returned) {
+    const hostLine = hostLineOf.get(r.slipLineId);
+    if (!hostLine) continue;
+    const key = `${hostLine}\u001f${lineStockHoldIdentityKey(r.itemId, r.locationId)}`;
+    const before = back.get(key);
+    back.set(key, {
+      holdId: '',
+      line: hostLine,
+      lineNumber: '0',
+      item: r.itemId,
+      location: r.locationId,
+      unit: r.unitId,
+      quantity: 0n,
+      relief: (before?.relief ?? 0n) + fulfillmentQuantity(r.quantity),
+    });
+  }
+  if (!back.size) return null;
+  return {
+    cols,
+    scope,
+    company,
+    hostId,
+    label: locked.rows[0]!.label,
+    slipName: head.rows[0]!.name,
+    rows: [...back.values()],
+    putBack: { target, catalog, take, binding },
+  };
+}
+
+/**
+ * After the put-back's movements and its move to Returned: hold again, per
+ * record line and place, what came back, no more than the line still needs
+ * beyond what is held for it, and never more than is free.
+ */
+async function applyPutBackHold(
+  client: PoolClient,
+  relief: LineStockHoldRelief & {
+    putBack: NonNullable<LineStockHoldRelief['putBack']>;
+  },
+): Promise<readonly LineStockHoldReliefWrite[]> {
+  const { cols, scope, company, hostId } = relief;
+  const { target, catalog, take, binding } = relief.putBack;
+  const storage = new LineStockStorage(target);
+  const { label, lines } = await readLines(
+    client,
+    target,
+    storage,
+    binding,
+    hostId,
+    company,
+  );
+  const machines = lineStockMachines(catalog, take, binding);
+  const slipLines = await slipLinesOf(
+    client,
+    target,
+    storage,
+    catalog,
+    take,
+    binding,
+    machines,
+    hostId,
+    company,
+  );
+  const position = lineStockPosition(
+    lines.map((l) => ({
+      lineId: l.id,
+      lineNumber: Number(l.number),
+      itemId: l.item,
+      stocked: l.stocked,
+      quantity: l.quantity,
+    })),
+    slipLines.filter((sl) => sl.slipState === 'taken'),
+  );
+  const holds = await liveHolds(client, cols, scope, company, hostId);
+  const written: LineStockHoldReliefWrite[] = [];
+  for (const row of relief.rows) {
+    const p = position.lines.find((l) => l.lineId === row.line);
+    const line = lines.find((l) => l.id === row.line);
+    if (!p || !line || p.status.kind !== 'toTake') continue;
+    const held = holds
+      .filter((h) => h.line === row.line)
+      .reduce((sum, h) => sum + h.quantity, 0n);
+    const again = written
+      .filter((w) => w.heldForLine === row.line)
+      .reduce((sum, w) => sum + fulfillmentQuantity(w.quantity), 0n);
+    const free = await freeAt(
+      client,
+      cols,
+      scope,
+      company,
+      row.item,
+      row.location,
+    );
+    let need = fulfillmentQuantity(p.status.quantity) - held - again;
+    if (row.relief < need) need = row.relief;
+    if (free < need) need = free;
+    if (need <= 0n) continue;
+    const { id, number } = await insertHold(
+      client,
+      cols,
+      scope,
+      company,
+      hostId,
+      {
+        label,
+        lineNumber: line.number,
+        line: row.line,
+        item: row.item,
+        location: row.location,
+        unit: row.unit,
+        quantity: need,
+      },
+    );
+    written.push({
+      reservationId: id,
+      number,
+      state: cols.active,
+      quantity: fulfillmentDecimal(need),
+      remaining: fulfillmentDecimal(need),
+      unit: row.unit,
+      heldForRecord: hostId,
+      heldForLine: row.line,
+      item: row.item,
+      location: row.location,
+    });
+  }
+  return written;
+}
+
+/**
+ * APPROVAL-COMPOSES-1 (ruling c): a declined approval releases the hold
+ * the record placed before it (a Submit-time hold), in the decision's own
+ * transaction, unless the record is at a step where Take can still use it.
+ * The caller holds the record's row lock. Returns how many were released.
+ */
+export async function releaseLineStockHoldsOnDecline(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  scope: Scope,
+  entityId: string,
+  company: string,
+  hostId: string,
+): Promise<number> {
+  let released = 0;
+  const storage = new LineStockStorage(target);
+  for (const { binding } of holdingBindings(catalog)) {
+    if (binding.host.entity !== entityId) continue;
+    const host = storage.entity(binding.host.entity);
+    const takeIn = binding.host.takeIn;
+    const state = await client.query<{ state: string | null }>(
+      `SELECT ${takeIn ? `${storage.column(host, takeIn.field)}::text` : 'NULL::text'} AS state
+         FROM ${storage.table(host)}
+        WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid
+        FOR UPDATE`,
+      [hostId, company],
+    );
+    if (state.rowCount !== 1) continue;
+    if (takeIn?.states.includes(String(state.rows[0]!.state))) continue;
+    released += await releaseLineStockHoldsOf(
+      client,
+      target,
+      scope,
+      company,
+      hostId,
+      'Released when the approval was declined',
+    );
+  }
+  return released;
 }
 
 /** The stock identity key the kernel groups movements by. */
@@ -917,6 +1252,8 @@ export function lineStockHoldReliefAt(
   relief: LineStockHoldRelief | null,
 ): ReadonlyMap<string, bigint> {
   const out = new Map<string, bigint>();
+  // A put-back frees nothing: it brings stock back.
+  if (relief?.putBack) return out;
   for (const row of relief?.rows ?? []) {
     const key = lineStockHoldIdentityKey(row.item, row.location);
     out.set(key, (out.get(key) ?? 0n) + row.relief);
@@ -975,6 +1312,18 @@ export async function planLineStockHoldRelief(
   );
   const hostId = head.rows[0]?.host;
   if (!hostId) return null;
+  // The holding record's row, after the kernel's stock identity locks and
+  // the slip's own row (the hold move's order: identity locks, then the
+  // record). A release move of the same record (Cancel) holds this lock
+  // while it releases, so the two run one after the other and the later
+  // one sees what the other wrote: a Cancel never misses the rest held again.
+  await client.query(
+    `SELECT 1 FROM ${storage.table(storage.entity(binding.host.entity))}
+      WHERE ${storage.id(storage.entity(binding.host.entity))} = $1
+        AND ${storage.company(storage.entity(binding.host.entity))} = $2::uuid
+      FOR UPDATE`,
+    [hostId, company],
+  );
   const lines = await client.query<{ id: string; host_line: string }>(
     `SELECT ${storage.id(slipLine)}::text AS id,
             ${storage.relation(slipLine, binding.slip.hostLine)}::text AS host_line
@@ -1052,6 +1401,9 @@ export interface LineStockHoldReliefWrite {
   readonly unit: string;
   readonly heldForRecord: string;
   readonly heldForLine: string;
+  /** A new row's item and place (a put-back held again). */
+  readonly item?: string;
+  readonly location?: string;
 }
 
 /**
@@ -1063,6 +1415,8 @@ export async function applyLineStockHoldRelief(
   client: PoolClient,
   relief: LineStockHoldRelief,
 ): Promise<readonly LineStockHoldReliefWrite[]> {
+  if (relief.putBack)
+    return applyPutBackHold(client, { ...relief, putBack: relief.putBack });
   const { cols, scope, company, hostId } = relief;
   const written: LineStockHoldReliefWrite[] = [];
   for (const row of relief.rows) {

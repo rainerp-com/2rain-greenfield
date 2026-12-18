@@ -85,6 +85,17 @@ export const LineStockBinding = z.strictObject({
       .strictObject({
         placeMoves: z.array(id).min(1).max(64),
         releaseMoves: z.array(id).max(64),
+        /**
+         * APPROVAL-COMPOSES-1 (orchestrator rulings a, b): derived from the
+         * lifecycle and re-derived at compile, exactly. `reholdMoves` are
+         * the moves out of a release state back into a holding state (a
+         * Reopen): each holds the open lines again or refuses in plain
+         * words. `holdingStates` are the states in which the record holds
+         * (`lineStockHoldingStates`): a confirmed put-back of a record in
+         * one is held again for it. Absent reads as none.
+         */
+        reholdMoves: z.array(id).max(64).optional(),
+        holdingStates: z.array(id).max(64).optional(),
       })
       .optional(),
     /**
@@ -145,18 +156,19 @@ const target = (value: unknown): string | undefined =>
     ? value.targetId
     : undefined;
 
-/**
- * CUSTOM-RESERVATION-SOURCE-1 (orchestrator ruling, 2026-12-18): every
- * active move of a record into a state that no active move leaves (a
- * cancellation, a close). Each always releases the record's hold, so a hold
- * never outlives the record's life; a hold is never placed by one.
- */
-export function lineStockEndingMoves(
+interface LifecycleMove {
+  readonly id: string;
+  readonly from: string | undefined;
+  readonly to: string | undefined;
+}
+
+/** Every active move of `machine`'s record, with its two states. */
+function lifecycleMoves(
   machine: unknown,
   operations: readonly Record<string, unknown>[],
-): string[] {
+): LifecycleMove[] {
   if (!record(machine)) return [];
-  const moves = operations.flatMap((o) => {
+  return operations.flatMap((o) => {
     const e = record(o.effect) ? o.effect : {};
     if (o.lifecycle === 'retired' || e.kind !== 'transitionStateEffect')
       return [];
@@ -173,9 +185,151 @@ export function lineStockEndingMoves(
         ]
       : [];
   });
-  const left = new Set(moves.map((m) => m.from));
+}
+
+/**
+ * CUSTOM-RESERVATION-SOURCE-1 / APPROVAL-COMPOSES-1 (orchestrator rulings,
+ * 2026-12-18): the states in which a hold can do nothing but be released --
+ * a cancellation, a rejection, a close. A state other than the starting one
+ * is such a state when no active move out of it leads on: a move leads on
+ * when it reaches a state farther from the start (counted in moves, every
+ * transition counting) or a state from which the record can never come
+ * back to this one. So nothing leaves a release state except moves that go
+ * back (a Reopen, a Resubmit): a Cancelled state is one whether or not it
+ * has a Reopen, and a move between two steps that both lead on (Requested
+ * -> Under review) is not a move into one.
+ */
+export function lineStockReleaseStates(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+): string[] {
+  if (!record(machine)) return [];
+  const initial = target(machine.initialState);
+  if (initial === undefined) return [];
+  const transitions = rows(machine, 'transitions').flatMap((t) => {
+    const from = target(t.fromState);
+    const to = target(t.toState);
+    return from !== undefined && to !== undefined ? [{ from, to }] : [];
+  });
+  const reachable = (start: string) => {
+    const seen = new Set<string>([start]);
+    const queue = [start];
+    while (queue.length) {
+      const from = queue.shift()!;
+      for (const t of transitions)
+        if (t.from === from && !seen.has(t.to)) {
+          seen.add(t.to);
+          queue.push(t.to);
+        }
+    }
+    return seen;
+  };
+  const depth = new Map<string, number>([[initial, 0]]);
+  const queue = [initial];
+  while (queue.length) {
+    const from = queue.shift()!;
+    for (const t of transitions) {
+      if (t.from !== from || depth.has(t.to)) continue;
+      depth.set(t.to, depth.get(from)! + 1);
+      queue.push(t.to);
+    }
+  }
+  const far = (st: string) => depth.get(st) ?? Infinity;
+  const moves = lifecycleMoves(machine, operations);
+  return rows(machine, 'states')
+    .map((st) => String(st.stateId))
+    .filter(
+      (st) =>
+        st !== initial &&
+        !moves.some(
+          (m) =>
+            m.from === st &&
+            m.to !== undefined &&
+            (far(m.to) > far(st) || !reachable(m.to).has(st)),
+        ),
+    )
+    .sort();
+}
+
+/**
+ * Every active move of a record into one of its release states
+ * (`lineStockReleaseStates`). Each always releases the record's hold, so a
+ * hold never outlives the record's life; a hold is never placed by one.
+ */
+export function lineStockEndingMoves(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+): string[] {
+  const release = new Set(lineStockReleaseStates(machine, operations));
   return [
-    ...new Set(moves.filter((m) => !left.has(m.to)).map((m) => m.id)),
+    ...new Set(
+      lifecycleMoves(machine, operations)
+        .filter((m) => m.to !== undefined && release.has(m.to))
+        .map((m) => m.id),
+    ),
+  ].sort();
+}
+
+/**
+ * The states in which a record holds stock for its open lines: the target
+ * of every hold move, then every state an active move leads to from one of
+ * those, other than the starting state and the release states.
+ */
+export function lineStockHoldingStates(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+  placeMoves: readonly string[],
+): string[] {
+  if (!record(machine)) return [];
+  const initial = target(machine.initialState);
+  const release = new Set(lineStockReleaseStates(machine, operations));
+  const moves = lifecycleMoves(machine, operations);
+  const holding = new Set<string>();
+  const queue: string[] = [];
+  const add = (st: string | undefined) => {
+    if (st === undefined || st === initial || release.has(st)) return;
+    if (holding.has(st)) return;
+    holding.add(st);
+    queue.push(st);
+  };
+  for (const m of moves) if (placeMoves.includes(m.id)) add(m.to);
+  while (queue.length) {
+    const from = queue.shift()!;
+    for (const m of moves) if (m.from === from) add(m.to);
+  }
+  return [...holding].sort();
+}
+
+/**
+ * Ruling (a): a move out of a release state back into a holding state (a
+ * Reopen that does not go back to the start) holds the open lines again,
+ * as a hold move does, and refuses in plain words when the stock is now
+ * short. A move the owner named as a release is never one.
+ */
+export function lineStockReholdMoves(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+  placeMoves: readonly string[],
+  releaseMoves: readonly string[],
+): string[] {
+  const release = new Set(lineStockReleaseStates(machine, operations));
+  const holding = new Set(
+    lineStockHoldingStates(machine, operations, placeMoves),
+  );
+  return [
+    ...new Set(
+      lifecycleMoves(machine, operations)
+        .filter(
+          (m) =>
+            m.from !== undefined &&
+            release.has(m.from) &&
+            m.to !== undefined &&
+            holding.has(m.to) &&
+            !placeMoves.includes(m.id) &&
+            !releaseMoves.includes(m.id),
+        )
+        .map((m) => m.id),
+    ),
   ].sort();
 }
 
@@ -639,12 +793,22 @@ export function lineStockDeclarationProblem(
         );
       };
       const all = [...placeMoves, ...releaseMoves];
-      // Every move that ends the record releases (owner ruling); none holds.
+      // Every move into a release state releases (owner ruling); none holds.
       const ending = lineStockEndingMoves(machine, operations);
+      const same = (a: readonly string[] | undefined, b: readonly string[]) =>
+        JSON.stringify([...(a ?? [])].sort()) === JSON.stringify(b);
       if (
         new Set(all).size !== all.length ||
         all.some((m) => moveOf(m) === undefined) ||
         ending.some((m) => !releaseMoves.includes(m)) ||
+        !same(
+          b.host.hold.reholdMoves,
+          lineStockReholdMoves(machine, operations, placeMoves, releaseMoves),
+        ) ||
+        !same(
+          b.host.hold.holdingStates,
+          lineStockHoldingStates(machine, operations, placeMoves),
+        ) ||
         placeMoves.some(
           (m) =>
             b.host.reopenMoves.includes(m) ||

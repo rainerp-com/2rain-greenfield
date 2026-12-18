@@ -31,6 +31,7 @@ import {
   lineStockHoldReadBackColumns,
   lineStockHoldReliefAt,
   planLineStockHoldRelief,
+  planLineStockPutBackHold,
   type LineStockHoldRelief,
   type LineStockHoldReliefWrite,
 } from './line-stock-hold.js';
@@ -1854,6 +1855,8 @@ export class PostgresInventoryPostingService {
       // CUSTOM-RESERVATION-SOURCE-1: a slip of a record that holds stock
       // relieves the record's own holds of the lines it posts, by no more
       // than it posts, in this transaction; read here, under the stock locks.
+      // APPROVAL-COMPOSES-1 (ruling b): a put-back of a record that still
+      // holds holds what comes back again, in this transaction.
       const holdRelief =
         isDocumentPosting(posting) &&
         posting.binding.block.effect === 'issue' &&
@@ -1873,7 +1876,27 @@ export class PostgresInventoryPostingService {
                 quantity: line.quantity,
               })),
             )
-          : null;
+          : isDocumentPosting(posting) &&
+              posting.binding.block.effect === 'return' &&
+              posting.request.image.original &&
+              this.#binding.fulfillment
+            ? await planLineStockPutBackHold(
+                client,
+                this.registration.storageTarget,
+                posting.binding.view.projections.operation.payload,
+                posting.request.operationId,
+                context,
+                posting.request.company,
+                posting.request.image.original.record,
+                posting.request.image.lines.map((line) => ({
+                  slipLineId: line.id,
+                  itemId: line.itemId,
+                  locationId: line.locationId,
+                  unitId: line.unitId,
+                  quantity: line.quantity,
+                })),
+              )
+            : null;
       const negativeStockFlag = await enforceNegativeStock(
         client,
         this.#binding,
@@ -6279,7 +6302,7 @@ async function priorHoldRows(
   readonly balances: ReadonlyMap<string, number>;
 }> {
   const fulfillment = binding.fulfillment!;
-  const ids = relief.rows.map((row) => row.holdId);
+  const ids = relief.rows.map((row) => row.holdId).filter(Boolean);
   const reservations = await client.query<Record<string, unknown>>(
     `SELECT * FROM ${fulfillmentTable(fulfillment.reservation)}
       WHERE tenant_id=$1 AND environment_id=$2
@@ -6423,8 +6446,8 @@ async function verifyLineStockHoldRelief(
           ...base(fulfillment.reservation, row.reservationId, 1),
           [c.number]: row.number,
           [c.state]: row.state,
-          [c.item]: reliefRow.item,
-          [c.location]: reliefRow.location,
+          [c.item]: row.item ?? reliefRow.item,
+          [c.location]: row.location ?? reliefRow.location,
           [c.unit]: row.unit,
           [c.record]: row.heldForRecord,
           [c.line]: row.heldForLine,

@@ -14,10 +14,12 @@
  */
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
-import { lineStockEndingMoves } from '../../../canonical-model/src/line-stock.js';
 import {
   lineStockApprovalGate,
+  lineStockEndingMoves,
+  lineStockHoldingStates,
   lineStockLeaveMoves,
+  lineStockReholdMoves,
 } from '../../../canonical-model/src/line-stock.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
@@ -827,25 +829,7 @@ function mint(
         location: { on: patch.location.on, relation: patch.location.link },
         reopenMoves: reopenMoves(work, patch.recordType),
         ...takeInBinding(work, patch),
-        ...(patch.hold && {
-          hold: {
-            placeMoves: [...patch.hold.on],
-            // Every move that ends the record releases too (owner ruling).
-            releaseMoves: [
-              ...new Set([
-                ...(patch.hold.releaseOn ?? []),
-                ...lineStockEndingMoves(
-                  list(work, 'stateMachines').find(
-                    (m) =>
-                      targetOf(m.entity) === patch.recordType &&
-                      m.lifecycle !== 'retired',
-                  ),
-                  list(work, 'operations'),
-                ),
-              ]),
-            ],
-          },
-        }),
+        ...(patch.hold && holdBinding(work, patch.recordType, patch.hold)),
         ...beforeApprovalBinding(work, patch),
       },
       slip: {
@@ -1039,6 +1023,43 @@ function recordMoves(work: Readonly<Json>, machine: Json): Map<string, string> {
       moves.set(String(o.operationId), to);
   }
   return moves;
+}
+
+/**
+ * CUSTOM-RESERVATION-SOURCE-1: the hold block. Every move into a release
+ * state releases too (owner ruling); APPROVAL-COMPOSES-1 (rulings a, b):
+ * the Reopen moves that hold again and the states in which the record
+ * holds, derived from the same lifecycle compile re-derives them from.
+ */
+function holdBinding(
+  work: Json,
+  recordType: string,
+  hold: NonNullable<DeclareLineStock['hold']>,
+) {
+  const machine = list(work, 'stateMachines').find(
+    (m) => targetOf(m.entity) === recordType && m.lifecycle !== 'retired',
+  );
+  const operations = list(work, 'operations');
+  const releaseMoves = [
+    ...new Set([
+      ...(hold.releaseOn ?? []),
+      ...lineStockEndingMoves(machine, operations),
+    ]),
+  ];
+  const reholdMoves = lineStockReholdMoves(
+    machine,
+    operations,
+    hold.on,
+    releaseMoves,
+  );
+  return {
+    hold: {
+      placeMoves: [...hold.on],
+      releaseMoves,
+      ...(reholdMoves.length && { reholdMoves }),
+      holdingStates: lineStockHoldingStates(machine, operations, hold.on),
+    },
+  };
 }
 
 /** APPROVAL-COMPOSES-1: the take states and every move out of them. */

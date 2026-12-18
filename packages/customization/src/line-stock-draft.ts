@@ -404,7 +404,7 @@ export function lineStockTakeInSentence(
 ): string {
   const chosen = target.states.filter((st) => takeIn.includes(st.id));
   const steps = chosen.length === 1 ? 'that step' : 'those steps';
-  const base = `Take and Put back work only while the ${target.label} is ${chosen.map((st) => st.label).join(' or ')}, and the record cannot leave ${steps} while a slip waits.${holdOn.length ? ' A move out of those steps that does not hold releases the hold.' : ''}`;
+  const base = `Take and Put back work only while the ${target.label} is ${chosen.map((st) => st.label).join(' or ')}, and the record cannot leave ${steps} while a slip waits.${holdOn.length ? ' The hold is released only by a move into a step the record can only go back from or not leave (a cancellation, a rejection, a close), a move back to the start, or a confirmed slip; a move between two steps that both lead on keeps it.' : ''}`;
   if (!target.approval) return base;
   const earlyTake = chosen.filter((st) => !st.approved);
   const earlyHold = target.moves.filter(
@@ -438,5 +438,5 @@ export function lineStockHoldSentence(
       ...target.moves.filter((m) => m.ends).map((m) => m.id),
     ]),
   ].map(label);
-  return `Stock for the open lines is held at ${hold.on.map(label).join(', ')}, and nobody else can use it. It is released on ${[...release, 'a move back to the start'].join(', ')}, and a confirmed slip takes what it holds; until then the stock stays held.`;
+  return `Stock for the open lines is held at ${hold.on.map(label).join(', ')}, and nobody else can use it. It is released on ${[...release, 'a move back to the start'].join(', ')}, and a confirmed slip takes what it holds; until then the stock stays held. A move out of a released step back into a holding one (a Reopen) holds again, and is refused in plain words when the stock is now short. What is put back while the record still holds is held for it again.${target.approval ? ' A declined approval releases a hold placed before it.' : ''}`;
 }

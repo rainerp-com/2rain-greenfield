@@ -66,7 +66,7 @@ import {
   recordTransitions,
 } from './record-creation-occurrences.js';
 import { assertRecordStateMove } from './record-state-move.js';
-import { lineStockHoldsLive } from './line-stock-hold.js';
+import { lineStockHoldsLive, lineStockRecordHolds } from './line-stock-hold.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
@@ -186,7 +186,9 @@ interface Drafted {
   readonly discarded: readonly string[];
   /**
    * CUSTOM-RESERVATION-SOURCE-1: said when a stale slip was discarded while
-   * the record holds stock: the hold stays in place.
+   * the record holds stock: the hold stays in place. APPROVAL-COMPOSES-1
+   * (ruling b): on a Put back of a record that still holds, that what comes
+   * back is held for it again.
    */
   readonly holdNotice?: string;
 }
@@ -735,7 +737,24 @@ async function draftPutBack(
     },
   );
   if (!ready) return malformed();
-  return { slipId, slipName, discarded: [] };
+  // APPROVAL-COMPOSES-1 (ruling b): the person is told, before confirming,
+  // that what comes back is held for this record again.
+  const holdNotice = (await lineStockRecordHolds(
+    client,
+    input.target,
+    input.view.projections.operation.payload,
+    binding,
+    company,
+    hostId,
+  ))
+    ? `When ${slipName} is put back, the ${binding.noun} that come back are held for this record again.`
+    : undefined;
+  return {
+    slipId,
+    slipName,
+    discarded: [],
+    ...(holdNotice !== undefined && { holdNotice }),
+  };
 }
 
 function draftExecutor(

@@ -73,6 +73,11 @@ test('the chosen moves become the binding hold; the release asks for the hold ru
   assert.deepEqual(takeOf(a).lineStock.host.hold, {
     placeMoves: [PARTS_USED],
     releaseMoves: [CANCEL, INVOICE],
+    // APPROVAL-COMPOSES-1 (ruling b): where the record holds.
+    holdingStates: [
+      id('state', 'repair_order_done'),
+      id('state', 'repair_order_parts_used'),
+    ],
   });
   // With no release chosen, every move that ends the record still releases.
   const unticked = applied([
@@ -82,6 +87,11 @@ test('the chosen moves become the binding hold; the release asks for the hold ru
   assert.deepEqual(takeOf(unticked).lineStock.host.hold, {
     placeMoves: [PARTS_USED],
     releaseMoves: [CANCEL, INVOICE],
+    // APPROVAL-COMPOSES-1 (ruling b): where the record holds.
+    holdingStates: [
+      id('state', 'repair_order_done'),
+      id('state', 'repair_order_parts_used'),
+    ],
   });
   assert.ok(
     postingOperationReaderFloors(a).includes(LINE_STOCK_HOLD_OPERATION_READER),
