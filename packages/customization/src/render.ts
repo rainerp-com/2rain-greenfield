@@ -143,6 +143,13 @@ export interface DiffDefinition extends LayoutDefinition {
           defaultRoleId: string;
           allowedRoleIds: readonly string[];
           lineRoleFieldId?: string | undefined;
+          recognition?:
+            | {
+                startFieldId: string;
+                endFieldId?: string | undefined;
+                periodsFieldId?: string | undefined;
+              }
+            | undefined;
           stockLines?:
             | {
                 itemFieldId: string;
@@ -670,6 +677,11 @@ export function renderReleaseDiff(input: {
     lines.push(
       `${entityLabel(to, rule.openItemEntityId)} posts to ${postingRoleLabel(roles.defaultRoleId)}.${roles.lineRoleFieldId ? ' Each line chooses its role and may instead use ' + other.join(', ') + '.' : ' Every amount uses this role.'}`,
     );
+    const recognition = roles.recognition;
+    if (recognition)
+      lines.push(
+        `A line with "${fieldLabel(to, recognition.startFieldId)}" set posts to Deferred revenue and moves to its role month by month, ${recognition.endFieldId ? 'through the month of "' + fieldLabel(to, recognition.endFieldId) + '"' : 'over "' + fieldLabel(to, recognition.periodsFieldId!) + '" months'}, when a permitted person confirms each month's recognition run.`,
+      );
   }
   for (const rule of from.openItemPostings ?? [])
     if (!to.openItemPostings?.some((next) => next.id === rule.id))

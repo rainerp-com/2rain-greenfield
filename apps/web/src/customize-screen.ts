@@ -1649,7 +1649,11 @@ function postingForms(targets: CustomizationTargets): string {
         t.lined && t.roleIds.length > 1
           ? `<label><input type="checkbox" name="lineChoosesAccount"> Each line chooses its role</label><fieldset><legend>Additional roles available to lines</legend>${t.roleIds.map((id) => `<label><input type="checkbox" name="role:${escapeHtml(id)}">${escapeHtml(postingRoleLabel(id))}</label>`).join('')}</fieldset>`
           : '';
-      return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}<button class="primary-action">Review posting rule</button></fieldset></form>`;
+      // DEFERRED-REVENUE-1: lines earned over time post to deferred revenue.
+      const recognition = t.recognizable
+        ? `<label>Recognize lines over time<select name="recognizeOverTime"><option value="">No, at issue</option><option value="endDate">Yes, from a start date to an end date</option><option value="periods">Yes, from a start date over a number of months</option></select></label>`
+        : '';
+      return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}${recognition}<button class="primary-action">Review posting rule</button></fieldset></form>`;
     })
     .join('');
 }
@@ -2312,6 +2316,10 @@ export function patchFromForm(
         defaultRoleId,
         allowedRoleIds,
         lineChoosesAccount: form.lineChoosesAccount === 'on',
+        ...(form.recognizeOverTime === 'endDate' ||
+        form.recognizeOverTime === 'periods'
+          ? { recognizeOverTime: form.recognizeOverTime }
+          : {}),
       };
     }
     case 'addDateTimeField': {

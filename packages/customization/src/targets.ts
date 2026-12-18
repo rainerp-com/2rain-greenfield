@@ -257,6 +257,8 @@ export interface CustomizationTargets {
     label: string;
     lined: boolean;
     roleIds: readonly string[];
+    /** DEFERRED-REVENUE-1: a lined invoice may recognize lines over time. */
+    recognizable?: true;
   }[];
   readonly documentTaxTargets?: readonly DocumentTaxTarget[];
   /** P2P-1: document types declareDocumentMatch may match, with what it may name. */
@@ -1307,6 +1309,11 @@ export function customizationTargets(definition: {
         label: entityLabel.get(item.entityId) ?? item.entityId,
         lined: shape.lineEntityId !== null,
         roleIds: postingRoles(shape),
+        ...(shape.direction === 'receivable' &&
+        shape.side === 'debit' &&
+        shape.lineEntityId !== null
+          ? { recognizable: true as const }
+          : {}),
       },
     ];
   });
