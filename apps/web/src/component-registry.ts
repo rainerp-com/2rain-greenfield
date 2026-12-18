@@ -329,6 +329,11 @@ export type SurfaceDataRenderState =
         readonly receipt?: StaffReceiptChoice;
         readonly payableChoices?: readonly StaffLineReference[];
         readonly payable?: StaffPayableChoice;
+        /**
+         * BUILDER-SUPPLIER-REOPEN-UI-1: the author's saved supplier
+         * settlement, offered only as editable prefill on a plain open.
+         */
+        readonly savedPayable?: StaffPayableChoice & { readonly label: string };
         readonly document?: {
           readonly stock?: true | 'withCost' | StaffStockPlan;
           readonly progressLabel?: string;
@@ -2109,6 +2114,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     chain,
     payableChoices = [],
     payable,
+    savedPayable,
     receiptChoices = [],
     receipt,
     stockAvailable,
@@ -2542,25 +2548,44 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           `<label>Record name for the next step<input name="previewChainNext" maxlength="80" required value="${nextName}"></label>` +
           '<button type="submit">Preview follow-up quantities</button></form>'
         : '';
-      const payableForm = payableChoices.length
-        ? `<form method="post">${previewBase}` +
-          '<p>Record expenses and payments separately. This does not receive stock, match an order or send money.</p>' +
-          '<label>Supplier record type<select name="previewPayableTarget" required><option value="">Choose a supplier type</option>' +
-          payableChoices
-            .map(
-              (choice) =>
-                `<option value="${escapeHtml(choice.target)}"${choice.target === payable?.target ? ' selected' : ''}>${escapeHtml(choice.label)}</option>`,
-            )
-            .join('') +
-          '</select></label>' +
-          `<label>Bill record name<input name="previewLabel" maxlength="80" required value="${payable ? name : ''}"></label>` +
-          `<label>Bill number prefix<input name="previewBillPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${billPrefix}"></label>` +
-          `<label>Payment record name<input name="previewPayment" maxlength="80" required value="${paymentName}"></label>` +
-          `<label>Payment number prefix<input name="previewPaymentPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${paymentPrefix}"></label>` +
-          '<p>Choose different prefixes of up to eight uppercase letters or digits. Start each with a letter.</p>' +
-          `<label>Payment application record name<input name="previewAllocation" maxlength="80" required value="${applicationName}"></label>` +
-          '<button type="submit">Preview bills and payments</button></form>'
-        : '';
+      // The same form fills from the submitted choice or, on a plain open,
+      // from the saved proposal; every value is escaped here.
+      const payableFormFor = (
+        values?: StaffPayableChoice & { readonly label: string },
+      ) =>
+        payableChoices.length
+          ? `<form method="post">${previewBase}` +
+            '<p>Record expenses and payments separately. This does not receive stock, match an order or send money.</p>' +
+            '<label>Supplier record type<select name="previewPayableTarget" required><option value="">Choose a supplier type</option>' +
+            payableChoices
+              .map(
+                (choice) =>
+                  `<option value="${escapeHtml(choice.target)}"${choice.target === values?.target ? ' selected' : ''}>${escapeHtml(choice.label)}</option>`,
+              )
+              .join('') +
+            '</select></label>' +
+            `<label>Bill record name<input name="previewLabel" maxlength="80" required value="${escapeHtml(values?.label ?? '')}"></label>` +
+            `<label>Bill number prefix<input name="previewBillPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${escapeHtml(values?.prefix ?? '')}"></label>` +
+            `<label>Payment record name<input name="previewPayment" maxlength="80" required value="${escapeHtml(values?.paymentLabel ?? '')}"></label>` +
+            `<label>Payment number prefix<input name="previewPaymentPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${escapeHtml(values?.paymentPrefix ?? '')}"></label>` +
+            '<p>Choose different prefixes of up to eight uppercase letters or digits. Start each with a letter.</p>' +
+            `<label>Payment application record name<input name="previewAllocation" maxlength="80" required value="${escapeHtml(values ? values.applicationLabel : (receipt?.applicationLabel ?? ''))}"></label>` +
+            '<button type="submit">Preview bills and payments</button></form>'
+          : '';
+      const payableForm = payableFormFor(
+        payable && { ...payable, label: label ?? '' },
+      );
+      // A saved proposal fills the form only on a plain open, and only for a
+      // supplier type the Builder offers exactly once.
+      const reopened =
+        !standalone &&
+        !document &&
+        !label &&
+        savedPayable &&
+        payableChoices.filter((choice) => choice.target === savedPayable.target)
+          .length === 1
+          ? savedPayable
+          : undefined;
       const receiptForm = receiptChoices.length
         ? `<form method="post">${previewBase}` +
           `<label>${hasBills ? (hasInvoices ? 'Payment or receipt' : 'Payment') : 'Receipt'} record name<input name="previewLabel" maxlength="80" required value="${receipt ? name : ''}"></label>` +
@@ -2784,7 +2809,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         (!standalone && !document && !label
           ? `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>` +
             (payableForm
-              ? `<details class="draft-more"><summary>New supplier bills and payments</summary>${payableForm}</details>`
+              ? `<details class="draft-more"${reopened ? ' open' : ''}><summary>${reopened ? 'Saved supplier bills and payments' : 'New supplier bills and payments'}</summary>${reopened ? payableFormFor(reopened) : payableForm}</details>`
               : '') +
             (receiptForm
               ? `<details class="draft-more"><summary>${settlementTitle}</summary>${receiptForm}</details>`

@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
 import {
@@ -16,6 +15,7 @@ import {
   checkStaffVoidReview,
   checkOpenBalances,
   enterStaffPayment,
+  releaseOnStaffPaymentPage,
   retryStaffIssue,
 } from './staff-payment-form.js';
 
@@ -241,7 +241,7 @@ export async function staffReceiptPayment(
   ) => {
     const before = await ledger();
     const operationId = ns + 'operation.' + type + '_action_issue';
-    const { review, grant: confirmation } = await entry.run({}, (view) =>
+    const { review } = await entry.run({}, (view) =>
       operationGateway.prepareIssueConfirmation(
         view,
         operationId,
@@ -259,7 +259,8 @@ export async function staffReceiptPayment(
       'the ' + type + ' review did not show its two legs',
     );
     const saved = await header(type, id);
-    await checkStaffPostingReview(
+    // SIGNED-SETTLEMENT-COMPLETE-1: confirm on the signed-in detail page.
+    const confirm = await checkStaffPostingReview(
       f,
       session.visit,
       type,
@@ -269,15 +270,7 @@ export async function staffReceiptPayment(
     );
     assert.deepEqual(await header(type, id), saved, 'review changed the draft');
     assert.deepEqual(await ledger(), before, 'a review posted a journal');
-    const command = {
-      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-      operationId,
-      input: review.input,
-      confirmationGrant: confirmation,
-      idempotencyKey: randomUUID(),
-    } as const;
-    const result = await invoke(command);
-    assert.equal(result.readBack?.recordId, id);
+    const submitted = await confirm();
     const posted = await lines(id, 'openItem.issue');
     assert.equal(new Set(posted.map((l) => l.entry)).size, 1);
     assert.deepEqual(
@@ -294,12 +287,12 @@ export async function staffReceiptPayment(
       before,
       'the ' + type + ' issue changed other postings',
     );
-    assert.deepEqual((await invoke(command)).trust, result.trust);
+    await retryStaffIssue(session, operationId, submitted);
     assert.deepEqual(await ledger(), after, 'an issue retry posted again');
     const row = await header(type, id);
     assert.deepEqual(row, {
       id,
-      revision: result.readBack!.revision,
+      revision: saved.revision + 1,
       supplier,
       number: row.number,
       currency: 'CAD',
@@ -560,11 +553,37 @@ export async function staffReceiptPayment(
       expectedRevision,
       arguments: { applicationIds: [applicationId] },
     });
-  const undo = await release(paid.row.revision + 1);
-  const undone = await invoke(undo);
+  // SIGNED-SETTLEMENT-COMPLETE-1: the owner releases it on the signed-in
+  // payment page; the same confirmation replays the accepted release.
+  const releasing = await releaseOnStaffPaymentPage(
+    f,
+    session,
+    paymentType,
+    payment,
+    allocation,
+    {
+      applicationId,
+      revision: paid.row.revision + 1,
+      summary: new RegExp(
+        `Release CAD 20(?:\\.0+)? applied from ${paid.row.number} to ${billed.row.number}\\?`,
+        'u',
+      ),
+      unchanged: () => check('settled', 1, { applied: '20', balance: '0' }),
+    },
+  );
   applied.length = 0;
   await check('open', 2, { applied: '0', balance: '20' });
-  assert.deepEqual((await invoke(undo)).trust, undone.trust);
+  await releasing.replay();
+  await check('open', 2, { applied: '0', balance: '20' });
+  await assert.rejects(
+    async () =>
+      invoke({
+        ...(await release(paid.row.revision + 2)),
+        idempotencyKey: releasing.requestKey,
+      }),
+    /openItem\.recordMissing/u,
+    'changed inputs reused the accepted release',
+  );
   await assert.rejects(
     async () => invoke(await release(paid.row.revision + 2)),
     /openItem\.recordMissing/u,
@@ -577,10 +596,17 @@ export async function staffReceiptPayment(
     'the original application was not retained',
   );
 
-  // Reverse the payment: its issue is mirrored once on the same accounts;
-  // a retry replays and a second void refuses.
-  const reversal = await voidPayment(paid.row.revision + 2);
-  const reversed = await invoke(reversal);
+  // Reverse the payment on its signed-in detail page: its issue is mirrored
+  // once on the same accounts; a retry replays and a second void refuses.
+  const confirmReversal = await checkStaffVoidReview(
+    f,
+    session,
+    paymentType,
+    payment,
+    paid.row.revision + 2,
+  );
+  await check('open', 2, { applied: '0', balance: '20' });
+  const reversed = await confirmReversal();
   const mirror = await lines(payment, 'openItem.void');
   assert.equal(new Set(mirror.map((l) => l.entry)).size, 1);
   assert.deepEqual(
@@ -601,7 +627,7 @@ export async function staffReceiptPayment(
     settledBooks,
     'the payment void changed other postings',
   );
-  assert.deepEqual((await invoke(reversal)).trust, reversed.trust);
+  await reversed.retry();
   await assert.rejects(
     async () => invoke(await voidPayment(paid.row.revision + 3)),
     /openItem\.notOpen/u,

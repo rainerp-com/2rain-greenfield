@@ -1,5 +1,10 @@
 import type { planningSession } from './staff-planning-session.js';
-import { checkOpenBalances, retryStaffIssue } from './staff-payment-form.js';
+import {
+  checkOpenBalances,
+  checkStaffPostingReview,
+  retryStaffIssue,
+  paymentReleasePage,
+} from './staff-payment-form.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import {
   PARAMETERIZED_PREDICATE_LOWERING_PLAN_VERSION,
@@ -13,7 +18,6 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
@@ -115,7 +119,7 @@ export async function staffSupplierSettlement(
   ) => {
     const before = await ledger();
     const operationId = ns + 'operation.' + type + '_action_issue';
-    const { review, grant } = await entry.run({}, (view) =>
+    const { review } = await entry.run({}, (view) =>
       operationGateway.prepareIssueConfirmation(
         view,
         operationId,
@@ -132,20 +136,26 @@ export async function staffSupplierSettlement(
       ].sort(),
     );
     assert.deepEqual(await ledger(), before, 'preview posted a journal');
-    const command = {
-      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-      operationId,
-      input: review.input,
-      confirmationGrant: grant,
-      idempotencyKey: randomUUID(),
-    } as const;
-    const result = await invoke(command);
-    assert.equal(result.readBack?.recordId, id);
+    // SIGNED-SETTLEMENT-COMPLETE-1: the owner confirms the issue on the
+    // signed-in detail page. The service review above only supplies the
+    // expected summary and rows; its grant is never submitted.
+    const draft = await header(type, id);
+    const confirm = await checkStaffPostingReview(
+      f,
+      session.visit,
+      type,
+      id,
+      draft.revision,
+      review,
+    );
+    assert.deepEqual(await header(type, id), draft, 'review changed the draft');
+    assert.deepEqual(await ledger(), before, 'form review posted a journal');
+    const submitted = await confirm();
     const row = await header(type, id);
     assert.match(row.number, prefix);
     assert.deepEqual(row, {
       id,
-      revision: result.readBack!.revision,
+      revision: draft.revision + 1,
       supplier: party,
       number: row.number,
       currency: 'CAD',
@@ -176,7 +186,7 @@ export async function staffSupplierSettlement(
         { ...common, role_id: role + credit, side: 'C' },
       ].sort((a, b) => a.role_id.localeCompare(b.role_id)),
     );
-    assert.deepEqual((await invoke(command)).trust, result.trust);
+    await retryStaffIssue(session, operationId, submitted);
     assert.deepEqual(await ledger(), after, 'issue replay changed the books');
     assert.deepEqual(await header(type, id), row);
     return row;
@@ -320,12 +330,31 @@ export async function staffSupplierSettlement(
       );
       await check(applied, balance, state);
     } else {
-      const id = randomUUID();
-      const command = await allocate(id, amount);
-      const result = await invoke(command);
-      expected.push({ id, payment, bill, amount });
+      // SIGNED-SETTLEMENT-COMPLETE-1: the remainder through the same
+      // signed-in application form; the bill already shows one application.
+      const form = await checkOpenBalances(
+        f,
+        session.visit,
+        paymentType,
+        payment,
+        paid.number,
+        allocation,
+        billType,
+        bill,
+        billed.number,
+        amount,
+        undefined,
+        2,
+      );
+      await check('12.34', '20.13', 'partially_settled');
+      const submitted = await form.confirm();
+      expected.push({ id: form.applicationId, payment, bill, amount });
       await check(applied, balance, state);
-      assert.deepEqual((await invoke(command)).trust, result.trust);
+      await retryStaffIssue(
+        session,
+        ns + 'operation.' + allocation + '_create',
+        submitted,
+      );
       await check(applied, balance, state);
     }
   }
@@ -364,6 +393,25 @@ export async function staffSupplierSettlement(
     smaller,
   );
   const before = await ledger();
+  // SIGNED-SETTLEMENT-COMPLETE-1: the engine refuses on its own what the
+  // form below never offers: more than the payment holds, and a bill of
+  // another supplier with the same amount and currency.
+  const direct = (target: string, amount: string) =>
+    request(allocation + '_create', {
+      recordId: paymentId,
+      expectedRevision: partial.revision,
+      arguments: { lines: [{ applicationId: randomUUID(), target, amount }] },
+    });
+  await assert.rejects(
+    async () => invoke(await direct(selected.id, '12.34')),
+    /openItem\.exceedsBalance/u,
+    'applied more than the payment holds',
+  );
+  await assert.rejects(
+    async () => invoke(await direct(unrelated.id, '12.33')),
+    /openItem\.counterpartyMismatch/u,
+    'applied a payment to another supplier',
+  );
   const form = await checkOpenBalances(
     f,
     session.visit,
@@ -424,35 +472,15 @@ export async function staffSupplierSettlement(
   // published payment page over the signed-in transport. Only the
   // assertions read stored rows, approvals and the books directly.
   const released = form.applicationId;
-  const applyId = ns + 'operation.' + allocation + '_create';
-  const unapplyId = ns + 'operation.' + allocation + '_archive';
-  const paymentPage =
-    '/?' +
-    new URLSearchParams({
-      surface: ns + 'surface.' + paymentType + '_detail',
-      record: paymentId,
-      [ns + 'parameter.' + paymentType + '_get_legal_entity_scope']: f.company,
-    });
-  const appliedPage = paymentPage + '&openBalances=applied';
-  const unescape = (value: string) =>
-    value.replaceAll('&quot;', '"').replaceAll('&amp;', '&');
-  const forms = (html: string) =>
-    [
-      ...html.matchAll(
-        /<form method="post" action="([^"]+)">([\s\S]*?)<\/form>/gu,
-      ),
-    ].map(([, action, body]) => ({
-      action: unescape(action!),
-      fields: new URLSearchParams(
-        [
-          ...body!.matchAll(
-            /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
-          ),
-        ].map(([, name, value]) => [unescape(name!), unescape(value!)]),
-      ),
-    }));
-  const diagnostic = (html: string) =>
-    html.match(/data-diagnostic-code="([^"]+)"/u)?.[1];
+  const {
+    applyId,
+    paymentPage,
+    appliedPage,
+    forms,
+    diagnostic,
+    releaseApprovals,
+    sendOn,
+  } = paymentReleasePage(f, session, paymentType, paymentId, allocation);
   const appliedSection = async () => {
     const page = await session.visit(appliedPage);
     assert.equal(page.status, 200);
@@ -474,22 +502,6 @@ export async function staffSupplierSettlement(
     assert.deepEqual(await header(billType, unrelated.id), unrelated);
     assert.deepEqual(await ledger(), books, 'a refused release posted');
   };
-  const releaseApprovals = async () =>
-    (
-      await f.pool.query(
-        `SELECT grant_id, request_key, invocation_id, consumed_xact::text AS consumed
-           FROM platform.open_item_approval_grants
-          WHERE tenant_id=$1 AND environment_id=$2 AND operation_id=$3
-            AND principal_id=$4`,
-        [
-          f.realm.tenantId,
-          f.realm.environmentId,
-          unapplyId,
-          session.actor.principalId,
-        ],
-      )
-    ).rows;
-
   // Without the unapply permission nothing is offered, and a review sent
   // anyway is refused by current policy before any read or grant.
   assert.doesNotMatch(await appliedSection(), /Correction|unapplyReview/u);
@@ -567,35 +579,22 @@ export async function staffSupplierSettlement(
   assert.equal(confirm.fields.has('releaseKey'), false);
   assert.ok(confirm.fields.get('confirmationGrant'));
   assert.deepEqual(await releaseApprovals(), []);
-  // The two listeners sign with their own keys; send each confirmation to
-  // the one that issued it, as the payment form helper does.
-  const onSigner = async () => {
-    for (let tries = 0; tries < 2; tries++)
-      if ((await session.visit(paymentPage)).instance !== reviewed.instance)
-        return;
-    assert.fail('the session did not alternate between both listeners');
-  };
-  await onSigner();
+  const send = sendOn(reviewed.instance);
   const rewritten = new URLSearchParams(confirm.fields);
   rewritten.set('releaseKey', released);
-  const changedKey = await session.visit(appliedPage, rewritten);
-  assert.equal(changedKey.instance, reviewed.instance);
+  const changedKey = await send(rewritten);
   assert.equal(changedKey.status, 422);
   assert.equal(diagnostic(changedKey.html), 'OPERATION_INPUT_INVALID');
   await unchanged();
   // A confirmation for another application is not this person's decision.
-  await onSigner();
   const tampered = new URLSearchParams(confirm.fields);
   tampered.set('applicationId', other.id);
-  const forgedConfirm = await session.visit(appliedPage, tampered);
-  assert.equal(forgedConfirm.instance, reviewed.instance);
+  const forgedConfirm = await send(tampered);
   assert.equal(forgedConfirm.status, 422);
   assert.equal(diagnostic(forgedConfirm.html), 'OPERATION_CONFIRMATION_STALE');
   await unchanged();
 
-  await onSigner();
-  const accepted = await session.visit(appliedPage, confirm.fields);
-  assert.equal(accepted.instance, reviewed.instance);
+  const accepted = await send(confirm.fields);
   assert.equal(accepted.status, 303, 'the release was not accepted');
   const remaining = expected.filter((row) => row.id !== released);
   assert.equal(remaining.length, expected.length - 1);
@@ -623,14 +622,31 @@ export async function staffSupplierSettlement(
   await releasedState();
   const approvals = await releaseApprovals();
   assert.equal(approvals.length, 1);
-  assert.equal(approvals[0]!.request_key, approvals[0]!.grant_id);
+  assert.equal(
+    approvals[0]!.request_key,
+    approvals[0]!.grant_id,
+    'the release retry key is not the verified grant',
+  );
   assert.ok(approvals[0]!.invocation_id && approvals[0]!.consumed);
 
   // Resending the same confirmation replays the accepted release.
-  await onSigner();
-  const replay = await session.visit(appliedPage, confirm.fields);
-  assert.equal(replay.instance, reviewed.instance);
+  const replay = await send(confirm.fields);
   assert.equal(replay.status, 303, 'the release replay was refused');
+  await releasedState();
+  assert.deepEqual(await releaseApprovals(), approvals);
+  // A new request for the released row finds nothing left to release.
+  await assert.rejects(
+    async () =>
+      invoke(
+        await request(allocation + '_archive', {
+          recordId: paymentId,
+          expectedRevision: settledPayment.revision + 1,
+          arguments: { applicationIds: [released] },
+        }),
+      ),
+    /openItem\./u,
+    'released an application twice',
+  );
   await releasedState();
   assert.deepEqual(await releaseApprovals(), approvals);
   // A new review of the old row is stale, and the page offers balances again.

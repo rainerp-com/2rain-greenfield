@@ -380,6 +380,41 @@ type FieldPreviewRequest = {
   review?: string;
 };
 
+/**
+ * BUILDER-SUPPLIER-REOPEN-UI-1: the saved supplier settlement a plain Builder
+ * open may show as editable prefill. Only the six string terms cross, only on
+ * a 'ready' result, and only when exactly one offered supplier type matches.
+ * It carries no token, draft ID or preview, and submits nothing.
+ */
+export function savedPayablePrefill(result: {
+  readonly status: string;
+  readonly payableChoices?: readonly StaffLineReference[];
+  readonly savedPayable?: unknown;
+}): (StaffPayableChoice & { readonly label: string }) | undefined {
+  if (result.status !== 'ready') return undefined;
+  const saved = result.savedPayable as Record<string, unknown> | undefined;
+  if (!saved || typeof saved !== 'object') return undefined;
+  const terms = [
+    'target',
+    'label',
+    'prefix',
+    'paymentLabel',
+    'paymentPrefix',
+    'applicationLabel',
+  ] as const;
+  if (!terms.every((key) => typeof saved[key] === 'string' && saved[key]))
+    return undefined;
+  if (
+    (result.payableChoices ?? []).filter(
+      (choice) => choice.target === saved.target,
+    ).length !== 1
+  )
+    return undefined;
+  return Object.fromEntries(
+    terms.map((key) => [key, saved[key] as string]),
+  ) as unknown as StaffPayableChoice & { readonly label: string };
+}
+
 export interface SurfaceRuntimeGateways {
   readonly chargeSources?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -426,6 +461,8 @@ export interface SurfaceRuntimeGateways {
         chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
+        /** BUILDER-SUPPLIER-REOPEN-UI-1: plain 'ready' only; prefill only. */
+        savedPayable?: StaffPayableChoice & { readonly label: string };
       }
     | {
         status: 'preview';
@@ -2167,6 +2204,10 @@ async function renderSurfaceRuntimeWithDataInContext(
               });
             writeDraft = () => draft.save(save);
           }
+          // BUILDER-SUPPLIER-REOPEN-UI-1: never on a submitted request.
+          const savedPayable = reads.preview
+            ? undefined
+            : savedPayablePrefill(result);
           data = {
             ...data,
             fieldPreview: {
@@ -2207,6 +2248,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 payable: reads.preview.payable,
                 label: reads.preview.label,
               }),
+              ...(savedPayable && { savedPayable }),
               ...(result.receiptChoices && {
                 receiptChoices: result.receiptChoices,
               }),

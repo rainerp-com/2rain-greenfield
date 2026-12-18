@@ -5,10 +5,13 @@ import {
   staffPutAccounts,
 } from './staff-books-start.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import type { staffBillingCommands } from './staff-issued-invoice.js';
 import type { planningSession } from './staff-planning-session.js';
+import {
+  checkStaffPostingReview,
+  retryStaffIssue,
+} from './staff-payment-form.js';
 
 const ns = 'northstar.app:';
 type Session = Awaited<ReturnType<typeof planningSession>>;
@@ -62,9 +65,9 @@ export async function payFromSecondSameNamedCredit(
 
   // ---- setup: two credits of one name, issued as the bench issues credits
   const issueCredit = async (id: string, total: string) => {
-    const { entry, operationGateway, invoke } = bench.commands();
+    const { entry, operationGateway } = bench.commands();
     const operationId = ns + 'operation.' + creditType + '_action_issue';
-    const { review, grant } = await entry.run({}, (view) =>
+    const { review } = await entry.run({}, (view) =>
       operationGateway.prepareIssueConfirmation(
         view,
         operationId,
@@ -72,13 +75,17 @@ export async function payFromSecondSameNamedCredit(
         f.company,
       ),
     );
-    await invoke({
-      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-      operationId,
-      input: review.input,
-      confirmationGrant: grant,
-      idempotencyKey: randomUUID(),
-    });
+    // SIGNED-SETTLEMENT-COMPLETE-1: confirmed on the signed-in detail page.
+    const saved = await header(creditType, id);
+    const confirm = await checkStaffPostingReview(
+      f,
+      visit,
+      creditType,
+      id,
+      saved.revision,
+      review,
+    );
+    await retryStaffIssue(session, operationId, await confirm());
     const row = await header(creditType, id);
     assert.deepEqual(
       [row.state, row.total, row.applied, row.balance],
