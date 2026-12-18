@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "ROLE-PUBLISH-SIGNED-1",
+  "entries": [
+    {
+      "name": "role-undeclared-permission-accepted",
+      "claim": "A saved staff role can contain only permissions the application definition declares; an undeclared or platform runtime permission is refused when the change is applied, whichever channel drafted it.",
+      "file": "packages/customization/src/apply/staff-role.ts",
+      "original": "  if (undeclared !== null)\n",
+      "replacement": "  if (undeclared === undefined)\n",
+      "test": {
+        "files": ["test/unit/staff-role-selection.test.ts"],
+        "namePattern": "may contain only permissions the definition declares"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-role-selection.test.ts",
+          "name": "a saved staff role may contain only permissions the definition declares",
+          "expected": "an undeclared permission was accepted"
+        }
+      ]
+    },
+    {
+      "name": "role-self-approval-accepted",
+      "claim": "The owner who composed a role cannot review or approve it, even holding approver eligibility; a different person must approve.",
+      "file": "db/migrations/0092_staff_decision_kinds.sql",
+      "original": "  IF item->>'maker'=p::text OR EXISTS (SELECT FROM jsonb_array_elements(NULLIF(item->'patches','null')) patch\n    WHERE patch->>'author'=p::text) THEN RAISE EXCEPTION 'decision requires a separate approver'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-role-publication.test.ts"],
+        "namePattern": "composes a two-permission role"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-role-publication.test.ts",
+          "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
+          "expected": "the owner reviewed their own role"
+        }
+      ]
+    },
+    {
+      "name": "role-access-kept-after-revoke",
+      "claim": "A verified revocation removes the employee's assignment of the composed role, so the employee can do nothing afterwards.",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "original": "      AND (proof.outcome='revoke' OR role_id<>version);\n",
+      "replacement": "      AND role_id<>version;\n",
+      "test": {
+        "files": ["test/postgres/staff-role-publication.test.ts"],
+        "namePattern": "composes a two-permission role"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-role-publication.test.ts",
+          "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "role-usable-in-another-company",
+      "claim": "A composed role assigned in one company grants nothing in another company of the same environment.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "          .map((row) => row.legal_entity_id?.toLowerCase() ?? null);\n",
+      "replacement": "          .map(() => null);\n",
+      "test": {
+        "files": ["test/postgres/staff-role-publication.test.ts"],
+        "namePattern": "composes a two-permission role"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-role-publication.test.ts",
+          "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
+          "expected": "the role is usable in another company"
+        }
+      ]
+    }
+  ]
+}
