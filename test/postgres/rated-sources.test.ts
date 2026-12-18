@@ -821,21 +821,26 @@ test(
                 "another company's record is never collected here",
               );
               assert.equal(await live(elsewhere), 0);
-              // A record of this company whose price link points at the
-              // other company's list (written straight to the row: the
-              // public create refuses such a link): its price is not read.
+              // A record of this company can never link to the other
+              // company's price list: the storage refuses the link itself
+              // (a company-scoped foreign key), so the press's company join
+              // on a linked price is a second guard that cannot be reached.
               const ours = await priceList('Ours', '40', COMPANY);
               const v2 = await visit('V2 our company', ours, COMPANY);
-              await pool.query(
-                `UPDATE ${tableOf(r.visit)} SET ${rel(r.visitPriceList)} = $3 WHERE tenant_id=$1 AND record_id=$2`,
-                [tenant, v2, theirs],
+              await assert.rejects(
+                pool.query(
+                  `UPDATE ${tableOf(r.visit)} SET ${rel(r.visitPriceList)} = $3 WHERE tenant_id=$1 AND record_id=$2`,
+                  [tenant, v2, theirs],
+                ),
+                /violates foreign key constraint/u,
+                "a link to another company's price list is refused by the storage",
               );
-              assert.match(
-                await refusal(may),
-                /V2 our company \(visit\) has no price; fill it and collect again\./u,
-                "another company's linked price is never billed",
+              assert.equal((await press(may)).drafted, 1);
+              assert.deepEqual(
+                await shown(may),
+                [['V2 our company', '80.00']],
+                '2 h x 40.00 from this company’s price list',
               );
-              assert.deepEqual(await lines(may), [], 'nothing drafted');
             },
           );
         } finally {

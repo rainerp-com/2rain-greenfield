@@ -170,23 +170,6 @@
           "expected": "another company's record is never collected here|pressed"
         }
       ]
-    },
-    {
-      "name": "collect-linked-price-in-company",
-      "claim": "Crossed company: a price read through a link to a company-owned record is read only from the invoice's company. Without the join's company predicate, another company's price is billed.",
-      "file": "packages/postgres-provider/src/docgen-collect.ts",
-      "original": "                    ? ` AND p.${identifier(plan.priced.entity.legalEntity.column)} = $4`\n",
-      "replacement": "                    ? ''\n",
-      "test": {
-        "files": ["test/postgres/rated-sources.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/rated-sources.test.ts",
-          "name": "R8: another company's records and another company's linked price never reach this company's invoice",
-          "expected": "another company's linked price is never billed|pressed"
-        }
-      ]
     }
   ]
 }

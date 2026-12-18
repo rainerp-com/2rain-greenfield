@@ -546,20 +546,20 @@ export async function executeCollect(
           );
         } else choice = selectRow(rows, recordKeys, numericKeys);
         const matched = recordKeys.length
-          ? ` (matched on ${recordKeys.map((k) => `“${String(k)}”`).join(', ')})`
+          ? ` It is matched on ${recordKeys.map((k) => `“${String(k)}”`).join(', ')}.`
           : '';
         switch (choice.kind) {
           case 'price':
             return { value: choice.price };
           case 'none':
             return {
-              refusal: `${nameOf(c)} has no rate in the rate table for its value${matched}; add a band that covers it.`,
+              refusal: `${nameOf(c)} has no rate in the rate table for its value; add a band that covers it.${matched}`,
             };
           case 'twice':
             return {
               refusal: decl.band
                 ? `Two rates of ${nameOf(c)}'s rate table start at the same value; keep one.`
-                : `Two rows of ${nameOf(c)}'s rate table match it${matched}; keep one.`,
+                : `Two rows of ${nameOf(c)}'s rate table match it; keep one.${matched}`,
             };
           case 'noPrice':
             return {
