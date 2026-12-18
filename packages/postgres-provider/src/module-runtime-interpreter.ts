@@ -103,6 +103,11 @@ import type {
   CompiledAggregateWindow,
 } from '../../canonical-model/src/filtered-aggregates.js';
 import type { CompiledRollup } from '../../canonical-model/src/line-totals.js';
+import {
+  isPostedState,
+  postedAmountRules,
+  type PostedAmountRule,
+} from '../../canonical-model/src/posted-amounts.js';
 import type {
   ValidationOperand,
   ValidationPredicate,
@@ -1690,6 +1695,9 @@ export class PostgresModuleRuntimeInterpreter
               line,
               request.create,
               numbered,
+              undefined,
+              undefined,
+              postedRulesFor(view, line.entityId),
             );
             await lockTotalledParents(
               client,
@@ -1714,7 +1722,11 @@ export class PostgresModuleRuntimeInterpreter
               reads,
               this.#boundWriteInvariants(scope.storage),
             );
-            refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
+            refuseDerivedOverflow(
+              derived.overflow,
+              derived.zoneMismatch,
+              derived.frozen ?? null,
+            );
             await insertRecord(
               client,
               scope.storage,
@@ -2445,6 +2457,9 @@ export class PostgresModuleRuntimeInterpreter
                         surfacePayload,
                         authorizeOverride,
                       ),
+                      undefined,
+                      undefined,
+                      postedRulesFor(request.view, line.entityId),
                     );
                     const derivedSeed = await prepareMutation(
                       client,
@@ -2462,6 +2477,7 @@ export class PostgresModuleRuntimeInterpreter
                     refuseDerivedOverflow(
                       derivedLine.overflow,
                       derivedLine.zoneMismatch,
+                      derivedLine.frozen ?? null,
                     );
                     await insertRecord(
                       client,
@@ -4454,10 +4470,14 @@ async function deriveStoredDecimals(
    * value reading one of them is recomputed (the header's re-derive).
    */
   headerChanged: ReadonlySet<string> = new Set(),
+  /** UNIVERSAL-CALCULATIONS-2 (d): the posted-document rules of `entity`. */
+  postedRules: readonly PostedAmountRule[] = [],
 ): Promise<{
   readonly input: MutationInput;
   readonly overflow: string | null;
   readonly zoneMismatch: string | null;
+  /** UNIVERSAL-CALCULATIONS-2 (d): a posted amount this write would change. */
+  readonly frozen?: string | null;
 }> {
   const derived = definition.inputContract?.derivedFields;
   if (!derived?.length) return { input, overflow: null, zoneMismatch: null };
@@ -4486,6 +4506,18 @@ async function deriveStoredDecimals(
     : null;
   // A missing row is refused by name when the change is prepared.
   if (update && !prior) return { input, overflow: null, zoneMismatch: null };
+  // UNIVERSAL-CALCULATIONS-2 (d): a posted or issued document (or a line of
+  // one) never has a stored amount recalculated; a write that would change
+  // one is refused by name after the write's own checks.
+  const posted = await documentIsPosted(
+    client,
+    storage,
+    entity,
+    input,
+    prior,
+    postedRules,
+  );
+  let frozen: string | null = null;
   // X12: the pinned order is the evaluation order; each derived value reads
   // the values before it as this write leaves them, never their prior value.
   const values: Record<string, ImmutableJsonValue> = prior
@@ -4555,6 +4587,7 @@ async function deriveStoredDecimals(
         continue;
       changed.add(field.fieldId);
     }
+    if (posted) frozen ??= field.fieldId;
     // N1 (X7 fix round): an absent derived value on a create is written as
     // an explicit NULL, never left to the column's SQL default (an absent
     // sale date must not store a default warranty end such as 1970-01-01).
@@ -4564,13 +4597,95 @@ async function deriveStoredDecimals(
     input: Object.freeze({ ...input, patch: Object.freeze(patch) }),
     overflow,
     zoneMismatch,
+    frozen,
   };
+}
+
+/**
+ * UNIVERSAL-CALCULATIONS-2 (d): the record (its stored image) or the
+ * document a line belongs to is posted or issued. A create is never posted
+ * itself; a line created under a posted document is.
+ */
+async function documentIsPosted(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  prior: RawRecord | null,
+  rules: readonly PostedAmountRule[],
+): Promise<boolean> {
+  for (const rule of rules) {
+    if (rule.relationId === null) {
+      if (prior && isPostedState(rule, prior.values[rule.stateFieldId]))
+        return true;
+      continue;
+    }
+    const relation = storage.relations.find(
+      (candidate) =>
+        candidate.relationId === rule.relationId &&
+        candidate.sourceEntityId === entity.entityId,
+    );
+    if (!relation) continue;
+    const document = requiredEntity(storage, relation.targetEntityId);
+    let documentId: string | null =
+      input.relations[relation.relationId] ?? null;
+    if (prior) {
+      const row = await client.query<QueryResultRow>(
+        `SELECT ${quoted(relation.relationColumn.physicalName)} AS document_id
+           FROM north_star_module.${quoted(entity.physicalTableName)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${quoted(entity.recordIdentity.column)} = $1`,
+        [input.recordId],
+      );
+      const value = row.rows[0]?.document_id;
+      documentId = typeof value === 'string' ? value : null;
+    }
+    if (documentId === null) continue;
+    const found = await client.query<QueryResultRow>(
+      selectSql(
+        document,
+        [
+          'tenant_id = north_star_internal.trusted_tenant_id()',
+          'environment_id = north_star_internal.trusted_environment_id()',
+          `${quoted(document.recordIdentity.column)} = $1`,
+        ],
+        'LIMIT 1',
+      ),
+      [documentId],
+    );
+    const row = found.rows[0];
+    if (
+      row &&
+      isPostedState(rule, rawRecord(document, row).values[rule.stateFieldId])
+    )
+      return true;
+  }
+  return false;
+}
+
+/** UNIVERSAL-CALCULATIONS-2 (d): the posted-document rules of an entity. */
+function postedRulesFor(
+  view: SemanticOperationExecutionRequest['view'],
+  entityId: string,
+): readonly PostedAmountRule[] {
+  return postedAmountRules(
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    entityId,
+  );
 }
 
 function refuseDerivedOverflow(
   fieldId: string | null,
   zoneMismatch: string | null = null,
+  frozen: string | null = null,
 ): void {
+  if (frozen !== null)
+    throw failure(
+      'MODULE_POSTED_AMOUNT_FROZEN',
+      "a posted or issued document's amounts are never recalculated",
+      frozen,
+    );
   if (fieldId !== null)
     throw failure(
       'MODULE_DERIVED_VALUE_OVERFLOW',
@@ -4938,6 +5053,7 @@ async function rederiveLine(
     input,
     prior,
     headerChanged,
+    postedRulesFor(request.view, line.entityId),
   );
   if (!Object.keys(derived.input.patch).length) return [];
   const prepared = await prepare(
@@ -4950,7 +5066,11 @@ async function rederiveLine(
     new Set(),
     writeInvariants,
   );
-  refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
+  refuseDerivedOverflow(
+    derived.overflow,
+    derived.zoneMismatch,
+    derived.frozen ?? null,
+  );
   await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));
   return onHeader
     ? prepared.changes.map((change) =>
@@ -5205,6 +5325,7 @@ async function prepareMutationOnClient(
   const entries = request.definition.inputContract?.quantityEntries;
   let quantityOverflow: string | null = null;
   let quantityZoneMismatch: string | null = null;
+  let quantityFrozen: string | null = null;
   if (kind === 'restoreRecordEffect')
     await lockLifecycleRecord(client, entity, input.recordId);
   // PARTS-FROM-STOCK: while a slip of the record waits, its lines cannot be
@@ -5292,10 +5413,13 @@ async function prepareMutationOnClient(
       request.definition,
       { ...input, patch },
       lockedPrior,
+      undefined,
+      postedRulesFor(request.view, entity.entityId),
     );
     input = derived.input;
     quantityOverflow = derived.overflow;
     quantityZoneMismatch = derived.zoneMismatch;
+    quantityFrozen = derived.frozen ?? null;
   }
   const formula = request.view.projections.formulaRule;
   const bindings = validationBindingsFor(request, input);
@@ -5332,7 +5456,11 @@ async function prepareMutationOnClient(
         undefined,
         authorizeAggregate,
       );
-    refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
+    refuseDerivedOverflow(
+      quantityOverflow,
+      quantityZoneMismatch,
+      quantityFrozen,
+    );
     return {
       changes: createChanges(request.definition.inputContract, input),
       expectedRevision: null,
@@ -5514,7 +5642,7 @@ async function prepareMutationOnClient(
         input.patch,
       );
   }
-  refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
+  refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch, quantityFrozen);
   const changes =
     kind === 'updateRecordEffect'
       ? updateChanges(request.definition.inputContract, prior, input.patch)

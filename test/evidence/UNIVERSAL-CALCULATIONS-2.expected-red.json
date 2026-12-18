@@ -57,6 +57,23 @@
           "expected": "A total sums a derived value or a required stored decimal of its lines."
         }
       ]
+    },
+    {
+      "name": "issued-document-counts-as-posted",
+      "claim": "(d) An issued open item (every state but draft) counts as posted for the platform's never-recalculate rule; its stored amounts are not rewritten. Unit level: the runtime check reads this same rule.",
+      "file": "packages/canonical-model/src/posted-amounts.ts",
+      "original": "  return rule.draft !== undefined && state !== rule.draft;",
+      "replacement": "  return false;",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "(d) the platform reads each posted or issued document, and its lines, from the operation catalog",
+          "expected": "an issued open item would be recalculated"
+        }
+      ]
     }
   ]
 }

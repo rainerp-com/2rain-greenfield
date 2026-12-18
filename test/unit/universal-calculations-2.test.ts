@@ -23,6 +23,10 @@ import {
   classifyLinkDependents,
   linkSetMayBeEmitted,
 } from '../../packages/canonical-model/src/link-set-dependents.js';
+import {
+  isPostedState,
+  postedAmountRules,
+} from '../../packages/canonical-model/src/posted-amounts.js';
 import { OPERATION_READER_MAXIMUM } from '../../packages/canonical-model/src/reader-rungs.js';
 import {
   customizationTargets,
@@ -323,5 +327,80 @@ test('(b) a total over the records linking to this one: count and sum on the cli
   assert.equal(
     text,
     'if(count([Rental contract]) > 0, divide(sum([Rental contract].[Regular hours]), count([Rental contract]), 2), 0)',
+  );
+});
+
+// ----------------------------- (d) posted amounts are a platform rule
+
+test('(d) the platform reads each posted or issued document, and its lines, from the operation catalog', () => {
+  const catalog = [
+    {
+      operationId: 'x:operation.slip_post',
+      documentPosting: {
+        header: { entity: 'x:entity.slip' },
+        lines: { relation: 'x:relation.slip_line_parent' },
+        state: {
+          field: 'x:field.slip_state',
+          from: 'x:state.draft',
+          to: 'x:state.posted',
+        },
+      },
+    },
+    {
+      operationId: 'x:operation.invoice_issue',
+      openItem: {
+        entityId: 'x:entity.invoice',
+        stateFieldId: 'x:field.invoice_state',
+        states: {
+          draft: 'x:state.invoice_draft',
+          open: 'x:state.invoice_open',
+        },
+        lines: {
+          entityId: 'x:entity.invoice_line',
+          relationId: 'x:relation.invoice_line_parent',
+        },
+      },
+    },
+    { operationId: 'x:operation.other' },
+  ];
+  const [slip] = postedAmountRules(catalog, 'x:entity.slip').filter(
+    (rule) => rule.relationId === null,
+  );
+  assert.ok(slip, 'a posted document has no rule');
+  assert.equal(isPostedState(slip, 'x:state.posted'), true);
+  assert.equal(isPostedState(slip, 'x:state.draft'), false);
+  assert.equal(isPostedState(slip, null), false);
+  // A line follows its document through its link.
+  assert.ok(
+    postedAmountRules(catalog, 'x:entity.slip_line').some(
+      (rule) => rule.relationId === 'x:relation.slip_line_parent',
+    ),
+  );
+  const [invoice] = postedAmountRules(catalog, 'x:entity.invoice').filter(
+    (rule) => rule.relationId === null,
+  );
+  assert.equal(
+    isPostedState(invoice!, 'x:state.invoice_open'),
+    true,
+    'an issued open item would be recalculated',
+  );
+  assert.equal(isPostedState(invoice!, 'x:state.invoice_draft'), false);
+  assert.deepEqual(
+    postedAmountRules(catalog, 'x:entity.invoice_line').filter(
+      (rule) => rule.relationId === 'x:relation.invoice_line_parent',
+    ),
+    [
+      {
+        relationId: 'x:relation.invoice_line_parent',
+        stateFieldId: 'x:field.invoice_state',
+        draft: 'x:state.invoice_draft',
+      },
+    ],
+  );
+  assert.deepEqual(
+    postedAmountRules(catalog, 'x:entity.unrelated').filter(
+      (rule) => rule.relationId === null,
+    ),
+    [],
   );
 });
