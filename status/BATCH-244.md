@@ -1,11 +1,11 @@
 # BATCH-244 cloud integration status
 
-Updated: 2026-12-18 ~14:55 UTC (sandbox clock)
+Updated: 2026-12-18 ~15:10 UTC (sandbox clock)
 
 ## Branches
-- claude/batch-244 (origin): **e3cff703a7624950c406774449a85d34573058b9** (helper's 1c31414e1 + 6 fix commits below). Batch 243 NOT merged yet.
-- claude/batch-243 (watched): 71f535e13 -> 8e7590bac -> d5cff2c82 -> 91f9c241b. FIX-243 full CI #2 (d5cff2c8): all PG shards green, unit red (logic-block CPU window; fixed in 91f9c241). Preflight on 91f9c241 in progress; next full run pending. Not verified -> waiting.
-- local, NOT pushed: trial merge of d5cff2c82 resolved cleanly (shard 132, compile-perf-combined -> walkthroughs, root `test` aggregate gets 132); will be redone on the verified 243 head.
+- claude/batch-244 (origin): **e03337a4a3ce158bfd948d0803b81935ee234831** (helper's 1c31414e1 + 7 fix commits below). Batch 243 NOT merged yet.
+- claude/batch-243 (watched): 71f535e13 -> 8e7590bac -> d5cff2c82 -> 91f9c241b. FIX-243 full CI #3 (91f9c241, their last allowed) https://github.com/rainerp-com/2rain-greenfield/actions/runs/50320099019 IN PROGRESS. Waiting.
+- merge ready: 3f4993c00 = merge of 91f9c241b into e03337a4a, pushed ONLY to backup branch claude/batch-244-merge-wip (not to claude/batch-244). Shard 132 wired; compile-perf-combined -> walkthroughs; regen --after-merge: nothing to renumber; regen --check current; typecheck 0; eslint clean; test-reachability + hygiene + ci-tiers + ci-main-push + logic-block + ai-builder-parity 102/103 (1 = Docker).
 
 ## Scope
 - Seven lanes merged by the helper. RATED-SOURCES-1 (82c2775c1) NOT merged, per orchestrator correction (coverage walker OOM; COVERAGE-RECURSION-1 owns the fix). Checked: 82c2775c1 is not an ancestor of the head.
@@ -18,11 +18,17 @@ Updated: 2026-12-18 ~14:55 UTC (sandbox clock)
 4. 7493bd9da AI-COVERAGE.md lacked rows for JP-2's bookkeeping_income_statement / bookkeeping_balance_sheet queries -> ai-coverage-reachability red in unit core. Rows added like their siblings (get, discoverable). 4/4.
 5. e3cff703a combined-business-compose (batch 243's test) pins base->composed operations 176->463; batch 244's base adds 3 -> 179->466. Red in walkthroughs; 5/5 after.
 
+6. e03337a4a reversibility-census pins 176 operations / 33 none/outward; INTERCOMPANY-2's 3 capability operations take none/outward -> 179 / 36. 12/12.
+
+Environment note: the sandbox Node is 22.23.5; the repo pins 22.22.2. Three billing "byte for byte" digests (billing-booking-possession, billing-rules x2) and determinism's version check fail under 22.23.5, also on 71f535e13; under a downloaded Node 22.22.2 they pass. Later runs use 22.22.2.
+
 ## Runs
 - Hosted preflight 1c31414e1: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50308104829 — success
 - Hosted preflight 53eea2b80: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50311985648 — success
 - Hosted preflight 9e12e7a3b: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50313120392 — success
 - Hosted preflight 43007deed: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50313635283 — success
+- Hosted preflight e3cff703a: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50319556585 — success
+- Hosted preflight e03337a4a: dispatched
 - Full CI: not dispatched (waits for FIX-243 green + merge)
 
 ## Verified locally (cloud sandbox, 4 cores / 15 GB)
@@ -33,6 +39,8 @@ Updated: 2026-12-18 ~14:55 UTC (sandbox clock)
 - check-expected-red static: OK (3988 entries); --self-test OK (38 controls)
 
 - full unit core on the trial merge: 2404 ok, 1 red = fix 4 (766 s local). Walkthroughs (with compile-perf-combined moved in): 13 tests, 1 red = fix 5 (386 s local). New batch-244 core files add ~17 s; moving compile-perf-combined takes ~225 s out of core.
+
+- node suites on e03337a4a (Node 22.22.2): build ok, test:compiler 235/235, test:integration 453/453, test:agent ok, test:contracts ok; preflight language coverage: nothing to commit (check:language-coverage proper needs green suite evidence; CI runs it)
 
 ## Not verified
 - Full CI; anything with real Docker
