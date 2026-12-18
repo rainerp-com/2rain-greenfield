@@ -72,6 +72,7 @@ import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
+import { postingRuleSchemas } from './posting-rule-schema.js';
 import { documentGenerationSchemas } from './document-generation-schema.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
@@ -3471,6 +3472,8 @@ const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
 const documentMatches = documentMatchSchemas(CanonicalIdSchema);
 // X5-DOCGEN: one record raises another (declared generations).
 const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
+// POSTING-RULES-1: universal posting rules for owner-built documents.
+const postingRules = postingRuleSchemas(CanonicalIdSchema);
 
 const formulaRules = z
   .array(FormulaValidationRuleDefinitionSchema)
@@ -3935,6 +3938,7 @@ const v6NormalizedShape = {
   ...documentTaxes,
   ...documentMatches,
   ...documentGenerations,
+  ...postingRules,
   operationRoleNarrowings,
   staffRoles,
   queries: z.array(normalizedV6QueryDefinition),
@@ -4117,6 +4121,7 @@ const v6AuthoredShape = {
   ...documentTaxes,
   ...documentMatches,
   ...documentGenerations,
+  ...postingRules,
   operationRoleNarrowings,
   staffRoles,
   queries: z.array(authoredV6QueryDefinition),

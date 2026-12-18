@@ -644,6 +644,13 @@ function normalizeParsed(
             compareCodeUnits(left.operationId, right.operationId),
         ),
       }),
+    // POSTING-RULES-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.postingRules && {
+        postingRules: [...authored.postingRules].sort((left, right) =>
+          compareCodeUnits(left.ruleId, right.ruleId),
+        ),
+      }),
     ...(roleNarrowings && {
       operationRoleNarrowings: [...roleNarrowings].sort((left, right) => {
         const a = `${left.operationId}/${left.roleKey}`;

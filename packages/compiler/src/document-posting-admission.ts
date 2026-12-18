@@ -25,8 +25,14 @@ import {
 import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
 import {
   documentPostingDeclarationProblem,
+  type DocumentPostingContext,
   type DocumentPostingProblem,
 } from '../../canonical-model/src/document-posting.js';
+import {
+  POSTING_RULE_ADMISSION_PENDING,
+  postingRuleProblem,
+  postingRulesOf,
+} from '../../canonical-model/src/posting-rule.js';
 import {
   resolveLegalEntityFamily,
   resolveLegalEntityRelationSemantics,
@@ -413,7 +419,6 @@ export function documentPostingReleaseProblem(
     };
   if (!progressReferencesStored(revision, storage))
     return { operationId: revision.package.packageId, reason: 'dependencies' };
-  if (declared.length === 0 && !costObjects && !dimensions) return undefined;
   const entity = (id: string) =>
     revision.entities.find((e) => e.entityId === id);
   const owned = (id: string) => {
@@ -472,8 +477,7 @@ export function documentPostingReleaseProblem(
     };
   const storedRelation = (id: string) =>
     rows(storage, 'relations').find((r) => r.relationId === id);
-  const problem = documentPostingDeclarationProblem(revision, {
-    engines: DOCUMENT_POSTING_ENGINES,
+  const context: Omit<DocumentPostingContext, 'engines'> = {
     companyOwnedEntity: owned,
     targetFamily: (id) => {
       const target = entity(id);
@@ -521,6 +525,22 @@ export function documentPostingReleaseProblem(
         fk.targetColumns.includes('legal_entity_id')
       );
     },
+  };
+  // POSTING-RULES-1: a posting rule is proved at compile (balance, roles,
+  // stored amounts, company scope). The ledger does not admit rule postings
+  // yet, so a proved rule is still refused: no release may promise postings
+  // the runtime would silently not make (slice 2 lifts this one line).
+  const rule = postingRuleProblem(revision, context);
+  if (rule) return { operationId: rule.ruleId, reason: rule.reason };
+  if (postingRulesOf(revision).length > 0)
+    return {
+      operationId: postingRulesOf(revision)[0]!.ruleId,
+      reason: POSTING_RULE_ADMISSION_PENDING,
+    };
+  if (declared.length === 0 && !costObjects && !dimensions) return undefined;
+  const problem = documentPostingDeclarationProblem(revision, {
+    ...context,
+    engines: DOCUMENT_POSTING_ENGINES,
   });
   if (problem) return problem;
   const expected = documentStockDependencies(revision);
