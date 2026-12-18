@@ -3,7 +3,7 @@ import type { TestContext } from 'node:test';
 import {
   holdsFor,
   LEDGER_BOOKS_GRANT,
-  provisionStaffBookkeeper,
+  assertSeatedBookkeeper,
   staffStartBooks,
 } from './staff-books-start.js';
 import { randomUUID } from 'node:crypto';
@@ -118,23 +118,13 @@ export async function settleRefund(
   // only after its absence is shown to deny the refund's review.
   const grantApply = () => grant(ns + 'permission.' + application + '_create');
   const scope = [f.realm.tenantId, f.realm.environmentId, f.company];
-  // The fixture supplies only a temporary bookkeeping membership for setup.
-  // Authorize no cash payout through that role. Both source designs use the
-  // same company forms, with one explicit cash account.
+  // OWNER-SEAT-1: the install step seated the owner with the books grant;
+  // no fixture membership. Both source designs use the same company forms,
+  // with one explicit cash account.
   const principal = session.actor.principalId;
   const canConfigure = () =>
     holdsFor(f.pool, f.realm, principal, LEDGER_BOOKS_GRANT[0], f.company);
-  assert.equal(
-    await canConfigure(),
-    false,
-    'unexpected prior bookkeeping grant',
-  );
-  const setup = await provisionStaffBookkeeper(
-    f.pool,
-    f.realm,
-    principal,
-    f.company,
-  );
+  await assertSeatedBookkeeper(f.pool, f.realm, principal, f.company);
   const start = performance.now();
   const accounts = await staffStartBooks(
     f,
@@ -148,7 +138,7 @@ export async function settleRefund(
       { code: '1100', kind: 'receivable', label: 'Accounts receivable' },
     ],
     'form',
-  ).finally(() => setup.revoke());
+  );
   observation.diagnostic(
     JSON.stringify({
       creditType,
@@ -157,8 +147,8 @@ export async function settleRefund(
   );
   assert.equal(
     await canConfigure(),
-    false,
-    'retained bookkeeping authority after setup',
+    true,
+    'the owner seat lost the books grant during setup',
   );
   assert.ok(accounts.cash && accounts.undeposited_funds && accounts.receivable);
   assert.equal(new Set(Object.values(accounts)).size, 3);

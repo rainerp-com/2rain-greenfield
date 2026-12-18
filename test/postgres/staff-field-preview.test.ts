@@ -1,4 +1,5 @@
 // postgres-suite: postgres-composed-advancement
+import { ownerHolds } from '../helpers/staff-planning-session.js';
 import assert from 'node:assert/strict';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { issueFromStaffDocument } from '../helpers/staff-document-stock.js';
@@ -1371,19 +1372,7 @@ async function publishLinkedDocument(
   for (const id of grants) {
     const permission = permissions.find((p) => p.permissionId === id);
     assert.ok(permission, 'missing permission ' + id);
-    const inserted = await pool.query(
-      `INSERT INTO platform.current_policy_permission_grants
-           (tenant_id,environment_id,role_id,permission_id,resource_id)
-         SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
-         WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL`,
-      [
-        realm.tenantId,
-        realm.environmentId,
-        permission.permissionId,
-        permission.resourceId,
-      ],
-    );
-    assert.equal(inserted.rowCount, 1);
+    await ownerHolds(pool, realm, permission);
   }
   const recordId = await enterLinkedDocument(f, handle, itemId);
   const returnLink = (target: string) => {

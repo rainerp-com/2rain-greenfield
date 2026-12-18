@@ -120,14 +120,51 @@ export function planGrant(
   const grant = async (id: string) => {
     const permission = bindings.find((p) => p.permissionId === id);
     assert.ok(permission, 'missing plan grant ' + id);
-    const grant = await pool.query(
-      `INSERT INTO platform.current_policy_permission_grants
-       (tenant_id,environment_id,role_id,permission_id,resource_id)
-     SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
-      WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL`,
-      [tenantId, environmentId, id, permission.resourceId],
-    );
-    assert.equal(grant.rowCount, 1);
+    await ownerHolds(pool, { tenantId, environmentId }, permission);
   };
   return grant;
+}
+
+/**
+ * OWNER-SEAT-1: the verified design's permissions are already on the owner
+ * seat (re-synced at each verified activation). This makes `binding` held by
+ * the owner: a no-op when seated, it restores a row a test revoked, and it
+ * adds a row only for a permission the seat does not cover.
+ */
+export async function ownerHolds(
+  pool: BrowserStaffFixture['pool'],
+  realm: { tenantId: string; environmentId: string },
+  binding: { permissionId: string; resourceId: string },
+) {
+  await pool.query(
+    `INSERT INTO platform.current_policy_permission_grants
+       (tenant_id,environment_id,role_id,permission_id,resource_id)
+     SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
+      WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL
+     ON CONFLICT (tenant_id,environment_id,role_id,permission_id)
+     DO UPDATE SET revoked_at=NULL WHERE current_policy_permission_grants.revoked_at IS NOT NULL`,
+    [
+      realm.tenantId,
+      realm.environmentId,
+      binding.permissionId,
+      binding.resourceId,
+    ],
+  );
+  const held = await pool.query(
+    `SELECT FROM platform.current_policy_permission_grants g
+       JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+      WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner' AND r.revoked_at IS NULL
+        AND (g.permission_id,g.resource_id)=($3,$4) AND g.revoked_at IS NULL`,
+    [
+      realm.tenantId,
+      realm.environmentId,
+      binding.permissionId,
+      binding.resourceId,
+    ],
+  );
+  assert.equal(
+    held.rowCount,
+    1,
+    'the owner does not hold ' + binding.permissionId,
+  );
 }

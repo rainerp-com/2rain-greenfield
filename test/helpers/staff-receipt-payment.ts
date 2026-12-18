@@ -7,7 +7,7 @@ import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/s
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
 import {
-  provisionStaffBookkeeper,
+  assertSeatedBookkeeper,
   staffPutAccounts,
 } from './staff-books-start.js';
 import { planGrant, type planningSession } from './staff-planning-session.js';
@@ -421,9 +421,8 @@ export async function staffReceiptPayment(
   assert.deepEqual(await applications(false), []);
 
   // The owner creates the cash account with the published account put,
-  // under a temporary bookkeeping role scoped to this company and revoked
-  // straight after (disclosed fixture authority, provisionStaffBookkeeper).
-  const setup = await provisionStaffBookkeeper(
+  // under the books grant of the install seat (OWNER-SEAT-1; no fixture role).
+  await assertSeatedBookkeeper(
     pool,
     f.realm,
     session.actor.principalId,
@@ -436,7 +435,7 @@ export async function staffReceiptPayment(
     f.company,
     [{ code: '1000', kind: 'cash', label: 'Cash' }],
     'form',
-  ).finally(() => setup.revoke());
+  );
   assert.ok(cash.cash);
 
   const paid = await issue(paymentType, payment, 'payable', 'cash');

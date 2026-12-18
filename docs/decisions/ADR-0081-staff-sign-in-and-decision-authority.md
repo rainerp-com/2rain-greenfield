@@ -389,3 +389,32 @@ refusal as the actual application roles.
 3. Staff administration through delegated roles and company grants.
 4. Durable drafts and task recovery across restart and two serving instances.
 5. Contact enrollment and scoped upload, view and signing links after DOCS-1.
+
+## Amendment 2026-12-18 — the install step seats the owner (proposed, owner approval pending)
+
+**Status: proposed, owner approval pending (packet OWNER-SEAT-1). Nothing below is accepted
+until the owner approves the ruling; the packet merges only after that approval.**
+
+The attended installation step that provisions the first owner (above, "Provision the first
+tenant owner") also seats them, in the same transaction. "No operator" begins after it.
+
+- **Working permissions come from the seat, never from a self-assignment.** The owner holds every
+  active permission the company's currently verified published design declares, the three
+  runtime boundaries, and the engine grants those permissions' operations and read models need.
+  The seat is re-synced, add-only, whenever a newer design finishes verification. A revoked seat
+  row stays revoked. The refusal of self-assignment (0118 `staff_membership_authority`) and of
+  self-elevation (Staff administration, above) are unchanged.
+- **The licence to assign roles** (release approver eligibility, which a staff owner needs to
+  grant a company role) is recorded by the same install step, once. A second bootstrap, raced
+  or not, is still refused.
+- **The owner names a reviewer** with a fresh passkey decision of kind `reviewer`
+  (`appoint` or `remove`). The consume step writes the subject's eligibility. The owner can never
+  name themself, an automation principal or an AI employee. Approving one's own design stays
+  impossible (0092 maker check, release approval maker-checker).
+- **Published roles carry their engine grants.** The staff role catalog adds, for each selected
+  permission, the registered capability's engine grants (the SQL mirror of
+  `capabilityEngineGrants`), so an assigned bookkeeping role can start the books.
+
+Rejected: dropping the self-assign refusal; a reviewer flag on published roles (it would change
+the canonical language); granting at company creation. Everything stays inside one tenant and
+environment; an owner of one tenant holds no row or eligibility in another.

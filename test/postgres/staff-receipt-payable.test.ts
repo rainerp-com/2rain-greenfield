@@ -23,7 +23,7 @@ import { field } from '../helpers/staff-preview-client.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
 import {
-  provisionStaffBookkeeper,
+  assertSeatedBookkeeper,
   staffPutAccounts,
 } from '../helpers/staff-books-start.js';
 import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
@@ -1215,15 +1215,10 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         'a refused issue changed the ledger',
       );
       // Chart setup: only now, after the refusals above, the owner adds the
-      // company's payable account through the signed-in account put, under a
-      // temporary company-scoped bookkeeping role revoked straight after.
+      // company's payable account through the signed-in account put, under
+      // the books grant of the install seat (OWNER-SEAT-1; no fixture role).
       // Only the receipt journal exists so far, and no expense account.
-      const payableSetup = await provisionStaffBookkeeper(
-        pool,
-        f.realm,
-        actor.principalId,
-        f.company,
-      );
+      await assertSeatedBookkeeper(pool, f.realm, actor.principalId, f.company);
       const payableAccount = await staffPutAccounts(
         f,
         handle,
@@ -1231,7 +1226,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         f.company,
         [{ code: '2000', kind: 'payable', label: 'Payables' }],
         'form',
-      ).finally(() => payableSetup.revoke());
+      );
       assert.ok(payableAccount.payable);
       // The approval review: the matched split bill plans its receipt
       // clearing; the ineligible bills keep the stock expense refusal.

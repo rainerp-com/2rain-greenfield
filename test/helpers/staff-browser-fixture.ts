@@ -296,23 +296,43 @@ export async function withStaffBrowser<T>(
           name: 'Pilot owner',
           contact: 'attended channel',
         });
-        const policy = currentPolicyBindingsFromPermissions(
-          parseNormalizedApplicationPackageJson(
-            parseCompiledApplication(compiled).application
-              .normalizedDefinitionBytes,
-          ).permissions,
+        // OWNER-SEAT-1: the install step seated the owner with the verified
+        // design's permissions; no fixture grant. A test that needs the owner
+        // without some permission revokes that seat row (sync never revives it).
+        const seat = await pool.query<{ permission_id: string }>(
+          `SELECT g.permission_id FROM platform.current_policy_permission_grants g
+             JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+            WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+              AND g.revoked_at IS NULL`,
+          [tenantId, environmentId],
         );
-        for (const binding of [...CURRENT_POLICY_RUNTIME_BINDINGS, ...policy]) {
-          if (
-            options.initial?.excludePermissions?.includes(binding.permissionId)
-          )
-            continue;
-          await pool.query(
-            `INSERT INTO platform.current_policy_permission_grants
-        (tenant_id,environment_id,role_id,permission_id,resource_id) SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
-        WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' ON CONFLICT DO NOTHING`,
-            [tenantId, environmentId, binding.permissionId, binding.resourceId],
+        const seated = new Set(seat.rows.map((row) => row.permission_id));
+        for (const binding of [
+          ...CURRENT_POLICY_RUNTIME_BINDINGS,
+          ...currentPolicyBindingsFromPermissions(
+            parseNormalizedApplicationPackageJson(
+              parseCompiledApplication(compiled).application
+                .normalizedDefinitionBytes,
+            ).permissions.filter(
+              (permission) => permission.lifecycle === 'active',
+            ),
+          ),
+        ])
+          assert.ok(
+            seated.has(binding.permissionId),
+            'the install step did not seat the owner with ' +
+              binding.permissionId,
           );
+        for (const excluded of options.initial?.excludePermissions ?? []) {
+          const revoked = await pool.query(
+            `UPDATE platform.current_policy_permission_grants g SET revoked_at=clock_timestamp()
+               FROM platform.current_policy_roles r
+              WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+                AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+                AND g.permission_id=$3 AND g.revoked_at IS NULL`,
+            [tenantId, environmentId, excluded],
+          );
+          assert.equal(revoked.rowCount, 1, 'unseated ' + excluded);
         }
         const idPool = new pg.Pool({
           ...connection,
