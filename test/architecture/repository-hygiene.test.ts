@@ -61,6 +61,7 @@ const suiteDefinitions = [
       'test/unit/clearing-relief.test.ts',
       'test/unit/close-fixture-app.test.ts',
       'test/unit/commercial-amounts.test.ts',
+      'test/unit/compile-chain-work.test.ts',
       'test/unit/connector-secrets.test.ts',
       'test/unit/connector-transport.test.ts',
       'test/unit/contract-signing-http.test.ts',
