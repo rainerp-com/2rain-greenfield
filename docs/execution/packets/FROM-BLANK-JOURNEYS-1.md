@@ -1,6 +1,7 @@
 # FROM-BLANK-JOURNEYS-1 — Scoreboard: a purchase and a sale from a blank company, with each remaining operator or service step named
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Tier: test and helper files only. No production code, no migration, no grant added or widened. Shard wiring for 111 and 112 in `.github/workflows/ci.yml`, `package.json` and `scripts/run-matrix.sh` follows how shard 110 was added. The `.github` change needs the orchestrator's Critical read before it is queued (AGENTS §5).
 
 ## Claims
