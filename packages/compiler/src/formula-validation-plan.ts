@@ -242,6 +242,27 @@ export function compileLiteralFormulaRules(
       }
       lastRefusal = result;
     }
+    // BUILTIN-LINKS-2: an equality with a linked record's field (an order's
+    // customer equals its agreement's customer) has no single fixture with
+    // both a satisfying and a violating changed-field UPDATE: the linked
+    // record stays the same, so the field cannot change and still match.
+    // Only when every single fixture fails, the examples may each carry
+    // their own linked record, or none (an empty link reads as absent, which
+    // never refuses); the verifier arranges each example's own linked
+    // records, so every example is still executed exactly as proved.
+    if (!proved && fixtures.length > 0 && fixtures[0] !== undefined) {
+      const result = proveInvocations(
+        entityBindings,
+        creates,
+        updates,
+        rows,
+        [...fixtures, emptyLinks(fixtures[0])],
+      );
+      if (result.status === 'proved') {
+        witnesses.push(...result.witnesses);
+        proved = true;
+      }
+    }
     if (!proved)
       return (
         lastRefusal ?? {
@@ -265,12 +286,18 @@ export function compileLiteralFormulaRules(
   };
 }
 
+/** The same links, each empty. */
+function emptyLinks(fixture: ValidationRelatedValues): ValidationRelatedValues {
+  return Object.fromEntries(Object.keys(fixture).map((id) => [id, null]));
+}
+
 function proveInvocations(
   bindings: readonly BoundFormulaValidation[],
   creates: readonly string[],
   updates: readonly string[],
   rows: readonly ValidationWitness['values'][],
-  relatedValues?: ValidationRelatedValues,
+  relatedValues?:
+    ValidationRelatedValues | readonly ValidationRelatedValues[],
 ):
   | Extract<FormulaValidationPlan, { status: 'refused' }>
   | {
@@ -278,10 +305,16 @@ function proveInvocations(
       readonly witnesses: readonly ProvedWitnesses[];
     } {
   const witnesses: ProvedWitnesses[] = [];
-  const candidates = rows.map((values) => ({
-    values,
-    ...(relatedValues ? { relatedValues } : {}),
-  }));
+  const fixtureList: readonly (ValidationRelatedValues | undefined)[] =
+    Array.isArray(relatedValues)
+      ? (relatedValues as readonly ValidationRelatedValues[])
+      : [relatedValues as ValidationRelatedValues | undefined];
+  const candidates = fixtureList.flatMap((related) =>
+    rows.map((values) => ({
+      values,
+      ...(related ? { relatedValues: related } : {}),
+    })),
+  );
   let createFixture: ValidationWitness['values'] | undefined;
   for (const operationId of creates) {
     const proof = proveJointValidationWitnesses(

@@ -294,9 +294,17 @@ const STEPS: readonly Step[] = [
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise credit', source: ent('customer_return'),
       target: { kind: 'create', entity: fp('entity', 'customer_credit'), backLink: rel('customer_return_customer'), header: [] } }) },
   // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareDocumentGeneration in the drafter; this variant is not drafted (the drafter raises only from a listed company-owned record type).
-  { id: 'S10 drop ship: a sale order line raises a purchase order to the supplier', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to raise from.', keep: false,
-    build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise purchase order', source: SO,
-      target: { kind: 'create', entity: PO, backLink: rel('x'), header: [] } }) },
+  // BUILTIN-LINKS-2 closed: the built-in sale order is a Raise source (by shape); its lines are copied into the purchase order's own create, the supplier from a field the owner added.
+  { id: 'S10 drop ship: a sale order line raises a purchase order to the supplier', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
+    build: () => ({ kind: 'changeSet', patches: [
+      addField(SO, { label: 'Drop ship supplier', type: 'text' }),
+      { kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise purchase order', source: SO,
+        target: { kind: 'create', entity: PO,
+          header: [{ from: fld('sales_order_drop_ship_supplier'), to: fp('field', 'purchase_order_supplier_party_id') }, { from: fp('field', 'sales_order_currency'), to: fp('field', 'purchase_order_currency') }],
+          lines: { from: fp('relation', 'sales_order_line_order'), to: fp('relation', 'purchase_order_line_order'),
+            map: [{ from: fp('field', 'sales_order_line_item_id'), to: fp('field', 'purchase_order_line_item_id') }, { from: fp('field', 'sales_order_line_ordered_quantity'), to: fp('field', 'purchase_order_line_ordered_quantity') }] },
+          repeat: 'once' } },
+    ] }) },
   // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareDocumentGeneration in the drafter; this variant is not drafted (the drafter creates only a listed company-owned record type).
   { id: 'S11 special order: a custom Special order record raises a purchase order', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a link on Purchase order to Release, so the new record points back.', keep: false,
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise purchase order', source: ent('release'),

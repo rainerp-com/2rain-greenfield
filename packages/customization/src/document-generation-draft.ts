@@ -5,6 +5,7 @@ import {
   documentGenerationCopyProblem,
   documentGenerationCurrencyCopy,
   documentGenerationUnfilled,
+  builtInGenerationSource,
   generationTargetOf,
   normalizeApplicationPackage,
   VersionedNormalizedApplicationPackageSchema,
@@ -406,7 +407,12 @@ export function documentGenerationTargets(
   // itself is the way back); the binder then asks for a gate that excludes
   // the state a new record starts in, which the first trial below omits, so
   // the pair is tried with every state but that one.
-  for (const sourceId of headers)
+  // BUILTIN-LINKS-2: a built-in company document (the sales order) may be
+  // the source too, by the binder's own shape rule.
+  const builtInSources = [...entities.keys()].filter((entityId) =>
+    builtInGenerationSource(def, entityId),
+  );
+  for (const sourceId of [...headers, ...builtInSources])
     for (const entityId of [...headers, ...admitted.keys()]) {
       const admission = admitted.get(entityId);
       if (admission) {

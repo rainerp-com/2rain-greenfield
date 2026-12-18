@@ -44,6 +44,7 @@ const suiteDefinitions = [
       'test/unit/booking-slot-tracked.test.ts',
       'test/unit/booking-slot-ui-states.test.ts',
       'test/unit/booking-slot-ui.test.ts',
+      'test/unit/builtin-links-2.test.ts',
       'test/unit/builtin-links.test.ts',
       'test/unit/calculated-display.test.ts',
       'test/unit/calendar-recurrence.test.ts',

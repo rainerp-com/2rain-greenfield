@@ -11,6 +11,7 @@ import type {
 } from './document-generation-schema.js';
 import { canonicalize } from './canonicalize.js';
 import { TAX_CODE_PATTERN } from './document-tax.js';
+import { CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS } from './layout.js';
 import { bindOpenItems, isOpenItemIssue } from './open-item.js';
 
 /**
@@ -505,6 +506,47 @@ export function docgenLineNumberFieldId(lineEntityId: string): string {
  * The refusal, in a plain sentence, of one declared generation; null when it
  * binds.
  */
+/**
+ * BUILTIN-LINKS-2: a built-in header that may be the SOURCE of a Raise. By
+ * shape: a first-party type Customize already extends, not a line, read in
+ * exactly one company by its own get. The press reads it in its stored
+ * company exactly as it reads an owner record (the docgen executor), so the
+ * module's own definition is untouched. Today: the sales and purchase order.
+ */
+export function builtInGenerationSource(
+  def: VersionedNormalizedApplicationPackage,
+  entityId: string,
+): boolean {
+  if (def.languageVersion !== 'v6') return false;
+  if (/:entity\.custom_/u.test(entityId)) return false;
+  const v6 = def as Def;
+  const local = entityId.slice(entityId.indexOf(':entity.') + ':entity.'.length);
+  if (
+    !entityId.includes(':entity.') ||
+    !(CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS as readonly string[]).includes(
+      local,
+    )
+  )
+    return false;
+  const entity = v6.entities.find((e) => e.entityId === entityId);
+  if (!entity || !isActive(entity)) return false;
+  if (
+    v6.relations.some(
+      (r) =>
+        r.ownership === 'parentScopedChild' &&
+        r.sourceEntity.targetId === entityId &&
+        isActive(r),
+    )
+  )
+    return false;
+  const get = v6.queries.find(
+    (q) =>
+      q.queryId === entityId.replace(':entity.', ':query.') + '_get' &&
+      isActive(q),
+  ) as { legalEntityScope?: { cardinality?: string } } | undefined;
+  return get?.legalEntityScope?.cardinality === 'exactlyOne';
+}
+
 export function documentGenerationProblem(
   def: VersionedNormalizedApplicationPackage,
   decl: DocumentGenerationDeclaration,
@@ -533,8 +575,13 @@ export function documentGenerationProblem(
       return `Choose a company-owned record type you built as the ${role}.`;
     return { entityId, label: entity.label };
   };
-  const source = header(decl.sourceEntityId, 'record to raise from');
+  // BUILTIN-LINKS-2: a built-in company document may be the source (a sales
+  // order raising a purchase order); it raises, it never bills.
+  const builtInSource = builtInGenerationSource(def, decl.sourceEntityId);
+  const source = header(decl.sourceEntityId, 'record to raise from', builtInSource);
   if (typeof source === 'string') return source;
+  if (builtInSource && decl.target.kind === 'bill')
+    return `${source.label} cannot bill onto an invoice from a button; choose a record to create.`;
   if (decl.target.kind === 'bill') {
     const problem = billProblem(v6, decl, decl.target, source);
     return problem ?? operationProblem(def, decl, source);
