@@ -342,7 +342,11 @@ export function evaluateCondition<T>(
  * Thursday) that are weekdays (Monday-Friday) or weekend days. Zero when `to`
  * is not after `from`. Exact, constant time.
  */
-export function countDays(from: number, to: number, days: DayCountKind): number {
+export function countDays(
+  from: number,
+  to: number,
+  days: DayCountKind,
+): number {
   if (to <= from) return 0;
   const total = to - from;
   const weeks = Math.floor(total / 7);

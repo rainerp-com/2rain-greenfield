@@ -1140,9 +1140,7 @@ export function evaluateDerivedField(
       }
       case 'conditional': {
         const holds = evaluateCondition(term.when, evaluate);
-        return holds === null
-          ? null
-          : evaluate(holds ? term.then : term.else);
+        return holds === null ? null : evaluate(holds ? term.then : term.else);
       }
       case 'dayCount': {
         const from = temporal(term.from);
@@ -1630,20 +1628,44 @@ function calculationType(
         }
         return null;
       }
-      const left = typeOf(condition.left);
-      const right = typeOf(condition.right);
-      if (!left || !right) return '';
-      return comparisonRefusal(left, right);
+      const pair = adopted(condition.left, condition.right, typeOf);
+      if (!pair) return '';
+      return comparisonRefusal(pair[0], pair[1]);
     };
     const condition = check(term.when);
     if (condition !== null) return condition || null;
-    const then = typeOf(term.then);
-    const otherwise = typeOf(term.else);
-    return then && otherwise && unifiedType(then, otherwise, 'conditional');
+    const branches = adopted(term.then, term.else, typeOf);
+    return branches && unifiedType(branches[0], branches[1], 'conditional');
   }
-  const left = typeOf(term.left);
-  const right = typeOf(term.right);
-  return left && right && unifiedType(left, right, term.kind);
+  const pair = adopted(term.left, term.right, typeOf);
+  return pair && unifiedType(pair[0], pair[1], term.kind);
+}
+
+/**
+ * UNIVERSAL-CALCULATIONS-1: both sides' types, where a plain literal
+ * (`0`, `8`) facing money or a quantity is read in that side's currency and
+ * unit: `greatest(margin, 0)` is zero of the margin's currency, never a
+ * conversion. Two typed sides keep their own measures (and are refused when
+ * they differ).
+ */
+function adopted(
+  left: DerivedTerm,
+  right: DerivedTerm,
+  typeOf: (term: DerivedTerm) => DisplayDecimalType | null,
+): readonly [DisplayDecimalType, DisplayDecimalType] | null {
+  const a = typeOf(left);
+  const b = typeOf(right);
+  if (!a || !b) return null;
+  const measure = (type: DisplayDecimalType, from: DisplayDecimalType) => ({
+    ...type,
+    currency: from.currency,
+    unit: from.unit,
+  });
+  if (left.kind === 'decimalLiteral' && right.kind !== 'decimalLiteral')
+    return [measure(a, b), b];
+  if (right.kind === 'decimalLiteral' && left.kind !== 'decimalLiteral')
+    return [a, measure(b, a)];
+  return [a, b];
 }
 
 function arithmeticRefusal(

@@ -34,10 +34,7 @@ export const QUOTIENT_ROUNDINGS = ['halfAwayFromZero'] as const;
  *   value absent (three-valued, never a silent false).
  */
 export type CalculationRounding =
-  | 'halfEven'
-  | 'halfAwayFromZero'
-  | 'ceiling'
-  | 'floor';
+  'halfEven' | 'halfAwayFromZero' | 'ceiling' | 'floor';
 export const CALCULATION_ROUNDINGS = [
   'halfEven',
   'halfAwayFromZero',
@@ -583,28 +580,28 @@ export function lineTotalsSchemas(
         to: term,
       }),
       z.discriminatedUnion('kind', [
-      z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
-      z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
-      arithmetic(term),
-      z.strictObject({
-        kind: z.literal('duration'),
-        unit: z.enum(DATE_MATHS_UNITS),
-        from: term,
-        to: term,
-        scale: z.int().min(0).max(MAXIMUM_DURATION_SCALE),
-        rounding: z.enum(DURATION_ROUNDINGS),
-      }),
-      z.strictObject({
-        kind: z.literal('shift'),
-        unit: z.enum(DATE_MATHS_UNITS),
-        from: term,
-        amount: term,
-      }),
-      z.strictObject({
-        kind: z.literal('path'),
-        relationIds: z.tuple([canonicalId]),
-        fieldId: canonicalId,
-      }),
+        z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
+        z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
+        arithmetic(term),
+        z.strictObject({
+          kind: z.literal('duration'),
+          unit: z.enum(DATE_MATHS_UNITS),
+          from: term,
+          to: term,
+          scale: z.int().min(0).max(MAXIMUM_DURATION_SCALE),
+          rounding: z.enum(DURATION_ROUNDINGS),
+        }),
+        z.strictObject({
+          kind: z.literal('shift'),
+          unit: z.enum(DATE_MATHS_UNITS),
+          from: term,
+          amount: term,
+        }),
+        z.strictObject({
+          kind: z.literal('path'),
+          relationIds: z.tuple([canonicalId]),
+          fieldId: canonicalId,
+        }),
       ]),
     ]),
   ) as z.ZodType<DerivedTerm>;
