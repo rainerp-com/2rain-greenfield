@@ -10,6 +10,7 @@ import { readVerifiedServing } from '../../packages/postgres-provider/src/servin
 import type { VersionedNormalizedApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { itemFlowsOf } from '../../packages/canonical-model/src/item-flow.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import { operatorGrantsCustomizeAuthor } from './from-blank-debts.js';
 export async function planningSession(f: BrowserStaffFixture) {
   return beginPlanning(f, await ownerSession(f));
 }
@@ -53,7 +54,7 @@ export async function assertEnrolledAuthor(
 async function beginPlanning(f: BrowserStaffFixture, handle: string) {
   const { pool, review, realm } = f;
   assert.ok(review);
-  await grantPreview(f);
+  await operatorGrantsCustomizeAuthor(f.debts, () => grantPreview(f));
   const visit = transport(f, handle);
   const { builder } = previewPaths(f);
   const { tenantId, environmentId } = realm;
@@ -120,6 +121,10 @@ export function planGrant(
   const grant = async (id: string) => {
     const permission = bindings.find((p) => p.permissionId === id);
     assert.ok(permission, 'missing plan grant ' + id);
+    // The seat re-sync normally already holds it; only a missing row is an
+    // operator grant, and the journey's debt ledger records it as one.
+    if (!(await ownerSeated(pool, { tenantId, environmentId }, permission)))
+      f.debts?.record('operatorGrantsPublishedPermission');
     await ownerHolds(pool, { tenantId, environmentId }, permission);
   };
   return grant;
@@ -131,6 +136,26 @@ export function planGrant(
  * the owner: a no-op when seated, it restores a row a test revoked, and it
  * adds a row only for a permission the seat does not cover.
  */
+async function ownerSeated(
+  pool: BrowserStaffFixture['pool'],
+  realm: { tenantId: string; environmentId: string },
+  binding: { permissionId: string; resourceId: string },
+) {
+  const held = await pool.query(
+    `SELECT FROM platform.current_policy_permission_grants g
+       JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+      WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner' AND r.revoked_at IS NULL
+        AND (g.permission_id,g.resource_id)=($3,$4) AND g.revoked_at IS NULL`,
+    [
+      realm.tenantId,
+      realm.environmentId,
+      binding.permissionId,
+      binding.resourceId,
+    ],
+  );
+  return held.rowCount === 1;
+}
+
 export async function ownerHolds(
   pool: BrowserStaffFixture['pool'],
   realm: { tenantId: string; environmentId: string },
