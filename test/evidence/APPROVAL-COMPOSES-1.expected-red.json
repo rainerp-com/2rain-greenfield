@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "approval-composes-unapproved-take",
-      "claim": "An unapproved record cannot take stock: Take prepares a slip only while the record is in a declared take step, read under the record's row lock in the draft step's transaction, and the only way into the first take step is the approved move. The mutant skips the step check; the record still at Open gets a Ready slip.",
+      "claim": "An unapproved record cannot take stock: Take prepares a slip only while the record is in a declared take step, read under the record's row lock in the draft step's transaction, and the only way into the first take step is the approved move. The mutant skips the step check; the record still at Open gets a Ready slip. The slip it leaves also takes the stock the approved move would hold, and the later cases see that.",
       "file": "packages/postgres-provider/src/line-stock-draft.ts",
       "original": "  if (takeIn && !takeIn.states.includes(String(record.state)))\n",
       "replacement": "  if (takeIn && !takeIn.states.includes(String(record.state)) && Date.now() < 0)\n",
@@ -15,7 +15,22 @@
         {
           "file": "test/postgres/approval-composes.test.ts",
           "name": "an unapproved record cannot take stock, and its approved move neither moves nor holds without a decision",
-          "expected": "TBD"
+          "expected": "/LINE_STOCK_DRAFT_REFUSED: Parts can be taken from stock only at a later step/u\\. Input:\\n\\n'succeeded'"
+        },
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "with a decision the move holds once, and a replay of the same move holds nothing more",
+          "expected": "\\+ \\[\\]\\n- \\[\\n-   '6'"
+        },
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "after the approval Take prepares a slip; while it waits the record cannot leave the take steps",
+          "expected": "Parts slip JOB-1/1 is waiting\\. Take or discard it first\\."
+        },
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "a revoked approver's decision moves nothing and holds nothing",
+          "expected": "/LINE_STOCK_DRAFT_REFUSED/u\\. Input:\\n\\n'succeeded'"
         }
       ]
     },
@@ -32,7 +47,7 @@
         {
           "file": "test/postgres/approval-composes.test.ts",
           "name": "with a decision the move holds once, and a replay of the same move holds nothing more",
-          "expected": "TBD"
+          "expected": "\\+ 'MODULE_REVISION_CONFLICT: module record revision does not match expectedRevision'"
         }
       ]
     },
@@ -49,7 +64,7 @@
         {
           "file": "test/postgres/approval-composes.test.ts",
           "name": "a revoked approver's decision moves nothing and holds nothing",
-          "expected": "TBD"
+          "expected": "/\\^MODULE_MOVE_APPROVAL_REQUIRED/u\\. Input:\\n\\n'succeeded'"
         }
       ]
     },
@@ -66,7 +81,7 @@
         {
           "file": "test/postgres/approval-composes.test.ts",
           "name": "after the approval Take prepares a slip; while it waits the record cannot leave the take steps",
-          "expected": "TBD"
+          "expected": "before this move\\\\\\./u\\. Input:\\n\\n'succeeded'"
         }
       ]
     },
