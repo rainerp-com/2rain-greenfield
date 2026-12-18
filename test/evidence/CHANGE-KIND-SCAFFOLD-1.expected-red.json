@@ -15,22 +15,22 @@
         {
           "file": "test/unit/change-kind-descriptors.test.ts",
           "name": "addCalendarViewRevision: apply dispatches to the descriptor's own apply",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "\\{\"kind\":\"addCalendarViewRevision\""
         },
         {
           "file": "test/unit/change-kind-descriptors.test.ts",
           "name": "addCalendarResourceRowsRevision: apply dispatches to the descriptor's own apply",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "\\{\"kind\":\"addCalendarResourceRowsRevision\""
         },
         {
           "file": "test/unit/change-kind-descriptors.test.ts",
           "name": "addTimelineViewRevision: apply dispatches to the descriptor's own apply",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "\\{\"kind\":\"addTimelineViewRevision\""
         },
         {
           "file": "test/unit/change-kind-descriptors.test.ts",
           "name": "declareBookingSet: apply dispatches to the descriptor's own apply",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "\\{\"kind\":\"declareBookingSet\""
         }
       ]
     },
