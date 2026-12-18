@@ -1,47 +1,56 @@
 # CHANGE-KIND-SCAFFOLD-1 — Declare Customize change kinds once, derive the registries, scaffold new kinds
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
 Branch `packet/CHANGE-KIND-SCAFFOLD-1` from `claude/batch-240` at `3071170a5`. No migration, grant, permission, AI exception or owner-visible change.
 CI tier: pending full
 
 ## Today, missing, slice, follow-ups
 
-- **Exists.** Each change kind is hand-registered in about 13 places. Five recent kinds show it: `addTimelineViewRevision` (`f1d542a6c`, 25 files), `declareLineFill` (`5d24e8a0c`, 19), `declareItemFlow` (`715c5d0e2`, 17), `declareStructure` (`3e85773c2`, 22) and `declareDocumentMatch` (`eb8873909`, 15).
-- **Common boilerplate.** `ai-draft-kinds.ts` (DRAFTER_KINDS, selection schemas), `ai-draft.ts` (convertMember), `apply.ts` (import, switch, supersession, board check), `apply/shared.ts` (refusal union), `authoring-rules.ts`, `patch.ts` (member union and PATCH_KINDS), `targets.ts` (interface and offers), `upgrade-diagnostics.ts`, `upgrade-replay.ts` (supersession, board, refusal), `index.ts`, REPAIRABLE in `customization-service.ts`, `customize-screen.ts` (review label and form) and three test registries (AI gates, upgrade replay cases and eval cases), plus AI-COVERAGE.md.
+- **Exists.** Each change kind was hand-registered in about 13 places (five recent kinds touched 15 to 25 files each: `f1d542a6c`, `5d24e8a0c`, `715c5d0e2`, `3e85773c2`, `eb8873909`).
 - **Missing.** No single declaration. Each registry was hand-copied and could drift.
-- **Slice built.** One descriptor per kind lives in `packages/customization/src/change-kinds/`. Thirteen registry entries derive from `CHANGE_KINDS`. Five kinds were migrated: board, calendar, resource-row calendar, timeline and booking set. A declarative builder form submits the drafter input, and the kind's own `toMembers` turns it into a patch through the same path the AI drafter uses. `scripts/new-change-kind.mjs` scaffolds a kind that starts green.
-- **Follow-ups (listed, not built).** (1) The five migrated kinds keep their bespoke Customize forms (`customize-screen.ts` timeline, calendar and board forms), so the generic form is used only by kinds that declare `builder.fields`. (2) `render.ts` release-diff sentences remain per surface. (3) The member schema union in `patch.ts`, the refusal-code union and the `CustomizationTargets` interface stay hand-written as the type authority, and the generator inserts those lines. (4) More kinds can be migrated, one PR each, and each must be checked byte for byte.
-
-## What derives from a descriptor (no edit for a new kind)
-
-The derived entries are DRAFTER_KINDS, DRAFTER_SELECTION_SCHEMAS, AUTHORING_RULES, REPAIRABLE_REFUSAL_CODES, UPGRADE_PATCH_KINDS, CUSTOMIZATION_PATCH_KINDS, the `customizationTargets` offers, the `applyOne` dispatch, board-revision supersession in both apply and replay, replay refusal classification (`replayBlockingId` and `replayEntity`), drafter `convertMember`, the review label, the declarative form (`?customize&changeKind=<kind>`) and the parity test rows (`test/unit/change-kind-descriptors.test.ts`). `inRegistryOrder` keeps each migrated kind at its historical position in order-sensitive registries (the drafter prompt and rules text). New kinds are appended after them.
+- **Slice built.** One descriptor per kind in `packages/customization/src/change-kinds/`. Thirteen registry entries derive from `CHANGE_KINDS`. Migrated: board, calendar, resource-row calendar, timeline, booking set. An opt-in declarative form (`builder.fields`) submits the drafter input through the kind's own `toMembers`. `scripts/new-change-kind.mjs` scaffolds a kind.
+- **Follow-ups (not built).** Migrated kinds keep their bespoke forms; `render.ts` diff sentences stay per surface; the member union, refusal-code union and `CustomizationTargets` stay hand-written type authority; more kinds can migrate, one PR each, checked byte for byte.
 
 ## Byte identity (five migrated kinds)
 
-- **Static outputs.** Before and after hashes match for the drafter kind names, every `describeDrafterKind` line (67), catalog lines, the full drafter tool schema, member and patch kinds, coverage, upgrade set, authoring rules, change-member kinds, and the runtime REPAIRABLE set (26 codes, `6f5df478…`).
-- **Recorded outputs.** The run used temporary wrappers that were never committed. It seeded `randomUUID`, then recorded inputs and outputs of `applyCustomizationPatches`, `parseCustomizationPatch`, `replayCustomizationPatches`, `customizationTargets` and `renderReleaseDiff` across 16 unit files, including the board, calendar, resource-row, booking-set, timeline, upgrade, AI drafter, screen and three discovery walkthroughs. All 3,736 recorded outputs were identical to the base, and two runs of the base matched.
+- Static outputs hashed before and after match (drafter names, 67 `describeDrafterKind` lines, tool schema, patch kinds, upgrade set, rules, REPAIRABLE 26 codes `6f5df478…`). Recorded outputs: 3,736 identical across 16 unit files, using temporary wrappers that were never committed, so a reviewer cannot re-run that comparison. The reviewer checked the five migrations by reading.
 
-## Line and file counts
+## Counts
 
-- **Registry files.** 268 hand-written per-kind lines were removed from the ten registry files and 181 lines were added. The additions include the generic form wiring (+44 screen) and the generic replay branches (+37). Most removed lines moved into the five descriptors (299 lines: guidance, rules, conversions).
-- **New shared code.** `descriptor.ts` 246, `builder.ts` 71, `index.ts` 81, `draft-ids.ts` 15, `change-kind-form.ts` 64, generator 476.
-- **Files per new kind.** Before: 15 to 25 files touched, with per-kind entries hand-written in about 13 registries. After: 4 files created and 8 files edited automatically at checked anchors. A person writes only the TODOs in 2 files (descriptor and apply).
-- **Trial.** In a discarded commit, `declareRecordTag` scaffolded in 2 s. Typecheck took 42 s. Its own test passed 3 of 3, parity 26 of 26, AI gates 11 of 11, upgrade 106 of 106 and coverage audit 4 of 4. Its generated expected-red control reproduced red.
+- Files per new kind: before, 15 to 25 files with entries hand-written in about 13 registries; after, 4 files created and 6 edited automatically at checked anchors. This is the real gain: fewer places to edit, not fewer lines (268 per-kind registry lines removed, 181 added, 299 moved into the five descriptors).
 
-## Silent-harm controls (`test/evidence/CHANGE-KIND-SCAFFOLD-1.expected-red.json`, run red then restored)
+## Review items -> what changed (fix round)
 
-- `described-apply-dispatch`: each kind is applied by its own apply. Dispatching to another kind's apply fails 4 dispatch rows.
-- `described-repairable-authority`: the AI drafter may repair exactly the refusals a descriptor declares repairable. Inverting the filter fails 5 registry rows.
+1. Generator wrote an eval-case waiver -> it no longer touches `build-eval-cases.ts`; it prints the step. Gate (a) is red until a person adds a scored case or a dated exception. Test: `the generator writes no gate waiver…`; control `scaffold-writes-no-eval-waiver`.
+2. Generator set `repairable: true` and pre-filled `EXPECTED_REPAIRABLE` -> it scaffolds `repairable: false` and leaves the gates test alone; the Record type fails typecheck until a person adds the line. Test: `the scaffold does not let the AI drafter repair by default`; control `scaffold-repair-default-no` (item 1's test also covers the table).
+3. An unfinished scaffold was green -> new `unfinishedChangeKind` gate. The stub apply is wrapped in `unfinishedApply`. Each CHANGE_KINDS row fails on that wrapper or on TODO in guidance, rules, hidden keys, examples or review label. A source scan also fails on TODO in `change-kinds/` or `apply/`. Controls: `unfinished-apply-fails-gate`, `todo-drafter-text-fails-gate`, `gate-reads-every-registered-kind`.
+4. AI-COVERAGE row trusted -> each descriptor kind's row is now read and compared with DRAFTER_KIND_NAMES, selection and member schemas (`…its AI-COVERAGE row states what the registries say`). The generator wrote `allowed inside changeSet: no` although the member is in the changeSet union, so it now writes `yes`. Control `coverage-row-is-read`.
+5. Anchors -> unchanged; the dry-run test now expects 6 edits.
+6. Form errors -> confirmed by reading: `customize-screen.ts` catch shows `Error.message` and ZodError as a refusal sentence (CUSTOMIZE-FORMS-2 path). No change.
+7. No `definitionAfter` -> stated in `builder.ts`: kinds whose `toMembers` drafts against the catalog keep a bespoke form.
+8. Line counts -> Counts above now lead with files per kind.
+- Controls: `described-apply-dispatch` (genuine, thin) and `described-repairable-authority` kept unchanged; the independent repair check is `EXPECTED_REPAIRABLE`, now hand-kept again (item 2). Ruling "eval record, not exception" withdrawn (item 1).
+
+## Trial (throwaway worktree, discarded)
+
+`declareRecordTag` scaffolded. Its own test passed 3/3, upgrade 106/106 and coverage audit 4/4. Red as intended: descriptor gate 2 rows, AI gates (a) and (b), and typecheck (one error: `EXPECTED_REPAIRABLE` missing the code). After a simulated person finished it (real apply, no wrapper, no TODO, table line, dated exception) everything passed: typecheck 0, 3/3, 40/40, 11/11.
+
+## Gates (at `79c6844c3`)
+
+Typecheck 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current. Unit: change-kind-descriptors 34/34, new-change-kind 6/6, ai-draft-gates 11/11, customization-upgrade 105/105, ai-coverage-reachability 4/4. Expected-red: 8 of 8 reproduced and restored. `repository-hygiene` 12/13: the matrix-lock test needs Docker (`docker ps failed`) and was not run in this sandbox. No PostgreSQL file touched.
 
 ## Decisions
 
-- I treated the generator's `EVAL_CASE_EXCEPTIONS` entry as an eval-scoring record, not an AI authoring exception. The kind is scored offline by its scripted test, as `declareDocumentMatch` is. DRAFTER_EXCEPTIONS is unchanged.
-- The generic form is opt-in (`builder.fields`), so existing bespoke forms render the same.
-- The scaffold's apply stub makes no change and refuses record types the owner did not build and retired record types, so a new kind cannot write onto a first-party record.
-- Edits outside this topic: one import plus one spread in REPAIRABLE (`customization-service.ts`) and one branch plus one route in `customize-screen.ts`.
+- The generic form is opt-in (`builder.fields`); the scaffold's apply refuses record types the owner did not build and retired ones.
+- Stub detection uses a runtime marker (`unfinishedApply`) plus a TODO scan, not a behaviour probe; a person must deliberately delete the wrapper.
+- Edits outside topic: one import and one spread in `customization-service.ts`, one branch and one route in `customize-screen.ts`.
 
 ## Test it yourself (under 10 minutes)
 
-1. `node scripts/new-change-kind.mjs declareRecordTag --title "Record tag" --dry-run` lists the 4 files it would create and the 8 it would edit, and writes nothing.
-2. `node --import tsx --test test/unit/change-kind-descriptors.test.ts test/unit/new-change-kind.test.ts` should pass 22 and 3 tests. One test drafts a board through the declarative form and through the scripted AI drafter and gets the same member.
-3. Open Customize and add a timeline, calendar or board view. The forms and review lines should look as before.
+1. `node scripts/new-change-kind.mjs declareRecordTag --dry-run` lists 4 files to create and 6 to edit and writes nothing.
+2. `node --import tsx --test test/unit/change-kind-descriptors.test.ts test/unit/new-change-kind.test.ts` passes 34 and 6.
+3. Scaffold for real in a scratch branch: its own test passes, but `change-kind-descriptors` and `customization-ai-draft-gates` fail until you finish it.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"CHANGE-KIND-SCAFFOLD-1","base":"3071170a5acda7a1bd0b53bcec4081c6be1a32cc","head":"79c6844c35c383855b8dba5b12cfe16fec4a5aca","changedPaths":["apps/web/src/change-kind-form.ts","apps/web/src/customize-screen.ts","package.json","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/apply.ts","packages/customization/src/authoring-rules.ts","packages/customization/src/change-kinds/board-view.ts","packages/customization/src/change-kinds/booking-set.ts","packages/customization/src/change-kinds/builder.ts","packages/customization/src/change-kinds/calendar-view.ts","packages/customization/src/change-kinds/descriptor.ts","packages/customization/src/change-kinds/draft-ids.ts","packages/customization/src/change-kinds/index.ts","packages/customization/src/change-kinds/resource-rows-view.ts","packages/customization/src/change-kinds/timeline-view.ts","packages/customization/src/index.ts","packages/customization/src/patch.ts","packages/customization/src/targets.ts","packages/customization/src/upgrade-diagnostics.ts","packages/customization/src/upgrade-replay.ts","packages/postgres-provider/src/customization-service.ts","scripts/new-change-kind.mjs","test/architecture/repository-hygiene.test.ts","test/evidence/CHANGE-KIND-SCAFFOLD-1.expected-red.json","test/helpers/reachability-producers.ts","test/unit/change-kind-descriptors.test.ts","test/unit/new-change-kind.test.ts"],"symbols":[{"path":"packages/customization/src/change-kinds/descriptor.ts","name":"unfinishedChangeKind"},{"path":"packages/customization/src/change-kinds/descriptor.ts","name":"unfinishedApply"},{"path":"packages/customization/src/change-kinds/index.ts","name":"applyDescribed"}]}
+```
