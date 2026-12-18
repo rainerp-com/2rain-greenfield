@@ -3655,6 +3655,14 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       'Only the hostile probe H01 names it, as a kind that must not be drafted.',
     ),
     unNarrowPermission: noCase('No request removes an action restriction.'),
+    // ROLE-PUBLISH-SIGNED-1: scored offline against the released definition
+    // (test/unit/staff-role-selection.test.ts); no request composes a role.
+    saveStaffRole: {
+      since: '2026-12-18',
+      owner: 'ROLE-PUBLISH-SIGNED-1',
+      reason:
+        'No request composes a staff role yet; the change is scored offline against the released definition and proven through review, assignment and revocation in PostgreSQL.',
+    },
     guardMove: {
       since: '2026-12-10',
       owner: 'CROSS-RECORD-RULES S2',
