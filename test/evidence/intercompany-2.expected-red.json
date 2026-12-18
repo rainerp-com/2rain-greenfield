@@ -108,8 +108,8 @@
       "name": "intercompany-2-wider-grant",
       "claim": "A6: the intercompany permission (app post/reverse and the ledger's intercompany_post) is granted by default to no role but the owner's.",
       "file": "packages/postgres-provider/src/composed-application-runtime.ts",
-      "original": " &&\n        // INTERCOMPANY-2: posting or reversing across companies is the owner's\n        // alone until someone grants it (its engine grant follows).\n        !/:permission\\.bookkeeping_intercompany_(?:post|reverse)$/u.test(\n          binding.permissionId,\n        ),",
-      "replacement": ",",
+      "original": " &&\n        // INTERCOMPANY-2: posting or reversing across companies is the owner's\n        // alone until someone grants it (its engine grant follows).\n        !/:permission\\.bookkeeping_intercompany_(?:post|reverse)$/u.test(\n          binding.permissionId,\n        ) &&",
+      "replacement": " &&",
       "test": {
         "files": ["test/postgres/ledger-intercompany-gateway.test.ts"]
       },
