@@ -79,8 +79,8 @@
       "name": "released-header-not-recalculated",
       "claim": "A released record's header cannot be edited, so none of its formulas (or its lines' formulas reading it) is recalculated.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    requirePrecondition(definition.precondition, prior.values, 'prior');",
-      "replacement": "    void 0;",
+      "original": "  requirePrecondition(request.definition.precondition, prior.values, 'prior');\n  if (kind === 'restoreRecordEffect'",
+      "replacement": "  void 0;\n  if (kind === 'restoreRecordEffect'",
       "test": {
         "files": ["test/postgres/universal-calculations.test.ts"]
       },
@@ -96,8 +96,8 @@
       "name": "released-line-not-recalculated",
       "claim": "A released record's lines cannot be edited, so a line amount is never recalculated after release.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      requirePrecondition(guard.precondition, parent.values, 'parent');",
-      "replacement": "      void 0;",
+      "original": "    typeof state !== 'string' ||\n    !guard.stateIds.includes(state)\n  )",
+      "replacement": "    typeof state !== 'string' ||\n    false\n  )",
       "test": {
         "files": ["test/postgres/universal-calculations.test.ts"]
       },
