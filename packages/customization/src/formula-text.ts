@@ -32,7 +32,10 @@
  * evaluator (`evaluateDerivedField`), so the live sample result and the
  * stored value cannot drift apart.
  */
-import { evaluateDerivedField } from '../../canonical-model/src/line-totals.js';
+import {
+  evaluateDerivedField,
+  pathOperandKey,
+} from '../../canonical-model/src/line-totals.js';
 import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
 
 import { placeDerivedTerm } from './apply/derived-value.js';
@@ -745,6 +748,19 @@ export function formulaText(
 
 /** UNIVERSAL-CALCULATIONS-2 (b): the sample key of a total, by its label. */
 export const formulaSampleId = (label: string): string => `total:${label}`;
+
+/**
+ * UNIVERSAL-CALCULATIONS-2 fix (S1): the sample key of one picker entry, as
+ * the evaluator reads it: a total by its label, a value read through a link
+ * (the header or a linked record) by the link and the field, so two links
+ * to one record type get two sample boxes, each read by its own formula.
+ */
+export function formulaSampleKey(entry: FormulaField): string {
+  if (entry.total) return formulaSampleId(entry.label);
+  if (entry.relationId !== undefined)
+    return pathOperandKey(entry.relationId, entry.fieldId);
+  return entry.fieldId;
+}
 
 export type FormulaPreview =
   | { readonly status: 'value'; readonly value: string }

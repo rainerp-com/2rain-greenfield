@@ -1080,8 +1080,11 @@ export function evaluateDerivedField(
 ): DerivedOutcome {
   let overflow = false;
   let zoneMismatch = false;
-  const read = (fieldId: string): Exact | null | undefined => {
-    const raw = values[fieldId];
+  const read = (
+    key: string,
+    fieldId: string = key,
+  ): Exact | null | undefined => {
+    const raw = values[key];
     const value =
       raw === null || raw === undefined ? field.absentAs?.[fieldId] : raw;
     if (value === null || value === undefined) return null;
@@ -1122,10 +1125,16 @@ export function evaluateDerivedField(
       }
       case 'decimalLiteral':
         return exactOf(term.value);
-      // G16-LINKED-READS-S2: the header's value, read under the header lock
-      // into `values` by its own field ID (distinct from every line field).
+      // G16-LINKED-READS-S2: the header's value, read under the header lock.
+      // UNIVERSAL-CALCULATIONS-2 fix (S1): keyed by the LINK and the field
+      // (`pathOperandKey`), so two links to one record type, a link to the
+      // header's own type and a link to the record's own type each read
+      // their own record, never another link's value or the record's own.
       case 'path': {
-        const value = read(term.fieldId);
+        const value = read(
+          pathOperandKey(term.relationIds[0], term.fieldId),
+          term.fieldId,
+        );
         if (value === undefined)
           throw new TypeError(
             `derived operand ${term.fieldId} is not a decimal`,
@@ -1314,7 +1323,10 @@ export function derivedOperandsChanged(
   field: Pick<CompiledDerivedField, 'expression' | 'absentAs'>,
   changed: ReadonlySet<string>,
 ): boolean {
-  for (const id of termFields(field.expression))
+  // S1: a path is named by its link and field (`pathOperandKey`), so an edit
+  // of the record's own field never marks a linked read of the same field
+  // ID changed, nor the other way round.
+  for (const id of termOperandKeys(field.expression))
     if (changed.has(id)) return true;
   return Object.keys(field.absentAs ?? {}).some((id) => changed.has(id));
 }
@@ -1914,6 +1926,28 @@ function termFields(term: DerivedTerm, out = new Set<string>()): Set<string> {
   // figure) apply across the hop exactly as on the row.
   if (term.kind === 'field' || term.kind === 'path') out.add(term.fieldId);
   for (const child of termChildren(term)) termFields(child, out);
+  return out;
+}
+
+/**
+ * UNIVERSAL-CALCULATIONS-2 fix (S1): the key a value read through a link
+ * (a header or a linked record) is held under in a row's values: the link
+ * and the field together. No field ID contains a space, so it never equals
+ * a field ID of the row.
+ */
+export function pathOperandKey(relationId: string, fieldId: string): string {
+  return `${relationId} ${fieldId}`;
+}
+
+/** S1: the operand keys a derivation reads: a field by ID, a path by link. */
+export function termOperandKeys(
+  term: DerivedTerm,
+  out = new Set<string>(),
+): Set<string> {
+  if (term.kind === 'field') out.add(term.fieldId);
+  if (term.kind === 'path')
+    out.add(pathOperandKey(term.relationIds[0], term.fieldId));
+  for (const child of termChildren(term)) termOperandKeys(child, out);
   return out;
 }
 
@@ -2573,6 +2607,19 @@ export function bindLineTotals(
     written ??= directlyWrittenEntityIds(v6);
     if (written.has(entityId))
       return `A stored value cannot read a linked record when the server writes this record itself; show ${name} as a column instead.`;
+    // UNIVERSAL-CALCULATIONS-2 fix (L3): the link must stay as created. A
+    // link that already has a set-later operation (whichever was declared
+    // first) is refused here, so the stored value and the link never
+    // disagree; the dependents registry refuses the other order.
+    if (
+      v6.operations.some(
+        (operation) =>
+          operation.lifecycle === 'active' &&
+          operation.effect.kind === 'setRelationEffect' &&
+          operation.effect.relationId === relation.relationId,
+      )
+    )
+      return `${name} is read through a link that can be changed after the record is created; a stored value reads only a link fixed when the record is created.`;
     return exposureRefusal(entityId, target, source, linked);
   };
   const headerReadRefusal = (

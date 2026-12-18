@@ -7,7 +7,22 @@
  * controls (test/evidence/UNIVERSAL-CALCULATIONS-2.expected-red.json).
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { projectionPayload } from '../compiler/helpers.js';
+import {
+  compileOpenItems,
+  NOTE,
+  NOTE_LINES,
+  NOTE_LINES_PARENT,
+  NS,
+  openItemAuthored,
+  RECEIPT,
+} from '../helpers/open-item-fixture.js';
 
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
@@ -17,7 +32,9 @@ import {
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   bindLineTotals,
+  derivedOperandsChanged,
   evaluateDerivedChain,
+  pathOperandKey,
 } from '../../packages/canonical-model/src/line-totals.js';
 import {
   classifyLinkDependents,
@@ -30,6 +47,9 @@ import {
 import { OPERATION_READER_MAXIMUM } from '../../packages/canonical-model/src/reader-rungs.js';
 import {
   customizationTargets,
+  formulaSampleKey,
+  previewFormula,
+  type FormulaField,
   formulaText,
   parseFormula,
   renderReleaseDiff,
@@ -60,6 +80,14 @@ import {
   linkedAuthored,
   linkedPatched,
   linkFormulaMember,
+  j,
+  JOB_LINES,
+  JOB_PARENT,
+  jl,
+  multiLinkAuthored,
+  ORIGINAL,
+  PARENT_CLIENT,
+  SHIP_TO,
 } from '../helpers/universal-calculations-2-fixture.js';
 
 type Json = Record<string, unknown>;
@@ -111,8 +139,8 @@ test('(a) a formula reading a linked record takes rung 128 and binds; the chain 
   assert.ok(LINK_READ_OPERATION_READER <= OPERATION_READER_MAXIMUM);
   const values = evaluateDerivedChain([...bound.derived.get(CONTRACT)!], {
     [h('revenue')]: '1000.5',
-    [c('discount_percent')]: '10',
-    [c('rebate_rate')]: '0.0125',
+    [pathOperandKey(CLIENT_LINK, c('discount_percent'))]: '10',
+    [pathOperandKey(CLIENT_LINK, c('rebate_rate'))]: '0.0125',
   }).values;
   assert.equal(values[h('linked_discount')], '10');
   assert.equal(values[h('client_rebate')], '12.51');
@@ -332,75 +360,261 @@ test('(b) a total over the records linking to this one: count and sum on the cli
 
 // ----------------------------- (d) posted amounts are a platform rule
 
-test('(d) the platform reads each posted or issued document, and its lines, from the operation catalog', () => {
-  const catalog = [
-    {
-      operationId: 'x:operation.slip_post',
-      documentPosting: {
-        header: { entity: 'x:entity.slip' },
-        lines: { relation: 'x:relation.slip_line_parent' },
-        state: {
-          field: 'x:field.slip_state',
-          from: 'x:state.draft',
-          to: 'x:state.posted',
-        },
-      },
-    },
-    {
-      operationId: 'x:operation.invoice_issue',
-      openItem: {
-        entityId: 'x:entity.invoice',
-        stateFieldId: 'x:field.invoice_state',
-        states: {
-          draft: 'x:state.invoice_draft',
-          open: 'x:state.invoice_open',
-        },
-        lines: {
-          entityId: 'x:entity.invoice_line',
-          relationId: 'x:relation.invoice_line_parent',
-        },
-      },
-    },
-    { operationId: 'x:operation.other' },
-  ];
-  const [slip] = postedAmountRules(catalog, 'x:entity.slip').filter(
+test('(d) the platform reads each posted or issued document, and its lines, from the compiled operation catalog', () => {
+  // S2 (review): built from catalogs the compiler really emits, so a shape
+  // drift between the compiled bindings and the rule reds here.
+  const items = compiledCatalog(openItemAuthored({ posting: true }));
+  const note = postedAmountRules(items, NOTE).filter(
     (rule) => rule.relationId === null,
   );
-  assert.ok(slip, 'a posted document has no rule');
-  assert.equal(isPostedState(slip, 'x:state.posted'), true);
-  assert.equal(isPostedState(slip, 'x:state.draft'), false);
-  assert.equal(isPostedState(slip, null), false);
-  // A line follows its document through its link.
-  assert.ok(
-    postedAmountRules(catalog, 'x:entity.slip_line').some(
-      (rule) => rule.relationId === 'x:relation.slip_line_parent',
-    ),
-  );
-  const [invoice] = postedAmountRules(catalog, 'x:entity.invoice').filter(
-    (rule) => rule.relationId === null,
-  );
+  assert.equal(note.length, 1, 'an issued open item has no rule');
   assert.equal(
-    isPostedState(invoice!, 'x:state.invoice_open'),
+    isPostedState(note[0]!, `${NS}:state.custom_fee_note_open`),
     true,
     'an issued open item would be recalculated',
   );
-  assert.equal(isPostedState(invoice!, 'x:state.invoice_draft'), false);
+  for (const later of ['partially_settled', 'settled', 'void'])
+    assert.equal(
+      isPostedState(note[0]!, `${NS}:state.custom_fee_note_${later}`),
+      true,
+      `a ${later} open item would be recalculated`,
+    );
+  assert.equal(
+    isPostedState(note[0]!, `${NS}:state.custom_fee_note_draft`),
+    false,
+  );
+  assert.equal(isPostedState(note[0]!, null), false);
+  // Its lines follow it through their parent link.
   assert.deepEqual(
-    postedAmountRules(catalog, 'x:entity.invoice_line').filter(
-      (rule) => rule.relationId === 'x:relation.invoice_line_parent',
+    postedAmountRules(items, NOTE_LINES).filter(
+      (rule) => rule.relationId === NOTE_LINES_PARENT,
     ),
     [
       {
-        relationId: 'x:relation.invoice_line_parent',
-        stateFieldId: 'x:field.invoice_state',
-        draft: 'x:state.invoice_draft',
+        relationId: NOTE_LINES_PARENT,
+        stateFieldId: `${NS}:derived_state_field.machine.custom_fee_note`,
+        draft: `${NS}:state.custom_fee_note_draft`,
       },
     ],
   );
+  // The source of an application (a receipt, read only through apply's
+  // \`source\`) is covered too.
+  assert.ok(
+    postedAmountRules(items, RECEIPT).some((rule) => rule.relationId === null),
+    'an issued receipt has no rule',
+  );
+  // A document posting: the first-party posting document, posted in its
+  // terminal state; its lines follow it.
+  const documents = firstPartyCatalog();
+  const posting = documents.find(
+    (op) => (op as Json).documentPosting !== undefined,
+  ) as { documentPosting: Json } | undefined;
+  assert.ok(posting, 'the first-party release has no document posting');
+  const block = posting.documentPosting as {
+    header: { entity: string };
+    lines: { relation: string };
+    state: { field: string; from: string; to: string };
+  };
+  const [header] = postedAmountRules(documents, block.header.entity).filter(
+    (rule) => rule.relationId === null,
+  );
+  assert.ok(header, 'a posted document has no rule');
+  assert.equal(isPostedState(header, block.state.to), true);
+  assert.equal(isPostedState(header, block.state.from), false);
+  assert.ok(
+    postedAmountRules(documents, 'x:entity.any_line').some(
+      (rule) => rule.relationId === block.lines.relation,
+    ),
+  );
   assert.deepEqual(
-    postedAmountRules(catalog, 'x:entity.unrelated').filter(
+    postedAmountRules(items, 'x:entity.unrelated').filter(
       (rule) => rule.relationId === null,
     ),
     [],
+  );
+  // A binding in a shape the compiler does not emit is refused, never
+  // silently skipped.
+  assert.throws(() =>
+    postedAmountRules(
+      [{ openItem: { entityId: NOTE, states: { draft: 'x' } } }],
+      NOTE,
+    ),
+  );
+});
+
+function compiledCatalog(fixture: ReturnType<typeof openItemAuthored>) {
+  const compiled = compileOpenItems(fixture.authored, fixture.bindings);
+  assert.ok(compiled.status === 'compiled');
+  return parsePinnedOperationCatalog(
+    projectionPayload(compiled, PROJECTION_FAMILY_IDS.operationCatalog),
+  ) as readonly unknown[];
+}
+
+function firstPartyCatalog() {
+  const { application } = parseCompiledApplication(
+    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  );
+  return parsePinnedOperationCatalog(
+    projectionPayload(
+      application.compiled as never,
+      PROJECTION_FAMILY_IDS.operationCatalog,
+    ),
+  ) as readonly unknown[];
+}
+
+// ------------------------------------ S1 (review): a read is keyed by link
+
+const multi = (() => {
+  const result = bind(multiLinkAuthored());
+  assert.ok(result.status === 'bound', JSON.stringify(result));
+  return result.binding;
+})();
+const chainOf = (entity: string, values: Record<string, unknown>) =>
+  evaluateDerivedChain([...multi.derived.get(entity)!], values).values;
+
+test('S1: two links to one record type each read their own record (Client and Ship to)', () => {
+  const values = chainOf(CONTRACT, {
+    [h('revenue')]: '100',
+    [pathOperandKey(CLIENT_LINK, c('discount_percent'))]: '10',
+    [pathOperandKey(SHIP_TO, c('discount_percent'))]: '25',
+    [pathOperandKey(CLIENT_LINK, c('rebate_rate'))]: '0.01',
+  });
+  assert.equal(
+    values[h('linked_discount')],
+    '10',
+    "a formula read another link's record",
+  );
+  assert.equal(
+    values[h('ship_discount')],
+    '25',
+    "a formula read another link's record",
+  );
+});
+
+test("S1: a line's link to its header's own type reads that record, not its header", () => {
+  const values = chainOf(JOB_LINES, {
+    [jl('hours')]: '2',
+    [pathOperandKey(JOB_PARENT, j('rate'))]: '40',
+    [pathOperandKey(ORIGINAL, j('rate'))]: '55',
+  });
+  assert.equal(
+    values[jl('header_rate')],
+    '40',
+    "a formula read another link's record",
+  );
+  assert.equal(
+    values[jl('original_rate')],
+    '55',
+    "a formula read another link's record",
+  );
+});
+
+test("S1: a record's link to its own type reads the linked record, never the record's own field", () => {
+  const values = chainOf(CLIENT, {
+    [c('discount_percent')]: '10',
+    [pathOperandKey(PARENT_CLIENT, c('discount_percent'))]: '30',
+  });
+  assert.equal(
+    values[c('parent_discount')],
+    '30',
+    'a self-link read the record’s own field',
+  );
+  assert.equal(
+    values[c('own_share')],
+    '0.1',
+    'a self-link read overwrote the record’s own field',
+  );
+  // Editing the record's own field is not a change of the linked read, and
+  // a linked read's change is not a change of the record's own field.
+  const [parent, own] = [c('parent_discount'), c('own_share')].map((fieldId) =>
+    multi.derived.get(CLIENT)!.find((entry) => entry.fieldId === fieldId)!,
+  );
+  assert.equal(
+    derivedOperandsChanged(parent!, new Set([c('discount_percent')])),
+    false,
+    'an own-field edit marked the linked read changed',
+  );
+  assert.equal(
+    derivedOperandsChanged(
+      own!,
+      new Set([pathOperandKey(PARENT_CLIENT, c('discount_percent'))]),
+    ),
+    false,
+    'an own-field edit marked the linked read changed',
+  );
+  assert.equal(
+    derivedOperandsChanged(
+      parent!,
+      new Set([pathOperandKey(PARENT_CLIENT, c('discount_percent'))]),
+    ),
+    true,
+  );
+});
+
+test('S1: the editor samples two links to one record type in two boxes, each read by its own term', () => {
+  const picker: readonly FormulaField[] = [
+    ...HEADER_PICKER_2,
+    {
+      label: 'Discount percent',
+      fieldId: c('discount_percent'),
+      relationId: SHIP_TO,
+      link: 'Ship to',
+    },
+  ];
+  const parsed = parseFormula(
+    '[Ship to].[Discount percent] - [Client].[Discount percent]',
+    picker,
+  );
+  assert.ok(parsed.status === 'parsed', JSON.stringify(parsed));
+  const keys = picker
+    .filter((entry) => entry.link !== undefined)
+    .map(formulaSampleKey);
+  assert.equal(new Set(keys).size, keys.length, 'two links share a sample');
+  const samples = Object.fromEntries(
+    picker
+      .filter((entry) => entry.link !== undefined)
+      .map((entry) => [
+        formulaSampleKey(entry),
+        entry.relationId === SHIP_TO ? '25' : '10',
+      ]),
+  );
+  assert.deepEqual(
+    previewFormula(parsed.term, { precision: 18, scale: 2 }, samples),
+    { status: 'value', value: '15' },
+    'the preview read one link for both',
+  );
+});
+
+test('L3: a formula never reads a link that already has a set-later operation (either order)', () => {
+  const withSet = linkedAuthored();
+  const update = (withSet.operations as Json[]).find(
+    (operation) =>
+      operation.operationId ===
+      `${CONTRACT.replace(':entity.', ':operation.')}_update`,
+  ) as Json & { effect: Json };
+  assert.ok(update, 'the contract update operation');
+  const rest: Json = { ...update };
+  delete rest.precondition;
+  (withSet.operations as Json[]).push({
+    ...rest,
+    operationId: `${CONTRACT.replace(':entity.', ':operation.')}_set_client`,
+    label: 'Change client',
+    confirmation: 'humanRequired',
+    effect: {
+      entity: update.effect.entity,
+      kind: 'setRelationEffect',
+      relationId: CLIENT_LINK,
+      schemaVersion: update.effect.schemaVersion,
+    },
+  });
+  const result = bind(withSet);
+  assert.equal(
+    result.status,
+    'refused',
+    'a formula read a link that can be changed after create',
+  );
+  assert.match(
+    (result as { message: string }).message,
+    /read through a link that can be changed after the record is created/u,
   );
 });

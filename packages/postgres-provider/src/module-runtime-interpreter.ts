@@ -94,6 +94,7 @@ import {
   sameDerivedValue,
   sameStoredOperand,
   termHeaderReads,
+  pathOperandKey,
   type CompiledDerivedField,
   type CompiledDerivedTotal,
   type CompiledResolvedValue,
@@ -1694,10 +1695,8 @@ export class PostgresModuleRuntimeInterpreter
               scope.storage,
               line,
               request.create,
-              numbered,
-              undefined,
-              undefined,
               postedRulesFor(view, line.entityId),
+              numbered,
             );
             await lockTotalledParents(
               client,
@@ -1722,11 +1721,7 @@ export class PostgresModuleRuntimeInterpreter
               reads,
               this.#boundWriteInvariants(scope.storage),
             );
-            refuseDerivedOverflow(
-              derived.overflow,
-              derived.zoneMismatch,
-              derived.frozen ?? null,
-            );
+            refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
             await insertRecord(
               client,
               scope.storage,
@@ -2248,6 +2243,9 @@ export class PostgresModuleRuntimeInterpreter
                   currentStorage,
                   currentEntity,
                   request.definition,
+                  // UNIVERSAL-CALCULATIONS-2 fix (S3): the ordinary write path
+                  // carries the posted-document rules like every derive site.
+                  postedRulesFor(request.view, currentEntity.entityId),
                   await resolveStoredValues(
                     client,
                     currentStorage,
@@ -2447,6 +2445,7 @@ export class PostgresModuleRuntimeInterpreter
                       currentStorage,
                       line,
                       create,
+                      postedRulesFor(request.view, line.entityId),
                       await resolveStoredValues(
                         client,
                         currentStorage,
@@ -2457,9 +2456,6 @@ export class PostgresModuleRuntimeInterpreter
                         surfacePayload,
                         authorizeOverride,
                       ),
-                      undefined,
-                      undefined,
-                      postedRulesFor(request.view, line.entityId),
                     );
                     const derivedSeed = await prepareMutation(
                       client,
@@ -2477,7 +2473,6 @@ export class PostgresModuleRuntimeInterpreter
                     refuseDerivedOverflow(
                       derivedLine.overflow,
                       derivedLine.zoneMismatch,
-                      derivedLine.frozen ?? null,
                     );
                     await insertRecord(
                       client,
@@ -4463,6 +4458,11 @@ async function deriveStoredDecimals(
   definition:
     | RegisteredRecordOperationDefinition
     | RegisteredTransitionOperationDefinition,
+  /**
+   * UNIVERSAL-CALCULATIONS-2 (d): the posted-document rules of `entity`.
+   * Required (fix S3): no derive site can leave the platform rule out.
+   */
+  postedRules: readonly PostedAmountRule[],
   input: MutationInput,
   quantityPrior?: RawRecord | null,
   /**
@@ -4470,14 +4470,10 @@ async function deriveStoredDecimals(
    * value reading one of them is recomputed (the header's re-derive).
    */
   headerChanged: ReadonlySet<string> = new Set(),
-  /** UNIVERSAL-CALCULATIONS-2 (d): the posted-document rules of `entity`. */
-  postedRules: readonly PostedAmountRule[] = [],
 ): Promise<{
   readonly input: MutationInput;
   readonly overflow: string | null;
   readonly zoneMismatch: string | null;
-  /** UNIVERSAL-CALCULATIONS-2 (d): a posted amount this write would change. */
-  readonly frozen?: string | null;
 }> {
   const derived = definition.inputContract?.derivedFields;
   if (!derived?.length) return { input, overflow: null, zoneMismatch: null };
@@ -4517,7 +4513,6 @@ async function deriveStoredDecimals(
     prior,
     postedRules,
   );
-  let frozen: string | null = null;
   // X12: the pinned order is the evaluation order; each derived value reads
   // the values before it as this write leaves them, never their prior value.
   const values: Record<string, ImmutableJsonValue> = prior
@@ -4551,6 +4546,24 @@ async function deriveStoredDecimals(
     for (const [fieldId, value] of Object.entries(input.patch))
       if (!sameStoredOperand(prior.values[fieldId] ?? null, value))
         changed.add(fieldId);
+  // UNIVERSAL-CALCULATIONS-2 fix (L1, orchestrator ruling 2): the linked
+  // records a draft's formulas read are ONE snapshot per save. Every save of
+  // a draft re-reads every linked value and recomputes every formula that
+  // reads one, so no two formulas of the record hold different values of the
+  // same linked field; the stored values are the snapshot. Once the document
+  // is posted or issued it is never re-read (the snapshot is frozen with it).
+  if (prior && !posted)
+    for (const [relationId, fieldIds] of headerReads)
+      if (
+        storage.relations.some(
+          (relation) =>
+            relation.relationId === relationId &&
+            relation.sourceEntityId === entity.entityId &&
+            relation.ownership === 'reference',
+        )
+      )
+        for (const fieldId of fieldIds)
+          changed.add(pathOperandKey(relationId, fieldId));
   for (const field of derived) {
     if (!entity.columns.some((c) => c.canonicalFieldId === field.fieldId))
       throw failure(
@@ -4587,7 +4600,15 @@ async function deriveStoredDecimals(
         continue;
       changed.add(field.fieldId);
     }
-    if (posted) frozen ??= field.fieldId;
+    // UNIVERSAL-CALCULATIONS-2 fix (S4): refused at once, by name, before
+    // the write's own checks: the platform's rule answers, whatever guard
+    // an owner (or the compiler) also put on the write.
+    if (posted)
+      throw failure(
+        'MODULE_POSTED_AMOUNT_FROZEN',
+        "a posted or issued document's amounts are never recalculated",
+        field.fieldId,
+      );
     // N1 (X7 fix round): an absent derived value on a create is written as
     // an explicit NULL, never left to the column's SQL default (an absent
     // sale date must not store a default warranty end such as 1970-01-01).
@@ -4597,7 +4618,6 @@ async function deriveStoredDecimals(
     input: Object.freeze({ ...input, patch: Object.freeze(patch) }),
     overflow,
     zoneMismatch,
-    frozen,
   };
 }
 
@@ -4650,7 +4670,10 @@ async function documentIsPosted(
           'environment_id = north_star_internal.trusted_environment_id()',
           `${quoted(document.recordIdentity.column)} = $1`,
         ],
-        'LIMIT 1',
+        // S4 (review): read under the header lock (own row, then header),
+        // so a posting committing beside this write is waited for, never
+        // read as draft.
+        'LIMIT 1 FOR NO KEY UPDATE',
       ),
       [documentId],
     );
@@ -4669,23 +4692,30 @@ function postedRulesFor(
   view: SemanticOperationExecutionRequest['view'],
   entityId: string,
 ): readonly PostedAmountRule[] {
-  return postedAmountRules(
-    parsePinnedOperationCatalog(view.projections.operation.payload),
-    entityId,
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
   );
+  let byEntity = postedRulesByCatalog.get(catalog);
+  if (!byEntity) {
+    byEntity = new Map();
+    postedRulesByCatalog.set(catalog, byEntity);
+  }
+  let rules = byEntity.get(entityId);
+  if (!rules) {
+    rules = postedAmountRules(catalog, entityId);
+    byEntity.set(entityId, rules);
+  }
+  return rules;
 }
+const postedRulesByCatalog = new WeakMap<
+  object,
+  Map<string, readonly PostedAmountRule[]>
+>();
 
 function refuseDerivedOverflow(
   fieldId: string | null,
   zoneMismatch: string | null = null,
-  frozen: string | null = null,
 ): void {
-  if (frozen !== null)
-    throw failure(
-      'MODULE_POSTED_AMOUNT_FROZEN',
-      "a posted or issued document's amounts are never recalculated",
-      frozen,
-    );
   if (fieldId !== null)
     throw failure(
       'MODULE_DERIVED_VALUE_OVERFLOW',
@@ -4806,8 +4836,11 @@ async function readHeaderOperands(
     );
     if (!found.rows[0]) throw failure(notFound, notFoundMessage, relationId);
     const record = rawRecord(header, found.rows[0]);
+    // UNIVERSAL-CALCULATIONS-2 fix (S1): keyed by this link and the field,
+    // so two links to one record type (or a link to the record's own type)
+    // never read each other's value, nor overwrite the record's own field.
     for (const fieldId of fieldIds)
-      out[fieldId] = record.values[fieldId] ?? null;
+      out[pathOperandKey(relationId, fieldId)] = record.values[fieldId] ?? null;
   }
   return out;
 }
@@ -4925,7 +4958,11 @@ async function rederiveHeaderLines(
           lineUpdate,
           id,
           company,
-          changedFields,
+          new Set(
+            [...changedFields].map((fieldId) =>
+              pathOperandKey(dependent.relationId, fieldId),
+            ),
+          ),
           verifying,
           writeInvariants,
         )),
@@ -4975,7 +5012,11 @@ async function rederiveRestoredLine(
     lineUpdate,
     input.recordId,
     company,
-    new Set([...reads.values()].flatMap((ids) => [...ids])),
+    new Set(
+      [...reads].flatMap(([relationId, ids]) =>
+        [...ids].map((fieldId) => pathOperandKey(relationId, fieldId)),
+      ),
+    ),
     verifying,
     writeInvariants,
     false,
@@ -5050,10 +5091,10 @@ async function rederiveLine(
     storage,
     line,
     lineUpdate,
+    postedRulesFor(request.view, line.entityId),
     input,
     prior,
     headerChanged,
-    postedRulesFor(request.view, line.entityId),
   );
   if (!Object.keys(derived.input.patch).length) return [];
   const prepared = await prepare(
@@ -5066,11 +5107,7 @@ async function rederiveLine(
     new Set(),
     writeInvariants,
   );
-  refuseDerivedOverflow(
-    derived.overflow,
-    derived.zoneMismatch,
-    derived.frozen ?? null,
-  );
+  refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
   await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));
   return onHeader
     ? prepared.changes.map((change) =>
@@ -5325,7 +5362,6 @@ async function prepareMutationOnClient(
   const entries = request.definition.inputContract?.quantityEntries;
   let quantityOverflow: string | null = null;
   let quantityZoneMismatch: string | null = null;
-  let quantityFrozen: string | null = null;
   if (kind === 'restoreRecordEffect')
     await lockLifecycleRecord(client, entity, input.recordId);
   // PARTS-FROM-STOCK: while a slip of the record waits, its lines cannot be
@@ -5411,15 +5447,13 @@ async function prepareMutationOnClient(
       storage,
       entity,
       request.definition,
+      postedRulesFor(request.view, entity.entityId),
       { ...input, patch },
       lockedPrior,
-      undefined,
-      postedRulesFor(request.view, entity.entityId),
     );
     input = derived.input;
     quantityOverflow = derived.overflow;
     quantityZoneMismatch = derived.zoneMismatch;
-    quantityFrozen = derived.frozen ?? null;
   }
   const formula = request.view.projections.formulaRule;
   const bindings = validationBindingsFor(request, input);
@@ -5456,11 +5490,7 @@ async function prepareMutationOnClient(
         undefined,
         authorizeAggregate,
       );
-    refuseDerivedOverflow(
-      quantityOverflow,
-      quantityZoneMismatch,
-      quantityFrozen,
-    );
+    refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
     return {
       changes: createChanges(request.definition.inputContract, input),
       expectedRevision: null,
@@ -5642,7 +5672,7 @@ async function prepareMutationOnClient(
         input.patch,
       );
   }
-  refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch, quantityFrozen);
+  refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
   const changes =
     kind === 'updateRecordEffect'
       ? updateChanges(request.definition.inputContract, prior, input.patch)

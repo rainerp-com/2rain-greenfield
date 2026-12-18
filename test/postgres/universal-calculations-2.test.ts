@@ -23,7 +23,13 @@ import {
   h,
   l,
   LINES,
-  linkedAuthored,
+  j,
+  jl,
+  JOB_PARENT,
+  multiLinkAuthored,
+  ORIGINAL,
+  PARENT_CLIENT,
+  SHIP_TO,
   PARENT,
 } from '../helpers/universal-calculations-2-fixture.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
@@ -41,7 +47,8 @@ test(
       'universal-calculations-2',
       async ({ connection }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
-        const authored = linkedAuthored();
+        // S1 (review): the package also holds the link-collision cases.
+        const authored = multiLinkAuthored();
         const runtime = await startRuntime(
           databaseUrl,
           'universal-calculations-2',
@@ -289,7 +296,131 @@ test(
               );
               const after = await stored('custom_rental_contract', contractId);
               assert.equal(after[h('client_rebate')], '10'); // 500 x 0.02
-              assert.equal(after[h('linked_discount')], '10');
+              // L1 / orchestrator ruling 2: one snapshot per save. The copy
+              // of the discount is re-read in the same save as the rebate,
+              // so the record never holds two values of the client's numbers.
+              assert.equal(
+                after[h('linked_discount')],
+                '20',
+                'two formulas of one save read two different snapshots',
+              );
+            },
+          );
+
+          await t.test(
+            'S1: two links to one record type each store their own record (Client and Ship to)',
+            async () => {
+              const billTo = await client({ [c('discount_percent')]: '7' });
+              const shipTo = await client({ [c('discount_percent')]: '31' });
+              const created = await world.invoke(
+                'custom_rental_contract_create',
+                {
+                  recordId: randomUUID(),
+                  legalEntityId: COMPANY,
+                  values: {
+                    [h('name')]: 'Two clients',
+                    [h('currency')]: 'USD',
+                    [h('revenue')]: '100',
+                  },
+                  relations: { [CLIENT_LINK]: billTo, [SHIP_TO]: shipTo },
+                },
+              );
+              assert.equal(
+                created.outcome,
+                'succeeded',
+                JSON.stringify(created),
+              );
+              const head = await stored(
+                'custom_rental_contract',
+                created.readBack!.recordId,
+              );
+              assert.equal(
+                head[h('linked_discount')],
+                '7',
+                "a formula stored another link's record",
+              );
+              assert.equal(
+                head[h('ship_discount')],
+                '31',
+                "a formula stored another link's record",
+              );
+            },
+          );
+
+          await t.test(
+            "S1: a record's link to its own type stores the linked record, never its own field",
+            async () => {
+              const parent = await client({ [c('discount_percent')]: '30' });
+              const created = await world.invoke('custom_client_create', {
+                recordId: randomUUID(),
+                legalEntityId: COMPANY,
+                values: {
+                  [c('name')]: 'Child',
+                  [c('discount_percent')]: '10',
+                },
+                relations: { [PARENT_CLIENT]: parent },
+              });
+              assert.equal(
+                created.outcome,
+                'succeeded',
+                JSON.stringify(created),
+              );
+              const child = await stored(
+                'custom_client',
+                created.readBack!.recordId,
+              );
+              assert.equal(
+                child[c('parent_discount')],
+                '30',
+                "a formula stored another link's record",
+              );
+              assert.equal(child[c('own_share')], '0.1');
+            },
+          );
+
+          await t.test(
+            "S1: a line's link to its header's type stores that record, not its header",
+            async () => {
+              const job = async (rate: string) => {
+                const result = await world.invoke('custom_job_create', {
+                  recordId: randomUUID(),
+                  legalEntityId: COMPANY,
+                  values: { [j('name')]: 'Job', [j('rate')]: rate },
+                });
+                assert.equal(
+                  result.outcome,
+                  'succeeded',
+                  JSON.stringify(result),
+                );
+                return result.readBack!.recordId;
+              };
+              const header = await job('40');
+              const original = await job('55');
+              const line = await world.invoke('custom_job_lines_create', {
+                recordId: randomUUID(),
+                legalEntityId: COMPANY,
+                values: {
+                  [jl('line_number')]: '1',
+                  [jl('task')]: 'Fit',
+                  [jl('hours')]: '2',
+                },
+                relations: { [JOB_PARENT]: header, [ORIGINAL]: original },
+              });
+              assert.equal(line.outcome, 'succeeded', JSON.stringify(line));
+              const values = await stored(
+                'custom_job_lines',
+                line.readBack!.recordId,
+              );
+              assert.equal(
+                values[jl('header_rate')],
+                '40',
+                "a formula stored another link's record",
+              );
+              assert.equal(
+                values[jl('original_rate')],
+                '55',
+                "a formula stored another link's record",
+              );
             },
           );
           void CONTRACT;

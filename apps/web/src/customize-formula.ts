@@ -8,6 +8,7 @@
  */
 import {
   formulaSampleId,
+  formulaSampleKey,
   formulaText,
   parseFormula,
   previewFormula,
@@ -141,11 +142,7 @@ export function formulaForm(
   });
   const samples = picker
     .filter(({ collection }) => collection === undefined)
-    .map(({ fieldId, total, label, ...rest }) => ({
-      ...rest,
-      label,
-      fieldId: total ? formulaSampleId(label) : fieldId,
-    }))
+    .map((entry) => ({ ...entry, fieldId: formulaSampleKey(entry) }))
     .map(
       ({ fieldId, label, relationId, link, date }) =>
         `<label>${escapeHtml(link !== undefined ? `${link} ${label}` : relationId ? `Header ${label}` : label)} <input name="${escapeHtml(`sample:${fieldId}`)}" value="${escapeHtml(input[`sample:${fieldId}`] ?? '')}" maxlength="40" inputmode="${date ? 'text' : 'decimal'}" placeholder="${date ? 'YYYY-MM-DD' : 'number'}"></label>`,
@@ -207,9 +204,7 @@ export function formulaSubmission(
     );
   const samples = Object.fromEntries(
     [
-      ...picker.map(({ fieldId, total, label }) =>
-        total ? formulaSampleId(label) : fieldId,
-      ),
+      ...picker.map(formulaSampleKey),
       ...aggregates.map(({ label }) => formulaSampleId(label)),
     ].flatMap((fieldId) => {
       const value = (submission[`sample:${fieldId}`] ?? '').trim();
