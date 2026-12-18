@@ -498,6 +498,10 @@ const carriedFeeNotes = openItemAuthored({ posting: true, carryIn: true })
   .authored as Base;
 // POSTING-RULES-1: owner-built deposits, and the same with deposits retired.
 const deposits = postingRuleFixture.postingRuleCustomized().authored as Base;
+// A destination whose deposits already carry the forfeiture rule.
+const postedDeposits = postingRuleFixture.postingRuleCustomized([
+  postingRuleFixture.forfeitMember,
+]).authored as Base;
 const retiredDeposits = structuredClone(deposits);
 declaration(
   retiredDeposits,
@@ -1315,6 +1319,19 @@ const cases = {
     conflict: retiredDeposits,
     change: postingRuleFixture.forfeitMember,
     code: 'RETIRED_TARGET',
+    subject: postingRuleFixture.DEPOSIT,
+  },
+  // POSTING-RULES-1: ending a rule replays onto a destination with the rule;
+  // one without a rule in force names the type.
+  endPostingRule: {
+    source: postedDeposits,
+    conflict: deposits,
+    change: {
+      kind: 'endPostingRule',
+      schemaVersion: 'v6',
+      entity: postingRuleFixture.DEPOSIT,
+    },
+    code: 'INCOMPATIBLE_TYPE',
     subject: postingRuleFixture.DEPOSIT,
   },
   // OO-2a: the carry-in replays onto posted fee notes; a destination that

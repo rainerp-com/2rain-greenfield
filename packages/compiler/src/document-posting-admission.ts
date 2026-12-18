@@ -28,7 +28,10 @@ import {
   type DocumentPostingContext,
   type DocumentPostingProblem,
 } from '../../canonical-model/src/document-posting.js';
-import { postingRuleProblem } from '../../canonical-model/src/posting-rule.js';
+import {
+  postingRuleCatalog,
+  postingRuleProblem,
+} from '../../canonical-model/src/posting-rule.js';
 import {
   resolveLegalEntityFamily,
   resolveLegalEntityRelationSemantics,
@@ -413,6 +416,17 @@ export function documentPostingReleaseProblem(
       operationId: revision.package.packageId,
       reason: 'dimensionCatalog',
     };
+  // POSTING-RULES-1: the kernel posts exactly the rules the definition
+  // declares; a catalog that differs (or carries rules the definition does
+  // not) is refused.
+  if (
+    canonicalize(postingRuleCatalog(revision) ?? null) !==
+    canonicalize((record(queries) && queries.postingRules) || null)
+  )
+    return {
+      operationId: revision.package.packageId,
+      reason: 'postingRuleCatalog',
+    };
   if (!progressReferencesStored(revision, storage))
     return { operationId: revision.package.packageId, reason: 'dependencies' };
   const entity = (id: string) =>
@@ -523,8 +537,8 @@ export function documentPostingReleaseProblem(
     },
   };
   // POSTING-RULES-1: a posting rule is proved at compile (balance, roles,
-  // stored amounts, company scope); it binds nothing into a release yet (the
-  // kernel admission is slice 2).
+  // stored amounts, named steps, company scope); the posting kernel reads its
+  // catalog (compared above) on the named step (migration 0184).
   const rule = postingRuleProblem(revision, context);
   if (rule) return { operationId: rule.ruleId, reason: rule.reason };
   if (declared.length === 0 && !costObjects && !dimensions) return undefined;

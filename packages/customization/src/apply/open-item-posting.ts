@@ -230,9 +230,6 @@ export function declareOpenItemPosting(
       (op) =>
         ((op.documentPosting as Json | undefined)?.header as Json | undefined)
           ?.entity === entity,
-    ) ||
-    ((authored.postingRules ?? []) as Json[]).some(
-      (r) => r.sourceTypeId === entity,
     )
   )
     return reject('This type already declares a posting.');

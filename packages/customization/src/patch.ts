@@ -374,23 +374,32 @@ export const AddPostingRuleSchema = z.strictObject({
   lineRelation: canonicalId
     .optional()
     .describe('Its line table relation, when a leg reads lines.'),
-  postedStates: z
-    .array(canonicalId)
-    .min(1)
-    .max(16)
+  postStep: canonicalId.describe(
+    'The transition ID of the named step that posts the legs.',
+  ),
+  reverseStep: canonicalId
+    .optional()
     .describe(
-      'Lifecycle state IDs of the type that its named step reaches: while the record is in one, the books hold the legs; leaving them posts the exact mirror.',
+      'The transition ID of the named step that posts the exact mirror of what the rule posted.',
     ),
   dateField: canonicalId.describe(
     'A required date field: the accounting date.',
   ),
   currencyField: canonicalId.describe('A required currency field of the type.'),
-  partyRelation: canonicalId
+  replace: z
+    .literal(true)
     .optional()
     .describe(
-      'A required link to the customer or supplier; needed by an openItem leg.',
+      'Replace the type\'s existing rule (a new version of the same rule).',
     ),
   legs: z.array(postingRuleLegSchema(canonicalId)).min(2).max(32),
+});
+// POSTING-RULES-1: end a type's posting rule through the same approval path.
+// Its post step stops posting; its reverse step still mirrors what it posted.
+export const EndPostingRuleSchema = z.strictObject({
+  kind: z.literal('endPostingRule'),
+  schemaVersion: z.literal('v6'),
+  entity: canonicalId.describe('The record type whose posting rule ends.'),
 });
 export const DeclareDocumentTaxSchema = z.strictObject({
   kind: z.literal('declareDocumentTax'),
@@ -556,6 +565,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   DeclareDocumentTaxSchema,
   DeclareDocumentMatchSchema,
   AddPostingRuleSchema,
+  EndPostingRuleSchema,
   OpenItemPostingChoiceSchema.extend({
     // Available to structured authoring only. The assistant's role chooser
     // has no catalogue of eligible receipt lines.
@@ -784,6 +794,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareJournalCostObject',
   'declareOpenItemPosting',
   'addPostingRule',
+  'endPostingRule',
   'arrangeLayout',
   'addLayoutRevision',
   'addMapViewRevision',

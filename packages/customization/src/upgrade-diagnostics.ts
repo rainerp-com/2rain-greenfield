@@ -40,6 +40,7 @@ export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'declareJournalCostObject',
   'declareOpenItemPosting',
   'addPostingRule',
+  'endPostingRule',
   'declareResourceBlock',
   'declareResourceEligibility',
   'declareBookingClass',

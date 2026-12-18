@@ -375,6 +375,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.postingRuleTargets?.length
+      ? [
+          'Record types a posting rule may post (addPostingRule, endPostingRule), with the IDs it may name:',
+          ...targets.postingRuleTargets.map((target) => JSON.stringify(target)),
+        ]
+      : []),
     ...(targets.documentTaxTargets?.length
       ? [
           'Taxable document types (declareDocumentTax):',

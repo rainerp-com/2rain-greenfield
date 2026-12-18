@@ -2,10 +2,12 @@
  * POSTING-RULES-1: two owner-built document shapes no posting engine covers,
  * built only with Customize patches over the composed application.
  *
- * - A customer deposit that can be forfeited: while Forfeited, the books hold
- *   Dr customer deposits (the customer's open item) / Cr other income.
- * - An internal cost transfer with lines: while Approved, each line moves its
- *   amount to expense, and the header credits the sum out of prepaid expense.
+ * - A deposit that can be forfeited: its "Forfeit" step posts Dr other
+ *   current liability (deposits held) / Cr other income for the kept amount;
+ *   its "Restore" step posts the exact mirror.
+ * - An internal cost transfer with lines: its "Approve" step moves each line's
+ *   amount to expense and credits their sum out of prepaid expense; its
+ *   "Cancel" step posts the exact mirror.
  *
  * Deposits and cost transfers are a test case only: nothing here is code
  * under packages/.
@@ -21,6 +23,7 @@ const entity = (local: string) => `${NS}:entity.custom_${local}`;
 const field = (local: string) => `${NS}:field.custom_${local}`;
 const relation = (local: string) => `${NS}:relation.custom_${local}`;
 export const state = (local: string) => `${NS}:state.custom_${local}`;
+export const step = (local: string) => `${NS}:transition.custom_${local}`;
 export const role = (name: string) => `northstar.ledger:role.${name}`;
 
 export const CUSTOMER = entity('client');
@@ -67,6 +70,9 @@ export const basePatches = [
       { label: 'Forfeit', from: 'Held', to: 'Forfeited' },
       { label: 'Return', from: 'Held', to: 'Returned' },
       { label: 'Restore', from: 'Forfeited', to: 'Held' },
+      // A step back that is not the rule's reverse step: taking "Forfeit"
+      // again replays (same content) or refuses (changed content).
+      { label: 'Recheck', from: 'Forfeited', to: 'Held' },
     ],
   },
   {
@@ -135,18 +141,17 @@ export const forfeitMember = {
   kind: 'addPostingRule',
   schemaVersion: 'v6',
   entity: DEPOSIT,
-  postedStates: [state('deposit_forfeited')],
+  postStep: step('deposit_forfeit'),
+  reverseStep: step('deposit_restore'),
   dateField: deposit('received_on'),
   currencyField: deposit('currency'),
-  partyRelation: DEPOSIT_CLIENT,
   legs: [
     {
       legId: 'kept_from_deposit',
       side: 'debit',
-      roleId: role('customer_deposits'),
+      roleId: role('other_current_liability'),
       scope: 'header',
       amount: { kind: 'field', fieldId: deposit('kept') },
-      openItem: true,
     },
     {
       legId: 'forfeit_income',
@@ -164,7 +169,8 @@ export const transferMember = {
   schemaVersion: 'v6',
   entity: TRANSFER,
   lineRelation: TRANSFER_LINES_PARENT,
-  postedStates: [state('cost_transfer_approved')],
+  postStep: step('cost_transfer_approve'),
+  reverseStep: step('cost_transfer_cancel'),
   dateField: transfer('transfer_date'),
   currencyField: transfer('currency'),
   legs: [

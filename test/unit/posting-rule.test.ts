@@ -5,14 +5,19 @@ import {
   normalizeApplicationPackage,
   planPostingRuleEntry,
   holdPosted,
+  NOTHING_HELD,
+  POSTING_RULE_ROLES,
+  postingRequestKey,
+  postingRuleCatalog,
+  postingRuleLegRows,
   postingRulePreview,
   postingRuleProblem,
   postingRulesOf,
   type AccountDesignation,
-  type HeldPosition,
   type PostingBooks,
   type PostingDocumentSnapshot,
   type PostingEntryLine,
+  type PostingRuleContext,
   type PostingRuleDeclaration,
   type VersionedNormalizedApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
@@ -20,7 +25,6 @@ import * as customization from '../../packages/customization/src/index.js';
 import { compileOpenItems } from '../helpers/open-item-fixture.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
-  CUSTOMER,
   DEPOSIT,
   DEPOSIT_CLIENT,
   TRANSFER,
@@ -28,16 +32,17 @@ import {
   forfeitMember,
   postingRuleCustomized,
   role,
-  state,
+  step,
   transferLine,
   transferMember,
   type Authored,
 } from '../helpers/posting-rule-fixture.js';
 
 // POSTING-RULES-1: a declarative posting rule on owner-built documents that
-// no engine covers (a forfeited customer deposit, an internal cost transfer
-// with lines), stated through the Customize member and the AI drafter, proved
-// at compile and planned at run time as the difference from what is held.
+// no engine covers (a forfeited deposit, an internal cost transfer with
+// lines), stated through the Customize member and the AI drafter, proved at
+// compile and planned per named step (owner ruling 4). The PostgreSQL proof
+// that the kernel writes it is test/postgres/posting-rule-step.test.ts.
 
 const COMPANY = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -65,29 +70,29 @@ const books = (
   companyId: COMPANY,
   booksStart: '2026-01-01',
   closedThrough,
+  today: '2026-12-18',
   minorUnits: { CAD: 2, USD: 2 },
   designations,
 });
 
 const depositBooks = books([
-  designation('customer_deposits', '2300'),
+  designation('other_current_liability', '2300'),
   designation('other_income', '4900'),
 ]);
 
 const depositDoc = (
-  stateId: string,
   kept = '150.00',
   revision = 2,
+  date = '2026-12-10',
 ): PostingDocumentSnapshot => ({
   sourceTypeId: DEPOSIT,
   recordId: RECORD,
   companyId: COMPANY,
   revision,
-  state: stateId,
-  date: '2026-12-10',
+  date,
   currency: 'CAD',
   values: { [deposit('amount')]: '400.00', [deposit('kept')]: kept },
-  links: { [DEPOSIT_CLIENT]: { entityId: CUSTOMER, recordId: CLIENT } },
+  links: {},
   lines: [],
 });
 
@@ -110,7 +115,7 @@ function ruleOf(authored: Authored, entity: string): PostingRuleDeclaration {
   return rule;
 }
 
-const permissive = {
+const permissive: PostingRuleContext = {
   companyOwnedEntity: () => true,
   companyScopedRelation: () => true,
   storedLink: () => true,
@@ -123,6 +128,9 @@ function compileRule(authored: Authored, bindings: readonly unknown[]) {
     : [];
 }
 
+const refusedAs = (plan: ReturnType<typeof planPostingRuleEntry>) =>
+  plan.status === 'refused' ? plan.reason : plan.status;
+
 test('the forfeiture and cost transfer rules from Customize are proved by the compiler', () => {
   const { authored, bindings } = customized([forfeitMember, transferMember]);
   const rule = ruleOf(authored, DEPOSIT);
@@ -131,12 +139,25 @@ test('the forfeiture and cost transfer rules from Customize are proved by the co
     rule.ruleId,
     /^northstar\.app:posting\.custom_rule_[0-9a-f]{32}$/u,
   );
-  assert.deepEqual(
-    rule.legs.map((l) => l.roleId),
-    [role('customer_deposits'), role('other_income')],
-  );
+  assert.equal(rule.postStepId, step('deposit_forfeit'));
+  assert.equal(rule.reverseStepId, step('deposit_restore'));
   assert.equal(postingRuleProblem(normalized(authored), permissive), undefined);
   assert.deepEqual(compileRule(authored, bindings), []);
+  // The kernel's catalog carries the compiled steps and journal sides.
+  const catalog = postingRuleCatalog(normalized(authored));
+  const entry = catalog?.rules.find((r) => r.sourceTypeId === DEPOSIT);
+  assert.deepEqual(entry?.post, {
+    transitionId: step('deposit_forfeit'),
+    fromStateId: 'northstar.app:state.custom_deposit_held',
+    toStateId: 'northstar.app:state.custom_deposit_forfeited',
+  });
+  assert.deepEqual(
+    entry?.legs.map((l) => [l.side, l.roleId]),
+    [
+      ['D', role('other_current_liability')],
+      ['C', role('other_income')],
+    ],
+  );
 });
 
 test('an unbalanced posting rule is refused on apply and at compile', () => {
@@ -168,24 +189,82 @@ test('an unbalanced posting rule is refused on apply and at compile', () => {
   );
 });
 
-test('the compiler refuses roles, open items, states and amounts a rule may not use', () => {
+test('owner ruling 1: no rule may post retained earnings or any system-controlled role', () => {
+  for (const name of [
+    'receivable',
+    'payable',
+    'customer_deposits',
+    'customer_credit',
+    'supplier_prepayments',
+    'supplier_credit',
+    'retained_earnings',
+    'currency_clearing',
+    'rounding_difference',
+    'opening_balance',
+    'inventory_asset',
+    'cost_of_sales',
+    'tax_payable',
+  ])
+    assert.equal(
+      POSTING_RULE_ROLES[role(name)],
+      undefined,
+      `system-controlled role ${name} admitted`,
+    );
+  const { authored } = customized([forfeitMember]);
+  for (const name of ['customer_deposits', 'retained_earnings']) {
+    const changed = structuredClone(authored);
+    changed.postingRules[0].legs[0].roleId = role(name);
+    assert.equal(
+      postingRuleProblem(normalized(changed), permissive)?.reason,
+      'postingRule.role:kept_from_deposit',
+      `system-controlled role ${name} admitted`,
+    );
+  }
+  // The member refuses it before the candidate compiles; a party or open
+  // item cannot even be stated (the rule schema has no such field).
+  const member = {
+    ...forfeitMember,
+    legs: [
+      { ...forfeitMember.legs[0], roleId: role('receivable') },
+      forfeitMember.legs[1],
+    ],
+  };
+  const refused = customization.applyCustomizationPatches(
+    postingRuleCustomized().authored,
+    [customization.CustomizationPatchSchema.parse(member)],
+  );
+  assert.equal(refused.status, 'refused');
+  assert.throws(() =>
+    customization.CustomizationPatchSchema.parse({
+      ...forfeitMember,
+      legs: [
+        { ...forfeitMember.legs[0], openItem: true },
+        forfeitMember.legs[1],
+      ],
+    }),
+  );
+  // A cash role is allowed, and always named on its own line.
+  const cash = postingRuleLegRows([
+    { ...forfeitMember.legs[0], roleId: role('cash') },
+    forfeitMember.legs[1],
+  ]);
+  assert.equal(
+    cash.cashNotice,
+    'This posting moves money in Cash outside the payment path.',
+  );
+  assert.equal(postingRuleLegRows(forfeitMember.legs).cashNotice, null);
+});
+
+test('the compiler refuses steps, amounts and dimension links a rule may not use', () => {
   const { authored } = customized([forfeitMember, transferMember]);
   const cases: [string, (rule: Authored) => void][] = [
     [
       'postingRule.role:kept_from_deposit',
       (r) => (r.legs[0].roleId = role('inventory_asset')),
     ],
-    [
-      'postingRule.openItem:kept_from_deposit',
-      (r) => delete r.legs[0].openItem,
-    ],
-    ['postingRule.openItem:forfeit_income', (r) => (r.legs[1].openItem = true)],
-    ['postingRule.openItem:kept_from_deposit', (r) => delete r.partyRelationId],
-    [
-      'postingRule.state',
-      (r) => (r.postedStates = [state('cost_transfer_approved')]),
-    ],
-    ['postingRule.state', (r) => (r.postedStates = [state('deposit_held')])],
+    ['postingRule.step', (r) => (r.postStepId = step('cost_transfer_approve'))],
+    ['postingRule.step', (r) => (r.postStepId = step('deposit_nowhere'))],
+    ['postingRule.reverseStep', (r) => (r.reverseStepId = r.postStepId)],
     [
       'postingRule.amount:forfeit_income',
       (r) => (r.legs[1].amount.fieldId = deposit('name')),
@@ -214,9 +293,67 @@ test('the compiler refuses roles, open items, states and amounts a rule may not 
   assert.equal(owned?.reason, 'postingRule.source');
 });
 
-test('the drafter states the same rule the visual builder records', async () => {
+test('a dimension link must keep the company on both ends (review D3)', () => {
+  // A company-owned cost object reached through the line's link: admitted
+  // only when the relation's key carries the company on both ends.
+  const { authored } = customized([transferMember]);
+  const definition = structuredClone(
+    normalized(authored),
+  ) as unknown as Authored;
+  const lines = definition.relations.find(
+    (r: Authored) =>
+      r.ownership === 'parentScopedChild' &&
+      r.targetEntity.targetId === TRANSFER,
+  );
+  const link = 'northstar.app:relation.custom_cost_transfer_lines_charge_to';
+  definition.costObjects = [{ entityId: TRANSFER }];
+  definition.relations.push({
+    ...structuredClone(lines),
+    relationId: link,
+    ownership: 'reference',
+    cardinality: 'manyToOne',
+    required: false,
+  });
+  definition.postingRules[0].legs[0].dimensionRelationId = link;
+  const problem = (context: Partial<PostingRuleContext>) =>
+    postingRuleProblem(
+      definition as unknown as VersionedNormalizedApplicationPackage,
+      { ...permissive, ...context },
+    )?.reason;
+  assert.equal(problem({}), undefined);
+  assert.equal(
+    problem({ companyScopedRelation: (id) => id !== link }),
+    'postingRule.dimension:to_expense',
+    'a dimension link that crosses companies was admitted',
+  );
+  // A tenant-shared target is never a cost object.
+  assert.equal(
+    problem({ companyOwnedEntity: (id) => id !== TRANSFER }),
+    'postingRule.source',
+  );
+  // On a balance-sheet role a dimension is refused.
+  definition.postingRules[0].legs[1].dimensionRelationId = link;
+  definition.postingRules[0].legs[1].scope = 'line';
+  definition.postingRules[0].legs[1].amount = {
+    kind: 'field',
+    fieldId: transferLine('amount'),
+  };
+  assert.equal(problem({}), 'postingRule.dimension:out_of_prepaid');
+});
+
+test('the drafter states the same rule the visual builder records, with its targets listed', async () => {
   const { authored } = customized([]);
   const definition = normalized(authored);
+  const targets = customization.customizationTargets(definition);
+  const deposit = targets.postingRuleTargets?.find(
+    (t) => t.entityId === DEPOSIT,
+  );
+  assert.ok(deposit, 'the drafter is offered the deposit type');
+  assert.ok(
+    deposit.steps.some((s) => s.transitionId === step('deposit_forfeit')),
+  );
+  assert.ok(deposit.roleIds.includes(role('other_income')));
+  assert.ok(!deposit.roleIds.includes(role('receivable')));
   const drafted = await customization.draftPatchFromRequest(
     {
       modelId: 'scripted',
@@ -235,8 +372,8 @@ test('the drafter states the same rule the visual builder records', async () => 
         };
       },
     },
-    'When a deposit is forfeited, book the kept amount as other income out of the client deposit.',
-    customization.customizationTargets(definition),
+    'When a deposit is forfeited, book the kept amount as other income out of the deposits held.',
+    targets,
     { definition: definition as unknown as Authored },
   );
   assert.ok(drafted.status === 'parsed', JSON.stringify(drafted));
@@ -246,22 +383,98 @@ test('the drafter states the same rule the visual builder records', async () => 
   );
 });
 
-test('a forfeited deposit plans one balanced entry by role, with the client on the deposit leg', () => {
-  const rule = ruleOf(customized([forfeitMember]).authored, DEPOSIT);
+test('a member replaces or ends a rule through the same path; an ended rule still reverses', () => {
+  const { authored } = customized([forfeitMember]);
+  const again = customization.applyCustomizationPatches(authored, [
+    customization.CustomizationPatchSchema.parse(forfeitMember),
+  ]);
+  assert.equal(again.status, 'refused', 'a second rule was added silently');
+  const replaced = customization.applyCustomizationPatches(authored, [
+    customization.CustomizationPatchSchema.parse({
+      ...forfeitMember,
+      replace: true,
+      legs: [
+        {
+          ...forfeitMember.legs[0],
+          amount: { kind: 'field', fieldId: deposit('amount') },
+        },
+        {
+          ...forfeitMember.legs[1],
+          amount: { kind: 'field', fieldId: deposit('amount') },
+        },
+      ],
+    }),
+  ]);
+  assert.ok(replaced.status === 'applied', JSON.stringify(replaced));
+  const next = ruleOf(replaced.authored as Authored, DEPOSIT);
+  assert.equal(next.version, 2);
+  assert.equal(next.ruleId, ruleOf(authored, DEPOSIT).ruleId);
+  const ended = customization.applyCustomizationPatches(authored, [
+    customization.CustomizationPatchSchema.parse({
+      kind: 'endPostingRule',
+      schemaVersion: 'v6',
+      entity: DEPOSIT,
+    }),
+  ]);
+  assert.ok(ended.status === 'applied', JSON.stringify(ended));
+  const retired = ruleOf(ended.authored as Authored, DEPOSIT);
+  assert.equal(retired.retired, true);
+  assert.equal(
+    postingRuleProblem(normalized(ended.authored as Authored), permissive),
+    undefined,
+  );
+  // The ended rule's post step posts nothing; its reverse step still mirrors.
+  const posted = planPostingRuleEntry(
+    ruleOf(authored, DEPOSIT),
+    depositDoc(),
+    depositBooks,
+    NOTHING_HELD,
+    'post',
+  );
+  assert.ok(posted.status === 'post');
+  const held = holdPosted(NOTHING_HELD, posted.request);
   assert.deepEqual(
     planPostingRuleEntry(
-      rule,
-      depositDoc(state('deposit_held')),
+      retired,
+      depositDoc(),
       depositBooks,
-      null,
+      NOTHING_HELD,
+      'post',
     ),
     { status: 'nothing' },
   );
+  assert.equal(
+    planPostingRuleEntry(retired, depositDoc(), depositBooks, held, 'reverse')
+      .status,
+    'post',
+  );
+  // The approver reads every leg before approving, and the end.
+  const text = (from: Authored, to: Authored) =>
+    customization.renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: normalized(from) as unknown as customization.DiffDefinition,
+      to: normalized(to) as unknown as customization.DiffDefinition,
+      storage: [],
+    }).text;
+  const added = text(customized([]).authored, authored);
+  assert.match(added, /Posts Deposit to the books on “Forfeit”/u);
+  assert.match(added, /Debit Other current liability: Kept/u);
+  assert.match(added, /Credit Other income: Kept/u);
+  assert.match(added, /“Restore” posts the exact mirror/u);
+  assert.match(
+    text(authored, ended.authored as Authored),
+    /Ends the posting rule of Deposit/u,
+  );
+});
+
+test('the post step plans one balanced entry by role; the preview names every line', () => {
+  const rule = ruleOf(customized([forfeitMember]).authored, DEPOSIT);
   const plan = planPostingRuleEntry(
     rule,
-    depositDoc(state('deposit_forfeited')),
+    depositDoc(),
     depositBooks,
-    null,
+    NOTHING_HELD,
+    'post',
   );
   assert.ok(plan.status === 'post', JSON.stringify(plan));
   assert.deepEqual(
@@ -271,21 +484,16 @@ test('a forfeited deposit plans one balanced entry by role, with the client on t
       ['4900', 'C', '15000'],
     ],
   );
-  assert.deepEqual(plan.request.lines[0]!.party, {
-    entityId: CUSTOMER,
-    recordId: CLIENT,
-  });
-  assert.equal(plan.request.lines[0]!.subledger, 'customer');
-  assert.equal(plan.request.lines[1]!.party, null);
   assert.equal(plan.request.kind, 'posting');
+  assert.equal(plan.request.reasonCode, 'postingRule.post');
+  assert.equal(plan.request.provenance.sourceLineSetVersion, 1);
   const preview = postingRulePreview(plan.request, 2);
   assert.deepEqual(preview.rows, [
     {
       accountCode: '2300',
-      role: 'Customer deposits',
+      role: 'Other current liability',
       debit: '150.00',
       credit: '',
-      party: CLIENT,
       dimension: null,
     },
     {
@@ -293,168 +501,114 @@ test('a forfeited deposit plans one balanced entry by role, with the client on t
       role: 'Other income',
       debit: '',
       credit: '150.00',
-      party: null,
       dimension: null,
     },
   ]);
   assert.equal(preview.totalDebit, preview.totalCredit);
+  assert.equal(preview.cashNotice, null);
   assert.equal(preview.postingDigest, plan.request.postingDigest);
+  // The reverse step with nothing held plans nothing.
+  assert.deepEqual(
+    planPostingRuleEntry(
+      rule,
+      depositDoc(),
+      depositBooks,
+      NOTHING_HELD,
+      'reverse',
+    ),
+    { status: 'nothing' },
+  );
 });
 
 test('replaying a posted document plans nothing', () => {
   const rule = ruleOf(customized([forfeitMember]).authored, DEPOSIT);
-  const doc = depositDoc(state('deposit_forfeited'));
-  const first = planPostingRuleEntry(rule, doc, depositBooks, null);
+  const doc = depositDoc();
+  const first = planPostingRuleEntry(
+    rule,
+    doc,
+    depositBooks,
+    NOTHING_HELD,
+    'post',
+  );
   assert.ok(first.status === 'post');
-  const held = holdPosted(null, first.request);
+  const held = holdPosted(NOTHING_HELD, first.request);
   assert.deepEqual(
-    planPostingRuleEntry(rule, doc, depositBooks, held),
+    planPostingRuleEntry(rule, doc, depositBooks, held, 'post'),
     { status: 'nothing' },
     'replay posted twice',
   );
-  // The same version always asks the kernel under the same key.
-  const again = planPostingRuleEntry(rule, doc, depositBooks, null);
-  assert.ok(again.status === 'post');
-  assert.equal(again.request.requestKey, first.request.requestKey);
 });
 
-test('leaving the posted states plans the exact mirror of what is held', () => {
+test('changed amounts or date while posted refuse until reversed (review D4)', () => {
   const rule = ruleOf(customized([forfeitMember]).authored, DEPOSIT);
-  const posted = planPostingRuleEntry(
+  const first = planPostingRuleEntry(
     rule,
-    depositDoc(state('deposit_forfeited')),
+    depositDoc(),
     depositBooks,
-    null,
+    NOTHING_HELD,
+    'post',
   );
-  assert.ok(posted.status === 'post');
-  const restored = planPostingRuleEntry(
-    rule,
-    depositDoc(state('deposit_held'), '150.00', 3),
-    depositBooks,
-    holdPosted(null, posted.request),
-  );
-  assert.ok(restored.status === 'post');
-  const mirror = (lines: readonly PostingEntryLine[]) =>
-    lines.map((l) => ({ ...l, side: l.side === 'D' ? 'C' : 'D' }));
-  assert.deepEqual(
-    restored.request.lines,
-    mirror(posted.request.lines),
-    'reversal does not mirror exactly',
-  );
-  assert.notEqual(restored.request.requestKey, posted.request.requestKey);
-});
-
-test('a rule never resolves another company’s account', () => {
-  const rule = ruleOf(customized([forfeitMember]).authored, DEPOSIT);
-  const doc = depositDoc(state('deposit_forfeited'));
-  const otherCompanyOnly = books([
-    designation('customer_deposits', '2300', OTHER),
-    designation('other_income', '4900', OTHER),
-  ]);
-  assert.deepEqual(
-    planPostingRuleEntry(rule, doc, otherCompanyOnly, null),
-    {
-      status: 'refused',
-      reason: 'postingRule.roleUnmapped:' + role('customer_deposits'),
-    },
-    'resolved another company’s account',
-  );
-  const crossed = books([
-    designation('customer_deposits', '2300', COMPANY, OTHER),
-    designation('other_income', '4900'),
-  ]);
-  assert.deepEqual(planPostingRuleEntry(rule, doc, crossed, null), {
-    status: 'refused',
-    reason: 'postingRule.foreignAccount:' + role('customer_deposits'),
-  });
-  assert.deepEqual(
-    planPostingRuleEntry(
-      rule,
-      { ...doc, companyId: OTHER },
-      depositBooks,
-      null,
-    ),
-    { status: 'refused', reason: 'postingRule.companyMismatch' },
-  );
-});
-
-test('a posting is refused without a mapped role, in a closed period or for a fraction of a cent', () => {
-  const rule = ruleOf(customized([forfeitMember]).authored, DEPOSIT);
-  const doc = depositDoc(state('deposit_forfeited'));
-  const refused = (plan: ReturnType<typeof planPostingRuleEntry>) =>
-    plan.status === 'refused' ? plan.reason : plan.status;
+  assert.ok(first.status === 'post');
+  const held = holdPosted(NOTHING_HELD, first.request);
   assert.equal(
-    refused(
+    refusedAs(
       planPostingRuleEntry(
         rule,
-        doc,
-        books([designation('customer_deposits', '2300')]),
-        null,
-      ),
-    ),
-    'postingRule.roleUnmapped:' + role('other_income'),
-  );
-  assert.equal(
-    refused(
-      planPostingRuleEntry(
-        rule,
-        doc,
-        { ...depositBooks, closedThrough: '2026-12-10' },
-        null,
-      ),
-    ),
-    'postingRule.closedPeriod',
-  );
-  assert.equal(
-    refused(
-      planPostingRuleEntry(
-        rule,
-        depositDoc(state('deposit_forfeited'), '150.005'),
+        depositDoc('160.00'),
         depositBooks,
-        null,
+        held,
+        'post',
       ),
     ),
-    'postingRule.fractionalMinorUnit:kept_from_deposit',
-  );
-  const inactive = depositBooks.designations.map((d) =>
-    d.roleId === role('other_income') ? { ...d, active: false } : d,
+    'postingRule.alreadyPosted',
   );
   assert.equal(
-    refused(planPostingRuleEntry(rule, doc, books(inactive), null)),
-    'postingRule.accountInactive:' + role('other_income'),
+    refusedAs(
+      planPostingRuleEntry(
+        rule,
+        depositDoc('150.00', 3, '2026-12-05'),
+        depositBooks,
+        held,
+        'post',
+      ),
+    ),
+    'postingRule.dateChanged',
+    'a changed date left the entry in the old period',
   );
-  // A negative kept amount posts on the opposite sides, still balanced.
-  const negative = planPostingRuleEntry(
+  // Reversed, the changed document posts afresh under the next ordinal.
+  const reversed = planPostingRuleEntry(
     rule,
-    depositDoc(state('deposit_forfeited'), '-20.00'),
+    depositDoc(),
     depositBooks,
-    null,
+    held,
+    'reverse',
   );
-  assert.ok(negative.status === 'post');
-  assert.deepEqual(
-    negative.request.lines.map((l) => [l.accountCode, l.side, l.amountMinor]),
-    [
-      ['2300', 'C', '2000'],
-      ['4900', 'D', '2000'],
-    ],
+  assert.ok(reversed.status === 'post');
+  const after = holdPosted(held, reversed.request);
+  const fresh = planPostingRuleEntry(
+    rule,
+    depositDoc('160.00'),
+    depositBooks,
+    after,
+    'post',
   );
+  assert.ok(fresh.status === 'post');
+  assert.equal(fresh.request.provenance.sourceLineSetVersion, 3);
 });
 
-test('a cost transfer posts each line to expense and their sum out of prepaid, and a later edit posts only the difference', () => {
+test('the request key changes with the lines and the date, never only with the header revision (review D2)', () => {
   const { authored } = customized([transferMember]);
-  assert.equal(postingRuleProblem(normalized(authored), permissive), undefined);
   const rule = ruleOf(authored, TRANSFER);
   const transferBooks = books([
     designation('expense', '6000'),
     designation('prepaid_expense', '1400'),
   ]);
-  const doc = (amounts: readonly string[], revision: number) => ({
+  const doc = (amounts: readonly string[], date = '2026-12-12') => ({
     sourceTypeId: TRANSFER,
     recordId: RECORD,
     companyId: COMPANY,
-    revision,
-    state: state('cost_transfer_approved'),
-    date: '2026-12-12',
+    revision: 4,
+    date,
     currency: 'CAD',
     values: {},
     links: {},
@@ -464,15 +618,208 @@ test('a cost transfer posts each line to expense and their sum out of prepaid, a
       links: {},
     })),
   });
-  const first = planPostingRuleEntry(
-    rule,
-    doc(['10.00', '32.50'], 4),
-    transferBooks,
-    null,
+  const key = (amounts: readonly string[], date?: string) => {
+    const plan = planPostingRuleEntry(
+      rule,
+      doc(amounts, date),
+      transferBooks,
+      NOTHING_HELD,
+      'post',
+    );
+    assert.ok(plan.status === 'post', JSON.stringify(plan));
+    return plan.request.requestKey;
+  };
+  // Same header revision, one line changed: a different key.
+  assert.notEqual(
+    key(['10.00', '32.50']),
+    key(['10.00', '35.00']),
+    'lines changed under one key',
   );
-  assert.ok(first.status === 'post');
+  assert.notEqual(
+    key(['10.00', '32.50']),
+    key(['10.00', '32.50'], '2026-12-11'),
+    'date changed under one key',
+  );
+  assert.equal(key(['10.00', '32.50']), key(['10.00', '32.50']));
+  const lines: PostingEntryLine[] = [];
+  const base = {
+    companyId: COMPANY,
+    sourceTypeId: TRANSFER,
+    recordId: RECORD,
+    ruleId: rule.ruleId,
+    ruleVersion: 1,
+    step: 'post' as const,
+    date: '2026-12-12',
+    currency: 'CAD',
+    lines,
+  };
+  assert.notEqual(
+    postingRequestKey({ ...base, ordinal: 1 }),
+    postingRequestKey({ ...base, ordinal: 3 }),
+  );
+});
+
+test('the reverse step plans the exact mirror of what is held, dated by owner ruling 2', () => {
+  const rule = ruleOf(customized([forfeitMember]).authored, DEPOSIT);
+  const posted = planPostingRuleEntry(
+    rule,
+    depositDoc(),
+    depositBooks,
+    NOTHING_HELD,
+    'post',
+  );
+  assert.ok(posted.status === 'post');
+  const held = holdPosted(NOTHING_HELD, posted.request);
+  const restored = planPostingRuleEntry(
+    rule,
+    depositDoc('999.00', 3),
+    depositBooks,
+    held,
+    'reverse',
+  );
+  assert.ok(restored.status === 'post');
+  const mirror = (lines: readonly PostingEntryLine[]) =>
+    lines.map((l) => ({ ...l, side: l.side === 'D' ? 'C' : 'D' }));
   assert.deepEqual(
-    first.request.lines.map((l) => [
+    restored.request.lines,
+    mirror(posted.request.lines),
+    'reversal does not mirror exactly',
+  );
+  assert.equal(restored.request.date, '2026-12-10');
+  assert.equal(restored.request.reasonCode, 'postingRule.reverse');
+  assert.notEqual(restored.request.requestKey, posted.request.requestKey);
+  // The original period closed since: the reversal is dated today.
+  const closed = planPostingRuleEntry(
+    rule,
+    depositDoc(),
+    { ...depositBooks, closedThrough: '2026-11-30' },
+    holdPosted(NOTHING_HELD, {
+      ...posted.request,
+      date: '2026-11-20',
+    }),
+    'reverse',
+  );
+  assert.ok(closed.status === 'post');
+  assert.equal(closed.request.date, '2026-12-18');
+});
+
+test('a rule never resolves another company’s account', () => {
+  const rule = ruleOf(customized([forfeitMember]).authored, DEPOSIT);
+  const doc = depositDoc();
+  const otherCompanyOnly = books([
+    designation('other_current_liability', '2300', OTHER),
+    designation('other_income', '4900', OTHER),
+  ]);
+  assert.deepEqual(
+    planPostingRuleEntry(rule, doc, otherCompanyOnly, NOTHING_HELD, 'post'),
+    {
+      status: 'refused',
+      reason: 'postingRule.roleUnmapped:' + role('other_current_liability'),
+    },
+    'resolved another company’s account',
+  );
+  const crossed = books([
+    designation('other_current_liability', '2300', COMPANY, OTHER),
+    designation('other_income', '4900'),
+  ]);
+  assert.deepEqual(
+    planPostingRuleEntry(rule, doc, crossed, NOTHING_HELD, 'post'),
+    {
+      status: 'refused',
+      reason: 'postingRule.foreignAccount:' + role('other_current_liability'),
+    },
+  );
+  assert.deepEqual(
+    planPostingRuleEntry(
+      rule,
+      { ...doc, companyId: OTHER },
+      depositBooks,
+      NOTHING_HELD,
+      'post',
+    ),
+    { status: 'refused', reason: 'postingRule.companyMismatch' },
+  );
+});
+
+test('a posting refuses without a mapped role, in a closed period, for a fraction of a cent or a negative amount', () => {
+  const rule = ruleOf(customized([forfeitMember]).authored, DEPOSIT);
+  const doc = depositDoc();
+  const plan = (d: PostingDocumentSnapshot, b: PostingBooks) =>
+    refusedAs(planPostingRuleEntry(rule, d, b, NOTHING_HELD, 'post'));
+  assert.equal(
+    plan(doc, books([designation('other_current_liability', '2300')])),
+    'postingRule.roleUnmapped:' + role('other_income'),
+  );
+  assert.equal(
+    plan(doc, { ...depositBooks, closedThrough: '2026-12-10' }),
+    'postingRule.closedPeriod',
+  );
+  assert.equal(
+    plan(depositDoc('150.005'), depositBooks),
+    'postingRule.fractionalMinorUnit:kept_from_deposit',
+  );
+  assert.equal(
+    plan(depositDoc('1.5e2'), depositBooks),
+    'postingRule.amountInvalid:kept_from_deposit',
+  );
+  assert.equal(
+    plan(depositDoc('150.00', 2, '2026-12-20'), depositBooks),
+    'postingRule.forwardDate',
+  );
+  const inactive = depositBooks.designations.map((d) =>
+    d.roleId === role('other_income') ? { ...d, active: false } : d,
+  );
+  assert.equal(
+    plan(doc, books(inactive)),
+    'postingRule.accountInactive:' + role('other_income'),
+  );
+  // Owner ruling 3: a negative kept amount refuses, never flips sides.
+  assert.equal(
+    plan(depositDoc('-20.00'), depositBooks),
+    'postingRule.negativeAmount:kept_from_deposit',
+    'a negative amount was posted on the other side',
+  );
+});
+
+test('a cost transfer posts each line to expense and their sum out of prepaid', () => {
+  const { authored } = customized([transferMember]);
+  assert.equal(postingRuleProblem(normalized(authored), permissive), undefined);
+  const rule = ruleOf(authored, TRANSFER);
+  const transferBooks = books([
+    designation('expense', '6000'),
+    designation('prepaid_expense', '1400'),
+  ]);
+  const plan = planPostingRuleEntry(
+    rule,
+    {
+      sourceTypeId: TRANSFER,
+      recordId: RECORD,
+      companyId: COMPANY,
+      revision: 4,
+      date: '2026-12-12',
+      currency: 'CAD',
+      values: {},
+      links: {},
+      lines: [
+        {
+          lineId: 'line-2',
+          values: { [transferLine('amount')]: '32.50' },
+          links: {},
+        },
+        {
+          lineId: 'line-1',
+          values: { [transferLine('amount')]: '10.00' },
+          links: {},
+        },
+      ],
+    },
+    transferBooks,
+    NOTHING_HELD,
+    'post',
+  );
+  assert.ok(plan.status === 'post');
+  assert.deepEqual(
+    plan.request.lines.map((l) => [
       l.accountCode,
       l.lineId,
       l.side,
@@ -484,34 +831,12 @@ test('a cost transfer posts each line to expense and their sum out of prepaid, a
       ['1400', null, 'C', '4250'],
     ],
   );
-  const held: HeldPosition = holdPosted(null, first.request);
-  const edited = planPostingRuleEntry(
-    rule,
-    doc(['10.00', '30.00'], 5),
-    transferBooks,
-    held,
-  );
-  assert.ok(edited.status === 'post');
-  assert.deepEqual(
-    edited.request.lines.map((l) => [
-      l.accountCode,
-      l.lineId,
-      l.side,
-      l.amountMinor,
-    ]),
-    [
-      ['6000', 'line-2', 'C', '250'],
-      ['1400', null, 'D', '250'],
-    ],
-    'edit did not post exactly its difference',
-  );
 });
 
-test('a balance leg takes what the other legs leave', () => {
+test('a balance leg takes what the other legs leave, and a negative remainder refuses', () => {
   const member = {
     ...forfeitMember,
     legs: [
-      forfeitMember.legs[0],
       {
         legId: 'deposit_rest',
         side: 'credit',
@@ -519,22 +844,63 @@ test('a balance leg takes what the other legs leave', () => {
         scope: 'header',
         amount: { kind: 'balance' },
       },
+      forfeitMember.legs[0],
     ],
   };
   const { authored } = customized([member]);
   assert.equal(postingRuleProblem(normalized(authored), permissive), undefined);
+  const rule = ruleOf(authored, DEPOSIT);
   const plan = planPostingRuleEntry(
-    ruleOf(authored, DEPOSIT),
-    depositDoc(state('deposit_forfeited'), '75.25'),
+    rule,
+    depositDoc('75.25'),
     depositBooks,
-    null,
+    NOTHING_HELD,
+    'post',
   );
   assert.ok(plan.status === 'post');
+  // The balance leg is journaled last (the kernel's order too).
   assert.deepEqual(
     plan.request.lines.map((l) => [l.legId, l.side, l.amountMinor]),
     [
       ['kept_from_deposit', 'D', '7525'],
       ['deposit_rest', 'C', '7525'],
     ],
+  );
+  // Debit the amount, credit the kept part, debit the balance: when the
+  // amount exceeds what is kept the remainder is negative and refuses.
+  const negative = customized([
+    {
+      ...forfeitMember,
+      legs: [
+        {
+          ...forfeitMember.legs[0],
+          amount: { kind: 'field', fieldId: deposit('amount') },
+        },
+        forfeitMember.legs[1],
+        {
+          legId: 'rest',
+          side: 'debit',
+          roleId: role('other_expense'),
+          scope: 'header',
+          amount: { kind: 'balance' },
+        },
+      ],
+    },
+  ]);
+  assert.equal(
+    refusedAs(
+      planPostingRuleEntry(
+        ruleOf(negative.authored, DEPOSIT),
+        depositDoc('150.00'),
+        books([
+          designation('other_current_liability', '2300'),
+          designation('other_income', '4900'),
+          designation('other_expense', '6900'),
+        ]),
+        NOTHING_HELD,
+        'post',
+      ),
+    ),
+    'postingRule.negativeAmount:rest',
   );
 });

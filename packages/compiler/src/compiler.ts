@@ -189,6 +189,11 @@ import {
   hasLedgerDimensions,
   LEDGER_DIMENSION_QUERY_READER,
 } from '../../canonical-model/src/ledger-dimension.js';
+import {
+  hasPostingRules,
+  postingRuleCatalog,
+  POSTING_RULE_QUERY_READER,
+} from '../../canonical-model/src/posting-rule.js';
 import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
@@ -2071,6 +2076,8 @@ function decorateV3ProjectionPlans(
     if (plan.familyId === PROJECTION_FAMILY_IDS.queryCatalog) {
       const costObjects = ledgerCostObjectCatalog(packageRevision);
       const dimensions = ledgerDimensionCatalogOf(packageRevision);
+      // POSTING-RULES-1: the rules the posting kernel reads (migration 0184).
+      const postingRules = postingRuleCatalog(packageRevision);
       const hasListSums = packageRevision.queries.some(
         (query) => 'listSumFields' in query && query.listSumFields,
       );
@@ -2113,6 +2120,7 @@ function decorateV3ProjectionPlans(
         ...plan,
         ...(costObjects ||
         dimensions ||
+        postingRules ||
         hasReadModels ||
         hasListSums ||
         rollups.size > 0
@@ -2130,6 +2138,7 @@ function decorateV3ProjectionPlans(
                     : 0,
                   costObjects ? COST_OBJECT_QUERY_READER : 0,
                   dimensions ? LEDGER_DIMENSION_QUERY_READER : 0,
+                  postingRules ? POSTING_RULE_QUERY_READER : 0,
                   hasBookingUsage(packageRevision)
                     ? BOOKING_USAGE_QUERY_READER
                     : 0,
@@ -2155,6 +2164,7 @@ function decorateV3ProjectionPlans(
           ...payload,
           ...(costObjects && { ledgerCostObjects: costObjects }),
           ...(dimensions && { ledgerDimensions: dimensions }),
+          ...(postingRules && { postingRules }),
           queries: packageRevision.queries
             .map((query) =>
               query.queryType === 'aggregate'
@@ -2853,6 +2863,7 @@ function verifyCompleteness(
     hasRecordInquiries(packageRevision) ? RECORD_INQUIRY_QUERY_READER : 0,
     ledgerCostObjectCatalog(packageRevision) ? COST_OBJECT_QUERY_READER : 0,
     hasLedgerDimensions(packageRevision) ? LEDGER_DIMENSION_QUERY_READER : 0,
+    hasPostingRules(packageRevision) ? POSTING_RULE_QUERY_READER : 0,
     lineTotalsOf(packageRevision).filteredAggregates
       ? FILTERED_AGGREGATE_QUERY_READER
       : 0,

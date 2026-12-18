@@ -7,24 +7,37 @@ import type {
 
 /**
  * POSTING-RULES-1: universal accounting rules for owner-built documents
- * (ADR-0093 §2). Three platform-owned steps, none of which names a module,
+ * (ADR-0093 §2). Four platform-owned steps, none of which names a module,
  * an industry or an account:
  *
  * 1. `postingRuleProblem` (compile): every role is a core role a rule may
- *    post, every amount a stored exact number of the document or its own
- *    lines, and the rule balances for EVERY input: per amount term the debit
- *    and credit multiplicities are equal, or one `balance` leg takes what the
+ *    post (owner ruling 1: never a system-controlled role), every amount a
+ *    stored exact number of the document or its own lines, both named steps
+ *    generic transitions of the type, every dimension link company-scoped,
+ *    and the rule balances for EVERY input: per amount term the debit and
+ *    credit multiplicities are equal, or one `balance` leg takes what the
  *    others leave. A rule that cannot be proved balanced is refused.
- * 2. `planPostingRuleEntry` (run time): the desired position of a document is
- *    its legs while it is in a posted state, otherwise nothing; the request is
- *    the DIFFERENCE from what the books already hold for it, so a replay
- *    plans nothing and leaving the posted states plans the exact mirror. It
- *    refuses an unbalanced result, a role the company has not mapped, an
- *    account of another company, an inactive account, a fraction of a minor
- *    unit and a closed date. It writes nothing: the posting kernel admits the
- *    request (the ledger writer stays the only writer of journal rows).
- * 3. `postingRulePreview`: the journal the person confirms, from the request.
+ * 2. `postingRuleCatalog` (compile): what the posting kernel reads from the
+ *    release (`platform.posting_rule_step`, migration 0184), re-derived and
+ *    compared at admission.
+ * 3. `planPostingRuleEntry` (the kernel's plan, stated in TypeScript for the
+ *    preview and the proofs): on the post step, the legs; on the reverse
+ *    step, the exact mirror of what the rule holds. A repeated post of the
+ *    same content plans nothing; a changed one refuses (reverse first). It
+ *    refuses an unbalanced result, a negative amount (owner ruling 3), a role
+ *    the company has not mapped, an account of another company, an inactive
+ *    account, a fraction of a minor unit, a forward date and a closed date. It
+ *    writes nothing: the posting kernel stays the only writer of journal rows.
+ * 4. `postingRulePreview` / `postingRuleLegRows`: the journal the person
+ *    confirms, and the rule as the approver reads it; a cash or bank role is
+ *    always named on its own line (owner ruling 1).
  */
+
+/**
+ * A release with posting rules carries them in its query catalog; a runtime
+ * that cannot run them must refuse the release, never serve it inert.
+ */
+export const POSTING_RULE_QUERY_READER = 22;
 
 type Pkg = Extract<
   VersionedNormalizedApplicationPackage,
@@ -43,52 +56,49 @@ export { postingRuleSchemas } from './posting-rule-schema.js';
 type RoleClass = 'asset' | 'liability' | 'equity' | 'income' | 'expense';
 interface CoreRole {
   readonly roleClass: RoleClass;
-  readonly subledger?: 'customer' | 'supplier';
+  /** A cash or bank role: every preview names it on its own line. */
+  readonly cash?: true;
 }
 
 const role = (name: string) => `northstar.ledger:role.${name}`;
 
 /**
- * ADR-0093 §3 core roles a rule may post. Left out on purpose: the
- * stock-designated roles (inventory asset, cost of sales: only the stock
- * books writer may touch them, under an origin claim), tax roles (they need a
- * tax-component qualifier the tax lane assesses) and the opening balance
- * (opening entries only).
+ * ADR-0093 §3 core roles a rule may post. Left out (owner ruling 1, taken by
+ * the orchestrator 2026-12-18): every system-controlled role, namely the
+ * customer and supplier subledger roles (receivable, payable, customer
+ * deposits and credit, supplier prepayments and credit: only their open-item
+ * owner posts them, and the kernel refuses them otherwise), retained earnings
+ * (year-end close only), currency clearing and rounding difference (posted by
+ * the platform's own arithmetic), the stock-designated roles (inventory
+ * asset, cost of sales: the stock books writer under an origin claim), tax
+ * roles (the tax lane assesses them) and the opening balance (opening entries
+ * only). Cash and undeposited funds are allowed, always named in the preview.
  */
 export const POSTING_RULE_ROLES: Readonly<Record<string, CoreRole>> =
   Object.freeze(
     Object.fromEntries(
       (
         [
-          ['cash', 'asset'],
-          ['undeposited_funds', 'asset'],
-          ['receivable', 'asset', 'customer'],
+          ['cash', 'asset', true],
+          ['undeposited_funds', 'asset', true],
           ['prepaid_expense', 'asset'],
           ['fixed_asset', 'asset'],
           ['other_current_asset', 'asset'],
-          ['supplier_prepayments', 'asset', 'supplier'],
-          ['supplier_credit', 'asset', 'supplier'],
-          ['currency_clearing', 'asset'],
-          ['payable', 'liability', 'supplier'],
           ['deferred_revenue', 'liability'],
-          ['customer_deposits', 'liability', 'customer'],
-          ['customer_credit', 'liability', 'customer'],
           ['accrued_liability', 'liability'],
           ['other_current_liability', 'liability'],
           ['loan', 'liability'],
           ['owner_equity', 'equity'],
-          ['retained_earnings', 'equity'],
           ['revenue', 'income'],
           ['other_income', 'income'],
           ['discounts_given', 'income'],
           ['expense', 'expense'],
           ['other_expense', 'expense'],
           ['bank_fees', 'expense'],
-          ['rounding_difference', 'expense'],
         ] as const
-      ).map(([name, roleClass, subledger]) => [
+      ).map(([name, roleClass, cash]) => [
         role(name),
-        Object.freeze(subledger ? { roleClass, subledger } : { roleClass }),
+        Object.freeze(cash ? { roleClass, cash } : { roleClass }),
       ]),
     ),
   );
@@ -135,8 +145,8 @@ export function hasPostingRules(definition: unknown): boolean {
  * field (a per-line leg and a line sum of the same field are the same total).
  * Without a `balance` leg the rule balances for every input exactly when, for
  * every term, the debit legs and the credit legs read it equally often. With
- * one it balances by construction (it posts what the others leave, on the
- * opposite side when negative).
+ * one it balances by construction (it posts what the others leave; a negative
+ * remainder refuses at posting, owner ruling 3).
  */
 export function postingRuleBalances(legs: readonly PostingRuleLeg[]): boolean {
   if (legs.some((leg) => leg.amount.kind === 'balance')) return true;
@@ -153,6 +163,54 @@ export function postingRuleBalances(legs: readonly PostingRuleLeg[]): boolean {
   return [...net.values()].every((count) => count === 0);
 }
 
+type Machine = Pkg['stateMachines'][number];
+type Transition = Machine['transitions'][number];
+
+/** The one active lifecycle of a type, or nothing. */
+function machineOf(pkg: Pkg, type: string): Machine | undefined {
+  const machines = pkg.stateMachines.filter(
+    (m) => m.entity.targetId === type && m.lifecycle === 'active',
+  );
+  return machines.length === 1 ? machines[0] : undefined;
+}
+
+/**
+ * A named step a rule may post on: a transition of the type's one lifecycle
+ * that a generic, active transition operation performs (the press that calls
+ * the posting kernel), and not one an open item's core moves.
+ */
+function genericStep(
+  pkg: Pkg & {
+    openItems?:
+      | readonly {
+          entityId: string;
+          issue: { transitionId: string };
+          void?: { transitionId: string } | undefined;
+        }[]
+      | undefined;
+  },
+  type: string,
+  stepId: string,
+): Transition | undefined {
+  const machine = machineOf(pkg, type);
+  const step = machine?.transitions.find((t) => t.transitionId === stepId);
+  if (!step) return undefined;
+  const performed = pkg.operations.some(
+    (op) =>
+      op.lifecycle === 'active' &&
+      op.effect.kind === 'transitionStateEffect' &&
+      (op.effect as { transition?: { targetId?: string } }).transition
+        ?.targetId === stepId,
+  );
+  const core = pkg.openItems?.some(
+    (item) =>
+      item.entityId === type &&
+      (item.issue.transitionId === stepId ||
+        item.void?.transitionId === stepId),
+  );
+  return performed && !core ? step : undefined;
+}
+
 /**
  * Refuses (naming the rule and the reason) any posting rule that is not
  * provably safe: see the module comment. Run by the compiler beside the
@@ -165,10 +223,9 @@ export function postingRuleProblem(
   const rules = postingRulesOf(revision);
   if (rules.length === 0) return undefined;
   const pkg = revision as Pkg & {
-    openItems?: readonly { entityId: string }[];
-    openItemPostings?: readonly { openItemEntityId: string }[];
-    costObjects?: readonly { entityId: string }[];
-    ledgerDimensions?: readonly { entityId: string }[];
+    costObjects?: readonly { entityId: string }[] | undefined;
+    ledgerDimensions?:
+      readonly { entityId: string; dimensionId: string }[] | undefined;
   };
   const fields = new Map<string, Field>(pkg.fields.map((f) => [f.fieldId, f]));
   const relation = (id: string | undefined) =>
@@ -196,10 +253,6 @@ export function postingRuleProblem(
       type.precision <= RULE_AMOUNT.precision
     );
   };
-  const dimensionTargets = new Set([
-    ...(pkg.costObjects ?? []).map((c) => c.entityId),
-    ...(pkg.ledgerDimensions ?? []).map((d) => d.entityId),
-  ]);
   const seenRules = new Set<string>();
   const seenTypes = new Set<string>();
   for (const rule of rules) {
@@ -209,14 +262,14 @@ export function postingRuleProblem(
     });
     if (seenRules.has(rule.ruleId)) return refuse('duplicateRule');
     seenRules.add(rule.ruleId);
-    // Slice 1: one rule per type (added rules with disjoint conditions and
-    // successors are ADR-0093 follow-ups).
+    // Slice 1: one rule per type (added rules with disjoint conditions are
+    // ADR-0093 follow-ups; a replacement keeps the ID with a new version).
     if (seenTypes.has(rule.sourceTypeId)) return refuse('oneRulePerType');
     seenTypes.add(rule.sourceTypeId);
     const type = rule.sourceTypeId;
+    // A document-posting engine owns all posting of its header type. An open
+    // item type keeps its open-item posting: the rule posts other steps.
     if (
-      pkg.openItems?.some((i) => i.entityId === type) ||
-      pkg.openItemPostings?.some((p) => p.openItemEntityId === type) ||
       pkg.operations.some(
         (op) =>
           (op as { documentPosting?: { header?: { entity?: string } } })
@@ -245,21 +298,15 @@ export function postingRuleProblem(
         return refuse('lines');
       lineEntityId = lines.sourceEntity.targetId;
     }
-    // The posted states belong to the one lifecycle of the type.
-    const machines = pkg.stateMachines.filter(
-      (m) => m.entity.targetId === type,
-    );
-    const states = new Set<string>(
-      machines.length === 1 ? machines[0]!.states.map((x) => x.stateId) : [],
-    );
-    // A named step reaches every posted state: never the initial one.
+    // Owner ruling 4: posting is per named step. Both steps are generic
+    // transitions of the type's one lifecycle, and they differ.
+    if (!genericStep(pkg, type, rule.postStepId)) return refuse('step');
     if (
-      new Set(rule.postedStates).size !== rule.postedStates.length ||
-      rule.postedStates.some(
-        (s) => !states.has(s) || s === machines[0]!.initialState.targetId,
-      )
+      rule.reverseStepId !== undefined &&
+      (rule.reverseStepId === rule.postStepId ||
+        !genericStep(pkg, type, rule.reverseStepId))
     )
-      return refuse('state');
+      return refuse('reverseStep');
     const date = fieldOf(type, rule.dateFieldId);
     if (
       date?.fieldType.kind !== 'dateFieldType' ||
@@ -277,18 +324,6 @@ export function postingRuleProblem(
       currency.presence !== 'required'
     )
       return refuse('currency');
-    if (rule.partyRelationId !== undefined) {
-      const party = relation(rule.partyRelationId);
-      if (
-        !party ||
-        party.sourceEntity.targetId !== type ||
-        party.cardinality !== 'manyToOne' ||
-        party.ownership !== 'reference' ||
-        party.required !== true ||
-        !context.storedLink(party)
-      )
-        return refuse('party');
-    }
     const legIds = new Set<string>();
     let balanceLegs = 0;
     for (const leg of rule.legs) {
@@ -310,26 +345,9 @@ export function postingRuleProblem(
         )
           return fail('amount');
       } else if (!amountField(owner, amount.fieldId)) return fail('amount');
-      // A subledger role posts only with the document's party, so its owner
-      // records the open item; no other role carries one.
-      if ((core.subledger !== undefined) !== (leg.openItem === true))
-        return fail('openItem');
-      if (
-        leg.openItem &&
-        (leg.scope !== 'header' || rule.partyRelationId === undefined)
-      )
-        return fail('openItem');
       if (leg.dimensionRelationId !== undefined) {
-        const link = relation(leg.dimensionRelationId);
-        if (
-          (core.roleClass !== 'income' && core.roleClass !== 'expense') ||
-          !link ||
-          link.sourceEntity.targetId !== owner ||
-          link.cardinality !== 'manyToOne' ||
-          link.ownership !== 'reference' ||
-          !context.storedLink(link) ||
-          !dimensionTargets.has(link.targetEntity.targetId)
-        )
+        if (!dimensionOf(pkg, leg, owner, context)) return fail('dimension');
+        if (core.roleClass !== 'income' && core.roleClass !== 'expense')
           return fail('dimension');
       }
     }
@@ -344,32 +362,193 @@ export function postingRuleProblem(
   return undefined;
 }
 
+/**
+ * The ledger dimension a leg's link names: a cost object type or a declared
+ * kind. The link is a stored, required-or-optional to-one reference from the
+ * leg's record. A company-owned target must be reached through a relation
+ * whose key carries the company on both ends (review D3); a tenant-shared
+ * target only as a declared ledger dimension kind (as `ledgerDimensions`
+ * already allows). The kernel re-reads every member in the entry company.
+ */
+function dimensionOf(
+  pkg: Pkg & {
+    costObjects?: readonly { entityId: string }[] | undefined;
+    ledgerDimensions?:
+      readonly { entityId: string; dimensionId: string }[] | undefined;
+  },
+  leg: PostingRuleLeg,
+  owner: string,
+  context: PostingRuleContext | undefined,
+): { dimensionId: string; entityId: string; relationId: string } | undefined {
+  const link = pkg.relations.find(
+    (r) => r.relationId === leg.dimensionRelationId && r.lifecycle === 'active',
+  );
+  if (
+    !link ||
+    link.sourceEntity.targetId !== owner ||
+    link.cardinality !== 'manyToOne' ||
+    link.ownership !== 'reference' ||
+    (context && !context.storedLink(link))
+  )
+    return undefined;
+  const target = link.targetEntity.targetId;
+  const costObject = pkg.costObjects?.some((c) => c.entityId === target);
+  const kind = pkg.ledgerDimensions?.find((d) => d.entityId === target);
+  if (!costObject && !kind) return undefined;
+  if (context) {
+    const owned = context.companyOwnedEntity(target);
+    if (owned && !context.companyScopedRelation(link.relationId))
+      return undefined;
+    if (!owned && (costObject || !kind)) return undefined;
+  }
+  return {
+    dimensionId: costObject ? 'costObject' : kind!.dimensionId,
+    entityId: target,
+    relationId: link.relationId,
+  };
+}
+
+// --------------------------------------------------------------- catalog
+
+export interface PostingRuleCatalogStep {
+  readonly transitionId: string;
+  readonly fromStateId: string;
+  readonly toStateId: string;
+}
+
+export interface PostingRuleCatalogEntry {
+  readonly ruleId: string;
+  readonly version: number;
+  readonly sourceTypeId: string;
+  readonly retired: boolean;
+  readonly stateFieldId: string;
+  readonly post: PostingRuleCatalogStep;
+  readonly reverse: PostingRuleCatalogStep | null;
+  readonly dateFieldId: string;
+  readonly currencyFieldId: string;
+  readonly lines: {
+    readonly relationId: string;
+    readonly entityId: string;
+  } | null;
+  readonly legs: readonly {
+    readonly legId: string;
+    readonly side: 'D' | 'C';
+    readonly roleId: string;
+    readonly scope: 'header' | 'line';
+    readonly amount:
+      | { readonly kind: 'field' | 'lineSum'; readonly fieldId: string }
+      | { readonly kind: 'balance' };
+    readonly dimension: {
+      readonly dimensionId: string;
+      readonly entityId: string;
+      readonly relationId: string;
+    } | null;
+  }[];
+}
+
+/**
+ * The query-catalog member the posting kernel reads (migration 0184): every
+ * rule with its compiled steps (from and to states), its state field, its
+ * line table and its legs, sides as the journal states them. Admission
+ * re-derives it from the definition and refuses a release whose catalog
+ * differs; a release with rules needs `POSTING_RULE_QUERY_READER`.
+ */
+export function postingRuleCatalog(
+  revision: VersionedNormalizedApplicationPackage,
+): { readonly rules: readonly PostingRuleCatalogEntry[] } | undefined {
+  const rules = postingRulesOf(revision);
+  if (rules.length === 0) return undefined;
+  const pkg = revision as Pkg;
+  const stepOf = (type: string, id: string | undefined) => {
+    if (id === undefined) return null;
+    const step = machineOf(pkg, type)?.transitions.find(
+      (t) => t.transitionId === id,
+    );
+    return step
+      ? {
+          transitionId: id,
+          fromStateId: step.fromState.targetId,
+          toStateId: step.toState.targetId,
+        }
+      : null;
+  };
+  return {
+    rules: rules.map((rule) => {
+      const machine = machineOf(pkg, rule.sourceTypeId);
+      const lines =
+        rule.lineRelationId === undefined
+          ? undefined
+          : pkg.relations.find((r) => r.relationId === rule.lineRelationId);
+      return {
+        ruleId: rule.ruleId,
+        version: rule.version,
+        sourceTypeId: rule.sourceTypeId,
+        retired: rule.retired === true,
+        stateFieldId: machine?.stateField.fieldId ?? '',
+        post: stepOf(rule.sourceTypeId, rule.postStepId) ?? {
+          transitionId: rule.postStepId,
+          fromStateId: '',
+          toStateId: '',
+        },
+        reverse: stepOf(rule.sourceTypeId, rule.reverseStepId),
+        dateFieldId: rule.dateFieldId,
+        currencyFieldId: rule.currencyFieldId,
+        lines: lines
+          ? {
+              relationId: lines.relationId,
+              entityId: lines.sourceEntity.targetId,
+            }
+          : null,
+        legs: rule.legs.map((leg) => ({
+          legId: leg.legId,
+          side: leg.side === 'debit' ? ('D' as const) : ('C' as const),
+          roleId: leg.roleId,
+          scope: leg.scope,
+          amount: { ...leg.amount },
+          dimension:
+            leg.dimensionRelationId === undefined
+              ? null
+              : (dimensionOf(
+                  pkg,
+                  leg,
+                  leg.scope === 'line'
+                    ? (lines?.sourceEntity.targetId ?? '')
+                    : rule.sourceTypeId,
+                  undefined,
+                ) ?? null),
+        })),
+      };
+    }),
+  };
+}
+
 // ---------------------------------------------------------------- run time
+
+/** A to-one link value; `dimensionId` names the ledger kind of a dimension link. */
+type Link = {
+  entityId: string;
+  recordId: string;
+  dimensionId?: string;
+} | null;
 
 /** One document version, read under the posting lock (values as stored). */
 export interface PostingDocumentSnapshot {
   readonly sourceTypeId: string;
   readonly recordId: string;
   readonly companyId: string;
-  /** The source version the posting reads (the header revision). */
+  /** The header revision the step wrote. */
   readonly revision: number;
-  /** The lifecycle state ID the document is in. */
-  readonly state: string;
   /** YYYY-MM-DD. */
   readonly date: string;
   readonly currency: string;
   /** Header exact numbers by field ID, as stored decimal text. */
   readonly values: Readonly<Record<string, string | null>>;
   /** Header to-one links by relation ID. */
-  readonly links: Readonly<
-    Record<string, { entityId: string; recordId: string } | null>
-  >;
+  readonly links: Readonly<Record<string, Link>>;
   readonly lines: readonly {
     readonly lineId: string;
     readonly values: Readonly<Record<string, string | null>>;
-    readonly links: Readonly<
-      Record<string, { entityId: string; recordId: string } | null>
-    >;
+    readonly links: Readonly<Record<string, Link>>;
   }[];
 }
 
@@ -388,6 +567,8 @@ export interface PostingBooks {
   readonly companyId: string;
   readonly booksStart: string | null;
   readonly closedThrough: string | null;
+  /** The company's business day now (YYYY-MM-DD). */
+  readonly today: string;
   /** Minor units per known currency (the ledger's currency table). */
   readonly minorUnits: Readonly<Record<string, number>>;
   readonly designations: readonly AccountDesignation[];
@@ -403,35 +584,52 @@ export interface PostingEntryLine {
   readonly side: 'D' | 'C';
   /** Whole minor units of the entry currency, as decimal text (> 0). */
   readonly amountMinor: string;
-  readonly party: { entityId: string; recordId: string } | null;
-  readonly subledger: 'customer' | 'supplier' | null;
-  readonly dimension: { entityId: string; recordId: string } | null;
+  readonly dimension: {
+    readonly dimensionId: string;
+    readonly entityId: string;
+    readonly recordId: string;
+  } | null;
 }
 
 /** What the kernel is asked to admit: one balanced entry. */
 export interface PostingEntryRequest {
   readonly companyId: string;
   readonly kind: 'posting';
+  readonly reasonCode: 'postingRule.post' | 'postingRule.reverse';
   readonly date: string;
   readonly currency: string;
   readonly lines: readonly PostingEntryLine[];
   readonly provenance: {
     readonly sourceTypeId: string;
     readonly recordId: string;
-    readonly sourceVersion: number;
+    readonly sourceHeaderRevision: number;
+    /** The rule's entry ordinal for this document (1, 2, ...). */
+    readonly sourceLineSetVersion: number;
     readonly ruleId: string;
     readonly ruleVersion: number;
   };
-  /** One key per (document version, rule version): the kernel's backstop. */
+  /**
+   * Derived from WHAT is posted (review D2): company, document, rule, step,
+   * the entry ordinal, date, currency and the digest of the planned lines.
+   * A changed line or date gives a different key; the kernel's unique index
+   * on (document, rule, ordinal) makes a raced duplicate collide.
+   */
   readonly requestKey: string;
   /** Digest of exactly what the person confirms (preview). */
   readonly postingDigest: string;
 }
 
-/** What the books already hold for one document under one rule. */
+/**
+ * What the books hold for one document under one rule: how many entries the
+ * rule wrote for it, and the posted entry not yet mirrored, if any.
+ */
 export interface HeldPosition {
-  readonly currency: string;
-  readonly lines: readonly PostingEntryLine[];
+  readonly entries: number;
+  readonly posted: {
+    readonly date: string;
+    readonly currency: string;
+    readonly lines: readonly PostingEntryLine[];
+  } | null;
 }
 
 export type PostingPlan =
@@ -453,21 +651,63 @@ export function toMinorUnits(text: string, minor: number): bigint | null {
   return sign === '-' ? -value : value;
 }
 
-function digest(value: unknown): string {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const sha256 = (text: string) =>
+  createHash('sha256').update(text, 'utf8').digest('hex');
+
+/**
+ * The line text the request key digests, one line per journal line in entry
+ * order: role, account, side, minor units and the dimension member. The
+ * kernel (`platform.posting_rule_step`) builds the same text.
+ */
+export function postingLinesText(lines: readonly PostingEntryLine[]): string {
+  return lines
+    .map((line) =>
+      [
+        line.roleId,
+        line.accountId,
+        line.side,
+        line.amountMinor,
+        line.dimension
+          ? `${line.dimension.dimensionId}:${line.dimension.entityId}:${line.dimension.recordId}`
+          : '',
+      ].join('|'),
+    )
+    .join('\n');
 }
 
-const keyOf = (line: Omit<PostingEntryLine, 'side' | 'amountMinor'>) =>
-  JSON.stringify([
-    line.legId,
-    line.lineId,
-    line.roleId,
-    line.accountId,
-    line.party?.entityId ?? null,
-    line.party?.recordId ?? null,
-    line.dimension?.entityId ?? null,
-    line.dimension?.recordId ?? null,
-  ]);
+/** The request key; see `PostingEntryRequest.requestKey`. */
+export function postingRequestKey(input: {
+  readonly companyId: string;
+  readonly sourceTypeId: string;
+  readonly recordId: string;
+  readonly ruleId: string;
+  readonly ruleVersion: number;
+  readonly step: 'post' | 'reverse';
+  readonly ordinal: number;
+  readonly date: string;
+  readonly currency: string;
+  readonly lines: readonly PostingEntryLine[];
+}): string {
+  return sha256(
+    [
+      input.companyId,
+      input.sourceTypeId,
+      input.recordId,
+      input.ruleId,
+      String(input.ruleVersion),
+      input.step,
+      String(input.ordinal),
+      input.date,
+      input.currency,
+      sha256(postingLinesText(input.lines)),
+    ].join('\n'),
+  );
+}
+
+const sameLines = (
+  left: readonly PostingEntryLine[],
+  right: readonly PostingEntryLine[],
+) => postingLinesText(left) === postingLinesText(right);
 
 const signed = (line: PostingEntryLine) =>
   (line.side === 'D' ? 1n : -1n) * BigInt(line.amountMinor);
@@ -475,17 +715,18 @@ const signed = (line: PostingEntryLine) =>
 class Refusal extends Error {}
 
 /**
- * Plans the entry a document needs now under `rule`: its desired position
- * minus what `held` already posts. See the module comment.
+ * Plans the entry the named step needs now under `rule`. See the module
+ * comment; owner rulings 2 (reversal date) and 3 (negative amounts).
  */
 export function planPostingRuleEntry(
   rule: PostingRuleDeclaration,
   document: PostingDocumentSnapshot,
   books: PostingBooks,
-  held: HeldPosition | null,
+  held: HeldPosition,
+  step: 'post' | 'reverse',
 ): PostingPlan {
   try {
-    return plan(rule, document, books, held);
+    return plan(rule, document, books, held, step);
   } catch (error) {
     if (error instanceof Refusal)
       return { status: 'refused', reason: error.message };
@@ -493,203 +734,257 @@ export function planPostingRuleEntry(
   }
 }
 
+/** The legs of `rule` for `document`, in journal order (before any held). */
+export function postingRuleLines(
+  rule: PostingRuleDeclaration,
+  document: PostingDocumentSnapshot,
+  books: PostingBooks,
+): PostingEntryLine[] {
+  const refuse = (reason: string): never => {
+    throw new Refusal('postingRule.' + reason);
+  };
+  const minor = books.minorUnits[document.currency];
+  if (minor === undefined) refuse('unknownCurrency');
+  const resolve = (roleId: string) => {
+    const mapped = books.designations.filter(
+      (d) => d.companyId === document.companyId && d.roleId === roleId,
+    );
+    if (mapped.length === 0) refuse('roleUnmapped:' + roleId);
+    if (mapped.length > 1) refuse('roleAmbiguous:' + roleId);
+    const account = mapped[0]!;
+    if (account.accountCompanyId !== document.companyId)
+      refuse('foreignAccount:' + roleId);
+    if (!account.active) refuse('accountInactive:' + roleId);
+    return account;
+  };
+  const amountOf = (text: string | null | undefined, where: string) => {
+    if (text === null || text === undefined) refuse('amountMissing:' + where);
+    if (!DECIMAL.test(text!)) refuse('amountInvalid:' + where);
+    const value = toMinorUnits(text!, minor!);
+    if (value === null) refuse('fractionalMinorUnit:' + where);
+    // Owner ruling 3: a negative amount is refused, never flipped.
+    if (value! < 0n) refuse('negativeAmount:' + where);
+    return value!;
+  };
+  const lines: PostingEntryLine[] = [];
+  let net = 0n;
+  const push = (
+    leg: PostingRuleLeg,
+    lineId: string | null,
+    value: bigint,
+    links: Readonly<Record<string, Link>>,
+  ) => {
+    if (!POSTING_RULE_ROLES[leg.roleId]) refuse('role:' + leg.legId);
+    net += leg.side === 'debit' ? value : -value;
+    if (value === 0n) return;
+    const account = resolve(leg.roleId);
+    const member =
+      leg.dimensionRelationId === undefined
+        ? null
+        : (links[leg.dimensionRelationId] ?? null);
+    lines.push({
+      legId: leg.legId,
+      lineId,
+      roleId: leg.roleId,
+      accountId: account.accountId,
+      accountCode: account.accountCode,
+      side: leg.side === 'debit' ? 'D' : 'C',
+      amountMinor: value.toString(),
+      dimension: member
+        ? {
+            dimensionId: member.dimensionId ?? 'costObject',
+            entityId: member.entityId,
+            recordId: member.recordId,
+          }
+        : null,
+    });
+  };
+  const ordered = [...document.lines].sort((a, b) =>
+    a.lineId < b.lineId ? -1 : a.lineId > b.lineId ? 1 : 0,
+  );
+  for (const leg of rule.legs) {
+    const amount = leg.amount;
+    if (amount.kind === 'balance') continue;
+    if (leg.scope === 'line') {
+      for (const line of ordered)
+        push(
+          leg,
+          line.lineId,
+          amountOf(line.values[amount.fieldId], leg.legId + '@' + line.lineId),
+          line.links,
+        );
+    } else if (amount.kind === 'lineSum') {
+      let total = 0n;
+      for (const line of ordered)
+        total += amountOf(
+          line.values[amount.fieldId],
+          leg.legId + '@' + line.lineId,
+        );
+      push(leg, null, total, document.links);
+    } else
+      push(
+        leg,
+        null,
+        amountOf(document.values[amount.fieldId], leg.legId),
+        document.links,
+      );
+  }
+  const balance = rule.legs.find((leg) => leg.amount.kind === 'balance');
+  if (balance) {
+    // What the other legs leave, on the balance leg's own side.
+    const rest = balance.side === 'debit' ? -net : net;
+    if (rest < 0n) refuse('negativeAmount:' + balance.legId);
+    push(balance, null, rest, document.links);
+  }
+  if (net !== 0n) refuse('unbalanced');
+  // Journal order: the rule's leg order with the balance leg last, then
+  // document line (the kernel builds the same order).
+  const order = (line: PostingEntryLine) =>
+    line.legId === balance?.legId
+      ? rule.legs.length
+      : rule.legs.findIndex((leg) => leg.legId === line.legId);
+  return lines.sort(
+    (a, b) =>
+      order(a) - order(b) ||
+      ((a.lineId ?? '') < (b.lineId ?? '')
+        ? -1
+        : (a.lineId ?? '') > (b.lineId ?? '')
+          ? 1
+          : 0),
+  );
+}
+
 function plan(
   rule: PostingRuleDeclaration,
   document: PostingDocumentSnapshot,
   books: PostingBooks,
-  held: HeldPosition | null,
+  held: HeldPosition,
+  step: 'post' | 'reverse',
 ): PostingPlan {
   const refuse = (reason: string): never => {
     throw new Refusal('postingRule.' + reason);
   };
   if (document.sourceTypeId !== rule.sourceTypeId) refuse('wrongType');
   if (books.companyId !== document.companyId) refuse('companyMismatch');
-  if (!DAY.test(document.date)) refuse('date');
-  const minor = books.minorUnits[document.currency];
-  if (minor === undefined) refuse('unknownCurrency');
-  if (held && held.lines.length > 0 && held.currency !== document.currency)
-    refuse('currencyChanged');
-  const desired: PostingEntryLine[] = [];
-  if (rule.postedStates.includes(document.state)) {
-    const resolve = (roleId: string) => {
-      const mapped = books.designations.filter(
-        (d) => d.companyId === document.companyId && d.roleId === roleId,
-      );
-      if (mapped.length === 0) refuse('roleUnmapped:' + roleId);
-      if (mapped.length > 1) refuse('roleAmbiguous:' + roleId);
-      const account = mapped[0]!;
-      if (account.accountCompanyId !== document.companyId)
-        refuse('foreignAccount:' + roleId);
-      if (!account.active) refuse('accountInactive:' + roleId);
-      return account;
-    };
-    const amountOf = (text: string | null | undefined, where: string) => {
-      if (text === null || text === undefined) refuse('amountMissing:' + where);
-      const value = toMinorUnits(text!, minor!);
-      if (value === null) refuse('fractionalMinorUnit:' + where);
-      return value!;
-    };
-    let others = 0n;
-    const push = (
-      leg: PostingRuleLeg,
-      lineId: string | null,
-      value: bigint,
-      dimension: { entityId: string; recordId: string } | null,
-    ) => {
-      const core = POSTING_RULE_ROLES[leg.roleId];
-      if (!core) refuse('role:' + leg.legId);
-      const sign = leg.side === 'debit' ? value : -value;
-      others += sign;
-      if (sign === 0n) return;
-      const account = resolve(leg.roleId);
-      const party = leg.openItem
-        ? (document.links[rule.partyRelationId ?? ''] ?? null)
-        : null;
-      if (leg.openItem && !party) refuse('partyMissing:' + leg.legId);
-      desired.push({
-        legId: leg.legId,
-        lineId,
-        roleId: leg.roleId,
-        accountId: account.accountId,
-        accountCode: account.accountCode,
-        side: sign > 0n ? 'D' : 'C',
-        amountMinor: (sign > 0n ? sign : -sign).toString(),
-        party,
-        subledger: core!.subledger ?? null,
-        dimension,
-      });
-    };
-    const link = (
-      links: PostingDocumentSnapshot['links'],
-      leg: PostingRuleLeg,
-    ) =>
-      leg.dimensionRelationId === undefined
-        ? null
-        : (links[leg.dimensionRelationId] ?? null);
-    for (const leg of rule.legs) {
-      const amount = leg.amount;
-      if (amount.kind === 'balance') continue;
-      if (leg.scope === 'line') {
-        for (const line of document.lines)
-          push(
-            leg,
-            line.lineId,
-            amountOf(
-              line.values[amount.fieldId],
-              leg.legId + '@' + line.lineId,
-            ),
-            link(line.links, leg),
-          );
-      } else if (amount.kind === 'lineSum') {
-        let total = 0n;
-        for (const line of document.lines)
-          total += amountOf(
-            line.values[amount.fieldId],
-            leg.legId + '@' + line.lineId,
-          );
-        push(leg, null, total, link(document.links, leg));
-      } else
-        push(
-          leg,
-          null,
-          amountOf(document.values[amount.fieldId], leg.legId),
-          link(document.links, leg),
-        );
+  if (!DAY.test(document.date) || !DAY.test(books.today)) refuse('date');
+  let date: string;
+  let currency: string;
+  let lines: PostingEntryLine[];
+  if (step === 'post') {
+    // An ended rule's post step no longer posts (endPostingRule).
+    if (rule.retired) return { status: 'nothing' };
+    lines = postingRuleLines(rule, document, books);
+    date = document.date;
+    currency = document.currency;
+    if (held.posted) {
+      // Posted and not yet mirrored: the same content is a replay (nothing);
+      // anything else must be reversed first, never silently left behind.
+      if (held.posted.currency !== currency) refuse('currencyChanged');
+      if (held.posted.date !== date) refuse('dateChanged');
+      if (!sameLines(held.posted.lines, lines)) refuse('alreadyPosted');
+      return { status: 'nothing' };
     }
-    const balance = rule.legs.find((leg) => leg.amount.kind === 'balance');
-    if (balance) {
-      // What the other legs leave, stated on the balance leg's own side.
-      const rest = -others;
-      push(
-        balance,
-        null,
-        balance.side === 'debit' ? rest : -rest,
-        link(document.links, balance),
-      );
-    }
-    if (others !== 0n) refuse('unbalanced');
-  }
-  // The difference from what is held, line by line (net per identity).
-  const net = new Map<string, { line: PostingEntryLine; amount: bigint }>();
-  const add = (line: PostingEntryLine, factor: bigint) => {
-    const key = keyOf(line);
-    const entry = net.get(key) ?? { line, amount: 0n };
-    entry.amount += factor * signed(line);
-    net.set(key, entry);
-  };
-  for (const line of desired) add(line, 1n);
-  for (const line of held?.lines ?? []) add(line, -1n);
-  const lines: PostingEntryLine[] = [...net.values()]
-    .filter((entry) => entry.amount !== 0n)
-    .map(({ line, amount }) => ({
+    if (lines.length === 0) return { status: 'nothing' };
+    if (date > books.today) refuse('forwardDate');
+  } else {
+    if (!held.posted) return { status: 'nothing' };
+    // Owner ruling 2: the original day while its period is open, otherwise
+    // the reversal day in the current open period; never a closed period.
+    currency = held.posted.currency;
+    date =
+      books.closedThrough === null || held.posted.date > books.closedThrough
+        ? held.posted.date
+        : books.today;
+    lines = held.posted.lines.map((line) => ({
       ...line,
-      side: amount > 0n ? ('D' as const) : ('C' as const),
-      amountMinor: (amount > 0n ? amount : -amount).toString(),
-    }))
-    .sort((left, right) => {
-      // The rule's leg order, then document line, then identity.
-      const order = (line: PostingEntryLine) => {
-        const index = rule.legs.findIndex((leg) => leg.legId === line.legId);
-        return index < 0 ? rule.legs.length : index;
-      };
-      const a = [order(left), left.lineId ?? '', keyOf(left)] as const;
-      const b = [order(right), right.lineId ?? '', keyOf(right)] as const;
-      if (a[0] !== b[0]) return a[0] - b[0];
-      if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
-      return a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0;
-    });
-  if (lines.length === 0) return { status: 'nothing' };
+      side: line.side === 'D' ? ('C' as const) : ('D' as const),
+    }));
+  }
   if (lines.reduce((sum, line) => sum + signed(line), 0n) !== 0n)
     refuse('unbalanced');
   if (lines.length < 2 || lines.length > 200) refuse('lineCount');
   if (books.booksStart === null) refuse('booksNotStarted');
-  if (document.date < books.booksStart!) refuse('beforeBooksStart');
-  if (books.closedThrough !== null && document.date <= books.closedThrough)
+  if (date < books.booksStart!) refuse('beforeBooksStart');
+  if (books.closedThrough !== null && date <= books.closedThrough)
     refuse('closedPeriod');
-  const provenance = {
+  const ordinal = held.entries + 1;
+  const requestKey = postingRequestKey({
+    companyId: document.companyId,
     sourceTypeId: document.sourceTypeId,
     recordId: document.recordId,
-    sourceVersion: document.revision,
     ruleId: rule.ruleId,
     ruleVersion: rule.version,
-  };
-  const requestKey = digest([
-    document.companyId,
-    provenance.sourceTypeId,
-    provenance.recordId,
-    provenance.sourceVersion,
-    provenance.ruleId,
-    provenance.ruleVersion,
-  ]);
+    step,
+    ordinal,
+    date,
+    currency,
+    lines,
+  });
   return {
     status: 'post',
     request: {
       companyId: document.companyId,
       kind: 'posting',
-      date: document.date,
-      currency: document.currency,
+      reasonCode: step === 'post' ? 'postingRule.post' : 'postingRule.reverse',
+      date,
+      currency,
       lines,
-      provenance,
+      provenance: {
+        sourceTypeId: document.sourceTypeId,
+        recordId: document.recordId,
+        sourceHeaderRevision: document.revision,
+        sourceLineSetVersion: ordinal,
+        ruleId: rule.ruleId,
+        ruleVersion: rule.version,
+      },
       requestKey,
-      postingDigest: digest([
-        requestKey,
-        document.date,
-        document.currency,
-        lines,
-      ]),
+      postingDigest: sha256(
+        JSON.stringify([requestKey, date, currency, lines]),
+      ),
     },
   };
 }
 
-/** Adds a posted request to what is held (the books after the kernel admits it). */
+/** What is held after the kernel admits `request` (the books afterwards). */
 export function holdPosted(
-  held: HeldPosition | null,
+  held: HeldPosition,
   request: PostingEntryRequest,
 ): HeldPosition {
   return {
-    currency: request.currency,
-    lines: [...(held?.lines ?? []), ...request.lines],
+    entries: held.entries + 1,
+    posted:
+      request.reasonCode === 'postingRule.post'
+        ? {
+            date: request.date,
+            currency: request.currency,
+            lines: request.lines,
+          }
+        : null,
   };
+}
+
+export const NOTHING_HELD: HeldPosition = Object.freeze({
+  entries: 0,
+  posted: null,
+});
+
+const roleName = (roleId: string) => {
+  const name = roleId.split('.').at(-1)!.replaceAll('_', ' ');
+  return name.charAt(0).toUpperCase() + name.slice(1);
+};
+
+/** Owner ruling 1: the sentence every preview shows for a cash or bank role. */
+export function postingRuleCashNotice(
+  roleIds: readonly string[],
+): string | null {
+  const cash = [...new Set(roleIds)].filter(
+    (id) => POSTING_RULE_ROLES[id]?.cash,
+  );
+  return cash.length === 0
+    ? null
+    : 'This posting moves money in ' +
+        cash.map(roleName).join(' and ') +
+        ' outside the payment path.';
 }
 
 export interface PostingPreviewRow {
@@ -697,7 +992,6 @@ export interface PostingPreviewRow {
   readonly role: string;
   readonly debit: string;
   readonly credit: string;
-  readonly party: string | null;
   readonly dimension: string | null;
 }
 
@@ -711,6 +1005,7 @@ export function postingRulePreview(
   readonly rows: readonly PostingPreviewRow[];
   readonly totalDebit: string;
   readonly totalCredit: string;
+  readonly cashNotice: string | null;
   readonly postingDigest: string;
 } {
   const money = (value: bigint) => {
@@ -725,13 +1020,11 @@ export function postingRulePreview(
     const amount = BigInt(line.amountMinor);
     if (line.side === 'D') debit += amount;
     else credit += amount;
-    const name = line.roleId.split('.').at(-1)!.replaceAll('_', ' ');
     return {
       accountCode: line.accountCode,
-      role: name.charAt(0).toUpperCase() + name.slice(1),
+      role: roleName(line.roleId),
       debit: line.side === 'D' ? money(amount) : '',
       credit: line.side === 'C' ? money(amount) : '',
-      party: line.party?.recordId ?? null,
       dimension: line.dimension?.recordId ?? null,
     };
   });
@@ -741,6 +1034,37 @@ export function postingRulePreview(
     rows,
     totalDebit: money(debit),
     totalCredit: money(credit),
+    cashNotice: postingRuleCashNotice(request.lines.map((l) => l.roleId)),
     postingDigest: request.postingDigest,
+  };
+}
+
+/** A rule as the approver reads it on the review card, one row per leg. */
+export function postingRuleLegRows(
+  legs: readonly PostingRuleLeg[],
+  label: (id: string) => string = (id) => id,
+): {
+  readonly rows: readonly {
+    readonly side: 'Debit' | 'Credit';
+    readonly role: string;
+    readonly amount: string;
+    readonly perLine: boolean;
+  }[];
+  readonly cashNotice: string | null;
+} {
+  return {
+    rows: legs.map((leg) => ({
+      side: leg.side === 'debit' ? 'Debit' : 'Credit',
+      role: roleName(leg.roleId),
+      amount:
+        leg.amount.kind === 'balance'
+          ? 'what the other lines leave'
+          : leg.amount.kind === 'lineSum'
+            ? 'total of ' + label(leg.amount.fieldId) + ' on the lines'
+            : (leg.scope === 'line' ? 'each line: ' : '') +
+              label(leg.amount.fieldId),
+      perLine: leg.scope === 'line',
+    })),
+    cashNotice: postingRuleCashNotice(legs.map((leg) => leg.roleId)),
   };
 }

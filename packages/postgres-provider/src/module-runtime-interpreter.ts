@@ -1,4 +1,9 @@
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
+import {
+  PostingRuleRefusal,
+  postingRuleNamesStep,
+  postRuleStep,
+} from './posting-rule-step.js';
 import { requireNotInvoiced } from './docgen-invoiced-guard.js';
 import { linkGroupsBody } from '../../canonical-model/src/report-pivot.js';
 import { requireNothingWaiting } from './line-stock-guard.js';
@@ -2657,6 +2662,35 @@ export class PostgresModuleRuntimeInterpreter
             );
           }
           await raised?.afterCreates?.(client);
+          // POSTING-RULES-1: after the module-role scope has closed, in the
+          // same transaction: a step an approved posting rule names posts
+          // through the kernel (release verification arranges records only).
+          if (
+            request.definition.effect.kind === 'transitionStateEffect' &&
+            currentEntity.legalEntity &&
+            this.#documentNumbers !== 'verificationSentinel' &&
+            postingRuleNamesStep(
+              request.view.projections.query.payload,
+              currentEntity.entityId,
+              request.definition.effect.transition.targetId,
+            )
+          )
+            await postRuleStep(
+              client,
+              request.view.release.releaseId,
+              currentEntity.entityId,
+              request.definition.effect.transition.targetId,
+              parsedInput.recordId,
+            ).catch((error: unknown) => {
+              throw error instanceof PostingRuleRefusal
+                ? failure(
+                    'MODULE_POSTING_RULE_REFUSED',
+                    error.message,
+                    request.definition.operationId,
+                    { reason: error.reason },
+                  )
+                : error;
+            });
           // LINKED-STEP S1 (A3): after the module-role scope has closed, in
           // the same transaction: A's UPDATE, its occurrence, then the steps.
           // Note §7: A's change document carries each step's outcome (handed

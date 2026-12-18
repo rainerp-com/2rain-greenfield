@@ -374,7 +374,12 @@ export const DRAFTER_KINDS = {
   addPostingRule: {
     input: member('addPostingRule'),
     guidance:
-      'Make a listed record type post to the books while it is in chosen lifecycle states (deposits forfeited, internal transfers approved, any document no other posting covers). Name only listed IDs: the type, its required date and currency fields, its lifecycle state IDs, optionally its line table relation and a required customer or supplier link. Each leg is a side, an account role (northstar.ledger:role.<name>; never an account, code or number) and an amount: a stored number field of the type (field), the sum of one line field (lineSum), a line field per line (scope line) or balance (at most one leg: what the others leave). Customer or supplier roles (receivable, payable, customer_deposits, customer_credit, supplier_prepayments, supplier_credit) set openItem true and need the party link. Debits and credits must read the same amounts equally often, or use one balance leg. Never inventory, cost of sales, tax or opening balance roles; for those return unsupported. Refuse a second rule on a type that already posts.',
+      'Make a listed record type post to the books when it takes a named step (a deposit kept, an internal transfer approved, any document no other posting covers). Name only listed IDs: the type, its post step and optional reverse step (transition IDs of its lifecycle), its required date and currency fields, optionally its line table relation. Each leg is a side, an account role (northstar.ledger:role.<name>, one of the listed rule roles; never an account, code or number) and an amount: a stored number field of the type (field), the sum of one line field (lineSum), a line field per line (scope line) or balance (at most one leg: what the others leave). Debits and credits must read the same amounts equally often, or use one balance leg. Never customer, supplier, retained earnings, clearing, rounding, inventory, cost of sales, tax or opening balance roles; for those return unsupported. A type that already has a rule takes replace true.',
+  },
+  endPostingRule: {
+    input: member('endPostingRule'),
+    guidance:
+      'End the posting rule of a listed record type: its post step stops posting, its reverse step still reverses what it posted.',
   },
   declareCustomerLink: {
     input: CustomerLinkChoice,

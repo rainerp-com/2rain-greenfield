@@ -361,7 +361,7 @@ function applyRefusal(
       };
   }
   // POSTING-RULES-1: a retired type, or one the destination already posts.
-  if (patch.kind === 'addPostingRule')
+  if (patch.kind === 'addPostingRule' || patch.kind === 'endPostingRule')
     return {
       code:
         ids.has(patch.entity) && ids.get(patch.entity)!.lifecycle !== 'retired'
