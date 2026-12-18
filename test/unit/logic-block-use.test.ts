@@ -17,9 +17,9 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { replayReferencedIds } from '../../packages/customization/src/upgrade-replay.js';
+import type { LogicBlockUseRefusal } from '../../packages/postgres-provider/src/logic-block-binding.js';
 import {
   applyLogicBlockUses,
-  LogicBlockUseRefusal,
   logicBlocksUsedOn,
   type LogicBlockFieldShape,
 } from '../../packages/postgres-provider/src/logic-block-binding.js';
