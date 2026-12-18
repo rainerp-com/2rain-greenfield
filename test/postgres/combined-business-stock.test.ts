@@ -1,8 +1,9 @@
-// postgres-suite: postgres-119 (estimate 420 s)
+// postgres-suite: postgres-119 (estimate 260 s)
 /**
  * COMBINED-BUSINESS-1, operating shard: stock and repair. The combined
- * rental, repair and distribution application (its last two publishable
- * changes published here through review and activation) buys stock, sells
+ * rental, repair and distribution application (all fifteen publishable
+ * changes installed; each is published through review and activation in its
+ * own publishing shard, combined-business-publish-*) buys stock, sells
  * it, and runs one repair job that takes a part off stock and bills labour
  * and parts; then stock and the ledger are reconciled. Every step the
  * combined business cannot do through owner-configurable blocks is observed
@@ -101,7 +102,7 @@ test(
     const batches = combinedBatches().length;
     await withCombinedBusiness(
       'combined-stock',
-      { from: batches - 2, to: batches },
+      { from: batches, to: batches },
       async (w) => {
         const { world } = w;
         const { notebook: item, calgary: here, cascade, lethbridge } = ids();

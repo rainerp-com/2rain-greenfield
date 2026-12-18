@@ -1,17 +1,21 @@
-// postgres-suite: postgres-118 (estimate 420 s)
+// postgres-suite: postgres-118 (estimate 300 s)
 /**
- * COMBINED-BUSINESS-1, publishing shard 3 of 3: the combined rental, repair and
- * distribution application's publishable changes [9, 13) go through the
+ * COMBINED-BUSINESS-1, publishing shard 3 of 13: the combined rental, repair
+ * and distribution application's publishable change 4 goes through the
  * Customize service a person uses (draft with the isolated compile, approve,
- * activate) on top of the earlier changes, and every record type they add is
- * live. The operating shards publish the last two changes.
+ * activate) on top of the earlier changes, and every record type it adds is
+ * live.
+ *
+ * One activation of the grown application takes 90 to 160 s on a typical CI
+ * runner, so a publishing shard takes one or two changes (fix-243) and the
+ * operating shards install the whole chain.
  */
 import test from 'node:test';
 
 import { publishShard } from '../helpers/combined-business-world.js';
 
 test(
-  'the combined business publishes changes [9, 13) through review and activation',
+  'the combined business publishes changes [4, 5) through review and activation',
   { timeout: 470_000 },
-  () => publishShard('combined-publish-3', 9, 13),
+  () => publishShard('combined-publish-3', 4, 5),
 );

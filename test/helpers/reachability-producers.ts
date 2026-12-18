@@ -383,6 +383,17 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-119', 'postgres', 'test:postgres:119'),
   postgresSuiteProducer('postgres-120', 'postgres', 'test:postgres:120'),
   postgresSuiteProducer('postgres-121', 'postgres', 'test:postgres:121'),
+  // fix-243: one or two combined-business publishes per shard (116-118, 131-140).
+  postgresSuiteProducer('postgres-131', 'postgres', 'test:postgres:131'),
+  postgresSuiteProducer('postgres-132', 'postgres', 'test:postgres:132'),
+  postgresSuiteProducer('postgres-133', 'postgres', 'test:postgres:133'),
+  postgresSuiteProducer('postgres-134', 'postgres', 'test:postgres:134'),
+  postgresSuiteProducer('postgres-135', 'postgres', 'test:postgres:135'),
+  postgresSuiteProducer('postgres-136', 'postgres', 'test:postgres:136'),
+  postgresSuiteProducer('postgres-137', 'postgres', 'test:postgres:137'),
+  postgresSuiteProducer('postgres-138', 'postgres', 'test:postgres:138'),
+  postgresSuiteProducer('postgres-139', 'postgres', 'test:postgres:139'),
+  postgresSuiteProducer('postgres-140', 'postgres', 'test:postgres:140'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
