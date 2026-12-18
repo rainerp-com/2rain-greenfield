@@ -15,7 +15,8 @@
       "kills": [
         {
           "file": "test/postgres/ledger-home-amounts.test.ts",
-          "name": "a USD entry converts at the recorded rate of its date, frozen with its row"
+          "name": "a USD entry converts at the recorded rate of its date, frozen with its row",
+          "expected": "ledger.homeAmountMismatch"
         }
       ]
     },
@@ -50,7 +51,8 @@
       "kills": [
         {
           "file": "test/postgres/ledger-home-amounts.test.ts",
-          "name": "a scheduled reversal mirrors the original's rate, home amounts and rounding line"
+          "name": "a scheduled reversal mirrors the original's rate, home amounts and rounding line",
+          "expected": "ledger.homeAmountMismatch"
         }
       ]
     }
