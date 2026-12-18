@@ -1,6 +1,8 @@
 import type { Locator } from '@playwright/test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
+import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { launchStaffBrowser } from './staff-browser-sign-in.js';
 import type { planningSession } from './staff-planning-session.js';
 
@@ -386,6 +388,8 @@ export async function checkOpenBalances(
     otherPartyDocument: string;
     overPayment: string;
   },
+  /** Applications the payment shows after this one (the same document may repeat). */
+  appliedLines = 1,
 ) {
   const ns = 'northstar.app:';
   const scope = ns + 'parameter.' + type + '_get_legal_entity_scope';
@@ -614,7 +618,7 @@ export async function checkOpenBalances(
               section.includes('<td>CAD ' + amount + '</td>') ||
                 section.includes('<td>CAD ' + amount + '.00</td>'),
             );
-            assert.equal(section.match(/<tr><td>/gu)?.length, 1);
+            assert.equal(section.match(/<tr><td>/gu)?.length, appliedLines);
             await onSigner();
             await submit();
           },
@@ -706,5 +710,204 @@ export function paymentReleasePage(
     diagnostic,
     releaseApprovals: approvals,
     sendOn,
+  };
+}
+
+/**
+ * SIGNED-SETTLEMENT-COMPLETE-1: release one shown application from the
+ * payment's applied amounts through the same review and confirmation as
+ * every other journey. `unchanged` runs after each refusal and the review;
+ * the caller checks the released state after `confirm` and `replay`.
+ */
+export async function releaseOnStaffPaymentPage(
+  f: BrowserStaffFixture,
+  session: Awaited<ReturnType<typeof planningSession>>,
+  paymentType: string,
+  paymentId: string,
+  allocation: string,
+  expected: {
+    readonly applicationId: string;
+    readonly revision: number;
+    readonly summary: RegExp;
+    readonly unchanged: () => Promise<void>;
+  },
+) {
+  const page = paymentReleasePage(
+    f,
+    session,
+    paymentType,
+    paymentId,
+    allocation,
+  );
+  const { appliedPage, forms, diagnostic, releaseApprovals, sendOn } = page;
+  const { applicationId, revision, unchanged } = expected;
+  assert.deepEqual(await releaseApprovals(), []);
+  const shown = await session.visit(appliedPage);
+  assert.equal(shown.status, 200);
+  const section = shown.html.match(
+    /<section aria-label="Applied amounts">([\s\S]*?)<\/section>/u,
+  )?.[1];
+  assert.ok(section, 'missing applied amounts on ' + paymentType);
+  const offered = forms(section).filter(
+    (form) => form.fields.get('applicationId') === applicationId,
+  );
+  assert.equal(offered.length, 1, 'no release offered for the application');
+  const release = offered[0]!;
+  assert.equal(release.action, appliedPage);
+  assert.deepEqual(
+    [...release.fields.entries()].filter(([name]) => name !== '_csrf'),
+    [
+      ['operationId', page.applyId],
+      ['paymentAction', 'unapplyReview'],
+      ['expectedRevision', String(revision)],
+      ['applicationId', applicationId],
+    ],
+  );
+  const stale = new URLSearchParams(release.fields);
+  stale.set('expectedRevision', String(revision - 1));
+  const refused = await session.visit(appliedPage, stale);
+  assert.equal(refused.status, 422);
+  assert.equal(diagnostic(refused.html), 'OPERATION_CONFIRMATION_STALE');
+  await unchanged();
+  const reviewed = await session.visit(appliedPage, release.fields);
+  assert.equal(reviewed.status, 200, 'could not review the release');
+  assert.match(
+    reviewed.html,
+    expected.summary,
+    'the release review did not name the amount and documents',
+  );
+  await unchanged();
+  const [confirm, ...extra] = forms(reviewed.html);
+  assert.ok(confirm && !extra.length);
+  assert.equal(confirm.fields.get('paymentAction'), 'unapply');
+  assert.equal(confirm.fields.get('applicationId'), applicationId);
+  assert.ok(confirm.fields.get('confirmationGrant'));
+  assert.deepEqual(await releaseApprovals(), [], 'review recorded approval');
+  const send = sendOn(reviewed.instance);
+  const tampered = new URLSearchParams(confirm.fields);
+  tampered.set('applicationId', randomUUID());
+  const forged = await send(tampered);
+  assert.equal(forged.status, 422);
+  assert.equal(diagnostic(forged.html), 'OPERATION_CONFIRMATION_STALE');
+  await unchanged();
+  // The other listener cannot verify this confirmation.
+  const elsewhere = await session.visit(appliedPage, confirm.fields);
+  assert.notEqual(elsewhere.instance, reviewed.instance);
+  assert.notEqual(elsewhere.status, 303, 'another server accepted a release');
+  await unchanged();
+  const accepted = await send(confirm.fields);
+  assert.equal(accepted.status, 303, 'the release was not accepted');
+  const consumed = await releaseApprovals();
+  assert.equal(consumed.length, 1, 'expected one consumed release approval');
+  assert.equal(consumed[0]!.request_key, consumed[0]!.grant_id);
+  assert.ok(consumed[0]!.invocation_id && consumed[0]!.consumed);
+  return {
+    requestKey: String(consumed[0]!.request_key),
+    async replay() {
+      const again = await send(confirm.fields);
+      assert.equal(again.status, 303, 'the release replay was refused');
+      assert.deepEqual(
+        await releaseApprovals(),
+        consumed,
+        'the replay changed the approval',
+      );
+      const review = await session.visit(appliedPage, release.fields);
+      assert.equal(review.status, 422);
+      assert.equal(diagnostic(review.html), 'OPERATION_CONFIRMATION_STALE');
+    },
+  };
+}
+
+/**
+ * SIGNED-SETTLEMENT-COMPLETE-1: issue a target document (a refund) paid from
+ * one chosen credit on its signed-in detail page: choose the credit, review,
+ * confirm on the signing server. `retry` shows the other server refuses the
+ * same confirmation and the signing server returns the accepted result.
+ * The review summary is the caller's to check; nothing is written before
+ * confirmation (the caller checks with `unchanged`).
+ */
+export async function issueOnStaffTargetPage(
+  f: BrowserStaffFixture,
+  session: Awaited<ReturnType<typeof planningSession>>,
+  type: string,
+  draft: { readonly id: string; readonly revision: number },
+  source: string,
+  expected: {
+    readonly summary: string;
+    readonly unchanged: () => Promise<void>;
+  },
+) {
+  const { visit, handle } = session;
+  const ns = 'northstar.app:';
+  const operationId = ns + 'operation.' + type + '_action_issue';
+  const detail =
+    '/?' +
+    new URLSearchParams({
+      surface: ns + 'surface.' + type + '_detail',
+      record: draft.id,
+      [ns + 'parameter.' + type + '_get_legal_entity_scope']: f.company,
+    });
+  const post = (fields: Record<string, string>) =>
+    visit(
+      detail,
+      new URLSearchParams({
+        _csrf: csrf(handle),
+        operationId,
+        recordId: draft.id,
+        expectedRevision: String(draft.revision),
+        ...fields,
+      }),
+    );
+  const hidden = (html: string, name: string) =>
+    new RegExp(`name="${name}" value="([^"]+)"`, 'u').exec(html)?.[1];
+  const key = randomUUID();
+  const choice = await post({ idempotencyKey: key });
+  assert.equal(choice.status, 200, 'no credit choice for ' + type);
+  assert.ok(choice.html.includes('data-confirmation-step="choose-source"'));
+  assert.ok(
+    choice.html.includes(`name="targetIssueSource" value="${source}"`),
+    'the chosen credit was not offered',
+  );
+  assert.ok(!choice.html.includes('confirmationGrant'));
+  await expected.unchanged();
+  const reviewed = await post({
+    idempotencyKey: key,
+    targetIssueSource: source,
+  });
+  assert.equal(reviewed.status, 200, 'could not review ' + type);
+  assert.ok(reviewed.html.includes('data-confirmation-step="preview"'));
+  assert.ok(
+    reviewed.html.includes(expected.summary),
+    'the review did not name the credit and its balances',
+  );
+  assert.equal(hidden(reviewed.html, 'targetIssueSource'), source);
+  const confirmationGrant = hidden(reviewed.html, 'confirmationGrant');
+  const idempotencyKey = hidden(reviewed.html, 'idempotencyKey');
+  assert.ok(confirmationGrant && idempotencyKey === key);
+  await expected.unchanged();
+  const confirm = () =>
+    post({ confirmationGrant, idempotencyKey, targetIssueSource: source });
+  const between = await visit(detail);
+  assert.notEqual(between.instance, reviewed.instance);
+  const confirmed = await confirm();
+  assert.equal(confirmed.instance, reviewed.instance);
+  assert.ok(
+    confirmed.status >= 200 && confirmed.status < 400,
+    type + ' confirmation refused',
+  );
+  assert.doesNotMatch(confirmed.html, /data-diagnostic-code="OPERATION_/u);
+  return {
+    requestKey: key,
+    async retry() {
+      const other = await confirm();
+      assert.notEqual(other.instance, reviewed.instance);
+      assert.ok(
+        other.html.includes('OPERATION_CONFIRMATION_REQUIRED'),
+        'another server accepted the confirmation',
+      );
+      const again = await confirm();
+      assert.equal(again.instance, reviewed.instance);
+      assert.equal(again.status, confirmed.status, 'the retry was refused');
+    },
   };
 }

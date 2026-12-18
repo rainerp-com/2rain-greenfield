@@ -508,12 +508,12 @@ export async function staffAppliedReceipt(
         expectedRevision,
         arguments: { applicationIds: [id] },
       });
-    // BUILDER-CUSTOMER-RELEASE-PROOF-1: a form-issued sale without a refund
-    // releases on the published receipt page with the owner's existing
-    // fixture grant. The installed journey and the refund journeys keep the
-    // direct service release below unchanged.
+    // BUILDER-CUSTOMER-RELEASE-PROOF-1, SIGNED-SETTLEMENT-COMPLETE-1: every
+    // form-issued sale, with or without the later refund, releases on the
+    // published receipt page with the owner's existing fixture grant. Only
+    // the installed journey keeps the direct service release as a control.
     const releaseKey =
-      issueVia === 'form' && !refund
+      issueVia === 'form'
         ? await releaseOnPaymentPage(paymentRevision, returned)
         : await (async () => {
             const undo = await release(paymentRevision);
