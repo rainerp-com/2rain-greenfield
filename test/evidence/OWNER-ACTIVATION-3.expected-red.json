@@ -102,7 +102,7 @@
       "claim": "The deployment's STAFF_WORKER_UPGRADES=hold still forces upgrades off when the owner's setting is automatic.",
       "file": "apps/api/src/staff-decisions.ts",
       "original": "                      OR ($3 AND (SELECT setting.upgrades",
-      "replacement": "                      OR ($3 IS NOT NULL AND (SELECT setting.upgrades",
+      "replacement": "                      OR ($3::boolean IS NOT NULL AND (SELECT setting.upgrades",
       "test": {
         "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
         "namePattern": "deployed staff worker process"
