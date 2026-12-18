@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "packet": "BANK-RECONCILIATION-1",
+  "entries": [
+    {
+      "name": "bank-deposit-once",
+      "claim": "Repeated posting: a receipt line is held by at most one live deposit, in the store itself (the race backstop behind the named pre-check); without the unique index a second live deposit item for the same receipt line is admitted.",
+      "file": "db/migrations/0184_bank_reconciliation.sql",
+      "original": "CREATE UNIQUE INDEX bank_deposit_items_once",
+      "replacement": "CREATE INDEX bank_deposit_items_once",
+      "test": {
+        "files": [
+          "test/postgres/bank-reconciliation.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a second live deposit item for one receipt line is refused by the store itself",
+          "expected": "a receipt line was held by two live deposits: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-match-entry-once",
+      "claim": "Wrong amount: a journal line is matched to at most one statement line while live, across every reconciliation; without the unique index the same journal line clears two statement lines.",
+      "file": "db/migrations/0184_bank_reconciliation.sql",
+      "original": "CREATE UNIQUE INDEX bank_matches_entry_once",
+      "replacement": "CREATE INDEX bank_matches_entry_once",
+      "test": {
+        "files": [
+          "test/postgres/bank-reconciliation.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a journal line is matched to at most one statement line",
+          "expected": "a journal line was matched to two statement lines: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-complete-difference",
+      "claim": "Wrong amount: a reconciliation completes only at a zero difference (closing - opening - cleared); without the check one whose every line is matched but whose closing balance is one cent off completes.",
+      "file": "db/migrations/0184_bank_reconciliation.sql",
+      "original": "  IF (figures->>'difference')::bigint <> 0 THEN\n",
+      "replacement": "  IF false AND (figures->>'difference')::bigint <> 0 THEN\n",
+      "test": {
+        "files": [
+          "test/postgres/bank-reconciliation.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a reconciliation with a non-zero difference cannot be completed",
+          "expected": "a reconciliation completed with a difference: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-match-company",
+      "claim": "Crossed company boundary: a match reads the journal line in the reconciliation's own company and on its account; without that predicate another company's bank line with the same amount is matched.",
+      "file": "db/migrations/0184_bank_reconciliation.sql",
+      "original": "        AND (j.company_id, j.account_id) = (r.company_id, r.bank_account_id);\n",
+      "replacement": "        AND j.account_id IS NOT NULL;\n",
+      "test": {
+        "files": [
+          "test/postgres/bank-reconciliation.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "another company's journal line cannot be matched",
+          "expected": "another company's journal line was matched: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-reopen-permission",
+      "claim": "Wider grant: reopening a completed reconciliation checks its own permission bank_unreconcile; accepting bank_reconcile in its place lets a reconcile-only principal reopen it.",
+      "file": "db/migrations/0184_bank_reconciliation.sql",
+      "original": "    'northstar.ledger:permission.bank_unreconcile', released",
+      "replacement": "    'northstar.ledger:permission.bank_reconcile', released",
+      "test": {
+        "files": [
+          "test/postgres/bank-reconciliation.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "reopening a completed reconciliation is its own permission, needs a reason and is audited",
+          "expected": "a reconcile-only principal reopened a completed reconciliation: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-completed-locked",
+      "claim": "Silent change of reconciled facts: a completed reconciliation refuses every match change; without the state check an unmatch on a completed reconciliation is admitted.",
+      "file": "db/migrations/0184_bank_reconciliation.sql",
+      "original": "  r := north_star_internal.bank_open_reconciliation(head.company, args);\n  IF r.state <> 'open' THEN RAISE EXCEPTION 'bank.reconciliationLocked'; END IF;\n  FOR n IN",
+      "replacement": "  r := north_star_internal.bank_open_reconciliation(head.company, args);\n  FOR n IN",
+      "test": {
+        "files": [
+          "test/postgres/bank-reconciliation.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "the review proposes exact-amount lines in the date window; confirmed matches complete at zero",
+          "expected": "a completed reconciliation's match changed: admitted"
+        }
+      ]
+    }
+  ]
+}
