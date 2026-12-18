@@ -55,6 +55,11 @@
           "file": "test/unit/universal-calculations.test.ts",
           "name": "a cycle of formulas is refused by name, never evaluated",
           "expected": "a cycle of formulas was accepted"
+        },
+        {
+          "file": "test/unit/universal-calculations.test.ts",
+          "name": "a field read only inside an if condition is a dependency: ordered before, and a cycle through it refused",
+          "expected": "a cycle through an if condition was accepted"
         }
       ]
     },
