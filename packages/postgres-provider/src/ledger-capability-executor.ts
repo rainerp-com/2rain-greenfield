@@ -127,6 +127,8 @@ interface LedgerAction {
    * document whose stored company the ledger reads (the post).
    */
   readonly target: 'company' | 'document';
+  /** A role must name this operation's permission itself. */
+  readonly explicitRoleOnly?: boolean;
   /** Checked inside the write transaction, before the apply. */
   readonly review?: (
     client: PoolClient,
@@ -257,6 +259,8 @@ const STOCK_SETUP: LedgerAction = Object.freeze({
     'permanent',
   ]),
   engineGrants: Object.freeze([LEDGER_STOCK_SETUP_GRANT]),
+  // A permanent choice: a role must include the permission by name.
+  explicitRoleOnly: true,
   target: 'company',
   review: reviewStockSetup,
 });
@@ -685,6 +689,7 @@ const ledgerFactory = (
   Object.freeze({
     capabilityId: action.capabilityId,
     engineGrants: action.engineGrants,
+    ...(action.explicitRoleOnly ? { explicitRoleOnly: true } : {}),
     singleUseConfirmation: true,
     verificationRefusal: {
       code: 'SEMANTIC_OPERATION_INPUT_INVALID',

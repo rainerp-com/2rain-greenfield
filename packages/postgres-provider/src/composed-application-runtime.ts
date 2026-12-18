@@ -1215,10 +1215,30 @@ export async function provisionLocalDemoReleaseAuthorization(
     ...TAX_CATALOG_BINDINGS,
   ];
   const roles = localDemoRoleBindings(bindings);
+  // STOCK-ACCOUNT-SETUP-1: a permission whose capability is explicit-role-
+  // only (a permanent choice) is the owner's: the manager keeps it, the full
+  // role, granted every binding at once, does not receive it.
+  const explicitIds = new Set(
+    capabilityFactories
+      .filter((factory) => factory.explicitRoleOnly)
+      .map((factory) => factory.capabilityId),
+  );
+  const explicitOnly = new Set<string>(
+    operations.flatMap((op) =>
+      op.effect.kind === 'registeredCapabilityEffect' &&
+      explicitIds.has(op.effect.capability.targetId)
+        ? [op.permission.targetId]
+        : [],
+    ),
+  );
   await provisionLocalDemoAuthorization(
     adminPool,
     identities.runtime,
-    withEngineGrants(roles['local-demo-full-release']),
+    withEngineGrants(
+      roles['local-demo-full-release'].filter(
+        (binding) => !explicitOnly.has(binding.permissionId),
+      ),
+    ),
   );
   await provisionLocalDemoAuthorization(
     adminPool,
@@ -1231,7 +1251,9 @@ export async function provisionLocalDemoReleaseAuthorization(
 /**
  * The release bindings each local-demo role is granted (before engine grants).
  * The full role holds every binding but AI employee management, the address connector, template
- * publishing, purchase-order approval and stock accounting setup; the manager holds every binding.
+ * publishing and purchase-order approval; the manager holds every binding.
+ * `provisionLocalDemoReleaseAuthorization` also withholds from the full role
+ * every permission whose capability is `explicitRoleOnly`.
  * Exported so the grant sets can be compared without PostgreSQL (RB-3a D3).
  */
 export function localDemoRoleBindings(
@@ -1252,11 +1274,7 @@ export function localDemoRoleBindings(
         ) &&
         !/:permission\.purchase_order_approve(?:_release_order|_line_changes)?$/u.test(
           binding.permissionId,
-        ) &&
-        // STOCK-ACCOUNT-SETUP-1: a permanent stock account choice is the
-        // owner's (the manager); a role must include it by name, so the
-        // full role's books_configure never brings it along.
-        !/:permission\.bookkeeping_stock_setup$/u.test(binding.permissionId),
+        ),
     ),
     'local-demo-manager': bindings,
   });
