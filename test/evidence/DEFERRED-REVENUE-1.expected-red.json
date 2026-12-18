@@ -368,7 +368,13 @@
       "test": {
         "files": ["test/postgres/ledger-recognition.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a credit note of one company is never booked by another company’s run",
+          "expected": "a run of one company booked another company’s credit note"
+        }
+      ]
     },
     {
       "name": "revrec-credit-exceeds",
