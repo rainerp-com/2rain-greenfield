@@ -6,9 +6,12 @@
  * application (`installableRelease`), and then publishes ITS batches through
  * the Customize service a person uses: draft (`visualBuilder`, the isolated
  * compile), approve, activate. Every batch is published through that path in
- * exactly one publishing shard; the operating shards publish the last two.
+ * exactly one publishing shard (test/postgres/combined-business-publish-*).
  * The whole chain does not fit one shard: activating the 86-record-type
- * release takes about a minute a batch (local: 931 s for all fifteen).
+ * release takes about a minute a batch (local: 931 s for all fifteen), and
+ * 90 to 160 s a batch on a typical CI runner, so a publishing shard takes one
+ * or two batches and the operating shards install the whole chain and
+ * publish nothing (fix-243: `from` and `to` both the chain's length).
  */
 import assert from 'node:assert/strict';
 
@@ -50,14 +53,17 @@ export interface CombinedWorld {
   readonly published: readonly { batch: number; ms: number }[];
 }
 
-/** Install, publish batches [from, to) through review and activation, run. */
+/**
+ * Install batches [0, from), publish batches [from, to) through review and
+ * activation, run. `from === to` publishes nothing (the operating shards).
+ */
 export async function withCombinedBusiness(
   label: string,
   range: { readonly from: number; readonly to: number },
   run: (w: CombinedWorld) => Promise<void>,
 ) {
   const batches = combinedBatches();
-  assert.ok(range.to <= batches.length && range.from < range.to);
+  assert.ok(range.to <= batches.length && range.from <= range.to);
   const start =
     range.from === 0
       ? undefined

@@ -8,6 +8,12 @@
  * which continues from the previous prefix. These tests count the work with
  * the applier's step counters (never the wall clock) and prove a continued
  * prefix is the package a replay from the base builds.
+ *
+ * COMPILE-PERF-3: patch applications were 9% of a step. The budget now also
+ * counts the passes that are the rest of it (`COMPILE_WORK`: whole-package
+ * normalizations, derivation checks, uncached normalized parses, compiles and
+ * every canonicalized character), for one request through the worker's own
+ * `compileChain`.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -15,10 +21,16 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import { serialize } from 'node:v8';
+
 import {
+  canonicalAuthoredProjection,
   canonicalize,
+  canonicalizeNormalized,
+  COMPILE_WORK,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
+import { compileChain } from '../../packages/customization/src/sandbox-chain.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import * as customization from '../../packages/customization/src/index.js';
 
@@ -254,4 +266,138 @@ test('a continued compile gives the release a compile from the base gives, step 
     fresh = right;
   }
   assert.deepEqual(applier.work, { patchApplications: 4, fullReplays: 1 });
+});
+
+const fresh = (label: string) => {
+  const entity = `${NS}:entity.custom_${label.toLowerCase().replaceAll(' ', '_')}`;
+  return {
+    head: patch({
+      kind: 'addRecordType',
+      label,
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    }),
+    note: (index: number) =>
+      patch({
+        kind: 'addField',
+        entity,
+        field: { label: `Remark ${String(index)}`, type: 'text' },
+        screens: 'record',
+      }),
+  };
+};
+
+test('COMPILE-PERF-3 chain-work budget: one request for 10 changes pays counted whole-package work per step, not more', () => {
+  // A record type no other test here declares, so no cache already holds a
+  // prefix and every step pays its own passes.
+  const { head, note: remark } = fresh('Budget lead');
+  const chain = [
+    head,
+    ...Array.from({ length: 9 }, (_, index) => remark(index + 1)),
+  ];
+  const before = { ...COMPILE_WORK };
+  const response = compileChain(
+    { acknowledgement, base, chain, tip: customization.serializeRelease(tip) },
+    IN_PROCESS,
+  );
+  const spent = Object.fromEntries(
+    Object.entries(COMPILE_WORK).map(([key, value]) => [
+      key,
+      value - before[key as keyof typeof before],
+    ]),
+  ) as typeof before;
+  assert.equal(
+    response.status,
+    'compiled',
+    JSON.stringify(response).slice(0, 600),
+  );
+  if (response.status !== 'compiled') return;
+  const steps = chain.length;
+  // The normalized bytes of every step's release: the size of the package
+  // each step compiled.
+  const packageCharacters = response.steps.reduce(
+    (sum, step) =>
+      sum +
+      customization.parseSerializedRelease(step.release)
+        .normalizedDefinitionBytes.byteLength,
+    0,
+  );
+  const message = JSON.stringify({ spent, steps, packageCharacters });
+  assert.equal(spent.compiles, steps, message);
+  // One normalization of the applied package and one of its canonical
+  // authored projection (the derivation check) per step; one parse of the
+  // parent the request starts from.
+  assert.ok(spent.normalizations <= 2 * steps + 1, message);
+  assert.ok(spent.derivationChecks <= steps + 1, message);
+  assert.ok(spent.normalizedParses <= steps + 1, message);
+  // About eight package-sized canonical texts per step (measured 8.0); a new
+  // or repeated whole-package pass adds one per step and fails this.
+  assert.ok(spent.canonicalCharacters <= 8.5 * packageCharacters, message);
+});
+
+test('COMPILE-PERF-3: the derivation check may skip measuring the projection, whose canonical text is never longer than the package text', () => {
+  // The lemma the skipped walk rests on, on the packages of a real chain.
+  const fixture = JSON.parse(
+    readFileSync(
+      resolve(
+        'test/fixtures/compile-perf/combined-rental-distribution.chain.json',
+      ),
+      'utf8',
+    ),
+  ) as { chain: unknown[] };
+  const chain = fixture.chain.map(patch);
+  const applier = customization.createChainApplier();
+  for (let length = 1; length <= chain.length; length += 1) {
+    const result = customization.applyCustomizationPatches(
+      base,
+      chain.slice(0, length),
+      undefined,
+      true,
+      undefined,
+      applier,
+    );
+    assert.equal(result.status, 'applied', `prefix ${String(length)}`);
+    if (result.status !== 'applied' || length % 6 !== 0) continue;
+    const normalized = normalizeApplicationPackage(result.authored);
+    const text = canonicalizeNormalized(normalized);
+    const projected = canonicalize(canonicalAuthoredProjection(normalized));
+    assert.ok(
+      Buffer.byteLength(projected) <= Buffer.byteLength(text),
+      `prefix ${String(length)}: ${String(projected.length)} > ${String(text.length)}`,
+    );
+  }
+});
+
+test('COMPILE-PERF-3: no change object is altered by a request, continued or replayed (review item 2)', () => {
+  // The continued path works on a copy of the kept package; a full replay
+  // builds from the base and may share change objects with the package it
+  // builds. Either way no apply may write into a change.
+  const fixture = JSON.parse(
+    readFileSync(
+      resolve(
+        'test/fixtures/compile-perf/combined-rental-distribution.chain.json',
+      ),
+      'utf8',
+    ),
+  ) as { chain: unknown[] };
+  const chain = fixture.chain.slice(0, 24).map(patch);
+  const before = serialize(chain);
+  const applier = customization.createChainApplier();
+  for (let length = 1; length <= chain.length; length += 1) {
+    customization.applyCustomizationPatches(
+      base,
+      chain.slice(0, length),
+      undefined,
+      true,
+      undefined,
+      applier,
+    );
+    customization.applyCustomizationPatches(
+      base,
+      chain.slice(0, length),
+      undefined,
+      true,
+    );
+  }
+  assert.equal(applier.work.fullReplays, 1);
+  assert.equal(Buffer.compare(serialize(chain), before), 0);
 });

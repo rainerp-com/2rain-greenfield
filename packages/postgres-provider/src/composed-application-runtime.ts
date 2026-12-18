@@ -1227,7 +1227,7 @@ export async function provisionLocalDemoReleaseAuthorization(
 /**
  * The release bindings each local-demo role is granted (before engine grants).
  * The full role holds every binding but AI employee management, the address connector, template
- * publishing and purchase-order approval; the manager holds every binding.
+ * publishing, purchase-order approval and intercompany post/reverse; the manager holds every binding.
  * Exported so the grant sets can be compared without PostgreSQL (RB-3a D3).
  */
 export function localDemoRoleBindings(
@@ -1247,6 +1247,11 @@ export function localDemoRoleBindings(
           binding.permissionId,
         ) &&
         !/:permission\.purchase_order_approve(?:_release_order|_line_changes)?$/u.test(
+          binding.permissionId,
+        ) &&
+        // INTERCOMPANY-2: posting or reversing across companies is the owner's
+        // alone until someone grants it (its engine grant follows).
+        !/:permission\.bookkeeping_intercompany_(?:post|reverse)$/u.test(
           binding.permissionId,
         ),
     ),

@@ -25,6 +25,7 @@ import {
   MAXIMUM_PERCENT_SCALE,
   parseLinePricing,
   priceLine,
+  type Ratio,
   pricingFieldIds,
   type LinePricing,
 } from './line-pricing.js';
@@ -1048,7 +1049,9 @@ export type DerivedOutcome =
   | { readonly kind: 'absent' }
   | { readonly kind: 'overflow' }
   /** X7: a civil-day duration between date-times captured in two zones. */
-  | { readonly kind: 'zoneMismatch' };
+  | { readonly kind: 'zoneMismatch' }
+  /** BILLING-RULES-REDO-1: a priced line's rule inputs, refused by name. */
+  | { readonly kind: 'pricingInvalid'; readonly reason: string };
 
 /**
  * Evaluate one derived target over a row's values. Intermediate results are
@@ -1171,7 +1174,49 @@ export function evaluateDerivedField(
       ? { kind: 'overflow' }
       : { kind: 'value', value: text, coefficient: null };
   }
-  const exact = evaluate(field.expression);
+  // BILLING-RULES-REDO-1 fix lane: a priced gross is carried as an exact
+  // ratio, so a quotient in it is never rounded before the line is.
+  const ratio = (term: DerivedTerm): Ratio | null => {
+    if (term.kind !== 'arithmetic') {
+      const value = evaluate(term);
+      return value
+        ? {
+            numerator: value.coefficient,
+            denominator: 10n ** BigInt(value.scale),
+          }
+        : null;
+    }
+    const left = ratio(term.left);
+    const right = ratio(term.right);
+    if (!left || !right) return null;
+    let numerator: bigint;
+    let denominator: bigint;
+    if (term.operator === 'divide') {
+      if (right.numerator === 0n) return null;
+      numerator = left.numerator * right.denominator;
+      denominator = left.denominator * right.numerator;
+    } else if (term.operator === 'multiply') {
+      numerator = left.numerator * right.numerator;
+      denominator = left.denominator * right.denominator;
+    } else {
+      const a = left.numerator * right.denominator;
+      const b = right.numerator * left.denominator;
+      numerator = term.operator === 'add' ? a + b : a - b;
+      denominator = left.denominator * right.denominator;
+    }
+    if (denominator < 0n) {
+      numerator = -numerator;
+      denominator = -denominator;
+    }
+    let a = numerator < 0n ? -numerator : numerator;
+    let b = denominator;
+    while (b) [a, b] = [b, a % b];
+    return a > 1n
+      ? { numerator: numerator / a, denominator: denominator / a }
+      : { numerator, denominator };
+  };
+  const exact = field.pricing ? null : evaluate(field.expression);
+  const gross = field.pricing ? ratio(field.expression) : null;
   if (zoneMismatch) return { kind: 'zoneMismatch' };
   if (overflow) return { kind: 'overflow' };
   let coefficient: bigint;
@@ -1179,7 +1224,7 @@ export function evaluateDerivedField(
     // BILLING-RULES-REDO-1: the rules read the exact gross and round once,
     // half to even (line-pricing.ts); a blank input counts as no rule.
     const priced = priceLine(
-      exact,
+      gross,
       field.pricing,
       (fieldId) => {
         const value = read(fieldId);
@@ -1197,6 +1242,8 @@ export function evaluateDerivedField(
       field.scale,
     );
     if (priced.kind === 'absent') return { kind: 'absent' };
+    if (priced.kind === 'invalid')
+      return { kind: 'pricingInvalid', reason: priced.reason };
     coefficient = priced.coefficient;
   } else {
     if (!exact) return { kind: 'absent' };

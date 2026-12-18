@@ -130,6 +130,32 @@ export async function savedStaffChanges(
   );
 }
 
+/**
+ * OWNER-ACTIVATION-2: approved changes the staff worker gave up making live,
+ * with the reason, while nothing else has gone live since (the approval still
+ * names the live fence). The Customize screen shows them to the owner.
+ */
+export async function activationGiveUps(
+  client: Pick<PoolClient, 'query'>,
+  context: ReturnType<typeof trustedContextForRequestRuntimeView>,
+  fence: number,
+): Promise<readonly { reason: string; failures: number }[]> {
+  const { rows } = await client.query<{ reason: string; failures: number }>(
+    `SELECT given.reason, given.failures
+       FROM platform.staff_activation_give_ups AS given
+       JOIN platform.release_approvals AS approval
+         ON approval.tenant_id = given.tenant_id
+        AND approval.environment_id = given.environment_id
+        AND approval.activation_attempt_id = given.activation_attempt_id
+      WHERE given.tenant_id = $1 AND given.environment_id = $2
+        AND approval.expected_fence = $3
+      ORDER BY given.recorded_at DESC, given.activation_attempt_id
+      LIMIT 4`,
+    [context.tenantId, context.environmentId, fence],
+  );
+  return rows.map(({ reason, failures }) => ({ reason, failures }));
+}
+
 export type PairedTarget = {
   readonly recordSurfaceId: string;
   readonly builderSurfaceId: string;
@@ -251,6 +277,7 @@ export function staffFieldPreview(
         );
         if (rows.length !== 1) return null;
         return {
+          givenUp: await activationGiveUps(client, context, view.pointer.fence),
           definition: rows[0]!.desired_state,
           policyEpoch: snapshot.policyVersion,
           saved:
@@ -355,6 +382,7 @@ export function staffFieldPreview(
           });
       }
       const choices = {
+        ...(source.givenUp.length && { activationGiveUps: source.givenUp }),
         referenceChoices,
         ...(chargeChoices.length && { chargeChoices }),
         ...(chainChoices.length && { chainChoices }),

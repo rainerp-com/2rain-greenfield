@@ -72,6 +72,12 @@ export interface DocumentGenerationTarget {
    * keeps what was raised from what) and is raised once per record.
    */
   readonly builtIn?: true;
+  /**
+   * BUILTIN-LINKS-1: the record raises a record of its own type. Its states
+   * are only those a new record does not start in; the button must be
+   * limited to some of them.
+   */
+  readonly raisesItself?: true;
   readonly backLinks: readonly GenerationChoice[];
   /** The source's lifecycle states the button may be limited to. */
   readonly states: readonly GenerationChoice[];
@@ -325,6 +331,28 @@ export function documentGenerationTargets(
           : [];
       }),
     );
+  /** The links on the new record that point back to the source. */
+  const backLinksOf = (sourceId: string, entityId: string) =>
+    relations
+      .filter(
+        (r) =>
+          active(r) &&
+          r.ownership === 'reference' &&
+          targetOf(r.sourceEntity) === entityId &&
+          targetOf(r.targetEntity) === sourceId,
+      )
+      .map((r) => ({
+        id: String(r.relationId),
+        label: linkLabel(String(r.relationId)),
+      }));
+  /** BUILTIN-LINKS-1: the states a record moves on to (not its first). */
+  const laterStates = (entityId: string): GenerationChoice[] => {
+    const machine = rows(source, 'stateMachines').find(
+      (m) => active(m) && targetOf(m.entity) === entityId,
+    );
+    const initial = targetOf(machine?.initialState);
+    return machineStates(entityId).filter((s) => s.id !== initial);
+  };
   /** DOCUMENT-FROM-SOURCE-1: a built-in document its module admits. */
   const builtInTarget = (
     sourceId: string,
@@ -353,7 +381,9 @@ export function documentGenerationTargets(
       entity: entityId,
       entityLabel: label(entityId),
       builtIn: true,
-      backLinks: [],
+      // BUILTIN-LINKS-1: an owner link on the built-in document to the
+      // source may carry the way back (optional: the once-store keeps it).
+      backLinks: backLinksOf(sourceId, entityId),
       states: machineStates(sourceId),
       header,
       lineTables,
@@ -372,26 +402,20 @@ export function documentGenerationTargets(
     return generationChoiceProblem(def, trial) === null ? target : undefined;
   };
   const targets: DocumentGenerationTarget[] = [];
+  // BUILTIN-LINKS-1: a record type may raise its own type (a link on it to
+  // itself is the way back); the binder then asks for a gate that excludes
+  // the state a new record starts in, which the first trial below omits, so
+  // the pair is tried with every state but that one.
   for (const sourceId of headers)
     for (const entityId of [...headers, ...admitted.keys()]) {
-      if (sourceId === entityId) continue;
       const admission = admitted.get(entityId);
       if (admission) {
+        if (sourceId === entityId) continue;
         const target = builtInTarget(sourceId, entityId, admission);
         if (target) targets.push(target);
         continue;
       }
-      const backLinks = relations
-        .filter(
-          (r) =>
-            r.ownership === 'reference' &&
-            targetOf(r.sourceEntity) === entityId &&
-            targetOf(r.targetEntity) === sourceId,
-        )
-        .map((r) => ({
-          id: String(r.relationId),
-          label: linkLabel(String(r.relationId)),
-        }));
+      const backLinks = backLinksOf(sourceId, entityId);
       if (!backLinks.length) continue;
       // The back links are filled by the button itself.
       const header = copiesOf(
@@ -414,6 +438,9 @@ export function documentGenerationTargets(
       // The record-level rules (create and update operations, grants, the
       // record page and its room, a button already there): apply must accept
       // the first choice.
+      const self = sourceId === entityId;
+      const settled = self ? laterStates(sourceId) : undefined;
+      if (self && !settled?.length) continue;
       const trial = documentGenerationMember(target, {
         kind: 'declareDocumentGeneration',
         label: `Create ${target.entityLabel}`.slice(0, 60),
@@ -423,9 +450,12 @@ export function documentGenerationTargets(
         copy: header
           .filter((c) => c.required)
           .map((c) => ({ from: c.from[0]!.id, to: c.to })),
+        ...(settled && { whenStates: settled.map((s) => s.id) }),
       });
       if (generationChoiceProblem(def, trial) !== null) continue;
-      targets.push(target);
+      targets.push(
+        self ? { ...target, states: settled!, raisesItself: true } : target,
+      );
     }
   return targets.sort((a, b) =>
     `${a.sourceLabel} ${a.entityLabel}`.localeCompare(
@@ -512,9 +542,14 @@ export function draftDocumentGeneration(
       'Choose a listed pair of company-owned record types: one you built, and one you built with a link back or a listed built-in document.',
     );
   if (target.builtIn) {
-    if (choice.backLink !== '')
+    if (
+      choice.backLink !== '' &&
+      !target.backLinks.some((b) => b.id === choice.backLink)
+    )
       throw new Error(
-        `A ${target.entityLabel} has no link back; leave the link empty. Pressing again names the ${target.entityLabel} it made.`,
+        target.backLinks.length
+          ? `Leave the link back empty, or choose a link on ${target.entityLabel} that points back to the ${target.sourceLabel}: ${target.backLinks.map((b) => b.label).join(', ')}.`
+          : `A ${target.entityLabel} has no link back; leave the link empty. Pressing again names the ${target.entityLabel} it made.`,
       );
     if (choice.repeat === 'eachPress')
       throw new Error(
@@ -523,6 +558,10 @@ export function draftDocumentGeneration(
   } else if (!target.backLinks.some((b) => b.id === choice.backLink))
     throw new Error(
       `Choose the link on ${target.entityLabel} that points back to the ${target.sourceLabel}: ${target.backLinks.map((b) => b.label).join(', ')}.`,
+    );
+  if (target.raisesItself && !choice.whenStates?.length)
+    throw new Error(
+      `A ${target.sourceLabel} raising a ${target.entityLabel} is limited to states a new one does not start in: ${target.states.map((s) => s.label).join(', ')}.`,
     );
   if (
     choice.whenStates?.some((s) => !target.states.some((x) => x.id === s)) ||
@@ -620,8 +659,11 @@ export function documentGenerationSentence(
         ]
       : []),
   ];
+  const back = t.backLink
+    ? target.backLinks.find((b) => b.id === t.backLink)?.label
+    : undefined;
   if (target.builtIn)
-    return `“${member.label}” on a ${target.sourceLabel} creates a draft ${target.entityLabel}${parts.length ? `, copying ${parts.join(', ')}` : ''}; once per record, and the ${target.entityLabel} then goes through its own review and approval${states(member, target)}.`;
+    return `“${member.label}” on a ${target.sourceLabel} creates a draft ${target.entityLabel}${back ? ` that links back through ${back}` : ''}${parts.length ? `, copying ${parts.join(', ')}` : ''}; once per record, and the ${target.entityLabel} then goes through its own review and approval${states(member, target)}.`;
   return `“${member.label}” on a ${target.sourceLabel} creates a ${target.entityLabel} that links back${target.backLinks.length > 1 ? ` through ${target.backLinks.find((b) => b.id === t.backLink)?.label ?? 'its link'}` : ''}${parts.length ? `, copying ${parts.join(', ')}` : ''}${t.repeat === 'eachPress' ? '; every press creates another' : '; once per record'}${states(member, target)}.`;
 }
 

@@ -51,7 +51,11 @@ import {
 } from './customer-link.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../canonical-model/src/ledger-document-posting.js';
 import { DOCUMENT_POSTING_BINDING_VERSION } from '../../canonical-model/src/document-posting-schema.js';
-import { postingRoles, targetPostingShape } from './open-item-posting.js';
+import {
+  postingCostObjectLinks,
+  postingRoles,
+  targetPostingShape,
+} from './open-item-posting.js';
 import {
   bookingRuleTargets,
   type BookingRuleTargets,
@@ -113,6 +117,7 @@ import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-valid
 import {
   CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS,
   isTenantId,
+  linkableBuiltInHeader,
   linkTarget,
   listColumnId,
 } from './apply.js';
@@ -252,6 +257,8 @@ export interface CustomizationTargets {
     label: string;
     lined: boolean;
     roleIds: readonly string[];
+    /** JOB-PROFITABILITY-2: line links to a cost-object record type. */
+    costObjectLinks?: readonly { relationId: string; label: string }[];
   }[];
   readonly documentTaxTargets?: readonly DocumentTaxTarget[];
   /** P2P-1: document types declareDocumentMatch may match, with what it may name. */
@@ -289,6 +296,15 @@ export interface CustomizationTargets {
     readonly entityId: string;
     readonly label: string;
     readonly companyOwned: boolean;
+  }[];
+  /**
+   * BUILTIN-LINKS-1: built-in company documents an optional link to a record
+   * type the owner built may be added to (`linkableBuiltInHeader`, the rule
+   * apply enforces). The screen form and the AI drafter both read this list.
+   */
+  readonly builtInLinkSources?: readonly {
+    readonly entityId: string;
+    readonly label: string;
   }[];
   readonly metricLists?: readonly MetricListTarget[];
   readonly permissionRoleKeys?: readonly string[];
@@ -1195,6 +1211,15 @@ export function customizationTargets(definition: {
       };
     })
     .sort((left, right) => left.label.localeCompare(right.label));
+  const builtInLinkSources = definition.entities
+    .filter((entity) =>
+      linkableBuiltInHeader(definition, String(entity.entityId)),
+    )
+    .map((entity) => ({
+      entityId: String(entity.entityId),
+      label: String(entity.label),
+    }))
+    .sort((left, right) => left.label.localeCompare(right.label));
   const linkTargets = definition.entities
     .flatMap((entity) => {
       const entityId = String(entity.entityId);
@@ -1302,6 +1327,16 @@ export function customizationTargets(definition: {
         label: entityLabel.get(item.entityId) ?? item.entityId,
         lined: shape.lineEntityId !== null,
         roleIds: postingRoles(shape),
+        ...(() => {
+          const links = postingCostObjectLinks(
+            definition as Parameters<typeof postingCostObjectLinks>[0],
+            shape.lineEntityId,
+          ).map((l) => ({
+            relationId: l.relationId,
+            label: entityLabel.get(l.targetEntityId) ?? l.targetEntityId,
+          }));
+          return links.length ? { costObjectLinks: links } : {};
+        })(),
       },
     ];
   });
@@ -1387,6 +1422,7 @@ export function customizationTargets(definition: {
     choiceFields,
     forms,
     linkTargets,
+    ...(builtInLinkSources.length ? { builtInLinkSources } : {}),
     lists,
     recordTypes,
     ...childLifecycleOffers(definition),

@@ -26,6 +26,7 @@ import { parseCompiledApplication } from '../../packages/postgres-provider/src/c
 import { draftTimeEntries } from '../../packages/customization/src/time-clock.js';
 import { draftWorkLog } from '../../packages/customization/src/work-log.js';
 import {
+  assertEveryStepSameAsReferencePath,
   compileOnReferencePath,
   stepDigest,
 } from '../helpers/compile-step-identity.js';
@@ -536,6 +537,17 @@ test('a fabrication project, built step by step through Customize', async (t) =>
       assert.equal(reference.status, 'compiled');
       const [last] = reference.status === 'compiled' ? reference.steps : [];
       assert.equal(stepDigest(last!), stepDigest(answers.at(-1)!));
+    },
+  );
+
+  await t.test(
+    'COMPILE-PERF-3: every step of the whole chain, compiled cold in one isolated request, gives the same bytes on the reference path',
+    async () => {
+      assert.equal(whole?.status, 'compiled');
+      await assertEveryStepSameAsReferencePath(
+        { acknowledgement, base, chain, tip: serializeRelease(tip) },
+        whole.status === 'compiled' ? whole.steps : undefined,
+      );
     },
   );
 });

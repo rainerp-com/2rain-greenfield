@@ -226,6 +226,10 @@ interface CustomizationTargets {
   }[];
   readonly calculatedDisplayTargets?: readonly CalculatedDisplayTarget[];
   readonly validationTargets?: readonly LiteralValidationTarget[];
+  readonly builtInLinkSources?: readonly {
+    readonly entityId: string;
+    readonly label: string;
+  }[];
   readonly linkTargets?: readonly {
     readonly entityId: string;
     readonly label: string;
@@ -1728,7 +1732,11 @@ function postingForms(targets: CustomizationTargets): string {
         t.lined && t.roleIds.length > 1
           ? `<label><input type="checkbox" name="lineChoosesAccount"> Each line chooses its role</label><fieldset><legend>Additional roles available to lines</legend>${t.roleIds.map((id) => `<label><input type="checkbox" name="role:${escapeHtml(id)}">${escapeHtml(postingRoleLabel(id))}</label>`).join('')}</fieldset>`
           : '';
-      return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}<button class="primary-action">Review posting rule</button></fieldset></form>`;
+      // JOB-PROFITABILITY-2: record each line against the job it links to.
+      const links = t.costObjectLinks?.length
+        ? `<label>Record each line against<select name="costObjectLink"><option value="">Nothing</option>${t.costObjectLinks.map((l) => `<option value="${escapeHtml(l.relationId)}">${escapeHtml(l.label)}</option>`).join('')}</select></label>`
+        : '';
+      return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}${links}<button class="primary-action">Review posting rule</button></fieldset></form>`;
     })
     .join('');
 }
@@ -2138,8 +2146,13 @@ function ratioForm(targets: CustomizationTargets, entityId: string): string {
  * empty; new ones pick it.
  */
 function laterLinkForm(targets: CustomizationTargets): string {
-  const sources = targets.recordTypes
-    .filter((entity) => entity.tenantAuthored)
+  // BUILTIN-LINKS-1: built-in company documents (sales and purchase orders)
+  // take an optional link to a record type you built, from the same catalog
+  // the AI drafter reads.
+  const sources = [
+    ...targets.recordTypes.filter((entity) => entity.tenantAuthored),
+    ...(targets.builtInLinkSources ?? []),
+  ]
     .map(
       (entity) =>
         `<option value="${escapeHtml(entity.entityId)}">${escapeHtml(entity.label)}</option>`,
@@ -2152,7 +2165,7 @@ function laterLinkForm(targets: CustomizationTargets): string {
     )
     .join('');
   if (!sources || !linkTargets) return '';
-  return `<form method="post" data-customize-form="addLink"><fieldset class="panel"><legend>Add a link</legend><p>Link a record type or its lines to another record. Records and lines saved before the link keep it empty; new ones choose it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLink"><label>On <select name="entity" required>${sources}</select></label><label>Link name <input name="label" required maxlength="80"></label><label>Links to <select name="target" required><option value="">Choose a record type</option>${linkTargets}</select></label><p><button class="primary-action">Draft link</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="addLink"><fieldset class="panel"><legend>Add a link</legend><p>Link a record type or its lines to another record. Records and lines saved before the link keep it empty; new ones choose it.${targets.builtInLinkSources?.length ? ' A sales or purchase order links only to a record type you built.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLink"><label>On <select name="entity" required>${sources}</select></label><label>Link name <input name="label" required maxlength="80"></label><label>Links to <select name="target" required><option value="">Choose a record type</option>${linkTargets}</select></label><p><button class="primary-action">Draft link</button></p></fieldset></form>`;
 }
 
 function validationSelector(targets: CustomizationTargets): string {
@@ -2396,6 +2409,9 @@ export function patchFromForm(
         defaultRoleId,
         allowedRoleIds,
         lineChoosesAccount: form.lineChoosesAccount === 'on',
+        ...(form.costObjectLink
+          ? { costObjectLink: String(form.costObjectLink) }
+          : {}),
       };
     }
     case 'addDateTimeField': {
@@ -4544,14 +4560,17 @@ function documentGenerationForms(
     .map(
       (t) =>
         `<form method="post"><fieldset class="panel"><legend>A button on ${escapeHtml(t.sourceLabel)} creates a ${escapeHtml(t.entityLabel)}</legend><p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)}${t.builtIn ? '' : ' that links back'}, with the values below copied. It never sets an amount you did not copy.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="raiseFrom" value="${escapeHtml(t.source)}"><input type="hidden" name="creates" value="${escapeHtml(t.entity)}"><label>Button name <input name="label" maxlength="60" required value="${escapeHtml(`Create ${t.entityLabel.toLowerCase()}`)}"></label>${
-          // DOCUMENT-FROM-SOURCE-1: a built-in document has no link back.
-          t.builtIn
-            ? `<input type="hidden" name="backLink" value=""><p>The new ${escapeHtml(t.entityLabel)} is a draft that goes through its own review and approval. Pressing again names the one it made.</p>`
-            : `<label>Link back <select name="backLink">${choose(
-                t.backLinks.map((b) => [b.id, b.label] as const),
-                t.sourceLabel,
-                (id) => t.backLinks.find((b) => b.id === id)?.label ?? '',
-              )}</select></label>`
+          // DOCUMENT-FROM-SOURCE-1: a built-in document needs no link back;
+          // BUILTIN-LINKS-1: an owner link on it to the source may be one.
+          t.builtIn && t.backLinks.length
+            ? `<label>Link back (optional) <select name="backLink"><option value="">No link back</option>${options(t.backLinks.map((b) => [b.id, b.label]))}</select></label><p>The new ${escapeHtml(t.entityLabel)} is a draft that goes through its own review and approval. Pressing again names the one it made.</p>`
+            : t.builtIn
+              ? `<input type="hidden" name="backLink" value=""><p>The new ${escapeHtml(t.entityLabel)} is a draft that goes through its own review and approval. Pressing again names the one it made.</p>`
+              : `<label>Link back <select name="backLink">${choose(
+                  t.backLinks.map((b) => [b.id, b.label] as const),
+                  t.sourceLabel,
+                  (id) => t.backLinks.find((b) => b.id === id)?.label ?? '',
+                )}</select></label>`
         }<fieldset><legend>Copy into the ${escapeHtml(t.entityLabel)}</legend>${t.header.map((c) => copySelect(`copy ${c.to}`, c)).join('')}</fieldset>${
           t.lineTables.length
             ? `<label>Copy lines <select name="lines"><option value="">No lines</option>${options(t.lineTables.map((l) => [pair(l.from, l.to), `each ${l.fromLabel} line as a ${l.toLabel} line`]))}</select></label>${t.lineTables
@@ -4567,7 +4586,7 @@ function documentGenerationForms(
             : ''
         }${
           t.states.length
-            ? `<fieldset><legend>Only while the ${escapeHtml(t.sourceLabel)} is (none ticked: always)</legend>${t.states.map((st, i) => `<label><input type="checkbox" name="state ${String(i)}" value="${escapeHtml(st.id)}"> ${escapeHtml(st.label)}</label>`).join('')}</fieldset>`
+            ? `<fieldset><legend>Only while the ${escapeHtml(t.sourceLabel)} is ${t.raisesItself ? '(tick at least one: a new one starts elsewhere)' : '(none ticked: always)'}</legend>${t.states.map((st, i) => `<label><input type="checkbox" name="state ${String(i)}" value="${escapeHtml(st.id)}"> ${escapeHtml(st.label)}</label>`).join('')}</fieldset>`
             : ''
         }<label>How often <select name="repeat"><option value="once">Once per ${escapeHtml(t.sourceLabel)}</option>${t.builtIn ? '' : '<option value="eachPress">Every press creates another</option>'}</select></label><button>Review button</button></fieldset></form>`,
     )

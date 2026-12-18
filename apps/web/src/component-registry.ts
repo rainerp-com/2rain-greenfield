@@ -329,6 +329,11 @@ export type SurfaceDataRenderState =
         readonly receipt?: StaffReceiptChoice;
         readonly payableChoices?: readonly StaffLineReference[];
         readonly payable?: StaffPayableChoice;
+        /** OWNER-ACTIVATION-2: approved changes the worker gave up on. */
+        readonly activationGiveUps?: readonly {
+          readonly reason: string;
+          readonly failures: number;
+        }[];
         /**
          * BUILDER-SUPPLIER-REOPEN-UI-1: the author's saved supplier
          * settlement, offered only as editable prefill on a plain open.
@@ -2127,6 +2132,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     reviewOffer,
     outcome,
     refund,
+    activationGiveUps = [],
   } = data.fieldPreview;
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
@@ -2418,7 +2424,19 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         escapeHtml(back) +
         '">Back to record</a></div>'
       );
-    case 'draftBanner':
+    case 'draftBanner': {
+      // OWNER-ACTIVATION-2: an approved change the staff worker stopped trying
+      // to make live, with its reason, until something else goes live.
+      const givenUp = activationGiveUps.length
+        ? '<section class="panel" role="alert" data-activation-given-up><h2>An approved change did not go live</h2>' +
+          activationGiveUps
+            .map(
+              (entry) =>
+                `<p>It was refused ${String(entry.failures)} times and will not be retried: ${escapeHtml(entry.reason)}</p>`,
+            )
+            .join('') +
+          '<p>Fix the cause, then send the change for review again.</p></section>'
+        : '';
       if (outcome) {
         const ref: SurfaceMessageRef =
           outcome === 'saved'
@@ -2426,9 +2444,13 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             : outcome === 'submitted'
               ? { code: 'FIELD_DRAFT_SUBMITTED' }
               : { code: 'FIELD_DRAFT_REUSED' };
-        return `<section class="panel" role="status" ${messageAttributes(ref)}>${messageBody(ref, '', 'h2')}</section>`;
+        return `${givenUp}<section class="panel" role="status" ${messageAttributes(ref)}>${messageBody(ref, '', 'h2')}</section>`;
       }
-      return '<p class="panel" role="status">Preview only. Nothing is saved or published.</p>';
+      return (
+        givenUp +
+        '<p class="panel" role="status">Preview only. Nothing is saved or published.</p>'
+      );
+    }
     case 'selection':
       if (standalone)
         return standaloneTerms
@@ -3302,6 +3324,16 @@ function htmlTable(caption: string, head: string[], rows: string[][]) {
   );
 }
 
+// JOB-PROFITABILITY-2: an owner must never read a journals-only margin as the
+// job's whole margin. Stock issued and time recorded never carry the link yet.
+export function profitabilityCoverage(
+  sources: AvailableProfitAndLoss['sources'],
+): string {
+  return sources?.includes('document')
+    ? 'Margin counts journals and the invoice or bill lines that name this record. Stock issued and time recorded are not in it.'
+    : 'Margin counts manual journals only. Invoices, bills, stock issued and time recorded for this record are not in it.';
+}
+
 // JOB-PROFITABILITY-1: revenue and cost by account group, the margin, and the
 // posted lines behind them. The server withholds all of it unless it ties.
 export function renderRecordProfitability(
@@ -3310,6 +3342,9 @@ export function renderRecordProfitability(
   const { totals, accounts, postings } = report;
   if (!totals?.length || !accounts || !postings) return '';
   return (
+    '<p class="profitability-coverage">' +
+    escapeHtml(profitabilityCoverage(report.sources)) +
+    '</p>' +
     htmlTable(
       'Margin',
       ['Currency', 'Revenue', 'Cost', 'Margin'],

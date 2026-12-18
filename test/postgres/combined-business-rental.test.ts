@@ -1,8 +1,9 @@
-// postgres-suite: postgres-120 (estimate 400 s)
+// postgres-suite: postgres-120 (estimate 320 s)
 /**
  * COMBINED-BUSINESS-1, operating shard: rental. The combined rental, repair
- * and distribution application (its last two publishable changes published
- * here through review and activation) rents one unit out and back: the quote
+ * and distribution application (all fifteen publishable changes installed;
+ * each is published through review and activation in its own publishing
+ * shard, combined-business-publish-*) rents one unit out and back: the quote
  * is approved by a second person, accepted and reserved; the tracked Unit
  * booking is held, confirmed, handed over and returned; the order moves Out
  * and Returned. Every step the combined business cannot do through
@@ -57,7 +58,7 @@ test(
     const batches = combinedBatches();
     await withCombinedBusiness(
       'combined-rental',
-      { from: batches.length - 2, to: batches.length },
+      { from: batches.length, to: batches.length },
       async (w) => {
         const { world, app } = w;
         const { lethbridge } = ids();

@@ -5,7 +5,11 @@ import {
   SYSTEM_EXECUTION_PRINCIPAL,
   type MintedUuid,
 } from '../../../packages/platform-runtime/src/index.js';
-import { assertActivationLineageKept } from '@north-star/postgres-provider/customization-service';
+import {
+  assertActivationLineageKept,
+  CustomizationServiceRefusal,
+} from '@north-star/postgres-provider/customization-service';
+import { ModuleStorageMaterializationError } from '../../../packages/postgres-provider/src/module-storage-materializer.js';
 import { PostgresReleaseApprovalService } from '@north-star/postgres-provider/release-approval-service';
 import { PostgresReleaseActivationService } from '@north-star/postgres-provider/release-activation-service';
 import { withActivationVerifierTransaction } from '@north-star/postgres-provider/request-context';
@@ -250,27 +254,33 @@ export async function activateDecisionAttempt(
   return kernel.activate(system, command);
 }
 
-/** A failing attempt is retried on this many ticks, then reported, not retried. */
+/** A failing attempt is retried on this many ticks, then given up for good. */
 export const ACTIVATION_RETRY_LIMIT = 5;
 
-/** The publishing service's go-live entry; nothing else of it is reachable. */
+/** The publishing service's go-live and repair entries; nothing else of it. */
 export interface StaffPublisher {
   activateApprovedAttempt(attempt: string): Promise<unknown>;
+  reconcileServing(): Promise<void>;
 }
 
 /**
  * One activation worker: the verifier login, the publishing service and the
- * failures it has seen, kept for the worker's lifetime (a restart resets them).
+ * counted failures it has seen in its lifetime (a restart resets the count; a
+ * give-up, once recorded, is permanent). `upgrades: false` is the deployment
+ * setting `STAFF_WORKER_UPGRADES=hold`: staff-approved upgrades are then left
+ * for `staff activate <attempt>` and only designs go live automatically.
  */
 export interface ActivationWorker {
   readonly verifier: pg.Pool;
   readonly publisher: StaffPublisher;
   readonly failures: Map<string, { count: number; reason: string }>;
   readonly retryLimit?: number;
+  readonly upgrades?: boolean;
 }
 
 export type ActivationResult =
   | { attempt: MintedUuid; status: 'SWAPPED_VERIFIED' }
+  | { attempt: MintedUuid; status: 'WAITING'; reason: string }
   | {
       attempt: MintedUuid;
       status: 'REFUSED' | 'FAILED' | 'GAVE_UP';
@@ -279,15 +289,22 @@ export type ActivationResult =
     };
 
 /**
- * OWNER-ACTIVATION-1: one worker tick that makes independently approved staff
+ * OWNER-ACTIVATION-1/2: one worker tick that makes independently approved staff
  * designs live without anyone holding an attempt id. Discovery runs on the
  * verifier login and reads only attempts whose own approval came from a staff
- * proof by a person other than the author, with no terminal outcome and no
- * finished verification. Each one goes live only through the publishing
- * service's `activateApprovedAttempt`: the same go-live checks, storage
- * preparation, swap and inventory-scope move as a publish. A refusal is
- * reported with its reason (`REFUSED`), any other error as `FAILED`; after
- * `retryLimit` failures the attempt is reported `GAVE_UP` and not retried.
+ * proof by a person other than the author, that name a change, that are still
+ * current (unexpired, at the live fence) unless their swap already committed,
+ * with no terminal outcome, no finished verification and no recorded give-up.
+ * A committed swap whose verification was cut is finished by the kernel on the
+ * verifier login (the swap is already committed; nothing new is decided);
+ * every other attempt goes live only through the publishing service's
+ * `activateApprovedAttempt`: the same go-live checks, storage preparation,
+ * swap and inventory-scope move as a publish. A refusal is reported with its
+ * reason (`REFUSED`), any other error as `FAILED`; a retryable condition (in-
+ * flight writes, an unconfirmed switch, a database or login that is not
+ * reachable) is `WAITING` and never counted. After `retryLimit` counted
+ * failures the attempt is recorded as given up, with its reason, and reported
+ * `GAVE_UP` once; the owner sees it on the Customize screen.
  */
 export async function runApprovedActivations(
   worker: ActivationWorker,
@@ -302,17 +319,35 @@ export async function runApprovedActivations(
     system,
     async (client) =>
       (
-        await client.query<{ attempt: MintedUuid }>(
-          `SELECT attempt.activation_attempt_id AS attempt
+        await client.query<{ attempt: MintedUuid; swapped: boolean }>(
+          `SELECT attempt.activation_attempt_id AS attempt,
+                  EXISTS (
+                    SELECT FROM platform.release_activation_swap_receipts AS swap
+                     WHERE swap.activation_attempt_id = attempt.activation_attempt_id) AS swapped
              FROM platform.release_activation_attempts AS attempt
              JOIN platform.release_approvals AS approval
                ON approval.tenant_id = attempt.tenant_id
               AND approval.environment_id = attempt.environment_id
               AND approval.approval_id = attempt.approval_id
               AND approval.activation_attempt_id = attempt.activation_attempt_id
+             JOIN platform.release_activation_preparations AS prep
+               ON prep.tenant_id = approval.tenant_id
+              AND prep.environment_id = approval.environment_id
+              AND prep.preparation_id = approval.preparation_id
+             JOIN platform.active_release_pointers AS pointer
+               ON pointer.tenant_id = approval.tenant_id
+              AND pointer.environment_id = approval.environment_id
+              AND pointer.pointer_id = approval.expected_pointer_id
             WHERE attempt.tenant_id = $1 AND attempt.environment_id = $2
               AND approval.staff_proof_id IS NOT NULL
               AND approval.approving_human_id <> approval.initiating_human_id
+              AND (prep.staff_review_patch_id IS NOT NULL
+                OR ($3 AND approval.customization_upgrade_id IS NOT NULL))
+              AND (EXISTS (
+                    SELECT FROM platform.release_activation_swap_receipts AS swap
+                     WHERE swap.activation_attempt_id = attempt.activation_attempt_id)
+                OR (approval.expires_at > clock_timestamp()
+                    AND pointer.fence = approval.expected_fence))
               AND NOT EXISTS (
                 SELECT FROM platform.release_activation_attempt_outcomes AS outcome
                  WHERE outcome.tenant_id = attempt.tenant_id
@@ -323,16 +358,23 @@ export async function runApprovedActivations(
                 SELECT FROM platform.release_activation_verification_receipts AS receipt
                  WHERE receipt.activation_attempt_id = attempt.activation_attempt_id
                    AND receipt.status IN ('SWAPPED_VERIFIED', 'SUPERSEDED'))
+              AND NOT EXISTS (
+                SELECT FROM platform.staff_activation_give_ups AS given
+                 WHERE given.tenant_id = attempt.tenant_id
+                   AND given.environment_id = attempt.environment_id
+                   AND given.activation_attempt_id = attempt.activation_attempt_id)
             ORDER BY approval.decided_at, attempt.activation_attempt_id`,
-          [realm.tenantId, realm.environmentId],
+          [realm.tenantId, realm.environmentId, worker.upgrades !== false],
         )
       ).rows,
   );
   const limit = worker.retryLimit ?? ACTIVATION_RETRY_LIMIT;
   const results: ActivationResult[] = [];
-  for (const { attempt } of approved) {
+  for (const { attempt, swapped } of approved) {
     const failed = worker.failures.get(attempt);
     if (failed && failed.count >= limit) {
+      await recordGiveUp(worker.verifier, system, attempt, failed);
+      worker.failures.delete(attempt);
       results.push({
         attempt,
         status: 'GAVE_UP',
@@ -341,9 +383,10 @@ export async function runApprovedActivations(
       });
       continue;
     }
-    let refusal: { status: 'REFUSED' | 'FAILED'; reason: string };
+    let refusal: { status: 'REFUSED' | 'FAILED' | 'WAITING'; reason: string };
     try {
-      await worker.publisher.activateApprovedAttempt(attempt);
+      if (swapped) await resumeVerification(worker.verifier, system, attempt);
+      else await worker.publisher.activateApprovedAttempt(attempt);
       if (await verifiedAttempt(worker.verifier, system, attempt)) {
         worker.failures.delete(attempt);
         results.push({ attempt, status: 'SWAPPED_VERIFIED' });
@@ -351,16 +394,62 @@ export async function runApprovedActivations(
       }
       refusal = {
         status: 'FAILED',
-        reason: 'the release went live without this attempt verifying',
+        reason: swapped
+          ? 'the committed switch did not verify'
+          : 'the release went live without this attempt verifying',
       };
     } catch (error) {
       refusal = describeRefusal(error);
     }
+    if (refusal.status === 'WAITING') {
+      results.push({ attempt, status: 'WAITING', reason: refusal.reason });
+      continue;
+    }
     const count = (failed?.count ?? 0) + 1;
     worker.failures.set(attempt, { count, reason: refusal.reason });
-    results.push({ attempt, ...refusal, failures: count });
+    results.push({
+      attempt,
+      status: refusal.status,
+      reason: refusal.reason,
+      failures: count,
+    });
   }
   return results;
+}
+
+// A swap that committed and was cut before its verification: the kernel's own
+// reconciliation reads the committed swap and verifies it on the verifier
+// login. Nothing new is decided; an attempt that never swapped is not touched.
+async function resumeVerification(
+  pool: pg.Pool,
+  system: TrustedRequestContext,
+  attempt: MintedUuid,
+) {
+  await new PostgresReleaseActivationService(pool, {
+    transaction: withActivationVerifierTransaction,
+  }).reconcileActivation(system, { activationAttemptId: attempt });
+}
+
+async function recordGiveUp(
+  pool: pg.Pool,
+  system: TrustedRequestContext,
+  attempt: MintedUuid,
+  failed: { count: number; reason: string },
+) {
+  await withActivationVerifierTransaction(pool, system, (client) =>
+    client.query(
+      `INSERT INTO platform.staff_activation_give_ups
+         (tenant_id, environment_id, activation_attempt_id, failures, reason)
+       VALUES ($1, $2, $3, $4, left($5, 2000)) ON CONFLICT DO NOTHING`,
+      [
+        system.tenantId,
+        system.environmentId,
+        attempt,
+        failed.count,
+        failed.reason,
+      ],
+    ),
+  );
 }
 
 async function verifiedAttempt(
@@ -381,22 +470,58 @@ async function verifiedAttempt(
   );
 }
 
-// A refusal carries a string code from the publishing service or the storage
-// worker; anything else is unexpected and reported as FAILED with its message.
-function describeRefusal(error: unknown): {
-  status: 'REFUSED' | 'FAILED';
+// Retryable: in-flight writes, an unconfirmed switch, and a database or login
+// that cannot be reached right now. These never count toward the give-up.
+const WAITING_CODES = new Set([
+  'CUSTOMIZE_ACTIVATION_WAITING',
+  'CUSTOMIZE_ACTIVATION_UNCONFIRMED',
+]);
+const NODE_NETWORK_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EPIPE',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+]);
+function transient(code: unknown, message: string) {
+  if (typeof code !== 'string')
+    return /Connection terminated|connection timeout/iu.test(message);
+  return (
+    WAITING_CODES.has(code) ||
+    NODE_NETWORK_CODES.has(code) ||
+    // PostgreSQL: connection (08), login refused (28), resources (53),
+    // operator intervention (57), serialization/deadlock, lock not available.
+    /^(08|28|53|57)[0-9A-Z]{3}$/u.test(code) ||
+    ['40001', '40P01', '55P03'].includes(code)
+  );
+}
+
+// A refusal is an error the publishing service or the storage worker raised
+// on purpose; anything else is unexpected and reported as FAILED.
+export function describeRefusal(error: unknown): {
+  status: 'REFUSED' | 'FAILED' | 'WAITING';
   reason: string;
 } {
   const message = error instanceof Error ? error.message : String(error);
   const code =
     error instanceof Error && 'code' in error ? error.code : undefined;
-  return typeof code === 'string' && /^[A-Z][A-Z_]+$/u.test(code)
-    ? { status: 'REFUSED', reason: code + ': ' + message }
+  if (transient(code, message))
+    return {
+      status: 'WAITING',
+      reason: (typeof code === 'string' ? code + ': ' : '') + message,
+    };
+  return error instanceof CustomizationServiceRefusal ||
+    error instanceof ModuleStorageMaterializationError
+    ? { status: 'REFUSED', reason: String(code) + ': ' + message }
     : { status: 'FAILED', reason: message };
 }
 
 /**
- * One pass of the staff worker: apply pending passkey decisions, then make the
+ * One pass of the staff worker: apply pending passkey decisions, repair the
+ * serving state (inventory scopes follow the verified pointer), then make the
  * independently approved designs live. `staff worker` runs it on its loop.
  */
 export async function runStaffWorkerPass(
@@ -404,7 +529,13 @@ export async function runStaffWorkerPass(
   realm: StaffRealm,
 ) {
   const decisions = await runDecisionVerifier(worker.verifier, realm);
+  await worker.publisher.reconcileServing().catch((error: unknown) => {
+    // A cut verification refuses the repair until this pass resumes it below.
+    if (describeRefusal(error).status === 'FAILED') throw error;
+  });
   const activations = await runApprovedActivations(worker, realm);
+  if (activations.some((outcome) => outcome.status === 'SWAPPED_VERIFIED'))
+    await worker.publisher.reconcileServing();
   return { decisions, activations };
 }
 

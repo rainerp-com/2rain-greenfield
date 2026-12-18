@@ -72,6 +72,10 @@ const reads: Record<string, readonly ChildRead[]> = {
   // Closing and reopening the books act on the company record alone (CLOSE-1).
   bookkeeping_books_close: [],
   bookkeeping_books_reopen: [],
+  // The intercompany Tasks act on the company record alone (INTERCOMPANY-2).
+  bookkeeping_intercompany_designate: [],
+  bookkeeping_intercompany_post: [],
+  bookkeeping_intercompany_reverse: [],
   // Posting a staged journal reads its lines (DOCUMENT-POSTING slice 1).
   bookkeeping_draft_post: [journalLines],
   bookkeeping_draft_ready: [journalLines],

@@ -22,6 +22,7 @@ import {
   type CustomizeScreenService,
 } from '../../apps/web/src/customize-screen.js';
 import { escapeHtml } from '../../apps/web/src/html.js';
+import { assertEveryStepSameAsReferencePath } from '../helpers/compile-step-identity.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
@@ -353,6 +354,17 @@ test('the rental + repair walkthrough, built step by step through Customize', as
         'the release bytes differ between the reference and the fast path',
       );
       assert.deepEqual(step, steps.at(-1));
+    },
+  );
+
+  await t.test(
+    'COMPILE-PERF-3: every step of the whole chain, compiled cold in one isolated request, gives the same bytes on the reference path',
+    async () => {
+      assert.equal(whole?.status, 'compiled');
+      await assertEveryStepSameAsReferencePath(
+        { acknowledgement, base, chain, tip: serializeRelease(tip) },
+        whole.status === 'compiled' ? whole.steps : undefined,
+      );
     },
   );
 });

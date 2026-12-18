@@ -51,6 +51,43 @@ export function postingChoiceSchema(entity: z.ZodString) {
     defaultRoleId: roles,
     allowedRoleIds: z.array(roles).min(1).max(32),
     lineChoosesAccount: z.boolean().optional(),
+    /**
+     * JOB-PROFITABILITY-2: one of the lines' links to a cost-object record
+     * type (listed per posting target); each posted line's record is then
+     * stored on its revenue or expense journal line.
+     */
+    costObjectLink: entity.optional(),
+  });
+}
+
+/**
+ * JOB-PROFITABILITY-2: the line links a posting rule may carry onto journal
+ * lines: a live to-one reference from the item's own lines to a record type
+ * declared as a cost object (Customize: declareJournalCostObject).
+ */
+export function postingCostObjectLinks(
+  definition: {
+    readonly relations?: readonly Json[] | undefined;
+    readonly costObjects?: readonly unknown[] | undefined;
+  },
+  lineEntityId: string | null,
+): readonly { relationId: string; targetEntityId: string }[] {
+  if (!lineEntityId) return [];
+  const types = new Set(
+    ((definition.costObjects ?? []) as readonly Json[]).map((c) => c.entityId),
+  );
+  return (definition.relations ?? []).flatMap((r) => {
+    const source = (r.sourceEntity as Json | undefined)?.targetId;
+    const target = (r.targetEntity as Json | undefined)?.targetId;
+    return r.lifecycle !== 'retired' &&
+      source === lineEntityId &&
+      r.cardinality === 'manyToOne' &&
+      r.ownership === 'reference' &&
+      typeof r.relationId === 'string' &&
+      typeof target === 'string' &&
+      types.has(target)
+      ? [{ relationId: r.relationId, targetEntityId: target }]
+      : [];
   });
 }
 type Json = Record<string, unknown>;
@@ -88,6 +125,7 @@ export function postingRuleId(choice: {
   stockLines?:
     | { itemFieldId: string; quantityFieldId: string; receiptLink: string }
     | undefined;
+  costObjectLink?: string | undefined;
 }) {
   const digest = createHash('sha256')
     .update(
@@ -110,6 +148,7 @@ export function postingRuleId(choice: {
               choice.receiptComparison.orderUnitPriceFieldId,
             ]
           : []),
+        ...(choice.costObjectLink ? ['costObject', choice.costObjectLink] : []),
       ]),
     )
     .digest('hex');
