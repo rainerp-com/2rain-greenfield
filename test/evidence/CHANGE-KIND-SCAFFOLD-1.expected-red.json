@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "CHANGE-KIND-SCAFFOLD-1",
+  "entries": [
+    {
+      "name": "described-apply-dispatch",
+      "claim": "Each descriptor kind is applied by its own apply; no member is applied under another kind's rules.",
+      "file": "packages/customization/src/change-kinds/index.ts",
+      "original": "  const descriptor = BY_KIND.get(patch.kind) as ChangeKindDescriptor<",
+      "replacement": "  const descriptor = BY_KIND.get(CHANGE_KINDS[0].kind) as ChangeKindDescriptor<",
+      "test": { "files": ["test/unit/change-kind-descriptors.test.ts"] },
+      "kills": []
+    },
+    {
+      "name": "described-repairable-authority",
+      "claim": "The AI drafter may repair exactly the refusals a descriptor declares repairable, never more.",
+      "file": "packages/customization/src/change-kinds/descriptor.ts",
+      "original": "    .filter((d) => d.refusal.repairable)",
+      "replacement": "    .filter((d) => !d.refusal.repairable)",
+      "test": { "files": ["test/unit/change-kind-descriptors.test.ts"] },
+      "kills": []
+    }
+  ]
+}
