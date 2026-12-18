@@ -32,6 +32,10 @@ const suiteDefinitions = [
     excludedFiles: [
       'test/unit/fab-project-discovery.test.ts',
       'test/unit/rental-customize-discovery.test.ts',
+      'test/unit/dist-discovery.test.ts',
+      'test/unit/handyman-discovery.test.ts',
+      'test/unit/logistics-discovery.test.ts',
+      'test/unit/combined-business-compose.test.ts',
     ],
     expectedFiles: [
       'test/unit/acct-doc-baseline.test.ts',
@@ -62,7 +66,6 @@ const suiteDefinitions = [
       'test/unit/change-kind-descriptors.test.ts',
       'test/unit/clearing-relief.test.ts',
       'test/unit/close-fixture-app.test.ts',
-      'test/unit/combined-business-compose.test.ts',
       'test/unit/commercial-amounts.test.ts',
       'test/unit/compile-chain-work.test.ts',
       'test/unit/connector-secrets.test.ts',
@@ -100,7 +103,6 @@ const suiteDefinitions = [
       'test/unit/dev-environment.test.ts',
       'test/unit/dispatch-exact-set.test.ts',
       'test/unit/dispatch-timeline.test.ts',
-      'test/unit/dist-discovery.test.ts',
       'test/unit/docgen-bill-customize.test.ts',
       'test/unit/docgen-customize.test.ts',
       'test/unit/document-from-source.test.ts',
@@ -120,7 +122,6 @@ const suiteDefinitions = [
       'test/unit/g16-linked-reads-s2.test.ts',
       'test/unit/g16-linked-reads.test.ts',
       'test/unit/guard-move-customize.test.ts',
-      'test/unit/handyman-discovery.test.ts',
       'test/unit/import-profile.test.ts',
       'test/unit/inventory-costing-property.test.ts',
       'test/unit/inventory-costing.test.ts',
@@ -150,7 +151,6 @@ const suiteDefinitions = [
       'test/unit/location-definition.test.ts',
       'test/unit/logic-block.test.ts',
       'test/unit/logical-field.test.ts',
-      'test/unit/logistics-discovery.test.ts',
       'test/unit/map-imagery.test.ts',
       'test/unit/match-clearing.test.ts',
       'test/unit/match-variance.test.ts',
@@ -238,9 +238,13 @@ const suiteDefinitions = [
   },
   {
     discoveryPattern:
-      'test/unit/{fab-project,rental-customize}-discovery.test.ts',
+      'test/unit/{{fab-project,rental-customize,dist,handyman,logistics}-discovery,combined-business-compose}.test.ts',
     expectedFiles: [
+      'test/unit/combined-business-compose.test.ts',
+      'test/unit/dist-discovery.test.ts',
       'test/unit/fab-project-discovery.test.ts',
+      'test/unit/handyman-discovery.test.ts',
+      'test/unit/logistics-discovery.test.ts',
       'test/unit/rental-customize-discovery.test.ts',
     ],
     script: 'test:unit:walkthroughs',
