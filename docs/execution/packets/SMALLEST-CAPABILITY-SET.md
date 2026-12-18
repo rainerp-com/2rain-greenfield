@@ -1,6 +1,7 @@
 # SMALLEST-CAPABILITY-SET · the fewest reusable capabilities for 80% of target applications
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: Built (merged at 80c2c2a83); integrated batch-242 verification in progress.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50251011024
 Design only, no product code, no migration · tier: none (docs) · Critical paths touched: none · stops: none.
 Base `origin/claude/batch-240` `3071170a5`. Note: `docs/design-notes/SMALLEST-CAPABILITY-SET.md` (≤ 400 lines).
 
@@ -69,3 +70,7 @@ Base `origin/claude/batch-240` `3071170a5`. Note: `docs/design-notes/SMALLEST-CA
   cross-cutting.
 - Communication is added as C9 because three of the five industries are blocked on it.
 - The record uses `Status: BUILT` as the brief requires, although the packet is design only.
+
+## Review
+
+Design note only; not reviewed.

@@ -1,7 +1,7 @@
 # DOCUMENT-FROM-SOURCE-1 — an owner-built record creates a draft purchase or sales order, optionally for only its short lines
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: Merged at 186fbe4dd (LEAD packet); integrated batch-242 verification in progress.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50251011024
 Lane 2026-12-18, `packet/DOCUMENT-FROM-SOURCE-1` from `3071170a5`. Critical paths: none. No migration, no new grant or permission. Stops: none.
 
 **Today (file evidence).** X5-DOCGEN "Raise" (`packages/customization/src/document-generation.ts`, executor `packages/postgres-provider/src/docgen-capability-executor.ts`) already lets a button on an owner-built record create another record through that record's own create operation, with header and line copies, a once-store (`platform.docgen_raised_records`) and the target's create grants checked at the press. X5-DOCGEN-3b admitted the built-in purchase order (`generationTarget` on `purchase_order_create`). **Missing:** the sales order was not admitted; every live line was copied (no "only what is short"); and the shared catalog the Customize form and the AI drafter use (`document-generation-draft.ts`) listed only record types the owner built, so neither could draft a purchase or sales order button.
@@ -50,6 +50,10 @@ Not green and not this packet's: `repository-hygiene` "matrix lock and legacy-pr
 ## Filed
 
 - Short-of-stock filter from the inventory engine; raise on a lifecycle move; back link on built-in pages; override permission at the press.
+
+## Review
+
+Independent review: ACCEPT, low notes only. A negative on-hand quantity inflates the ordered quantity, and line values are read before the lock. Narrower than the brief: it is a button, not a step; built-in orders do not link back to the source record; invoice and supply plan are not targets. The integrator wrote the language coverage decision `test/fixtures/g2/language-conformance/decisions/DOCUMENT-FROM-SOURCE-1.json`, marked unobserved. Its PostgreSQL test runs in shard 112.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"DOCUMENT-FROM-SOURCE-1","base":"3071170a5acda7a1bd0b53bcec4081c6be1a32cc","head":"0b82ec76396acf3521f404f6efa6ab33cd2c0fc9","changedPaths":["apps/web/release/app.authored.json","apps/web/release/app.compiled.json","apps/web/src/customize-screen.ts","package.json","packages/canonical-model/src/document-generation-schema.ts","packages/canonical-model/src/document-generation.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/projections.ts","packages/customization/src/apply/document-generation.ts","packages/customization/src/document-generation-draft.ts","packages/customization/src/document-generation.ts","packages/customization/src/render.ts","packages/domain/src/sales/definition.ts","packages/postgres-provider/src/docgen-capability-executor.ts","test/architecture/repository-hygiene.test.ts","test/evidence/DOCUMENT-FROM-SOURCE-1.expected-red.json","test/helpers/document-from-source-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/document-from-source.test.ts","test/unit/customize-forms.test.ts","test/unit/docgen-customize.test.ts","test/unit/document-from-source.test.ts","test/unit/sales-definition.test.ts"],"symbols":[]}

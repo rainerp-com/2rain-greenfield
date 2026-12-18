@@ -1,7 +1,7 @@
 # FROM-BLANK-JOURNEYS-1 — Scoreboard: a purchase and a sale from a blank company, with each remaining operator or service step named
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: Built (merged at da6663bdc); integrated batch-242 verification in progress.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50251011024
 Tier: test and helper files only. No production code, no migration, no grant added or widened. Shard wiring for 113 and 114 (111 and 112 in the lane; renumbered at the batch-242 merge, where batch-241 already held 111 and 112) in `.github/workflows/ci.yml`, `package.json` and `scripts/run-matrix.sh` follows how shard 110 was added. The `.github` change needs the orchestrator's Critical read before it is queued (AGENTS §5).
 
 ## Claims
@@ -56,6 +56,10 @@ Typecheck (tsc, 5120 MB): 0 errors. ESLint and Prettier on all 21 touched files:
 1. Install PostgreSQL as AGENTS.md describes, then `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/from-blank-purchase.test.ts`. It takes about 8 minutes and prints `ok 1`.
 2. Do the same for `test/postgres/from-blank-sale.test.ts`.
 3. Read the `assertDebts([...])` list at the end of each file: those are the steps an owner still cannot do alone. Delete one line, and the run fails until that step really goes away.
+
+## Review
+
+Test-only packet; not independently reviewed. The journeys run in PostgreSQL shards 113 and 114.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"FROM-BLANK-JOURNEYS-1","base":"357561176e49d9221cf1c4949e28b3ce22f8dc66","head":"c86a687dc3cc6bf34b887a5ad51f79e4728d3ee4","changedPaths":[".github/workflows/ci.yml","package.json","scripts/run-matrix.sh","test/architecture/test-lock-observability.test.ts","test/evidence/from-blank-journeys-1.expected-red.json","test/helpers/actual-receipt-books.ts","test/helpers/builder-stock-books.ts","test/helpers/from-blank-debts.ts","test/helpers/from-blank-journey.ts","test/helpers/reachability-producers.ts","test/helpers/staff-books-start.ts","test/helpers/staff-browser-fixture.ts","test/helpers/staff-document-stock.ts","test/helpers/staff-fresh-inflow.ts","test/helpers/staff-passkey-review.ts","test/helpers/staff-planning-session.ts","test/helpers/staff-stock-choices.ts","test/helpers/staff-stored-receipt.ts","test/helpers/staff-supply-for-sale.ts","test/postgres/from-blank-purchase.test.ts","test/postgres/from-blank-sale.test.ts"],"symbols":[{"path":"test/helpers/from-blank-debts.ts","name":"FROM_BLANK_DEBTS"},{"path":"test/helpers/from-blank-debts.ts","name":"DebtLedger"},{"path":"test/helpers/from-blank-debts.ts","name":"assertDebts"},{"path":"test/helpers/from-blank-debts.ts","name":"operatorGrantsPublishedPermission"},{"path":"test/helpers/from-blank-debts.ts","name":"operatorDesignatesStockAccounts"},{"path":"test/helpers/from-blank-journey.ts","name":"ownerRetiresAccount"}]}
