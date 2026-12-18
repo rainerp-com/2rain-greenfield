@@ -58,10 +58,10 @@
     },
     {
       "name": "hold-release-own-record-once",
-      "claim": "A release frees only its own record's holds, so stock is never freed twice.",
+      "claim": "A release move frees only its own record's holds, never another record's in the same company.",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
-      "original": "            AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL",
-      "replacement": "            AND (true OR ${cols.record} = $4) AND ${cols.orderLine} IS NULL",
+      "original": "        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL\n        AND ${cols.state} = $7 AND archived_at IS NULL",
+      "replacement": "        AND (true OR ${cols.record} = $4) AND ${cols.orderLine} IS NULL\n        AND ${cols.state} = $7 AND archived_at IS NULL",
       "test": {
         "files": ["test/postgres/line-stock-hold.test.ts"]
       },
@@ -92,6 +92,89 @@
           "file": "test/postgres/line-stock-hold.test.ts",
           "name": "another company's order cannot hold this company's stock at the same place",
           "expected": "'succeeded: '"
+        }
+      ]
+    },
+    {
+      "name": "hold-kept-until-posted",
+      "claim": "Preparing a slip relieves no hold: while the slip waits the stock stays held for its record, so a second record cannot hold it; only the slip's posting relieves the hold.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "  // CUSTOM-RESERVATION-SOURCE-1: preparing relieves no hold. The stock",
+      "replacement": "  await (\n    await import('./line-stock-hold.js')\n  ).releaseLineStockHoldsOf(\n    client,\n    input.target,\n    { tenantId: input.tenantId, environmentId: input.environmentId },\n    company,\n    hostId,\n    'Taken on a slip',\n  );\n  // CUSTOM-RESERVATION-SOURCE-1: preparing relieves no hold. The stock",
+      "test": {
+        "files": ["test/postgres/line-stock-hold-window.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a prepared slip keeps the hold: a second record cannot hold the same stock until the slip is posted",
+          "expected": "'succeeded: '"
+        },
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a discarded or stale slip leaves the hold in place, and says so",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a partial slip relieves only what it posts; the rest stays held on a new row",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "hold-identity-locks",
+      "claim": "Two hold moves (or a hold move and a first-party reservation) on the last units of one stock identity never both keep them: hold moves take the stock identity locks.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "  if (identities.length) await acquireStockIdentityLocks(client, identities);",
+      "replacement": "  if (identities.length && false)\n    await acquireStockIdentityLocks(client, identities);",
+      "test": {
+        "files": ["test/postgres/line-stock-hold-window.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "two records holding the last units at once: exactly one holds",
+          "expected": "round 1"
+        },
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a hold racing a first-party reservation of the last units: exactly one keeps them",
+          "expected": "succeeded: "
+        }
+      ]
+    },
+    {
+      "name": "hold-release-once",
+      "claim": "A second release of a record frees nothing more: it moves no released hold again and writes no second transition or coverage.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "        AND ${cols.state} = $7 AND archived_at IS NULL",
+      "replacement": "        AND (true OR ${cols.state} = $7) AND archived_at IS NULL",
+      "test": {
+        "files": ["test/postgres/line-stock-hold-window.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a second release move releases nothing and writes nothing",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "hold-release-company",
+      "claim": "A release touches only holds in the record's own company, never another company's hold of a record with the same ID.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "      WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3\n        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL\n        AND ${cols.state} = $7 AND archived_at IS NULL",
+      "replacement": "      WHERE tenant_id = $1 AND environment_id = $2 AND (true OR ${cols.company} = $3)\n        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL\n        AND ${cols.state} = $7 AND archived_at IS NULL",
+      "test": {
+        "files": ["test/postgres/line-stock-hold-window.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a release never touches another company's hold of a record with the same ID",
+          "expected": "strictly deep-equal"
         }
       ]
     }

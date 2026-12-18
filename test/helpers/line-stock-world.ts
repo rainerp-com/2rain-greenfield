@@ -308,21 +308,22 @@ export async function prepareLineStockWorld(
   ) => world.invoke(TAKE, input as Record<string, ImmutableJsonValue>);
 
   // The active release's storage plan: physical names for raw reads.
-  const plan = (
-    await pool.query<{
-      plan: {
-        entities: {
-          entityId: string;
-          physicalTableName: string;
-          columns: { canonicalFieldId: string; physicalName: string }[];
-        }[];
-        relations: {
-          relationId: string;
-          relationColumn: { physicalName: string };
-        }[];
-      };
-    }>(
-      `SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS plan
+  const readPlan = async () =>
+    (
+      await pool.query<{
+        plan: {
+          entities: {
+            entityId: string;
+            physicalTableName: string;
+            columns: { canonicalFieldId: string; physicalName: string }[];
+          }[];
+          relations: {
+            relationId: string;
+            relationColumn: { physicalName: string };
+          }[];
+        };
+      }>(
+        `SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS plan
          FROM platform.active_release_pointers p
          JOIN platform.tenant_release_projection_links projection USING (tenant_id, environment_id, release_id)
          JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
@@ -330,9 +331,14 @@ export async function prepareLineStockWorld(
           AND blob.artifact_kind = 'projectionChunk'
         WHERE p.tenant_id = $1
           AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'`,
-      [app.runtime.identity.tenantId],
-    )
-  ).rows[0]!.plan;
+        [app.runtime.identity.tenantId],
+      )
+    ).rows[0]!.plan;
+  let plan = await readPlan();
+  /** Read the plan again after a later change is activated. */
+  const reloadPlan = async () => {
+    plan = await readPlan();
+  };
   const table = (entityId: string) =>
     `north_star_module.${escapeIdentifier(plan.entities.find((e) => e.entityId === entityId)!.physicalTableName)}`;
   const column = (entityId: string, fieldId: string) =>
@@ -430,6 +436,7 @@ export async function prepareLineStockWorld(
     sku,
     baseUnit,
     order,
+    reloadPlan,
     stockItem,
     take,
     slips,

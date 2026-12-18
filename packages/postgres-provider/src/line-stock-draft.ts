@@ -1017,6 +1017,18 @@ function draftExecutor(
         operationId: r.definition.operationId,
         outcome: 'succeeded',
         readBack,
+        // CUSTOM-RESERVATION-SOURCE-1: a stale slip was discarded while the
+        // record holds stock; the person is told the hold stays (a replay
+        // says it again from its receipt).
+        ...(() => {
+          const notice =
+            drafted?.holdNotice ??
+            (trust.mutationResult as { holdNotice?: string } | undefined)
+              ?.holdNotice;
+          return notice === undefined
+            ? {}
+            : { capabilityResult: { holdNotice: notice } };
+        })(),
         trust: {
           changeDocumentId: trust.changeDocumentId,
           domainEventId: trust.domainEventId,

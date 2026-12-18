@@ -145,6 +145,7 @@ test(
         try {
           await w.ship(kitOrder);
           await w.ship(kitOrderStock);
+          await w.reloadPlan();
 
           /** Every hold row of one record (any company), from storage. */
           const holds = async (recordId: string) =>
@@ -193,8 +194,8 @@ test(
             qty: string,
             batch = qty,
             company = COMPANY,
-            recordId: string = randomUUID(),
           ) => {
+            const recordId = randomUUID();
             w.succeeded(
               await w.world.invoke('custom_kit_order_create', {
                 recordId,
@@ -288,14 +289,15 @@ test(
               ]);
               w.succeeded(await repairMove(job.recordId, 'parts_used', 1));
               w.succeeded(await w.take(job.recordId));
-              // The slip waits; the stock is still held for the job.
-              assert.deepEqual(await live(job.recordId), ['10']);
+              // The slip waits: no second record can hold the same 10.
               const other = await kit('KIT-A', item, '10');
               assert.match(
                 await rejected(kitMove(other.recordId, 'confirm', 1)),
                 /LINE_STOCK_HOLD_REFUSED: Only 0 of HOLD-A is free at this location; line 1 needs 10\. Nothing was held\./u,
               );
               assert.deepEqual(await live(other.recordId), []);
+              // The stock is still held for the job.
+              assert.deepEqual(await live(job.recordId), ['10']);
               // The job's own slip posts: the kernel relieves its hold.
               const [slip] = await w.slips(job.recordId);
               w.succeeded(await w.post(await w.review(slip!.id)));
@@ -335,12 +337,11 @@ test(
               const second = (await w.slips(job.recordId)).at(-1)!;
               await w.ageSlip(second.id, 2);
               const taken = (await w.take(job.recordId)) as {
-                readBack?: { values?: Record<string, unknown> } | null;
-                mutationResult?: Record<string, unknown>;
+                capabilityResult?: { holdNotice?: string };
               };
-              assert.match(
-                JSON.stringify(taken),
-                /was discarded; the parts stay held for this record\./u,
+              assert.equal(
+                taken.capabilityResult?.holdNotice,
+                `${second.name} was discarded; the parts stay held for this record.`,
               );
               assert.deepEqual(await live(job.recordId), ['10']);
               const other = await kit('KIT-B', item, '1');
@@ -431,7 +432,7 @@ test(
                     `${NS}:option.customer`,
               )!;
               const customer = String(
-                customerRole.relations[`${NS}:relation.party_role_party`],
+                customerRole.relations?.[`${NS}:relation.party_role_party`],
               );
               const now = new Date().toISOString();
               const order = await w.world.create('sales_order', {
@@ -515,7 +516,7 @@ test(
               w.succeeded(await kitMove(order.recordId, 'back_to_draft', 2));
               const [once] = await holds(order.recordId);
               assert.deepEqual(
-                [once?.state, once?.revision, once?.remaining],
+                [once?.state, Number(once?.revision), once?.remaining],
                 [option('released'), 2, '0'],
               );
               // Cancel ends the record and releases: nothing is left to free.
@@ -545,15 +546,9 @@ test(
                   },
                 }),
               );
-              // The same record ID in the second company, holding there.
-              const theirs = await kit(
-                'KIT-F',
-                item,
-                '1',
-                '1',
-                other,
-                mine.recordId,
-              );
+              // A hold in the second company for a record with the same ID
+              // (record IDs are unique per company only), as its own hold
+              // move would write it.
               const [own] = await holds(mine.recordId);
               const forged = randomUUID();
               await pool.query(
@@ -574,14 +569,16 @@ test(
                   item,
                   w.van,
                   w.baseUnit,
-                  theirs.recordId,
-                  theirs.lineId,
+                  mine.recordId,
+                  randomUUID(),
                 ],
               );
               w.succeeded(await kitMove(mine.recordId, 'back_to_draft', 2));
               const after = await holds(mine.recordId);
               assert.deepEqual(
-                after.map((h) => [h.company, h.state, h.revision]).sort(),
+                after
+                  .map((h) => [h.company, h.state, Number(h.revision)])
+                  .sort(),
                 [
                   [COMPANY, option('released'), 2],
                   [other, option('active'), 1],
@@ -634,11 +631,12 @@ test(
                 /^succeeded/u,
               );
               assert.deepEqual(await live(job.recordId), ['2']);
-              assert.equal(
-                (await w.world.read('custom_repair_order', job.recordId))
-                  .relations?.[rel('repair_order_take_from')] ?? w.van,
-                w.van,
+              const place = await pool.query<{ place: string }>(
+                `SELECT ${w.relation(rel('repair_order_take_from'))}::text AS place
+                   FROM ${w.table(ent('repair_order'))} WHERE record_id = $1`,
+                [job.recordId],
               );
+              assert.equal(place.rows[0]?.place, w.van);
             },
           );
         } finally {
