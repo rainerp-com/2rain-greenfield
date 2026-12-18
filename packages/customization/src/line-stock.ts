@@ -95,6 +95,16 @@ export const DeclareLineStockSchema = z.strictObject({
   limitPerSlip: id.optional(),
   /** Optional line field naming the unit; a unit that is not the item's base unit refuses. */
   unit: id.optional(),
+  /**
+   * STOCK-DIMENSIONS-1: the person enters how many in any unit (a case) and
+   * the shared conversion writes `quantity` in the item's own stock unit into
+   * `unit`, exactly or not at all. Both are optional line fields only the
+   * person types; `quantity` and `unit` above become what only the
+   * conversion writes. Needs `unit`.
+   */
+  enteredUnits: z
+    .strictObject({ quantity: id, unit: id })
+    .optional(),
   /** Where stock comes from: a link to a Location on the line or on the record. */
   location: z.discriminatedUnion('on', [
     z.strictObject({ on: z.literal('line'), link: id }),
@@ -116,6 +126,8 @@ export const DeclareLineStockSchema = z.strictObject({
   costing: z.enum(['withCost', 'quantityOnly']),
   /** Recorded once before the change is saved; never authored. */
   ids: RecordedLineStockIdsSchema.optional(),
+}).refine((member) => !member.enteredUnits || member.unit !== undefined, {
+  message: 'Entered units need the unit field the conversion writes.',
 });
 export type DeclareLineStock = z.infer<typeof DeclareLineStockSchema>;
 

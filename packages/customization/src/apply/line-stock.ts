@@ -28,6 +28,7 @@ import {
   recordComposition,
   statePrecondition,
 } from './editor.js';
+import { declareEnteredUnits } from './entered-units.js';
 import { declareLifecycle } from './lifecycle.js';
 import { addLineTable } from './line-table.js';
 import { addLink } from './link.js';
@@ -92,6 +93,8 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
   movesLater:
     'Moves that wait for stock are coming soon; leave them out for now.',
   catalog: 'The recorded stock IDs do not match this record type.',
+  enteredUnits:
+    'To enter another unit, the lines need a required decimal for the stock quantity, an optional text field for the stock unit, and their own optional decimal and text fields for what the person enters.',
   tooManyActions: (record: string) =>
     `The ${record} page already shows the most actions it can; taking stock needs one more.`,
 });
@@ -263,6 +266,21 @@ export function declareLineStock(
     return refusal('CUSTOMIZE_DUPLICATE_LABEL', `${collision} already exists.`);
 
   const work = structuredClone(authored);
+  // STOCK-DIMENSIONS-1: the person's quantity in any unit; the existing
+  // exact conversion writes the stock quantity and the item's own unit,
+  // which are what the draft step copies onto the slip.
+  if (patch.enteredUnits) {
+    if (patch.unit === undefined)
+      return invalid(LINE_STOCK_SENTENCES.enteredUnits);
+    const entered = declareEnteredUnits(
+      work,
+      namespace,
+      lineEntityId,
+      { item: patch.item, quantity: patch.quantity, unit: patch.unit },
+      patch.enteredUnits,
+    );
+    if (entered) return entered;
+  }
   const outcome = mint(work, patch, ids, {
     lineEntityId,
     noun,
