@@ -44,7 +44,7 @@
         {
           "file": "test/postgres/combined-business-stock.test.ts",
           "name": "the combined business buys, sells and repairs, and its stock and ledger reconcile",
-          "expected": "1 subtest failed"
+          "expected": "Expected values to be strictly deep-equal"
         },
         {
           "file": "test/postgres/combined-business-stock.test.ts",

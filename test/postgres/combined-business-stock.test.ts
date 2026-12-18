@@ -321,7 +321,6 @@ test(
               },
             });
             assert.equal(chart.outcome, 'succeeded', JSON.stringify(chart));
-            observed.add('G06-books-setup');
 
             // The lines were earned on the press day, the company's civil
             // day (America/Edmonton); the invoice is dated that day.
@@ -381,6 +380,7 @@ test(
                 ['northstar.ledger:role.revenue', 'C', '11500'],
               ],
             );
+            observed.add('G06-books-setup');
           },
         );
 
