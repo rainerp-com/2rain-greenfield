@@ -29,6 +29,68 @@ export function canonicalize(value: unknown): string {
     : JSON.stringify(sorted);
 }
 
+/**
+ * COMPILE-PERF-3: `structuredClone(value)` for plain data, without the
+ * serializer round trip. It copies null, booleans, numbers, strings,
+ * undefined, ordinary arrays without holes or extra properties, and objects
+ * whose prototype is `Object.prototype` or null (copied as ordinary objects,
+ * own enumerable string keys in enumeration order) -- exactly what the
+ * structured clone gives for them. Anything else -- another prototype, a
+ * function, a symbol, a bigint, a `__proto__` key, or one object reached
+ * twice (a shared or cyclic reference, which the clone keeps shared) --
+ * makes it hand the whole value to `structuredClone`, so the result (or the
+ * error) is the clone's.
+ */
+export function copyPlainData<T>(value: T): T {
+  const seen = new Set<object>();
+  const copy = (entry: unknown): unknown => {
+    if (entry === null) return entry;
+    switch (typeof entry) {
+      case 'boolean':
+      case 'number':
+      case 'string':
+      case 'undefined':
+        return entry;
+      case 'object':
+        break;
+      default:
+        return UNCOPIED;
+    }
+    if (seen.has(entry)) return UNCOPIED;
+    seen.add(entry);
+    if (Array.isArray(entry)) {
+      if (Object.getPrototypeOf(entry) !== Array.prototype) return UNCOPIED;
+      const length = entry.length;
+      const result = new Array<unknown>(length);
+      for (let index = 0; index < length; index += 1) {
+        const item = entry[index] as unknown;
+        if (item === undefined && !(index in entry)) return UNCOPIED;
+        const copied = copy(item);
+        if (copied === UNCOPIED) return UNCOPIED;
+        result[index] = copied;
+      }
+      return Object.keys(entry).length === length ? result : UNCOPIED;
+    }
+    const prototype = Object.getPrototypeOf(entry) as unknown;
+    if (prototype !== Object.prototype && prototype !== null) return UNCOPIED;
+    const record = entry as Record<string, unknown>;
+    const result: Record<string, unknown> = {};
+    const keys = Object.keys(record);
+    for (let index = 0; index < keys.length; index += 1) {
+      const key = keys[index]!;
+      if (key === '__proto__') return UNCOPIED;
+      const copied = copy(record[key]);
+      if (copied === UNCOPIED) return UNCOPIED;
+      result[key] = copied;
+    }
+    return result;
+  };
+  const result = copy(value);
+  return result === UNCOPIED ? structuredClone(value) : (result as T);
+}
+
+const UNCOPIED: unique symbol = Symbol('uncopied');
+
 const UNSORTABLE: unique symbol = Symbol('unsortable');
 
 /**
@@ -189,6 +251,9 @@ export function canonicalTextAndHash(text: string): CanonicalizedContent {
 }
 
 export function assertUnicodeScalarString(value: string, path: string): void {
+  // COMPILE-PERF-3: a well-formed string has no lone surrogate, which is the
+  // only thing the loop below refuses; it runs only to name the first one.
+  if (!COMPILE_REFERENCE_PATH && value.isWellFormed()) return;
   for (let index = 0; index < value.length; index += 1) {
     const unit = value.charCodeAt(index);
     if (unit >= 0xd800 && unit <= 0xdbff) {

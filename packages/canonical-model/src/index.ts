@@ -177,6 +177,7 @@ export {
 } from './legal-entity-scope-kernel.js';
 export {
   canonicalize,
+  copyPlainData,
   canonicalizeAndHash,
   canonicalTextAndHash,
   COMPILE_REFERENCE_PATH,

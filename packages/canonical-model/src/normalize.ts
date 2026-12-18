@@ -22,7 +22,11 @@ import { serialize } from 'node:v8';
 
 import { ZodError } from 'zod';
 
-import { canonicalize, COMPILE_REFERENCE_PATH } from './canonicalize.js';
+import {
+  canonicalize,
+  COMPILE_REFERENCE_PATH,
+  copyPlainData,
+} from './canonicalize.js';
 import {
   CANONICALIZATION_PROFILE_VERSION,
   CONTENT_HASH_ALGORITHM,
@@ -317,12 +321,19 @@ function normalizeToCanonical(input: unknown): NormalizedWithText {
 
 function normalizeParsed(
   authored: VersionedAuthoredApplicationPackage,
+  /**
+   * COMPILE-PERF-3: the caller has proved the canonical text of `authored`
+   * is within the authored byte limit (and printable), so the walk that
+   * measures it is skipped. Only the derivation check passes this.
+   */
+  authoredWithinLimit = false,
 ): NormalizedWithText {
   // Byte lengths only: the UTF-8 length of the canonical text, without
   // materializing its bytes (canonical strings are well-formed).
   if (
+    !authoredWithinLimit &&
     Buffer.byteLength(canonicalize(authored), 'utf8') >
-    STRUCTURAL_LIMITS_V0.maximumAuthoredBytes
+      STRUCTURAL_LIMITS_V0.maximumAuthoredBytes
   ) {
     throw new CanonicalModelError([
       diagnostic(
@@ -1032,10 +1043,9 @@ export function canonicalAuthoredProjection(
 function authoredProjectionOf(
   normalized: VersionedNormalizedApplicationPackage,
 ): Record<string, unknown> {
-  const projected = structuredClone(normalized) as unknown as Record<
-    string,
-    unknown
-  >;
+  const projected = (COMPILE_REFERENCE_PATH
+    ? structuredClone(normalized)
+    : copyPlainData(normalized)) as unknown as Record<string, unknown>;
   delete projected.canonicalizationProfileVersion;
   delete projected.hashAlgorithm;
   delete projected.normalizationProfileVersion;
@@ -1149,8 +1159,16 @@ function validateNormalizedDerivation(
     );
     if (canonicalize(renormalized) === canonicalize(normalized)) return;
   } else if (
-    normalizeParsed(parseAuthoredValue(authoredProjectionOf(normalized)))
-      .text === text
+    normalizeParsed(
+      parseAuthoredValue(authoredProjectionOf(normalized)),
+      // COMPILE-PERF-3: the projection is `normalized` with keys deleted,
+      // and the authored schema only drops keys (no default, transform or
+      // coercion), so its canonical text is `text` with key-value pairs
+      // removed: printable, and never longer. Within the limit when `text`
+      // is; the limits are compared, not assumed.
+      Buffer.byteLength(text, 'utf8') <=
+        STRUCTURAL_LIMITS_V0.maximumAuthoredBytes,
+    ).text === text
   )
     return;
   throw new CanonicalModelError([
