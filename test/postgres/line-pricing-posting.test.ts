@@ -220,7 +220,7 @@ test(
               { name: kind + '-1', document_date: day, currency: 'CAD' },
               { account: party },
             );
-            const lines = [];
+            const lines: Awaited<ReturnType<typeof world.create>>[] = [];
             for (const [index, entry] of LINES.entries()) {
               const values = Object.fromEntries(
                 Object.entries(entry).filter(([name]) => name !== 'amount'),

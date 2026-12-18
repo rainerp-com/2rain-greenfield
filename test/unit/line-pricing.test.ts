@@ -172,7 +172,7 @@ test('the member places a priced line that binds, pins and floors exactly', () =
     assert.equal(
       parseCompiledDerivedFields(JSON.parse(JSON.stringify(broken))),
       null,
-      JSON.stringify(broken[0]?.pricing ?? broken[0]?.rounding),
+      JSON.stringify(broken),
     );
   // The release takes the pricing rung, which this runtime reads.
   assert.ok(declaresLinePricing(authored));
@@ -204,7 +204,8 @@ test('the binder refuses a priced line it could not keep exact, by name', () => 
       undefined,
       true,
     );
-    if (result.status === 'refused') return result.message;
+    if (result.status !== 'applied')
+      return 'message' in result ? String(result.message) : 'not applied';
     const bound = bindLineTotals(normalizeApplicationPackage(result.authored));
     return bound.status === 'refused' ? bound.message : 'bound';
   };
