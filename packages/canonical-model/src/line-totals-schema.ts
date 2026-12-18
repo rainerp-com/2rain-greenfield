@@ -91,12 +91,24 @@ export interface DerivedDecimalDeclaration {
   readonly fieldId: string;
   readonly entityId: string;
   readonly expression: DerivedTerm;
-  readonly rounding: 'halfAwayFromZero';
+  /**
+   * BILLING-RULES-REDO-1: `halfEven` only with `pricing` (line-pricing.ts),
+   * and `pricing` only with `halfEven`.
+   */
+  readonly rounding: 'halfAwayFromZero' | 'halfEven';
   readonly absentAs?:
     | readonly {
         readonly fieldId: string;
         readonly value: string;
       }[]
+    | undefined;
+  /** BILLING-RULES-REDO-1: the line's pricing rules (line-pricing.ts). */
+  readonly pricing?:
+    | {
+        readonly noChargeFieldId?: string | undefined;
+        readonly percentOffFieldId?: string | undefined;
+        readonly amountOffFieldId?: string | undefined;
+      }
     | undefined;
 }
 
@@ -436,11 +448,18 @@ export function lineTotalsSchemas(
     fieldId: canonicalId,
     entityId: canonicalId,
     expression: term,
-    rounding: z.literal('halfAwayFromZero'),
+    rounding: z.enum(['halfAwayFromZero', 'halfEven']),
     absentAs: z
       .array(z.strictObject({ fieldId: canonicalId, value: decimal }))
       .min(1)
       .max(16)
+      .optional(),
+    pricing: z
+      .strictObject({
+        noChargeFieldId: canonicalId.optional(),
+        percentOffFieldId: canonicalId.optional(),
+        amountOffFieldId: canonicalId.optional(),
+      })
       .optional(),
   });
   const rollup: z.ZodType<RollupDeclaration> = z.strictObject({

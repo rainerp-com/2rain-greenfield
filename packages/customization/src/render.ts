@@ -1423,16 +1423,36 @@ export function renderReleaseDiff(input: {
           ` A missing “${valueLabel(String(fallback.fieldId))}” counts as ${String(fallback.value)}.`,
       )
       .join('');
+  // BILLING-RULES-REDO-1: a priced line names every rule, in the order the
+  // server applies them, and the rounding, so the approver reads the money
+  // the document will post.
+  const pricingLine = (entry: Json): string => {
+    const pricing = entry.pricing as Json;
+    const rules = [
+      pricing.noChargeFieldId !== undefined
+        ? `0 when “${valueLabel(String(pricing.noChargeFieldId))}” is ticked`
+        : null,
+      pricing.percentOffFieldId !== undefined
+        ? `less the percent in “${valueLabel(String(pricing.percentOffFieldId))}” (0 to 100)`
+        : null,
+      pricing.amountOffFieldId !== undefined
+        ? `less the amount in “${valueLabel(String(pricing.amountOffFieldId))}”`
+        : null,
+    ].filter((rule): rule is string => rule !== null);
+    return `Prices “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} on every save: ${formula(entry.expression as Json)}, ${rules.join(', then ')}, rounded once half to even to the currency's minor unit; nobody types it in. A blank rule field applies no discount; a percent over 100 or a discount larger than the line leaves it blank, and the document cannot be issued until that is fixed. Documents already issued keep their amounts.${defaults(entry)}`;
+  };
   const computedLines: [keyof DiffDefinition, (entry: Json) => string][] = [
     [
       'derivedDecimals',
       (entry) =>
-        `Computes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)} on every save, ${
-          // X7: a moved date or date-time is not rounded.
-          (entry.expression as Json).kind === 'shift'
-            ? 'a missing date or time leaves it blank'
-            : 'rounded half away from zero to its decimal places'
-        }; nobody types it in.${defaults(entry)}`,
+        entry.pricing
+          ? pricingLine(entry)
+          : `Computes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)} on every save, ${
+              // X7: a moved date or date-time is not rounded.
+              (entry.expression as Json).kind === 'shift'
+                ? 'a missing date or time leaves it blank'
+                : 'rounded half away from zero to its decimal places'
+            }; nobody types it in.${defaults(entry)}`,
     ],
     [
       'rollups',
