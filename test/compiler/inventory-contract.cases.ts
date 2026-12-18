@@ -806,7 +806,7 @@ export function registerInventoryContractCases(
         );
       assert.equal(
         movementFieldLocalIds.length,
-        16,
+        17,
         'the movement storage-metadata table must cover the complete pinned field set',
       );
       const movementStorageMutations: Array<{
@@ -1427,8 +1427,9 @@ export function registerInventoryContractCases(
         ),
       );
       assert.ok(versionField?.fieldType.options?.[0]);
+      // LOT-SERIAL-1: v2 is now a declared member, so an undeclared v3 refuses.
       versionField.fieldType.options[0].optionId =
-        'northstar.inventory:option.stock_dimension_set_version_v2';
+        'northstar.inventory:option.stock_dimension_set_version_v3';
       const renamedVersionResult = compileApplication(
         moduleInput(withRenamedVersion),
       );

@@ -71,6 +71,9 @@ function ids(namespace: string) {
           'inventory_movement',
           'stock_dimension_set_version',
         ),
+        // LOT-SERIAL-1 (ADR-0016 v2): the fourth stock-identity member. Empty on
+        // a v1 movement, whose stamp resolves it to "Not tracked"; required on v2.
+        trackingNumber: field('inventory_movement', 'tracking_number'),
         unitId: field('inventory_movement', 'unit_id'),
       },
       periodLock: {
@@ -750,7 +753,10 @@ export function inventoryModuleDefinition(
         fieldIds.movement.stockDimensionSetVersion,
         'Stock dimension set version',
         10,
-        enumeration(definitionIds, 'stock_dimension_set_version', ['v1']),
+        enumeration(definitionIds, 'stock_dimension_set_version', [
+          'v1',
+          'v2',
+        ]),
       ),
       field(
         definitionIds,
@@ -884,6 +890,15 @@ export function inventoryModuleDefinition(
         160,
         text(80),
         { optional: true },
+      ),
+      field(
+        definitionIds,
+        entityIds.movement,
+        fieldIds.movement.trackingNumber,
+        'Tracking number',
+        165,
+        text(80),
+        { optional: true, searchable: true },
       ),
 
       field(
