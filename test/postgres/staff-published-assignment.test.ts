@@ -41,14 +41,11 @@ import { compileCandidateEnvelope } from '../helpers/composed-application-suite.
 // owner-published stock action, driven by real passkey sign-ins. The only
 // staff member who could assign the role is the owner, and a staff owner may
 // grant only with a release approver eligibility (0118 staff_membership_
-// authority). This owner has none, so the signed-in owner is refused before
-// any decision exists.
+// authority). OWNER-SEAT-1: the attended install step records that licence,
+// so no operator supplies it; the owner still cannot assign a role to
+// themself (0118's self-assignment refusal).
 //
-// BUILDER-STAFF-PUBLISHED-GRANT-1: only after that refusal, the test supplies
-// the missing first grantor with the test-only operator setup of
-// staff-company-memberships.test.ts (release approver eligibility for the
-// owner). This is not an onboarding path; blank owner onboarding still has no
-// authorized grantor. The rest is the supported workflow: the owner assigns
+// BUILDER-STAFF-PUBLISHED-GRANT-1: the supported workflow: the owner assigns
 // and later removes the published Admin version on the decisions page with a
 // passkey, the verifier login applies each proof, and the invited member's
 // own signed-in session shows the published stock action available only
@@ -58,8 +55,8 @@ import { compileCandidateEnvelope } from '../helpers/composed-application-suite.
 // create both kinds of order against existing parties. Opening either
 // order must leave physical inventory unchanged. Stock list access is separate
 // from reading these two order types and remains an open issue.
-// The operator still supplies initial owner eligibility. The member receives
-// the published role only through the verified assignment above.
+// The member receives the published role only through the verified
+// assignment above.
 
 const ns = 'northstar.app:';
 
@@ -161,7 +158,7 @@ async function publishStockAction(f: BrowserStaffFixture) {
   };
 }
 
-test('a signed-in owner without grant authority cannot assign the role that covers a published stock action', async () => {
+test('a signed-in owner seated at install assigns the role that covers a published stock action, never to themself', async () => {
   await withStaffBrowser(
     async (f) => {
       const { realm: r, pool } = f;
@@ -269,29 +266,32 @@ test('a signed-in owner without grant authority cannot assign the role that cove
           status: 403,
           body: { message: 'Staff access could not be verified.' },
         };
-        assert.deepEqual(
-          await call('/company-roles', { company: f.company }),
-          refused,
-          'the owner was offered company roles without grant authority',
+        // OWNER-SEAT-1: the install step recorded the owner's licence to
+        // assign, so the company roles are offered without operator setup.
+        const offered = await call('/company-roles', { company: f.company });
+        assert.equal(offered.status, 200, JSON.stringify(offered));
+        assert.ok(
+          (offered.body as { version: string }[]).some(
+            (row) => row.version === adminVersion,
+          ),
+          'the seated owner was not offered the published Admin version',
         );
+        // Never to themself: 0118's self-assignment refusal still holds.
         assert.deepEqual(
           await call('/review', {
             kind: 'grant',
             outcome: 'grant',
             company: f.company,
-            targets: [subject, adminVersion],
+            targets: [owner, adminVersion],
           }),
           refused,
-          'the owner reviewed the Admin assignment without grant authority',
+          'the owner reviewed an assignment of a role to themself',
         );
-
-        // The cause: the owner is exempt from the ceiling but holds no
-        // release approver eligibility, which a staff owner needs to grant.
         const facts = (
           await pool.query(
             `SELECT platform.staff_has_role($1,$2,$3,'staff-owner') AS owner,
                     (SELECT count(*)::int FROM platform.release_approver_eligibility_events
-                      WHERE tenant_id=$1 AND principal_id=$3) AS eligibility,
+                      WHERE tenant_id=$1 AND principal_id=$3 AND eligible) AS eligibility,
                     north_star_internal.staff_membership_within_ceiling($1,$2,$3,$4,$5::jsonb) AS ceiling,
                     (SELECT count(*)::int FROM platform.staff_decision_proofs
                       WHERE tenant_id=$1 AND environment_id=$2 AND decision_kind='grant') AS proofs,
@@ -308,23 +308,39 @@ test('a signed-in owner without grant authority cannot assign the role that cove
         ).rows[0];
         assert.deepEqual(facts, {
           owner: true,
-          eligibility: 0,
+          eligibility: 1,
           ceiling: true,
           proofs: 0,
           assignments: 0,
         });
         assert.equal(await holdsIssue(), 0);
 
-        // BUILDER-STAFF-PUBLISHED-GRANT-1: the rest of the signed-in path,
-        // once the missing first grantor is provided. This is NOT a product
-        // path: it is the test-only operator setup of
-        // staff-company-memberships.test.ts (the platform administrator's
-        // release approver eligibility for the owner), applied only after
-        // the refusal above. Everything after it is the supported workflow.
-        await pool.query(
-          'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
-          [tenantId, owner, randomUUID(), randomUUID()],
+        // The licence is what lets a staff owner grant (0118:83-85). An owner
+        // WITHOUT eligibility cannot assign: disclosed fixture state withdraws
+        // it (an operator-written `false` event), the same session is refused,
+        // and a second fixture event restores it for the rest of the test.
+        const eligibility = (eligible: boolean) =>
+          pool.query(
+            'SELECT platform.set_release_approver_eligibility($1,$2,$3,$4,$5)',
+            [tenantId, owner, eligible, randomUUID(), randomUUID()],
+          );
+        await eligibility(false);
+        assert.deepEqual(
+          await call('/company-roles', { company: f.company }),
+          refused,
+          'the owner was offered company roles without grant authority',
         );
+        assert.deepEqual(
+          await call('/review', {
+            kind: 'grant',
+            outcome: 'grant',
+            company: f.company,
+            targets: [subject, adminVersion],
+          }),
+          refused,
+          'the owner reviewed the Admin assignment without grant authority',
+        );
+        await eligibility(true);
 
         // The member signs in to the ERP with their own passkey. Their
         // eligibility is read through that issued session.
@@ -1052,18 +1068,7 @@ test('a role proposed from selected permissions is assigned and revoked through 
             )
           ).rows.map((row) => row.role);
 
-        // Disclosed test-only operator setup: the first grantor.
-        const owner = (
-          await pool.query<{ principal_id: string }>(
-            `SELECT principal_id::text FROM platform.staff_accounts
-              WHERE tenant_id=$1 AND environment_id=$2 AND display_name='Pilot owner' AND status='active'`,
-            [tenantId, environmentId],
-          )
-        ).rows[0]!.principal_id;
-        await pool.query(
-          'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
-          [tenantId, owner, randomUUID(), randomUUID()],
-        );
+        // OWNER-SEAT-1: no operator setup; the install step licensed the owner.
 
         // The member's own signed-in ERP session.
         await signIn(memberPage, f);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import {
-  provisionStaffBookkeeper,
+  assertSeatedBookkeeper,
   staffPutAccounts,
 } from './staff-books-start.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
@@ -292,12 +292,7 @@ export async function payFromSecondSameNamedCredit(
   // chart with cash and a bank account. The same operator and credit can
   // still reach review, but no payout can be confirmed until setup is fixed.
   const principal = session.actor.principalId;
-  const setup = await provisionStaffBookkeeper(
-    f.pool,
-    f.realm,
-    principal,
-    f.company,
-  );
+  await assertSeatedBookkeeper(f.pool, f.realm, principal, f.company);
   const bank = await staffPutAccounts(
     f,
     handle,
@@ -305,7 +300,7 @@ export async function payFromSecondSameNamedCredit(
     f.company,
     [{ code: '1010', kind: 'cash', label: 'Bank' }],
     'form',
-  ).finally(() => setup.revoke());
+  );
   assert.ok(bank.cash);
   const nextId = await bench.create(
     refundType,

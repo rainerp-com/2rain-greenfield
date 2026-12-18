@@ -28,6 +28,9 @@ export const LEDGER_ACCOUNT_PUT_CAPABILITY_ID =
   'northstar.ledger:capability.ledger_account_put' as const;
 export const LEDGER_CHART_SETUP_CAPABILITY_ID =
   'northstar.ledger:capability.ledger_chart_setup' as const;
+/** STOCK-ACCOUNT-SETUP-1: the stock accounts and each stock action's route. */
+export const LEDGER_STOCK_SETUP_CAPABILITY_ID =
+  'northstar.ledger:capability.ledger_stock_setup' as const;
 
 const reference = (kind: string, targetId: string) => ({
   kind,
@@ -50,12 +53,14 @@ function ids(namespace: string) {
       accountPut: `${namespace}:operation.bookkeeping_account_put`,
       booksStart: `${namespace}:operation.bookkeeping_books_start_set`,
       chartSetup: `${namespace}:operation.bookkeeping_chart_setup`,
+      stockSetup: `${namespace}:operation.bookkeeping_stock_setup`,
     },
     packageId: `${namespace}:package.bookkeeping_books`,
     permissionIds: {
       accountPut: `${namespace}:permission.bookkeeping_account_put`,
       booksStart: `${namespace}:permission.bookkeeping_books_start_set`,
       chartSetup: `${namespace}:permission.bookkeeping_chart_setup`,
+      stockSetup: `${namespace}:permission.bookkeeping_stock_setup`,
     },
   } as const;
 }
@@ -156,6 +161,7 @@ export function bookkeepingModuleDefinition(
         LEDGER_BOOKS_START_CAPABILITY_ID,
         LEDGER_ACCOUNT_PUT_CAPABILITY_ID,
         LEDGER_CHART_SETUP_CAPABILITY_ID,
+        LEDGER_STOCK_SETUP_CAPABILITY_ID,
         LEDGER_BOOKS_CLOSE_CAPABILITY_ID,
         LEDGER_BOOKS_REOPEN_CAPABILITY_ID,
         LEDGER_INTERCOMPANY_DESIGNATE_CAPABILITY_ID,
@@ -205,6 +211,13 @@ export function bookkeepingModuleDefinition(
         'Set up chart',
         LEDGER_CHART_SETUP_CAPABILITY_ID,
         definitionIds.permissionIds.chartSetup,
+      ),
+      // STOCK-ACCOUNT-SETUP-1: its own permission, never books_configure.
+      ledgerOperation(
+        definitionIds.operationIds.stockSetup,
+        'Set up stock accounting',
+        LEDGER_STOCK_SETUP_CAPABILITY_ID,
+        definitionIds.permissionIds.stockSetup,
       ),
       // CLOSE-1: the books lock, each move under its own permission.
       ledgerOperation(
@@ -256,6 +269,10 @@ export function bookkeepingModuleDefinition(
       ),
       ledgerPermission(definitionIds.permissionIds.accountPut, 'Put account'),
       ledgerPermission(definitionIds.permissionIds.chartSetup, 'Set up chart'),
+      ledgerPermission(
+        definitionIds.permissionIds.stockSetup,
+        'Set up stock accounting',
+      ),
       ledgerPermission(closeIds.permissionIds.close, 'Close books through'),
       ledgerPermission(closeIds.permissionIds.reopen, 'Reopen books to'),
       ledgerPermission(

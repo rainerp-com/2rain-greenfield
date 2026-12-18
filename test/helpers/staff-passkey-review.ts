@@ -16,7 +16,7 @@ import {
 
 type Review = NonNullable<BrowserStaffFixture['review']>;
 
-async function pending(page: Page, origin: string) {
+export async function pending(page: Page, origin: string) {
   await page.goto(origin + '/decisions');
   const response = page.waitForResponse(
     (res) => res.url() === origin + '/choices',
@@ -28,7 +28,7 @@ async function pending(page: Page, origin: string) {
   return rows;
 }
 
-async function confirm(page: Page, origin: string, target: MintedUuid) {
+export async function confirm(page: Page, origin: string, target: MintedUuid) {
   const choices = await pending(page, origin);
   const index = choices
     .filter((row) => row.kind === 'customize')

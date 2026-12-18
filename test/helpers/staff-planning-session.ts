@@ -1,19 +1,15 @@
 import assert from 'node:assert/strict';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
-import { grantPreview, previewPaths } from './staff-builder-preview.js';
+import { previewPaths } from './staff-builder-preview.js';
 import { launchStaffBrowser, ownerPageFor } from './staff-browser-sign-in.js';
 import { inviteReviewer } from './staff-passkey-review.js';
 import { ownerSession, transport } from './staff-preview-client.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
-import type { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
+import { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import type { VersionedNormalizedApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { itemFlowsOf } from '../../packages/canonical-model/src/item-flow.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
-import {
-  operatorGrantsCustomizeAuthor,
-  operatorGrantsPublishedPermission,
-} from './from-blank-debts.js';
 export async function planningSession(f: BrowserStaffFixture) {
   return beginPlanning(f, await ownerSession(f));
 }
@@ -57,7 +53,23 @@ export async function assertEnrolledAuthor(
 async function beginPlanning(f: BrowserStaffFixture, handle: string) {
   const { pool, review, realm } = f;
   assert.ok(review);
-  await operatorGrantsCustomizeAuthor(f.debts, () => grantPreview(f));
+  // OWNER-SEAT-1 (owner ruling 3): the install seat holds the Customize
+  // author grant; no fixture or operator supplies it.
+  const author = await pool.query(
+    `SELECT FROM platform.current_policy_permission_grants g
+       JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+       JOIN platform.current_policy_memberships m USING (tenant_id,environment_id,role_id)
+       JOIN platform.staff_accounts a USING (tenant_id,environment_id,principal_id)
+      WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+        AND a.display_name='Pilot owner' AND m.revoked_at IS NULL AND r.revoked_at IS NULL
+        AND g.revoked_at IS NULL AND g.permission_id='northstar.runtime:permission.customize_author'`,
+    [realm.tenantId, realm.environmentId],
+  );
+  assert.equal(
+    author.rowCount,
+    1,
+    'the install seat did not give the owner the Customize author grant',
+  );
   const visit = transport(f, handle);
   const { builder } = previewPaths(f);
   const { tenantId, environmentId } = realm;
@@ -116,12 +128,84 @@ export function planGrant(
   f: BrowserStaffFixture,
   permissions: Parameters<typeof currentPolicyBindingsFromPermissions>[0],
 ) {
-  return (id: string) =>
-    operatorGrantsPublishedPermission(
-      f.debts,
-      f.pool,
-      f.realm,
-      permissions,
-      id,
-    );
+  const {
+    pool,
+    realm: { tenantId, environmentId },
+  } = f;
+  const bindings = currentPolicyBindingsFromPermissions(permissions);
+  const grant = async (id: string) => {
+    const permission = bindings.find((p) => p.permissionId === id);
+    assert.ok(permission, 'missing plan grant ' + id);
+    // The seat re-sync normally already holds it. A seat row a test revoked
+    // (`unseatOwner`, disclosed fixture state) is only restored; only a row
+    // the seat never wrote is an operator grant, recorded as that debt.
+    if (!(await ownerSeated(pool, { tenantId, environmentId }, permission)))
+      f.debts?.record('operatorGrantsPublishedPermission');
+    await ownerHolds(pool, { tenantId, environmentId }, permission);
+  };
+  return grant;
+}
+
+/**
+ * OWNER-SEAT-1: the verified design's permissions are already on the owner
+ * seat (re-synced at each verified activation). This makes `binding` held by
+ * the owner: a no-op when seated, it restores a row a test revoked, and it
+ * adds a row only for a permission the seat does not cover.
+ */
+async function ownerSeated(
+  pool: BrowserStaffFixture['pool'],
+  realm: { tenantId: string; environmentId: string },
+  binding: { permissionId: string; resourceId: string },
+) {
+  const held = await pool.query(
+    `SELECT FROM platform.current_policy_permission_grants g
+       JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+      WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner' AND r.revoked_at IS NULL
+        AND (g.permission_id,g.resource_id)=($3,$4)`,
+    [
+      realm.tenantId,
+      realm.environmentId,
+      binding.permissionId,
+      binding.resourceId,
+    ],
+  );
+  return held.rowCount === 1;
+}
+
+export async function ownerHolds(
+  pool: BrowserStaffFixture['pool'],
+  realm: { tenantId: string; environmentId: string },
+  binding: { permissionId: string; resourceId: string },
+) {
+  await pool.query(
+    `INSERT INTO platform.current_policy_permission_grants
+       (tenant_id,environment_id,role_id,permission_id,resource_id)
+     SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
+      WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL
+     ON CONFLICT (tenant_id,environment_id,role_id,permission_id)
+     DO UPDATE SET revoked_at=NULL WHERE current_policy_permission_grants.revoked_at IS NOT NULL`,
+    [
+      realm.tenantId,
+      realm.environmentId,
+      binding.permissionId,
+      binding.resourceId,
+    ],
+  );
+  const held = await pool.query(
+    `SELECT FROM platform.current_policy_permission_grants g
+       JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+      WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner' AND r.revoked_at IS NULL
+        AND (g.permission_id,g.resource_id)=($3,$4) AND g.revoked_at IS NULL`,
+    [
+      realm.tenantId,
+      realm.environmentId,
+      binding.permissionId,
+      binding.resourceId,
+    ],
+  );
+  assert.equal(
+    held.rowCount,
+    1,
+    'the owner does not hold ' + binding.permissionId,
+  );
 }

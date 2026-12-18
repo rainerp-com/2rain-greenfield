@@ -69,6 +69,8 @@ const reads: Record<string, readonly ChildRead[]> = {
   bookkeeping_account_put: [],
   // Setting up a chart acts on the company record alone (1a-ii).
   bookkeeping_chart_setup: [],
+  // Setting up stock accounting acts on the company record alone.
+  bookkeeping_stock_setup: [],
   // Closing and reopening the books act on the company record alone (CLOSE-1).
   bookkeeping_books_close: [],
   bookkeeping_books_reopen: [],

@@ -107,9 +107,8 @@ test('a signed-in author saves a refund draft of a live customer credit only thr
             environmentId,
             enabled,
             permission,
-            permission.endsWith('customize_author')
-              ? 'preview-author'
-              : 'staff-owner',
+            // OWNER-SEAT-1: the author grant is a seat row too.
+            'staff-owner',
           ],
         );
         assert.ok((result.rowCount ?? 0) >= 1, 'no grant of ' + permission);

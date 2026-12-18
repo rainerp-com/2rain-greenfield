@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { Pool, PoolClient } from 'pg';
+import type { Pool } from 'pg';
 import { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
 
 /**
@@ -14,22 +14,33 @@ export const FROM_BLANK_DEBTS = Object.freeze([
   'operatorInstallsTenantWithCompany',
   'fixtureSeedsFirstLocation',
   'operatorInvitesFirstOwner',
-  'operatorGrantsOwnerInstalledPermissions',
-  'operatorGrantsCustomizeAuthor',
   'operatorMakesReviewerEligible',
   'serviceAppliesReviewerDecision',
   'fixtureFabricatesReviewer',
   'serviceActivatesApprovedRelease',
   'serviceMaterializesApprovedStorage',
   'operatorGrantsPublishedPermission',
-  'operatorGrantsTemporaryBookkeeper',
-  'operatorDesignatesStockAccounts',
-  'operatorDesignatesCostOfSales',
-  'operatorEnablesStockBooksRoute',
   'serviceSendsOwnerCommand',
 ] as const);
 
 export type FromBlankDebt = (typeof FROM_BLANK_DEBTS)[number];
+
+/**
+ * Retired by OWNER-SEAT-1 with STOCK-ACCOUNT-SETUP-1 (2026-12-18): the install
+ * seat now gives the owner every installed permission, the Customize author
+ * grant and books configuration, and the seated owner sets up stock
+ * accounting (accounts, cost of sales, each action's route) on the company
+ * task. Neither journey uses these steps; the operator fixtures that remain
+ * for older journeys live in their own helpers and record no debt.
+ */
+export const RETIRED_FROM_BLANK_DEBTS = Object.freeze([
+  'operatorGrantsOwnerInstalledPermissions',
+  'operatorGrantsCustomizeAuthor',
+  'operatorGrantsTemporaryBookkeeper',
+  'operatorDesignatesStockAccounts',
+  'operatorDesignatesCostOfSales',
+  'operatorEnablesStockBooksRoute',
+] as const);
 
 /** The debts one journey used, in list order. */
 export class DebtLedger {
@@ -75,17 +86,6 @@ export const fixtureSeedsFirstLocation = via('fixtureSeedsFirstLocation');
 
 // A real owner cannot sign up: the operator issues the first owner invitation.
 export const operatorInvitesFirstOwner = via('operatorInvitesFirstOwner');
-
-// A real owner does not get the installed permissions by signing in: the
-// operator grants every installed permission to the owner role.
-export const operatorGrantsOwnerInstalledPermissions = via(
-  'operatorGrantsOwnerInstalledPermissions',
-);
-
-// A real owner cannot give themselves the Customize author grant.
-export const operatorGrantsCustomizeAuthor = via(
-  'operatorGrantsCustomizeAuthor',
-);
 
 // A real owner cannot make an invited person a reviewer: the operator adds
 // the decision membership and the release approver eligibility.
@@ -135,57 +135,6 @@ export async function operatorGrantsPublishedPermission(
     [realm.tenantId, realm.environmentId, id, permission.resourceId],
   );
   assert.equal(grant.rowCount, 1);
-}
-
-// A real owner cannot hold books configuration: the operator adds a
-// temporary company-scoped bookkeeping role and revokes it afterwards.
-export const operatorGrantsTemporaryBookkeeper = via(
-  'operatorGrantsTemporaryBookkeeper',
-);
-
-// A real owner cannot designate the inventory and received-not-billed
-// accounts for stock posting: only the database setup operator can.
-export async function operatorDesignatesStockAccounts(
-  debts: Ledger,
-  db: PoolClient,
-  company: string,
-  asset: string,
-  clearing: string,
-) {
-  debts?.record('operatorDesignatesStockAccounts');
-  await db.query('SELECT north_star_internal.stock_enrol_company($1,$2,$3)', [
-    company,
-    asset,
-    clearing,
-  ]);
-}
-
-// A real owner cannot designate the cost of sales account for stock issues.
-export async function operatorDesignatesCostOfSales(
-  debts: Ledger,
-  db: PoolClient,
-  company: string,
-  expense: string,
-) {
-  debts?.record('operatorDesignatesCostOfSales');
-  await db.query(
-    'SELECT north_star_internal.stock_designate_cost_of_sales($1,$2)',
-    [company, expense],
-  );
-}
-
-// A real owner cannot switch on stock journals for a published stock action.
-export async function operatorEnablesStockBooksRoute(
-  debts: Ledger,
-  db: PoolClient,
-  company: string,
-  operation: string,
-) {
-  debts?.record('operatorEnablesStockBooksRoute');
-  await db.query(
-    'SELECT north_star_internal.stock_enable_document_books($1,$2)',
-    [company, operation],
-  );
 }
 
 // The owner's record entry, stock posting or document issue is sent through

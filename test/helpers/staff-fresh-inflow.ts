@@ -18,6 +18,7 @@ import { authorizeChargeSource } from './staff-charge-design.js';
 import { saveLinkedCharge } from './staff-save-charge.js';
 import { createMaterial, field } from './staff-preview-client.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
+import { unseatOwner } from './staff-books-start.js';
 
 const ns = 'northstar.app:';
 const source = 'custom_source_requests';
@@ -171,6 +172,15 @@ export async function publishInflowDesign(
     }
   }
   const authorize = await publish(requests);
+  // OWNER-SEAT-1: the verified design's reads are on the owner seat; unseat
+  // the source reads so their absence can be observed (disclosed state).
+  await unseatOwner(pool, f.realm, ns + 'permission.' + source + '_read');
+  if (againstLines)
+    await unseatOwner(
+      pool,
+      f.realm,
+      ns + 'permission.' + source + '_lines_read',
+    );
   const arrival = await proposal('Arrivals', 'Arrived');
   arrival.set('previewHeaderLink', ns + 'entity.' + source);
   arrival.set('previewHeaderLinkLabel', 'Source');
@@ -528,6 +538,9 @@ export async function staffFreshInflow(
         f.company,
       ),
     );
+  // OWNER-SEAT-1: a verified design now seats its permissions on the owner;
+  // unseat the post permission so the denial without it is still observed.
+  await unseatOwner(pool, f.realm, ns + 'permission.' + action);
   await assert.rejects(
     prepare,
     { code: 'SEMANTIC_OPERATION_POLICY_DENIED' },

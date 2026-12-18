@@ -109,6 +109,7 @@ export function bookkeepingCompanyWorkspace(
       },
       accountPutAction(id),
       chartSetupAction(id),
+      stockSetupAction(id),
       ...bookkeepingCloseActions(id),
       ...bookkeepingIntercompanyActions(id),
     ],
@@ -237,6 +238,83 @@ function chartSetupAction(id: (kind: string, name: string) => string) {
             value: {
               source: 'input',
               inputId: id('input', `bookkeeping_chart_setup_${name}`),
+            },
+          })),
+        ],
+      },
+    ],
+  };
+}
+
+/**
+ * "Set up stock accounting" (STOCK-ACCOUNT-SETUP-1): the person picks one
+ * published stock action by its plain name (the task offers them) and names
+ * the inventory, received-not-billed clearing and, for selling, cost-of-sales
+ * accounts by code. The review step shows each account's code, name and kind
+ * and the confirmation binds those exact accounts. The accounts are permanent
+ * once chosen; the starter chart may suggest codes but never chooses them.
+ * After a new design is published, the same task enables the action again
+ * with the same accounts.
+ */
+function stockSetupAction(id: (kind: string, name: string) => string) {
+  const inputs = [
+    ['operation', 'operationId', 'Stock action to enable', true],
+    ['inventory', 'inventoryAccount', 'Inventory account code', true],
+    [
+      'clearing',
+      'clearingAccount',
+      'Goods received not billed account code',
+      true,
+    ],
+    [
+      'cost',
+      'costOfSalesAccount',
+      'Cost of sales account code (only for an action that sells or issues stock)',
+      false,
+    ],
+    [
+      'permanent',
+      'permanent',
+      'These accounts cannot be changed later. Type yes to confirm',
+      true,
+    ],
+  ] as const;
+  return {
+    actionId: id('action', 'bookkeeping_stock_setup'),
+    label: 'Set up stock accounting',
+    description:
+      'Choose the accounts stock posts to and enable one published stock action. The review shows each account by code, name and kind. The accounts are permanent once chosen. Enable each action again after a new design is published.',
+    orderKey: 35,
+    conditions: [],
+    inputs: inputs.map(([name, , label, required], index) => ({
+      inputId: id('input', `bookkeeping_stock_setup_${name}`),
+      label,
+      orderKey: (index + 1) * 10,
+      type: 'text',
+      required,
+    })),
+    steps: [
+      {
+        stepId: id('step', 'bookkeeping_stock_setup'),
+        operation: {
+          kind: 'operationReference',
+          schemaVersion: 'v6',
+          targetId: id('operation', 'bookkeeping_stock_setup'),
+        },
+        bindings: [
+          {
+            path: ['recordId'],
+            value: { source: 'record', field: 'recordId' },
+          },
+          {
+            path: ['expectedRevision'],
+            value: { source: 'record', field: 'revision' },
+          },
+          ...inputs.map(([name, argument]) => ({
+            path: ['arguments', argument],
+            value: {
+              source: 'input',
+              inputId: id('input', `bookkeeping_stock_setup_${name}`),
             },
           })),
         ],

@@ -144,7 +144,8 @@
         "ledger_books_reopen",
         "ledger_intercompany_designate",
         "ledger_intercompany_post",
-        "ledger_intercompany_reverse"
+        "ledger_intercompany_reverse",
+        "ledger_stock_setup"
       ],
       "nameScope": "engines-only",
       "businesses": [

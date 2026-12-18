@@ -5,7 +5,6 @@ import {
   type DebtLedger,
   fixtureFabricatesReviewer,
   fixtureSeedsFirstLocation,
-  operatorGrantsOwnerInstalledPermissions,
   operatorInstallsTenantWithCompany,
   operatorInvitesFirstOwner,
   serviceActivatesApprovedRelease,
@@ -180,6 +179,8 @@ export async function withStaffBrowser<T>(
   run: (fixture: BrowserStaffFixture) => Promise<T>,
   options: {
     drafts?: boolean;
+    /** OWNER-SEAT-1: no seeded location and no location-create role. */
+    blank?: boolean;
     debts?: DebtLedger;
     filteredListener?: {
       active: () => boolean;
@@ -239,53 +240,56 @@ export async function withStaffBrowser<T>(
       assert.ok(location);
       assert.match(location.physicalTableName, /^nsm_t_[a-z2-7]+$/u);
       try {
-        await fixtureSeedsFirstLocation(debts, async () => {
-          await pool.query(
-            "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'fixture-location-create')",
-            seedRole,
-          );
-          await pool.query(
-            'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id) VALUES($1,$2,$3,gen_random_uuid(),$4)',
-            [...seedRole, app.identity.principalId],
-          );
-          const invoke = CURRENT_POLICY_RUNTIME_BINDINGS.find(
-            (b) =>
-              b.resourceId === 'northstar.runtime:gateway.semantic-operation',
-          );
-          assert.ok(invoke);
-          await pool.query(
-            `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+        // OWNER-SEAT-1: a blank company skips the installer's seeded
+        // location-create role and its location entirely.
+        if (!options.blank)
+          await fixtureSeedsFirstLocation(debts, async () => {
+            await pool.query(
+              "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'fixture-location-create')",
+              seedRole,
+            );
+            await pool.query(
+              'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id) VALUES($1,$2,$3,gen_random_uuid(),$4)',
+              [...seedRole, app.identity.principalId],
+            );
+            const invoke = CURRENT_POLICY_RUNTIME_BINDINGS.find(
+              (b) =>
+                b.resourceId === 'northstar.runtime:gateway.semantic-operation',
+            );
+            assert.ok(invoke);
+            await pool.query(
+              `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
           VALUES($1,$2,$3,$4,$5), ($1,$2,$3,'northstar.app:permission.location_create','northstar.app:entity.location')`,
-            [...seedRole, invoke.permissionId, invoke.resourceId],
-          );
-          const created = await app.entry.run({ headers: {} }, (view) =>
-            app.operationGateway.invoke(
-              view,
-              {
-                confirmationGrant: null,
-                idempotencyKey: randomUUID(),
-                input: {
-                  recordId: locationId,
-                  relations: {},
-                  values: {
-                    'northstar.app:field.location_code': 'NORTH',
-                    'northstar.app:field.location_name': 'North depot',
-                    'northstar.app:field.location_type':
-                      'northstar.app:option.warehouse',
+              [...seedRole, invoke.permissionId, invoke.resourceId],
+            );
+            const created = await app.entry.run({ headers: {} }, (view) =>
+              app.operationGateway.invoke(
+                view,
+                {
+                  confirmationGrant: null,
+                  idempotencyKey: randomUUID(),
+                  input: {
+                    recordId: locationId,
+                    relations: {},
+                    values: {
+                      'northstar.app:field.location_code': 'NORTH',
+                      'northstar.app:field.location_name': 'North depot',
+                      'northstar.app:field.location_type':
+                        'northstar.app:option.warehouse',
+                    },
                   },
+                  operationId: 'northstar.app:operation.location_create',
+                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
                 },
-                operationId: 'northstar.app:operation.location_create',
-                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-              },
-              app.operationMediation.issueInvocation(view, 'UI'),
-            ),
-          );
-          assert.equal(created.outcome, 'succeeded');
-          await pool.query(
-            'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
-            seedRole,
-          );
-        });
+                app.operationMediation.issueInvocation(view, 'UI'),
+              ),
+            );
+            assert.equal(created.outcome, 'succeeded');
+            await pool.query(
+              'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
+              seedRole,
+            );
+          });
         installer = null;
       } finally {
         await app.close();
@@ -342,36 +346,44 @@ export async function withStaffBrowser<T>(
             contact: 'attended channel',
           }),
         );
-        const policy = currentPolicyBindingsFromPermissions(
-          parseNormalizedApplicationPackageJson(
-            parseCompiledApplication(compiled).application
-              .normalizedDefinitionBytes,
-          ).permissions,
+        // OWNER-SEAT-1: the install step seated the owner with the verified
+        // design's permissions; no fixture grant. A test that needs the owner
+        // without some permission revokes that seat row (sync never revives it).
+        const seat = await pool.query<{ permission_id: string }>(
+          `SELECT g.permission_id FROM platform.current_policy_permission_grants g
+             JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+            WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+              AND g.revoked_at IS NULL`,
+          [tenantId, environmentId],
         );
-        await operatorGrantsOwnerInstalledPermissions(debts, async () => {
-          for (const binding of [
-            ...CURRENT_POLICY_RUNTIME_BINDINGS,
-            ...policy,
-          ]) {
-            if (
-              options.initial?.excludePermissions?.includes(
-                binding.permissionId,
-              )
-            )
-              continue;
-            await pool.query(
-              `INSERT INTO platform.current_policy_permission_grants
-        (tenant_id,environment_id,role_id,permission_id,resource_id) SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
-        WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' ON CONFLICT DO NOTHING`,
-              [
-                tenantId,
-                environmentId,
-                binding.permissionId,
-                binding.resourceId,
-              ],
-            );
-          }
-        });
+        const seated = new Set(seat.rows.map((row) => row.permission_id));
+        for (const binding of [
+          ...CURRENT_POLICY_RUNTIME_BINDINGS,
+          ...currentPolicyBindingsFromPermissions(
+            parseNormalizedApplicationPackageJson(
+              parseCompiledApplication(compiled).application
+                .normalizedDefinitionBytes,
+            ).permissions.filter(
+              (permission) => permission.lifecycle === 'active',
+            ),
+          ),
+        ])
+          assert.ok(
+            seated.has(binding.permissionId),
+            'the install step did not seat the owner with ' +
+              binding.permissionId,
+          );
+        for (const excluded of options.initial?.excludePermissions ?? []) {
+          const revoked = await pool.query(
+            `UPDATE platform.current_policy_permission_grants g SET revoked_at=clock_timestamp()
+               FROM platform.current_policy_roles r
+              WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+                AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+                AND g.permission_id=$3 AND g.revoked_at IS NULL`,
+            [tenantId, environmentId, excluded],
+          );
+          assert.equal(revoked.rowCount, 1, 'unseated ' + excluded);
+        }
         const idPool = new pg.Pool({
           ...connection,
           user: 'north_star_identity',
@@ -624,7 +636,7 @@ export async function withStaffBrowser<T>(
           spki,
           ca: tls.cert,
           company: COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId,
-          locationId,
+          locationId: options.blank ? '' : locationId,
           locationTable: location.physicalTableName,
           ...(debts ? { debts } : {}),
           ...(review ? { review } : {}),

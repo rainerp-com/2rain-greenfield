@@ -7,10 +7,6 @@ import {
   type SemanticOperationRequestEnvelope,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
-import {
-  type DebtLedger,
-  operatorGrantsTemporaryBookkeeper,
-} from './from-blank-debts.js';
 import { staffDocumentGateway } from './staff-document-stock.js';
 import {
   ACCOUNT_PUT_ACTION,
@@ -40,11 +36,10 @@ export async function provisionStaffBookkeeper(
   realm: { tenantId: string; environmentId: string },
   principal: string,
   company: string,
-  debts?: DebtLedger,
 ) {
   const { tenantId, environmentId } = realm;
   const role = randomUUID();
-  await operatorGrantsTemporaryBookkeeper(debts, async () => {
+  {
     await pool.query(
       'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
       [
@@ -62,7 +57,7 @@ export async function provisionStaffBookkeeper(
       'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
       [tenantId, environmentId, principal, role, company],
     );
-  });
+  }
   return {
     role,
     async revoke() {
@@ -74,6 +69,46 @@ export async function provisionStaffBookkeeper(
       assert.equal(revoked.rowCount, 1, 'the fixture membership was not live');
     },
   };
+}
+
+/**
+ * OWNER-SEAT-1: the install step seats the owner, so a seated owner already
+ * holds every published permission and its engine grants. A test that must
+ * observe an owner WITHOUT `permission` revokes that one seat row (the seat
+ * sync never revives a revoked row). Disclosed as fixture state in each use.
+ */
+export async function unseatOwner(
+  pool: Pool,
+  realm: { tenantId: string; environmentId: string },
+  permission: string,
+) {
+  const revoked = await pool.query(
+    `UPDATE platform.current_policy_permission_grants g SET revoked_at=clock_timestamp()
+       FROM platform.current_policy_roles r
+      WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+        AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+        AND g.permission_id=$3 AND g.revoked_at IS NULL`,
+    [realm.tenantId, realm.environmentId, permission],
+  );
+  assert.equal(
+    revoked.rowCount,
+    1,
+    'the owner was not seated with ' + permission,
+  );
+}
+
+/** OWNER-SEAT-1: the owner's books grant comes from the install seat alone. */
+export async function assertSeatedBookkeeper(
+  pool: Pool,
+  realm: { tenantId: string; environmentId: string },
+  principal: string,
+  company: string,
+) {
+  assert.equal(
+    await holdsFor(pool, realm, principal, LEDGER_BOOKS_GRANT[0], company),
+    true,
+    'the install step did not seat the owner with the books grant',
+  );
 }
 
 /** Whether `principal` currently holds `permission` for `company`. */

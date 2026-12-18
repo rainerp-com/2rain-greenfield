@@ -58,6 +58,8 @@ const tenantIndependentV1TableAuthorities: ReadonlyMap<
   ['platform.receipt_signing_keys', 'kernel-integrity-witness'],
   ['platform.release_artifact_blobs', 'shared-immutable-content'],
   ['platform.staff_decision_kinds', 'shared-immutable-catalog'],
+  // OWNER-SEAT-1: the migration-defined engine grants each capability needs.
+  ['platform.capability_engine_grants', 'shared-immutable-catalog'],
   ['platform.tax_jurisdictions', 'shared-immutable-catalog'],
   ['platform.tax_starter_codes', 'shared-immutable-catalog'],
   ['platform.tax_starter_components', 'shared-immutable-catalog'],

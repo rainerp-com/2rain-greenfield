@@ -2614,6 +2614,13 @@ interface TaskSession {
   identity: string;
   inputs: Record<string, string>;
   /**
+   * What the confirmed steps send: the reviewed inputs, which may bind what
+   * a review step resolved (an account token) in place of what was typed.
+   * `inputs` keeps the typed values, so "Edit inputs" after a refused
+   * confirmation shows what the person entered.
+   */
+  boundInputs?: Record<string, string>;
+  /**
    * A multi-row Task's rows, frozen with the context when the Task started,
    * in the dataset's order, and what was entered on each (per-row inputs).
    */
@@ -2641,6 +2648,8 @@ interface TaskSession {
     readonly id: string;
     readonly inputs: Readonly<Record<string, string>>;
     readonly presentation: TaskConfirmationSnapshot | null;
+    /** What the review step showed for an input it resolved, by input id. */
+    readonly shown: Readonly<Record<string, string>> | null;
     /** The rows the plan includes, in order, with their canonical values. */
     readonly rows: readonly string[];
     readonly rowInputs: Readonly<
@@ -2947,6 +2956,7 @@ export async function submitCompositionAction(
   let renderData: CompositionData | null = null;
   let displayInputs: Record<string, string> = {};
   let displayChoices: Record<string, SemanticRecordDto[]> = {};
+  let displaySuggestions: Readonly<Record<string, readonly string[]>> = {};
   let impactRows = '';
   // Presentation is reloaded through governed reads at every response boundary.
   // Never refresh the frozen execution context, step inputs, keys or outcomes.
@@ -3013,6 +3023,13 @@ export async function submitCompositionAction(
           }
         }
         renderData = fresh;
+        displaySuggestions =
+          (!preparation &&
+            !session.confirmed &&
+            (await gateways.taskInputReview
+              ?.suggestions(view, session.action, session.data.record.recordId)
+              .catch(() => null))) ||
+          {};
         const defaults = { ...inputs };
         for (const input of session.action.inputs)
           if (!(input.inputId in defaults) && input.type === 'reference')
@@ -3439,7 +3456,7 @@ export async function submitCompositionAction(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd>${h(input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? ''))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
   const confirmLabel = () => {
     const declared =
       current.action.presentation?.task?.confirmation.confirmLabel;
@@ -3739,9 +3756,35 @@ export async function submitCompositionAction(
               : null,
           })
         : null;
+      // The review step, when a gateway reviews this action: the confirmed
+      // input binds what it resolved, and the review shows what it found.
+      const reviewed = gateways.taskInputReview
+        ? await gateways.taskInputReview
+            .review(view, current.action, current.data.record.recordId, inputs)
+            .catch(() => ({
+              kind: 'refused' as const,
+              message: 'The inputs could not be reviewed. Try again.',
+            }))
+        : null;
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (reviewed?.kind === 'refused')
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>${h(reviewed.message)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
+        );
       const prepared = Object.freeze({
         id: randomUUID(),
-        inputs,
+        inputs:
+          reviewed?.kind === 'reviewed'
+            ? Object.freeze({ ...inputs, ...reviewed.inputs })
+            : inputs,
+        shown:
+          reviewed?.kind === 'reviewed'
+            ? Object.freeze({ ...reviewed.shown })
+            : null,
         presentation,
         rows: Object.freeze(includedRows),
         rowInputs: Object.freeze(
@@ -3782,7 +3825,7 @@ export async function submitCompositionAction(
     (approvalOperation && submission.taskStage === 'requestApproval') ||
     (submission.taskStage === 'retry' && current.confirmed)
   ) {
-    current.inputs = current.prepared!.inputs;
+    current.boundInputs = { ...current.prepared!.inputs };
     if (!current.plan) {
       // Fixed once, at the first confirmation: each per-row step runs once for
       // every included row, in order, and every run keeps its own request key,
@@ -3827,10 +3870,11 @@ export async function submitCompositionAction(
           const context = row
             ? withRow(current.data, taskRowsDeclared!.datasetId, row.record)
             : current.data;
+          const bound = current.boundInputs ?? current.inputs;
           const values =
             run.row === null
-              ? current.inputs
-              : { ...current.inputs, ...current.rowInputs[run.row] };
+              ? bound
+              : { ...bound, ...current.rowInputs[run.row] };
           const object: Record<string, ImmutableJsonValue> = {};
           for (const binding of step.bindings) {
             let target = object;
@@ -4167,7 +4211,9 @@ export async function submitCompositionAction(
         const numeric =
           input.type === 'quantity' ||
           (bound !== null && DECIMAL_KINDS.includes(bound.kind));
-        control = `<input name="${h(input.inputId)}" value="${h(displayInputs[input.inputId] ?? '')}"${required}${numeric ? ' inputmode="decimal" autocomplete="off"' : ''}${invalid}>`;
+        const offered = displaySuggestions[input.inputId] ?? [];
+        const list = `${input.inputId}-offered`;
+        control = `<input name="${h(input.inputId)}" value="${h(displayInputs[input.inputId] ?? '')}"${required}${numeric ? ' inputmode="decimal" autocomplete="off"' : ''}${offered.length ? ` list="${h(list)}" autocomplete="off"` : ''}${invalid}>${offered.length ? `<datalist id="${h(list)}" data-task-offered>${offered.map((value) => `<option value="${h(value)}"></option>`).join('')}</datalist>` : ''}`;
       }
       // The problem describes the input (aria-describedby); it is not part of
       // its accessible name, so it sits after the label.
@@ -4349,7 +4395,38 @@ async function referenceChoices(
     : records;
 }
 
+/**
+ * An optional review step for a Task's typed inputs (STOCK-ACCOUNT-SETUP-1).
+ * `review` answers null for an action it does not review; otherwise it
+ * resolves what was typed to the values the confirmed input binds and what
+ * the review shows for each, or refuses in plain words. `suggestions`
+ * offers values for a text input. The gateway decides which actions are its
+ * own; the Task names no action.
+ */
+export interface TaskInputReviewGateway {
+  suggestions(
+    view: RequestRuntimeView,
+    action: Action,
+    recordId: string,
+  ): Promise<Readonly<Record<string, readonly string[]>> | null>;
+  review(
+    view: RequestRuntimeView,
+    action: Action,
+    recordId: string,
+    inputs: Readonly<Record<string, string>>,
+  ): Promise<
+    | null
+    | {
+        readonly kind: 'reviewed';
+        readonly inputs: Readonly<Record<string, string>>;
+        readonly shown: Readonly<Record<string, string>>;
+      }
+    | { readonly kind: 'refused'; readonly message: string }
+  >;
+}
+
 interface CompositionGateways {
+  readonly taskInputReview?: TaskInputReviewGateway;
   readonly recordApprovals?: RecordApprovalGateway;
   readonly timeClock?: TimeClockPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */

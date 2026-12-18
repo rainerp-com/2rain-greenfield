@@ -249,15 +249,9 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
     'operatorInstallsTenantWithCompany',
     'fixtureSeedsFirstLocation',
     'operatorInvitesFirstOwner',
-    'operatorGrantsOwnerInstalledPermissions',
-    'operatorGrantsCustomizeAuthor',
     'operatorMakesReviewerEligible',
     'serviceAppliesReviewerDecision',
     'serviceActivatesApprovedRelease',
-    'operatorGrantsPublishedPermission',
-    'operatorGrantsTemporaryBookkeeper',
-    'operatorDesignatesStockAccounts',
-    'operatorEnablesStockBooksRoute',
     'serviceSendsOwnerCommand',
   ]);
 });
