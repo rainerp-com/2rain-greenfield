@@ -1,0 +1,353 @@
+BUILDER-SUPPLIER-REOPEN-UI-1 (patch against
+origin/codex/saved-supplier-choice 280926ffeeeb136ec5cc3c356443b74b5c98affa)
+
+Step 2 (UI side only). The field gateway's 'ready' result may carry
+savedPayable (StaffPayableChoice & { label }). surface-runtime passes it,
+via savedPayablePrefill, only on a plain open (no submitted preview), only
+for a 'ready' result, only its six non-empty string terms, and only when
+exactly one offered payableChoices entry has its target. The Builder then
+shows the existing supplier form, open, titled "Saved supplier bills and
+payments", with those values escaped. No token, draft ID, preview terms,
+save or review control, and nothing is submitted. Submitted values and
+other forms are unchanged. The payable form is now one function used for
+both the submitted choice and the prefill, with identical output.
+
+diff --git a/apps/web/src/component-registry.ts b/apps/web/src/component-registry.ts
+index 915932f8e..54a974afc 100644
+--- a/apps/web/src/component-registry.ts
++++ b/apps/web/src/component-registry.ts
+@@ -329,6 +329,11 @@ export type SurfaceDataRenderState =
+         readonly receipt?: StaffReceiptChoice;
+         readonly payableChoices?: readonly StaffLineReference[];
+         readonly payable?: StaffPayableChoice;
++        /**
++         * BUILDER-SUPPLIER-REOPEN-UI-1: the author's saved supplier
++         * settlement, offered only as editable prefill on a plain open.
++         */
++        readonly savedPayable?: StaffPayableChoice & { readonly label: string };
+         readonly document?: {
+           readonly stock?: true | 'withCost' | StaffStockPlan;
+           readonly progressLabel?: string;
+@@ -2109,6 +2114,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
+     chain,
+     payableChoices = [],
+     payable,
++    savedPayable,
+     receiptChoices = [],
+     receipt,
+     stockAvailable,
+@@ -2542,25 +2548,44 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
+           `<label>Record name for the next step<input name="previewChainNext" maxlength="80" required value="${nextName}"></label>` +
+           '<button type="submit">Preview follow-up quantities</button></form>'
+         : '';
+-      const payableForm = payableChoices.length
+-        ? `<form method="post">${previewBase}` +
+-          '<p>Record expenses and payments separately. This does not receive stock, match an order or send money.</p>' +
+-          '<label>Supplier record type<select name="previewPayableTarget" required><option value="">Choose a supplier type</option>' +
+-          payableChoices
+-            .map(
+-              (choice) =>
+-                `<option value="${escapeHtml(choice.target)}"${choice.target === payable?.target ? ' selected' : ''}>${escapeHtml(choice.label)}</option>`,
+-            )
+-            .join('') +
+-          '</select></label>' +
+-          `<label>Bill record name<input name="previewLabel" maxlength="80" required value="${payable ? name : ''}"></label>` +
+-          `<label>Bill number prefix<input name="previewBillPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${billPrefix}"></label>` +
+-          `<label>Payment record name<input name="previewPayment" maxlength="80" required value="${paymentName}"></label>` +
+-          `<label>Payment number prefix<input name="previewPaymentPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${paymentPrefix}"></label>` +
+-          '<p>Choose different prefixes of up to eight uppercase letters or digits. Start each with a letter.</p>' +
+-          `<label>Payment application record name<input name="previewAllocation" maxlength="80" required value="${applicationName}"></label>` +
+-          '<button type="submit">Preview bills and payments</button></form>'
+-        : '';
++      // The same form fills from the submitted choice or, on a plain open,
++      // from the saved proposal; every value is escaped here.
++      const payableFormFor = (
++        values?: StaffPayableChoice & { readonly label: string },
++      ) =>
++        payableChoices.length
++          ? `<form method="post">${previewBase}` +
++            '<p>Record expenses and payments separately. This does not receive stock, match an order or send money.</p>' +
++            '<label>Supplier record type<select name="previewPayableTarget" required><option value="">Choose a supplier type</option>' +
++            payableChoices
++              .map(
++                (choice) =>
++                  `<option value="${escapeHtml(choice.target)}"${choice.target === values?.target ? ' selected' : ''}>${escapeHtml(choice.label)}</option>`,
++              )
++              .join('') +
++            '</select></label>' +
++            `<label>Bill record name<input name="previewLabel" maxlength="80" required value="${escapeHtml(values?.label ?? '')}"></label>` +
++            `<label>Bill number prefix<input name="previewBillPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${escapeHtml(values?.prefix ?? '')}"></label>` +
++            `<label>Payment record name<input name="previewPayment" maxlength="80" required value="${escapeHtml(values?.paymentLabel ?? '')}"></label>` +
++            `<label>Payment number prefix<input name="previewPaymentPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${escapeHtml(values?.paymentPrefix ?? '')}"></label>` +
++            '<p>Choose different prefixes of up to eight uppercase letters or digits. Start each with a letter.</p>' +
++            `<label>Payment application record name<input name="previewAllocation" maxlength="80" required value="${escapeHtml(values ? values.applicationLabel : (receipt?.applicationLabel ?? ''))}"></label>` +
++            '<button type="submit">Preview bills and payments</button></form>'
++          : '';
++      const payableForm = payableFormFor(
++        payable && { ...payable, label: label ?? '' },
++      );
++      // A saved proposal fills the form only on a plain open, and only for a
++      // supplier type the Builder offers exactly once.
++      const reopened =
++        !standalone &&
++        !document &&
++        !label &&
++        savedPayable &&
++        payableChoices.filter((choice) => choice.target === savedPayable.target)
++          .length === 1
++          ? savedPayable
++          : undefined;
+       const receiptForm = receiptChoices.length
+         ? `<form method="post">${previewBase}` +
+           `<label>${hasBills ? (hasInvoices ? 'Payment or receipt' : 'Payment') : 'Receipt'} record name<input name="previewLabel" maxlength="80" required value="${receipt ? name : ''}"></label>` +
+@@ -2784,7 +2809,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
+         (!standalone && !document && !label
+           ? `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>` +
+             (payableForm
+-              ? `<details class="draft-more"><summary>New supplier bills and payments</summary>${payableForm}</details>`
++              ? `<details class="draft-more"${reopened ? ' open' : ''}><summary>${reopened ? 'Saved supplier bills and payments' : 'New supplier bills and payments'}</summary>${reopened ? payableFormFor(reopened) : payableForm}</details>`
+               : '') +
+             (receiptForm
+               ? `<details class="draft-more"><summary>${settlementTitle}</summary>${receiptForm}</details>`
+diff --git a/apps/web/src/surface-runtime.ts b/apps/web/src/surface-runtime.ts
+index 2133504c1..ac67116eb 100644
+--- a/apps/web/src/surface-runtime.ts
++++ b/apps/web/src/surface-runtime.ts
+@@ -378,6 +378,41 @@ type FieldPreviewRequest = {
+   review?: string;
+ };
+ 
++/**
++ * BUILDER-SUPPLIER-REOPEN-UI-1: the saved supplier settlement a plain Builder
++ * open may show as editable prefill. Only the six string terms cross, only on
++ * a 'ready' result, and only when exactly one offered supplier type matches.
++ * It carries no token, draft ID or preview, and submits nothing.
++ */
++export function savedPayablePrefill(result: {
++  readonly status: string;
++  readonly payableChoices?: readonly StaffLineReference[];
++  readonly savedPayable?: unknown;
++}): (StaffPayableChoice & { readonly label: string }) | undefined {
++  if (result.status !== 'ready') return undefined;
++  const saved = result.savedPayable as Record<string, unknown> | undefined;
++  if (!saved || typeof saved !== 'object') return undefined;
++  const terms = [
++    'target',
++    'label',
++    'prefix',
++    'paymentLabel',
++    'paymentPrefix',
++    'applicationLabel',
++  ] as const;
++  if (!terms.every((key) => typeof saved[key] === 'string' && saved[key]))
++    return undefined;
++  if (
++    (result.payableChoices ?? []).filter(
++      (choice) => choice.target === saved.target,
++    ).length !== 1
++  )
++    return undefined;
++  return Object.fromEntries(
++    terms.map((key) => [key, saved[key] as string]),
++  ) as unknown as StaffPayableChoice & { readonly label: string };
++}
++
+ export interface SurfaceRuntimeGateways {
+   readonly chargeSources?: (
+     view: RuntimeViewContract.RequestRuntimeView,
+@@ -424,6 +459,8 @@ export interface SurfaceRuntimeGateways {
+         chainChoices?: readonly StaffChainTarget[];
+         receiptChoices?: readonly StaffReceiptTarget[];
+         payableChoices?: readonly StaffLineReference[];
++        /** BUILDER-SUPPLIER-REOPEN-UI-1: plain 'ready' only; prefill only. */
++        savedPayable?: StaffPayableChoice & { readonly label: string };
+       }
+     | {
+         status: 'preview';
+@@ -2165,6 +2202,10 @@ async function renderSurfaceRuntimeWithDataInContext(
+               });
+             writeDraft = () => draft.save(save);
+           }
++          // BUILDER-SUPPLIER-REOPEN-UI-1: never on a submitted request.
++          const savedPayable = reads.preview
++            ? undefined
++            : savedPayablePrefill(result);
+           data = {
+             ...data,
+             fieldPreview: {
+@@ -2205,6 +2246,7 @@ async function renderSurfaceRuntimeWithDataInContext(
+                 payable: reads.preview.payable,
+                 label: reads.preview.label,
+               }),
++              ...(savedPayable && { savedPayable }),
+               ...(result.receiptChoices && {
+                 receiptChoices: result.receiptChoices,
+               }),
+diff --git a/apps/web/test/surface-runtime-contract.test.ts b/apps/web/test/surface-runtime-contract.test.ts
+index c398fe262..6c2ccc88c 100644
+--- a/apps/web/test/surface-runtime-contract.test.ts
++++ b/apps/web/test/surface-runtime-contract.test.ts
+@@ -92,6 +92,7 @@ import {
+   offeredSurfaceOperations,
+   renderRecordApprovals,
+   renderSurfaceRuntime,
++  savedPayablePrefill,
+   taskRecoveryNotice,
+ } from '../src/surface-runtime.js';
+ import {
+@@ -7087,6 +7088,155 @@ test('the Builder preserves supplier bill and payment choices through both decis
+   });
+ });
+ 
++test('a plain Builder open fills only the supplier form from a saved supplier settlement', async () => {
++  const target = 'northstar.app:entity.party';
++  const payableChoices = [
++    { target: 'northstar.app:entity.custom_other', label: 'Other' },
++    { target, label: 'Supplier & <company>' },
++  ];
++  const saved = {
++    target,
++    label: 'Bill & <cost>',
++    prefix: 'SB1',
++    paymentLabel: 'Payment "sent"',
++    paymentPrefix: 'SP3',
++    applicationLabel: 'Apply & <link>',
++  };
++  // The runtime passes only a 'ready' result's six string terms, and only
++  // for a supplier type the Builder offers exactly once.
++  const ready = { status: 'ready', payableChoices, savedPayable: saved };
++  assert.deepEqual(savedPayablePrefill(ready), saved);
++  assert.deepEqual(
++    savedPayablePrefill({
++      ...ready,
++      savedPayable: { ...saved, token: 'b'.repeat(64), patchId: 'x' },
++    }),
++    saved,
++    'the prefill carried more than the editable terms',
++  );
++  for (const refused of [
++    { ...ready, status: 'invalid' },
++    { ...ready, status: 'preview' },
++    { ...ready, savedPayable: undefined },
++    { ...ready, savedPayable: { ...saved, paymentPrefix: undefined } },
++    { ...ready, savedPayable: { ...saved, prefix: 7 } },
++    { ...ready, savedPayable: { ...saved, label: '' } },
++    { ...ready, payableChoices: payableChoices.slice(0, 1) },
++    { ...ready, payableChoices: [...payableChoices, ...payableChoices] },
++    { status: 'ready', savedPayable: saved },
++  ])
++    assert.equal(savedPayablePrefill(refused), undefined);
++
++  await demoEntry().run({}, (view) => {
++    const render = previewRenderer(view);
++    const base = {
++      base: 'a'.repeat(64),
++      back: '/',
++      entityLabel: 'Location',
++      invalid: false,
++    };
++    const forms = (html: string) =>
++      html.match(/<form method="post">.*?<\/form>/gu)!;
++    const plain = {
++      ...base,
++      payableChoices,
++      receiptChoices: [
++        {
++          target: 'northstar.app:entity.custom_invoice',
++          label: 'Charges',
++          customerLabel: 'Client',
++        },
++      ],
++    };
++    const blank = render('properties', plain);
++    const html = render('properties', { ...plain, savedPayable: saved });
++    assert.match(
++      html,
++      /<details class="draft-more" open><summary>Saved supplier bills and payments<\/summary><form method="post">/u,
++    );
++    assert.doesNotMatch(html, /New supplier bills and payments/u);
++    const all = forms(html);
++    const before = forms(blank);
++    assert.equal(all.length, before.length);
++    const supplier = all[2]!;
++    assert.match(supplier, /name="previewPayableTarget" required/u);
++    assert.match(
++      supplier,
++      /<option value="northstar.app:entity.party" selected>Supplier &amp; &lt;company&gt;<\/option>/u,
++    );
++    assert.equal(supplier.match(/ selected/gu)?.length, 1);
++    for (const [key, value] of Object.entries({
++      previewLabel: 'Bill &amp; &lt;cost&gt;',
++      previewBillPrefix: 'SB1',
++      previewPayment: 'Payment &quot;sent&quot;',
++      previewPaymentPrefix: 'SP3',
++      previewAllocation: 'Apply &amp; &lt;link&gt;',
++    }))
++      assert.match(
++        supplier,
++        new RegExp(`name="${key}"[^>]*value="${value}"`, 'u'),
++        key,
++      );
++    assert.doesNotMatch(html, /<cost>|<company>|<link>|"sent"/u);
++    // Editable prefill only: no token, draft, preview terms or decision.
++    assert.doesNotMatch(
++      html,
++      /previewSave|previewReview|type="hidden" name="previewPayableTarget"|debits expense|Proposed change/u,
++    );
++    // No other form changes.
++    for (const index of [0, 1, 3])
++      assert.equal(all[index], before[index], 'prefill reached another form');
++
++    // A submitted choice is never replaced by the saved one.
++    const submitted = {
++      ...base,
++      payableChoices,
++      label: 'Typed bill',
++      payable: {
++        target: 'northstar.app:entity.custom_other',
++        prefix: 'TB',
++        paymentLabel: 'Typed payment',
++        paymentPrefix: 'TP',
++        applicationLabel: 'Typed application',
++      },
++      savedPayable: saved,
++    };
++    const typed = render('properties', submitted);
++    assert.match(typed, /name="previewLabel"[^>]*value="Typed bill"/u);
++    assert.match(typed, /value="northstar.app:entity.custom_other" selected/u);
++    assert.doesNotMatch(
++      typed,
++      /Bill &amp; &lt;cost&gt;|SB1|SP3|Saved supplier/u,
++    );
++    for (const other of [
++      { label: 'Typed field' },
++      { invalid: true, label: 'Typed field' },
++      {
++        receipt: {
++          target: 'northstar.app:entity.custom_invoice',
++          applicationLabel: 'Typed allocation',
++          prefix: 'RC',
++        },
++        label: 'Typed receipt',
++      },
++      // An unoffered or repeated supplier type shows the blank form.
++      { payableChoices: payableChoices.slice(0, 1) },
++      { payableChoices: [...payableChoices, ...payableChoices] },
++    ]) {
++      const shown = render('properties', {
++        ...plain,
++        savedPayable: saved,
++        ...other,
++      });
++      assert.doesNotMatch(
++        shown,
++        /Bill &amp; &lt;cost&gt;|SB1|SP3|Saved supplier/u,
++        JSON.stringify(other),
++      );
++    }
++  });
++});
++
+ test('the saved price comparison keeps each linked quantity, unit and currency separate', () => {
+   assert.equal(renderChargeSources(), '');
+   const html = renderChargeSources({
