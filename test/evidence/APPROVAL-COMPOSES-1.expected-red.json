@@ -83,7 +83,7 @@
         {
           "file": "test/unit/approval-composes.test.ts",
           "name": "the declaration check refuses take states whose leave moves, field or states drift",
-          "expected": "TBD"
+          "expected": "\\+ undefined\\n- 'lineStock\\.takeIn'"
         }
       ]
     }
