@@ -1,4 +1,4 @@
-import { draftCustomerLink } from './customer-link.js';
+import { draftCustomerLinkFromInput } from './customer-link.js';
 import { draftTemplateBinding } from './record-template-binding.js';
 import {
   CONSENT_REVISION_UNREAD,
@@ -24,7 +24,10 @@ import { draftBookingSet } from './booking-set.js';
 import { draftLinkedStep } from './linked-step.js';
 import { draftLineStock } from './line-stock-draft.js';
 import { draftRatePlanBinding } from './billing-binding-draft.js';
-import { draftDocumentGeneration } from './document-generation-draft.js';
+import {
+  draftDocumentGenerationFromInput,
+  lineBillingKey,
+} from './document-generation-draft.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
 import { draftReport } from './report-revision.js';
 import {
@@ -288,6 +291,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.customerLinkTargets.map((t) => JSON.stringify(t)),
         ]
       : []),
+    // AI-BUILDER-PARITY-1: the Customize screen's Request files choices.
+    ...(targets.customerUploadTargets?.length
+      ? [
+          'Files a contact can be asked to upload (declareCustomerLink with fieldId and categoryIds):',
+          ...targets.customerUploadTargets.map((t) => JSON.stringify(t)),
+        ]
+      : []),
     ...(targets.calculatedDisplayTargets?.length
       ? [
           'Calculated display targets:',
@@ -490,6 +500,18 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Buttons that create one record from another (declareDocumentGeneration): the record type pressed on (source), the type created (entity), its links back, the states the button may be limited to, and the header and line copies (to, required, from IDs):',
           ...targets.documentGenerations.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    // AI-BUILDER-PARITY-1: the Customize screen's billing button choices.
+    ...(targets.lineBilling?.length
+      ? [
+          "Billing buttons that draft a separate invoice from a record's lines (declareDocumentGeneration with label and billMapping):",
+          ...targets.lineBilling.map((t) =>
+            JSON.stringify({
+              billMapping: lineBillingKey(t),
+              description: t.description,
+            }),
+          ),
         ]
       : []),
     ...(targets.bookingSlotTasks?.length
@@ -1738,9 +1760,9 @@ function convertMember(
     case 'declareLineStock':
       return [draftLineStock(local().lineStock ?? [], input)];
     case 'declareDocumentGeneration':
-      return [
-        draftDocumentGeneration(local().documentGenerations ?? [], input),
-      ];
+      // AI-BUILDER-PARITY-1: the create-from and the billing button, by the
+      // builders the Customize screen calls.
+      return [draftDocumentGenerationFromInput(local(), input)];
     case 'addBookingSlotTasks':
       return [
         draftBookingSlotTasksChoice(local().bookingSlotTasks ?? [], input),
@@ -1779,7 +1801,9 @@ function convertMember(
     case 'addMapViewRevision':
       return [mapViewMember(req, base)];
     case 'declareCustomerLink':
-      return [draftCustomerLink(local().customerLinkTargets ?? [], input)];
+      // AI-BUILDER-PARITY-1: update, decide, sign and request files, by the
+      // builders the Customize screen calls.
+      return [draftCustomerLinkFromInput(local(), input)];
     case 'amendSignatureConsent':
       return consentChangeMembers(req, base, context);
     case 'addDocumentField': {
