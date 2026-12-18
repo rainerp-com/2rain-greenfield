@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "packet": "CUSTOM-RESERVATION-SOURCE-1",
+  "entries": [
+    {
+      "name": "hold-never-over-free",
+      "claim": "A hold move never holds more than is free at the place in the record's company; it refuses and holds nothing.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "      if (free < need)",
+      "replacement": "      if (free < need && false)",
+      "test": {
+        "files": [
+          "test/postgres/line-stock-hold.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "a customer order is not held at Quote, and cannot hold more than is free after the job",
+          "expected": "Only 4"
+        }
+      ]
+    },
+    {
+      "name": "hold-released-on-cancel",
+      "claim": "A release move the owner chose (a cancellation) releases every live hold of the record.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "        hold.releaseMoves.includes(write.operationId) ||",
+      "replacement": "        false ||",
+      "test": {
+        "files": [
+          "test/postgres/line-stock-hold.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "cancelling the order releases its hold once, and only its own",
+          "expected": "released"
+        }
+      ]
+    },
+    {
+      "name": "hold-release-own-record-once",
+      "claim": "A release frees only its own record's holds, so stock is never freed twice.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL",
+      "replacement": "        AND (true OR ${cols.record} = $4) AND ${cols.orderLine} IS NULL",
+      "test": {
+        "files": [
+          "test/postgres/line-stock-hold.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "cancelling the order releases its hold once, and only its own",
+          "expected": "deepStrictEqual"
+        }
+      ]
+    },
+    {
+      "name": "hold-company-stock-only",
+      "claim": "A hold counts only the record's own company's stock; another company's stock at the same place is never held.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "        AND ${qf(balance.legalEntity!.column)} = $3",
+      "replacement": "        AND (true OR ${qf(balance.legalEntity!.column)} = $3)",
+      "test": {
+        "files": [
+          "test/postgres/line-stock-hold.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "another company's order cannot hold this company's stock at the same place",
+          "expected": "Only 0"
+        }
+      ]
+    }
+  ]
+}
