@@ -75,6 +75,11 @@
           "file": "test/postgres/line-stock-hold.test.ts",
           "name": "lines cannot change while held; reopening releases, the step again holds the same quantity, not twice",
           "expected": "MODULE_OPERATION_PRECONDITION_REFUSED"
+        },
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "the slip takes what the hold kept, and the kernel confirms it",
+          "expected": "\\+ \\[\\]"
         }
       ]
     },
@@ -119,6 +124,16 @@
           "file": "test/postgres/line-stock-hold-window.test.ts",
           "name": "a partial slip relieves only what it posts; the rest stays held on a new row",
           "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a release move racing a partial slip posting leaves no hold behind",
+          "expected": "-   \\[\\n-     'northstar\\.app:option\\.reservation_state_released',\\n-     '3',"
+        },
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a hold racing a first-party reservation of the last units: exactly one keeps them",
+          "expected": "the sessions never queued"
         }
       ]
     },
@@ -140,7 +155,7 @@
         {
           "file": "test/postgres/line-stock-hold-window.test.ts",
           "name": "a hold racing a first-party reservation of the last units: exactly one keeps them",
-          "expected": "succeeded: "
+          "expected": "the sessions never queued"
         }
       ]
     },
@@ -187,7 +202,13 @@
       "test": {
         "files": ["test/postgres/line-stock-hold-window.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a release move racing a partial slip posting leaves no hold behind",
+          "expected": "\\+   '3'"
+        }
+      ]
     },
     {
       "name": "hold-relief-credit",
@@ -198,7 +219,13 @@
       "test": {
         "files": ["test/postgres/line-stock-hold-window.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a prepared slip keeps the hold: a second record cannot hold the same stock until the slip is posted",
+          "expected": "FULFILLMENT_RESERVATION_SHORTAGE: Stock-reducing posting would consume inventory held by live reservations"
+        }
+      ]
     },
     {
       "name": "hold-relief-applied",
@@ -209,7 +236,23 @@
       "test": {
         "files": ["test/postgres/line-stock-hold-window.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a prepared slip keeps the hold: a second record cannot hold the same stock until the slip is posted",
+          "expected": "\\+   'northstar\\.app:option\\.reservation_state_active',"
+        },
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a partial slip relieves only what it posts; the rest stays held on a new row",
+          "expected": "\\+   '5'"
+        },
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "a release move racing a partial slip posting leaves no hold behind",
+          "expected": "-   \\[\\n-     'northstar\\.app:option\\.reservation_state_released',\\n-     '3',"
+        }
+      ]
     },
     {
       "name": "hold-put-back-held-again",
@@ -220,7 +263,13 @@
       "test": {
         "files": ["test/postgres/approval-composes.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "after the approval Take prepares a slip; while it waits the record cannot leave the take steps",
+          "expected": "\\+ \\[\\]"
+        }
+      ]
     },
     {
       "name": "hold-reopen-holds-again",
@@ -231,7 +280,13 @@
       "test": {
         "files": ["test/postgres/line-stock-hold-window.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-hold-window.test.ts",
+          "name": "ruling (a): a Reopen out of Cancelled holds again, and says plainly when the stock is short",
+          "expected": "\\+ 'succeeded: '"
+        }
+      ]
     }
   ]
 }

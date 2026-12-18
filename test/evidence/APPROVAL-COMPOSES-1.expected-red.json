@@ -19,11 +19,6 @@
         },
         {
           "file": "test/postgres/approval-composes.test.ts",
-          "name": "with a decision the move holds once, and a replay of the same move holds nothing more",
-          "expected": "\\+ \\[\\]\\n- \\[\\n-   '6'"
-        },
-        {
-          "file": "test/postgres/approval-composes.test.ts",
           "name": "after the approval Take prepares a slip; while it waits the record cannot leave the take steps",
           "expected": "Parts slip JOB-1/1 is waiting\\. Take or discard it first\\."
         },
@@ -39,8 +34,13 @@
         },
         {
           "file": "test/postgres/approval-composes.test.ts",
+          "name": "ruling (c): a declined approval releases the hold placed before it, in the decision itself",
+          "expected": "\\+ 'LINE_STOCK_HOLD_REFUSED: Only 1 of OFF-100 is free at this location; line 1 needs 2\\. Nothing was held\\.'"
+        },
+        {
+          "file": "test/postgres/approval-composes.test.ts",
           "name": "the requester cannot decide their own request, and a declined decision moves and holds nothing",
-          "expected": "/LINE_STOCK_DRAFT_REFUSED/u\\. Input:\\n\\n'succeeded'"
+          "expected": "The input did not match the regular expression \\/\\^MODULE_MOVE_APPROVAL_REQUIRED\\/u\\. Input:"
         }
       ]
     },
@@ -170,7 +170,23 @@
       "test": {
         "files": ["test/postgres/approval-composes.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "a rejected record releases its hold in the Reject move itself",
+          "expected": "\\+   '3'"
+        },
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "ruling (c): a declined approval releases the hold placed before it, in the decision itself",
+          "expected": "\\+ 'LINE_STOCK_HOLD_REFUSED: Only 1 of OFF-100 is free at this location; line 1 needs 2\\. Nothing was held\\.'"
+        },
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "the requester cannot decide their own request, and a declined decision moves and holds nothing",
+          "expected": "The input did not match the regular expression \\/\\^MODULE_MOVE_APPROVAL_REQUIRED\\/u\\. Input:"
+        }
+      ]
     },
     {
       "name": "approval-composes-put-back-waits",
@@ -198,7 +214,13 @@
       "test": {
         "files": ["test/postgres/approval-composes.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "ruling (c): a declined approval releases the hold placed before it, in the decision itself",
+          "expected": "\\+   '2'"
+        }
+      ]
     },
     {
       "name": "approval-composes-gate-apply-hold",
@@ -209,7 +231,13 @@
       "test": {
         "files": ["test/unit/approval-composes.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "hold moves run after the approval unless allowed by name",
+          "expected": "\\+ 'applied'"
+        }
+      ]
     },
     {
       "name": "approval-composes-keeps-between-steps",
@@ -220,7 +248,13 @@
       "test": {
         "files": ["test/unit/approval-composes.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "rulings (d) and (a): only a move into a step the record can only go back from releases; a move between two steps that lead on keeps the hold; a Resubmit holds again",
+          "expected": "\\+ 'refused'"
+        }
+      ]
     },
     {
       "name": "approval-composes-cancel-with-reopen-releases",
@@ -231,7 +265,18 @@
       "test": {
         "files": ["test/unit/approval-composes.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "rulings (d) and (a): only a move into a step the record can only go back from releases; a move between two steps that lead on keeps the hold; a Resubmit holds again",
+          "expected": "\\+     'northstar\\.app:state\\.custom_repair_order_rejected',"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "ruling (a): Cancel releases whether or not its state has a Reopen, and the Reopen holds again",
+          "expected": "-   'northstar\\.app:operation\\.custom_repair_order_action_cancel',"
+        }
+      ]
     }
   ]
 }
