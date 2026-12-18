@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type SemanticOperationRequestEnvelope,
@@ -241,7 +241,7 @@ async function attestDirect(
 async function asRuntimeValue<T>(
   w: World,
   principal: string,
-  work: (client: import('pg').PoolClient) => Promise<T>,
+  work: (client: PoolClient) => Promise<T>,
 ): Promise<{ value: T } | { refused: string }> {
   const client = await w.pool.connect();
   try {
@@ -264,7 +264,7 @@ async function asRuntimeValue<T>(
 async function asRuntime(
   w: World,
   principal: string,
-  work: (client: import('pg').PoolClient) => Promise<unknown>,
+  work: (client: PoolClient) => Promise<unknown>,
 ) {
   const result = await asRuntimeValue(w, principal, work);
   return 'refused' in result ? result.refused : 'admitted';
@@ -344,7 +344,7 @@ async function tokenFor(w: World, code: string) {
 /** `work` as the owner connection in the trusted scope, committed. */
 async function asOwner(
   w: World,
-  work: (client: import('pg').PoolClient) => Promise<unknown>,
+  work: (client: PoolClient) => Promise<unknown>,
 ) {
   const client = await w.pool.connect();
   try {
@@ -494,7 +494,12 @@ test(
         const buyerDirect = await asRuntime(w, buyer, async (client) =>
           client.query(APPLY, await attestDirect(w, buyer, chosen)),
         );
-        assert.match(buyerDirect, /ledger\.unavailable/u, buyerDirect);
+        assert.match(
+          buyerDirect,
+          /ledger\.unavailable/u,
+          'the stock setup wrapper admitted a books_configure-only holder (the full role): ' +
+            buyerDirect,
+        );
         assert.deepEqual(await storedStockSetup(pool, realm, COMPANY), nothing);
 
         // books_configure alone is not the stock setup permission.
