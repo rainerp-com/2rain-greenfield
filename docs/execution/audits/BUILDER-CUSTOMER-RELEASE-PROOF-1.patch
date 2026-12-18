@@ -1,0 +1,217 @@
+diff --git a/test/helpers/staff-applied-receipt.ts b/test/helpers/staff-applied-receipt.ts
+index 0352dd755..420eb3144 100644
+--- a/test/helpers/staff-applied-receipt.ts
++++ b/test/helpers/staff-applied-receipt.ts
+@@ -345,6 +345,172 @@ export async function staffAppliedReceipt(
+       'the posted ' + role + ' leg did not use its setup account',
+     );
+   }
++  // BUILDER-CUSTOMER-RELEASE-PROOF-1: release the one allocation through the
++  // signed-in receipt page. The browser never names the retry key: the
++  // handler uses the verified grant's ID. Only assertions read stored rows.
++  const releaseOnPaymentPage = async (
++    paymentRevision: number,
++    books: Awaited<ReturnType<typeof ledger>>,
++  ) => {
++    const applyId = ns + 'operation.' + allocation + '_create';
++    const unapplyId = ns + 'operation.' + allocation + '_archive';
++    const paymentPage =
++      '/?' +
++      new URLSearchParams({
++        surface: ns + 'surface.' + receipt + '_detail',
++        record: payment,
++        [ns + 'parameter.' + receipt + '_get_legal_entity_scope']: f.company,
++      });
++    const appliedPage = paymentPage + '&openBalances=applied';
++    const unescape = (value: string) =>
++      value.replaceAll('&quot;', '"').replaceAll('&amp;', '&');
++    const forms = (html: string) =>
++      [
++        ...html.matchAll(
++          /<form method="post" action="([^"]+)">([\s\S]*?)<\/form>/gu,
++        ),
++      ].map(([, action, body]) => ({
++        action: unescape(action!),
++        fields: new URLSearchParams(
++          [
++            ...body!.matchAll(
++              /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
++            ),
++          ].map(([, name, value]) => [unescape(name!), unescape(value!)]),
++        ),
++      }));
++    const diagnostic = (html: string) =>
++      html.match(/data-diagnostic-code="([^"]+)"/u)?.[1];
++    const amount = (html: string) =>
++      html.includes('<td>CAD 33.06</td>') ||
++      html.includes('<td>CAD 33.0600</td>');
++    const unchanged = () => settled(books);
++    const approvals = async () =>
++      (
++        await f.pool.query(
++          `SELECT grant_id, request_key, invocation_id, consumed_xact::text AS consumed
++             FROM platform.open_item_approval_grants
++            WHERE tenant_id=$1 AND environment_id=$2 AND operation_id=$3
++              AND principal_id=$4`,
++          [
++            f.realm.tenantId,
++            f.realm.environmentId,
++            unapplyId,
++            session.actor.principalId,
++          ],
++        )
++      ).rows;
++    assert.deepEqual(await approvals(), []);
++
++    const shown = await session.visit(appliedPage);
++    assert.equal(shown.status, 200);
++    const section = shown.html.match(
++      /<section aria-label="Applied amounts">([\s\S]*?)<\/section>/u,
++    )?.[1];
++    assert.ok(section, 'missing applied amounts on the receipt');
++    assert.ok(section.includes('<td>' + billed[0]!.number + '</td>'));
++    assert.ok(amount(section));
++    const offered = forms(section);
++    assert.equal(offered.length, 1, 'one release per verified allocation');
++    const releaseForm = offered[0]!;
++    assert.equal(releaseForm.action, appliedPage);
++    assert.ok(releaseForm.fields.get('_csrf'));
++    assert.deepEqual(
++      [...releaseForm.fields.entries()].filter(([name]) => name !== '_csrf'),
++      [
++        ['operationId', applyId],
++        ['paymentAction', 'unapplyReview'],
++        ['expectedRevision', String(paymentRevision)],
++        ['applicationId', id],
++      ],
++    );
++    const refuse = async (change: Record<string, string>, reason: string) => {
++      const altered = new URLSearchParams(releaseForm.fields);
++      for (const [name, value] of Object.entries(change))
++        altered.set(name, value);
++      const result = await session.visit(appliedPage, altered);
++      assert.equal(result.status, 422, JSON.stringify(change));
++      assert.equal(diagnostic(result.html), reason, JSON.stringify(change));
++      await unchanged();
++    };
++    // Only a shown allocation of this receipt, at its current revision.
++    await refuse({ applicationId: randomUUID() }, 'OPERATION_INPUT_INVALID');
++    await refuse(
++      { expectedRevision: String(paymentRevision - 1) },
++      'OPERATION_CONFIRMATION_STALE',
++    );
++
++    const reviewed = await session.visit(appliedPage, releaseForm.fields);
++    assert.equal(reviewed.status, 200, 'could not review the release');
++    assert.ok(
++      reviewed.html.includes(
++        'Release CAD 33.06 applied from ' +
++          received[0]!.number +
++          ' to ' +
++          billed[0]!.number +
++          '?',
++      ),
++      'the review did not name the amount, receipt and invoice',
++    );
++    await unchanged();
++    const [confirm, ...extra] = forms(reviewed.html);
++    assert.ok(confirm && !extra.length);
++    assert.equal(confirm.action, appliedPage);
++    assert.equal(confirm.fields.get('paymentAction'), 'unapply');
++    assert.equal(confirm.fields.get('applicationId'), id);
++    assert.equal(confirm.fields.has('releaseKey'), false);
++    assert.ok(confirm.fields.get('confirmationGrant'));
++    assert.deepEqual(await approvals(), [], 'review recorded an approval');
++    // Each listener signs with its own key; send every confirmation to the
++    // listener that issued it.
++    const onSigner = async () => {
++      for (let tries = 0; tries < 2; tries++)
++        if ((await session.visit(paymentPage)).instance !== reviewed.instance)
++          return;
++      assert.fail('the session did not alternate between both listeners');
++    };
++    const send = async (fields: URLSearchParams) => {
++      await onSigner();
++      const result = await session.visit(appliedPage, fields);
++      assert.equal(result.instance, reviewed.instance);
++      return result;
++    };
++    // A browser cannot choose the retry key or another allocation.
++    const keyed = new URLSearchParams(confirm.fields);
++    keyed.set('releaseKey', randomUUID());
++    const changedKey = await send(keyed);
++    assert.equal(changedKey.status, 422);
++    assert.equal(diagnostic(changedKey.html), 'OPERATION_INPUT_INVALID');
++    await unchanged();
++    const tampered = new URLSearchParams(confirm.fields);
++    tampered.set('applicationId', randomUUID());
++    const forged = await send(tampered);
++    assert.equal(forged.status, 422);
++    assert.equal(diagnostic(forged.html), 'OPERATION_CONFIRMATION_STALE');
++    await unchanged();
++    assert.deepEqual(await approvals(), []);
++
++    const accepted = await send(confirm.fields);
++    assert.equal(accepted.status, 303, 'the release was not accepted');
++    const consumed = await approvals();
++    assert.equal(consumed.length, 1);
++    assert.equal(consumed[0]!.request_key, consumed[0]!.grant_id);
++    assert.ok(consumed[0]!.invocation_id && consumed[0]!.consumed);
++    assert.deepEqual(await allocations(), []);
++    // The same confirmation replays the accepted release.
++    const replay = await send(confirm.fields);
++    assert.equal(replay.status, 303, 'the release replay was refused');
++    assert.deepEqual(await approvals(), consumed);
++    assert.deepEqual(await allocations(), []);
++    const again = await session.visit(appliedPage, releaseForm.fields);
++    assert.equal(again.status, 422);
++    assert.equal(diagnostic(again.html), 'OPERATION_CONFIRMATION_STALE');
++    const reopened = await session.visit(paymentPage);
++    assert.equal(reopened.status, 200);
++    assert.match(reopened.html, /Show open balances/u);
++    assert.doesNotMatch(reopened.html, /Show applied amounts/u);
++    return String(consumed[0]!.request_key);
++  };
+   // The warehouse returned both shipments. That alone must not undo a
+   // payment. This separately confirmed correction is for a mistaken sale
+   // and receipt. It does not send money back to a customer.
+@@ -389,13 +555,23 @@ export async function staffAppliedReceipt(
+         expectedRevision,
+         arguments: { applicationIds: [id] },
+       });
+-    const undo = await release(paymentRevision);
+-    const undone = await invoke(undo);
+-    assert.deepEqual(
+-      (await invoke(undo)).trust,
+-      undone.trust,
+-      'retry did not recover the original release',
+-    );
++    // BUILDER-CUSTOMER-RELEASE-PROOF-1: a form-issued sale without a refund
++    // releases on the published receipt page with the owner's existing
++    // fixture grant. The installed journey and the refund journeys keep the
++    // direct service release below unchanged.
++    const releaseKey =
++      issueVia === 'form' && !refund
++        ? await releaseOnPaymentPage(paymentRevision, returned)
++        : await (async () => {
++            const undo = await release(paymentRevision);
++            const undone = await invoke(undo);
++            assert.deepEqual(
++              (await invoke(undo)).trust,
++              undone.trust,
++              'retry did not recover the original release',
++            );
++            return undo.idempotencyKey;
++          })();
+     await assert.rejects(
+       async () => invoke(await release(paymentRevision)),
+       /openItem\.recordMissing/u,
+@@ -405,7 +581,7 @@ export async function staffAppliedReceipt(
+       async () =>
+         invoke({
+           ...(await release(paymentRevision + 1)),
+-          idempotencyKey: undo.idempotencyKey,
++          idempotencyKey: releaseKey,
+         }),
+       /openItem\.recordMissing/u,
+       'changed inputs reused the accepted release',
