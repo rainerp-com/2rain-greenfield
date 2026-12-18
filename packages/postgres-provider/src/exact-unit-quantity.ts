@@ -58,8 +58,7 @@ export function exactUnitQuantity(
 
 export type CostRefusal = 'UNIT_COST_NOT_EXACT' | 'UNIT_QUANTITY_OUT_OF_RANGE';
 export type CostResult =
-  | { readonly baseCost: string }
-  | { readonly refusal: CostRefusal };
+  { readonly baseCost: string } | { readonly refusal: CostRefusal };
 
 function halfEven(dividend: bigint, divisor: bigint): bigint {
   const negative = dividend < 0n !== divisor < 0n;

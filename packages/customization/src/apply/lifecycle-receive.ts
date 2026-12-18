@@ -1,4 +1,5 @@
 import { requireBaseQuantity } from './item-flow.js';
+import { declareEnteredUnits } from './entered-units.js';
 /** The normal lifecycle readies the document. Only the stock engine can
  * post it and reach Received, after a separate review of the frozen lines. */
 import {
@@ -122,10 +123,11 @@ export function receiveLifecycleStock(
         f.presence === 'required' &&
         (f.fieldType as Json).kind === kind,
     );
+  const entered = choice.enteredUnits;
   if (
     !required(header, choice.effectiveAt, 'dateTimeFieldType') ||
     !required(line, choice.quantity, 'exactDecimalFieldType') ||
-    !required(line, choice.unit, 'textFieldType')
+    (!entered && !required(line, choice.unit, 'textFieldType'))
   )
     return invalid(
       'Require a receipt time and a quantity and unit on every line.',
@@ -149,17 +151,32 @@ export function receiveLifecycleStock(
       list(authored, 'logicalFields').some(
         (d) => d.fieldId === unitCost && d.logicalType !== 'decimal',
       ) ||
-      !required(line, unitCost, 'exactDecimalFieldType'))
+      (!entered && !required(line, unitCost, 'exactDecimalFieldType')))
   )
     return invalid(
       'Require a currency on the document and a separate decimal unit cost in that currency on each line.',
     );
 
-  const invalidQuantity = requireBaseQuantity(authored, authored, line, {
-    item: choice.item,
-    quantity: choice.quantity,
-    baseUnitField: choice.unit,
-  });
+  // With entered units the conversion writes the item's own base unit, and
+  // posting still refuses a line whose stock unit is not the item's.
+  const invalidQuantity = entered
+    ? declareEnteredUnits(
+        authored,
+        namespaceOf(authored),
+        line,
+        {
+          item: choice.item,
+          quantity: choice.quantity,
+          unit: choice.unit,
+          unitCost,
+        },
+        entered,
+      )
+    : requireBaseQuantity(authored, authored, line, {
+        item: choice.item,
+        quantity: choice.quantity,
+        baseUnitField: choice.unit,
+      });
   if (invalidQuantity) return invalidQuantity;
 
   const id = (kind: string, suffix: string) =>
@@ -195,7 +212,8 @@ export function receiveLifecycleStock(
     schemaVersion: version,
   });
   const engine = INVENTORY_DOCUMENT_POSTING_ENGINE.capabilityId;
-  const { lines, ...roles } = choice;
+  const { lines, enteredUnits, ...roles } = choice;
+  void enteredUnits;
   const from = id('state', 'ready');
   // The record command bar discovers the reviewed operation by its read-back
   // query and uses the same confirmation screen as other stock postings.
