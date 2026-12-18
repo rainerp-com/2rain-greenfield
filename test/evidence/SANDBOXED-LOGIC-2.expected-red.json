@@ -9,9 +9,7 @@
       "original": "      const stored = logicBlockStoredValue(\n        set,\n        port,\n        target,\n        evaluation.values[set.port],\n      );\n",
       "replacement": "      const stored = { value: String(evaluation.values[set.port]) } as\n        | { value: string }\n        | string;\n",
       "test": {
-        "files": [
-          "test/unit/logic-block-use.test.ts"
-        ],
+        "files": ["test/unit/logic-block-use.test.ts"],
         "namePattern": "a value is stored only after the host re-validates it"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "      if (evaluation.values[guard.port] !== true)\n",
       "replacement": "      if (false)\n",
       "test": {
-        "files": [
-          "test/unit/logic-block-use.test.ts"
-        ],
+        "files": ["test/unit/logic-block-use.test.ts"],
         "namePattern": "a false guard refuses the save"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "      block.compiled?.executable !== check.executable\n",
       "replacement": "      false\n",
       "test": {
-        "files": [
-          "test/unit/logic-block-use.test.ts"
-        ],
+        "files": ["test/unit/logic-block-use.test.ts"],
         "namePattern": "approval refuses a stored program"
       },
       "kills": [
@@ -69,9 +63,7 @@
       "original": "    ...block.description.split('\\n').map((line) => `  > ${visible(line)}`),\n",
       "replacement": "    ...block.description.split('\\n').map((line) => visible(line)),\n",
       "test": {
-        "files": [
-          "test/unit/logic-block-use.test.ts"
-        ],
+        "files": ["test/unit/logic-block-use.test.ts"],
         "namePattern": "review text from the author cannot pose"
       },
       "kills": [
@@ -89,9 +81,7 @@
       "original": "const proseKeys = ['label', 'message', 'text', 'value', 'bodyDigest'];\n",
       "replacement": "const proseKeys = [\n  'label',\n  'message',\n  'text',\n  'value',\n  'bodyDigest',\n  'description',\n  'examples',\n];\n",
       "test": {
-        "files": [
-          "test/unit/logic-block-use.test.ts"
-        ],
+        "files": ["test/unit/logic-block-use.test.ts"],
         "namePattern": "upgrade replay skips a block"
       },
       "kills": [
@@ -109,9 +99,7 @@
       "original": "import {\n  canonicalize,\n  logicBlockValuesProblem,\n",
       "replacement": "import './logic-block-compile.js';\nimport {\n  canonicalize,\n  logicBlockValuesProblem,\n",
       "test": {
-        "files": [
-          "test/architecture/logic-block-authority.test.ts"
-        ],
+        "files": ["test/architecture/logic-block-authority.test.ts"],
         "namePattern": "the serving process runs only the stored program"
       },
       "kills": [

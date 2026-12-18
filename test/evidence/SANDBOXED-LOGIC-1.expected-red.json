@@ -9,9 +9,7 @@
       "original": "  const input = projectLogicBlockInput(block.inputs, readable);\n  const inputProblem = logicBlockValuesProblem(block.inputs, input);\n",
       "replacement": "  const input = { ...readable };\n  const inputProblem = null as string | null;\n",
       "test": {
-        "files": [
-          "test/unit/logic-block.test.ts"
-        ],
+        "files": ["test/unit/logic-block.test.ts"],
         "namePattern": "a block reads only its declared inputs"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "    first.output !== second.output\n",
       "replacement": "    false\n",
       "test": {
-        "files": [
-          "test/unit/logic-block.test.ts"
-        ],
+        "files": ["test/unit/logic-block.test.ts"],
         "namePattern": "the same inputs must give the same outputs"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "    interrupted = ticks > data.instructionBudget;\n",
       "replacement": "    interrupted = false;\n",
       "test": {
-        "files": [
-          "test/unit/logic-block.test.ts"
-        ],
+        "files": ["test/unit/logic-block.test.ts"],
         "namePattern": "the isolate deadline stops an endless loop"
       },
       "kills": [
@@ -69,9 +63,7 @@
       "original": "      if (logicIssues.length)\n",
       "replacement": "      if (false)\n",
       "test": {
-        "files": [
-          "test/postgres/logic-block-customize.test.ts"
-        ],
+        "files": ["test/postgres/logic-block-customize.test.ts"],
         "namePattern": "a calculation is drafted by the form or the assistant"
       },
       "kills": [
@@ -89,9 +81,7 @@
       "original": "import {\n  compileLogicBlock,\n",
       "replacement": "import './request-context.js';\nimport {\n  compileLogicBlock,\n",
       "test": {
-        "files": [
-          "test/architecture/logic-block-authority.test.ts"
-        ],
+        "files": ["test/architecture/logic-block-authority.test.ts"],
         "namePattern": "the code that runs a logic block reaches nothing"
       },
       "kills": [
