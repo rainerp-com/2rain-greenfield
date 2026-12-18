@@ -121,6 +121,11 @@ function referencedIds(
   }
   return out;
 }
+/** The IDs a replayed change binds, for upgrade conflict detection. */
+export function replayReferencedIds(patch: unknown): Set<string> {
+  return referencedIds(patch);
+}
+
 function bindings(
   patch: unknown,
   before: Map<string, Member>,

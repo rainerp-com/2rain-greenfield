@@ -21,6 +21,13 @@ export interface LogicBlockForm {
   readonly outputs: string;
   readonly body: string;
   readonly examples: string;
+  /**
+   * SANDBOXED-LOGIC-2: where the platform uses it, as JSON (empty: nowhere
+   * yet). Each use names the record type, which field each input reads, the
+   * fields it sets (always, or only when left empty) and its yes-or-no
+   * guards.
+   */
+  readonly uses: string;
 }
 
 function portLines(ports: readonly LogicBlockPort[], indent = ''): string[] {
@@ -44,6 +51,7 @@ export function logicBlockForm(block: LogicBlockDefinition): LogicBlockForm {
           `${label} | ${canonicalize(input)} | ${canonicalize(output)}`,
       )
       .join('\n'),
+    uses: block.uses ? JSON.stringify(block.uses, null, 2) : '',
   };
 }
 
@@ -109,6 +117,15 @@ function parseExamples(text: string) {
     });
 }
 
+function parseUses(text: string): { uses?: unknown } {
+  if (!text.trim()) return {};
+  try {
+    return { uses: JSON.parse(text) as unknown };
+  } catch {
+    throw new Error('Where it is used: write a JSON list of uses.');
+  }
+}
+
 /** The member, or a sentence the form shows the owner. */
 export function logicBlockFromForm(
   form: Readonly<Partial<Record<keyof LogicBlockForm, string>>>,
@@ -124,6 +141,7 @@ export function logicBlockFromForm(
       outputs: parsePorts(form.outputs ?? '', 'Outputs'),
       body: form.body ?? '',
       examples: parseExamples(form.examples ?? ''),
+      ...parseUses(form.uses ?? ''),
     });
     if (!parsed.success)
       return parsed.error.issues

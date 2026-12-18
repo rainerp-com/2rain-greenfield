@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "packet": "SANDBOXED-LOGIC-2",
+  "entries": [
+    {
+      "name": "logic-block-host-revalidation",
+      "file": "packages/postgres-provider/src/logic-block-binding.ts",
+      "claim": "A value an approved block returns is stored only after the host re-validates it against its field (type, precision, scale, length, choices) and the use's declared bounds; the platform, not the block, decides what is stored.",
+      "original": "      const stored = logicBlockStoredValue(\n        set,\n        port,\n        target,\n        evaluation.values[set.port],\n      );\n",
+      "replacement": "      const stored = { value: String(evaluation.values[set.port]) } as\n        | { value: string }\n        | string;\n",
+      "test": {
+        "files": [
+          "test/unit/logic-block-use.test.ts"
+        ],
+        "namePattern": "a value is stored only after the host re-validates it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-use.test.ts",
+          "name": "a value is stored only after the host re-validates it against its field and bounds",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-guard",
+      "file": "packages/postgres-provider/src/logic-block-binding.ts",
+      "claim": "A save an approved block's guard refuses is not stored.",
+      "original": "      if (evaluation.values[guard.port] !== true)\n",
+      "replacement": "      if (false)\n",
+      "test": {
+        "files": [
+          "test/unit/logic-block-use.test.ts"
+        ],
+        "namePattern": "a false guard refuses the save"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-use.test.ts",
+          "name": "a false guard refuses the save before anything is stored",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-stored-program",
+      "file": "packages/postgres-provider/src/logic-block-verification.ts",
+      "claim": "Approval refuses a calculation whose stored program is not exactly what its reviewed code compiles to, so the code a reviewer read is the code that runs.",
+      "original": "      block.compiled?.executable !== check.executable\n",
+      "replacement": "      false\n",
+      "test": {
+        "files": [
+          "test/unit/logic-block-use.test.ts"
+        ],
+        "namePattern": "approval refuses a stored program"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-use.test.ts",
+          "name": "approval refuses a stored program that is not what the reviewed code compiles to",
+          "expected": "a stored program that differs from its reviewed code was approved"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-review-quoting",
+      "file": "packages/customization/src/logic-block-review.ts",
+      "claim": "An author's description cannot pose as a platform line in the reviewer's view: every description line carries a quote prefix.",
+      "original": "    ...block.description.split('\\n').map((line) => `  > ${visible(line)}`),\n",
+      "replacement": "    ...block.description.split('\\n').map((line) => visible(line)),\n",
+      "test": {
+        "files": [
+          "test/unit/logic-block-use.test.ts"
+        ],
+        "namePattern": "review text from the author cannot pose"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-use.test.ts",
+          "name": "review text from the author cannot pose as a platform line",
+          "expected": "an author line reads as the platform sentence"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-replay-scope",
+      "file": "packages/customization/src/upgrade-replay.ts",
+      "claim": "Upgrade replay skips description and examples only for saveLogicBlock; every other kind still binds IDs under those keys, so no upgrade conflict is missed.",
+      "original": "const proseKeys = ['label', 'message', 'text', 'value', 'bodyDigest'];\n",
+      "replacement": "const proseKeys = [\n  'label',\n  'message',\n  'text',\n  'value',\n  'bodyDigest',\n  'description',\n  'examples',\n];\n",
+      "test": {
+        "files": [
+          "test/unit/logic-block-use.test.ts"
+        ],
+        "namePattern": "upgrade replay skips a block"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logic-block-use.test.ts",
+          "name": "upgrade replay skips a block’s prose and examples for that kind only",
+          "expected": "another kind’s description no longer counts for upgrade conflicts"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-serving-compile",
+      "file": "packages/postgres-provider/src/logic-block-runtime.ts",
+      "claim": "The serving process never compiles tenant TypeScript: the block runtime and the record save path never load the compiler half.",
+      "original": "import {\n  canonicalize,\n  logicBlockValuesProblem,\n",
+      "replacement": "import './logic-block-compile.js';\nimport {\n  canonicalize,\n  logicBlockValuesProblem,\n",
+      "test": {
+        "files": [
+          "test/architecture/logic-block-authority.test.ts"
+        ],
+        "namePattern": "the serving process runs only the stored program"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/logic-block-authority.test.ts",
+          "name": "the serving process runs only the stored program: the save path never loads the logic block compiler",
+          "expected": "the logic block runtime loads the compiler"
+        }
+      ]
+    }
+  ]
+}

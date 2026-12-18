@@ -48,6 +48,22 @@ export function logicBlockSummary(block: LogicBlockDefinition): string[] {
     ...block.description.split('\n').map((line) => `  > ${visible(line)}`),
     `Reads only: ${block.inputs.map(port).join('; ')}.`,
     `Returns: ${block.outputs.map(port).join('; ')}.`,
+    ...(block.uses ?? []).flatMap((use) => [
+      `Used when a ${use.entityId} record is saved:`,
+      ...use.inputs.map(
+        (input) =>
+          `  reads ${input.port} from ${input.fieldId}${input.decimals ? ` (${String(input.decimals)} decimal places)` : ''};`,
+      ),
+      ...use.sets.map(
+        (set) =>
+          `  sets ${set.fieldId} from ${set.port} ${set.when === 'always' ? 'on every save' : 'when it is left empty on create'}${set.decimals ? ` (${String(set.decimals)} decimal places)` : ''}${set.minimum !== undefined ? `, at least ${String(set.minimum)}` : ''}${set.maximum !== undefined ? `, at most ${String(set.maximum)}` : ''};`,
+      ),
+      ...use.guards.map(
+        (guard) =>
+          `  refuses the save unless ${guard.port} is yes, saying “${visible(guard.message)}”;`,
+      ),
+      '  each value is checked against its field before it is saved, with the rest of the save.',
+    ]),
     'It cannot read other records, post, approve or call anything; it only returns these values, and every example must pass again at approval.',
     ...block.examples.map(
       (example) =>

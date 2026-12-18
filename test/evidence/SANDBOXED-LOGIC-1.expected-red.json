@@ -4,12 +4,14 @@
   "entries": [
     {
       "name": "logic-block-undeclared-input",
-      "file": "packages/postgres-provider/src/logic-block.ts",
-      "claim": "A logic block receives only its declared inputs; a field the caller holds but the block did not declare never reaches it.",
-      "original": "  const input = projectLogicBlockInput(block.inputs, readable);\n",
-      "replacement": "  const input = { ...readable };\n",
+      "file": "packages/postgres-provider/src/logic-block-runtime.ts",
+      "claim": "A logic block receives only its declared inputs; a field the caller holds but the block did not declare never reaches it. SANDBOXED-LOGIC-2: the mutation removes both the projection and the input type check, so the red shows the block reading the field, not a refusal.",
+      "original": "  const input = projectLogicBlockInput(block.inputs, readable);\n  const inputProblem = logicBlockValuesProblem(block.inputs, input);\n",
+      "replacement": "  const input = { ...readable };\n  const inputProblem = null as string | null;\n",
       "test": {
-        "files": ["test/unit/logic-block.test.ts"],
+        "files": [
+          "test/unit/logic-block.test.ts"
+        ],
         "namePattern": "a block reads only its declared inputs"
       },
       "kills": [
@@ -22,12 +24,14 @@
     },
     {
       "name": "logic-block-nondeterminism",
-      "file": "packages/postgres-provider/src/logic-block.ts",
+      "file": "packages/postgres-provider/src/logic-block-runtime.ts",
       "claim": "A calculation whose second run differs from its first is refused, never used.",
       "original": "    first.output !== second.output\n",
       "replacement": "    false\n",
       "test": {
-        "files": ["test/unit/logic-block.test.ts"],
+        "files": [
+          "test/unit/logic-block.test.ts"
+        ],
         "namePattern": "the same inputs must give the same outputs"
       },
       "kills": [
@@ -41,11 +45,13 @@
     {
       "name": "logic-block-endless-loop",
       "file": "packages/postgres-provider/src/logic-block-isolate-worker.ts",
-      "claim": "The isolate's own CPU deadline stops an endless loop.",
-      "original": "    interrupted = performance.now() >= deadline;\n",
+      "claim": "The isolate's own instruction budget stops an endless loop (SANDBOXED-LOGIC-2: a count of guest work, not a clock).",
+      "original": "    interrupted = ticks > data.instructionBudget;\n",
       "replacement": "    interrupted = false;\n",
       "test": {
-        "files": ["test/unit/logic-block.test.ts"],
+        "files": [
+          "test/unit/logic-block.test.ts"
+        ],
         "namePattern": "the isolate deadline stops an endless loop"
       },
       "kills": [
@@ -63,7 +69,9 @@
       "original": "      if (logicIssues.length)\n",
       "replacement": "      if (false)\n",
       "test": {
-        "files": ["test/postgres/logic-block-customize.test.ts"],
+        "files": [
+          "test/postgres/logic-block-customize.test.ts"
+        ],
         "namePattern": "a calculation is drafted by the form or the assistant"
       },
       "kills": [
@@ -77,11 +85,13 @@
     {
       "name": "logic-block-no-authority",
       "file": "packages/postgres-provider/src/logic-block.ts",
-      "claim": "The code that runs a logic block reaches nothing that reads, writes, posts or approves, so its values reach a posting only through the platform's normal operations and checks.",
+      "claim": "The code that runs a logic block reaches nothing that reads, writes, posts or approves (an import-graph check). SANDBOXED-LOGIC-2: the brief's control 'a block's output used to post without the platform's normal checks' is logic-block-host-revalidation in SANDBOXED-LOGIC-2.expected-red.json, now that a consumer exists.",
       "original": "import {\n  compileLogicBlock,\n",
       "replacement": "import './request-context.js';\nimport {\n  compileLogicBlock,\n",
       "test": {
-        "files": ["test/architecture/logic-block-authority.test.ts"],
+        "files": [
+          "test/architecture/logic-block-authority.test.ts"
+        ],
         "namePattern": "the code that runs a logic block reaches nothing"
       },
       "kills": [
