@@ -10,9 +10,11 @@ import assert from 'node:assert/strict';
 import { createInterface } from 'node:readline';
 import type { Pool } from 'pg';
 import {
+  openComposedApplicationRuntime,
   startComposedApplication,
   COMPOSED_APPLICATION_INVENTORY_SCOPE,
 } from '../../apps/api/src/composition-root.js';
+import { installedSnapshot, snapshotsEnabled } from './postgres-snapshot.js';
 import type { ComposedApplicationSeedProfile } from '../../packages/domain/src/app/seed.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -59,10 +61,29 @@ export async function withOrderEntryFixture(
 ) {
   await withEphemeralPostgres(
     'order-entry',
-    async ({ connection, pool }) => {
+    async (database) => {
+      const { connection, pool } = database;
+      const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+      // DEV-SPEED-1: the runtime install (migrations, release staging,
+      // verification, activation) is the same for every test with the same
+      // compiled application. Restore it when captured; otherwise install it
+      // here exactly as startComposedApplication would, capture, and let
+      // startComposedApplication reopen it and seed as before.
+      const snapshot = await installedSnapshot(database, 'order-entry', {
+        compiledApplication: compiledApplication ?? null,
+      });
+      if (!snapshot.restored && snapshotsEnabled()) {
+        const installed = await openComposedApplicationRuntime({
+          ...(compiledApplication === undefined ? {} : { compiledApplication }),
+          databaseUrl,
+          tenantSlug: 'order-entry',
+        });
+        await installed.close();
+        await snapshot.capture();
+      }
       const app = await startComposedApplication({
         ...(compiledApplication === undefined ? {} : { compiledApplication }),
-        databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
+        databaseUrl,
         port: 0,
         seedProfile,
         tenantSlug: 'order-entry',

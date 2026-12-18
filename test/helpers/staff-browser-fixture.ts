@@ -51,6 +51,7 @@ import { parseNormalizedApplicationPackageJson } from '../../packages/canonical-
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { storageTarget } from './composed-application-suite.js';
 import { withEphemeralPostgres, LINEAGE_INSTALL_VOLUME } from './postgres.js';
+import { installedSnapshot } from './postgres-snapshot.js';
 
 async function listen(server: Server) {
   await new Promise<void>((resolve, reject) => {
@@ -159,7 +160,8 @@ export async function withStaffBrowser<T>(
 ) {
   return withEphemeralPostgres(
     'staff-browser',
-    async ({ pool, connection }) => {
+    async (database) => {
+      const { pool, connection } = database;
       const db = (user: string) =>
         'postgresql://' +
         user +
@@ -174,6 +176,11 @@ export async function withStaffBrowser<T>(
       // The one-time installer seeds a record through the real operation gateway.
       // Both HTTP listeners below use only the staff entry adapter.
       let installer: ComposedApplicationRuntime['identity'] | null = null;
+      // DEV-SPEED-1: the base install is identical for every journey; restore
+      // it when an earlier test captured it under the same inputs.
+      const snapshot = await installedSnapshot(database, 'staff-browser', {
+        compiled,
+      });
       const app = await createComposedApplicationRuntime({
         authenticateRequest: async () => installer,
         compiledApplication: compiled,
@@ -185,6 +192,7 @@ export async function withStaffBrowser<T>(
         inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
         capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
       });
+      await snapshot.capture();
       installer = app.identity;
       const { tenantId, environmentId } = app.identity;
       const seedRole = [tenantId, environmentId, randomUUID()];

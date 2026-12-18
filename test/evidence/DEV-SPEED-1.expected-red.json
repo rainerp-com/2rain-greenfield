@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "DEV-SPEED-1",
+  "entries": [
+    {
+      "name": "dev-speed-1-restore-drops-a-grant",
+      "claim": "A restored installed-database snapshot carries every role membership the captured install had; a restore that loses a grant is refused by the equivalence proof.",
+      "file": "test/helpers/postgres-snapshot.ts",
+      "original": ".filter((line) => !/^(?:CREATE|ALTER) ROLE postgres[ ;]/u.test(line))",
+      "replacement": ".filter((line) => !/^(?:CREATE|ALTER) ROLE postgres[ ;]|^GRANT /u.test(line))",
+      "test": {
+        "files": ["test/postgres/postgres-snapshot.test.ts"],
+        "namePattern": "a restored installed database equals the captured install"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/postgres-snapshot.test.ts",
+          "name": "a restored installed database equals the captured install and reopens without installing",
+          "expected": "GRANT"
+        }
+      ]
+    },
+    {
+      "name": "dev-speed-1-stale-snapshot-key",
+      "claim": "A snapshot is keyed by every caller input, so a fixture with a different compiled application never restores another application's install.",
+      "file": "test/helpers/postgres-snapshot.ts",
+      "original": ".update(JSON.stringify(callerInputs))",
+      "replacement": ".update('')",
+      "test": {
+        "files": ["test/postgres/postgres-snapshot.test.ts"],
+        "namePattern": "the snapshot key changes with every caller input"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/postgres-snapshot.test.ts",
+          "name": "the snapshot key changes with every caller input and never collides across labels",
+          "expected": "Expected \"actual\" to be strictly unequal to"
+        }
+      ]
+    }
+  ]
+}

@@ -21,7 +21,6 @@ import {
   type EphemeralPostgres,
 } from '../helpers/postgres.js';
 import {
-  globalsWithoutBootstrapRole,
   installedSnapshot,
   snapshotKey,
 } from '../helpers/postgres-snapshot.js';
@@ -39,8 +38,12 @@ async function fingerprint(database: EphemeralPostgres) {
       )
     ).stdout.replaceAll(/^\\(?:un)?restrict \S+$/gmu, '');
   const schema = await dump('pg_dump', '--schema-only', '-d', 'postgres');
-  const globals = globalsWithoutBootstrapRole(
-    await dump('pg_dumpall', '--globals-only', '--no-role-passwords'),
+  // Every role, membership and role setting; the test's own reading, not the
+  // helper's restore filter, so a filter that drops a grant shows up here.
+  const globals = await dump(
+    'pg_dumpall',
+    '--globals-only',
+    '--no-role-passwords',
   );
   const tables = await database.pool.query<{ name: string }>(
     `SELECT format('%I.%I', n.nspname, c.relname) AS name
