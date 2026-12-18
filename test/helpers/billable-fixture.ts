@@ -174,7 +174,6 @@ function invoiceType(label: string, local: string, prefix: string) {
  */
 export function billableTypes() {
   const b = BILLABLE;
-  const f = b.field;
   const all = [
     {
       kind: 'addRecordType',
