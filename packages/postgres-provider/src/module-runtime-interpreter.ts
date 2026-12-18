@@ -4480,6 +4480,14 @@ async function deriveStoredDecimals(
    * value reading one of them is recomputed (the header's re-derive).
    */
   headerChanged: ReadonlySet<string> = new Set(),
+  /**
+   * SANDBOXED-LOGIC-2 third review (L-A): a derived value this write already
+   * carries (derived earlier in the same preparation, e.g. from a header
+   * field the header's re-derive changed) is the working value when none of
+   * its own operands changed here, not the stored one, so a value reading it
+   * is never computed from the value the write replaces.
+   */
+  keepPatched = false,
 ): Promise<{
   readonly input: MutationInput;
   readonly overflow: string | null;
@@ -4553,7 +4561,10 @@ async function deriveStoredDecimals(
         field.fieldId,
       );
     if (prior && !derivedOperandsChanged(field, changed)) {
-      values[field.fieldId] = prior.values[field.fieldId] ?? null;
+      values[field.fieldId] =
+        keepPatched && Object.hasOwn(input.patch, field.fieldId)
+          ? input.patch[field.fieldId]!
+          : (prior.values[field.fieldId] ?? null);
       continue;
     }
     let outcome: ReturnType<typeof evaluateDerivedField>;
@@ -5671,6 +5682,10 @@ async function prepareMutationOnClient(
           request.definition.inputContract?.fields.find((f) => f.fieldId === id)
             ?.bounds,
       );
+      // Review L-A: the values this write already derived (a header's
+      // re-derive of its line carries them) stay the working values of the
+      // formulas whose own operands did not change, so a formula reading one
+      // and the block's quantity is computed from the new value.
       const derived = await deriveStoredDecimals(
         client,
         storage,
@@ -5678,6 +5693,8 @@ async function prepareMutationOnClient(
         request.definition,
         { ...input, patch: { ...patch, ...blockValues } },
         lockedPrior,
+        new Set(),
+        true,
       );
       input = derived.input;
       quantityOverflow = derived.overflow;

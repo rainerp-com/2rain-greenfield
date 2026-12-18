@@ -691,6 +691,40 @@
           "expected": "the review does not say stored records are not recalculated"
         }
       ]
+    },
+    {
+      "name": "logic-block-quantity-chain",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review L-A: when a header edit re-derives a line whose quantity a calculation sets, the quantity redo keeps the values the re-derive already computed as the working values of formulas whose own operands did not change; without it Amount (Net price x entered amount) is stored from the OLD header-derived Net price (30 instead of 40).",
+      "original": "        keepPatched && Object.hasOwn(input.patch, field.fieldId)\n",
+      "replacement": "        false && Object.hasOwn(input.patch, field.fieldId)\n",
+      "test": {
+        "files": ["test/postgres/logic-block-quantity-entry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-quantity-entry.test.ts",
+          "name": "a calculation that sets a line quantity: the base follows it on create and edit, and a header re-derivation stores the new chain",
+          "expected": "a re-derived line stored its amount from the old header-derived net price"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-quantity-redo",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review follow-up 2: when a calculation sets a line's entered amount and unit, the quantity entry is prepared again (base quantity, base unit, conversion evidence) before any check; without that branch the line is stored with no base quantity for the block's 6 EA.",
+      "original": "    if (\n      own?.some((entry) =>\n",
+      "replacement": "    if (\n      false &&\n      own?.some((entry) =>\n",
+      "test": {
+        "files": ["test/postgres/logic-block-quantity-entry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-quantity-entry.test.ts",
+          "name": "a calculation that sets a line quantity: the base follows it on create and edit, and a header re-derivation stores the new chain",
+          "expected": "the base quantity did not follow the quantity a calculation set"
+        }
+      ]
     }
   ]
 }
