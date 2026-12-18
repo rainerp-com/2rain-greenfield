@@ -30,6 +30,12 @@ import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composi
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
 import { createPilotApplication } from '../../apps/api/src/pilot-composition-root.js';
 import {
+  runApprovedActivations,
+  runStaffWorkerPass,
+  type ActivationWorker,
+} from '../../apps/api/src/staff-decisions.js';
+import { openStaffPublisher } from '../../apps/api/src/staff-publisher.js';
+import {
   bootstrapStaff,
   StaffIdentity,
 } from '../../apps/api/src/staff-identity.js';
@@ -140,6 +146,18 @@ export interface BrowserStaffFixture {
       author: string,
     ) => ReturnType<typeof approveSubmittedField>;
     activate: PostgresCustomizationService['activate'];
+    /**
+     * One pass of the deployed staff worker (`staff worker`): pending
+     * decisions, then activations through the publishing service opened as
+     * production opens it. It takes no attempt, patch or preparation from the
+     * test. `realm` runs the activation tick alone for another realm;
+     * `failures` and `retryLimit` stand for a separate worker's lifetime.
+     */
+    activations: (options?: {
+      realm?: Pick<StaffRealm, 'tenantId' | 'environmentId'>;
+      failures?: ActivationWorker['failures'];
+      retryLimit?: number;
+    }) => ReturnType<typeof runApprovedActivations>;
     /** Test the existing storage worker on a separate materializer login. */
     materializeAttempt: (
       attempt: string,
@@ -411,7 +429,38 @@ export async function withStaffBrowser<T>(
             max: 2,
           });
           cleanup.push(() => approvals.end());
+          // The staff worker's publishing service, opened as `staff worker`
+          // opens it: installer-owned, swap on the verifier login, storage on
+          // the checked materializer login.
+          const published = await openStaffPublisher(
+            db('postgres'),
+            r,
+            verifier,
+            {
+              authored,
+              compiled,
+              acknowledgement: readUnboundPermissionAcknowledgementFor(
+                authoredPath,
+                authored.package.packageId,
+              ),
+            },
+          );
+          cleanup.push(() => published.close());
+          const failures: ActivationWorker['failures'] = new Map();
           review = {
+            activations: async (options) => {
+              const worker = {
+                verifier,
+                publisher: published.publisher,
+                failures: options?.failures ?? failures,
+                ...(options?.retryLimit
+                  ? { retryLimit: options.retryLimit }
+                  : {}),
+              };
+              return options?.realm
+                ? runApprovedActivations(worker, options.realm)
+                : (await runStaffWorkerPass(worker, r)).activations;
+            },
             onClose: (close) => {
               cleanup.push(close);
             },

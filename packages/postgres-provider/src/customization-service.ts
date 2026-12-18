@@ -3173,6 +3173,45 @@ export class PostgresCustomizationService {
    * and verification. A running server serves it from its next request.
    */
   async activate(patchId: string): Promise<ActivationOutcome> {
+    return this.#activate(patchId, null);
+  }
+
+  /**
+   * OWNER-ACTIVATION-1: the activation worker's entry. It resolves the change
+   * an independently approved staff attempt reviewed and runs `activate` for
+   * it with the approval pinned to that attempt, so every go-live check above
+   * runs and a different or newer approval of the same change refuses.
+   */
+  async activateApprovedAttempt(
+    activationAttemptId: string,
+  ): Promise<ActivationOutcome> {
+    const context = await this.#context();
+    const found = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) =>
+        client.query<{ patch: MintedUuid }>(
+          `SELECT coalesce(prep.staff_review_patch_id, a.customization_upgrade_id) AS patch
+             FROM platform.release_approvals a
+             JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
+            WHERE tenant_id = $1 AND environment_id = $2
+              AND a.activation_attempt_id = $3::uuid AND a.staff_proof_id IS NOT NULL`,
+          [context.tenantId, context.environmentId, activationAttemptId],
+        ),
+    );
+    const patch = found.rows[0]?.patch;
+    if (!patch)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_NOT_APPROVED',
+        'this attempt has no staff-approved change',
+      );
+    return this.#activate(patch, activationAttemptId as MintedUuid);
+  }
+
+  async #activate(
+    patchId: string,
+    pinnedAttemptId: MintedUuid | null,
+  ): Promise<ActivationOutcome> {
     return this.#locked(async (admin, context, active) => {
       const upgrade = (await this.#upgrades(context)).find(
         (entry) => entry.upgradeId === patchId,
@@ -3220,6 +3259,7 @@ export class PostgresCustomizationService {
               AND a.expected_fence = $6
               AND a.customization_upgrade_id IS NOT DISTINCT FROM $7::uuid
               AND (prep.staff_review_patch_id IS NULL OR prep.staff_review_patch_id = $8::uuid)
+              AND ($9::uuid IS NULL OR a.activation_attempt_id = $9::uuid)
               AND NOT a.customization_reconciliation_required
               AND a.expires_at > clock_timestamp()
             ORDER BY a.decided_at DESC
@@ -3233,6 +3273,7 @@ export class PostgresCustomizationService {
               active.pointer.fence,
               upgrade?.upgradeId ?? null,
               patchId,
+              pinnedAttemptId,
             ],
           ),
       );
