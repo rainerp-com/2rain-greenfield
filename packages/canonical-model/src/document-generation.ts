@@ -17,7 +17,7 @@ import { canonicalize } from './canonicalize.js';
 import { TAX_CODE_PATTERN } from './document-tax.js';
 import { bindOpenItems, isOpenItemIssue } from './open-item.js';
 import { derivedOperandIds } from './line-totals.js';
-import type { DerivedTerm, NumberTerm } from './line-totals-schema.js';
+import type { DerivedTerm } from './line-totals-schema.js';
 
 /**
  * X5-DOCGEN slice 1, Raise (docs/design-notes/X5-DOCGEN.md §2.1, §3 "Record

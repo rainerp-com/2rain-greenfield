@@ -2817,7 +2817,8 @@ function documentGenerationSentence(
       `“${generation.label}” on a draft ${document}${gate}: ${and(kinds)}. ` +
       `The period runs from the invoice's ${named(target.periodFromFieldId)} to its ${named(target.periodToFieldId)}, both days included. ` +
       'A record is billed once across every invoice; voiding its invoice frees it to be collected again. A record that changes after it was collected keeps the invoice from issuing until the next press replaces its line. A zero amount is skipped and named; a negative amount is refused. ' +
-      'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice. A person confirms each press, also when the assistant proposes it.'
+      'A plain-number price is billed in the record’s currency; amounts are rounded to the cent. ' +
+      'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice; the press reads the chosen record types, the records their prices link to and the rate tables they look up for that person, without checking that person’s own read on them, and names a record it cannot bill. A person confirms each press, also when the assistant proposes it.'
     );
   }
   if (target.kind === 'bill') {
