@@ -14,6 +14,9 @@ import { describeDrafterKind } from '../../packages/customization/src/ai-draft-k
 import { postingRuleId } from '../../packages/customization/src/open-item-posting.js';
 import { patchFromForm } from '../../apps/web/src/customize-screen.js';
 import {
+  CREDIT,
+  CREDIT_ACCOUNT,
+  CREDIT_CREDITS_INVOICE,
   ISSUE_NOTE,
   NOTE,
   NOTE_RECOGNITION_PERIODS,
@@ -39,17 +42,24 @@ test('a schedule earns by days (ADR-0093 §4) and ends exactly at the line', () 
     ).map((p) => p.amount);
   // 90 days: earned through 31 January floor(10000 x 31 / 90) = 3444,
   // through 28 February floor(10000 x 59 / 90) = 6555, then all of it.
-  assert.deepEqual(
-    shares(10000n, '2026-01-01', '2026-03-31'),
-    [3444n, 3111n, 3445n],
-  );
+  assert.deepEqual(shares(10000n, '2026-01-01', '2026-03-31'), [
+    3444n,
+    3111n,
+    3445n,
+  ]);
   // 55 days from 10 January: floor(220/55)=4, floor(500/55)=9, then 10.
   assert.deepEqual(shares(10n, '2026-01-10', '2026-03-05'), [4n, 5n, 1n]);
   // A share is never negative, even for one minor unit over many months.
-  assert.deepEqual(
-    shares(1n, '2026-01-01', '2026-08-31'),
-    [0n, 0n, 0n, 0n, 0n, 0n, 0n, 1n],
-  );
+  assert.deepEqual(shares(1n, '2026-01-01', '2026-08-31'), [
+    0n,
+    0n,
+    0n,
+    0n,
+    0n,
+    0n,
+    0n,
+    1n,
+  ]);
   for (const [amount, start, end] of [
     [0n, '2026-01-01', '2026-05-01'],
     [1n, '2026-01-15', '2035-12-31'],
@@ -63,8 +73,16 @@ test('a schedule earns by days (ADR-0093 §4) and ends exactly at the line', () 
     );
     assert.ok(rows.every((row) => row.amount >= 0n));
     // Every running total is the ADR's floor at that month's end.
-    const first = Date.UTC(+start.slice(0, 4), +start.slice(5, 7) - 1, +start.slice(8));
-    const last = Date.UTC(+end.slice(0, 4), +end.slice(5, 7) - 1, +end.slice(8));
+    const first = Date.UTC(
+      +start.slice(0, 4),
+      +start.slice(5, 7) - 1,
+      +start.slice(8),
+    );
+    const last = Date.UTC(
+      +end.slice(0, 4),
+      +end.slice(5, 7) - 1,
+      +end.slice(8),
+    );
     const total = BigInt((last - first) / 86_400_000);
     let running = 0n;
     for (const row of rows.slice(0, -1)) {
@@ -86,7 +104,10 @@ test('periods are calendar months, booked at month end or on a later issue day',
   assert.equal(recognitionEnd('2026-01-31', { periods: 1 }), '2026-02-28');
   assert.equal(recognitionEnd('2024-01-31', { periods: 1 }), '2024-02-29');
   assert.equal(recognitionEnd('2026-01-15', { periods: 12 }), '2027-01-15');
-  assert.equal(recognitionEnd('2026-12-31', { until: '2026-12-31' }), '2027-01-01');
+  assert.equal(
+    recognitionEnd('2026-12-31', { until: '2026-12-31' }),
+    '2027-01-01',
+  );
   const rows = recognitionSchedule(
     300n,
     '2024-01-20',
@@ -273,5 +294,93 @@ test('the builder and the drafter share one choice, and old rule IDs are unchang
   assert.equal(
     targets.find((t) => t.entityId === RECEIPT)?.recognizable,
     undefined,
+  );
+});
+
+test('a credit note names its deferred invoice through Customize, the drafter and the compiler', () => {
+  const declared = openItemAuthored({ posting: true, recognition: 'endDate' });
+  // The fixture's credit note rule declares the link; the compiler binds it.
+  const bound = bindOpenItems(normalizeApplicationPackage(declared.authored));
+  assert.equal(bound.status, 'bound', JSON.stringify(bound));
+  const mutate = (change: (counterRole: Authored) => void) => {
+    const authored = structuredClone(declared.authored);
+    change(
+      authored.openItemPostings.find(
+        (r: Authored) => r.openItemEntityId === CREDIT,
+      ).counterRole,
+    );
+    return bindOpenItems(normalizeApplicationPackage(authored)).status;
+  };
+  assert.equal(
+    mutate((r) => {
+      r.recognition.creditsRelationId = CREDIT_ACCOUNT;
+    }),
+    'refused',
+    'a credit note named a customer as its deferred invoice',
+  );
+  // Customize: a credit type without a rule yet offers the link only once
+  // the invoice type recognizes lines over time.
+  const draft = structuredClone(declared.authored);
+  draft.openItemPostings = draft.openItemPostings.filter(
+    (r: Authored) => r.openItemEntityId !== CREDIT,
+  );
+  const targets = customization.customizationTargets(draft as never);
+  const target = targets.postingTargets?.find((t) => t.entityId === CREDIT);
+  assert.deepEqual(
+    target?.creditLinks?.map((l) => l.relationId),
+    [CREDIT_CREDITS_INVOICE],
+  );
+  assert.match(
+    customization.draftingSystemPrompt(targets),
+    /credit links: .*credit_note_credits_invoice/u,
+  );
+  const credit = {
+    kind: 'declareOpenItemPosting',
+    entity: CREDIT,
+    defaultRoleId: role('revenue'),
+    allowedRoleIds: [role('revenue')],
+    lineChoosesAccount: false,
+    creditsInvoiceRelationId: CREDIT_CREDITS_INVOICE,
+  };
+  const applied = apply(draft, credit);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  const rule = (
+    applied as { authored: Authored }
+  ).authored.openItemPostings.find(
+    (r: Authored) => r.openItemEntityId === CREDIT,
+  );
+  assert.deepEqual(rule.counterRole.recognition, {
+    creditsRelationId: CREDIT_CREDITS_INVOICE,
+  });
+  assert.notEqual(
+    rule.id,
+    postingRuleId({ ...credit, creditsInvoiceRelationId: undefined }),
+  );
+  assert.equal(
+    apply(draft, { ...credit, creditsInvoiceRelationId: CREDIT_ACCOUNT })
+      .status,
+    'refused',
+    'Customize accepted a link that names no deferred invoice',
+  );
+  assert.equal(
+    apply(draft, {
+      ...credit,
+      entity: NOTE,
+      creditsInvoiceRelationId: CREDIT_CREDITS_INVOICE,
+    }).status,
+    'refused',
+  );
+  assert.deepEqual(
+    patchFromForm({
+      kind: 'declareOpenItemPosting',
+      entity: CREDIT,
+      defaultRoleId: role('revenue'),
+      creditsInvoiceRelationId: CREDIT_CREDITS_INVOICE,
+    }),
+    credit,
+  );
+  assert.match(
+    describeDrafterKind('declareOpenItemPosting'),
+    /creditsInvoiceRelationId/u,
   );
 });

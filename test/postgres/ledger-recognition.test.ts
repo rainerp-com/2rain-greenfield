@@ -109,14 +109,6 @@ test(
                 [...scope],
               )
             ).rows[0]!;
-          const policyVersion = async () =>
-            (
-              await pool.query<{ version: string }>(
-                `SELECT 'northstar.current-policy/' || coalesce((SELECT policy_version::text
-                 FROM platform.current_policy_epochs WHERE (tenant_id, environment_id) = ($1,$2)), '0') AS version`,
-                [...scope],
-              )
-            ).rows[0]!.version;
           const master = (
             await pool.query<{ tableName: string; column: string }>(
               `SELECT v->>'physicalTableName' AS "tableName", v#>>'{optimisticRevision,column}' AS column
@@ -385,7 +377,8 @@ test(
            * ledger executor, committed: 'admitted' or the refusal text.
            */
           const operate = async (
-            local: 'bookkeeping_recognition_run' | 'bookkeeping_recognition_reverse',
+            local:
+              'bookkeeping_recognition_run' | 'bookkeeping_recognition_reverse',
             owner: string,
             args: Record<string, string | null>,
             actor: 'manager' | 'buyer' = 'manager',
@@ -409,11 +402,15 @@ test(
               );
           const run = async (owner: string, day: string) => {
             const reviewed = await review(owner, day);
-            const outcome = await operate('bookkeeping_recognition_run', owner, {
-              date: day,
-              currency: 'CAD',
-              digest: reviewed.digest,
-            });
+            const outcome = await operate(
+              'bookkeeping_recognition_run',
+              owner,
+              {
+                date: day,
+                currency: 'CAD',
+                digest: reviewed.digest,
+              },
+            );
             return {
               reviewed,
               outcome,
@@ -595,7 +592,11 @@ test(
                RETURNING g.role_id`,
               [...scope, RECOGNIZE[0]],
             );
-            assert.equal(revoked.rowCount, 1, 'the buyer holds recognition_run');
+            assert.equal(
+              revoked.rowCount,
+              1,
+              'the buyer holds recognition_run',
+            );
             try {
               return await work();
             } finally {
@@ -932,10 +933,7 @@ test(
               );
               const january = await run(owner, '2026-01-31');
               assert.equal(january.outcome, 'admitted');
-              assert.equal(
-                await closeThrough(owner, '2026-01-31'),
-                'admitted',
-              );
+              assert.equal(await closeThrough(owner, '2026-01-31'), 'admitted');
               // January is closed: the reversal is dated the business day.
               const reversed = await reverse(owner, january.run);
               assert.equal(reversed.outcome, 'admitted');
@@ -1258,7 +1256,9 @@ test(
               const day = await today(owner);
               const start = day.slice(0, 8) + '01';
               const next = recognitionEnd(start, { periods: 3 });
-              const until = new Date(Date.parse(next + 'T00:00:00Z') - 86_400_000)
+              const until = new Date(
+                Date.parse(next + 'T00:00:00Z') - 86_400_000,
+              )
                 .toISOString()
                 .slice(0, 10);
               const doc = await invoice(owner, day, [
@@ -1274,14 +1274,21 @@ test(
                 ['reduce', 'reduce', 'reduce'],
               );
               assert.equal(
-                booked.reviewed.rows.reduce((sum, r) => sum + Number(r.amount), 0),
+                booked.reviewed.rows.reduce(
+                  (sum, r) => sum + Number(r.amount),
+                  0,
+                ),
                 3000,
               );
               await ok(credit.void());
               const restored = await run(owner, day);
               assert.equal(restored.outcome, 'admitted');
               const byRow = (
-                rows: readonly { kind: string; scheduleId: string; amount: string }[],
+                rows: readonly {
+                  kind: string;
+                  scheduleId: string;
+                  amount: string;
+                }[],
                 kind: string,
               ) =>
                 rows
@@ -1292,7 +1299,9 @@ test(
                 byRow(booked.reviewed.rows, 'restore'),
                 'a voided credit note kept reducing the invoice',
               );
-              assert.ok(restored.reviewed.rows.every((r) => r.kind === 'restore'));
+              assert.ok(
+                restored.reviewed.rows.every((r) => r.kind === 'restore'),
+              );
               const after = await balances(owner);
               assert.deepEqual(
                 [after[DEFERRED], after[REVENUE] ?? '0'],
@@ -1436,40 +1445,37 @@ test(
             },
           );
 
-          await t.test(
-            'a run stays inside its company',
-            async () => {
-              const first = await company();
-              const second = await company();
-              for (const owner of [first, second]) {
-                const doc = await invoice(owner, '2026-01-15', [
-                  {
-                    amount: '30',
-                    role: REVENUE,
-                    from: '2026-01-01',
-                    until: '2026-01-31',
-                  },
-                ]);
-                await ok(doc.issue('30'));
-              }
-              const done = await run(first, '2026-01-31');
-              assert.equal(
-                done.outcome,
-                'admitted',
-                'a run of one company read another company’s periods',
-              );
-              assert.equal(done.reviewed.rows.length, 1);
-              assert.deepEqual(
-                [(await balances(first))[REVENUE], (await balances(second))[REVENUE]],
-                ['3000', undefined],
-                'a run of one company recognized another company’s revenue',
-              );
-              assert.equal(
-                (await run(second, '2026-01-31')).outcome,
-                'admitted',
-              );
-            },
-          );
+          await t.test('a run stays inside its company', async () => {
+            const first = await company();
+            const second = await company();
+            for (const owner of [first, second]) {
+              const doc = await invoice(owner, '2026-01-15', [
+                {
+                  amount: '30',
+                  role: REVENUE,
+                  from: '2026-01-01',
+                  until: '2026-01-31',
+                },
+              ]);
+              await ok(doc.issue('30'));
+            }
+            const done = await run(first, '2026-01-31');
+            assert.equal(
+              done.outcome,
+              'admitted',
+              'a run of one company read another company’s periods',
+            );
+            assert.equal(done.reviewed.rows.length, 1);
+            assert.deepEqual(
+              [
+                (await balances(first))[REVENUE],
+                (await balances(second))[REVENUE],
+              ],
+              ['3000', undefined],
+              'a run of one company recognized another company’s revenue',
+            );
+            assert.equal((await run(second, '2026-01-31')).outcome, 'admitted');
+          });
 
           await t.test(
             'a schedule whose months do not sum to their line is refused at commit',
@@ -1693,6 +1699,7 @@ test(
                   ),
                 ),
                 /recognition\.lineNegative/u,
+                'a negative dated line was not refused by name',
               );
               for (const [wrong, allowed] of [
                 [role('cash'), [role('cash')]],

@@ -128,7 +128,8 @@ export function recognitionSchedule(
   const first = dayNumber(start);
   const total = BigInt(dayNumber(end) - first);
   const earned = (day: number) =>
-    (amount * BigInt(Math.max(0, Math.min(day, first + Number(total)) - first))) /
+    (amount *
+      BigInt(Math.max(0, Math.min(day, first + Number(total)) - first))) /
     total;
   const { y, m } = civil(start);
   const rows: RecognitionPeriod[] = [];

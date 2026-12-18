@@ -188,8 +188,7 @@ export function creditInvoiceLinks(
       (r) => r.openItemEntityId === target,
     );
     const declared = (rule?.counterRole as Json | undefined)?.recognition as
-      | Json
-      | undefined;
+      Json | undefined;
     return (
       invoice?.direction === 'receivable' &&
       invoice.side === 'debit' &&
@@ -201,12 +200,19 @@ export function creditInvoiceLinks(
     .filter(
       (r) =>
         (r.sourceEntity as Json | undefined)?.targetId === entity &&
-        r.lifecycle === 'active' &&
+        r.lifecycle !== 'retired' &&
         r.cardinality === 'manyToOne' &&
         recognizing((r.targetEntity as Json | undefined)?.targetId),
     )
     .map((r) => ({
       relationId: String(r.relationId),
-      label: String(r.label ?? r.relationId),
+      label:
+        typeof r.label === 'string'
+          ? r.label
+          : String(r.relationId)
+              .split(':relation.')
+              .at(-1)!
+              .replace(/^custom_/u, '')
+              .replaceAll('_', ' '),
     }));
 }

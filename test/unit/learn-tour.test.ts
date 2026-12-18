@@ -201,7 +201,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" form="${form}">': 1,
   },
   'apps/web/src/surface-composition.ts': {
-    anchored: 2,
+    // DEFERRED-REVENUE-1: the review door of a reviewed Task.
+    anchored: 3,
     '<button type="button" data-task-open>': 1,
     '<button type="button" class="secondary-action" data-task-close hidden ar': 1,
     '<button name="taskStage" value="requestApproval">': 1,
@@ -299,7 +300,12 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
     (sum, counts) => sum + (counts.anchored ?? 0),
     0,
   );
-  assert.equal(anchored, 6, 'the six anchored renderer sites the record names');
+  // DEFERRED-REVENUE-1 adds the seventh: the review door of a reviewed Task.
+  assert.equal(
+    anchored,
+    7,
+    'the seven anchored renderer sites the records name',
+  );
   const registry = readFileSync(
     resolve('apps/web/src/component-registry.ts'),
     'utf8',
@@ -398,5 +404,6 @@ test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those 
       name,
     );
   }
-  assert.deepEqual([unreached.length, guide.document.tasks.length], [54, 176]);
+  // DEFERRED-REVENUE-1: Recognize revenue and Reverse last recognition.
+  assert.deepEqual([unreached.length, guide.document.tasks.length], [56, 178]);
 });

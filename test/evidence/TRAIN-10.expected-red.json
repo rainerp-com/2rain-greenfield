@@ -75,7 +75,7 @@
     {
       "name": "delegated-ledger-grant-identity",
       "claim": "The human on the approval matches the issuance supplying the engine permission at consumption.",
-      "file": "db/migrations/0157_ledger_delegation.sql",
+      "file": "db/migrations/0184_ledger_recognition.sql",
       "original": "IF NOT platform.ai_employee_may_act(NEW.consuming_issuance_id, NEW.human_id, (NEW.input->>'recordId')::uuid)",
       "replacement": "IF false",
       "test": {

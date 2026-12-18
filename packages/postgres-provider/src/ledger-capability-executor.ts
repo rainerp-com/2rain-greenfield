@@ -285,10 +285,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
   async prepareIssueReview(
     request: IssueReviewRequest,
   ): Promise<OperationReview> {
-    if (
-      this.action === RECOGNITION_RUN ||
-      this.action === RECOGNITION_REVERSE
-    )
+    if (this.action === RECOGNITION_RUN || this.action === RECOGNITION_REVERSE)
       return this.#recognitionReview(request);
     if (
       !declaresJournalCostObject(request.definition) ||
