@@ -23,6 +23,15 @@ import type {
 } from './capability-operation-executor-factory.js';
 import type { CurrentPolicyPermissionBinding } from './current-policy.js';
 import { withTrustedRequestTransaction } from './request-context.js';
+import type { PoolClient } from 'pg';
+import { authorisedStockBooksSource } from './published-stock-books-choices.js';
+import {
+  parseConfirmedAccount,
+  reviewStockSetupChoice,
+  STOCK_SETUP_SLOTS,
+  type ConfirmedAccount,
+  type StockSetupSlot,
+} from './stock-setup-review.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
 /**
@@ -45,6 +54,9 @@ export const LEDGER_BOOKS_CLOSE_CAPABILITY =
   'northstar.ledger:capability.ledger_books_close';
 export const LEDGER_BOOKS_REOPEN_CAPABILITY =
   'northstar.ledger:capability.ledger_books_reopen';
+/** Choose the stock accounts and enable a stock action (STOCK-ACCOUNT-SETUP-1). */
+export const LEDGER_STOCK_SETUP_CAPABILITY =
+  'northstar.ledger:capability.ledger_stock_setup';
 /** The post of a staged document (DOCUMENT-POSTING slice 1). */
 export const LEDGER_GENERAL_LEDGER_CAPABILITY =
   'northstar.ledger:capability.general_ledger';
@@ -78,6 +90,17 @@ export const LEDGER_BOOKS_REOPEN_GRANT = Object.freeze({
   resourceId: 'northstar.ledger:capability.books',
 } as const satisfies CurrentPolicyPermissionBinding);
 
+/**
+ * stock_setup: choose the company's inventory, clearing and cost-of-sales
+ * accounts (write-once) and enable each released stock action. Its own
+ * permission, never books_configure (STOCK-ACCOUNT-SETUP-1, 0184).
+ */
+export const LEDGER_STOCK_SETUP_GRANT = Object.freeze({
+  action: 'setupStock',
+  permissionId: 'northstar.ledger:permission.stock_setup',
+  resourceId: 'northstar.ledger:capability.books',
+} as const satisfies CurrentPolicyPermissionBinding);
+
 export const LEDGER_JOURNAL_READ_GRANT = Object.freeze({
   action: 'read',
   permissionId: 'northstar.ledger:permission.journal_read',
@@ -104,6 +127,14 @@ interface LedgerAction {
    * document whose stored company the ledger reads (the post).
    */
   readonly target: 'company' | 'document';
+  /** A role must name this operation's permission itself. */
+  readonly explicitRoleOnly?: boolean;
+  /** Checked inside the write transaction, before the apply. */
+  readonly review?: (
+    client: PoolClient,
+    request: Execution,
+    company: string,
+  ) => Promise<void>;
 }
 
 const BOOKS_START: LedgerAction = Object.freeze({
@@ -177,6 +208,61 @@ const BOOKS_REOPEN: LedgerAction = Object.freeze({
   argumentKeys: Object.freeze(['date', 'expectedPrior', 'reason']),
   engineGrants: Object.freeze([LEDGER_BOOKS_REOPEN_GRANT]),
   target: 'company',
+});
+
+/**
+ * BUILDER-STOCK-SELECTION-1's read-only review, run again in the write
+ * transaction through the authorised read (0184), over exactly the accounts
+ * the person confirmed (id, code and name; `stock-setup-review.ts`). Every
+ * account named is reviewed, and a slot the action does not use refuses its
+ * account. Values are taken as sent: the review step normalised them and the
+ * apply refuses any that are not. Nothing here defaults an account.
+ */
+async function reviewStockSetup(
+  client: PoolClient,
+  request: Execution,
+  company: string,
+): Promise<void> {
+  const args = object(request.input) ? request.input.arguments : undefined;
+  if (!object(args) || typeof args.operationId !== 'string') return refused();
+  const accounts: Partial<Record<StockSetupSlot, ConfirmedAccount>> = {};
+  for (const { slot, argument } of STOCK_SETUP_SLOTS) {
+    const token = args[argument];
+    if (token === undefined || token === null || token === '') continue;
+    const account = parseConfirmedAccount(token);
+    if (!account) return refused('stockSetup.notConfirmed');
+    accounts[slot] = account;
+  }
+  const companyId = company.toLowerCase();
+  const releaseId = request.view.release.releaseId.toLowerCase();
+  const review = await reviewStockSetupChoice(
+    client,
+    authorisedStockBooksSource(
+      client,
+      request.view.pointer.fence,
+      companyId,
+      releaseId,
+    ),
+    { companyId, releaseId, operationId: args.operationId, accounts },
+  );
+  if (review.kind === 'refused') return refused(review.message);
+}
+
+const STOCK_SETUP: LedgerAction = Object.freeze({
+  capabilityId: LEDGER_STOCK_SETUP_CAPABILITY,
+  apply: 'platform.ledger_apply_stock_setup',
+  argumentKeys: Object.freeze([
+    'operationId',
+    'inventoryAccount',
+    'clearingAccount',
+    'costOfSalesAccount',
+    'permanent',
+  ]),
+  engineGrants: Object.freeze([LEDGER_STOCK_SETUP_GRANT]),
+  // A permanent choice: a role must include the permission by name.
+  explicitRoleOnly: true,
+  target: 'company',
+  review: reviewStockSetup,
 });
 
 /**
@@ -446,6 +532,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         fence: request.view.pointer.fence,
       },
       async (client) => {
+        await this.action.review?.(client, request, company);
         const applied = appliedFacts(
           (
             await client.query<{ result: unknown }>(
@@ -602,6 +689,7 @@ const ledgerFactory = (
   Object.freeze({
     capabilityId: action.capabilityId,
     engineGrants: action.engineGrants,
+    ...(action.explicitRoleOnly ? { explicitRoleOnly: true } : {}),
     singleUseConfirmation: true,
     verificationRefusal: {
       code: 'SEMANTIC_OPERATION_INPUT_INVALID',
@@ -619,5 +707,6 @@ export const LEDGER_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOp
     ledgerFactory(CHART_SETUP),
     ledgerFactory(BOOKS_CLOSE),
     ledgerFactory(BOOKS_REOPEN),
+    ledgerFactory(STOCK_SETUP),
     ledgerFactory(DOCUMENT_POST),
   ]);

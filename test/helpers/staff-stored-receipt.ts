@@ -10,6 +10,7 @@ import {
   checkStockChoices,
   prepareStockAccounts,
 } from './staff-stock-choices.js';
+import { staffStockSetup } from './staff-stock-setup.js';
 
 const ns = 'northstar.app:';
 const source = 'custom_source_requests';
@@ -50,17 +51,11 @@ export async function storePostedReceipt(
     f.pool,
     { t: f.realm.tenantId, e: f.realm.environmentId },
     selected,
+    !!owner,
   );
-  // After the privileged enrolment, the same slots are fixed on them.
-  if (owned)
-    await checkStockChoices(
-      f.pool,
-      f.realm,
-      f.company,
-      [operationId],
-      owned,
-      'assigned',
-    );
+  // The owner, not a database operator, chooses the accounts and enables
+  // the receipt (STOCK-ACCOUNT-SETUP-1).
+  const setup = owner ? await staffStockSetup(f, handle, owner) : undefined;
   const { create, invoke } = await staffStockCommands(f, handle);
   const order = await create(
     source,
@@ -125,7 +120,23 @@ export async function storePostedReceipt(
     expectedRevision: 1,
   });
 
-  await books.enable(operationId);
+  if (setup && owned) {
+    // The owner's second inventory account (1210) and the clearing account.
+    await setup({
+      operation: operationId,
+      inventory: '1210',
+      clearing: '2100',
+    });
+    // After the owner's setup, the same slots are fixed on them.
+    await checkStockChoices(
+      f.pool,
+      f.realm,
+      f.company,
+      [operationId],
+      owned,
+      'assigned',
+    );
+  } else await books.enable(operationId);
   const {
     entry,
     operationGateway,

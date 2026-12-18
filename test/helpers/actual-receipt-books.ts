@@ -15,6 +15,10 @@ export async function actualReceiptBooks(
   pool: Pool,
   scope: { t: string; e: string },
   selected?: { asset: string; clearing: string },
+  // STOCK-ACCOUNT-SETUP-1: the signed-in holder of the stock setup
+  // permission chooses the accounts and enables the route through the
+  // released company task, so the fixture neither enrols nor enables.
+  ownerSetup = false,
 ) {
   const keys = [scope.t, scope.e, COMPANY];
   const { asset, clearing } = selected ?? {
@@ -65,12 +69,12 @@ export async function actualReceiptBooks(
       await addAccount(db, asset, '1200', 'inventory_asset');
       await addAccount(db, clearing, '2100', 'accrued_liability');
     }
-    // Designating the accounts still requires the database setup operator.
-    await db.query('SELECT north_star_internal.stock_enrol_company($1,$2,$3)', [
-      COMPANY,
-      asset,
-      clearing,
-    ]);
+    // Without the owner's setup, the fixture stays the database operator.
+    if (!ownerSetup)
+      await db.query(
+        'SELECT north_star_internal.stock_enrol_company($1,$2,$3)',
+        [COMPANY, asset, clearing],
+      );
   });
   const enable = (op: string) =>
     scoped(async (db) => {

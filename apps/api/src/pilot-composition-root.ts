@@ -2,6 +2,7 @@ import type { PostgresCustomizationService } from '@north-star/postgres-provider
 import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
 import { staffFieldPreview } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
+import { stockSetupTaskInputReview } from '../../../packages/postgres-provider/src/stock-setup-review.js';
 import pg from 'pg';
 import { stagedScannerClient } from './staged-scanner-client.js';
 import { hostedCardGateway } from '../../../packages/postgres-provider/src/hosted-card-gateway.js';
@@ -182,6 +183,8 @@ export async function createPilotApplication(options: {
         operationMediation,
         recordTemplates,
         recordApprovals,
+        // STOCK-ACCOUNT-SETUP-1: the stock setup Task's review step.
+        taskInputReview: stockSetupTaskInputReview(pool),
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

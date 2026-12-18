@@ -84,6 +84,13 @@ export interface PostgresCapabilityOperationExecutorFactory {
    * refuses; without the operation permission the gateway refuses.
    */
   readonly engineGrants?: readonly CurrentPolicyPermissionBinding[];
+  /**
+   * A role holds the permission of an operation whose effect is this
+   * capability only when it names that permission itself: a role granted
+   * every release binding at once (the local demo's full role) does not
+   * receive it. For a permanent choice that is the owner's.
+   */
+  readonly explicitRoleOnly?: boolean;
   create(
     context: PostgresCapabilityOperationExecutorContext,
   ): RegisteredCapabilityOperationExecutor;

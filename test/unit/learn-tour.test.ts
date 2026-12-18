@@ -205,7 +205,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="button" data-task-open>': 1,
     '<button type="button" class="secondary-action" data-task-close hidden ar': 1,
     '<button name="taskStage" value="requestApproval">': 1,
-    '<button class="secondary-action" name="taskStage" value="edit">': 1,
+    '<button class="secondary-action" name="taskStage" value="edit">': 2,
     '<button name="taskStage" value="confirm">': 1,
     '<button name="taskStage" value="retry">': 2,
     '<button type="submit" class="secondary-action" name="taskStage" value="f': 1,
@@ -398,5 +398,5 @@ test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those 
       name,
     );
   }
-  assert.deepEqual([unreached.length, guide.document.tasks.length], [54, 176]);
+  assert.deepEqual([unreached.length, guide.document.tasks.length], [55, 177]);
 });
