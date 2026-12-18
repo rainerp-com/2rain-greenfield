@@ -14,6 +14,7 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provi
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/inventory-posting-capability-executor.js';
 import { LEDGER_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres-provider/src/ledger-capability-executor.js';
+import { AI_APPROVED_BY_PERSON_ARGUMENT } from '../../packages/postgres-provider/src/ai-employees.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
 import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
@@ -38,6 +39,7 @@ const RECOGNIZE = [
   'northstar.ledger:capability.books',
 ] as const;
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
+const BUYER = { headers: { cookie: 'northstar-demo-actor=buyer' } };
 const role = (name: string) => `northstar.ledger:role.${name}`;
 const DEFERRED = role('deferred_revenue');
 const REVENUE = role('revenue');
@@ -1273,11 +1275,19 @@ test(
               await ok(credit.void());
               const restored = await run(owner, day);
               assert.equal(restored.outcome, 'admitted');
+              const byRow = (
+                rows: readonly { kind: string; scheduleId: string; amount: string }[],
+                kind: string,
+              ) =>
+                rows
+                  .map((r) => [kind, r.scheduleId, r.amount])
+                  .sort((a, b) => a[1]!.localeCompare(b[1]!));
               assert.deepEqual(
-                restored.reviewed.rows.map((r) => [r.kind, r.amount]),
-                booked.reviewed.rows.map((r) => ['restore', r.amount]),
+                byRow(restored.reviewed.rows, 'restore'),
+                byRow(booked.reviewed.rows, 'restore'),
                 'a voided credit note kept reducing the invoice',
               );
+              assert.ok(restored.reviewed.rows.every((r) => r.kind === 'restore'));
               const after = await balances(owner);
               assert.deepEqual(
                 [after[DEFERRED], after[REVENUE] ?? '0'],
@@ -1330,6 +1340,94 @@ test(
                 ['0', '6500'],
                 'the credit note was not spread exactly',
               );
+            },
+          );
+
+          await t.test(
+            'an AI employee’s run is pinned to the issuance that consumed its approval',
+            async () => {
+              const owner = await company();
+              const doc = await invoice(owner, '2026-01-15', [
+                {
+                  amount: '30',
+                  role: REVENUE,
+                  from: '2026-01-01',
+                  until: '2026-01-31',
+                },
+              ]);
+              await ok(doc.issue('30'));
+              const ai = app.aiEmployees;
+              const agent = await ai.create(MANAGER, 'Rae');
+              await ai.assignRole(MANAGER, agent, 'local-demo-manager', null);
+              const employee = await ai.open(BUYER, agent, owner);
+              const other = await ai.open(MANAGER, agent, owner);
+              try {
+                // The employee reviews the proposed run as the page does and
+                // confirms the reviewed input.
+                const delegated = () =>
+                  employee.entry.run(
+                    {
+                      ...BUYER,
+                      arguments: { [AI_APPROVED_BY_PERSON_ARGUMENT]: true },
+                    },
+                    async (view) => {
+                      const { review: reviewed, grant } =
+                        await app.operationGateway.prepareIssueConfirmation(
+                          view,
+                          RUN,
+                          owner,
+                          owner,
+                        );
+                      return app.operationGateway.invoke(
+                        view,
+                        {
+                          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                          operationId: RUN,
+                          input: reviewed.input,
+                          idempotencyKey: randomUUID(),
+                          confirmationGrant: grant,
+                        },
+                        app.operationMediation.issueInvocation(view, 'AGENT'),
+                      );
+                    },
+                  );
+                // Lend the manager's session at consumption, below the gateway.
+                await pool.query(`
+                  CREATE FUNCTION platform.test_change_issuance() RETURNS trigger LANGUAGE plpgsql AS $$
+                  BEGIN
+                    PERFORM set_config('north_star.ai_issuance_id', TG_ARGV[0], true);
+                    RETURN NEW;
+                  END $$;
+                  CREATE TRIGGER aaa_change_issuance BEFORE UPDATE ON platform.ledger_approval_grants
+                    FOR EACH ROW EXECUTE FUNCTION platform.test_change_issuance('${other.issuanceId}');
+                `);
+                try {
+                  await assert.rejects(
+                    delegated(),
+                    { message: 'ledger.approvalDelegation' },
+                    'a delegated recognition run accepted another issuance',
+                  );
+                } finally {
+                  await pool.query(`DROP TRIGGER aaa_change_issuance ON platform.ledger_approval_grants;
+                    DROP FUNCTION platform.test_change_issuance()`);
+                }
+                assert.equal((await balances(owner))[REVENUE], undefined);
+                const result = await delegated();
+                assert.equal(result.outcome, 'succeeded');
+                const pinned = (
+                  await pool.query<{ issuance: string | null }>(
+                    `SELECT consuming_issuance_id::text AS issuance FROM platform.ledger_approval_grants
+                     WHERE (tenant_id,environment_id,capability_id)=($1,$2,'northstar.ledger:capability.ledger_recognition_run')
+                       AND input->>'recordId' = $3 AND consumed_at IS NOT NULL`,
+                    [...scope, owner],
+                  )
+                ).rows;
+                assert.deepEqual(pinned, [{ issuance: employee.issuanceId }]);
+                assert.equal((await balances(owner))[REVENUE], '3000');
+              } finally {
+                await other.end();
+                await employee.end();
+              }
             },
           );
 
