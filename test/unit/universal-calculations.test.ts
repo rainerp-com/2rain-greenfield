@@ -276,7 +276,7 @@ test('a cycle of formulas is refused by name, never evaluated', () => {
   ]);
   assert.equal(applied.status, 'applied', JSON.stringify(applied));
   const result = bind((applied as { authored: Authored }).authored);
-  assert.equal(result.status, 'refused');
+  assert.equal(result.status, 'refused', 'a cycle of formulas was accepted');
   assert.match(
     (result as { message: string }).message,
     /Derived values cannot read each other in a circle: \S+_(regular|overtime)_hours -> \S+_(regular|overtime)_hours -> \S+_(regular|overtime)_hours\./u,
