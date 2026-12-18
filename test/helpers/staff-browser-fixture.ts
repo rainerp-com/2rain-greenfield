@@ -220,7 +220,7 @@ export async function withStaffBrowser<T>(
           );
           await pool.query(
             'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id) VALUES($1,$2,$3,gen_random_uuid(),$4)',
-            [...seedRole, installer.principalId],
+            [...seedRole, app.identity.principalId],
           );
           const invoke = CURRENT_POLICY_RUNTIME_BINDINGS.find(
             (b) =>

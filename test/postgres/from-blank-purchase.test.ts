@@ -8,6 +8,7 @@ import {
   documentOf,
   issueThroughForm,
   netByRole,
+  ownerRetiresAccount,
   today,
 } from '../helpers/from-blank-journey.js';
 import { publishThroughReview } from '../helpers/staff-customer-credit.js';
@@ -166,7 +167,13 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
         'the bill did not move received-not-billed to the payable',
       );
 
-      // Pay CAD 20 through the payment form, issue it and apply it.
+      // Pay CAD 20 from the one active cash account: the owner retires the
+      // starter chart's second cash account on the company page first.
+      await ownerRetiresAccount(f, session, {
+        code: '1010',
+        kind: 'cash',
+        label: 'Bank',
+      });
       const outgoing = await enterStaffPayment(
         f,
         visit,
