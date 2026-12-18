@@ -22,6 +22,8 @@ Branch `packet/DEV-SPEED-1` from `claude/batch-240` at `3071170a5`. Test helpers
 |---|---|---|---|
 | payables (7 order-entry tests) | 457 s | 122 s | 7/7 pass both |
 | staff-fresh-inflow (3 staff tests) | 596 s | 494 s | 3/3 pass both |
+| 9 files in one process chain (inventory-stock-counts, price-lists, declared-list, locations, document-numbering, catalog-extras, counter-sale, staff-refund-preview, staff-books-start) | 1749 s | 660 s | 41/41 pass both, same counts per file |
+- inventory-stock-counts alone: 802 s -> 146 s. staff-refund-preview was a miss (76 s vs 67 s: the key changed mid-run when the helper was edited, plus the capture).
 - Restored test: install 62-71 s becomes 7-12 s (order entry), ~50 s saved per staff test. In CI the cache is per runner: up to 13 of 31 staff calls and most of the 68 order-entry call sites share a job with an earlier call; lanes keep the cache between runs (`/tmp/north-star-db-snapshots`).
 - Selector over the last 55 non-docs merges: 6 narrowed below half of the PostgreSQL time, mean 51,344 s vs 57,204 s; a helper change selects 18-39 files. Cause: `composed-application-runtime.ts` imports every capability, so most product files reach every PostgreSQL test. 0 of 55 would have fit the quick tier's single sequential job, so it is not wired into `ci-selection.mjs`.
 - Ten slowest files (CI estimates, s): staff-refund-publication 1000, staff-fresh-inflow 975, customer-link-decisions 940, staff-return-refund 900, workflow-condition 759, staff-stock-cycle 720, staff-receipt-payable 720, contract-signatures 700, staff-booked-inflow 675, payables 623. Seven use the two fixtures now snapshotted.
