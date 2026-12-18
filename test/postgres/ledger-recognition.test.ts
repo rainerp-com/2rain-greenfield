@@ -1463,6 +1463,108 @@ test(
           );
 
           await t.test(
+            'a schedule whose months do not sum to their line is refused at commit',
+            async () => {
+              const owner = await company();
+              const doc = await invoice(owner, '2026-01-15', [
+                {
+                  amount: '30',
+                  role: REVENUE,
+                  from: '2026-01-01',
+                  until: '2026-01-31',
+                },
+                {
+                  amount: '60',
+                  role: REVENUE,
+                  from: '2026-01-01',
+                  until: '2026-02-28',
+                },
+              ]);
+              // A faulty schedule writer, below the issue: one unit moves
+              // from the second line's first month to the first line's, so
+              // the deferred credit still equals the rows in total.
+              const [a, b] = doc.lineIds;
+              await pool.query(`
+                CREATE FUNCTION platform.test_shift_schedule() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                  IF NEW.period_index = 1 AND NEW.line_id = '${a}' THEN NEW.amount_minor := NEW.amount_minor + 1; END IF;
+                  IF NEW.period_index = 1 AND NEW.line_id = '${b}' THEN NEW.amount_minor := NEW.amount_minor - 1; END IF;
+                  RETURN NEW;
+                END $$;
+                CREATE TRIGGER aaa_shift_schedule BEFORE INSERT ON platform.ledger_recognition_schedule
+                  FOR EACH ROW EXECUTE FUNCTION platform.test_shift_schedule();
+              `);
+              try {
+                const issued = await doc.issue('90').then(
+                  (r) => r.outcome,
+                  (error: unknown) => (error as Error).message,
+                );
+                assert.match(
+                  issued,
+                  /recognition\.totalMismatch/u,
+                  'a schedule whose months do not sum to the line was stored: admitted',
+                );
+              } finally {
+                await pool.query(`DROP TRIGGER aaa_shift_schedule ON platform.ledger_recognition_schedule;
+                  DROP FUNCTION platform.test_shift_schedule()`);
+              }
+              assert.deepEqual(await schedule(doc.recordId), []);
+            },
+          );
+
+          await t.test(
+            'an issue disposition whose binding cannot be read refuses when it defers revenue',
+            async () => {
+              const owner = await company();
+              const doc = await invoice(owner, '2026-01-15', [
+                {
+                  amount: '30',
+                  role: REVENUE,
+                  from: '2026-01-01',
+                  until: '2026-01-31',
+                },
+              ]);
+              await ok(doc.issue('30'));
+              // A disposition naming the deferred issue entry under a grant
+              // whose operation no release declares.
+              const outcome = await trusted(async (client) => {
+                await client.query('BEGIN');
+                try {
+                  const grant = randomUUID();
+                  await client.query(
+                    `INSERT INTO platform.open_item_approval_grants
+                     SELECT (jsonb_populate_record(g, jsonb_build_object('grant_id', $2::uuid,
+                       'operation_id', 'northstar.app:operation.custom_missing'))).*
+                     FROM platform.open_item_approval_grants g
+                     JOIN platform.open_item_post_dispositions d USING (tenant_id, environment_id, grant_id)
+                     WHERE (d.tenant_id, d.environment_id, d.record_id, d.reason_code) = ($1, $4, $3, 'openItem.issue')`,
+                    [tenant, grant, doc.recordId, environment],
+                  );
+                  await client.query(
+                    `INSERT INTO platform.open_item_post_dispositions (tenant_id, environment_id, company_id, entity_id,
+                       record_id, reason_code, grant_id, entry_id, currency_code)
+                     SELECT d.tenant_id, d.environment_id, d.company_id, d.entity_id, gen_random_uuid(), d.reason_code,
+                       $2, d.entry_id, d.currency_code
+                     FROM platform.open_item_post_dispositions d
+                     WHERE (d.tenant_id, d.environment_id, d.record_id, d.reason_code) = ($1, $4, $3, 'openItem.issue')`,
+                    [tenant, grant, doc.recordId, environment],
+                  );
+                  await client.query('COMMIT');
+                  return 'admitted';
+                } catch (error) {
+                  await client.query('ROLLBACK');
+                  return (error as Error).message;
+                }
+              });
+              assert.match(
+                outcome,
+                /recognition\.bindingUnreadable/u,
+                'an unreadable binding skipped the deferral check: admitted',
+              );
+            },
+          );
+
+          await t.test(
             'the SQL schedule is the TypeScript schedule, and an incomplete or wrong line refuses',
             async () => {
               const cases: [bigint, string, string, string][] = [

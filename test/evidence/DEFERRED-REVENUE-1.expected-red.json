@@ -4,45 +4,39 @@
   "entries": [
     {
       "name": "revrec-recognized-twice",
-      "claim": "A line-period is recognized at most once while it stands: a row's postings are numbered without a gap and alternate +1/-1 from zero. Without the row order, a second run (or any second posting) recognizes a standing period again.",
+      "claim": "A line-period stands recognized at most once in storage, whatever writes the posting: a row's postings are numbered without a gap and alternate +1/-1 from zero. Without the order check a second posting written by any path recognizes a standing period again (a second run alone would still find nothing due, because the due read skips standing rows).",
       "file": "db/migrations/0184_ledger_recognition.sql",
-      "original": "  IF NEW.sequence <> prior + 1 OR NOT ((state = 0 AND NEW.effect = 1) OR (state = 1 AND NEW.effect = -1)) THEN\n",
-      "replacement": "  IF false AND (NEW.sequence <> prior + 1 OR NOT ((state = 0 AND NEW.effect = 1) OR (state = 1 AND NEW.effect = -1))) THEN\n",
+      "original": "  IF state = 1 AND NEW.effect = 1 THEN RAISE EXCEPTION 'recognition.alreadyRecognized: %', NEW.schedule_id; END IF;\n",
+      "replacement": "  IF false AND state = 1 AND NEW.effect = 1 THEN RAISE EXCEPTION 'recognition.alreadyRecognized: %', NEW.schedule_id; END IF;\n",
       "test": {
-        "files": ["test/postgres/ledger-recognition.test.ts"]
+        "files": [
+          "test/postgres/ledger-recognition.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/ledger-recognition.test.ts",
           "name": "a line-period stands recognized at most once in storage",
-          "expected": "a standing line-period was recognized a second time: admitted"
+          "expected": "a standing line-period was recognized a second time"
         }
       ]
     },
     {
       "name": "revrec-total-differs",
-      "claim": "Recognized shares sum exactly to the line: the amount through period k is round_half_even(amount*k/n), so the last period absorbs the remainder. With an equal share per period and no remainder, 100.00 over 3 months recognizes 99.99; the issue plan refuses it and the SQL schedule no longer matches the TypeScript one.",
+      "claim": "Each line's frozen months sum exactly to the line, checked at commit for every issue path. The control removes that comparison itself; a faulty schedule writer that moves one minor unit between two lines (the deferred credit still matching in total) is then stored.",
       "file": "db/migrations/0184_ledger_recognition.sql",
-      "original": "      'amount', (north_star_internal.ledger_round_half_even(amount::numeric * k, periods)\n        - north_star_internal.ledger_round_half_even(amount::numeric * (k - 1), periods))::bigint::text) ORDER BY k)\n",
-      "replacement": "      'amount', north_star_internal.ledger_round_half_even(amount::numeric, periods)::bigint::text) ORDER BY k)\n",
+      "original": "       GROUP BY s.line_id HAVING sum(s.amount_minor) <> min(s.line_total_minor) OR max(s.line_total_minor) <> min(s.line_total_minor)\n",
+      "replacement": "       GROUP BY s.line_id HAVING max(s.line_total_minor) <> min(s.line_total_minor)\n",
       "test": {
-        "files": ["test/postgres/ledger-recognition.test.ts"]
+        "files": [
+          "test/postgres/ledger-recognition.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/ledger-recognition.test.ts",
-          "name": "issue defers the dated lines and freezes their exact schedule",
-          "expected": "recognition\\.totalMismatch"
-        },
-        {
-          "file": "test/postgres/ledger-recognition.test.ts",
-          "name": "each period is recognized once, and a second confirmation finds nothing due",
-          "expected": "recognition\\.totalMismatch"
-        },
-        {
-          "file": "test/postgres/ledger-recognition.test.ts",
-          "name": "the SQL schedule is the TypeScript schedule, and an incomplete line refuses",
-          "expected": "schedule differs for"
+          "name": "a schedule whose months do not sum to their line is refused at commit",
+          "expected": "a schedule whose months do not sum to the line was stored: admitted"
         }
       ]
     },
@@ -50,10 +44,12 @@
       "name": "revrec-after-void",
       "claim": "A voided invoice is never recognized again; its recognized periods are undone. Without the void exclusion its remaining periods are due for recognition after the void.",
       "file": "db/migrations/0184_ledger_recognition.sql",
-      "original": "  FROM candidates r WHERE r.state = 0 AND NOT r.voided AND r.accounting_date <= day AND r.amount_minor > 0\n",
-      "replacement": "  FROM candidates r WHERE r.state = 0 AND r.accounting_date <= day AND r.amount_minor > 0\n",
+      "original": "    ELSIF r.state = 0 AND coalesce(r.void_day > day, true) AND r.accounting_date <= day\n",
+      "replacement": "    ELSIF r.state = 0 AND r.accounting_date <= day\n",
       "test": {
-        "files": ["test/postgres/ledger-recognition.test.ts"]
+        "files": [
+          "test/postgres/ledger-recognition.test.ts"
+        ]
       },
       "kills": [
         {
@@ -65,18 +61,230 @@
     },
     {
       "name": "revrec-closed-period",
-      "claim": "A recognition run never posts into closed books: the one ledger writer refuses an entry dated on or before closed-through, and the run adds no path around it. Without the writer's check a run dated in a closed month commits.",
+      "claim": "A recognition run never posts into closed books: the one ledger writer (0155, not this packet) refuses an entry dated on or before closed-through, and the run adds no path around it. Without the writer's check a run dated in a closed month commits.",
       "file": "db/migrations/0155_open_item_carry_in.sql",
       "original": "  IF period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;\n",
       "replacement": "  IF false AND period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;\n",
       "test": {
-        "files": ["test/postgres/ledger-recognition.test.ts"]
+        "files": [
+          "test/postgres/ledger-recognition.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/ledger-recognition.test.ts",
-          "name": "recognition into closed books is refused, and the month is caught up later",
+          "name": "recognition into closed books is refused, Close waits for recognition, and the month is caught up later",
           "expected": "a run posted into closed books"
+        }
+      ]
+    },
+    {
+      "name": "revrec-income-role",
+      "claim": "Review defect 2: a dated line's own role is checked before it is priced under deferred revenue: allowed by the rule, an income role, never a control or tax role. Without the check a line with role cash is admitted to deferral (the run would then credit the bank).",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "      RAISE EXCEPTION 'recognition.lineRoleNotIncome: %', d->>'lineId'; END IF;\n",
+      "replacement": "      NULL; END IF;\n",
+      "test": {
+        "files": [
+          "test/postgres/ledger-recognition.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a dated line must name an income role the rule allows",
+          "expected": "a dated line with role cash was admitted to deferral"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "the SQL schedule is the TypeScript schedule, and an incomplete or wrong line refuses",
+          "expected": "a dated line recognized into"
+        }
+      ]
+    },
+    {
+      "name": "revrec-negative-line",
+      "claim": "Review defect 7: a negative dated line is refused by name in the schedule itself, never left to the base plan's order. Without it a negative line yields a schedule.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "    IF (l->>'base')::numeric < 0 THEN RAISE EXCEPTION 'recognition.lineNegative: %', d->>'lineId'; END IF;\n",
+      "replacement": "    IF false AND (l->>'base')::numeric < 0 THEN RAISE EXCEPTION 'recognition.lineNegative: %', d->>'lineId'; END IF;\n",
+      "test": {
+        "files": [
+          "test/postgres/ledger-recognition.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "the SQL schedule is the TypeScript schedule, and an incomplete or wrong line refuses",
+          "expected": "recognition\\.lineNegative"
+        }
+      ]
+    },
+    {
+      "name": "revrec-reversal-date",
+      "claim": "Review defect 3: a reversal is dated the run's own day while that day is open, so a re-run restores exactly the original months. Dated the business day instead, the open month is booked twice and today's month goes negative.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "  day := CASE WHEN closed IS NULL OR original.run_date > closed THEN original.run_date\n",
+      "replacement": "  day := CASE WHEN false THEN original.run_date\n",
+      "test": {
+        "files": [
+          "test/postgres/ledger-recognition.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "reversing a run and running again restores exactly the original months",
+          "expected": "the reversal of an open month landed in another month"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a run is reversed by its mirror and can run again; only a permitted person runs",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "the company page reviews the next run and the last run, and confirms them through the executor",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "revrec-permission",
+      "claim": "Only a person whose published role carries northstar.ledger:permission.recognition_run runs recognition. With the run checking another ledger permission (books_close) instead, a person without recognition_run runs it.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "      'northstar.ledger:permission.recognition_run') a;\n  IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN RAISE EXCEPTION 'ledger.stalePolicy'; END IF;\n  IF stored IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN RAISE EXCEPTION 'ledger.staleRevision'; END IF;\n  IF day > ",
+      "replacement": "      'northstar.ledger:permission.books_close') a;\n  IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN RAISE EXCEPTION 'ledger.stalePolicy'; END IF;\n  IF stored IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN RAISE EXCEPTION 'ledger.staleRevision'; END IF;\n  IF day > ",
+      "test": {
+        "files": [
+          "test/postgres/ledger-recognition.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a run is reversed by its mirror and can run again; only a permitted person runs",
+          "expected": "a person without recognition_run ran revenue recognition"
+        }
+      ]
+    },
+    {
+      "name": "revrec-ai-pin",
+      "claim": "Review defect 4: an AI employee's recognition run (and reversal) is pinned to the issuance that consumed the approval, as Close is (0157). Without the pin another session's issuance is accepted.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "       'northstar.ledger:capability.ledger_recognition_run', 'northstar.ledger:capability.ledger_recognition_reverse')\n",
+      "replacement": "       'northstar.ledger:capability.unused_a', 'northstar.ledger:capability.unused_b')\n",
+      "test": {
+        "files": [
+          "test/postgres/ledger-recognition.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "an AI employee’s run is pinned to the issuance that consumed its approval",
+          "expected": "a delegated recognition run accepted another issuance"
+        }
+      ]
+    },
+    {
+      "name": "revrec-close-waits",
+      "claim": "Review defect 5 / ADR-0093 §8: Close refuses while recognition is due through its date. Without the guard the books close with revenue still deferred in the closed month.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "    IF due > 0 THEN RAISE EXCEPTION",
+      "replacement": "    IF false AND due > 0 THEN RAISE EXCEPTION",
+      "test": {
+        "files": [
+          "test/postgres/ledger-recognition.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "recognition into closed books is refused, Close waits for recognition, and the month is caught up later",
+          "expected": "the books closed while recognition was due"
+        }
+      ]
+    },
+    {
+      "name": "revrec-binding-fail-closed",
+      "claim": "Review defect 6: an issue disposition whose binding cannot be read refuses at commit when its entry touches deferred revenue. Without it the deferral checks are skipped.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "  IF NOT readable AND (credited <> 0 OR EXISTS",
+      "replacement": "  IF false AND (credited <> 0 OR EXISTS",
+      "test": {
+        "files": [
+          "test/postgres/ledger-recognition.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "an issue disposition whose binding cannot be read refuses when it defers revenue",
+          "expected": "an unreadable binding skipped the deferral check: admitted"
+        }
+      ]
+    },
+    {
+      "name": "revrec-credit-stands",
+      "claim": "Ruling: a deferred invoice is not voided while a credit note naming it stands (the void would leave the credit's reduction in deferred revenue). Without the guard the void commits.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "    RAISE EXCEPTION 'recognition.creditStands: void the credit note first'; END IF;\n",
+      "replacement": "    NULL; END IF;\n",
+      "test": {
+        "files": [
+          "test/postgres/ledger-recognition.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a credit note reduces the remaining periods pro rata, and its void restores them",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "revrec-company-boundary",
+      "claim": "A run reads only its own company's rows. Without the company in the due read a run of one company picks up another company's due periods.",
+      "file": "db/migrations/0184_ledger_recognition.sql",
+      "original": "    WHERE (s.tenant_id, s.environment_id, s.company_id, s.currency_code) = (t, e, company, currency)\n    ORDER BY s.schedule_id LOOP\n    IF r.state = 1",
+      "replacement": "    WHERE (s.tenant_id, s.environment_id, s.currency_code) = (t, e, currency)\n    ORDER BY s.schedule_id LOOP\n    IF r.state = 1",
+      "test": {
+        "files": [
+          "test/postgres/ledger-recognition.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a run stays inside its company",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "revrec-reachable",
+      "claim": "Review defect 1: the run is reachable: the gateway routes the released recognition operations to the ledger's own review, which the company page's review door posts to. Without it the page cannot review or confirm a run.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "      reviewsRecognition(definition) ||\n",
+      "replacement": "",
+      "test": {
+        "files": [
+          "test/postgres/ledger-recognition.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "the company page reviews the next run and the last run, and confirms them through the executor",
+          "expected": "."
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "an AI employee’s run is pinned to the issuance that consumed its approval",
+          "expected": "."
         }
       ]
     }
