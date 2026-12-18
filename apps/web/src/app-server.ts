@@ -413,14 +413,20 @@ async function handleRequest(
     // BUILDER-REFUND-SUBMIT-1: a saved refund is sent for review with its
     // own control, never previewReview, so the two review tokens never meet.
     const refundReview = form.previewRefundReview;
+    // ROLE-PUBLISH-SIGNED-1: a saved role has its own review control too.
+    const roleReview = form.previewRoleReview;
     const previewOnly =
-      save === undefined && review === undefined && refundReview === undefined;
+      save === undefined &&
+      review === undefined &&
+      refundReview === undefined &&
+      roleReview === undefined;
     const fieldType = form.previewType ?? 'text';
     const extra = previewColumns(form, previewOnly);
     const charge = previewCharge(form);
     const chain = previewChain(form);
     const receipt = previewReceipt(form);
     const refund = previewRefund(form);
+    const role = previewRole(form);
     const payable = previewPayable(form);
     const stock = form.previewStock;
     const progressLabel = form.previewProgress?.trim();
@@ -462,6 +468,23 @@ async function handleRequest(
       payable === null ||
       receipt === null ||
       refund === null ||
+      role === null ||
+      (role && review !== undefined) ||
+      (roleReview !== undefined &&
+        (!role ||
+          save !== undefined ||
+          !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.[a-f0-9]{64}$/u.test(
+            roleReview,
+          ))) ||
+      (role &&
+        (charge ||
+          chain ||
+          receipt ||
+          payable ||
+          refund ||
+          document ||
+          fieldType !== 'text' ||
+          !form.previewLabel?.trim())) ||
       (refund && review !== undefined) ||
       (refundReview !== undefined &&
         (!refund ||
@@ -520,6 +543,7 @@ async function handleRequest(
           (chain ? 2 : 0) +
           (receipt ? 3 : 0) +
           (refund ? 3 : 0) +
+          (role ? 1 : 0) +
           (payable ? payableControls.length : 0) +
           2 * extra.pairs ||
       (document &&
@@ -559,6 +583,8 @@ async function handleRequest(
         refund: { ...refund, label: form.previewLabel.trim() },
       }),
       ...(refundReview !== undefined && { review: refundReview }),
+      ...(role && { role }),
+      ...(roleReview !== undefined && { review: roleReview }),
       ...(payable && { payable }),
       fieldType,
       ...(save !== undefined && { save }),
@@ -1411,6 +1437,8 @@ const lineControlNames = [
   'previewRefundPrefix',
   'previewRefundApplication',
   'previewRefundReview',
+  'previewRolePermission',
+  'previewRoleReview',
 ];
 function previewCharge(form: Readonly<Record<string, string>>) {
   const target = form.chargeTarget;
@@ -1578,6 +1606,30 @@ function previewRefund(form: Readonly<Record<string, string>>) {
   )
     return null;
   return { credit, applicationLabel: applicationLabel.trim(), prefix };
+}
+
+// ROLE-PUBLISH-SIGNED-1: the role name is previewLabel; the selection is one
+// line per permission ID. The provider checks every choice again.
+function previewRole(form: Readonly<Record<string, string>>) {
+  const selected = form.previewRolePermission;
+  if (selected === undefined) {
+    return form.previewRoleReview === undefined ? undefined : null;
+  }
+  const label = form.previewLabel?.trim();
+  const permissionIds = selected.split('\n');
+  if (
+    !label ||
+    permissionIds.length === 0 ||
+    permissionIds.length > 64 ||
+    new Set(permissionIds).size !== permissionIds.length ||
+    permissionIds.some(
+      (id) =>
+        !CanonicalIdSchema.safeParse(id).success ||
+        !id.includes(':permission.'),
+    )
+  )
+    return null;
+  return { label, permissionIds };
 }
 
 function previewColumns(
@@ -1752,15 +1804,23 @@ async function readFormSubmission(
           'previewValue',
           'previewSave',
           'previewReview',
-        ].includes(key) || values.getAll(key).length !== 1,
+        ].includes(key) ||
+        (key === 'previewRolePermission'
+          ? values.getAll(key).length > 64
+          : values.getAll(key).length !== 1),
     )
   )
     throw new Error('Invalid preview form.');
-  return Object.freeze(
-    Object.fromEntries(
-      [...values.entries()].filter(([key]) => !Object.hasOwn({}, key)),
-    ),
+  // ROLE-PUBLISH-SIGNED-1: the role selection is the one repeated control.
+  const entries = [...values.entries()].filter(
+    ([key]) => !Object.hasOwn({}, key) && key !== 'previewRolePermission',
   );
+  if (values.has('previewRolePermission'))
+    entries.push([
+      'previewRolePermission',
+      values.getAll('previewRolePermission').join('\n'),
+    ]);
+  return Object.freeze(Object.fromEntries(entries));
 }
 
 /**

@@ -2,6 +2,7 @@ import type { PostgresCustomizationService } from '@north-star/postgres-provider
 import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
 import { staffFieldPreview } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
+import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-role-draft.js';
 import pg from 'pg';
 import { stagedScannerClient } from './staged-scanner-client.js';
 import { hostedCardGateway } from '../../../packages/postgres-provider/src/hosted-card-gateway.js';
@@ -166,6 +167,14 @@ export async function createPilotApplication(options: {
         // where the staff draft writer is composed. Its token label differs.
         ...(options.draftStaffPreview && {
           refundDraft: staffRefundDraft(pool, queryGateway, {
+            key: options.rateKey,
+            write: options.draftStaffPreview,
+            ...(options.prepareStaffReview && {
+              submit: options.prepareStaffReview,
+            }),
+          }),
+          // ROLE-PUBLISH-SIGNED-1: the staff role composer, same writer.
+          roleDraft: staffRoleDraft(pool, queryGateway, {
             key: options.rateKey,
             write: options.draftStaffPreview,
             ...(options.prepareStaffReview && {
