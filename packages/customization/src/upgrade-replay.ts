@@ -778,6 +778,20 @@ function applyRefusal(
       expected: { roleKey: patch.roleKey, operationId: patch.target.id },
       observed: outcome.message,
     };
+  // CHANGE-KIND-SCAFFOLD-1: a descriptor kind that names one record type.
+  const replayEntity = changeKindDescriptor(patch.kind)?.replayEntity;
+  if (replayEntity) {
+    const entityId = replayEntity(patch as never);
+    const live = (target.entities as Member[]).some(
+      (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+    );
+    return {
+      code: live ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+      subject: entityId,
+      expected: { kind: patch.kind, entity: entityId },
+      observed: outcome.message,
+    };
+  }
   const subject =
     patch.kind === 'addPopupActionRevision'
       ? patch.actionId

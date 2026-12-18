@@ -116,6 +116,13 @@ export function insertions(n, packet, today) {
       text: `    ${n.kind}: {\n      since: '${today}',\n      owner: '${packet}',\n      reason:\n        'Scored offline with a scripted model in test/unit/${n.slug}-customize.test.ts; a BUILD_CASES entry needs a capped live run.',\n    },\n`,
     },
     {
+      file: 'test/unit/customization-upgrade.test.ts',
+      anchor:
+        '} satisfies Record<customization.CustomizationPatchKind, ReplayCase>;',
+      text: null,
+      replace: `  // ${packet}: scaffolded; a retired record type identifies it.\n  ${n.kind}: {\n    source: repairOrders,\n    conflict: retiredRepairOrders,\n    change: {\n      kind: '${n.kind}',\n      entity: id('entity.custom_repair_order'),\n      label: 'Example',\n    },\n    code: 'RETIRED_TARGET',\n    subject: id('entity.custom_repair_order'),\n  },\n} satisfies Record<customization.CustomizationPatchKind, ReplayCase>;`,
+    },
+    {
       file: 'docs/execution/audits/AI-COVERAGE.md',
       anchor: '| addTimelineViewRevision | yes (schema) | yes | - |\n',
       text: `| ${n.kind} | yes (schema) | no | - |\n`,
@@ -170,6 +177,7 @@ export const ${n.descriptor} = defineChangeKind({
       'A ${n.title.toLowerCase()} names a record type you built. TODO: state every refusal apply produces.',
     ],
   },
+  replayEntity: (patch) => patch.entity,
   targets: { key: '${n.targetKey}', offers: ${n.camel}Offers },
   apply: (authored, patch) => apply${n.pascal}(authored, patch),
   drafter: {
@@ -220,7 +228,11 @@ export function apply${n.pascal}(
   const entity = list(authored, 'entities').find(
     (candidate) => candidate.entityId === patch.entity,
   );
-  if (!entity || !isTenantId(String(entity.entityId)))
+  if (
+    !entity ||
+    entity.lifecycle === 'retired' ||
+    !isTenantId(String(entity.entityId))
+  )
     return refusal(
       '${n.code}',
       'Choose a record type you built (' + patch.entity + ').',
@@ -352,15 +364,15 @@ export function manifestFile(n, packet) {
             name: `${n.slug}-first-party-refused`,
             claim: `${n.kind} never writes onto a record type the owner did not build.`,
             file: `packages/customization/src/apply/${n.slug}.ts`,
-            original: '  if (!entity || !isTenantId(String(entity.entityId)))',
+            original: '    !isTenantId(String(entity.entityId))\n  )',
             replacement:
-              '  if (!entity || !isTenantId(String(entity.entityId)) && false)',
+              '    (!isTenantId(String(entity.entityId)) && false)\n  )',
             test: { files: [`test/unit/${n.slug}-customize.test.ts`] },
             kills: [
               {
                 file: `test/unit/${n.slug}-customize.test.ts`,
                 name: `${n.kind} refuses a record type the owner did not build`,
-                expected: "'applied' !== 'refused'",
+                expected: "\\+ 'applied'",
               },
             ],
           },

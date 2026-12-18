@@ -95,6 +95,11 @@ export interface ChangeKindDescriptor<
   readonly replayBlockingId?: {
     readonly expected: (patch: PatchOf<K>) => unknown;
   };
+  /**
+   * Upgrade replay: the record type a refused member names; a retired one
+   * is a RETIRED_TARGET, a live one an INCOMPATIBLE_TYPE.
+   */
+  readonly replayEntity?: (patch: PatchOf<K>) => string;
   readonly refusal: {
     readonly code: C;
     /** May the AI drafter repair a draft refused under this code? */
@@ -144,8 +149,10 @@ export function defineChangeKind<
   return Object.freeze(descriptor);
 }
 
+/** Any descriptor, whatever its kind (the helpers read, never apply, it). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyDescriptor = ChangeKindDescriptor<any, CustomizationRefusalCode>;
+export type AnyChangeKindDescriptor = ChangeKindDescriptor<any>;
+type AnyDescriptor = AnyChangeKindDescriptor;
 type Kinds<D extends readonly AnyDescriptor[]> = D[number]['kind'];
 type Codes<D extends readonly AnyDescriptor[]> = D[number]['refusal']['code'];
 

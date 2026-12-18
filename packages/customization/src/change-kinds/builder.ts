@@ -1,5 +1,5 @@
 import type { CustomizationTargets } from '../targets.js';
-import type { ChangeKindDescriptor } from './descriptor.js';
+import type { AnyChangeKindDescriptor } from './descriptor.js';
 
 /**
  * CHANGE-KIND-SCAFFOLD-1: what the visual builder and the AI drafter share.
@@ -9,7 +9,7 @@ import type { ChangeKindDescriptor } from './descriptor.js';
  * can only propose what the AI could and the reverse.
  */
 export function changeKindMembers(
-  descriptor: ChangeKindDescriptor,
+  descriptor: AnyChangeKindDescriptor,
   input: unknown,
   base: CustomizationTargets,
   definitionAfter?: (
@@ -32,7 +32,7 @@ export function changeKindMembers(
 
 /** The listed offers a descriptor's builder form can be opened on. */
 export function changeKindOffers(
-  descriptor: ChangeKindDescriptor,
+  descriptor: AnyChangeKindDescriptor,
   targets: CustomizationTargets,
 ): readonly unknown[] {
   const key = descriptor.targets?.key;
@@ -46,7 +46,7 @@ export function changeKindOffers(
  * list of checked values, an empty optional text left out).
  */
 export function changeKindFormInput(
-  descriptor: ChangeKindDescriptor,
+  descriptor: AnyChangeKindDescriptor,
   offer: unknown,
   form: Readonly<Record<string, string>>,
 ): Record<string, unknown> {

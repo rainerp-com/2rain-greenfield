@@ -28,6 +28,7 @@ export {
   changeKindMembers,
   changeKindOffers,
   repairableRefusalCodes,
+  type AnyChangeKindDescriptor,
   type ChangeKindBuilderField,
   type ChangeKindDescriptor,
   type DescribedChangeKind,

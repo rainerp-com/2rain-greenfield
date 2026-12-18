@@ -149,8 +149,21 @@ test('migrated kinds keep their historical place in every ordered registry', () 
     'addTimelineViewRevision',
     'declareBookingSet',
   ];
+  // Kinds scaffolded after these five land after them; leave them out.
+  const appended = (CHANGE_KINDS as readonly ChangeKindDescriptor[]).filter(
+    (d) => !five.includes(d.kind),
+  );
+  const later = new Set<string>(
+    appended.flatMap((d) => [
+      d.kind,
+      d.refusal.code,
+      ...(d.targets ? [d.targets.key] : []),
+    ]),
+  );
   // The drafter prompt lists them after the record button kind, in this order.
-  const drafter = DRAFTER_KIND_NAMES as readonly string[];
+  const drafter = (DRAFTER_KIND_NAMES as readonly string[]).filter(
+    (name) => !later.has(name),
+  );
   const start = drafter.indexOf('addCalendarViewRevision');
   assert.equal(drafter[start - 1], 'addPopupActionRevision');
   assert.deepEqual(drafter.slice(start, start + 6), [
@@ -182,7 +195,7 @@ test('migrated kinds keep their historical place in every ordered registry', () 
       'CUSTOMIZE_BOARD_CONFLICT',
     ],
   );
-  const keys = Object.keys(targets);
+  const keys = Object.keys(targets).filter((key) => !later.has(key));
   const at = keys.indexOf('boards');
   assert.deepEqual(keys.slice(at - 1, at + 6), [
     'popupActions',
@@ -219,7 +232,8 @@ const formBoard: ChangeKindDescriptor = {
     offerInput: (offer) => ({
       surface: (offer as customization.BoardTarget).frame.listSurfaceId,
     }),
-    offerLabel: (offer) => (offer as customization.BoardTarget).label,
+    offerLabel: (offer) =>
+      (offer as customization.BoardTarget).frame.listSurfaceId,
   },
 };
 

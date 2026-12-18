@@ -2,7 +2,7 @@ import { canonicalizeAndHash } from '@north-star/canonical-model';
 import {
   changeKindFormInput,
   changeKindOffers,
-  type ChangeKindDescriptor,
+  type AnyChangeKindDescriptor,
   type CustomizationTargets,
 } from '@north-star/customization';
 import { escapeHtml as h } from './html.js';
@@ -15,7 +15,7 @@ import { escapeHtml as h } from './html.js';
  * the AI drafter would emit (changeKindFormInput).
  */
 export function renderChangeKindForm(
-  descriptor: ChangeKindDescriptor,
+  descriptor: AnyChangeKindDescriptor,
   targets: CustomizationTargets,
   offerIndex: number,
 ): string {
@@ -50,7 +50,7 @@ export function renderChangeKindForm(
 
 /** The drafter input a submitted declarative form stands for. */
 export function changeKindSubmission(
-  descriptor: ChangeKindDescriptor,
+  descriptor: AnyChangeKindDescriptor,
   targets: CustomizationTargets,
   form: Readonly<Record<string, string>>,
 ): Record<string, unknown> {
