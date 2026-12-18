@@ -31,6 +31,7 @@ import {
 import {
   calculationChildren,
   comparisonRefusal,
+  conditionOperands,
   countDays,
   DAY_COUNT_TYPE,
   evaluateCondition,
@@ -40,7 +41,10 @@ import {
   roundExact,
   unifiedType,
 } from './derived-calculation.js';
-import type { DerivedCondition } from './line-totals-schema.js';
+import type {
+  CalculationRounding,
+  DerivedCondition,
+} from './line-totals-schema.js';
 import {
   DATE_MATHS_UNITS,
   DURATION_ROUNDINGS,
@@ -1025,6 +1029,7 @@ export function exactQuotient(
   left: Exact,
   right: Exact,
   scale: number,
+  mode: CalculationRounding = 'halfAwayFromZero',
 ): Exact | null {
   if (right.coefficient === 0n) return null;
   // left/right = (lc / 10^ls) / (rc / 10^rs) = lc * 10^rs / (rc * 10^ls);
@@ -1035,7 +1040,21 @@ export function exactQuotient(
   const n = numerator < 0n ? -numerator : numerator;
   const d = denominator < 0n ? -denominator : denominator;
   let quotient = n / d;
-  if ((n % d) * 2n >= d) quotient += 1n;
+  const remainder = n % d;
+  // UNIVERSAL-CALCULATIONS-1 fix round (S1): the exact remainder decides the
+  // owner's mode in one step; a tie is exactly twice the remainder.
+  if (remainder !== 0n) {
+    const twice = remainder * 2n;
+    const up =
+      mode === 'ceiling'
+        ? !negative
+        : mode === 'floor'
+          ? negative
+          : mode === 'halfAwayFromZero'
+            ? twice >= d
+            : twice > d || (twice === d && quotient % 2n === 1n);
+    if (up) quotient += 1n;
+  }
   return { coefficient: negative ? -quotient : quotient, scale };
 }
 
@@ -1160,13 +1179,8 @@ export function evaluateDerivedField(
         };
       }
       case 'round': {
-        const operand = evaluate(term.operand);
-        return operand
-          ? {
-              coefficient: roundExact(operand, term.scale, term.rounding),
-              scale: term.scale,
-            }
-          : null;
+        const coefficient = roundedTo(term.operand, term.scale, term.rounding);
+        return coefficient === null ? null : { coefficient, scale: term.scale };
       }
       case 'conditional': {
         const holds = evaluateCondition(term.when, evaluate);
@@ -1217,6 +1231,50 @@ export function evaluateDerivedField(
         };
       }
     }
+  };
+  /**
+   * UNIVERSAL-CALCULATIONS-1 fix round (S1): `round(x, scale, mode)` as a
+   * coefficient at `scale`. A quotient in the rounded position (the operand,
+   * or a branch of an if/else or min/max under it) is computed straight to
+   * the round's places by the round's mode from the exact operands: it is
+   * never first rounded half away from zero (`round([A] / 8, 2, half_even)`
+   * of 1.00 is 0.12, not 0.13). Every mode is monotone, so rounding the
+   * smaller or larger value equals the smaller or larger rounded value. A
+   * quotient declared coarser than the round keeps its own places. The
+   * binder refuses a quotient anywhere else under a round
+   * (`roundsAQuotientTwice`).
+   */
+  const roundedTo = (
+    term: DerivedTerm,
+    scale: number,
+    mode: CalculationRounding,
+  ): bigint | null => {
+    if (
+      term.kind === 'arithmetic' &&
+      term.operator === 'divide' &&
+      (term.scale ?? 0) >= scale
+    ) {
+      const left = evaluate(term.left);
+      const right = evaluate(term.right);
+      if (!left || !right) return null;
+      return exactQuotient(left, right, scale, mode)?.coefficient ?? null;
+    }
+    if (term.kind === 'conditional') {
+      const holds = evaluateCondition(term.when, evaluate);
+      return holds === null
+        ? null
+        : roundedTo(holds ? term.then : term.else, scale, mode);
+    }
+    if (term.kind === 'least' || term.kind === 'greatest') {
+      const left = roundedTo(term.left, scale, mode);
+      const right = roundedTo(term.right, scale, mode);
+      if (left === null || right === null) return null;
+      return (term.kind === 'least' ? left <= right : left >= right)
+        ? left
+        : right;
+    }
+    const value = evaluate(term);
+    return value ? roundExact(value, scale, mode) : null;
   };
   if (field.valueType) {
     const result = temporal(field.expression);
@@ -1769,6 +1827,58 @@ export function termHasDivision(term: DerivedTerm): boolean {
     (term.kind === 'arithmetic' && term.operator === 'divide') ||
     termChildren(term).some(termHasDivision)
   );
+}
+
+export const ROUNDED_QUOTIENT_SENTENCE =
+  'A rounding is applied once: round the division itself (round([Amount] / 8, 2, half_even)), or put the division in a field of its own and round that field.';
+
+/** The term or any term inside it satisfies `test`. */
+function someTerm(
+  term: DerivedTerm,
+  test: (term: DerivedTerm) => boolean,
+): boolean {
+  return (
+    test(term) || termChildren(term).some((child) => someTerm(child, test))
+  );
+}
+
+/**
+ * UNIVERSAL-CALCULATIONS-1 fix round (S1): a round whose operand holds a
+ * quotient outside the rounded position (under +, -, x or another division)
+ * would round that quotient twice: first half away from zero at its own
+ * places, then by the owner's mode (which then does nothing). The evaluator
+ * rounds a quotient in the rounded position once (`roundedTo`); any other
+ * quotient under a round is refused at compile.
+ */
+export function roundsAQuotientTwice(term: DerivedTerm): boolean {
+  // `rounded`: the term is in the rounded position of the nearest round.
+  const walk = (
+    term: DerivedTerm,
+    rounded: boolean,
+    inRound: boolean,
+  ): boolean => {
+    if (term.kind === 'round') return walk(term.operand, true, true);
+    if (term.kind === 'arithmetic') {
+      if (term.operator === 'divide' && inRound && !rounded) return true;
+      return (
+        walk(term.left, false, inRound) || walk(term.right, false, inRound)
+      );
+    }
+    if (term.kind === 'conditional')
+      return (
+        conditionOperands(term.when).some((operand) =>
+          walk(operand, false, false),
+        ) ||
+        walk(term.then, rounded, inRound) ||
+        walk(term.else, rounded, inRound)
+      );
+    if (term.kind === 'least' || term.kind === 'greatest')
+      return (
+        walk(term.left, rounded, inRound) || walk(term.right, rounded, inRound)
+      );
+    return termChildren(term).some((child) => walk(child, false, inRound));
+  };
+  return walk(term, false, false);
 }
 
 function literalType(value: string): DisplayDecimalType {
@@ -2496,6 +2606,38 @@ export function bindLineTotals(
       return `Everyone who can see ${String(target.label)} must be able to see ${name} on ${String(header.label)}; give every role that reads the lines a read of ${String(header.label)} first.`;
     return null;
   };
+  const linkReadRefusal = (
+    entityId: string,
+    target: Field,
+    source: Field | undefined,
+    name: string,
+    relation: PackageV6['relations'][number],
+  ): string | null => {
+    const linkedId = relation.targetEntity.targetId;
+    const linked = entities.get(linkedId);
+    if (
+      !linked ||
+      linked.lifecycle !== 'active' ||
+      !source ||
+      source.entity.targetId !== linkedId ||
+      source.lifecycle !== 'active'
+    )
+      return `${name} is not a field of the record this link points to.`;
+    if (
+      source.classification !== 'public' &&
+      source.classification !== 'internal'
+    )
+      return `${name} is restricted, so a stored value cannot read it.`;
+    const type = !temporalTypeOf(source) && decimalTypeOf(v6, source);
+    if (!type)
+      return `A stored value reads a number or quantity from a linked record; ${name} is not one.`;
+    if (type.currency !== null)
+      return `A stored value cannot read money from a linked record yet; ${name} is money.`;
+    written ??= directlyWrittenEntityIds(v6);
+    if (written.has(entityId))
+      return `A stored value cannot read a linked record when the server writes this record itself; show ${name} as a column instead.`;
+    return exposureRefusal(entityId, target, source, linked);
+  };
   const headerReadRefusal = (
     lineEntityId: string,
     target: Field,
@@ -2509,6 +2651,18 @@ export function bindLineTotals(
         candidate.relationId === read.relationId &&
         candidate.lifecycle === 'active',
     );
+    // UNIVERSAL-CALCULATIONS-2 (a): a number of a record this record links
+    // to (a reference link, fixed once created: a link a formula reads has no
+    // set-later operation, `link-set-dependents.ts` deny by default), read
+    // in the record's company when the record is written. A later change of
+    // the linked record alone does not recalculate it (no fan-out).
+    if (
+      relation &&
+      relation.ownership === 'reference' &&
+      relation.cardinality === 'manyToOne' &&
+      relation.sourceEntity.targetId === lineEntityId
+    )
+      return linkReadRefusal(lineEntityId, target, source, name, relation);
     if (
       !relation ||
       relation.ownership !== 'parentScopedChild' ||
@@ -2941,6 +3095,8 @@ export function bindLineTotals(
         id,
         `A rounding is applied once: round to no more than the ${String(targetType.scale)} decimal places of the field it fills.`,
       );
+    if (roundsAQuotientTwice(declaration.expression))
+      return refuse(path, id, ROUNDED_QUOTIENT_SENTENCE);
     // X7: a duration is rounded once, to its own scale; a finer duration
     // feeding a coarser field would be rounded twice.
     const finer = (term: DerivedTerm): boolean =>
@@ -3063,48 +3219,64 @@ export function bindLineTotals(
   // field too. Walk each line type's values in evaluation order, carrying the
   // header fields each one shows; every value in that closure owes I6 and the
   // reader proof, by the same sentence as a direct read.
+  // UNIVERSAL-CALCULATIONS-2 (a): each carried source keeps the record type
+  // it lives on (a header or a linked record), so a chain through both is
+  // checked against the right one.
+  const exposedSources = new Map<string, ReadonlyMap<string, string>>();
+  // The first header or linked record a value shows, by relation: a total of
+  // such a value is shown only on that record, over its own lines.
   const headerExposed = new Map<
     string,
-    {
-      readonly headerId: string;
-      readonly relationId: string;
-      readonly sourceIds: ReadonlySet<string>;
-    }
+    { readonly headerId: string; readonly relationId: string }
   >();
   for (const [entityId, list] of derived)
     for (const entry of list) {
-      const reads = termHeaderReads(entry.expression);
-      const sourceIds = new Set(reads.map(({ fieldId }) => fieldId));
-      let relationId = reads[0]?.relationId;
-      for (const operand of termFields(entry.expression)) {
-        const carried = headerExposed.get(operand);
-        if (!carried) continue;
-        relationId ??= carried.relationId;
-        for (const sourceId of carried.sourceIds) sourceIds.add(sourceId);
+      let shown: { headerId: string; relationId: string } | undefined;
+      const sources = new Map<string, string>();
+      for (const read of termHeaderReads(entry.expression)) {
+        const relation = v6.relations.find(
+          (candidate) => candidate.relationId === read.relationId,
+        );
+        if (!relation)
+          return refuse(
+            '$.derivedDecimals',
+            entry.fieldId,
+            'Invalid derivation.',
+          );
+        sources.set(read.fieldId, relation.targetEntity.targetId);
+        shown ??= {
+          headerId: relation.targetEntity.targetId,
+          relationId: read.relationId,
+        };
       }
-      if (!sourceIds.size || relationId === undefined) continue;
-      const relation = v6.relations.find(
-        (candidate) => candidate.relationId === relationId,
-      );
-      const header = relation && entities.get(relation.targetEntity.targetId);
+      for (const operand of termFields(entry.expression)) {
+        for (const [sourceId, ownerId] of exposedSources.get(operand) ?? [])
+          sources.set(sourceId, ownerId);
+        shown ??= headerExposed.get(operand);
+      }
+      if (!sources.size) continue;
       const target = fieldOf(entityId, entry.fieldId);
-      if (!header || !target)
+      if (!target)
         return refuse(
           '$.derivedDecimals',
           entry.fieldId,
           'Invalid derivation.',
         );
-      for (const sourceId of sourceIds) {
+      for (const [sourceId, ownerId] of sources) {
         const source = fields.get(sourceId);
+        const owner = entities.get(ownerId);
+        if (!owner)
+          return refuse(
+            '$.derivedDecimals',
+            entry.fieldId,
+            'Invalid derivation.',
+          );
         const message =
-          source && exposureRefusal(entityId, target, source, header);
+          source && exposureRefusal(entityId, target, source, owner);
         if (message) return refuse('$.derivedDecimals', entry.fieldId, message);
       }
-      headerExposed.set(entry.fieldId, {
-        headerId: header.entityId,
-        relationId,
-        sourceIds,
-      });
+      exposedSources.set(entry.fieldId, sources);
+      if (shown) headerExposed.set(entry.fieldId, shown);
     }
 
   // No validation watches a derived target: its witnesses would have to be
@@ -3774,6 +3946,21 @@ export function bindLineTotals(
     const resultType = expressionType(declaration, new Set([id]));
     if (typeof resultType === 'string' && resultType !== 'cycle')
       return refuse(path, id, resultType);
+    // UNIVERSAL-CALCULATIONS-1 fix round (L1): a derived total is stored at
+    // its own places; a finer explicit rounding would be rounded twice.
+    if (
+      someTerm(
+        declaration.expression,
+        (term) => term.kind === 'round' && term.scale > declaration.scale,
+      )
+    )
+      return refuse(
+        path,
+        id,
+        `A rounding is applied once: round to no more than the ${String(declaration.scale)} decimal places of the value it fills.`,
+      );
+    if (roundsAQuotientTwice(declaration.expression))
+      return refuse(path, id, ROUNDED_QUOTIENT_SENTENCE);
     const nestedFine = nestedQuotientTooFine(
       declaration.expression,
       declaration.scale,

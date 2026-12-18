@@ -53,6 +53,7 @@ import {
   l,
   LINE_PICKER,
   LINES,
+  PARENT,
 } from '../helpers/universal-calculations-fixture.js';
 
 type Json = Record<string, unknown>;
@@ -211,7 +212,7 @@ test('the visual editor and the AI drafter propose the same change: one member, 
 
 // ------------------------------------------------------------ the compile
 
-test('a release with a calculation takes rung 129; the binder orders the chain', () => {
+test('a release with a calculation takes rung 127; the binder orders the chain', () => {
   assert.equal(declaresCalculation(fixture), true);
   assert.ok(
     postingOperationReaderFloors(fixture).includes(
@@ -482,5 +483,305 @@ test('the Customize formula editor checks with samples, then drafts one addDeriv
   assert.match(
     (drafted as { preview: string }).preview,
     /Overtime hours = max\(\[Hours\] - 8, 0\)/u,
+  );
+});
+
+// ------------------------------------------------- review fix round (S1..L4)
+
+test('S1: a quotient under round is rounded once, by the owner mode: 1.00 / 8 half even is 0.12; 2.00 / 3 down is 0.66', () => {
+  const values = evaluate(CONTRACT, { [h('split_amount')]: '1.00' });
+  assert.equal(
+    values[h('eighth_share')],
+    '0.12',
+    'double rounding: the quotient was rounded half up before half even',
+  );
+  const thirds = evaluate(CONTRACT, { [h('split_amount')]: '2.00' });
+  assert.equal(
+    thirds[h('third_share')],
+    '0.66',
+    'double rounding: the quotient was rounded half up before down',
+  );
+  // A negative tie, and the other modes, straight from the exact quotient.
+  assert.equal(
+    evaluate(CONTRACT, { [h('split_amount')]: '-1' })[h('eighth_share')],
+    '-0.12',
+  );
+  assert.equal(
+    evaluate(CONTRACT, { [h('split_amount')]: '-2' })[h('third_share')],
+    '-0.67',
+  );
+  // Through an if/else and a min/max under the round, the same single rounding.
+  const branch = (formula: string, amount: string) => {
+    const parsed = parseFormula(formula, HEADER_PICKER);
+    assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
+    return previewFormula(
+      (parsed as { term: DerivedValueTerm }).term,
+      { precision: 18, scale: 2 },
+      { [h('split_amount')]: amount },
+    );
+  };
+  assert.deepEqual(
+    branch(
+      'round(if([Split amount] > 0, [Split amount] / 8, 0), 2, half_even)',
+      '1',
+    ),
+    { status: 'value', value: '0.12' },
+  );
+  assert.deepEqual(
+    branch('round(max([Split amount] / 8, 0.01), 2, half_even)', '1'),
+    { status: 'value', value: '0.12' },
+  );
+  assert.deepEqual(branch('round(min([Split amount] / 3, 100), 2, up)', '2'), {
+    status: 'value',
+    value: '0.67',
+  });
+});
+
+test('S1: the editor sample check shows the single-rounded quotient the system stores', () => {
+  const stored = evaluate(CONTRACT, { [h('split_amount')]: '1.00' })[
+    h('eighth_share')
+  ];
+  const parsed = parseFormula(
+    'round([Split amount] / 8, 2, half_even)',
+    HEADER_PICKER,
+  );
+  assert.deepEqual(
+    previewFormula(
+      (parsed as { term: DerivedValueTerm }).term,
+      { precision: 18, scale: 2 },
+      { [h('split_amount')]: '1.00' },
+    ),
+    { status: 'value', value: stored },
+  );
+  assert.equal(stored, '0.12');
+});
+
+test('S1: a quotient inside a larger calculation under a round is refused, never rounded twice', () => {
+  const applied = applyCalculations([
+    CURRENCY_CREATE_ONLY,
+    formulaMember([
+      CONTRACT,
+      'Commission rate',
+      'round([Revenue] / [Cost] * 100, 2, half_even)',
+    ]),
+  ]);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  const result = bind((applied as { authored: Authored }).authored);
+  assert.equal(
+    result.status,
+    'refused',
+    'a quotient rounded twice under a round was accepted',
+  );
+  assert.match(
+    (result as { message: string }).message,
+    /A rounding is applied once: round the division itself/u,
+  );
+});
+
+// A total of the lines' rental net, and a derived total over it:
+// round(total x 0.105, places).
+const RENTAL_TOTAL = {
+  kind: 'addDerivedValue',
+  schemaVersion: 'v6',
+  entity: CONTRACT,
+  value: {
+    kind: 'total',
+    label: 'Total',
+    relationId: PARENT,
+    operator: 'sum',
+    aggregandFieldId: l('rental_net'),
+  },
+};
+const derivedTotal = (label: string, places: number, scale: number) => ({
+  kind: 'addDerivedValue',
+  schemaVersion: 'v6',
+  entity: CONTRACT,
+  value: {
+    kind: 'derivedTotal',
+    label,
+    scale,
+    expression: {
+      kind: 'round',
+      operand: {
+        kind: 'arithmetic',
+        operator: 'multiply',
+        left: { kind: 'value', label: 'Total' },
+        right: { kind: 'decimalLiteral', value: '0.105' },
+      },
+      scale: places,
+      rounding: 'halfEven',
+    },
+  },
+});
+
+test('L1: a derived total refuses a rounding finer than its own places', () => {
+  const finer = applyCalculations([
+    CURRENCY_CREATE_ONLY,
+    ...formulaMembers(FORMULAS.filter(([entity]) => entity === LINES)),
+    RENTAL_TOTAL,
+    derivedTotal('Total commission', 4, 2),
+  ]);
+  // Customize's apply runs the compile's binder on the package, so the
+  // binder's refusal reaches the owner at draft.
+  const result =
+    finer.status === 'applied'
+      ? bind((finer as { authored: Authored }).authored)
+      : finer;
+  assert.equal(
+    result.status,
+    'refused',
+    'a derived total rounded finer than its places was accepted',
+  );
+  assert.match(
+    (result as { message: string }).message,
+    /A rounding is applied once: round to no more than the 2 decimal places/u,
+  );
+  const fits = applyCalculations([
+    CURRENCY_CREATE_ONLY,
+    ...formulaMembers(FORMULAS.filter(([entity]) => entity === LINES)),
+    RENTAL_TOTAL,
+    derivedTotal('Total commission', 2, 2),
+  ]);
+  assert.equal(fits.status, 'applied', JSON.stringify(fits));
+  const ok = bind((fits as { authored: Authored }).authored);
+  assert.equal(ok.status, 'bound', JSON.stringify(ok));
+});
+
+test('L2: a name two fields share up to case or spaces is refused with both labels', () => {
+  const picker = [
+    { label: 'Rate', fieldId: h('rate_a') },
+    { label: 'rate ', fieldId: h('rate_b') },
+    { label: 'Hours', fieldId: h('hours') },
+  ];
+  const parsed = parseFormula('[Hours] * [rate]', picker);
+  assert.equal(
+    parsed.status,
+    'refused',
+    'an ambiguous field name resolved silently to the first field',
+  );
+  assert.match(
+    (parsed as { message: string }).message,
+    /could be \[Rate\] or \[rate \]/u,
+  );
+});
+
+test('L3: every term prints to text that re-reads to the same term (hours stay hours)', () => {
+  const picker = [
+    { label: 'Start', fieldId: h('start') },
+    { label: 'End', fieldId: h('end') },
+    { label: 'Cost', fieldId: h('cost') },
+    { label: 'Quantity', fieldId: h('quantity') },
+  ];
+  const terms: DerivedValueTerm[] = [
+    {
+      kind: 'duration',
+      unit: 'hours',
+      from: { kind: 'field', fieldId: h('start') },
+      to: { kind: 'field', fieldId: h('end') },
+      scale: 2,
+      rounding: 'ceiling',
+    },
+    {
+      kind: 'duration',
+      unit: 'days',
+      from: { kind: 'field', fieldId: h('start') },
+      to: { kind: 'field', fieldId: h('end') },
+      scale: 0,
+      rounding: 'halfAwayFromZero',
+    },
+    {
+      kind: 'shift',
+      unit: 'days',
+      from: { kind: 'field', fieldId: h('start') },
+      amount: { kind: 'decimalLiteral', value: '365' },
+    },
+    {
+      kind: 'arithmetic',
+      operator: 'divide',
+      left: { kind: 'field', fieldId: h('cost') },
+      right: { kind: 'field', fieldId: h('quantity') },
+      scale: 4,
+    },
+  ];
+  for (const term of terms) {
+    const text = formulaText(term, picker);
+    const reread = parseFormula(text, picker);
+    assert.equal(reread.status, 'parsed', `${text}: ${JSON.stringify(reread)}`);
+    assert.deepEqual(
+      (reread as { term: DerivedValueTerm }).term,
+      term,
+      `printing changed the term: ${text}`,
+    );
+  }
+  assert.equal(
+    formulaText(terms[0]!, picker),
+    'duration([Start], [End], hours, 2, up)',
+  );
+  assert.equal(formulaText(terms[1]!, picker), 'days([Start], [End])');
+});
+
+test('a leading minus negates any value: -[Margin] is -1 x [Margin]', () => {
+  const parsed = parseFormula('max(-[Margin], 0)', HEADER_PICKER);
+  assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
+  const preview = previewFormula(
+    (parsed as { term: DerivedValueTerm }).term,
+    { precision: 18, scale: 2 },
+    { [h('margin')]: '-12.5' },
+  );
+  assert.deepEqual(preview, { status: 'value', value: '12.5' });
+  const grouped = parseFormula('-([Revenue] - [Cost])', HEADER_PICKER);
+  assert.equal(grouped.status, 'parsed', JSON.stringify(grouped));
+  const applied = applyCalculations([
+    CURRENCY_CREATE_ONLY,
+    formulaMember([CONTRACT, 'Margin', '-([Cost] - [Revenue])']),
+  ]);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  const result = bind((applied as { authored: Authored }).authored);
+  assert.equal(result.status, 'bound', JSON.stringify(result));
+});
+
+test('a field read only inside an if condition is a dependency: ordered before, and a cycle through it refused', () => {
+  // Declared reader first: the binder must order Overtime hours before it.
+  const applied = applyCalculations([
+    CURRENCY_CREATE_ONLY,
+    formulaMember([
+      CONTRACT,
+      'Labour',
+      'if([Overtime hours] > 0, [Labour rate] * 2, [Labour rate])',
+    ]),
+    formulaMember([CONTRACT, 'Overtime hours', 'max([Hours] - 8, 0)']),
+  ]);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  const result = bind((applied as { authored: Authored }).authored);
+  assert.ok(result.status === 'bound', JSON.stringify(result));
+  const chain = [...result.binding.derived.get(CONTRACT)!];
+  const values = evaluateDerivedChain(chain, {
+    [h('hours')]: '10',
+    [h('labour_rate')]: '30',
+  }).values;
+  assert.equal(
+    values[h('labour')],
+    '60',
+    'stale amount: a field compared in a condition was not a dependency',
+  );
+  const cycle = applyCalculations([
+    CURRENCY_CREATE_ONLY,
+    formulaMember([
+      CONTRACT,
+      'Regular hours',
+      'if([Overtime hours] > 0, 8, [Hours])',
+    ]),
+    formulaMember([
+      CONTRACT,
+      'Overtime hours',
+      'max([Hours] - [Regular hours], 0)',
+    ]),
+  ]);
+  assert.equal(cycle.status, 'applied', JSON.stringify(cycle));
+  const refused = bind((cycle as { authored: Authored }).authored);
+  assert.equal(
+    refused.status,
+    'refused',
+    'a cycle through an if condition was accepted',
   );
 });

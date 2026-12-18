@@ -50,6 +50,7 @@ import {
   type BookingSlotTasksTarget,
 } from './booking-slot-tasks-draft.js';
 import type { CustomizationPatch } from './patch.js';
+import { relationLabels } from './relation-labels.js';
 import {
   customerUploadTargets,
   type CustomerLinkTarget,
@@ -906,9 +907,100 @@ export function customizationTargets(definition: {
               });
             },
           );
+          // UNIVERSAL-CALCULATIONS-2 (a): the numbers of each record this
+          // record links to (a reference link), read by a stored formula.
+          const linkLabel = relationLabels(definition);
+          const linkFields = (definition.relations ?? []).flatMap(
+            (relation) => {
+              if (
+                (relation.sourceEntity as Json | undefined)?.targetId !==
+                  entityId ||
+                relation.ownership !== 'reference' ||
+                relation.cardinality !== 'manyToOne' ||
+                relation.lifecycle !== 'active'
+              )
+                return [];
+              const linkedId = (relation.targetEntity as Json | undefined)
+                ?.targetId;
+              const link = linkLabel(String(relation.relationId));
+              return definition.fields.flatMap((field) => {
+                if (
+                  (field.entity as Json | undefined)?.targetId !== linkedId ||
+                  field.lifecycle !== 'active' ||
+                  (field.classification !== 'public' &&
+                    field.classification !== 'internal') ||
+                  computedTotals.has(String(field.fieldId))
+                )
+                  return [];
+                const type = decimalOperandType(
+                  definition as unknown as Parameters<
+                    typeof decimalOperandType
+                  >[0],
+                  field as unknown as Parameters<typeof decimalOperandType>[1],
+                );
+                return type && type.currency === null
+                  ? [
+                      {
+                        relationId: String(relation.relationId),
+                        link,
+                        fieldId: String(field.fieldId),
+                        label: String(field.label),
+                      },
+                    ]
+                  : [];
+              });
+            },
+          );
+          // UNIVERSAL-CALCULATIONS-2 (b): the numbers of the records each
+          // collection of this record holds (a line table, or the records
+          // linking to it), totalled inside a formula.
+          const collections = (definition.relations ?? []).flatMap(
+            (relation) => {
+              if (
+                (relation.targetEntity as Json | undefined)?.targetId !==
+                  entityId ||
+                relation.cardinality !== 'manyToOne' ||
+                relation.lifecycle !== 'active' ||
+                (relation.ownership !== 'parentScopedChild' &&
+                  relation.ownership !== 'reference')
+              )
+                return [];
+              const sourceId = String(
+                (relation.sourceEntity as Json | undefined)?.targetId,
+              );
+              if (sourceId === entityId) return [];
+              const collection = entityLabel.get(sourceId) ?? sourceId;
+              return definition.fields.flatMap((field) => {
+                if (
+                  (field.entity as Json | undefined)?.targetId !== sourceId ||
+                  field.lifecycle !== 'active' ||
+                  (field.classification !== 'public' &&
+                    field.classification !== 'internal')
+                )
+                  return [];
+                const type = decimalOperandType(
+                  definition as unknown as Parameters<
+                    typeof decimalOperandType
+                  >[0],
+                  field as unknown as Parameters<typeof decimalOperandType>[1],
+                );
+                return type
+                  ? [
+                      {
+                        relationId: String(relation.relationId),
+                        collection,
+                        fieldId: String(field.fieldId),
+                        label: String(field.label),
+                      },
+                    ]
+                  : [];
+              });
+            },
+          );
           return fields.length
             ? [
                 {
+                  ...(collections.length ? { collections } : {}),
                   entityId,
                   label,
                   operationIds,
@@ -916,6 +1008,7 @@ export function customizationTargets(definition: {
                   ratioOperands,
                   ...(relatedFields.length ? { relatedFields } : {}),
                   ...(headerFields.length ? { headerFields } : {}),
+                  ...(linkFields.length ? { linkFields } : {}),
                   ...(totals.length ? { totals } : {}),
                 },
               ]

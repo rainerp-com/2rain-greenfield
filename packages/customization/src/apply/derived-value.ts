@@ -540,7 +540,15 @@ export function placeDerivedTerm(
     );
   };
   const nestedScale = ownScale + multiplierPlaces(term);
-  const resolve = (term: DerivedValueTerm, top = false): Json => {
+  // UNIVERSAL-CALCULATIONS-1 fix round (S1): `rounded` is the places of the
+  // round a term is the rounded position of (its operand, or a branch of an
+  // if/else or min/max there); a quotient there is placed at the round's
+  // places and evaluated straight to them by the round's mode.
+  const resolve = (
+    term: DerivedValueTerm,
+    top = false,
+    rounded: number | null = null,
+  ): Json => {
     switch (term.kind) {
       case 'value': {
         const fieldId = byLabel(term.label);
@@ -555,7 +563,7 @@ export function placeDerivedTerm(
           right: resolve(term.right),
           ...(term.operator === 'divide'
             ? {
-                scale: term.scale ?? (top ? ownScale : nestedScale),
+                scale: term.scale ?? rounded ?? (top ? ownScale : nestedScale),
                 rounding: 'halfAwayFromZero',
               }
             : {}),
@@ -578,19 +586,19 @@ export function placeDerivedTerm(
       case 'greatest':
         return {
           kind: term.kind,
-          left: resolve(term.left),
-          right: resolve(term.right),
+          left: resolve(term.left, false, rounded),
+          right: resolve(term.right, false, rounded),
         };
       case 'round':
-        return { ...term, operand: resolve(term.operand) };
+        return { ...term, operand: resolve(term.operand, false, term.scale) };
       case 'dayCount':
         return { ...term, from: resolve(term.from), to: resolve(term.to) };
       case 'conditional':
         return {
           kind: 'conditional',
           when: resolveCondition(term.when),
-          then: resolve(term.then),
-          else: resolve(term.else),
+          then: resolve(term.then, false, rounded),
+          else: resolve(term.else, false, rounded),
         };
       default:
         return { ...term };

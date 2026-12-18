@@ -126,7 +126,10 @@ import {
 } from './constants.js';
 import { DATE_MATHS_OPERATION_READER } from './date-maths.js';
 import { DIVISION_OPERATION_READER } from './derived-division.js';
-import { HEADER_READ_OPERATION_READER } from './header-reads.js';
+import {
+  HEADER_READ_OPERATION_READER,
+  LINK_READ_OPERATION_READER,
+} from './header-reads.js';
 import { LINE_PRICING_OPERATION_READER } from './line-pricing.js';
 import { CALCULATION_OPERATION_READER } from './derived-calculation.js';
 import {
@@ -360,6 +363,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   HEADER_READ_OPERATION_READER,
   LINE_PRICING_OPERATION_READER,
   CALCULATION_OPERATION_READER,
+  LINK_READ_OPERATION_READER,
   DOCUMENT_POSTING_OPERATION_READER,
   DOCUMENT_TAX_OPERATION_READER,
   FILTERED_AGGREGATE_OPERATION_READER,

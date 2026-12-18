@@ -33,8 +33,8 @@
       "name": "bc0-round-half-up",
       "claim": "C2: the one rounding is half up on the exact rational (example B 6667/2 -> 3334), through the base's one BigInt half-away-from-zero divide (exactQuotient), not a second copy.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "if ((n % d) * 2n >= d) quotient += 1n;",
-      "replacement": "// floor: half-up step removed",
+      "original": "            ? twice >= d\n",
+      "replacement": "            ? false\n",
       "test": {
         "files": ["test/unit/clearing-relief.test.ts"]
       },
