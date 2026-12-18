@@ -38,9 +38,7 @@ export type StaffRoleDraftResult =
       readonly role: StaffRoleTerms;
       readonly draft: {
         readonly token: string;
-        save(
-          token: string,
-        ): Promise<
+        save(token: string): Promise<
           | 'stale'
           | 'refused'
           | 'saved'
