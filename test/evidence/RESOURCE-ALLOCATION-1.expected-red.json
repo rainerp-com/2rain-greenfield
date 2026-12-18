@@ -76,10 +76,10 @@
     },
     {
       "name": "allocation-release-race",
-      "claim": "A Hold and a Cancel racing on the same work order never leave it Cancelled with a live technician: when the Hold takes the row first, the Cancel's release check (after its UPDATE, on a fresh READ COMMITTED snapshot) sees the committed Hold and refuses.",
-      "file": "packages/postgres-provider/src/record-state-move.ts",
-      "original": "  await requireBookingsReleased(client, view, move);\n}",
-      "replacement": "  void requireBookingsReleased;\n}",
+      "claim": "A Hold and a Cancel racing on the same work order never leave it Cancelled with a live technician, because the release check runs AFTER the move's UPDATE has taken the row lock (on a fresh READ COMMITTED snapshot): run before the lock (replacement), a Cancel queued behind a Hold passes its check and moves the work order out of Open with the technician live. (Review fix: the earlier mutation removed the whole check and duplicated allocation-released-before-cancel; this one certifies the ordering.)",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  const values: unknown[] = [];\n  const result = await client.query(\n    `UPDATE north_star_module.${quoted(entity.physicalTableName)}\n        SET ${[...columnAssignments(entity, input, values), `${quoted(column.physicalName)} = ${parameter(values, effect.toStateId)}`].join(', ')},\n            ${quoted(entity.optimisticRevision.column)} = ${quoted(entity.optimisticRevision.column)} + 1\n      WHERE ${quoted(entity.recordIdentity.column)} = ${parameter(values, input.recordId)}\n        AND ${quoted(entity.optimisticRevision.column)} = ${parameter(values, input.expectedRevision)}\n        AND ${quoted(column.physicalName)} = ${parameter(values, effect.fromStateId)}\n        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL${approvalCompanyPredicate(entity, input.editCompany, values)}\n      ${entity.legalEntity ? `RETURNING ${quoted(entity.legalEntity.column)} AS company` : ''}`,\n    values,\n  );\n  requireMutation(result.rowCount);\n  // X30 (X15): the single state writer's check, in this transaction (a\n  // refusal rolls the UPDATE back): an approved edge moves only with a\n  // decision this transaction consumed.\n  const stored = entity.legalEntity\n    ? (result.rows[0] as { company?: unknown } | undefined)?.company\n    : null;\n  await assertRecordStateMove(client, view, definition, {\n    entityId: entity.entityId,\n    stateFieldId: effect.stateFieldId,\n    fromStateId: effect.fromStateId,\n    toStateId: effect.toStateId,\n    recordId: input.recordId,\n    legalEntityId: typeof stored === 'string' ? stored : null,\n  });",
+      "replacement": "  // MUTATION: the check runs before the row lock is taken.\n  await assertRecordStateMove(client, view, definition, {\n    entityId: entity.entityId,\n    stateFieldId: effect.stateFieldId,\n    fromStateId: effect.fromStateId,\n    toStateId: effect.toStateId,\n    recordId: input.recordId,\n    legalEntityId: null,\n  });\n  const values: unknown[] = [];\n  const result = await client.query(\n    `UPDATE north_star_module.${quoted(entity.physicalTableName)}\n        SET ${[...columnAssignments(entity, input, values), `${quoted(column.physicalName)} = ${parameter(values, effect.toStateId)}`].join(', ')},\n            ${quoted(entity.optimisticRevision.column)} = ${quoted(entity.optimisticRevision.column)} + 1\n      WHERE ${quoted(entity.recordIdentity.column)} = ${parameter(values, input.recordId)}\n        AND ${quoted(entity.optimisticRevision.column)} = ${parameter(values, input.expectedRevision)}\n        AND ${quoted(column.physicalName)} = ${parameter(values, effect.fromStateId)}\n        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL${approvalCompanyPredicate(entity, input.editCompany, values)}\n      ${entity.legalEntity ? `RETURNING ${quoted(entity.legalEntity.column)} AS company` : ''}`,\n    values,\n  );\n  requireMutation(result.rowCount);\n  const stored = entity.legalEntity\n    ? (result.rows[0] as { company?: unknown } | undefined)?.company\n    : null;\n  void stored;",
       "test": {
         "files": ["test/postgres/resource-allocation.test.ts"],
         "namePattern": "racing"
@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/resource-allocation.test.ts",
           "name": "a Hold and a Cancel racing on the same work order: in either order the work order never ends Cancelled with a live technician",
-          "expected": "hold first: the work order is Cancelled with 1 live technician booking"
+          "expected": "hold first: the work order is Cancelled"
         }
       ]
     },
@@ -130,10 +130,10 @@
     },
     {
       "name": "allocation-day-off",
-      "claim": "An allocation that overlaps a day off kept for the resource is refused.",
+      "claim": "An allocation that overlaps a day off kept for the resource is refused. (Fix lane: retargeted to the refactored plan check, booking_plan_refusal.)",
       "file": "db/migrations/0185_booking_resource_plan.sql",
-      "original": "    IF overlapping>0 THEN RAISE EXCEPTION 'booking.resourceTimeOff'; END IF; END IF;",
-      "replacement": "    IF false THEN RAISE EXCEPTION 'booking.resourceTimeOff'; END IF; END IF;",
+      "original": "    IF raw::integer>0 THEN RETURN 'booking.resourceTimeOff'; END IF; END IF;",
+      "replacement": "    IF false THEN RETURN 'booking.resourceTimeOff'; END IF; END IF;",
       "test": {
         "files": ["test/postgres/resource-allocation.test.ts"],
         "namePattern": "working hours"
@@ -148,10 +148,10 @@
     },
     {
       "name": "allocation-capacity-n",
-      "claim": "A resource with capacity two refuses a third overlapping allocation.",
+      "claim": "A resource with capacity two refuses a third overlapping allocation. (Fix lane: retargeted to the refactored plan check, booking_plan_refusal.)",
       "file": "db/migrations/0185_booking_resource_plan.sql",
-      "original": "  IF overlapping>capacity THEN RAISE EXCEPTION",
-      "replacement": "  IF overlapping>capacity+1 THEN RAISE EXCEPTION",
+      "original": "  IF n>capacity THEN RETURN 'booking.noLongerAvailable'; END IF;",
+      "replacement": "  IF n>capacity+1 THEN RETURN 'booking.noLongerAvailable'; END IF;",
       "test": {
         "files": ["test/postgres/resource-allocation.test.ts"],
         "namePattern": "capacity two"
@@ -166,10 +166,10 @@
     },
     {
       "name": "allocation-overbook-only-by-its-action",
-      "claim": "Only the Overbook action (its own permission) exceeds the capacity; an ordinary Hold never does.",
+      "claim": "Only the Overbook action (its own permission) exceeds the capacity; an ordinary Hold never does. (Fix lane: retargeted to the refactored plan check, booking_plan_refusal.)",
       "file": "db/migrations/0185_booking_resource_plan.sql",
-      "original": "  IF NEW.binding->'overbook'='true'::jsonb THEN RETURN NEW; END IF;",
-      "replacement": "  IF NEW.binding ? 'operation' THEN RETURN NEW; END IF;",
+      "original": "coalesce(NEW.binding->'overbook'='true'::jsonb,false)",
+      "replacement": "coalesce(NEW.binding ? 'operation',false)",
       "test": {
         "files": ["test/postgres/resource-allocation.test.ts"],
         "namePattern": "capacity two"
@@ -179,6 +179,204 @@
           "file": "test/postgres/resource-allocation.test.ts",
           "name": "a vehicle with capacity two takes two overlapping deliveries and refuses a third; only the Overbook action, under its own permission, exceeds it",
           "expected": "a third overlapping delivery was allocated on a capacity-2 vehicle"
+        }
+      ]
+    },
+    {
+      "name": "allocation-plan-by-resource",
+      "claim": "The working calendar and days off bind the RESOURCE: a Technician role added after the plan (its Hold carries no plan) cannot book the technician at 03:00, on a Sunday or on a day off; the booking writer reads the technician's current plan from the active release, not from the row's own Hold.",
+      "file": "db/migrations/0185_booking_resource_plan.sql",
+      "original": "  plan := CASE WHEN r IS NOT NULL THEN north_star_internal.booking_current_plan(NEW.tenant_id,NEW.environment_id,r,d.entity_id) END;",
+      "replacement": "  plan := NEW.binding->'resourcePlan';",
+      "test": {
+        "files": ["test/postgres/resource-allocation.test.ts"],
+        "namePattern": "the plan binds the technician"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation.test.ts",
+          "name": "the plan binds the technician, not the role: a Technician role added after the plan refuses 07:00, a non-working day and a day off",
+          "expected": "booked the technician outside working hours"
+        }
+      ]
+    },
+    {
+      "name": "allocation-class-placement-calendar",
+      "claim": "A class placement on a planned technician (it keeps its class binding, no plan of its own) meets the technician's working calendar.",
+      "file": "db/migrations/0185_booking_resource_plan.sql",
+      "original": "    NEW.state IN ('hold','confirmed'),plan,",
+      "replacement": "    NEW.state IN ('hold','confirmed') AND NEW.parent_id IS NULL,plan,",
+      "test": {
+        "files": ["test/postgres/resource-allocation.test.ts"],
+        "namePattern": "an ordinary booking row"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation.test.ts",
+          "name": "an ordinary booking row (a class placement keeps its class binding) never overlaps a plan row of the same resource",
+          "expected": "a class placement booked a planned technician outside working hours"
+        }
+      ]
+    },
+    {
+      "name": "allocation-ordinary-never-overlaps-plan",
+      "claim": "A booking row inside the one-at-a-time exclusion (no plan stamped) never overlaps a plan row of the same resource, although the exclusion no longer sees that pair.",
+      "file": "db/migrations/0185_booking_resource_plan.sql",
+      "original": "AND c.binding ? 'resourcePlan' AND c.occupied_interval && proposed)",
+      "replacement": "AND false AND c.occupied_interval && proposed)",
+      "test": {
+        "files": ["test/postgres/resource-allocation.test.ts"],
+        "namePattern": "an ordinary booking row"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation.test.ts",
+          "name": "an ordinary booking row (a class placement keeps its class binding) never overlaps a plan row of the same resource",
+          "expected": "an ordinary row was written over a plan row"
+        }
+      ]
+    },
+    {
+      "name": "allocation-last-place-two-sessions",
+      "claim": "Two sessions booking the last place of a planned resource (capacity 1, and the last of 2) at once: exactly one wins; the count under the diary row lock is what refuses the other.",
+      "file": "db/migrations/0185_booking_resource_plan.sql",
+      "original": "  IF n>capacity THEN RETURN 'booking.noLongerAvailable'; END IF;",
+      "replacement": "  IF n>capacity+1 THEN RETURN 'booking.noLongerAvailable'; END IF;",
+      "test": {
+        "files": ["test/postgres/resource-allocation.test.ts"],
+        "namePattern": "two sessions taking the last place"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation.test.ts",
+          "name": "two sessions taking the last place: exactly one wins, for a capacity-1 plan and for the last of two places",
+          "expected": "both took the only place"
+        }
+      ]
+    },
+    {
+      "name": "allocation-malformed-day-off",
+      "claim": "A day-off record whose To is before its From refuses that resource with booking.invalidResourceTimeOff; it is never silently ignored (and never breaks another resource with a range error).",
+      "file": "db/migrations/0185_booking_resource_plan.sql",
+      "original": "    IF n>0 THEN RAISE EXCEPTION 'booking.invalidResourceTimeOff'; END IF;",
+      "replacement": "    NULL;",
+      "test": {
+        "files": ["test/postgres/resource-allocation.test.ts"],
+        "namePattern": "whose To is before its From"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation.test.ts",
+          "name": "a day-off record whose To is before its From refuses that technician with a readable code, and never another technician",
+          "expected": "a malformed day off was ignored"
+        }
+      ]
+    },
+    {
+      "name": "allocation-recheck-on-confirm",
+      "claim": "A planned booking is checked again when it is confirmed: a day off recorded after the hold refuses the Confirm.",
+      "file": "db/migrations/0185_booking_resource_plan.sql",
+      "original": " AND NOT (OLD.state='hold' AND NEW.state='confirmed') THEN RETURN NEW; END IF;",
+      "replacement": " THEN RETURN NEW; END IF;",
+      "test": {
+        "files": ["test/postgres/resource-allocation.test.ts"],
+        "namePattern": "are checked again on Confirm"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation.test.ts",
+          "name": "a calendar and a day off are checked again on Confirm and on Change hours",
+          "expected": "a booking was confirmed on a day off"
+        }
+      ]
+    },
+    {
+      "name": "allocation-working-days",
+      "claim": "The working calendar binds working DAYS, not only hours: a Saturday allocation is refused.",
+      "file": "db/migrations/0185_booking_resource_plan.sql",
+      "original": "    IF NOT (cal->'days' @> to_jsonb(extract(isodow FROM local_day)::integer)) THEN RETURN false; END IF;",
+      "replacement": "    NULL;",
+      "test": {
+        "files": ["test/postgres/resource-allocation.test.ts"],
+        "namePattern": "allocated only inside working hours on working days"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation.test.ts",
+          "name": "a technician is allocated only inside working hours on working days, and never on a day off",
+          "expected": "not a working day"
+        }
+      ]
+    },
+    {
+      "name": "allocation-overbook-explicit-only",
+      "claim": "Overbook is explicit-only: a staff role holding every permission ('all') does not hold the Overbook permission until it is granted by name.",
+      "file": "db/migrations/0185_booking_resource_plan.sql",
+      "original": " AND permission->>'permissionId' NOT IN\n                  (SELECT north_star_internal.booking_explicit_permissions(app.definition)))",
+      "replacement": ")",
+      "test": {
+        "files": ["test/postgres/resource-allocation.test.ts"],
+        "namePattern": "a role with every permission does not hold it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation.test.ts",
+          "name": "Overbook is explicit-only: a role with every permission does not hold it until it is granted by name",
+          "expected": "holds Overbook without being granted it by name"
+        }
+      ]
+    },
+    {
+      "name": "allocation-overbook-mirror-explicit-only",
+      "claim": "The Customize mirror of the staff role catalog (staffRoleGrants) also leaves the Overbook permission out of 'all'.",
+      "file": "packages/customization/src/learn-guide.ts",
+      "original": "    if (!listed && explicitOnly.has(permissionId)) continue;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/resource-allocation.test.ts"],
+        "namePattern": "the role catalog mirror"
+      },
+      "kills": [
+        {
+          "file": "test/unit/resource-allocation.test.ts",
+          "name": "the role catalog mirror leaves an Overbook permission out of \"all\" and keeps it for a role that names it (ruling 3)",
+          "expected": "holds Overbook without being granted it by name"
+        }
+      ]
+    },
+    {
+      "name": "allocation-overbook-needs-its-permission",
+      "claim": "The Overbook action runs under its own permission: a person whose role lacks it is refused, even though they may hold within the capacity.",
+      "file": "packages/customization/src/booking-rules.ts",
+      "original": "    permission: { ...(hold.permission as Row), targetId: permissionId },",
+      "replacement": "    permission: hold.permission,",
+      "test": {
+        "files": ["test/postgres/resource-allocation.test.ts"],
+        "namePattern": "a person whose role lacks the Overbook"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation.test.ts",
+          "name": "a person whose role lacks the Overbook permission is refused the Overbook action, and still holds within the capacity",
+          "expected": "a person without the Overbook permission overbooked"
+        }
+      ]
+    },
+    {
+      "name": "allocation-first-available-honours-plan",
+      "claim": "Find first available answers what the booking writer would accept: it never offers a start on a resource's day off or outside its working calendar.",
+      "file": "db/migrations/0185_booking_resource_plan.sql",
+      "original": "tstzrange(cand,cand+length,'[)'),true,plan,zone,false,'search')",
+      "replacement": "tstzrange(cand,cand+length,'[)'),false,plan,zone,false,'search')",
+      "test": {
+        "files": ["test/postgres/resource-allocation.test.ts"],
+        "namePattern": "find first available"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation.test.ts",
+          "name": "find first available: the earliest start each technician can take, past bookings, days off and closed days",
+          "expected": "the working day after his day off"
         }
       ]
     }

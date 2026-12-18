@@ -845,9 +845,8 @@ test('a plan added then taken off compiles through the sandbox; the approver rea
 });
 
 test('the role catalog mirror leaves an Overbook permission out of "all" and keeps it for a role that names it (ruling 3)', async () => {
-  const { staffRoleGrants } = await import(
-    '../../packages/customization/src/learn-guide.js'
-  );
+  const { staffRoleGrants } =
+    await import('../../packages/customization/src/learn-guide.js');
   const permission = (local: string) => ({
     kind: 'permissionDefinition',
     permissionId: `tenant.t1:permission.${local}`,

@@ -1537,6 +1537,53 @@ test('an ordinary booking row (a class placement keeps its class binding) never 
         /exclusion/u.test(String(error)),
       'an ordinary row was written over a plan row of the same vehicle',
     );
+    // A class placement on a planned technician (it keeps its class binding,
+    // no plan of its own) still meets the technician's calendar: the plan is
+    // read from the resource, whatever binding made the row.
+    const sam = await w.create('custom_technician', {
+      name: 'Sam',
+      skill: 'Electrical',
+    });
+    const job = await w.create('custom_work_order', {
+      name: 'Job',
+      skill: 'Electrical',
+    });
+    const parent = await holdIn(
+      w,
+      'work_order',
+      'technician',
+      job.recordId,
+      sam.recordId,
+      '09:00',
+      '10:00',
+    );
+    // The other row guards (fixed unit, eligibility) are switched off inside
+    // this rolled-back transaction, so only the plan trigger answers.
+    const client = await admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        'ALTER TABLE platform.booking_commitments DISABLE TRIGGER booking_check_eligibility, DISABLE TRIGGER booking_guard_fixed_unit',
+      );
+      await assert.rejects(
+        client.query(
+          `INSERT INTO platform.booking_commitments (tenant_id,environment_id,owner_key,slot_id,resource_key,kind,assigned_unit_key,parent_id,
+           fulfilment_mode,binding,calendar,entered_interval,agreed_interval,occupied_interval,quantity,unit,state,deadline,revision)
+         SELECT tenant_id,environment_id,owner_key,slot_id,resource_key,kind,assigned_unit_key,booking_id,
+           fulfilment_mode,binding-'resourcePlan',calendar,entered_interval,
+           tstzrange(lower(agreed_interval)-interval '6 hours',upper(agreed_interval)-interval '6 hours','[)'),
+           tstzrange(lower(occupied_interval)-interval '6 hours',upper(occupied_interval)-interval '6 hours','[)'),
+           1,unit,'confirmed',deadline,1
+           FROM platform.booking_commitments WHERE booking_id=$1`,
+          [parent.bookingId],
+        ),
+        /booking\.outsideWorkingCalendar/u,
+        'a class placement booked a planned technician outside working hours',
+      );
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
   } finally {
     await admin.end();
     await w.close();
@@ -1678,7 +1725,7 @@ test('find first available: the earliest start each technician can take, past bo
   }
 });
 
-test('Overbook is explicit-only: a role with every permission does not hold it, and a person without it is refused', async () => {
+test('Overbook is explicit-only: a role with every permission does not hold it until it is granted by name', async () => {
   const w = await fresh('allocation-overbook-explicit');
   const admin = new pg.Pool({ connectionString: w.databaseUrl });
   try {
@@ -1716,6 +1763,18 @@ test('Overbook is explicit-only: a role with every permission does not hold it, 
         `a role with every permission (${key}) holds Overbook without being granted it by name`,
       );
     }
+  } finally {
+    await admin.end();
+    await w.close();
+  }
+});
+
+test('a person whose role lacks the Overbook permission is refused the Overbook action, and still holds within the capacity', async () => {
+  const w = await fresh('allocation-overbook-refused');
+  const admin = new pg.Pool({ connectionString: w.databaseUrl });
+  try {
+    const overbook = id('permission.custom_delivery_vehicle_hold_overbook');
+    const { tenantId, environmentId } = w.runtime.identity;
     // A person whose role lacks the Overbook permission is refused it, and can
     // still hold within the capacity.
     const revoked = await admin.query(

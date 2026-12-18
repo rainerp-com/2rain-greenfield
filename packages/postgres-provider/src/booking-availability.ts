@@ -37,7 +37,12 @@ export const BookingAvailabilityArguments = z.strictObject({
    * start in [from, until) at which each offered named resource takes an
    * allocation this long (platform.booking_first_available, migration 0185). */
   first: z
-    .strictObject({ seconds: z.int().min(60).max(31 * 86400) })
+    .strictObject({
+      seconds: z
+        .int()
+        .min(60)
+        .max(31 * 86400),
+    })
     .optional(),
 });
 
