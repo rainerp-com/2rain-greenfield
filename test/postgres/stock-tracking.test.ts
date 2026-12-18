@@ -224,12 +224,12 @@ test(
         await w.balance(fixture.item, main, null),
         canonical(String(Number(before) - 1)),
       );
-      // An untracked item refuses a number.
+      // An untracked item refuses a number, even on stock coming in.
       await w.refused(
         'INVENTORY_TRACKING_NUMBER_NOT_TRACKED',
         'adjustment',
         fixture.item,
-        [[main, null, '-1', 'L-1']],
+        [[null, main, '1', 'L-1']],
       );
 
       // A batch-tracked item: every movement names its lot.
