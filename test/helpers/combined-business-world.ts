@@ -16,9 +16,14 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
-import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+import {
+  applyCustomizationPatches,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { worldOver } from '../agent/agent-world.js';
 import {
+  base,
   composeBusinesses,
   installableRelease,
   publishBatches,
@@ -66,6 +71,7 @@ export async function withCombinedBusiness(
         databaseUrl,
         tenantSlug: label,
         port: 0,
+        seedProfile: 'distributor',
         ...(start ? { compiledApplication: start } : {}),
       });
       const opened = await openCustomizeService({
@@ -115,4 +121,59 @@ export async function withCombinedBusiness(
     },
     LINEAGE_INSTALL_VOLUME,
   );
+}
+
+/** Entity ids the batches [from, to) add to the application. */
+export function entitiesAddedBy(from: number, to: number): string[] {
+  const ids = (n: number) => {
+    const applied = applyCustomizationPatches(
+      base,
+      combinedBatches().slice(0, n),
+    );
+    assert.equal(applied.status, 'applied');
+    return new Set(
+      (
+        (applied as { authored: Record<string, unknown> }).authored
+          .entities as { entityId: string }[]
+      ).map((e) => e.entityId),
+    );
+  };
+  const before = ids(from);
+  return [...ids(to)].filter((id) => !before.has(id)).sort();
+}
+
+/** The active release's operation ids, as the manager's request sees them. */
+export function activeOperations(w: CombinedWorld): Promise<Set<string>> {
+  return w.app.runtime.entry.run(
+    { headers: { cookie: 'northstar-demo-actor=manager' } },
+    async (view) =>
+      new Set(
+        parsePinnedOperationCatalog(view.projections.operation.payload).map(
+          (o) => o.operationId,
+        ),
+      ),
+  );
+}
+
+/** One publishing shard: batches [from, to), then every added record type is live. */
+export async function publishShard(
+  label: string,
+  from: number,
+  to: number,
+): Promise<void> {
+  const added = entitiesAddedBy(from, to);
+  assert.ok(added.length > 0);
+  await withCombinedBusiness(label, { from, to }, async (w) => {
+    assert.deepEqual(
+      w.published.map((p) => p.batch),
+      Array.from({ length: to - from }, (_, i) => from + i),
+    );
+    const live = await activeOperations(w);
+    const missing = added.filter(
+      (entity) =>
+        !live.has(entity.replace(':entity.', ':operation.') + '_create'),
+    );
+    assert.deepEqual(missing, [], 'record types without a live create');
+    console.log(`${label} published`, JSON.stringify(w.published));
+  });
 }

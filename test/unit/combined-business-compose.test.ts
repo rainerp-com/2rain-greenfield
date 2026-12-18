@@ -13,6 +13,7 @@ import test from 'node:test';
 import {
   applyCustomizationPatches,
   parseCustomizationPatch,
+  type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { COMBINED_BUSINESS_GAPS } from '../helpers/combined-business-gaps.js';
 import {
@@ -68,7 +69,7 @@ test("G01: the repair business's own Invoice is refused in the combined applicat
   assert.equal(parsed.status, 'parsed');
   const applied = applyCustomizationPatches(
     base,
-    [...composed.chain, (parsed as { patch: never }).patch],
+    [...composed.chain, (parsed as { patch: CustomizationPatch }).patch],
     undefined,
     true,
   );

@@ -1,0 +1,234 @@
+// postgres-suite: postgres-115 (estimate 400 s)
+/**
+ * COMBINED-BUSINESS-1, operating shard: rental. The combined rental, repair
+ * and distribution application (its last two publishable changes published
+ * here through review and activation) rents one unit out and back: the quote
+ * is approved by a second person, accepted and reserved; the tracked Unit
+ * booking is held, confirmed, handed over and returned; the order moves Out
+ * and Returned. Every step the combined business cannot do through
+ * owner-configurable blocks is observed as a named gap
+ * (test/helpers/combined-business-gaps.ts), never worked around.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import pg from 'pg';
+
+import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { COMPANY, NS } from '../agent/agent-world.js';
+import { ids, q } from '../agent/arrange.js';
+import { COMBINED_BUSINESS_GAPS } from '../helpers/combined-business-gaps.js';
+import {
+  combinedBatches,
+  withCombinedBusiness,
+} from '../helpers/combined-business-world.js';
+
+const fld = (local: string) => `${NS}:field.custom_${local}`;
+const rel = (local: string) => `${NS}:relation.custom_${local}`;
+const ORDER = 'custom_rental_order';
+const APPROVE = `${NS}:operation.${ORDER}_action_approve`;
+
+/** Wall-clock minutes in the company's business calendar (America/Edmonton). */
+function civil(at: Date): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Edmonton',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(at)
+      .map((p) => [p.type, p.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+test(
+  'the combined business rents a unit out and back',
+  { timeout: 470_000 },
+  async (t) => {
+    const batches = combinedBatches();
+    await withCombinedBusiness(
+      'combined-rental',
+      { from: batches.length - 2, to: batches.length },
+      async (w) => {
+        const { world, app } = w;
+        const { lethbridge } = ids();
+        const observed = new Set<string>();
+        const movements = async () =>
+          (await world.list(q('inventory_movement_list'))).length;
+        const startMovements = await movements();
+        const employee = { actor: 'buyer' as const };
+        const revision = async (recordId: string) =>
+          (await world.read(ORDER, recordId)).revision;
+        const move = async (action: string, recordId: string) => {
+          const r = await world.invoke(
+            `${ORDER}_action_${action}`,
+            { recordId, expectedRevision: await revision(recordId) },
+            employee,
+          );
+          assert.equal(r.outcome, 'succeeded', JSON.stringify(r));
+        };
+
+        // G10: no rate-plan binding survives into the combined application.
+        assert.ok(
+          batches
+            .flatMap((b) => (b.kind === 'changeSet' ? b.patches : [b]))
+            .every((m) => m.kind !== 'bindRatePlan'),
+        );
+        observed.add('G10-rental-charges');
+
+        const unit = await world.create('custom_equipment', {
+          name: 'Excavator 7',
+          serial: 'EX-7',
+          status: `${NS}:option.custom_equipment_status_ready`,
+        });
+        const order = randomUUID();
+        const now = Date.now();
+        const created = await world.invoke(
+          `${ORDER}_create`,
+          {
+            recordId: order,
+            legalEntityId: COMPANY,
+            values: {
+              [fld('rental_order_name')]: 'Excavator for a week',
+              [fld('rental_order_currency')]: 'CAD',
+              [fld('rental_order_start')]: new Date(now).toISOString(),
+              [fld('rental_order_end')]: new Date(
+                now + 7 * 86_400_000,
+              ).toISOString(),
+            },
+            relations: { [rel('rental_order_customer')]: lethbridge },
+          },
+          employee,
+        );
+        assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
+
+        await t.test(
+          'the quote is approved by a second person, then accepted and reserved',
+          async () => {
+            await assert.rejects(move('approve', order), /APPROVAL/u);
+            const runtimePool = new pg.Pool({
+              ...w.database.connection,
+              max: 2,
+              user: 'north_star_runtime',
+            });
+            try {
+              const approvals = new PostgresMoveApprovalService(runtimePool);
+              const viewAs = <T>(
+                actor: 'manager' | 'buyer',
+                run: (view: RequestRuntimeView) => Promise<T>,
+              ) =>
+                app.runtime.entry.run(
+                  { headers: { cookie: `northstar-demo-actor=${actor}` } },
+                  run,
+                );
+              const contextOf = (view: RequestRuntimeView) =>
+                new AuthenticatedRequestEntryAdapter(async () => ({
+                  tenantId: view.tenantId,
+                  environmentId: view.environmentId,
+                  principalId: view.principalId,
+                })).enter({});
+              const approvalId = await viewAs('buyer', async (view) =>
+                approvals.request(view, await contextOf(view), {
+                  operationId: APPROVE,
+                  recordId: order,
+                  expectedRevision: await revision(order),
+                }),
+              );
+              const decided = await viewAs('manager', async (view) =>
+                approvals.decide(view, await contextOf(view), {
+                  operationId: APPROVE,
+                  recordId: order,
+                  approvalId,
+                  decision: 'APPROVED',
+                }),
+              );
+              assert.equal(decided, 'decided');
+              observed.add('G11-rental-approval');
+            } finally {
+              await runtimePool.end();
+            }
+            await move('approve', order);
+            await move('accept', order);
+            await move('reserve', order);
+          },
+        );
+
+        await t.test(
+          'the unit is booked, handed over and returned; the order goes Out and back',
+          async () => {
+            const call = async (
+              verb: string,
+              args: Record<string, unknown>,
+            ) => {
+              const r = await world.invoke(
+                `${ORDER}_unit_${verb}`,
+                {
+                  recordId: order,
+                  expectedRevision: await revision(order),
+                  arguments: args,
+                } as never,
+                employee,
+              );
+              assert.equal(r.outcome, 'succeeded', JSON.stringify(r));
+              return r.capabilityResult as {
+                bookingId: string;
+                revision: number;
+                state: string;
+              };
+            };
+            const held = await call('hold', {
+              resourceId: unit.recordId,
+              quantity: '1',
+              interval: {
+                kind: 'time',
+                start: civil(new Date(now - 3_600_000)),
+                end: civil(new Date(now + 8 * 3_600_000)),
+              },
+            });
+            assert.equal(held.state, 'hold');
+            const confirmed = await call('confirm', {
+              bookingId: held.bookingId,
+              bookingRevision: held.revision,
+            });
+            assert.equal(confirmed.state, 'confirmed');
+            const out = await call('start', {
+              bookingId: held.bookingId,
+              bookingRevision: confirmed.revision,
+              effectiveAt: new Date(Date.now() - 60_000).toISOString(),
+              reason: 'Handed over at the yard',
+            });
+            assert.equal(out.state, 'inUse');
+            await move('send_out', order);
+            const back = await call('return', {
+              bookingId: held.bookingId,
+              bookingRevision: out.revision,
+              reason: null,
+            });
+            assert.equal(back.state, 'returned');
+            await move('return', order);
+            // G12: the unit went out and came back with no stock movement.
+            assert.equal(await movements(), startMovements);
+            observed.add('G12-rental-not-stock');
+          },
+        );
+
+        assert.deepEqual(
+          [...observed].sort(),
+          COMBINED_BUSINESS_GAPS.filter(
+            (g) => g.seenIn === 'postgres/combined-business-rental.test.ts',
+          )
+            .map((g) => g.id)
+            .sort(),
+        );
+      },
+    );
+  },
+);
