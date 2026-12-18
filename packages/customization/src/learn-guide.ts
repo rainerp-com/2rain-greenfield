@@ -224,11 +224,25 @@ export function staffRoleGrants(
   const explicit = listed
     ? new Set<string>()
     : explicitOnlyPermissions(definition);
+  // RESOURCE-ALLOCATION-1 (ruling 3): "all" never includes an Overbook
+  // permission either (`booking_explicit_permissions`, taken into
+  // `staff_selected_grants`' explicit set at batch 245).
+  const explicitOnly = new Set(
+    (definition.operations ?? []).flatMap((operation) => {
+      const booking = operation.booking as Json | undefined;
+      const permission = operation.permission as Json | undefined;
+      return booking?.overbook === true &&
+        typeof permission?.targetId === 'string'
+        ? [permission.targetId]
+        : [];
+    }),
+  );
   for (const permission of definition.permissions) {
     if (permission.lifecycle !== 'active') continue;
     const permissionId = String(permission.permissionId);
     if (listed && !listed.has(permissionId)) continue;
     if (explicit.has(permissionId)) continue;
+    if (!listed && explicitOnly.has(permissionId)) continue;
     add([permissionId, targetId(permission.resource)]);
   }
   // OWNER-SEAT-1: the engine grants those permissions' capabilities need.

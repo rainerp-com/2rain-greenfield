@@ -230,6 +230,7 @@ export const reachabilityProducers = [
     'test/unit/builtin-links.test.ts',
     'test/unit/fixed-asset-depreciation.test.ts',
     'test/unit/staff-role-terms.test.ts',
+    'test/unit/resource-allocation.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

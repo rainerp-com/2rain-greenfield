@@ -73,7 +73,7 @@
     {
       "name": "x42-s2-field-approval",
       "claim": "The field role receives only the declared application permissions.",
-      "file": "db/migrations/0192_staff_owner_seat.sql",
+      "file": "db/migrations/0197_booking_resource_plan.sql",
       "original": "AND (selection ? (permission->>'permissionId') OR (selection='\"all\"'::jsonb\n         AND permission->>'permissionId' NOT IN (SELECT permission FROM explicit)))",
       "replacement": "AND true",
       "test": {

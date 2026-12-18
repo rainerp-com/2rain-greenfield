@@ -203,7 +203,7 @@
     {
       "name": "stock-setup-explicit-only",
       "claim": "Owner ruling 2026-12-18: no published role receives stock setup implicitly. A role with \"all\" (the shipped Admin) is refused by the ledger; without the explicit-only exclusion in staff_selected_grants it holds the app permission and stock_setup and stores the permanent choice.",
-      "file": "db/migrations/0192_staff_owner_seat.sql",
+      "file": "db/migrations/0197_booking_resource_plan.sql",
       "original": "         AND permission->>'permissionId' NOT IN (SELECT permission FROM explicit)))",
       "replacement": "         ))",
       "test": {

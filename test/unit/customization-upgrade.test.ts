@@ -1586,7 +1586,7 @@ test('booking rules replay active and retired over label edits, a new field and 
     );
     const missing = retiredRuleField(
       declaration,
-      declaration.choices!.predicate.fieldId,
+      declaration.choices!.predicate!.fieldId,
     ).conflict;
     assert.equal(
       replayCustomizationPatches(missing, [declaration, retirement]).status,

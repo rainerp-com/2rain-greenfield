@@ -400,15 +400,24 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.bookingRules?.blocks.length
       ? [
-          'Resource block targets:',
-          ...targets.bookingRules.blocks.map(
-            ({ resourceEntity, label, fields, current }) =>
-              JSON.stringify({
-                resourceEntity,
-                label,
-                fields,
-                current: current?.predicate,
-              }),
+          'Resource block targets (fields block by status; a named resource can also carry a plan: working hours, days off from a listed record type, a capacity from a listed whole-number field, overbooking under its own Overbook permission, which no role holds, not even one with every permission, until the owner grants it by name):',
+          ...targets.bookingRules.blocks.map((block) =>
+            JSON.stringify({
+              resourceEntity: block.resourceEntity,
+              label: block.label,
+              fields: block.fields,
+              current: block.current?.predicate,
+              ...(block.canPlan
+                ? {
+                    capacityFields: block.capacityFields,
+                    timeOffSources: block.timeOffSources,
+                    currentPlan:
+                      (block.current && 'plan' in block.current
+                        ? block.current.plan
+                        : undefined) ?? null,
+                  }
+                : {}),
+            }),
           ),
         ]
       : []),
@@ -459,7 +468,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.bookingStates?.length
       ? [
-          'Booking roles whose owner has states, for limitBookingStates (slotId, owner states by label, current limit or null when open):',
+          'Booking roles whose owner has states, for limitBookingStates (slotId, owner states by label, current limit or null when open, whether leaving them needs the booking given back):',
           ...targets.bookingStates.map((o) =>
             JSON.stringify({
               slotId: o.slotId,
@@ -470,6 +479,8 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                 o.current?.map(
                   (c) => o.states.find((s) => s.stateId === c)?.label ?? c,
                 ) ?? null,
+              release: o.releases,
+              canRelease: o.canRelease,
             }),
           ),
         ]

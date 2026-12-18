@@ -259,7 +259,7 @@ export const DRAFTER_KINDS = {
   declareResourceBlock: {
     input: ResourceBlockDraft,
     guidance:
-      'Prevent new bookings of a bookable resource, or of a member of a reservable class, while its required choice field or its lifecycle state ("State") has any selected value. Use the offered resource, field and value IDs. Existing bookings keep their release and recovery commands.',
+      'Prevent new bookings of a bookable resource, or of a member of a reservable class, while its required choice field or its lifecycle state ("State") has any selected value. Use the offered resource, field and value IDs. Existing bookings keep their release and recovery commands. A named resource (one offering capacityFields and timeOffSources) can also carry a plan, alone or beside the status: calendar {days: ISO weekdays 1 (Monday) to 7 (Sunday), ascending, from and to as HH:MM, to may be 24:00} keeps every hold and confirmation inside working hours in the business time zone; timeOff {entityId, relationId, fromFieldId, toFieldId} from a listed timeOffSource refuses bookings that overlap a listed day-off record (whole days from..to); capacityFieldId names a listed whole-number field: how many bookings may overlap (blank reads 1); overbook true (needs a capacity) adds an Overbook action per role under its own permission, which no role holds until the owner grants it. To change a declared rule, retire it and declare it again in the same change.',
   },
   declareResourceEligibility: {
     input: ResourceEligibilityDraft,
@@ -284,7 +284,7 @@ export const DRAFTER_KINDS = {
   limitBookingStates: {
     input: BookingStatesDraft,
     guidance:
-      "Say when a listed booking role may be booked: the owner record's states (by their listed labels), for example a rental books its unit only once the rental order is Reserved, never at quote. action limit lists the states in which Hold, Confirm and Change hours are allowed; action open allows booking in every state again. Cancel is always allowed. A booking made earlier is kept when the record moves to another state. Only listed roles and states.",
+      "Say when a listed booking role may be booked: the owner record's states (by their listed labels), for example a rental books its unit only once the rental order is Reserved, never at quote. action limit lists the states in which Hold, Confirm and Change hours are allowed; action open allows booking in every state again. Cancel is always allowed. A booking made earlier is kept when the record moves to another state, unless release is true: then the record cannot leave those states (by any action: a move, stock, posting or settlement) nor be archived while the booking is held, confirmed or in use (a cancelled record keeps no booked resource; cancel or return the booking first). release is offered only where canRelease is true. Only listed roles and states.",
   },
   declareDocumentGeneration: {
     input: DocumentGenerationDrafterInput,
