@@ -27,12 +27,12 @@
       "original": "  IF item->>'maker'=p::text OR EXISTS (SELECT FROM jsonb_array_elements(NULLIF(item->'patches','null')) patch\n    WHERE patch->>'author'=p::text) THEN RAISE EXCEPTION 'decision requires a separate approver'; END IF;\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/staff-role-publication.test.ts"],
+        "files": ["test/postgres/staff-published-assignment.test.ts"],
         "namePattern": "composes a two-permission role"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-role-publication.test.ts",
+          "file": "test/postgres/staff-published-assignment.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
           "expected": "the owner reviewed their own role"
         }
@@ -45,12 +45,12 @@
       "original": "      AND (proof.outcome='revoke' OR role_id<>version);\n",
       "replacement": "      AND role_id<>version;\n",
       "test": {
-        "files": ["test/postgres/staff-role-publication.test.ts"],
+        "files": ["test/postgres/staff-published-assignment.test.ts"],
         "namePattern": "composes a two-permission role"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-role-publication.test.ts",
+          "file": "test/postgres/staff-published-assignment.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
           "expected": "Expected values to be strictly deep-equal"
         }
@@ -63,12 +63,12 @@
       "original": "          .map((row) => row.legal_entity_id?.toLowerCase() ?? null);\n",
       "replacement": "          .map(() => null);\n",
       "test": {
-        "files": ["test/postgres/staff-role-publication.test.ts"],
+        "files": ["test/postgres/staff-published-assignment.test.ts"],
         "namePattern": "composes a two-permission role"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-role-publication.test.ts",
+          "file": "test/postgres/staff-published-assignment.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
           "expected": "the role is usable in another company"
         }
