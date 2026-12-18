@@ -259,9 +259,7 @@ export async function applyLogicBlockUses(input: {
    * Owner ruling 2: why the platform will not let a block fill this field
    * (it computes, numbers, moves or writes it itself); null when it may.
    */
-  readonly targetProblem: (
-    set: LogicBlockUse['sets'][number],
-  ) => string | null;
+  readonly targetProblem: (set: LogicBlockUse['sets'][number]) => string | null;
   readonly evaluate: (
     block: LogicBlockDefinition,
     readable: Readonly<Record<string, unknown>>,

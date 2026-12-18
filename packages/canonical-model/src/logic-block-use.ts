@@ -158,11 +158,23 @@ export function logicBlockTargetProblem(
     )
   )
     return 'is the record’s state, which only its moves change';
-  if (any((op) => !!op.inputContract?.assignedFields?.some((f) => f.fieldId === id)))
+  if (
+    any(
+      (op) => !!op.inputContract?.assignedFields?.some((f) => f.fieldId === id),
+    )
+  )
     return 'is a number the platform assigns';
-  if (any((op) => !!op.inputContract?.derivedFields?.some((f) => f.fieldId === id)))
+  if (
+    any(
+      (op) => !!op.inputContract?.derivedFields?.some((f) => f.fieldId === id),
+    )
+  )
     return 'is calculated by the platform from other fields';
-  if (any((op) => !!op.inputContract?.resolvedValues?.some((f) => f.fieldId === id)))
+  if (
+    any(
+      (op) => !!op.inputContract?.resolvedValues?.some((f) => f.fieldId === id),
+    )
+  )
     return 'is filled in by the platform (a resolved price or value)';
   if (
     any(

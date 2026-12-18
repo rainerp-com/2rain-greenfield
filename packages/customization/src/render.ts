@@ -1009,16 +1009,12 @@ export function renderReleaseDiff(input: {
       );
   }
   lines.push(
-    ...logicBlockReviewLines(
-      from.logicBlocks,
-      to.logicBlocks,
-      (id) => {
-        const label: unknown =
-          to.fields.find(({ fieldId }) => fieldId === id)?.label ??
-          to.entities.find(({ entityId }) => entityId === id)?.label;
-        return typeof label === 'string' ? label : undefined;
-      },
-    ),
+    ...logicBlockReviewLines(from.logicBlocks, to.logicBlocks, (id) => {
+      const label: unknown =
+        to.fields.find(({ fieldId }) => fieldId === id)?.label ??
+        to.entities.find(({ entityId }) => entityId === id)?.label;
+      return typeof label === 'string' ? label : undefined;
+    }),
   );
   for (const s of to.surfaces) {
     const measure = s.measure as MeasureRevision | undefined;

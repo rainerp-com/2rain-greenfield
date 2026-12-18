@@ -196,12 +196,16 @@ test('an empty optional input gives the block null and its declared answer; an e
   const lines = customization.logicBlockReviewLines(undefined, [PRICE]);
   assert.ok(
     lines.some((line) =>
-      line.includes('Discount % (discount, whole number, optional: empty is null)'),
+      line.includes(
+        'Discount % (discount, whole number, optional: empty is null)',
+      ),
     ),
   );
   assert.ok(
     lines.some((line) =>
-      line.includes('Example “No discount set”: days 3, rate 10000, discount null gives charge 30000.'),
+      line.includes(
+        'Example “No discount set”: days 3, rate 10000, discount null gives charge 30000.',
+      ),
     ),
   );
 });
@@ -210,7 +214,7 @@ test('a value the field already stores is not added to the change', async () => 
   const record = {
     [f('days')]: '3',
     [f('day_rate')]: '100.00',
-    [f('discount')]: null,
+    [f('discount')]: '0',
   };
   assert.deepEqual(
     await write(
@@ -275,19 +279,40 @@ test('a use whose ports cannot meet their fields is refused when it is applied',
   assert.equal(logicBlockUseFieldProblem(PRICE, use, fieldOf), null);
   const cases: [unknown, RegExp][] = [
     [
-      { ...use, inputs: [...use.inputs.slice(0, 1), { port: 'rate', fieldId: f('day_rate') }, use.inputs[2]] },
+      {
+        ...use,
+        inputs: [
+          ...use.inputs.slice(0, 1),
+          { port: 'rate', fieldId: f('day_rate') },
+          use.inputs[2],
+        ],
+      },
       /Day rate \(cents\) reads “Day rate” with 0 decimal places, but the field holds 2/u,
     ],
     [
-      { ...use, inputs: [{ port: 'days', fieldId: f('first_day') }, ...use.inputs.slice(1)] },
+      {
+        ...use,
+        inputs: [
+          { port: 'days', fieldId: f('first_day') },
+          ...use.inputs.slice(1),
+        ],
+      },
       /Days is a number, but “First day” is not a number field/u,
     ],
     [
-      { ...use, sets: [{ port: 'charge', fieldId: f('paid'), when: 'always' }] },
+      {
+        ...use,
+        sets: [{ port: 'charge', fieldId: f('paid'), when: 'always' }],
+      },
       /Charge \(cents\) is a number, but “Paid” is not a number field/u,
     ],
     [
-      { ...use, sets: [{ port: 'charge', fieldId: f('charge'), when: 'always', decimals: 3 }] },
+      {
+        ...use,
+        sets: [
+          { port: 'charge', fieldId: f('charge'), when: 'always', decimals: 3 },
+        ],
+      },
       /fills “Charge” with 3 decimal places, but the field holds 2/u,
     ],
   ];
@@ -296,7 +321,10 @@ test('a use whose ports cannot meet their fields is refused when it is applied',
     fields: FIELDS.map((entry) => ({ ...entry })),
   });
   for (const [candidate, pattern] of cases) {
-    const block = LogicBlockDefinitionSchema.parse({ ...PRICE, uses: [candidate] });
+    const block = LogicBlockDefinitionSchema.parse({
+      ...PRICE,
+      uses: [candidate],
+    });
     assert.match(
       String(logicBlockUseFieldProblem(block, block.uses![0]!, fieldOf)),
       pattern,
@@ -312,7 +340,10 @@ test('a use whose ports cannot meet their fields is refused when it is applied',
     );
   }
   assert.equal(
-    saveLogicBlock(authored() as never, { kind: 'saveLogicBlock', block: PRICE }),
+    saveLogicBlock(authored() as never, {
+      kind: 'saveLogicBlock',
+      block: PRICE,
+    }),
     null,
   );
   // A numbered field is refused at apply, by its label.
@@ -346,7 +377,10 @@ const CATALOG: LogicBlockCatalogOperation[] = [
     derivedFields: [{ fieldId: f('extended') }],
     resolvedValues: [{ fieldId: f('price') }],
     quantityEntries: [
-      { baseCodeId: f('base_quantity'), evidence: { unit: f('unit') } } as never,
+      {
+        baseCodeId: f('base_quantity'),
+        evidence: { unit: f('unit') },
+      } as never,
     ],
   }),
   op('updateRecordEffect', {
@@ -355,7 +389,11 @@ const CATALOG: LogicBlockCatalogOperation[] = [
   }),
   // A narrow edit of two other fields does not make Charge unwritable.
   op('updateRecordEffect', { fields: writable(f('note'), f('days')) }),
-  op('transitionStateEffect', { fields: writable(f('days')) }, { stateFieldId: f('stage') }),
+  op(
+    'transitionStateEffect',
+    { fields: writable(f('days')) },
+    { stateFieldId: f('stage') },
+  ),
 ];
 
 test('a field the platform computes, numbers, moves or writes is never a block’s target', async () => {
@@ -403,8 +441,11 @@ test('a field the platform computes, numbers, moves or writes is never a block�
     () =>
       write(
         PRICE,
-        { [f('days')]: '3', [f('day_rate')]: '100', [f('discount')]: null },
-        { targetProblem: () => 'is calculated by the platform from other fields' },
+        { [f('days')]: '3', [f('day_rate')]: '100', [f('discount')]: '0' },
+        {
+          targetProblem: () =>
+            'is calculated by the platform from other fields',
+        },
       ),
     (error: LogicBlockUseRefusal) => {
       assert.equal(error.code, 'MODULE_LOGIC_BLOCK_REFUSED');
@@ -422,7 +463,11 @@ test('a field the platform computes, numbers, moves or writes is never a block�
     'PUBLIC',
   );
   assert.equal(
-    logicBlockSetClassification([], { fieldId: f('x'), classification: 'public' }, f('x')),
+    logicBlockSetClassification(
+      [],
+      { fieldId: f('x'), classification: 'public' },
+      f('x'),
+    ),
     'PUBLIC',
   );
 });
@@ -459,13 +504,21 @@ test('the instruction budget itself stops an endless loop, with the watchdog far
       uses: undefined,
       body: 'while (true) {}',
       examples: [
-        { label: 'x', input: { days: 1, rate: 1, discount: null }, output: { charge: 1 } },
+        {
+          label: 'x',
+          input: { days: 1, rate: 1, discount: null },
+          output: { charge: 1 },
+        },
       ],
     }),
   );
-  const run = await runLogicBlockIsolate(executable, '{"days":1,"rate":1,"discount":null}', {
-    wallMs: 60_000,
-  });
+  const run = await runLogicBlockIsolate(
+    executable,
+    '{"days":1,"rate":1,"discount":null}',
+    {
+      wallMs: 60_000,
+    },
+  );
   assert.deepEqual(
     run,
     { kind: 'cpu-limit' },
@@ -476,7 +529,10 @@ test('the instruction budget itself stops an endless loop, with the watchdog far
 test('trivial blocks under the production watchdog all finish when twenty run at once', async () => {
   const runs = await Promise.all(
     Array.from({ length: 20 }, () =>
-      runLogicBlockIsolate('function compute(input) { return { a: 1 }; }', '{}'),
+      runLogicBlockIsolate(
+        'function compute(input) { return { a: 1 }; }',
+        '{}',
+      ),
     ),
   );
   assert.deepEqual(
@@ -495,7 +551,11 @@ test('evaluations are capped per tenant: a full tenant waits, then is refused; a
   const first = await slots.acquire('a');
   assert.ok(first);
   const waiting = slots.acquire('a');
-  assert.equal(await slots.acquire('a'), null, 'a third evaluation was queued past the cap');
+  assert.equal(
+    await slots.acquire('a'),
+    null,
+    'a third evaluation was queued past the cap',
+  );
   const other = await slots.acquire('b');
   assert.ok(other, 'another tenant was held back');
   first();

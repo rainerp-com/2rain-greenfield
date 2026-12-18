@@ -62,8 +62,7 @@ export function saveLogicBlock(
     // check runs again on the compiled candidate at drafting and approval.
     const fieldOf = (fieldId: string) =>
       list(authored, 'fields').find((field) => field.fieldId === fieldId) as
-        | (LogicBlockUseField & Json)
-        | undefined;
+        (LogicBlockUseField & Json) | undefined;
     const problem = logicBlockUseFieldProblem(patch.block, use, fieldOf);
     if (problem)
       return refusal(

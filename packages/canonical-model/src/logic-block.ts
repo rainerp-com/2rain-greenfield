@@ -193,7 +193,8 @@ export const LogicBlockDefinitionSchema = z
     ] as const)
       declared.forEach((port, index) => {
         const optionalColumn =
-          port.type === 'rows' && port.columns.some((column) => column.optional);
+          port.type === 'rows' &&
+          port.columns.some((column) => column.optional);
         if (
           (side === 'outputs' && port.type !== 'rows' && port.optional) ||
           optionalColumn
