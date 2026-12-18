@@ -10,13 +10,15 @@ import { randomUUID } from 'node:crypto';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
-import {
-  SEMANTIC_OPERATION_REQUEST_VERSION,
-  SemanticOperationPolicyDeniedError,
-} from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { SemanticOperationPolicyDeniedError } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { activateReviewed } from './staff-customer-credit.js';
-import { checkStaffVoidReview } from './staff-payment-form.js';
+import {
+  checkStaffPostingReview,
+  checkStaffVoidReview,
+  issueOnStaffTargetPage,
+  retryStaffIssue,
+} from './staff-payment-form.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
 import { planGrant, type planningSession } from './staff-planning-session.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
@@ -253,7 +255,7 @@ export async function settleRefund(
     const money = Number(total).toFixed(2);
     const before = await ledger();
     const operationId = ns + 'operation.' + type + '_action_issue';
-    const { review, grant: confirmation } = await entry.run({}, (view) =>
+    const { review } = await entry.run({}, (view) =>
       operationGateway.prepareIssueConfirmation(
         view,
         operationId,
@@ -270,19 +272,24 @@ export async function settleRefund(
       type + ' reviewed another posting',
     );
     assert.deepEqual(await ledger(), before, 'a review posted a journal');
-    const command = {
-      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-      operationId,
-      input: review.input,
-      confirmationGrant: confirmation,
-      idempotencyKey: randomUUID(),
-    } as const;
-    const result = await invoke(command);
+    // SIGNED-SETTLEMENT-COMPLETE-1: confirm on the signed-in detail page.
+    const saved = await header(type);
+    const confirm = await checkStaffPostingReview(
+      f,
+      session.visit,
+      type,
+      id,
+      saved.revision,
+      review,
+    );
+    assert.deepEqual(await header(type), saved, 'review changed the draft');
+    assert.deepEqual(await ledger(), before, 'a form review posted');
+    const submitted = await confirm();
     const row = await header(type);
     assert.match(row.number, prefix);
     assert.deepEqual(row, {
       id,
-      revision: result.readBack!.revision,
+      revision: saved.revision + 1,
       customer,
       number: row.number,
       currency: 'CAD',
@@ -314,8 +321,8 @@ export async function settleRefund(
       before,
       type + ' touched other journals',
     );
-    // The same confirmed command again: the same outcome, no second journal.
-    assert.deepEqual((await invoke(command)).trust, result.trust);
+    // The same confirmation again: the same outcome, no second journal.
+    await retryStaffIssue(session, operationId, submitted);
     assert.deepEqual(await ledger(), after, type + ' replay posted again');
     assert.deepEqual(await header(type), row);
     return row;
@@ -404,10 +411,7 @@ export async function settleRefund(
   }
   // CAD 30: the reviewed posting, the credit at its current revision.
   const applicationId = randomUUID();
-  const { review, grant: confirmation } = await reviewRefund(
-    refund,
-    applicationId,
-  );
+  const { review } = await reviewRefund(refund, applicationId);
   assert.deepEqual(
     review.rows
       .map((row) => row.slice(1))
@@ -430,13 +434,6 @@ export async function settleRefund(
     'the review did not resolve the credit at its current revision',
   );
   await beforePayout();
-  const command = {
-    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-    operationId: refundOperation,
-    input: review.input,
-    confirmationGrant: confirmation,
-    idempotencyKey: randomUUID(),
-  } as const;
   // The reviewed input under an ordinarily minted confirmation is refused.
   await assert.rejects(
     async () =>
@@ -444,8 +441,22 @@ export async function settleRefund(
     'an ordinary confirmation paid out the refund',
   );
   await beforePayout();
-  // One step: the payout posts and the credit settles the refund.
-  const result = await invoke(command);
+  // One step on the signed-in refund page (SIGNED-SETTLEMENT-COMPLETE-1):
+  // the payout posts and the credit settles the refund.
+  const payout = await issueOnStaffTargetPage(
+    f,
+    session,
+    refundType,
+    refundDraft,
+    credit,
+    {
+      summary:
+        'Apply CAD 30.00 from ' +
+        String(creditRow.number) +
+        '. Available CAD 50.00. Remaining CAD 20.00.',
+      unchanged: beforePayout,
+    },
+  );
   const posted = await ledger();
   const legs = posted.filter((r) => r.record_id === refund);
   const common = {
@@ -471,8 +482,12 @@ export async function settleRefund(
   );
   const paid = await header(refundType, refund);
   assert.match(paid.number, new RegExp('^' + source.prefix + '-0*1$', 'u'));
+  // The confirmed form chose its own line ID; the review above is not reused.
+  const [paidFrom] = await applications();
+  assert.ok(paidFrom);
+  const appliedId = String(paidFrom.id);
   const expected: Record<string, string>[] = [
-    { id: applicationId, credit, refund, amount: '30' },
+    { id: appliedId, credit, refund, amount: '30' },
   ];
   const check = async (
     creditBalance: string,
@@ -512,7 +527,7 @@ export async function settleRefund(
       );
     assert.deepEqual(await ledger(), posted, 'an application posted');
   };
-  const refundRevision = result.readBack!.revision;
+  const refundRevision = paid.revision;
   await check(
     '20',
     'partially_settled',
@@ -521,8 +536,8 @@ export async function settleRefund(
     'settled',
     refundRevision,
   );
-  // The same confirmed command again: the same outcome, nothing new.
-  assert.deepEqual((await invoke(command)).trust, result.trust);
+  // The same confirmation again: the same outcome, nothing new.
+  await payout.retry();
   await check(
     '20',
     'partially_settled',
@@ -626,7 +641,7 @@ export async function settleRefund(
   const unapply = await request(application + '_archive', {
     recordId: credit,
     expectedRevision: creditRow.revision + 1,
-    arguments: { applicationIds: [applicationId] },
+    arguments: { applicationIds: [appliedId] },
   });
   await invoke(unapply);
   expected.length = 0;

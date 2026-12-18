@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { ReleasedPayment } from './staff-applied-receipt.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
 import { planGrant, type planningSession } from './staff-planning-session.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
 import { publishRefund, type RefundSource } from './staff-refund-settlement.js';
+import {
+  checkStaffVoidReview,
+  issueOnStaffTargetPage,
+} from './staff-payment-form.js';
 
 const ns = 'northstar.app:';
 const role = 'northstar.ledger:role.';
@@ -108,17 +111,18 @@ export async function refundReturnedSale(
   // ---- 1. Reverse the invoice for the returned goods.
   const issuedInvoice = returnedBooks.filter((r) => r.record_id === invoice);
   assert.equal(issuedInvoice.length, 2, 'the invoice posted another journal');
-  const reverse = await request(bill + '_action_void', {
-    recordId: invoice,
-    expectedRevision: released.bill.revision,
-    arguments: {},
-  });
-  const reversed = await invoke(reverse);
-  assert.deepEqual(
-    (await invoke(reverse)).trust,
-    reversed.trust,
-    'the invoice reversal replayed differently',
+  // SIGNED-SETTLEMENT-COMPLETE-1: through the signed-in invoice page; the
+  // review and the refused stale revision post nothing.
+  const confirmReversal = await checkStaffVoidReview(
+    f,
+    session,
+    bill,
+    invoice,
+    released.bill.revision,
   );
+  assert.deepEqual(await ledger(), returnedBooks, 'the void review posted');
+  assert.deepEqual(await headers(bill), [released.bill]);
+  const reversed = await confirmReversal();
   const afterReversal = await ledger();
   const mirror = afterReversal.filter(
     (r) => r.record_id === invoice && r.reason_code === 'openItem.void',
@@ -149,6 +153,9 @@ export async function refundReturnedSale(
     [released.receipt],
     'the invoice reversal moved the payment',
   );
+  await reversed.retry();
+  assert.deepEqual(await ledger(), afterReversal, 'the void retry posted');
+  assert.deepEqual(await headers(bill), [voidedBill]);
   const coverage = await f.pool.query(
     `SELECT released_at IS NOT NULL AS released FROM platform.open_item_supplied_lines
       WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND item_id=$4`,
@@ -271,10 +278,7 @@ export async function refundReturnedSale(
   assert.equal(draftRow[0].number, null);
   await beforePayout();
   const applicationId = randomUUID();
-  const { review, grant: confirmation } = await reviewRefund(
-    refund,
-    applicationId,
-  );
+  const { review } = await reviewRefund(refund, applicationId);
   const posting = review.rows
     .map((row) => row.slice(1))
     .filter((row) => row[0] === 'cash' || row[0] === 'receivable')
@@ -301,13 +305,6 @@ export async function refundReturnedSale(
     },
     'the review did not resolve the payment at its current revision',
   );
-  const issue = {
-    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-    operationId,
-    input: review.input,
-    confirmationGrant: confirmation,
-    idempotencyKey: randomUUID(),
-  } as const;
   // The reviewed input under an ordinarily minted confirmation is refused:
   // only the reviewed grant issues the refund.
   await assert.rejects(
@@ -318,8 +315,26 @@ export async function refundReturnedSale(
   await beforePayout();
   assert.deepEqual(await refundRow(refund), draftRow);
 
-  // 3c. One step: the payout posts and the payment settles the refund.
-  const issued = await invoke(issue);
+  // 3c. One step on the signed-in refund page (SIGNED-SETTLEMENT-COMPLETE-1):
+  // choose the payment, review, confirm. The payout posts and the payment
+  // settles the refund.
+  const issued = await issueOnStaffTargetPage(
+    f,
+    session,
+    refundType,
+    draftRow[0]!,
+    payment,
+    {
+      summary:
+        'Apply CAD 33.06 from ' +
+        String(released.receipt.number) +
+        '. Available CAD 33.06. Remaining CAD 0.00.',
+      unchanged: async () => {
+        await beforePayout();
+        assert.deepEqual(await refundRow(refund), draftRow);
+      },
+    },
+  );
   const paidOut = await ledger();
   const payout = paidOut.filter((r) => r.record_id === refund);
   const common = {
@@ -345,11 +360,15 @@ export async function refundReturnedSale(
   );
   const [settledRefund] = await refundRow(refund);
   assert.ok(settledRefund);
+  // The confirmed form chose its own line ID; the review above is not reused.
+  const [paidFrom] = await applications();
+  assert.ok(paidFrom);
+  const appliedId = String(paidFrom.id);
   assert.match(settledRefund.number, /^RF-0*1$/u);
   const settled = async () => {
     assert.deepEqual(
       await applications(),
-      [{ id: applicationId, credit: payment, refund, amount: '33.06' }],
+      [{ id: appliedId, credit: payment, refund, amount: '33.06' }],
       'the refund was not settled by one application of the payment',
     );
     assert.deepEqual(
@@ -370,7 +389,7 @@ export async function refundReturnedSale(
       [
         {
           id: refund,
-          revision: issued.readBack!.revision,
+          revision: settledRefund.revision,
           state: ns + 'state.' + refundType + '_settled',
           number: settledRefund.number,
           ...open,
@@ -387,7 +406,7 @@ export async function refundReturnedSale(
   };
   await settled();
   // The exact retry replays the first result and changes nothing.
-  assert.deepEqual((await invoke(issue)).trust, issued.trust);
+  await issued.retry();
   await settled();
 
   // ---- 4. The payment cannot be refunded twice.
