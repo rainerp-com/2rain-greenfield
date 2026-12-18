@@ -4477,12 +4477,12 @@ function documentGenerationForms(
           t.builtIn && t.backLinks.length
             ? `<label>Link back (optional) <select name="backLink"><option value="">No link back</option>${options(t.backLinks.map((b) => [b.id, b.label]))}</select></label><p>The new ${escapeHtml(t.entityLabel)} is a draft that goes through its own review and approval. Pressing again names the one it made.</p>`
             : t.builtIn
-            ? `<input type="hidden" name="backLink" value=""><p>The new ${escapeHtml(t.entityLabel)} is a draft that goes through its own review and approval. Pressing again names the one it made.</p>`
-            : `<label>Link back <select name="backLink">${choose(
-                t.backLinks.map((b) => [b.id, b.label] as const),
-                t.sourceLabel,
-                (id) => t.backLinks.find((b) => b.id === id)?.label ?? '',
-              )}</select></label>`
+              ? `<input type="hidden" name="backLink" value=""><p>The new ${escapeHtml(t.entityLabel)} is a draft that goes through its own review and approval. Pressing again names the one it made.</p>`
+              : `<label>Link back <select name="backLink">${choose(
+                  t.backLinks.map((b) => [b.id, b.label] as const),
+                  t.sourceLabel,
+                  (id) => t.backLinks.find((b) => b.id === id)?.label ?? '',
+                )}</select></label>`
         }<fieldset><legend>Copy into the ${escapeHtml(t.entityLabel)}</legend>${t.header.map((c) => copySelect(`copy ${c.to}`, c)).join('')}</fieldset>${
           t.lineTables.length
             ? `<label>Copy lines <select name="lines"><option value="">No lines</option>${options(t.lineTables.map((l) => [pair(l.from, l.to), `each ${l.fromLabel} line as a ${l.toLabel} line`]))}</select></label>${t.lineTables

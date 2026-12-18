@@ -122,7 +122,13 @@ function scripted(kind: string, input: unknown): DraftingModel {
       return Promise.resolve({
         text: answer ? '' : 'no tool',
         toolCalls: answer
-          ? [{ id: `c${String(index)}`, input: answer.input, name: answer.tool }]
+          ? [
+              {
+                id: `c${String(index)}`,
+                input: answer.input,
+                name: answer.tool,
+              },
+            ]
           : [],
       });
     },

@@ -453,7 +453,9 @@ export function documentGenerationTargets(
         ...(settled && { whenStates: settled.map((s) => s.id) }),
       });
       if (generationChoiceProblem(def, trial) !== null) continue;
-      targets.push(self ? { ...target, states: settled!, raisesItself: true } : target);
+      targets.push(
+        self ? { ...target, states: settled!, raisesItself: true } : target,
+      );
     }
   return targets.sort((a, b) =>
     `${a.sourceLabel} ${a.entityLabel}`.localeCompare(
