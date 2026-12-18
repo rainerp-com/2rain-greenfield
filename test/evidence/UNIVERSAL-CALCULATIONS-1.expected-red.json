@@ -28,8 +28,8 @@
       "name": "preview-reads-the-placed-declaration",
       "claim": "The formula editor's sample result evaluates the declaration Customize places (a nested division keeps the places it is stored with), so the displayed and stored amounts cannot drift.",
       "file": "packages/customization/src/formula-text.ts",
-      "original": "        expression: placeDerivedTerm(term, target.scale)",
-      "replacement": "        expression: placeDerivedTerm(term, 0)",
+      "original": "        expression: placeDerivedTerm(term, target.scale, formulaSampleId)",
+      "replacement": "        expression: placeDerivedTerm(term, 0, formulaSampleId)",
       "test": {
         "files": ["test/unit/universal-calculations.test.ts"]
       },
@@ -182,8 +182,8 @@
       "name": "ambiguous-field-name-refused",
       "claim": "Review L2: a formula name two fields share up to case or spaces is refused naming both, never resolved silently to the first field.",
       "file": "packages/customization/src/formula-text.ts",
-      "original": "    if (hits.length > 1)",
-      "replacement": "    if (false)",
+      "original": "    if (hits.length > 1)\n      return fail(\n        `\u201c${label}\u201d could be",
+      "replacement": "    if (false)\n      return fail(\n        `\u201c${label}\u201d could be",
       "test": {
         "files": ["test/unit/universal-calculations.test.ts"]
       },

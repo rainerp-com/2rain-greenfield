@@ -70,7 +70,7 @@
       "name": "header-write-whole-or-nothing",
       "claim": "One line refusing (here an overflow) refuses the header edit whole; a per-line skip would commit the header with that line stale and the rest moved (C2, I2).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);\n  await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));",
+      "original": "  refuseDerivedOverflow(\n    derived.overflow,\n    derived.zoneMismatch,\n    derived.frozen ?? null,\n  );\n  await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));",
       "replacement": "  if (derived.overflow) return [];\n  await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));",
       "test": {
         "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
