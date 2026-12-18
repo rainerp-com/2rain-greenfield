@@ -1,8 +1,9 @@
 # INTERCOMPANY-1 — One step books both companies; a consolidated trial balance that shows mismatches
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Branch `packet/INTERCOMPANY-1` from `claude/batch-240` at `3071170a5`. Critical paths: `db/migrations/**` (new migration **0184**, the next free number; unavoidable: the ledger lives in definer SQL). No change to the ledger writer, an existing permission, grant or role.
+CI tier: pending full
 Merge: only after owner approves the rulings below
+Branch `packet/INTERCOMPANY-1` from `claude/batch-240` at `3071170a5`. Critical paths: `db/migrations/**` (new migration **0184**, the next free number; unavoidable: the ledger lives in definer SQL). No change to the ledger writer, an existing permission, grant or role.
 
 ## Today, what is missing, the slice (inventory)
 - Companies are live records of the released legal-entity master (`ledger_company_live`, 0074). Every ledger table is keyed by `company_id` (0071); a person acts in a company through a policy membership that is unscoped or scoped to that legal entity (`ledger_may`, 0157; `current_policy_memberships.legal_entity_id`).
@@ -42,7 +43,7 @@ Merge: only after owner approves the rulings below
 | `intercompany-consolidation-unreadable-company` (skip the per-company read check) | 6: unreadable company included |
 
 ## Gates (lane)
-Typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate`, the four controls, `ledger-intercompany` 9/9, `ledger-journal-core` 41/41, `tenant-completeness` 8/8, `check-schema` PASS (snapshot regenerated locally on apt PostgreSQL 16). Counts and pre-existing sandbox reds are in the lane's final message. Full CI not run (orchestrator batch).
+Typecheck exit 0; eslint and prettier clean on touched files; `regen-shared --check` current; `expected-red validate` OK; the four controls red, then restored. PostgreSQL 16 (apt): `ledger-intercompany` 9/9, `ledger-journal-core` 41/41, `tenant-completeness` 8/8, `check-schema` PASS (snapshot regenerated locally). Unit: `expected-red-live-target` 13/13, `regen-shared` 18/18. `repository-hygiene` 12/13: the matrix-lock timing test also fails on the base commit in this sandbox. Three Docker-harness matrix tests in `ledger-journal-core` architecture set cannot run without Docker. Full CI not run (orchestrator batch).
 
 ## Test it yourself
 With PostgreSQL available (`scripts/dev/fake-docker.sh` on PATH as `docker`):
