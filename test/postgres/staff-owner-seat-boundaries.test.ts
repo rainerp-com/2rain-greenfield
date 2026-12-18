@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
-import pg from 'pg';
+import type pg from 'pg';
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
 import { CAPABILITY_ENGINE_GRANTS } from '../../packages/canonical-model/src/capability-engine-grants.js';
 import { bootstrapStaff } from '../../apps/api/src/staff-identity.js';
