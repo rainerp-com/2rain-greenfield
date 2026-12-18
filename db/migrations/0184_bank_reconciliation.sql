@@ -240,6 +240,84 @@ LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
     RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   RETURN value::text::bigint; END $$;
 
+-- The page's form of the arguments, made canonical before any check: an
+-- account may be named by its code, a journal line by its company entry number
+-- (the number the journal shows), a deposit by its entry number, an amount as a
+-- decimal text in the currency's minor unit (a JSON number stays minor units),
+-- a new deposit or reconciliation ID may be left out (generated), and the
+-- reconciliation of a step may be named by its bank account (the open one; for
+-- reopen the latest completed one), its revision then read as it stands.
+-- Every canonical value is still checked by the apply that follows.
+CREATE FUNCTION north_star_internal.bank_amount(value jsonb, currency text) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE exponent smallint; parts text[]; BEGIN
+  IF jsonb_typeof(value) IS DISTINCT FROM 'string' THEN RETURN value; END IF;
+  SELECT c.minor_unit INTO exponent FROM platform.ledger_currencies c WHERE c.currency_code = currency;
+  parts := regexp_match(btrim(value #>> '{}'), '^([+-]?)([0-9]{1,15})(?:[.]([0-9]+))?$');
+  IF exponent IS NULL OR parts IS NULL OR char_length(coalesce(parts[3], '')) > exponent
+     OR char_length(parts[2] || rpad(coalesce(parts[3], ''), exponent, '0')) > 16 THEN
+    RAISE EXCEPTION 'bank.amountInvalid: %', value #>> '{}'; END IF;
+  RETURN to_jsonb(((CASE parts[1] WHEN '-' THEN '-' ELSE '' END) || parts[2] || rpad(coalesce(parts[3], ''), exponent, '0'))::bigint); END $$;
+
+CREATE FUNCTION north_star_internal.bank_resolve(company uuid, args jsonb, step text) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  uuid_re text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'; key text; found_id uuid;
+  currency text; r platform.bank_reconciliations; BEGIN
+  IF jsonb_typeof(args) IS DISTINCT FROM 'object' THEN RETURN args; END IF;
+  -- Accounts by code.
+  FOREACH key IN ARRAY ARRAY['bankAccountId', 'accountId'] LOOP
+    IF jsonb_typeof(args->key) = 'string' AND args->>key !~ uuid_re THEN
+      SELECT a.account_id INTO found_id FROM platform.ledger_accounts a
+        WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code) = (t, e, company, btrim(args->>key));
+      IF NOT FOUND THEN RAISE EXCEPTION 'bank.accountUnknown: %', args->>key; END IF;
+      args := jsonb_set(args, ARRAY[key], to_jsonb(found_id)); END IF; END LOOP;
+  -- Journal lines by entry number.
+  FOREACH key IN ARRAY ARRAY['receipts', 'match'] LOOP
+    IF jsonb_typeof(args->key) = 'array' THEN
+      args := jsonb_set(args, ARRAY[key], (SELECT coalesce(jsonb_agg(CASE WHEN jsonb_typeof(x) = 'object' AND x ? 'entryNumber'
+            AND NOT x ? 'entryId' THEN (x - 'entryNumber') || jsonb_build_object('entryId', coalesce((SELECT to_jsonb(v.entry_id)
+              FROM platform.ledger_entries v WHERE (v.tenant_id, v.environment_id, v.company_id) = (t, e, company)
+                AND v.entry_number::text = x->>'entryNumber'), 'null'::jsonb)) ELSE x END ORDER BY n), '[]')
+        FROM jsonb_array_elements(args->key) WITH ORDINALITY AS y(x, n))); END IF; END LOOP;
+  -- A deposit by its entry number.
+  IF step = 'void' AND jsonb_typeof(args->'depositId') IN ('string', 'number') AND args->>'depositId' ~ '^[1-9][0-9]{0,17}$' THEN
+    SELECT d.deposit_id INTO found_id FROM platform.bank_deposits d JOIN platform.ledger_entries v
+        ON (v.tenant_id, v.environment_id, v.entry_id) = (d.tenant_id, d.environment_id, d.entry_id)
+      WHERE (d.tenant_id, d.environment_id, d.company_id) = (t, e, company) AND v.entry_number::text = args->>'depositId';
+    IF NOT FOUND THEN RAISE EXCEPTION 'bank.depositUnavailable'; END IF;
+    args := jsonb_set(args, '{depositId}', to_jsonb(found_id)); END IF;
+  -- New IDs.
+  IF step = 'deposit' AND NOT args ? 'depositId' THEN args := args || jsonb_build_object('depositId', gen_random_uuid()); END IF;
+  IF step = 'statement' AND NOT args ? 'reconciliationId' THEN
+    args := args || jsonb_build_object('reconciliationId', gen_random_uuid()); END IF;
+  -- Amounts.
+  IF step = 'statement' AND jsonb_typeof(args->'currency') = 'string' THEN
+    currency := args->>'currency';
+    FOREACH key IN ARRAY ARRAY['openingBalance', 'closingBalance'] LOOP
+      IF args ? key THEN args := jsonb_set(args, ARRAY[key], north_star_internal.bank_amount(args->key, currency)); END IF; END LOOP;
+    IF jsonb_typeof(args->'lines') = 'array' THEN
+      args := jsonb_set(args, '{lines}', (SELECT coalesce(jsonb_agg(CASE WHEN jsonb_typeof(x) = 'object' AND x ? 'amount'
+          THEN jsonb_set(x, '{amount}', north_star_internal.bank_amount(x->'amount', currency)) ELSE x END ORDER BY n), '[]')
+        FROM jsonb_array_elements(args->'lines') WITH ORDINALITY AS y(x, n))); END IF; END IF;
+  IF step = 'deposit' AND jsonb_typeof(args->'expectedTotal') = 'string' AND jsonb_typeof(args->'receipts') = 'array' THEN
+    SELECT l.currency_code INTO currency FROM platform.ledger_lines l
+      WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company)
+        AND l.entry_id::text = args#>>'{receipts,0,entryId}' AND l.line_number::text = args#>>'{receipts,0,lineNumber}';
+    args := jsonb_set(args, '{expectedTotal}', north_star_internal.bank_amount(args->'expectedTotal', currency)); END IF;
+  -- The reconciliation by its bank account.
+  IF step IN ('match', 'post', 'complete', 'discard', 'reopen') AND NOT args ? 'reconciliationId' THEN
+    IF jsonb_typeof(args->'bankAccountId') IS DISTINCT FROM 'string' THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+    SELECT * INTO r FROM platform.bank_reconciliations x
+      WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company) AND x.bank_account_id::text = args->>'bankAccountId'
+        AND x.state = CASE step WHEN 'reopen' THEN 'completed' ELSE 'open' END
+      ORDER BY x.period_end DESC LIMIT 1;
+    IF NOT FOUND THEN RAISE EXCEPTION 'bank.reconciliationUnavailable'; END IF;
+    args := args || jsonb_build_object('reconciliationId', r.reconciliation_id);
+    IF NOT args ? 'reconciliationRevision' THEN args := args || jsonb_build_object('reconciliationRevision', r.revision); END IF; END IF;
+  IF step IN ('match', 'post', 'complete', 'discard', 'reopen') THEN args := args - 'bankAccountId'; END IF;
+  RETURN args; END $$;
+
 -- The active bank (cash-role) account of the company, read FOR SHARE.
 CREATE FUNCTION north_star_internal.bank_account(company uuid, account uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
@@ -290,6 +368,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_deposit',
     'northstar.ledger:permission.bank_deposit', released, expected_fence, operation, request_key, channel,
     policy_version, input, ARRAY['depositId','date','bankAccountId','receipts','expectedTotal']);
+  args := north_star_internal.bank_resolve(head.company, input->'arguments', 'deposit');
   deposit := north_star_internal.bank_uuid(args->'depositId');
   bank := north_star_internal.bank_uuid(args->'bankAccountId');
   receipts := args->'receipts';
@@ -384,6 +463,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_deposit_void',
     'northstar.ledger:permission.bank_deposit', released, expected_fence, operation, request_key, channel,
     policy_version, input, ARRAY['depositId','date','reason']);
+  args := north_star_internal.bank_resolve(head.company, input->'arguments', 'void');
   IF jsonb_typeof(args->'date') IS DISTINCT FROM 'string'
      OR coalesce(jsonb_typeof(args->'reason'), 'null') NOT IN ('null', 'string')
      OR char_length(coalesce(args->>'reason', '')) > 500 THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
@@ -454,6 +534,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'northstar.ledger:permission.bank_reconcile', released, expected_fence, operation, request_key, channel,
     policy_version, input, ARRAY['reconciliationId','bankAccountId','currency','periodStart','periodEnd',
       'openingBalance','closingBalance','lines']);
+  args := north_star_internal.bank_resolve(head.company, input->'arguments', 'statement');
   reconciliation := north_star_internal.bank_uuid(args->'reconciliationId');
   bank := north_star_internal.bank_uuid(args->'bankAccountId');
   lines := args->'lines';
@@ -536,7 +617,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   l record; matched integer := 0; unmatched integer := 0; n integer; deposit_state text; BEGIN
   SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_match',
     'northstar.ledger:permission.bank_reconcile', released, expected_fence, operation, request_key, channel,
-    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','match','unmatch']);
+    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','match','unmatch','bankAccountId']);
+  args := north_star_internal.bank_resolve(head.company, input->'arguments', 'match');
   IF jsonb_typeof(coalesce(args->'match', '[]')) <> 'array' OR jsonb_typeof(coalesce(args->'unmatch', '[]')) <> 'array'
      OR jsonb_array_length(coalesce(args->'match', '[]')) + jsonb_array_length(coalesce(args->'unmatch', '[]'))
         NOT BETWEEN 1 AND 500
@@ -639,11 +721,12 @@ CREATE FUNCTION platform.bank_apply_complete(grant_key uuid, released uuid, expe
   operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  head record; r platform.bank_reconciliations; figures jsonb; BEGIN
+  args jsonb; head record; r platform.bank_reconciliations; figures jsonb; BEGIN
   SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_complete',
     'northstar.ledger:permission.bank_reconcile', released, expected_fence, operation, request_key, channel,
-    policy_version, input, ARRAY['reconciliationId','reconciliationRevision']);
-  r := north_star_internal.bank_open_reconciliation(head.company, input->'arguments');
+    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','bankAccountId']);
+  args := north_star_internal.bank_resolve(head.company, input->'arguments', 'complete');
+  r := north_star_internal.bank_open_reconciliation(head.company, args);
   IF r.state <> 'open' THEN RAISE EXCEPTION 'bank.reconciliationLocked'; END IF;
   PERFORM north_star_internal.bank_account(head.company, r.bank_account_id);
   figures := north_star_internal.bank_figures(r);
@@ -668,7 +751,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   args jsonb := input->'arguments'; head record; r platform.bank_reconciliations; reason text; BEGIN
   SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_reopen',
     'northstar.ledger:permission.bank_unreconcile', released, expected_fence, operation, request_key, channel,
-    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','reason']);
+    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','reason','bankAccountId']);
+  args := north_star_internal.bank_resolve(head.company, input->'arguments', 'reopen');
   IF coalesce(jsonb_typeof(args->'reason'), 'null') NOT IN ('null', 'string')
      OR char_length(coalesce(args->>'reason', '')) > 500 THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   reason := nullif(btrim(coalesce(args->>'reason', '')), '');
@@ -705,7 +789,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   counter uuid; counter_role text; entry uuid; reason text; bank_line integer; BEGIN
   SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_line_post',
     'northstar.ledger:permission.bank_reconcile', released, expected_fence, operation, request_key, channel,
-    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','statementLine','accountId']);
+    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','statementLine','accountId','bankAccountId']);
+  args := north_star_internal.bank_resolve(head.company, input->'arguments', 'post');
   IF jsonb_typeof(args->'statementLine') IS DISTINCT FROM 'number' OR (args->>'statementLine') !~ '^[1-9][0-9]{0,8}$' THEN
     RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   counter := north_star_internal.bank_uuid(args->'accountId');
@@ -762,7 +847,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   args jsonb := input->'arguments'; head record; r platform.bank_reconciliations; reason text; released_matches integer; BEGIN
   SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_discard',
     'northstar.ledger:permission.bank_reconcile', released, expected_fence, operation, request_key, channel,
-    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','reason']);
+    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','reason','bankAccountId']);
+  args := north_star_internal.bank_resolve(head.company, input->'arguments', 'discard');
   IF coalesce(jsonb_typeof(args->'reason'), 'null') NOT IN ('null', 'string')
      OR char_length(coalesce(args->>'reason', '')) > 500 THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   reason := nullif(btrim(coalesce(args->>'reason', '')), '');
@@ -886,6 +972,8 @@ DO $access$ DECLARE routine text; BEGIN
       'north_star_internal.bank_apply_head(uuid,text,text,uuid,bigint,text,uuid,text,text,jsonb,text[])',
       'north_star_internal.bank_uuid(jsonb)',
       'north_star_internal.bank_minor(jsonb)',
+      'north_star_internal.bank_amount(jsonb,text)',
+      'north_star_internal.bank_resolve(uuid,jsonb,text)',
       'north_star_internal.bank_account(uuid,uuid)',
       'north_star_internal.bank_event(uuid,uuid,text,text,jsonb,uuid)',
       'north_star_internal.bank_open_reconciliation(uuid,jsonb)',
