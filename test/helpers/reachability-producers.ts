@@ -402,6 +402,7 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-131', 'postgres', 'test:postgres:131'),
   // batch-244: owner-activation recovery and built-in links, after fix-243's 122-131.
   postgresSuiteProducer('postgres-132', 'postgres', 'test:postgres:132'),
+  postgresSuiteProducer('postgres-133', 'postgres', 'test:postgres:133'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

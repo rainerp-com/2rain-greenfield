@@ -3769,6 +3769,41 @@ function options(
     .join('');
 }
 
+/**
+ * OWNER-ACTIVATION-3: the owner's go-live setting. A design made in Customize
+ * goes live when another person approves it; this decides whether an upgrade
+ * that was reviewed and approved the same way goes live automatically
+ * (Recommended) or waits for an operator. Only a staff owner may change it.
+ */
+export function renderStaffActivationSettings(
+  settings: {
+    readonly upgrades: 'automatic' | 'hold';
+    readonly owner: boolean;
+  },
+  stylesheetHref: string,
+  saved: boolean,
+) {
+  const choice = (value: 'automatic' | 'hold', label: string) =>
+    `<label><input type="radio" name="activationUpgrades" value="${value}"${settings.upgrades === value ? ' checked' : ''}${settings.owner ? '' : ' disabled'}> ${label}</label>`;
+  return renderPage(
+    stylesheetHref,
+    'Go-live settings',
+    pageHeading('Go-live settings') +
+      (saved
+        ? '<p class="panel" role="status" data-activation-settings-saved>Saved.</p>'
+        : '') +
+      '<form class="panel" method="post"><fieldset><legend>When a reviewed upgrade is approved by another person</legend>' +
+      choice('automatic', 'Make it live automatically (Recommended)') +
+      choice('hold', 'Wait until an operator makes it live') +
+      '</fieldset><p>Designs you make in Customize always go live once another person approves them. A deployment can still hold upgrades whatever this says.</p>' +
+      (settings.owner
+        ? '<button class="primary-action" type="submit">Save</button>'
+        : '<p>Only an owner can change this.</p>') +
+      '</form>',
+    `data-activation-upgrades="${settings.upgrades}"`,
+  );
+}
+
 export function renderCompanyAddressSettings(
   companies: readonly { id: string; label: string }[],
   accounts: readonly AddressInstallation[],

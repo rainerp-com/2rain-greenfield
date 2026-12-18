@@ -1,4 +1,4 @@
-// postgres-suite: postgres-132 (estimate 240 s)
+// postgres-suite: postgres-133 (estimate 360 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -54,6 +54,71 @@ test('the deployed staff worker process finishes cut go-lives, skips stale appro
           client.release();
         }
       };
+      // OWNER-ACTIVATION-3: an attempt forged to be a staff-approved upgrade
+      // (no Customize change, an upgrade id), or pointed at another change;
+      // `undo` restores the row exactly.
+      const prepare = async (
+        attempt: string,
+        set: string,
+        params: unknown[],
+      ) => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query('SET LOCAL session_replication_role = replica');
+          const before = await client.query(
+            `SELECT prep.staff_review_patch_id AS patch, approval.customization_upgrade_id AS upgrade
+               FROM platform.release_approvals AS approval
+               JOIN platform.release_activation_preparations AS prep USING (tenant_id, environment_id, preparation_id)
+              WHERE approval.activation_attempt_id = $1`,
+            [attempt],
+          );
+          await client.query(
+            `UPDATE platform.release_activation_preparations AS prep SET ${set}
+               FROM platform.release_approvals AS approval
+              WHERE approval.activation_attempt_id = $1
+                AND (prep.tenant_id, prep.environment_id, prep.preparation_id)
+                  = (approval.tenant_id, approval.environment_id, approval.preparation_id)`,
+            [attempt, ...params],
+          );
+          await client.query('COMMIT');
+          return before.rows[0] as {
+            patch: string | null;
+            upgrade: string | null;
+          };
+        } finally {
+          client.release();
+        }
+      };
+      const asUpgrade = async (attempt: string) => {
+        const was = await prepare(attempt, 'staff_review_patch_id = NULL', []);
+        await forge(
+          attempt,
+          'customization_upgrade_id = gen_random_uuid()',
+          [],
+        );
+        return async () => {
+          await prepare(attempt, 'staff_review_patch_id = $2', [was.patch]);
+          await forge(attempt, 'customization_upgrade_id = $2', [was.upgrade]);
+        };
+      };
+      const settingsPage = '/?customize=activation';
+      const setUpgrades = async (value: 'automatic' | 'hold') => {
+        const page = await visit(
+          settingsPage,
+          new URLSearchParams({
+            _csrf: csrf(handle),
+            activationUpgrades: value,
+          }),
+        );
+        assert.equal(page.status, 200, 'go-live setting not saved');
+        assert.match(page.html, /data-activation-settings-saved/u);
+        assert.match(
+          page.html,
+          new RegExp(`data-activation-upgrades="${value}"`, 'u'),
+        );
+      };
+
       // The owner adds one optional field and sends it for review.
       const submit = async (label: string) => {
         const opened = await visit(builder);
@@ -237,9 +302,164 @@ test('the deployed staff worker process finishes cut go-lives, skips stale appro
       await staffPricedReceipt(f, handle, material);
       assert.equal(await staleScopes(), 0);
 
+      // OWNER-ACTIVATION-3 (T1): a design made live for the first time by a
+      // spawned worker process (`staff activations`), reading the deployed
+      // release files from their default paths.
+      const h = await approve(await submit('Bay number'));
+      const first = staff('activations');
+      assert.equal(await first.exit, 0, first.output());
+      assert.match(
+        first.output(),
+        new RegExp(`"attempt":"${h.attempt}","status":"SWAPPED_VERIFIED"`, 'u'),
+      );
+      assert.equal(await current(), h.candidate);
+
+      // OWNER-ACTIVATION-3 (item 3): the owner's go-live setting, on its own
+      // page: automatic is the default and shown as Recommended; the owner
+      // holds upgrades; nobody but an owner may change it.
+      const shown = await visit(settingsPage);
+      assert.equal(shown.status, 200);
+      assert.match(shown.html, /data-activation-upgrades="automatic"/u);
+      assert.match(
+        shown.html,
+        /value="automatic" checked> Make it live automatically \(Recommended\)/u,
+      );
+      await setUpgrades('hold');
+      const notOwner = await pool.connect();
+      try {
+        await notOwner.query('BEGIN');
+        await notOwner.query(
+          `SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true),
+                  set_config('north_star.principal_id',$3,true)`,
+          [tenantId, environmentId, h.approver],
+        );
+        await notOwner.query('SET LOCAL ROLE north_star_runtime');
+        await assert.rejects(
+          notOwner.query(
+            "SELECT platform.staff_activation_settings_set('automatic')",
+          ),
+          /staffActivation\.ownerOnly/u,
+          'a non-owner changed the go-live setting',
+        );
+      } finally {
+        await notOwner.query('ROLLBACK');
+        notOwner.release();
+      }
+
+      // OWNER-ACTIVATION-3 (D5, D6): an upgrade whose switch committed and was
+      // cut before verifying is finished even while upgrades are held (by the
+      // owner and by the deployment), and is never given up, even by a worker
+      // already past its limit; the database refuses such a give-up too.
+      const k = await approve(await submit('Shelf code'));
+      const kCut = await review.activations({
+        failures: new Map(),
+        seams: {
+          activationKernel: () =>
+            new CutBeforeVerification(review.verifier, {
+              transaction: withActivationVerifierTransaction,
+            }),
+        },
+      });
+      assert.deepEqual(
+        kCut.map((outcome) => outcome.attempt),
+        [k.attempt],
+      );
+      assert.deepEqual(await counts(k.attempt), { swaps: 1, verified: 0 });
+      await assert.rejects(
+        pool.query(
+          `INSERT INTO platform.staff_activation_give_ups
+             (tenant_id, environment_id, activation_attempt_id, failures, reason)
+           VALUES ($1, $2, $3, 5, 'cut')`,
+          [tenantId, environmentId, k.attempt],
+        ),
+        /staffActivation\.giveUpSwapped/u,
+      );
+      const undoK = await asUpgrade(k.attempt);
+      const pastLimit = new Map([
+        [
+          k.attempt,
+          { count: 1, reason: 'cut between the swap and its verification' },
+        ],
+      ]);
+      // The activation tick alone: the forged row is restored before the
+      // next pass repairs serving (lineage reads the real change).
+      const held = await review.activations({
+        realm: { tenantId, environmentId },
+        failures: pastLimit,
+        retryLimit: 1,
+        upgrades: false,
+      });
+      assert.notEqual(held[0]?.status, 'GAVE_UP', 'committed switch given up');
+      assert.deepEqual(
+        held,
+        [{ attempt: k.attempt, status: 'SWAPPED_VERIFIED' }],
+        'held committed upgrade not finished',
+      );
+      await undoK();
+      assert.deepEqual(await review.activations({ failures: new Map() }), []);
+      assert.equal(await current(), k.candidate);
+
       // G: a forged approval by the change's own author (not the release's
       // maker) is refused by the publishing service itself.
       const g = await approve(await submit('Carrier code'));
+
+      // Forged rows are checked by the activation tick alone: the decision
+      // verifier would re-apply G's passkey decision to a forged row.
+      const realm = { tenantId, environmentId };
+      // OWNER-ACTIVATION-3 (item 3): G forged as a staff-approved upgrade is
+      // not picked up while the owner holds upgrades; once the owner chooses
+      // automatic it is (refused here: no such upgrade exists), unless the
+      // deployment forces upgrades off.
+      const undoG = await asUpgrade(g.attempt);
+      assert.deepEqual(
+        await review.activations({ realm, failures: new Map() }),
+        [],
+        'held upgrade picked up',
+      );
+      await setUpgrades('automatic');
+      const automatic = await review.activations({
+        realm,
+        failures: new Map(),
+      });
+      assert.deepEqual(
+        automatic.map((outcome) => [outcome.attempt, outcome.status]),
+        [[g.attempt, 'REFUSED']],
+        'automatic upgrade not picked up',
+      );
+      assert.deepEqual(
+        await review.activations({
+          realm,
+          failures: new Map(),
+          upgrades: false,
+        }),
+        [],
+        'deployment hold ignored',
+      );
+      await undoG();
+      assert.deepEqual(await counts(g.attempt), { swaps: 0, verified: 0 });
+
+      // OWNER-ACTIVATION-3 (D4): G pointed at a change that is already live
+      // (H's): done, not a failure, never counted or given up.
+      const hPatch = (
+        await pool.query(
+          `SELECT prep.staff_review_patch_id AS patch
+             FROM platform.release_approvals AS approval
+             JOIN platform.release_activation_preparations AS prep USING (tenant_id, environment_id, preparation_id)
+            WHERE approval.activation_attempt_id = $1`,
+          [h.attempt],
+        )
+      ).rows[0].patch as string;
+      const wasG = await prepare(g.attempt, 'staff_review_patch_id = $2', [
+        hPatch,
+      ]);
+      const live = new Map();
+      assert.deepEqual(
+        await review.activations({ realm, failures: live, retryLimit: 1 }),
+        [{ attempt: g.attempt, status: 'ALREADY_LIVE' }],
+        'an already-live change reported as a failure',
+      );
+      assert.equal(live.size, 0, 'an already-live change was counted');
+      await prepare(g.attempt, 'staff_review_patch_id = $2', [wasG.patch]);
       await forge(g.attempt, 'initiating_human_id=$2, approving_human_id=$3', [
         g.approver,
         author,
@@ -294,19 +514,23 @@ test('the deployed staff worker process finishes cut go-lives, skips stale appro
         'SELECT failures, reason FROM platform.staff_activation_give_ups WHERE activation_attempt_id=$1',
         [g.attempt],
       );
+      // OWNER-ACTIVATION-3 (D7): the owner's reason is plain; the internal
+      // message stays in the worker's own output (`unswapped` above).
       assert.deepEqual(given.rows, [
         {
           failures: 1,
-          reason: 'active_release_pointer_exact_swap is not enabled',
+          reason:
+            'An internal check stopped the switch. The details are in the staff worker log; contact support.',
         },
       ]);
 
       // The owner sees it on the Customize screen, with the reason.
       const page = await visit(builder);
       assert.equal(page.status, 200);
+      assert.doesNotMatch(page.html, /exact_swap/u, 'internal text shown');
       assert.match(
         page.html,
-        /An approved change did not go live<\/h2><p>It was refused 1 times and will not be retried: active_release_pointer_exact_swap is not enabled<\/p>/u,
+        /An approved change did not go live<\/h2><p>It was refused 1 times and will not be retried: An internal check stopped the switch. The details are in the staff worker log; contact support.<\/p>/u,
         'give-up not shown on Customize',
       );
     },

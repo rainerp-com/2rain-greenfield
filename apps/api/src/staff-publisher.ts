@@ -103,9 +103,17 @@ export async function openStaffPublisher(
     pools.push(runtimePool, materializerPool, modulePool);
     await assertExactLogin(runtimePool, 'north_star_runtime');
     await assertExactLogin(modulePool, 'north_star_module_runtime');
-    // The storage login is checked on first use: while it cannot log in the
-    // worker reports WAITING and the approval stays usable.
-    await assertMaterializerLogin(materializerPool).catch((error: unknown) => {
+    // The storage login is checked here and, until a check has passed, again
+    // before every go-live (OWNER-ACTIVATION-3, review D3): while it cannot
+    // log in the worker reports WAITING and the approval stays usable, and a
+    // login that starts working later is still checked before it is used.
+    let materializerChecked = false;
+    const checkMaterializer = async () => {
+      if (materializerChecked) return;
+      await assertMaterializerLogin(materializerPool);
+      materializerChecked = true;
+    };
+    await checkMaterializer().catch((error: unknown) => {
       if (
         !/not permitted to log in|password authentication/iu.test(String(error))
       )
@@ -129,8 +137,10 @@ export async function openStaffPublisher(
     );
     return {
       publisher: {
-        activateApprovedAttempt: (attempt: string) =>
-          service.activateApprovedAttempt(attempt),
+        activateApprovedAttempt: async (attempt: string) => {
+          await checkMaterializer();
+          return service.activateApprovedAttempt(attempt);
+        },
         reconcileServing: () => service.reconcileServing(),
       },
       close: () => Promise.all(pools.map((pool) => pool.end())),

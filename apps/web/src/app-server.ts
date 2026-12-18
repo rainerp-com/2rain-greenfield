@@ -65,6 +65,7 @@ import { CSRF_REQUEST_HEADER, mountDocumentHttp } from './document-http.js';
 
 import {
   renderCustomizeScreen,
+  renderStaffActivationSettings,
   type CustomizeScreenService,
 } from './customize-screen.js';
 import {
@@ -397,6 +398,52 @@ async function handleRequest(
   // Preview, Save draft and Send for review share the staff Builder route.
   // Never dispatch these submissions as a task, operation or fragment.
   const form = staffForms.get(request);
+  // OWNER-ACTIVATION-3: the owner's go-live setting, on its own page. A POST
+  // carries exactly one control; the database refuses anyone but an owner.
+  if (
+    gateways?.activationSettings &&
+    url.pathname === '/' &&
+    url.searchParams.get('customize') === 'activation'
+  ) {
+    const change = form?.activationUpgrades;
+    const posted = request.method === 'POST';
+    if (
+      posted &&
+      (!form ||
+        !sameOriginRequest(request) ||
+        Object.keys(form).length !== 1 ||
+        (change !== 'automatic' && change !== 'hold'))
+    ) {
+      writeHtml(
+        response,
+        renderApplicationDiagnostic(400, {
+          code: 'UNTRUSTED_CONTEXT_REJECTED',
+        }),
+      );
+      return;
+    }
+    const read = gateways.activationSettings;
+    const result = await entry
+      .run({ headers: request.headers }, async (view) => {
+        const settings = await read(
+          view,
+          posted ? (change as 'automatic' | 'hold') : undefined,
+        );
+        if (!settings) throw new Error('Go-live settings unavailable.');
+        return renderStaffActivationSettings(
+          settings,
+          SURFACE_STYLESHEET.href,
+          posted,
+        );
+      })
+      .catch(() =>
+        renderApplicationDiagnostic(403, {
+          code: 'OPERATION_PERMISSION_DENIED',
+        }),
+      );
+    writeHtml(response, result);
+    return;
+  }
   if (
     form &&
     (Object.hasOwn(form, 'previewBase') ||

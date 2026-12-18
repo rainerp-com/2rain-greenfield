@@ -187,7 +187,13 @@ async function main() {
       const worker = {
         verifier,
         publisher: opened.publisher,
-        failures: new Map<string, { count: number; reason: string }>(),
+        failures: new Map<
+          string,
+          { count: number; reason: string; owner?: string }
+        >(),
+        waits: new Map<string, number>(),
+        // The deployment may force upgrades off; otherwise the owner's
+        // setting, stored with the company, decides (OWNER-ACTIVATION-3).
         upgrades: upgrades === 'activate',
       };
       const pass = async () => {
@@ -195,7 +201,10 @@ async function main() {
         process.stdout.write(JSON.stringify(result) + '\n');
         // Refusals and failures announce themselves with their reasons.
         for (const outcome of result.activations)
-          if (outcome.status !== 'SWAPPED_VERIFIED')
+          if (
+            outcome.status !== 'SWAPPED_VERIFIED' &&
+            outcome.status !== 'ALREADY_LIVE'
+          )
             process.stderr.write(
               'STAFF_ACTIVATION_' +
                 outcome.status +
