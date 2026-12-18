@@ -2345,8 +2345,8 @@ export class PostgresModuleRuntimeInterpreter
                     'A progress edit cannot change a value its lines read.',
                     request.definition.operationId,
                   );
-                const lineChanges: BusinessFieldChangeInput[] = [
-                  ...(effectKind === 'updateRecordEffect' ||
+                const lineChanges =
+                  effectKind === 'updateRecordEffect' ||
                   effectKind === 'transitionStateEffect'
                     ? await rederiveHeaderLines(
                         client,
@@ -2370,8 +2370,7 @@ export class PostgresModuleRuntimeInterpreter
                           verifier,
                           this.#boundWriteInvariants(currentStorage),
                         )
-                      : []),
-                ];
+                      : [];
                 // UNIVERSAL-CALCULATIONS-2 ruling 3: a line write refreshes
                 // its header's stored formulas over a total of its lines.
                 const totalChanges = await refreshHeaderTotals(
@@ -2384,7 +2383,7 @@ export class PostgresModuleRuntimeInterpreter
                   verifier,
                   this.#boundWriteInvariants(currentStorage),
                 );
-                if (totalChanges.length) lineChanges.push(...totalChanges);
+                const allLineChanges = [...lineChanges, ...totalChanges];
 
                 const memberRows: Record<string, string> = {};
                 // X5-DOCGEN N1: the one line-insert path a create's lines take,
@@ -2606,10 +2605,10 @@ export class PostgresModuleRuntimeInterpreter
                   outboxId: ids.outboxId,
                   command: acceptedCommand(
                     { ...request, policyVersion },
-                    lineChanges.length
+                    allLineChanges.length
                       ? {
                           ...preparation,
-                          changes: [...preparation.changes, ...lineChanges],
+                          changes: [...preparation.changes, ...allLineChanges],
                         }
                       : preparation,
                     ids,
@@ -4582,7 +4581,7 @@ async function deriveStoredDecimals(
   // is posted or issued it is never re-read (the snapshot is frozen with it).
   // Ruling 3: likewise every draft save re-reads every total it reads; a
   // posted or issued document's totals are never re-read (frozen with it).
-  if (prior && !posted) for (const total of totals) changed.add(total.fieldId);
+  if (!posted && prior) for (const total of totals) changed.add(total.fieldId);
   if (prior && !posted)
     for (const [relationId, fieldIds] of headerReads)
       if (

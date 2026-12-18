@@ -403,8 +403,8 @@
       "name": "stored-total-reread-every-draft-save",
       "claim": "Ruling 3: every save of a draft (the header's own, and the refresh a line write makes) re-reads every total its stored formulas read; the stored value is never kept from an earlier total.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  if (prior && !posted) for (const total of totals) changed.add(total.fieldId);",
-      "replacement": "  if (prior && !posted) for (const total of []) changed.add(total.fieldId);",
+      "original": "  if (!posted && prior) for (const total of totals) changed.add(total.fieldId);",
+      "replacement": "  if (!posted && prior) for (const total of []) changed.add(total.fieldId);",
       "test": {
         "files": ["test/postgres/universal-calculations-2.test.ts"]
       },
