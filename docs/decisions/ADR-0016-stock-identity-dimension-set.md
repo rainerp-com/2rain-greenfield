@@ -177,8 +177,37 @@ What v2 declares (the frozen contract `stockDimensionSet.v2`, validated by the c
 - Cost stays moving average per item. Per-lot or per-unit actual cost is a later per-item
   choice, not part of v2.
 
-Not yet built (follow-ups, each blocked on this decision): the re-baseline operation that
-assigns numbers to existing "Not tracked" stock; tracking capture on goods receipts,
-shipments, owner-built stock documents, counts and reservations (those families refuse a
-tracked item today, fail-closed); a tracking-mode immutability guard once movements exist;
-the lot trace report; expiry on the tracking number.
+- **The tracking number's one canonical form** (fixed before any v2 movement can exist):
+  Unicode NFKC; zero-width, format and control characters removed; surrounding whitespace
+  trimmed; inner whitespace runs collapsed to one space; compared without case (the stored
+  key is upper case). That form is the stock identity and the key of every uniqueness rule:
+  `S-001`, `s-001` and a spelling with a zero-width space are one stock. The form as typed
+  stays on the document line for display only. An empty canonical form is refused.
+  (`canonicalStockTrackingNumber`, `packages/domain/src/inventory/contracts.ts`.)
+- **The door is a company setting, off by default** (migration 0184): "Track lots and
+  serial numbers". Only the owner seat turns it on (a fixed platform permission that no
+  release declares and no seed grants), by confirming in plain words that once the first
+  tracked movement posts, the tracking part of stock identity can never be removed from
+  this database. It is one-way. Until a company turns it on, no movement carrying a number
+  posts there (kernel), and no item can be given a tracking mode while no company of the
+  environment has it on (item write path; items are shared by every company).
+- **An item's Tracking mode is fixed once the item has stock history**: any movement (in
+  any company), or any live record that refers to it (a hold, a stock document line, an
+  order line). The item write path refuses the change under the item row lock, and the
+  kernel fails closed if an item's history and its mode ever disagree. A later guarded
+  conversion ("assign tracking numbers") may lift the untracked-to-tracked case only.
+- Serial uniqueness is per company; the same number may exist under two items or in two
+  companies.
+
+What becomes permanent, in one sentence: once a company posts its first movement that
+carries a tracking number, that movement and its canonical number stay in the stock ledger
+forever and the tracking-number member of stock identity can never be removed from that
+database; before that nothing in the stock ledger is permanent (existing rows are not
+edited; the release adds empty columns and one enum option, and the company switch row).
+
+The owner's yes covers the kernel member, its canonical form, the switch and the built-in
+stock documents (adjustment, transfer). Not yet built (follow-ups, each blocked on this
+decision): the re-baseline operation that assigns numbers to existing "Not tracked" stock;
+tracking capture on goods receipts, shipments, owner-built stock documents (Customize line
+stock, form and AI drafter), counts and holds (those families refuse a tracked item today,
+fail-closed); the lot trace report; expiry on the tracking number.

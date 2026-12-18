@@ -271,6 +271,24 @@
           "expected": "would be on hand more than once"
         }
       ]
+    },
+    {
+      "name": "hold-on-tracked-item",
+      "claim": "A hold carries no tracking number yet, so a hold on a lot- or serial-tracked item would be placed, its shipment would then refuse, and the live hold would block that item's other movements at the place. The reserve path refuses it; deleting the refusal places the hold.",
+      "file": "packages/postgres-provider/src/fulfillment-lifecycle.ts",
+      "original": "  if (\n    mode !== null &&\n    (mode.endsWith(':option.item_tracking_batch') ||",
+      "replacement": "  if (\n    mode === 'never' &&\n    (mode.endsWith(':option.item_tracking_batch') ||",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 hold: a hold on a tracked item is refused until holds name a number",
+          "expected": "INVENTORY_TRACKING_NUMBER_REQUIRED was not refused for a hold"
+        }
+      ]
     }
   ]
 }

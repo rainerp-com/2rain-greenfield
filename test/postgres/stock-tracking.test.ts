@@ -706,6 +706,76 @@ test('LOT-SERIAL-1 tracked stock', { timeout: 900_000 }, async (t) => {
     );
 
     await t.test(
+      'LOT-SERIAL-1 hold: a hold on a tracked item is refused until holds name a number',
+      async () => {
+        const batch = (await w.newItem('batch', 'HOLD-A')).recordId;
+        await w.posted('adjustment', batch, [[null, main, '5', 'L-1']]);
+        const now = new Date().toISOString();
+        const order = await fixture.create('sales_order', {
+          customer_party_id: fixture.customer,
+          order_date: now,
+          requested_date: now,
+          currency: 'CAD',
+          notes: null,
+          ship_to_name: 'Receiving dock',
+          ship_to_street: '100 Industrial Way',
+          ship_to_city: 'Calgary',
+          ship_to_region: 'AB',
+          ship_to_postal_code: 'T2P 0A1',
+          ship_to_country: 'Canada',
+        });
+        const line = await fixture.create(
+          'sales_order_line',
+          {
+            item_id: batch,
+            line_number: '1',
+            ordered_quantity: '2',
+            unit_id: 'EA',
+            unit_price: '12.5',
+          },
+          { order: order.recordId },
+        );
+        assert.equal(
+          (
+            await fixture.invoke('sales_order_release', {
+              recordId: order.recordId,
+              expectedRevision: order.revision,
+            })
+          ).outcome,
+          'succeeded',
+        );
+        const hold = await fixture.create(
+          'reservation',
+          {
+            item_id: batch,
+            location_id: main,
+            number: `RSV-${randomUUID()}`,
+            quantity: '2',
+            reason: 'LOT-SERIAL-1 hold',
+            state: `${ns}:option.reservation_state_draft`,
+            unit_id: 'EA',
+          },
+          { order_line: line.recordId },
+        );
+        let outcome: unknown;
+        try {
+          outcome = await fixture.invoke('reservation_reserve', {
+            recordId: hold.recordId,
+            expectedRevision: hold.revision,
+          });
+        } catch (error) {
+          refusal('INVENTORY_TRACKING_NUMBER_REQUIRED')(error);
+          // The lot is untouched and free to move.
+          await w.posted('adjustment', batch, [[main, null, '-5', 'L-1']]);
+          return;
+        }
+        assert.fail(
+          `INVENTORY_TRACKING_NUMBER_REQUIRED was not refused for a hold (outcome ${JSON.stringify((outcome as { outcome?: unknown }).outcome)})`,
+        );
+      },
+    );
+
+    await t.test(
       'LOT-SERIAL-1 reviewed line: the command number must be the stored line number',
       async () => {
         const batch = (await w.newItem('batch', 'REV-A')).recordId;
