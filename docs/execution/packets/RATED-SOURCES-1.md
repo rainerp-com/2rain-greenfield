@@ -1,48 +1,45 @@
-# RATED-SOURCES-1 (P3): a collected record's price from an owner rate table, its quantity from any formula
+# RATED-SOURCES-1 (P3) with BILLABLE-SOURCES-1: collect billable records; a price is a calculation, a rate table a lookup
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Branch `packet/RATED-SOURCES-1` from `origin/claude/batch-241` `fc2b52794`. Critical (money): drafts invoice amounts.
-No migration, no new grant or permission, no new change kind. Surface reader rung 116 (`DOCGEN_RATED_SURFACE_READER`).
-Merged first (never rebased): `packet/BILLABLE-SOURCES-1` (`03f96127b`, then its tip with its record via `aeb7b895a`), UNIVERSAL-CALCULATIONS-2 (via `aeb7b895a`) and `packet/UNIVERSAL-CALCULATIONS-1` `8469616a9` (BUILT).
+Status: STOP (review fixes done and gates green in lane; orchestrator ruling 3, collapsing bindRatePlan into calculated quantities, is not built: it is a rewrite of the rate-plan rating engine, not a slice)
+Branch `packet/RATED-SOURCES-1` from `origin/claude/batch-241` `fc2b52794`, continued (never rebased). Critical (money): drafts invoice amounts. No migration, no grant or permission change.
+This lane owns RATED-SOURCES-1 and BILLABLE-SOURCES-1 (they land together: collect alone has no screen form or drafter entry). Surface rungs: 115 collect, 116 calculated price (`DOCGEN_RATED_SURFACE_READER`); no operation rung of its own.
+Merged (never rebased): `packet/BILLABLE-SOURCES-1` tip `c2417c6b`, `packet/UNIVERSAL-CALCULATIONS-2` tip `056e3265` (BUILT; includes UNIVERSAL-CALCULATIONS-1), and another session's commits on this branch (`f92c16b`, `6b23930`).
 
-## Inventory (at most 20 lines)
-- Exists: `collect` target of `declareDocumentGeneration` (BILLABLE-SOURCES-1): one press on a draft invoice bills every open record of up to 8 owner types, quantity (a field or measured hours) × price (a field or a linked field), half-even, consume-once (`docgen-collect.ts`, `document-generation.ts` `collectProblem`). UNIVERSAL-CALCULATIONS-1 stores if/else, min/max, round, day counts on records (`derivedDecimals`).
-- Missing: a rate table (band lookup) as a price (L15, rows 1 and 30); a quantity that is a calculation was accepted by the binder but unproven (L14); a second rate sheet (L13b, refused on `bindRatePlan`); collect had no screen form and no drafter entry (§5 rule 6).
-- Built (widening one kind, no closed enum): `price` gains `band` = {rate table you built, where a band starts, its price, optional record number that picks the band (default the quantity), up to 2 match keys (text, number or link) that pick the record's rows}. Looked up at the press in the invoice's company; an edge value takes the band that starts there; two bands at one start, no band, no start or no price are refused by name and nothing is drafted. A second rate sheet, a new zone or a changed rate is data (rows), never a new release. Quantity and price may be any stored calculation.
-- One catalog `collectTargets` (`packages/customization/src/collect-draft.ts`) feeds the Customize form (`apps/web/src/customize-collect-form.ts`, Pages, buttons and calculations) and the AI drafter (`collect` key of the `declareDocumentGeneration` input); both call `draftCollect`. The parity matrix measures them equal. `bindRatePlan` stays readable; its drafter guidance now steers new rate billing to collect (no exception added).
-- Follow-ups (not built): graduated (tiered) pricing, a flat amount per band, a stored-currency price in a rate table, a band on a measured duration in another unit than hours, rate rows with a validity date, a rate table larger than 500 rows, more than 2 match keys in the form.
+## What a person gets
+A "Collect billable" button on a draft invoice bills every open record of up to 8 record types you built (customer, currency, period, billable states), one line each: quantity × price, rounded once half-even to the cent, each record once. The price is a record's number, a linked record's number, or a **price formula** in the one formula language (+ − × ÷, min, max, round, if/else) over the record's numbers and up to 2 **lookups** in a rate table you keep as records: the row whose keys equal the record's (zone, sheet, customer...), with or without a band (largest start at or below the record's value). A band, zone, weight break or customer rate is a lookup, never a price kind.
 
-## Requirement rows proved on owner-built records
-- Row 30 (zone and weight-break table): `test/postgres/rated-sources.test.ts` R1 (S1 edge, S3) and R3.
-- Row 1 (weekend rate, minimum 2 days, 10% discount): R1 rentals: `Billable days` and `Day price` are formulas, billed as quantity × price.
-- L14 (meter delta): R1 trips: `Miles = End reading - Start reading` billed through a mileage band (`on` = Miles).
-- L13b (a second rate sheet): R1 S2 (sheet B rows); R5 (a changed rate re-prices only new invoices).
+## Orchestrator rulings (taken as given)
+1. Price frozen at ISSUE: every press prices every candidate first; a draft line is drafted under its declaration and amount (`lineDigest`), so a re-press whose amount moved (rate row, linked price) withdraws and redrafts it. An issued row is never reviewed or withdrawn (R6; control `rated-issued-never-reprices`).
+2. No third closed price kind: the band shape is gone. `price.kind: 'calculated'` = `NumberTerm` (the derived-total term, one schema via `numberTermSchema`, hoisted in `line-totals-schema.ts` without change of behaviour) + lookups, evaluated by `evaluateDerivedField`. The weekend rate, minimum days and Billable days are stored formulas; the customer discount is `[Client].[Discount percent]` read from the CUSTOMER record (UNIVERSAL-CALCULATIONS-2 link read), not typed on the rental (R1: 135.00 and 72.00).
+3. NOT BUILT (the STOP). `bindRatePlan`'s two sources are not plain quantities: `agreedInterval` rates a schedule with pricing windows, advance/arrears timing and proration; `bookingPossession` reads booking hand-over/return evidence with early-return and minimum-term rules (`billing.ts`, `billing-quote.ts`, `billing-generate.ts`). The formula language reads one record's numbers and has no read over booking evidence, so "identical amounts" needs a design for evidence reads and schedules inside the language, in files another topic owns. Done instead: `collectProblem` refuses a collect source a rate plan or a Bill button already bills ("bill it one way"), so the two paths can never bill one record twice.
+4. Rungs: UNIVERSAL-CALCULATIONS-1's `CALCULATION_OPERATION_READER` restored to 127 in its own files (an earlier lane commit had renumbered it to 129). On this branch 127 (linked move) and 128 (line pricing, UNIVERSAL-CALCULATIONS-2's link read) collide, so `reader-rung-registry` fails here: left to the integrator, as ruled.
 
-## Claims and controls (`test/evidence/RATED-SOURCES-1.expected-red.json`, 4 entries, all run red in lane)
-1. A value on a band edge is billed once, in the band starting there: `rated-band-edge-once`.
-2. Only the invoice's company's rate rows are read: `rated-table-in-company`.
-3. Only the record's own sheet and zone are read: `rated-sheet-keys`.
-4. Quantity × price is rounded once, half even: `rated-half-even-once`.
-5. A re-press or second invoice never bills a record again: R2. Guarded twice: the press's review counts a record live on any invoice as billed, and the consume-once index refuses a second live row. Turning off consume-once alone leaves this file green (the review still holds), so the control is BILLABLE-SOURCES-1's `billable-collect-consume-once` on the same unchanged code. No duplicate entry here.
-6. A changed table never reprices an issued invoice: R5. No control of its own: the amount is drafted into the line at the press and the open-item core forbids changing an issued invoice's lines and posts exactly them (posting-kernel guarantees); nothing in this packet reads a rate after the press.
-- Protected engines relied on, unchanged: open-item core (`writeSuppliedDraft`, consume-once supplied rows, issue posts exactly the lines) and the ledger kernel. Grant: the collect button keeps BILLABLE-SOURCES-1's copy of the invoice's create grant.
+## Review items → what changed
+- RATED defect 1 (one table, two sources, first source's columns): lookup rows cached by `lookupReadKey` (table + value + band start + ordered table keys). R7 bills Express (Express per kg, keys Sheet, Zone) and Standard (Per kg, keys Zone, Sheet) from one table in one press: 150.00 and 50.00. Control `rated-read-shape-cache`.
+- BILLABLE defect 1 / RATED L1 (archived draft strands records): every not-issued live row is looked up; a row on another invoice whose document is archived or no longer a draft, or whose line is archived, is withdrawn and released and its record collected here (as Bill and Generate). C6: archive draft A, draft B collects both, one live row each; restored A holds no line. Also a line archived by hand. Control `billable-collect-archived-releases`.
+- R2-kill on consume-once (both reviews): C7 (BILLABLE) and R2 (RATED) issue first, then a second invoice must say "Nothing new". Kills pinned on those tests (`billable-collect-consume-once` + C7; `rated-collect-once` restored with an R2 kill; the other session had dropped it).
+- Never another company's lines (BILLABLE): R8: another company's Visit linked to Acme is never collected (control `collect-source-in-company`). A linked price of another company cannot exist: the storage refuses the link (company-scoped foreign key, asserted in R8), so the join's company predicate is unreachable and has no genuine control; said here instead.
+- `rated-table-in-company` amount kill: R3 seeds another company's band starting at 110; R3's 108.00 is the pinned kill.
+- Missing "changed table does not reprice an issued invoice" control: `rated-issued-never-reprices` (issued rows treated like another draft's rows).
+- collect with confirmation `none`: unit case + control `billable-collect-confirmed`.
+- RATED L2 → ruling 1. L3, L4 (and BILLABLE L6): the preview says every live row counts whatever its state and a plain-number price is billed in the record's currency. L5: the "no rate" refusal adds "It is matched on “Z5”, “A”." L6 (and BILLABLE L4): one billing path per type (above). L7: unchanged (announced).
+- BILLABLE L2: the preview says the press reads the chosen types, linked records and rate tables for the presser without checking that person's own read on them. L1 (prefix read grows), L3 (a billed record edited after issue gets no note), L5 (cents for every currency, the supply core's convention), L7 (a zero amount stays open): not changed, named here.
+- Announce-themselves: 500-row cap and its refusal kept; merges named above; parity rows only added.
+
+## Claims and controls (all run red in lane)
+`test/evidence/RATED-SOURCES-1.expected-red.json`: `rated-band-edge-once`, `rated-table-in-company`, `rated-sheet-keys`, `rated-half-even-once`, `rated-read-shape-cache`, `rated-draft-reprices`, `rated-issued-never-reprices`, `rated-collect-once`. `test/evidence/BILLABLE-SOURCES-1.expected-red.json`: `billable-collect-consume-once`, `-void-releases`, `-customer-filter`, `-half-even`, `-archived-releases`, `-confirmed`, `collect-source-in-company`. Engines relied on, unchanged: open-item core (supplied rows, consume-once index, issue posts exactly the lines), ledger kernel, the formula evaluator.
 
 ## Gates (lane)
-Typecheck clean (5120 MB). eslint and prettier clean on touched files. `regen-shared --check` current. `test/unit/rated-sources.test.ts` 8/8; `test/postgres/rated-sources.test.ts` 6/6 (shard postgres-112, ~300 s); neighbours green: billable-sources-customize, ai-builder-parity (20/20), customization-ai-draft, customize-forms, docgen-customize, docgen-bill-customize, customize-screen, reader-rung-registry, universal-calculations. Expected-red: 4/4 red (`node test/helpers/expected-red.mjs run --manifest test/evidence/RATED-SOURCES-1.expected-red.json`). Not run here: `language-conformance-ledger` (over 15 min in this sandbox).
-
-## Disclosed edits outside the topic (merge repairs)
-- Operation rung collision: UNIVERSAL-CALCULATIONS-1 and LINKED-STEP-MOVE (on the base) both take 127, so `reader-rung-registry` fails on this branch. A lane commit renumbered it to 129; a later commit by another session on this branch (`aeb7b895a`) restored 127 for the integrator to renumber. Left as is.
-- `test/unit/ai-builder-parity.test.ts`: lists `screen addFormula` (UNIVERSAL-CALCULATIONS-1's editor, member addDerivedValue) and the new collect variation (measured).
+GATES_PLACEHOLDER
 
 ## Test it yourself
 ```
-node --import tsx --test test/unit/rated-sources.test.ts
-PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/rated-sources.test.ts
+node --import tsx --test test/unit/rated-sources.test.ts test/unit/billable-sources-customize.test.ts
+PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/rated-sources.test.ts test/postgres/billable-sources.test.ts
 ```
-In plain terms: build a record type "Freight rate" with Zone, From weight and Per kg, and add rows (Z1 from 0 at 1.20, from 100 at 0.90). Build a "Shipment" with Zone, Weight, a date, a customer link and a Done state. On your invoice type open Customize, "Collect billable records onto Invoice": choose Shipment, its customer link, Done, the date, quantity Weight, price "Rate table Freight rate: band starts at From weight, price Per kg", match "Freight rate · Zone" to "Shipment · Zone". Preview, approve, publish. On a draft invoice with a period, press the button: a 100 kg shipment shows 90.00. Change the 100 row to 5.00: the issued invoice keeps 90.00; the next invoice shows 500.00. Asking the assistant for the same button drafts the same change.
+Build "Freight rate" (Zone, Sheet, From weight, Per kg) with rows Z1/A from 0 at 1.20 and from 100 at 0.90, and "Shipment" (Zone, Sheet, Weight, a date, a customer link, Done). Give your Client a "Discount percent". On the invoice type, Customize → "Collect billable records onto Invoice": Shipment, price "A price formula", Look up "Rate table Freight rate: Per kg", band starts at "From weight", match Zone and Sheet, formula `[Per kg of Freight rate]`. Approve, publish. A draft invoice with a period: press → a 100 kg shipment is 90.00. Change the 100 row to 5.00 and press again: the draft shows 500.00. Issue it, change the row to 7.00: the issued invoice stays 500.00. Asking the assistant for the same button drafts the same change.
 
 ## Decisions
-- Widened `collect`'s price (one more shape) instead of a rate-plan kind or a new formula term: a lookup in other records needs no recalculation when the table changes, and the price is fixed when collected.
-- Bands are "all units" (the whole quantity at the band's price); tiered pricing is a follow-up.
-- Form and drafter share the same limits (8 record types, 2 match keys, 2 copies) so neither can draft what the other cannot.
-- New surface rung 116: a runtime with collect but without bands must refuse a band release.
+- A lookup is a declared input of the formula (read by its value field), not a new term in `DerivedTerm`: the language and its evaluator are reused unchanged, and no other packet's switch over terms is touched. Stored formulas with lookups are a follow-up.
+- A price formula is carried to 12 places, then the amount is rounded once (exact for every price without a division).
+- Follow-ups: graduated tiers, lookups in stored formulas, a state filter on rate rows, more than 2 lookups in the form, ruling 3.

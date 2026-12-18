@@ -29,6 +29,11 @@
           "file": "test/postgres/rated-sources.test.ts",
           "name": "R5: a changed rate does not reprice the issued invoice; the next invoice reads the new rate",
           "expected": "96749"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R6: a draft follows the rate table until it is issued; after issue a changed rate never reprices it",
+          "expected": "120\\.00"
         }
       ]
     },
@@ -50,6 +55,11 @@
         {
           "file": "test/postgres/rated-sources.test.ts",
           "name": "R5: a changed rate does not reprice the issued invoice; the next invoice reads the new rate",
+          "expected": "Two rates of"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R6: a draft follows the rate table until it is issued; after issue a changed rate never reprices it",
           "expected": "Two rates of"
         }
       ]
@@ -101,6 +111,16 @@
           "file": "test/postgres/rated-sources.test.ts",
           "name": "R5: a changed rate does not reprice the issued invoice; the next invoice reads the new rate",
           "expected": "96749"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R6: a draft follows the rate table until it is issued; after issue a changed rate never reprices it",
+          "expected": "Two rates of"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R7: two record types priced from one rate table read their own price column and keys in one press",
+          "expected": "Two rates of"
         }
       ]
     },

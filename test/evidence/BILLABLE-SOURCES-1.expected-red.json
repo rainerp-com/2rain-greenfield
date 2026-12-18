@@ -36,6 +36,11 @@
           "file": "test/postgres/billable-sources.test.ts",
           "name": "C7: a record on an issued invoice is never billed again by a later invoice",
           "expected": "a record on an issued invoice is never billed again"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C6: a record on a draft invoice that is later archived, or whose line is archived by hand, is released and collected by the next press; the restored draft bills nothing twice",
+          "expected": "openItem\\.supplyDuplicate"
         }
       ]
     },
@@ -53,6 +58,16 @@
           "file": "test/postgres/billable-sources.test.ts",
           "name": "C3: voiding the invoice frees its records; the next invoice collects them again",
           "expected": "Nothing new to collect for this customer and period"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C6: a record on a draft invoice that is later archived, or whose line is archived by hand, is released and collected by the next press; the restored draft bills nothing twice",
+          "expected": "openItem\\.supplyWithdrawRefused"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C7: a record on an issued invoice is never billed again by a later invoice",
+          "expected": "openItem\\.supplyWithdrawRefused"
         }
       ]
     },
