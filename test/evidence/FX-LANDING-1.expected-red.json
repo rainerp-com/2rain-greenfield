@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "packet": "FX-LANDING-1",
+  "entries": [
+    {
+      "name": "fxl-home-amount-missing",
+      "claim": "Every posted line of an entry in another currency carries the home amount the writer computed; the writer never falls back to the transaction amount (the deferred trigger refuses it as a mismatch, so no foreign entry commits with a missing home amount).",
+      "file": "db/migrations/0185_ledger_home_amounts.sql",
+      "original": "      CASE WHEN NOT converts THEN '{}'::jsonb WHEN original_entry IS NOT NULL",
+      "replacement": "      CASE WHEN true THEN '{}'::jsonb WHEN original_entry IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "a USD entry converts at the recorded rate of its date, frozen with its row"
+        }
+      ]
+    },
+    {
+      "name": "fxl-foreign-tax-refused",
+      "claim": "FOREIGN-CURRENCY-1 ruling 5: an entry in another currency that carries a tax line is refused (ledger.foreignTaxRefused) until the accountant rules which rate tax converts at; it is never posted at the document rate.",
+      "file": "db/migrations/0185_ledger_home_amounts.sql",
+      "original": "    IF converts AND original_entry IS NULL\n        AND line_role IN ('northstar.ledger:role.tax_payable','northstar.ledger:role.tax_recoverable') THEN",
+      "replacement": "    IF false AND converts AND original_entry IS NULL\n        AND line_role IN ('northstar.ledger:role.tax_payable','northstar.ledger:role.tax_recoverable') THEN",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "an entry in another currency that carries tax is refused; in the home currency it posts",
+          "expected": "a taxed USD entry was accepted"
+        }
+      ]
+    },
+    {
+      "name": "fxl-reversal-mirror-rate",
+      "claim": "Design read amendment 14 at the re-cut: a scheduled reversal of a foreign journal copies the original's rate and home amounts; it never re-converts at the rate of its own date.",
+      "file": "db/migrations/0185_ledger_home_amounts.sql",
+      "original": "  IF converts AND original_entry IS NOT NULL THEN\n    IF source_entry.home_currency IS DISTINCT FROM home THEN RAISE EXCEPTION 'ledger.invalidEntry'; END IF;",
+      "replacement": "  IF converts AND original_entry IS NOT NULL AND kind <> 'reversal' THEN\n    IF source_entry.home_currency IS DISTINCT FROM home THEN RAISE EXCEPTION 'ledger.invalidEntry'; END IF;",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "a scheduled reversal mirrors the original's rate, home amounts and rounding line"
+        }
+      ]
+    }
+  ]
+}

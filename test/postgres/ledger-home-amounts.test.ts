@@ -1294,7 +1294,10 @@ test('FX-1: the writer converts every entry into its home currency, checked in b
             provenance: {},
             original,
           });
-          const [first, mirror] = [await entry(original), await entry(reversed)];
+          const [first, mirror] = [
+            await entry(original),
+            await entry(reversed),
+          ];
           assert.deepEqual(
             [mirror.rate, mirror.rate_date, mirror.rate_factor_id],
             [first.rate, first.rate_date, first.rate_factor_id],
@@ -1328,6 +1331,62 @@ test('FX-1: the writer converts every entry into its home currency, checked in b
               0n,
               `account ${b.account_id} kept a CAD balance after the reversal`,
             );
+        },
+      );
+
+      // FX-LANDING-1 (FOREIGN-CURRENCY-1 ruling 5): a foreign entry that carries
+      // tax is refused until the accountant says which rate tax converts at.
+      await t.test(
+        'an entry in another currency that carries tax is refused; in the home currency it posts',
+        async () => {
+          const c = await company();
+          await rate('USD', '2026-09-01', '1.35');
+          const tax = randomUUID();
+          await admin.query(
+            'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,true)',
+            [c.id, tax, '2200', role('tax_payable'), 'Account 2200'],
+          );
+          const taxed = [
+            {
+              accountId: c.cash,
+              side: 'D',
+              amount: 11300,
+              roleId: role('cash'),
+            },
+            {
+              accountId: c.revenue,
+              side: 'C',
+              amount: 10000,
+              roleId: role('revenue'),
+            },
+            {
+              accountId: tax,
+              side: 'C',
+              amount: 1300,
+              roleId: role('tax_payable'),
+            },
+          ];
+          assert.equal(
+            await settled(write(c, '2026-09-01', 'USD', taxed)),
+            'ledger.foreignTaxRefused',
+            'a taxed USD entry was accepted',
+          );
+          assert.equal(
+            await settled(
+              write(c, '2026-09-01', 'USD', taxed, {
+                kind: 'posting',
+                provenance: issueProvenance(randomUUID(), 1, 'openItem.issue'),
+              }),
+            ),
+            'ledger.foreignTaxRefused',
+            'a taxed USD invoice was accepted',
+          );
+          assert.equal(await entryCount(c), 0);
+          assert.equal(
+            await settled(write(c, '2026-09-01', 'CAD', taxed)),
+            'admitted',
+            'a taxed home-currency entry was refused',
+          );
         },
       );
 

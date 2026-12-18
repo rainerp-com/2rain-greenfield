@@ -46,6 +46,9 @@
 --   * A mirror (open-item void, carry-in void, scheduled reversal) copies the
 --     original's rate, home amounts and rounding line, flipped; never today's
 --     rate (amendment 14).
+--   * An entry in another currency that carries a tax line (tax_payable or
+--     tax_recoverable) refuses ledger.foreignTaxRefused (FOREIGN-CURRENCY-1
+--     ruling 5, until the accountant says which rate GST/HST converts at).
 --   * Kinds exchange and revaluation are reserved here with their shapes and
 --     keys (amendment 10); the writer accepts neither until FX-3b / FX-4.
 --     Home-only lines exist only on those kinds.
@@ -424,6 +427,14 @@ DECLARE
             ('northstar.ledger:role.payable','northstar.ledger:subledger.supplier'))) THEN
         RAISE EXCEPTION 'ledger.controlRoleRefused'; END IF;
       IF line_class IS DISTINCT FROM acct.role_class THEN RAISE EXCEPTION 'ledger.roleMisfit'; END IF; END IF;
+    -- FX-1 {
+    -- FX-LANDING-1 (FOREIGN-CURRENCY-1 ruling 5): which rate GST/HST converts at
+    -- is the accountant's open question, so an entry in another currency that
+    -- carries tax is refused until it is answered; a mirror restores a stored one.
+    IF converts AND original_entry IS NULL
+        AND line_role IN ('northstar.ledger:role.tax_payable','northstar.ledger:role.tax_recoverable') THEN
+      RAISE EXCEPTION 'ledger.foreignTaxRefused'; END IF;
+    -- FX-1 }
     IF line ? 'costObject' AND (acct.role_class NOT IN ('income','expense') OR line_role <> acct.kind_role_id
         OR acct.control_subledger_id IS NOT NULL) THEN RAISE EXCEPTION 'ledger.costObjectRole'; END IF;
     IF line ? 'costObject' AND NOT north_star_internal.ledger_cost_member_valid(line->'costObject')
