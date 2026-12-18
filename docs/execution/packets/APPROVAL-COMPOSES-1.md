@@ -37,7 +37,11 @@ X30 single state writer, `move_approval_consume`/`_decide` (0119, unchanged); po
 `unapproved-take`, `replay-holds-once`, `revoked-approver`, `leave-while-waiting`, `leave-moves-exact`, `gate-compile`, `gate-apply`, `put-back-waits`; replaced `reject-releases` (its clause was removed by ruling d; now the derived release move); new `decline-releases`, `gate-apply-hold`, `keeps-between-steps`, `cancel-with-reopen-releases` (prefix `approval-composes-`). Kernel half and defects 1–2: the reservation manifest's `hold-relief-credit`, `hold-relief-applied`, `hold-relief-record-lock`, `hold-put-back-held-again`, `hold-reopen-holds-again`.
 
 ## Gates (lane, at the code head below)
-GATES_PLACEHOLDER
+Typecheck clean (`NODE_OPTIONS=--max-old-space-size=5120`). ESLint and Prettier clean on every touched file. `regen-shared --check` current.
+Unit: 382/382 across 15 files (approval-composes 12/12, line-stock-hold 4/4, line-stock-customize, customize screen and forms, AI drafts and parity, handyman and dist discovery, reservation source, sales definition, posting requirements, customization, `record-state-writers`, `record-creation-writers`).
+PostgreSQL: `approval-composes` 8/8 (7 cases), `line-stock-hold-window` 11/11 (10 cases; rerun inside each control's restored run after the race case was hardened), `line-stock-hold` 8/8, `line-stock` 14/14.
+Expected-red, official runner (`test/helpers/expected-red.mjs run`), both manifests: 26/26 red as declared and restored green (17 at `fa86f80d7`; the 9 on `line-stock-hold-window` plus `hold-put-back-held-again` at `ec6c67896`; nothing those 17 run changed in between).
+Not run: full CI, browser suites, `repository-hygiene` matrix lock (needs real `docker ps`).
 
 ## Test it yourself
 1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/approval-composes.test.ts` (about 5 minutes, 7 cases).
@@ -49,4 +53,6 @@ GATES_PLACEHOLDER
 - Ruling (c) releases without a transition row rather than not at all (stock freed now; gap listed).
 - Kept `lineStockEndingMoves` as the one derivation for apply, mint, compile and the form.
 
-CLAIM_PLACEHOLDER
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"APPROVAL-COMPOSES-1","base":"a1dd13e4c618eb4026b93d95c01da34bb1c29e9c","head":"ec6c678960ebaffbcba01aab9f54a8c0ba003a22","changedPaths":["apps/web/src/customize-screen.ts","packages/canonical-model/src/line-stock.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/apply/line-stock.ts","packages/customization/src/line-stock-draft.ts","packages/postgres-provider/src/fulfillment-lifecycle.ts","packages/postgres-provider/src/inventory-posting-service.ts","packages/postgres-provider/src/line-stock-draft.ts","packages/postgres-provider/src/line-stock-hold.ts","packages/postgres-provider/src/move-approval-service.ts","test/architecture/record-creation-writers.test.ts","test/architecture/record-state-writers.test.ts","test/evidence/APPROVAL-COMPOSES-1.expected-red.json","test/evidence/CUSTOM-RESERVATION-SOURCE-1.expected-red.json","test/helpers/line-stock-world.ts","test/postgres/approval-composes.test.ts","test/postgres/line-stock-hold-window.test.ts","test/postgres/line-stock-hold.test.ts","test/unit/approval-composes.test.ts","test/unit/line-stock-hold.test.ts"],"symbols":[{"path":"packages/canonical-model/src/line-stock.ts","name":"lineStockReleaseStates"},{"path":"packages/canonical-model/src/line-stock.ts","name":"lineStockHoldingStates"},{"path":"packages/canonical-model/src/line-stock.ts","name":"lineStockReholdMoves"},{"path":"packages/postgres-provider/src/line-stock-hold.ts","name":"planLineStockPutBackHold"},{"path":"packages/postgres-provider/src/line-stock-hold.ts","name":"releaseLineStockHoldsOnDecline"},{"path":"packages/postgres-provider/src/line-stock-hold.ts","name":"lineStockRecordHolds"},{"path":"packages/postgres-provider/src/line-stock-hold.ts","name":"planLineStockHoldRelief"}]}
+```
