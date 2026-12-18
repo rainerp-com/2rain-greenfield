@@ -166,15 +166,14 @@ test('an ordinary case price keeps its value through an 18-place cost per stock 
   );
 });
 
-test('the Builder form drafts the entered price at a currency\'s places beside an 18-place stock cost', () => {
+test("the Builder form drafts the entered price at a currency's places beside an 18-place stock cost", () => {
   const { receipt } = pricedReceiptFixture(undefined, { enteredUnits: true });
   assert.ok(receipt.kind === 'changeSet');
   const table = receipt.patches.find((p) => p.kind === 'addLineTable');
   assert.ok(table?.kind === 'addLineTable');
   const scale = (label: string) => {
     const found = table.fields.find((f) => f.label === label) as
-      | { precision?: number; scale?: number }
-      | undefined;
+      { precision?: number; scale?: number } | undefined;
     assert.ok(found?.scale !== undefined && found.precision !== undefined);
     return { precision: found.precision, scale: found.scale };
   };
@@ -249,7 +248,7 @@ test('a new item without a new price is refused before anything is read', async 
   assert.equal(
     await attempt({ [itemField]: 'item-b', [b.fieldId]: '5' }),
     'UNIT_ENTRY_GROUP_INVALID',
-    'the old item\'s price was reread for the new item',
+    "the old item's price was reread for the new item",
   );
   for (const allowed of [
     { [itemField]: 'item-b', [b.fieldId]: '5', [b.price.enteredFieldId]: '6' },
@@ -458,10 +457,14 @@ test('the compiled approval names what the clerk enters and what the conversion 
     text,
     /Each Entries line is entered as “Entered quantity” in “Entered unit” at “Entered unit cost” per that unit\. On save the matching Unit conversion writes “Arrived” in “Unit”, the item's own stock unit, and “Unit cost” per stock unit\./u,
   );
+  assert.match(
+    text,
+    /or a cost that would change the line value is refused; kept at fewer places \(two, say\), “Unit cost” refuses any price that does not divide evenly by the conversion\./u,
+  );
   assert.match(text, /New record type "Unit conversion"/u);
   assert.match(
     text,
-    /Units are kept in the Unit list and conversions in the Unit conversion list; changing the unit needs a new price per that unit\./u,
+    /Units are kept in the Unit list and conversions in the Unit conversion list; changing the unit needs a new price per that unit, and changing the item needs a new price\./u,
   );
 });
 
