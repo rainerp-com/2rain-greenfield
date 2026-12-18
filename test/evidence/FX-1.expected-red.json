@@ -153,6 +153,11 @@
           "file": "test/postgres/ledger-home-amounts.test.ts",
           "name": "an open-item void mirrors the original's rate, home amounts and rounding line",
           "expected": "ledger.homeAmountMismatch"
+        },
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "a scheduled reversal mirrors the original's rate, home amounts and rounding line",
+          "expected": "ledger.homeAmountMismatch"
         }
       ]
     },

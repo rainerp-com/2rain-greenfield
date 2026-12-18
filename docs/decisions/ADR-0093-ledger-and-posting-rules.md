@@ -449,3 +449,31 @@ difference to a variance account"); design `docs/design-notes/BILL-CLAIM.md` §3
   not ruled by this amendment. No pool, revaluation or relief reads a bill price.
 - The arithmetic is `packages/canonical-model/src/clearing-relief.ts` (BC-0). The role ID itself stays behind
   door 2: it is added by LEDGER-STARTER-3 and posts nothing until the owner ratifies it.
+
+### 2026-12-18 amendment to the Context line, §4 and the §9 Currency row · Conversion at dated owner-entered rates (D1)
+
+**Status: PROPOSED** (FX-LANDING-1; GL-CLOSE-FX design D1, owner-signed 2026-12-11 as "ADR-0093 as amended";
+this text is that amendment, owed since FX-1). Merges only with the owner's approval of FX-LANDING-1's rulings.
+
+- **Replaces "Currencies stay separate in v1, with no conversion"** (Context) and the §9 Currency row's "no rate, no
+  gain or loss". Each company has one home currency (ME-1a), chosen by the owner and frozen at its first entry. Every
+  entry still has one transaction currency and balances in it; every entry also carries its home currency and a rate
+  frozen at posting (value, source, rate date, rate row ID), and every line a home amount beside its amount.
+- **The rate.** An entry in another currency converts only at an owner-entered dated rate (source `owner`,
+  `platform.dated_factors`, 0142) for exactly (transaction currency → home currency), dated on or before the entry's
+  accounting date and at most 5 days older. A missing or stale rate refuses the entry; it is never 1, never inverted,
+  never guessed. A home currency nobody chose (backfilled or defaulted) converts nothing. A home-currency entry has
+  rate 1, home amount = amount, and the same inputs digest as before this amendment.
+- **Rounding.** home amount = round half to even (amount × rate × 10^(home exponent − currency exponent)), per line. A
+  line that converts to zero is refused. The residue of the per-line roundings, at most half a minor unit per line,
+  goes on one rounding line (transaction amount 0) to the `rounding_difference` role. The deferred storage trigger
+  rechecks home balance and every conversion at commit.
+- **Corrections.** A mirror (void, carry-in void, scheduled reversal) copies the original's rate, home amounts and
+  rounding line, flipped; it never re-converts. A rate corrected after posting changes nothing posted.
+- **Not yet admitted** (each needs its own ruling or packet): tax on a foreign entry (refused, `ledger.foreignTaxRefused`,
+  until the accountant rules which rate GST/HST converts at); realized gain or loss on settlement (no gain/loss role is
+  in §3 yet, and an application writes no entry today); period-end revaluation (FX-4); sending a foreign-currency
+  entry to QBO (§7 still holds it as "unsupported currency").
+- **Partial payments and rounding of settlements** (FOREIGN-CURRENCY-1 rulings 2, 3, 6, `fx-settlement.ts`): each
+  settlement releases its share of what is still carried, half-even, so the last takes the rest; a settlement that
+  converts to zero is refused. Binding on the settlement packet that posts realized gain or loss.
