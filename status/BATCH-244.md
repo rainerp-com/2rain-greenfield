@@ -1,6 +1,6 @@
 # BATCH-244 cloud integration status
 
-Updated: 2026-12-18 ~16:10 UTC
+Updated: 2026-12-18 ~16:40 UTC
 
 ## Branches
 - claude/batch-244 (origin): **4754e641923548b43cd7eea59203de34778d4ba2** = 3f4993c00 (verified batch 243 91f9c241b merged) + 4 fix commits from full CI #1 (fixes 7-10 below).
@@ -38,7 +38,8 @@ Environment note: the sandbox Node is 22.23.5; the repo pins 22.22.2. Three bill
 - Hosted preflight 3f4993c00: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50326319287 — success
 - Full CI #1 @ 3f4993c00: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50326323898 — failure: shards 3, 85, 102 and PostgreSQL commercial workflows (fixes 7-10), reachability + CI gate as consequences; everything else green (unit, walkthroughs, architecture, node suites, the other PG shards incl. 132)
 - Hosted preflight 4754e6419: dispatched
-- **Full CI #2 @ 4754e6419: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50332449609 — IN PROGRESS**
+- Full CI #2 @ 4754e6419: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50332449609 attempt 1 — failure: ONLY shard 114 (from-blank-sale: 'the owner could not submit the document', 403 at 374 s), plus reachability + CI gate as consequences. All other jobs green, incl. shards 3, 85, 102, commercial workflows (fixes 7-10 confirmed). from-blank-sale passed in run #1 on equivalent code and passes locally (464 s, Node 22.22.2); no batch change since run #1 touches it -> treated as flake.
+- **Full CI #2 attempt 2 (rerun-failed-jobs only; not a full-matrix rerun, not a new dispatch): IN PROGRESS**
 
 ## Verified locally (cloud sandbox, 4 cores / 15 GB)
 - typecheck (5120 MB heap) exit 0; regen-shared --check current; prettier + eslint on all changed files clean
@@ -50,6 +51,8 @@ Environment note: the sandbox Node is 22.23.5; the repo pins 22.22.2. Three bill
 - full unit core on the trial merge: 2404 ok, 1 red = fix 4 (766 s local). Walkthroughs (with compile-perf-combined moved in): 13 tests, 1 red = fix 5 (386 s local). New batch-244 core files add ~17 s; moving compile-perf-combined takes ~225 s out of core.
 
 - node suites on e03337a4a (Node 22.22.2): build ok, test:compiler 235/235, test:integration 453/453, test:agent ok, test:contracts ok; preflight language coverage: nothing to commit (check:language-coverage proper needs green suite evidence; CI runs it)
+
+- Unit-core headroom: CI unit step 22:17 on run #1 vs batch 243's own green 21:46; batch 244 adds ~75 s of test time (32 new tests). The tight margin is batch 243's baseline; nothing further moved.
 
 ## Not verified
 - Full CI; anything with real Docker
