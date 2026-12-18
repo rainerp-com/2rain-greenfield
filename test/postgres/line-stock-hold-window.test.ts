@@ -406,32 +406,42 @@ test(
               const blocker = await pool.connect();
               let posting: Promise<unknown> | undefined;
               let closing: Promise<string> | undefined;
+              let closed = false;
+              /** Until `n` sessions wait on a lock, or `done()` says so. */
+              const waiting = async (n: number, done = () => false) => {
+                for (let i = 0; ; i += 1) {
+                  const found = await pool.query<{ n: number }>(
+                    `SELECT count(*)::int AS n FROM pg_stat_activity
+                      WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+                  );
+                  if (found.rows[0]!.n >= n || done()) return;
+                  if (i > 400) throw new Error('the sessions never queued');
+                  await sleep(25);
+                }
+              };
               try {
                 await blocker.query('BEGIN');
                 await blocker.query(
                   `LOCK TABLE ${w.table(POSTED)} IN SHARE MODE`,
                 );
-                const waiting = async (n: number) => {
-                  for (let i = 0; ; i += 1) {
-                    const found = await pool.query<{ n: number }>(
-                      `SELECT count(*)::int AS n FROM pg_stat_activity
-                        WHERE datname = current_database() AND wait_event_type = 'Lock'`,
-                    );
-                    if (found.rows[0]!.n >= n) return;
-                    if (i > 400) throw new Error('the sessions never queued');
-                    await sleep(25);
-                  }
-                };
                 posting = w.post(reviewed, KIT_ISSUE);
                 await waiting(1);
                 closing = rejected(kitMove(order.recordId, 'close', 2));
-                await waiting(2);
+                void closing.finally(() => {
+                  closed = true;
+                });
+                // The Close queues behind the posting's record lock (or, if
+                // nothing makes it wait, finishes first; the rows below say
+                // which happened).
+                await waiting(2, () => closed);
                 await blocker.query('COMMIT');
               } catch (error) {
                 await blocker.query('ROLLBACK').catch(() => undefined);
                 throw error;
               } finally {
                 blocker.release();
+                // Nothing of this case outlives it.
+                await Promise.allSettled([posting, closing]);
               }
               w.succeeded((await posting) as never);
               assert.match(await closing, /^succeeded/u);
