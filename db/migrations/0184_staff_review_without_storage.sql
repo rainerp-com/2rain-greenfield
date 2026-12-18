@@ -125,7 +125,7 @@ DECLARE h record; kept jsonb; version uuid; usable boolean; at timestamptz:=cloc
      WHERE m.staff_company_assignment AND m.revoked_at IS NULL
      ORDER BY m.principal_id,m.legal_entity_id
   LOOP
-    SELECT coalesce(jsonb_agg(pair ORDER BY pair->>0 COLLATE "C",pair->>1 COLLATE "C"),'[]'::jsonb) INTO kept
+    SELECT coalesce(jsonb_agg(pair ORDER BY (pair->>0) COLLATE "C",(pair->>1) COLLATE "C"),'[]'::jsonb) INTO kept
       FROM jsonb_array_elements(coalesce(h.held,'[]'::jsonb)) pair WHERE h.grants @> jsonb_build_array(pair);
     IF jsonb_array_length(kept)=jsonb_array_length(coalesce(h.held,'[]'::jsonb)) THEN CONTINUE; END IF;
     -- The same version formula as the catalog: a pure narrowing lands on it.
@@ -140,8 +140,7 @@ DECLARE h record; kept jsonb; version uuid; usable boolean; at timestamptz:=cloc
       usable:=true;
     ELSE
       usable:=EXISTS (SELECT FROM platform.current_policy_roles WHERE
-        (tenant_id,environment_id,role_id)=(NEW.tenant_id,NEW.environment_id,version) AND staff_role_version AND revoked_at IS NULL);
-    END IF;
+        (tenant_id,environment_id,role_id)=(NEW.tenant_id,NEW.environment_id,version) AND staff_role_version AND revoked_at IS NULL); END IF;
     UPDATE platform.current_policy_memberships SET revoked_at=at,staff_assignment_revision=staff_assignment_revision+1
       WHERE (tenant_id,environment_id,membership_id)=(NEW.tenant_id,NEW.environment_id,h.membership_id);
     -- A withdrawn version is never revived: the holder then keeps nothing.
@@ -152,15 +151,13 @@ DECLARE h record; kept jsonb; version uuid; usable boolean; at timestamptz:=cloc
         ON CONFLICT (tenant_id,environment_id,principal_id,role_id,legal_entity_id)
         DO UPDATE SET revoked_at=NULL,granted_at=at,
           staff_assignment_revision=current_policy_memberships.staff_assignment_revision+1
-          WHERE current_policy_memberships.staff_company_assignment;
-    END IF;
+          WHERE current_policy_memberships.staff_company_assignment; END IF;
     INSERT INTO north_star_internal.staff_role_narrowings(tenant_id,environment_id,activation_attempt_id,release_id,fence,
       principal_id,legal_entity_id,role_key,from_role_version,to_role_version,removed,narrowed_at)
       SELECT NEW.tenant_id,NEW.environment_id,NEW.activation_attempt_id,NEW.activated_release_id,NEW.fence,
         h.principal_id,h.legal_entity_id,h.role_key,h.role_id,CASE WHEN usable THEN version END,
-        (SELECT jsonb_agg(pair ORDER BY pair->>0 COLLATE "C",pair->>1 COLLATE "C")
-           FROM jsonb_array_elements(h.held) pair WHERE NOT kept @> jsonb_build_array(pair)),at;
-  END LOOP;
+        (SELECT jsonb_agg(pair ORDER BY (pair->>0) COLLATE "C",(pair->>1) COLLATE "C")
+           FROM jsonb_array_elements(h.held) pair WHERE NOT kept @> jsonb_build_array(pair)),at; END LOOP;
   RETURN NEW; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.staff_narrow_role_holders(),
   north_star_internal.staff_role_narrowings_append_only() FROM PUBLIC;

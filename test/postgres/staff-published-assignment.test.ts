@@ -41,6 +41,8 @@ import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { compileCandidateEnvelope } from '../helpers/composed-application-suite.js';
+import { digest } from '../../apps/api/src/staff-protocol.js';
+import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
 
 // BUILDER-STAFF-ASSIGN-1: the company role assignment path for an
 // owner-published stock action, driven by real passkey sign-ins. The only
@@ -1402,6 +1404,95 @@ test('a signed-in owner composes a two-permission role, another person approves 
             )
           ).rows;
 
+        const termsOf = async (patch: string) =>
+          (
+            await pool.query(
+              `SELECT preparation_id::text AS preparation,
+                      north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS terms
+                 FROM platform.release_activation_preparations
+                WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+              [tenantId, environmentId, patch],
+            )
+          ).rows as { preparation: MintedUuid; terms: any }[];
+
+        // L1: the company already runs an owner-built field, so its release
+        // has module storage when the role is composed (the normal case).
+        const fieldForm = new URLSearchParams({
+          _csrf: csrf(handle),
+          previewBase: field((await visit(builder)).html, 'previewBase'),
+          previewLabel: 'Count note',
+        });
+        const fieldPreview = await visit(builder, fieldForm);
+        assert.equal(fieldPreview.status, 200, 'no field preview');
+        fieldForm.set('previewSave', field(fieldPreview.html, 'previewSave'));
+        const fieldSaved = await visit(builder, fieldForm);
+        assert.equal(fieldSaved.status, 200, 'no saved field');
+        fieldForm.delete('previewSave');
+        const fieldToken = field(fieldSaved.html, 'previewReview');
+        fieldForm.set('previewReview', fieldToken);
+        assert.match(
+          (await visit(builder, fieldForm)).html,
+          /Sent for review/u,
+        );
+        const fieldPatch = fieldToken.split('.')[0]! as MintedUuid;
+        const [fieldTerms] = await termsOf(fieldPatch);
+        assert.ok(fieldTerms?.terms, 'the field was not prepared for review');
+        // S1: a storage-bearing staff change is prepared with its storage,
+        // never on the no-storage preparation a composed role may use.
+        const fieldStorage = (
+          await pool.query<{ planned: boolean; prepared: boolean }>(
+            `SELECT p.transition_plan_digest IS NOT NULL AS planned,
+                    EXISTS (SELECT FROM north_star_internal.module_storage_generations g
+                      WHERE (g.tenant_id,g.environment_id,g.preparation_id)=(p.tenant_id,p.environment_id,p.preparation_id)
+                        AND g.state='PREPARED') AS prepared
+               FROM platform.release_activation_preparations p
+              WHERE (p.tenant_id,p.environment_id,p.preparation_id)=($1,$2,$3)`,
+            [tenantId, environmentId, fieldTerms.preparation],
+          )
+        ).rows;
+        assert.deepEqual(
+          fieldStorage,
+          [{ planned: true, prepared: true }],
+          'a storage-bearing change was prepared without storage',
+        );
+        // S1: the database itself refuses to show a reviewer any other patch
+        // kind on a preparation with no plan and no generation. Shape that
+        // preparation inside a rolled-back transaction and ask.
+        {
+          const client = await pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query(
+              "SET LOCAL session_replication_role = 'replica'",
+            );
+            await client.query(
+              `UPDATE platform.release_activation_preparations SET transition_plan_digest=NULL
+                WHERE (tenant_id,environment_id,preparation_id)=($1,$2,$3)`,
+              [tenantId, environmentId, fieldTerms.preparation],
+            );
+            await client.query(
+              `DELETE FROM north_star_internal.module_storage_generations
+                WHERE (tenant_id,environment_id,preparation_id)=($1,$2,$3)`,
+              [tenantId, environmentId, fieldTerms.preparation],
+            );
+            await client.query("SET LOCAL session_replication_role = 'origin'");
+            const unprepared = await client.query(
+              `SELECT north_star_internal.staff_release_terms($1,$2,$3,'customize') AS terms`,
+              [tenantId, environmentId, fieldTerms.preparation],
+            );
+            assert.equal(
+              unprepared.rows[0].terms,
+              null,
+              'a storage-bearing change is reviewable without prepared storage',
+            );
+          } finally {
+            await client.query('ROLLBACK');
+            client.release();
+          }
+        }
+        await approve(fieldTerms.preparation, owner);
+        assert.equal((await f.review.activate(fieldPatch)).status, 'activated');
+
         // The Builder offers the declared permissions the owner holds.
         const opened = await visit(builder);
         assert.equal(opened.status, 200);
@@ -1515,6 +1606,7 @@ test('a signed-in owner composes a two-permission role, another person approves 
             { kind: 'customize', company: null, targets: [preparation] },
             ownerIdentity.value,
           ),
+          /separate approver/u,
           'the owner reviewed their own role',
         );
 
@@ -1546,8 +1638,16 @@ test('a signed-in owner composes a two-permission role, another person approves 
           'the platform added more than its runtime boundaries',
         );
         // Composing and approving granted neither person anything.
-        assert.deepEqual(await grantsOf(owner), ownerBefore);
-        assert.deepEqual(await grantsOf(decided.approver), reviewerBefore);
+        assert.deepEqual(
+          await grantsOf(owner),
+          ownerBefore,
+          'composing a role changed what its author holds',
+        );
+        assert.deepEqual(
+          await grantsOf(decided.approver),
+          reviewerBefore,
+          'approving a role changed what its approver holds',
+        );
 
         // A second company, created by the owner's ordinary command.
         const ownerGateway = await staffDocumentGateway(f, cookie.value);
@@ -1852,6 +1952,59 @@ test('a signed-in owner composes a two-permission role, another person approves 
           );
           assert.deepEqual(await stored(), afterCreate);
 
+          // Ruling D3: a permission is delegable only where its author holds
+          // it in the company the role is assigned in. The employee now holds
+          // create in one company only; with an author grant (test-only setup,
+          // like the owner's), a role naming it is refused and nothing saved.
+          const authorRole = randomUUID();
+          await pool.query(
+            "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'employee-author')",
+            [tenantId, environmentId, authorRole],
+          );
+          await pool.query(
+            `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id,legal_entity_id)
+              VALUES($1,$2,$3,gen_random_uuid(),$4,NULL)`,
+            [tenantId, environmentId, authorRole, subject],
+          );
+          await pool.query(
+            `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+              VALUES($1,$2,$3,'northstar.runtime:permission.customize_author','northstar.runtime:customization.application')`,
+            [tenantId, environmentId, authorRole],
+          );
+          const employeeActor = await staffRequestEntry(
+            f.review.runtime,
+            () => ({
+              tenantId,
+              environmentId,
+              digest: digest(memberSession.value),
+              foreground: false,
+            }),
+          ).enter({});
+          const beforeEmployee = await patches();
+          const companyOnly = await f.review.draft(
+            {
+              kind: 'saveStaffRole',
+              role: {
+                roleKey: 'count-helper',
+                label: 'Count helper',
+                applicationPermissions: [roleCreate],
+              },
+            },
+            employeeActor,
+            (await session.active()).generation,
+          );
+          assert.equal(
+            companyOnly.status === 'refused' && companyOnly.code,
+            'CUSTOMIZE_ROLE_NOT_DELEGABLE',
+            'a permission held in one company only was delegable',
+          );
+          assert.equal(await patches(), beforeEmployee);
+          await pool.query(
+            `UPDATE platform.current_policy_memberships SET revoked_at=now()
+              WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3`,
+            [tenantId, environmentId, authorRole],
+          );
+
           // Widening the live role is a new reviewed change. Publishing it
           // gives nobody the wider version: the employee keeps the one held.
           base = field((await visit(builder)).html, 'previewBase');
@@ -1860,7 +2013,17 @@ test('a signed-in owner composes a two-permission role, another person approves 
           );
           const widenPreview = await visit(builder, widened);
           assert.equal(widenPreview.status, 200, 'no widening preview');
+          // L4: the Builder says first that this changes an existing role.
+          assert.match(
+            widenPreview.html,
+            /This changes the existing role <strong>Stock count desk<\/strong>\.<\/p><p>The role/u,
+            'the Builder did not say it changes the existing role',
+          );
           assert.match(widenPreview.html, /Added to the current role/u);
+          assert.match(
+            widenPreview.html,
+            /Nobody who holds this role now loses anything\./u,
+          );
           widened.set('previewSave', field(widenPreview.html, 'previewSave'));
           const widenSaved = await visit(builder, widened);
           assert.equal(widenSaved.status, 200);
@@ -1896,17 +2059,130 @@ test('a signed-in owner composes a two-permission role, another person approves 
             (role) => role.label === roleLabel,
           );
           assert.ok(wider && wider.version !== desk.version);
-          assert.deepEqual(await assignedRole(), [desk.version]);
+          assert.deepEqual(
+            await assignedRole(),
+            [desk.version],
+            'publishing a wider role moved its holder to it',
+          );
           assert.deepEqual(
             await available(f.company),
             ['eligible', 'ineligible', 'ineligible'],
             'publishing a wider role widened an existing assignment',
           );
 
+          // Narrowing ruling: publishing a narrower version narrows the people
+          // who hold the role, at go-live, with an audit row per holder. The
+          // preview says how many people lose what.
+          const readable = () =>
+            signedIn.entry.run({}, (view) =>
+              signedIn.queryGateway.previewEligibility(
+                view,
+                ns + 'query.inventory_transaction_get',
+                f.company,
+              ),
+            );
+          assert.equal(await readable(), 'eligible');
+          base = field((await visit(builder)).html, 'previewBase');
+          const narrowedRole = new URLSearchParams(form([roleCreate]));
+          const narrowPreview = await visit(builder, narrowedRole);
+          assert.equal(narrowPreview.status, 200, 'no narrowing preview');
+          assert.match(
+            narrowPreview.html,
+            /When this goes live, 1 person who holds this role loses:<\/p><ul><li>[^<]*<code>northstar\.app:permission\.inventory_transaction_read<\/code>: 1 person<\/li><\/ul>/u,
+            'the preview does not say who loses what',
+          );
+          narrowedRole.set(
+            'previewSave',
+            field(narrowPreview.html, 'previewSave'),
+          );
+          const narrowSaved = await visit(builder, narrowedRole);
+          narrowedRole.delete('previewSave');
+          const narrowToken = field(narrowSaved.html, 'previewRoleReview');
+          narrowedRole.set('previewRoleReview', narrowToken);
+          assert.match(
+            (await visit(builder, narrowedRole)).html,
+            /Sent for review/u,
+          );
+          const narrowPatch = narrowToken.split('.')[0]! as MintedUuid;
+          const [narrowTerms] = await termsOf(narrowPatch);
+          assert.match(
+            narrowTerms!.terms.diff,
+            /Changes the staff role “Stock count desk”: removes .*inventory_transaction_read.*People who hold it lose what it removes when this goes live/u,
+          );
+          // Nothing changes for the holder before go-live.
+          assert.deepEqual(await assignedRole(), [desk.version]);
+          const ownerBeforeNarrow = await grantsOf(owner);
+          const reviewerBeforeNarrow = await grantsOf(decided.approver);
+          await approve(narrowTerms!.preparation, owner);
+          assert.equal(
+            (await f.review.activate(narrowPatch)).status,
+            'activated',
+          );
+          const narrower = (await catalog()).find(
+            (role) => role.label === roleLabel,
+          );
+          assert.ok(narrower);
+          assert.deepEqual(
+            narrower.grants.filter(([p]) => p.startsWith(ns)),
+            [[roleCreate, roleTransaction]],
+          );
+          assert.deepEqual(
+            await assignedRole(),
+            [narrower.version],
+            'publishing a narrower role left its holder on the wider version',
+          );
+          assert.equal(
+            await readable(),
+            'ineligible',
+            'the holder can still read after the narrowing went live',
+          );
+          assert.deepEqual(await available(f.company), [
+            'eligible',
+            'ineligible',
+            'ineligible',
+          ]);
+          assert.deepEqual(
+            (
+              await pool.query(
+                `SELECT principal_id::text, legal_entity_id::text, role_key, from_role_version::text,
+                        to_role_version::text, removed
+                   FROM north_star_internal.staff_role_narrowings
+                  WHERE tenant_id=$1 AND environment_id=$2`,
+                [tenantId, environmentId],
+              )
+            ).rows,
+            [
+              {
+                principal_id: subject,
+                legal_entity_id: f.company,
+                role_key: 'stock-count-desk',
+                from_role_version: desk.version,
+                to_role_version: narrower.version,
+                removed: [[roleRead, roleTransaction]],
+              },
+            ],
+            'the narrowing left no audit row for its holder',
+          );
+          // Going live narrowed the holder only: author and approver unchanged.
+          assert.deepEqual(
+            await grantsOf(owner),
+            ownerBeforeNarrow,
+            'activating a narrower role changed what its author holds',
+          );
+          assert.deepEqual(
+            await grantsOf(decided.approver),
+            reviewerBeforeNarrow,
+            'activating a narrower role changed what its approver holds',
+          );
+
           // After the verified revocation the employee can do nothing.
           await elapse();
           await decide(() => fill('revoke'));
-          assert.deepEqual(await assignedRole(), []);
+          assert.deepEqual(
+            await assignedRole(),
+            [],
+            'the revoked assignment is still held',
+          );
           assert.deepEqual(
             await available(f.company),
             none,
@@ -1922,15 +2198,113 @@ test('a signed-in owner composes a two-permission role, another person approves 
           await verifier.end();
         }
 
-        // An author can only put permissions they hold into a role.
-        await pool.query(
-          `UPDATE platform.current_policy_permission_grants g SET revoked_at=now()
-             FROM platform.current_policy_roles r
-            WHERE (g.tenant_id,g.environment_id,g.role_id)=(r.tenant_id,r.environment_id,r.role_id)
-              AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
-              AND g.permission_id=$3`,
-          [tenantId, environmentId, roleArchive],
+        // L5 (ruling): a role the AI drafter saved for the signed-in owner is
+        // reopened in the Builder and sent for independent review like any
+        // draft, through the same fresh confirmation and delegation check.
+        const aiChange = {
+          kind: 'saveStaffRole',
+          role: {
+            roleKey: 'count-review',
+            label: 'Count review',
+            applicationPermissions: [roleRead],
+          },
+        };
+        const aiDrafted = await f.review.draftByAi(aiChange, session.actor);
+        assert.equal(aiDrafted.status, 'drafted', JSON.stringify(aiDrafted));
+        const aiPatch = (aiDrafted as { patchId: MintedUuid }).patchId;
+        const reopened = await visit(builder);
+        assert.match(reopened.html, /<summary>Saved staff role<\/summary>/u);
+        assert.ok(
+          reopened.html.includes(
+            'name="previewLabel" maxlength="80" required value="Count review"',
+          ) &&
+            reopened.html.includes(
+              `name="previewRolePermission" value="${roleRead}" checked`,
+            ),
+          'the AI-drafted role does not reopen in the Builder',
         );
+        const aiForm = new URLSearchParams({
+          _csrf: csrf(handle),
+          previewBase: field(reopened.html, 'previewBase'),
+          previewLabel: 'Count review',
+          previewRolePermission: roleRead,
+        });
+        const aiPreview = await visit(builder, aiForm);
+        assert.equal(aiPreview.status, 200, 'no preview of the AI role');
+        aiForm.set('previewSave', field(aiPreview.html, 'previewSave'));
+        const aiSaved = await visit(builder, aiForm);
+        aiForm.delete('previewSave');
+        const aiToken = field(aiSaved.html, 'previewRoleReview');
+        assert.equal(aiToken.split('.')[0], aiPatch, 'the AI draft was copied');
+        aiForm.set('previewRoleReview', aiToken);
+        assert.match((await visit(builder, aiForm)).html, /Sent for review/u);
+        const [aiTerms] = await termsOf(aiPatch);
+        assert.match(
+          aiTerms?.terms?.diff ?? '',
+          /Adds the staff role “Count review” with exactly these permissions: .*inventory_transaction_read/u,
+          'the AI-drafted role was not sent for review',
+        );
+        await approve(aiTerms!.preparation, owner);
+        assert.equal((await f.review.activate(aiPatch)).status, 'activated');
+        assert.ok(
+          (await catalog()).some((role) => role.label === 'Count review'),
+        );
+
+        // C1(a): the author must still hold every permission when the role is
+        // sent for review. Save one, lose a permission, then submit.
+        const revokeArchive = (revoked: boolean) =>
+          pool.query(
+            `UPDATE platform.current_policy_permission_grants g SET revoked_at=${revoked ? 'now()' : 'NULL'}
+               FROM platform.current_policy_roles r
+              WHERE (g.tenant_id,g.environment_id,g.role_id)=(r.tenant_id,r.environment_id,r.role_id)
+                AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+                AND g.permission_id=$3`,
+            [tenantId, environmentId, roleArchive],
+          );
+        const archiveBase = field((await visit(builder)).html, 'previewBase');
+        const archiveForm = new URLSearchParams({
+          _csrf: csrf(handle),
+          previewBase: archiveBase,
+          previewLabel: 'Archive clerk',
+          previewRolePermission: roleArchive,
+        });
+        const archivePreview = await visit(builder, archiveForm);
+        assert.equal(archivePreview.status, 200, 'no archive role preview');
+        archiveForm.set(
+          'previewSave',
+          field(archivePreview.html, 'previewSave'),
+        );
+        const archiveSaved = await visit(builder, archiveForm);
+        const archivePatch = field(
+          archiveSaved.html,
+          'previewRoleReview',
+        ).split('.')[0]! as MintedUuid;
+        const generationNow = (await session.active()).generation;
+        await revokeArchive(true);
+        await assert.rejects(
+          f.review.prepare(archivePatch, session.actor, generationNow),
+          { code: 'CUSTOMIZE_ROLE_NOT_DELEGABLE' },
+          'a role was sent for review with a permission its author lost',
+        );
+        assert.deepEqual(
+          await termsOf(archivePatch),
+          [],
+          'a refused role left a review preparation',
+        );
+        // L2: a role already sent for review stops being reviewable (and
+        // approvable) once its author no longer holds one of its permissions.
+        await revokeArchive(false);
+        await f.review.prepare(archivePatch, session.actor, generationNow);
+        const [archiveTerms] = await termsOf(archivePatch);
+        assert.ok(archiveTerms?.terms, 'the archive role was not prepared');
+        await revokeArchive(true);
+        assert.equal(
+          (await termsOf(archivePatch))[0]?.terms,
+          null,
+          'a role whose author lost a permission stayed reviewable',
+        );
+
+        // An author can only put permissions they hold into a role.
         const narrowed = await visit(builder);
         assert.ok(
           !narrowed.html.includes(`value="${roleArchive}"`),
@@ -1947,6 +2321,7 @@ test('a signed-in owner composes a two-permission role, another person approves 
           }),
         );
         assert.equal(refusedRole.status, 422);
+        // C1(b): the single draft-time check runs under the release lock.
         const direct = await f.review.draft(
           {
             kind: 'saveStaffRole',
@@ -1959,7 +2334,11 @@ test('a signed-in owner composes a two-permission role, another person approves 
           session.actor,
           (await session.active()).generation,
         );
-        assert.equal(direct.status, 'refused');
+        assert.equal(
+          direct.status,
+          'refused',
+          'a role was saved with a permission its author lost',
+        );
         assert.equal(
           direct.status === 'refused' && direct.code,
           'CUSTOMIZE_ROLE_NOT_DELEGABLE',
