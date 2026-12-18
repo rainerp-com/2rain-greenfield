@@ -622,7 +622,11 @@ export async function staffSupplierSettlement(
   await releasedState();
   const approvals = await releaseApprovals();
   assert.equal(approvals.length, 1);
-  assert.equal(approvals[0]!.request_key, approvals[0]!.grant_id);
+  assert.equal(
+    approvals[0]!.request_key,
+    approvals[0]!.grant_id,
+    'the release retry key is not the verified grant',
+  );
   assert.ok(approvals[0]!.invocation_id && approvals[0]!.consumed);
 
   // Resending the same confirmation replays the accepted release.
