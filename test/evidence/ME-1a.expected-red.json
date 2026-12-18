@@ -207,6 +207,11 @@
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "without a stored home currency the gateway refuses an empty one ledger.homeCurrencyRequired",
           "expected": "the executor refused an empty home currency as an unknown argument"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "FX-1: an untouched form on a USD company does not convert its USD entries into CAD",
+          "expected": "the executor refused a books start that names its home currency"
         }
       ]
     },
@@ -253,6 +258,11 @@
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "renaming the stored home currency after postings is a fact and keeps its source",
           "expected": "renaming the stored home currency after postings changed its source"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "FX-1: an untouched form on a USD company does not convert its USD entries into CAD",
+          "expected": "an untouched form changed the stored source"
         }
       ]
     },
