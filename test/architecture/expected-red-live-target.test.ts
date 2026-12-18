@@ -808,7 +808,7 @@ export function repositoryClassified(): number {
 }
 
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 1235;
+const CLASSIFIED = 1239;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -819,6 +819,7 @@ const CLASSIFIED = 1235;
 const PINNED_UNCLASSIFIED = [
   'booking-class-outage-overlap', // unnamed ADD EXCLUDE (0088 booking_commitments)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
+  'fa-cost-line-company', // unnamed FOREIGN KEY (0184 fixed_assets source entry)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
   'g12-s2-company-account', // unnamed FOREIGN KEY (0090 ledger_account_bindings)
   'ledger-balanced-definer', // ALTER FUNCTION ... SECURITY DEFINER (0074)
