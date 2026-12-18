@@ -569,6 +569,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | narrowPermission | yes (schema) | no | - |
 | unNarrowPermission | yes (schema) | no | - |
 | saveWorkflow | yes (schema) | no | - |
+| saveLogicBlock | yes (schema) | no | - |
 | changeSet | yes (schema) | no | - |
 
 ## F. What is missing to meet the owner's ask (measured, not designed)
