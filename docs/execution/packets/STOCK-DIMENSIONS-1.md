@@ -1,6 +1,7 @@
-# STOCK-DIMENSIONS-1 (P5) — Sell in any unit on lines that take stock; lot and serial stopped at the identity door
+# STOCK-DIMENSIONS-1 (P5) — Sell in any unit on lines that take stock (selling unit only)
 
-Status: STOP (lot and serial add a member to stock identity: a new ADR-0016 dimension-set version with a re-baseline operation, a one-way door the note does not settle; the selling-unit half is built and gated)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Re-titled by LOT-SERIAL-1 (merge lane, 2026-12-18): this packet is the selling unit only; lot and serial (row 22) moved to LOT-SERIAL-1. Its earlier STOP stands as the reason they moved.
 Branch `packet/STOCK-DIMENSIONS-1` from `origin/claude/batch-241` at `fc2b52794`. No migration, no permission or grant change, no Critical file touched.
 Charter: `docs/design-notes/SMALLEST-CAPABILITY-SET.md` §4.2 P5 (rows 21 and 22, M06-M11).
 Merged `origin/packet/INVENTORY-FOR-CUSTOM-APPS-1` at `0419e8f4a` (BUILT) first, by merge, not rebase.
@@ -19,7 +20,7 @@ Merged `origin/packet/INVENTORY-FOR-CUSTOM-APPS-1` at `0419e8f4a` (BUILT) first,
 | 21 Sell by the case, stock by the each | 2 CS on an owner-built record's line store 8 EA; Take makes one slip of 8 EA; the confirmed issue lowers stock by 8 | `test/postgres/stock-dimensions-selling-unit.test.ts` |
 | 21 | Half a case and an unknown unit are refused before storage | same file |
 | 21 | Form and drafter list the same choices and draft the identical member | `test/unit/stock-dimensions.test.ts` |
-| 22 Lot numbers | Not built: STOP above | — |
+| 22 Lot numbers | Moved to LOT-SERIAL-1 | `docs/execution/packets/LOT-SERIAL-1.md` |
 
 ## Controls (test/evidence/STOCK-DIMENSIONS-1.expected-red.json, run red)
 - `entered-quantity-taken-as-stock`: without the `lineStock` consumer rule, a binding that reads the entered quantity (two cases leaving stock as two each) or the entered unit is admitted. Run: `MUTATION_RED … 1 killed`, restored.
