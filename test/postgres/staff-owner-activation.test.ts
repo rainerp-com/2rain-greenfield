@@ -220,7 +220,7 @@ test('an independently approved owner design goes live through the activation wo
       assert.deepEqual(
         await review.activations(),
         [],
-        'self-approved row activated',
+        'self-approved row picked up',
       );
       await untouched();
       await forge('approving_human_id=$2', [attempt, row.approving_human_id]);
@@ -230,7 +230,7 @@ test('an independently approved owner design goes live through the activation wo
       assert.deepEqual(
         await review.activations(),
         [],
-        'publishing-service approval activated',
+        'publishing-service approval picked up',
       );
       await untouched();
       await forge('staff_proof_id=$2', [attempt, row.staff_proof_id]);
