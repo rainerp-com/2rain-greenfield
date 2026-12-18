@@ -204,6 +204,7 @@ const suiteDefinitions = [
       'test/unit/signature-slot-form.test.ts',
       'test/unit/staff-role-selection.test.ts',
       'test/unit/stock-dimensions.test.ts',
+      'test/unit/stock-tracking-binding.test.ts',
       'test/unit/structure.test.ts',
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',

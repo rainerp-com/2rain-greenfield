@@ -359,9 +359,9 @@ test('LOT-SERIAL-1 tracked stock', { timeout: 900_000 }, async (t) => {
     const clerk = await w.principal(false);
 
     await t.test(
-      'LOT-SERIAL-1 door: tracking is off until the owner turns it on, and stays on',
+      'LOT-SERIAL-1 door, items: no item takes a tracking mode until the owner turns tracking on',
       async () => {
-        // Off: no item can be given a tracking mode.
+        // Off everywhere: no item can be given a tracking mode.
         await w.itemRefused(
           ITEM_TRACKING_SWITCH_OFF_REFUSAL,
           () => w.newItem('batch', 'DOOR-OFF'),
@@ -380,6 +380,12 @@ test('LOT-SERIAL-1 tracked stock', { timeout: 900_000 }, async (t) => {
             error instanceof StockTrackingSwitchRefusal &&
             error.code === 'STOCK_TRACKING_CONFIRMATION_REQUIRED',
         );
+      },
+    );
+
+    await t.test(
+      'LOT-SERIAL-1 door, postings: no numbered movement posts in a company whose switch is off',
+      async () => {
         // On for ANOTHER company: items may now be tracked, but this
         // company's postings still refuse a number.
         await w.enable(
@@ -388,18 +394,22 @@ test('LOT-SERIAL-1 tracked stock', { timeout: 900_000 }, async (t) => {
           STOCK_TRACKING_SETTING.confirmation,
         );
         const batch = await w.newItem('batch', 'DOOR-A');
-        await w.refused(
-          'INVENTORY_TRACKING_SWITCH_OFF',
-          'adjustment',
-          batch.recordId,
-          [[null, main, '1', 'L-DOOR']],
-        );
-        // On here: the same line posts.
-        const first = await w.enable(
-          owner,
-          fixture.scope,
-          STOCK_TRACKING_SETTING.confirmation,
-        );
+        let first: string;
+        try {
+          await w.refused(
+            'INVENTORY_TRACKING_SWITCH_OFF',
+            'adjustment',
+            batch.recordId,
+            [[null, main, '1', 'L-DOOR']],
+          );
+        } finally {
+          // On here (whatever happened above, so later claims stand alone).
+          first = await w.enable(
+            owner,
+            fixture.scope,
+            STOCK_TRACKING_SETTING.confirmation,
+          );
+        }
         assert.equal(
           await w.enable(
             owner,
@@ -530,17 +540,19 @@ test('LOT-SERIAL-1 tracked stock', { timeout: 900_000 }, async (t) => {
       'LOT-SERIAL-1 unit quantity: a serial line moves exactly one, never two or a half',
       async () => {
         const unit = (await w.newItem('unit', 'QTY-A')).recordId;
-        await w.refused(
-          'INVENTORY_TRACKING_UNIT_QUANTITY',
-          'adjustment',
-          unit,
-          [[null, main, '2', 'S-002']],
-        );
+        // A half first: neither the on-hand-once bound nor the negative check
+        // sees it, so the unit-quantity rule is its only guard.
         await w.refused(
           'INVENTORY_TRACKING_UNIT_QUANTITY',
           'adjustment',
           unit,
           [[null, main, '0.5', 'S-HALF']],
+        );
+        await w.refused(
+          'INVENTORY_TRACKING_UNIT_QUANTITY',
+          'adjustment',
+          unit,
+          [[null, main, '2', 'S-002']],
         );
       },
     );
@@ -588,23 +600,25 @@ test('LOT-SERIAL-1 tracked stock', { timeout: 900_000 }, async (t) => {
     await t.test(
       'LOT-SERIAL-1 canonical: case, width, zero-width and spacing variants are one number',
       async () => {
-        const unit = (await w.newItem('unit', 'CANON-A')).recordId;
-        await w.posted('adjustment', unit, [[null, main, '1', 'S-001']]);
-        for (const variant of [
+        // Five spellings of one lot are one stock, stored under one key.
+        const lot = (await w.newItem('batch', 'CANON-A')).recordId;
+        const spellings = [
+          'S-001',
           's-001',
           'S-0\u200B01',
           '\uFEFF S-001 ',
           'ｓ－００１',
-        ])
-          await w.refused(
-            'INVENTORY_TRACKING_UNIT_DUPLICATE',
-            'adjustment',
-            unit,
-            [[null, OTHER_PLACE, '1', variant]],
-          );
+        ] as const;
+        for (const spelling of spellings)
+          await w.posted('adjustment', lot, [[null, main, '1', spelling]]);
+        assert.equal(
+          await w.balance(lot, main, 'S-001'),
+          '5',
+          'five spellings are one stock under its canonical number',
+        );
         // Issued as typed in lower case: the one stock leaves.
-        await w.posted('adjustment', unit, [[main, null, '-1', 's-001']]);
-        assert.equal(await w.balance(unit, main, 'S-001'), '0');
+        await w.posted('adjustment', lot, [[main, null, '-5', 's-001']]);
+        assert.equal(await w.balance(lot, main, 'S-001'), '0');
         // Lots compare the same way; inner spaces collapse.
         const batch = (await w.newItem('batch', 'CANON-B')).recordId;
         await w.posted('adjustment', batch, [[null, main, '4', 'Lot  17']]);
