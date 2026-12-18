@@ -27,12 +27,12 @@
       "original": "  verified.delete(proof);\n  return (",
       "replacement": "  return (",
       "test": {
-        "files": ["test/postgres/staff-supplier-shared-review.test.ts"],
+        "files": ["test/postgres/staff-supplier-confirm-negatives.test.ts"],
         "namePattern": "admits only the author"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-supplier-shared-review.test.ts",
+          "file": "test/postgres/staff-supplier-confirm-negatives.test.ts",
           "name": "the supplier confirmation admits only the author, the exact saved change and one use",
           "expected": "a confirmation was used twice"
         }
@@ -45,12 +45,12 @@
       "original": "AND authored_by=$4 AND channel='conversationalAi' AND patch_kind='changeSet'",
       "replacement": "AND (authored_by=$4 OR true) AND channel='conversationalAi' AND patch_kind='changeSet'",
       "test": {
-        "files": ["test/postgres/staff-supplier-shared-review.test.ts"],
+        "files": ["test/postgres/staff-supplier-confirm-negatives.test.ts"],
         "namePattern": "admits only the author"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-supplier-shared-review.test.ts",
+          "file": "test/postgres/staff-supplier-confirm-negatives.test.ts",
           "name": "the supplier confirmation admits only the author, the exact saved change and one use",
           "expected": "author.s AI patch was submitted"
         }
