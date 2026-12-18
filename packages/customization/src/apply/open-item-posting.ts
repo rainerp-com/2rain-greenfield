@@ -215,6 +215,17 @@ export function declareOpenItemPosting(
         'Choose the required product and receipt links and a stored quantity on these bill lines.',
       );
   }
+  if (
+    patch.recognizeOverTime &&
+    (shape.direction !== 'receivable' ||
+      shape.side !== 'debit' ||
+      !shape.lineEntityId ||
+      patch.stockLines ||
+      patch.receiptComparison)
+  )
+    return reject(
+      'Recognition over time needs a lined invoice (a receivable charge).',
+    );
   const rules = (authored.openItemPostings ?? []) as Json[];
   const id = postingRuleId(patch);
   if (patch.shape && patch.shape.ruleId !== id)
@@ -270,6 +281,41 @@ export function declareOpenItemPosting(
         };
     }
   }
+  let recognition: Json | undefined;
+  if (patch.recognizeOverTime && shape.lineEntityId) {
+    // The line dates the ledger reads: added here, found by label, so a
+    // label already on the lines refuses as any field collision does.
+    const lineEntity = shape.lineEntityId;
+    const dated: readonly {
+      key: string;
+      type: 'date' | 'number';
+      label: string;
+    }[] = [
+      { key: 'startFieldId', type: 'date', label: 'Recognize from' },
+      patch.recognizeOverTime === 'endDate'
+        ? { key: 'endFieldId', type: 'date', label: 'Recognize until' }
+        : {
+            key: 'periodsFieldId',
+            type: 'number',
+            label: 'Recognition periods',
+          },
+    ];
+    recognition = {};
+    for (const { key, type, label } of dated) {
+      const result = addField(
+        authored,
+        { kind: 'addField', entity: lineEntity, field: { type, label } },
+        previous,
+      );
+      if (result) return result;
+      recognition[key] = String(
+        list(authored, 'fields').find(
+          (f) =>
+            (f.entity as Json).targetId === lineEntity && f.label === label,
+        )!.fieldId,
+      );
+    }
+  }
   authored.openItemPostings = [
     ...rules,
     {
@@ -284,6 +330,7 @@ export function declareOpenItemPosting(
         allowedRoleIds: [...allowedRoleIds].sort(),
         ...(lineRoleFieldId ? { lineRoleFieldId } : {}),
         ...(patch.stockLines ? { stockLines: { ...patch.stockLines } } : {}),
+        ...(recognition ? { recognition } : {}),
       },
     },
   ];

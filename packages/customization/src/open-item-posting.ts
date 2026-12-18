@@ -51,6 +51,14 @@ export function postingChoiceSchema(entity: z.ZodString) {
     defaultRoleId: roles,
     allowedRoleIds: z.array(roles).min(1).max(32),
     lineChoosesAccount: z.boolean().optional(),
+    /**
+     * DEFERRED-REVENUE-1: lines of a lined invoice may be recognized over
+     * time. Adds a "Recognize from" date to the lines and either a
+     * "Recognize until" date or a whole number of "Recognition periods"
+     * (calendar months). A line with a start date posts to deferred revenue
+     * and is moved to its income role month by month by a confirmed run.
+     */
+    recognizeOverTime: z.enum(['endDate', 'periods']).optional(),
   });
 }
 type Json = Record<string, unknown>;
@@ -82,6 +90,7 @@ export function postingRuleId(choice: {
   defaultRoleId: string;
   allowedRoleIds: readonly string[];
   lineChoosesAccount?: boolean | undefined;
+  recognizeOverTime?: 'endDate' | 'periods' | undefined;
   receiptComparison?:
     | { orderAccountRelationId: string; orderUnitPriceFieldId: string }
     | undefined;
@@ -109,6 +118,9 @@ export function postingRuleId(choice: {
               choice.receiptComparison.orderAccountRelationId,
               choice.receiptComparison.orderUnitPriceFieldId,
             ]
+          : []),
+        ...(choice.recognizeOverTime
+          ? ['recognition', choice.recognizeOverTime]
           : []),
       ]),
     )

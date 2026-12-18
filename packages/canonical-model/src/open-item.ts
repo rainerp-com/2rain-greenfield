@@ -820,6 +820,42 @@ export function bindOpenItems(
           'The stock line flag must be a stored yes/no field of the item’s own lines.',
         );
     }
+    if (role.recognition) {
+      // DEFERRED-REVENUE-1: an invoice (receivable debit) with lines, whose
+      // dates (and count) are stored fields of its own lines. Stock lines and
+      // a line that may choose deferred revenue itself are refused, so the
+      // deferred credit at issue is exactly the scheduled lines.
+      const source =
+        item.lines &&
+        relations.get(item.lines.relationId)?.sourceEntity.targetId;
+      const { startFieldId, endFieldId, periodsFieldId } = role.recognition;
+      const stored = (fieldId: string | undefined, kind: string) =>
+        source !== undefined &&
+        fieldId !== undefined &&
+        fieldOf(source, fieldId)?.fieldType.kind === kind &&
+        !computed.has(fieldId);
+      if (
+        item.direction !== 'receivable' ||
+        item.side !== 'debit' ||
+        !source ||
+        role.stockLineFieldId ||
+        role.stockLines ||
+        role.allowedRoleIds.includes('northstar.ledger:role.deferred_revenue')
+      )
+        return reject(
+          'Recognition over time needs a lined invoice whose lines take income roles.',
+        );
+      if (
+        !stored(startFieldId, 'dateFieldType') ||
+        (endFieldId !== undefined && !stored(endFieldId, 'dateFieldType')) ||
+        (periodsFieldId !== undefined &&
+          !stored(periodsFieldId, 'integerFieldType')) ||
+        new Set([startFieldId, endFieldId ?? periodsFieldId]).size !== 2
+      )
+        return reject(
+          'Recognition reads a stored start date and an end date or a whole number of periods on the invoice’s own lines.',
+        );
+    }
     if (rule.receiptComparison) {
       const stock = role.stockLines;
       const receipt = stock && relations.get(stock.receiptLink);
