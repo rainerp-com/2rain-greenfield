@@ -625,3 +625,86 @@ export async function checkOpenBalances(
     await browser.close();
   }
 }
+
+// Both signed-in journeys use the same published payment page and separate
+// confirmation. The database read is for assertions only.
+export function paymentReleasePage(
+  f: BrowserStaffFixture,
+  session: Awaited<ReturnType<typeof planningSession>>,
+  paymentType: string,
+  paymentId: string,
+  allocation: string,
+) {
+  const ns = 'northstar.app:';
+  const applyId = ns + 'operation.' + allocation + '_create';
+  const unapplyId = ns + 'operation.' + allocation + '_archive';
+  const paymentPage =
+    '/?' +
+    new URLSearchParams({
+      surface: ns + 'surface.' + paymentType + '_detail',
+      record: paymentId,
+      [ns + 'parameter.' + paymentType + '_get_legal_entity_scope']: f.company,
+    });
+  const appliedPage = paymentPage + '&openBalances=applied';
+  const unescape = (value: string) =>
+    value.replaceAll('&quot;', '"').replaceAll('&amp;', '&');
+  const forms = (html: string) =>
+    [
+      ...html.matchAll(
+        /<form method="post" action="([^"]+)">([\s\S]*?)<\/form>/gu,
+      ),
+    ].map(([, action, body]) => ({
+      action: unescape(action!),
+      fields: new URLSearchParams(
+        [
+          ...body!.matchAll(
+            /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
+          ),
+        ].map(([, name, value]) => [unescape(name!), unescape(value!)]),
+      ),
+    }));
+  const diagnostic = (html: string) =>
+    html.match(/data-diagnostic-code="([^"]+)"/u)?.[1];
+  const approvals = async () =>
+    (
+      await f.pool.query(
+        `SELECT grant_id, request_key, invocation_id, consumed_xact::text AS consumed
+             FROM platform.open_item_approval_grants
+            WHERE tenant_id=$1 AND environment_id=$2 AND operation_id=$3
+              AND principal_id=$4`,
+        [
+          f.realm.tenantId,
+          f.realm.environmentId,
+          unapplyId,
+          session.actor.principalId,
+        ],
+      )
+    ).rows;
+
+  const sendOn = (instance: string) => {
+    // Each listener signs with its own key; send every confirmation to the
+    // listener that issued it.
+    const onSigner = async () => {
+      for (let tries = 0; tries < 2; tries++)
+        if ((await session.visit(paymentPage)).instance !== instance) return;
+      assert.fail('the session did not alternate between both listeners');
+    };
+    const send = async (fields: URLSearchParams) => {
+      await onSigner();
+      const result = await session.visit(appliedPage, fields);
+      assert.equal(result.instance, instance);
+      return result;
+    };
+
+    return send;
+  };
+  return {
+    applyId,
+    paymentPage,
+    appliedPage,
+    forms,
+    diagnostic,
+    releaseApprovals: approvals,
+    sendOn,
+  };
+}
