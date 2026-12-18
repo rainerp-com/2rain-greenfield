@@ -27,17 +27,48 @@ const money = {
   currency: { kind: 'stored', fieldLabel: 'Currency' },
 };
 
-export type PricedKind = 'priced_bill' | 'priced_invoice';
+export type PricedKind = 'priced_bill' | 'priced_invoice' | 'priced_order';
 export const PRICED_KINDS: readonly PricedKind[] = [
   'priced_bill',
   'priced_invoice',
 ];
+
+const linesOf = (record: string) => ({
+  kind: 'addLineTable',
+  entity: record,
+  label: 'Lines',
+  fields: [
+    { label: 'Item', type: 'text' },
+    { label: 'Quantity', type: 'decimal', scale: 3 },
+    { label: 'Unit price', ...money },
+    { label: 'Percent off', type: 'decimal', scale: 2 },
+    { label: 'Amount off', ...money },
+    { label: 'No charge', type: 'yesNo' },
+    { label: 'Amount', ...money },
+  ],
+});
 
 /** The document type and its lines (no pricing yet). */
 export function pricedDocument(kind: PricedKind) {
   const bill = kind === 'priced_bill';
   const record = entity(kind);
   const account = role(bill ? 'expense' : 'revenue');
+  // Fix lane: an order is a document that is neither issued nor posted (no
+  // open item, no lifecycle): its priced lines are only ever saved.
+  if (kind === 'priced_order')
+    return [
+      {
+        kind: 'addRecordType',
+        label: 'Priced order',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Currency', type: 'currency', required: true },
+        ],
+      },
+      { kind: 'addLink', entity: record, label: 'Account', target: party },
+      linesOf(record),
+    ];
   return [
     {
       kind: 'addRecordType',
@@ -73,20 +104,7 @@ export function pricedDocument(kind: PricedKind) {
       target: party,
       required: true,
     },
-    {
-      kind: 'addLineTable',
-      entity: record,
-      label: 'Lines',
-      fields: [
-        { label: 'Item', type: 'text' },
-        { label: 'Quantity', type: 'decimal', scale: 3 },
-        { label: 'Unit price', ...money },
-        { label: 'Percent off', type: 'decimal', scale: 2 },
-        { label: 'Amount off', ...money },
-        { label: 'No charge', type: 'yesNo' },
-        { label: 'Amount', ...money },
-      ],
-    },
+    linesOf(record),
     {
       ...declareItem(
         kind,

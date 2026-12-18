@@ -4540,6 +4540,16 @@ async function deriveStoredDecimals(
         field.fieldId,
       );
     }
+    // BILLING-RULES-REDO-1 fix lane: a priced line whose rule inputs give no
+    // price (a percent outside 0..100, a negative amount off, a discount
+    // larger than the line) is refused by name on every document, never
+    // stored blank and silently left out of a total.
+    if (outcome.kind === 'pricingInvalid')
+      throw failure(
+        'MODULE_DERIVED_PRICING_INVALID',
+        `The line cannot be priced: ${outcome.reason}`,
+        field.fieldId,
+      );
     if (outcome.kind === 'overflow') overflow ??= field.fieldId;
     // X7: a civil-day duration between date-times captured in two zones has
     // no one clock to count on; it is refused by name, never guessed.

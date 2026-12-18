@@ -1301,7 +1301,9 @@ export function renderReleaseDiff(input: {
         halfAwayFromZero: 'rounded half away from zero',
       }[String(term.rounding) as 'ceiling']
     } to ${String(term.scale)} decimal places`;
-  const formula = (term: Json): string =>
+  // Fix lane: a priced gross keeps its quotient exact (rounded once, with
+  // the line), so the priced preview says so instead of a quotient rounding.
+  const formula = (term: Json, exact = false): string =>
     term.kind === 'field'
       ? `“${valueLabel(String(term.fieldId))}”`
       : // G16-LINKED-READS-S2: a number of the line's own header.
@@ -1316,12 +1318,12 @@ export function renderReleaseDiff(input: {
               : term.operator === 'divide'
                 ? // FAB-GAPS-2: a quotient names its rounding and what an
                   // empty divisor does.
-                  `(${formula(term.left as Json)} ÷ ${formula(term.right as Json)}, ${rounded(term)}; empty when ${formula(term.right as Json)} is zero)`
-                : `(${formula(term.left as Json)} ${
+                  `(${formula(term.left as Json, exact)} ÷ ${formula(term.right as Json, exact)}, ${exact ? 'kept exact' : rounded(term)}; empty when ${formula(term.right as Json, exact)} is zero)`
+                : `(${formula(term.left as Json, exact)} ${
                     { add: '+', subtract: '−', multiply: '×' }[
                       String(term.operator) as 'add'
                     ]
-                  } ${formula(term.right as Json)})`;
+                  } ${formula(term.right as Json, exact)})`;
   // G13: an aggregate names what it computes, over which records, and
   // exactly which of them it counts (the filter and the window).
   const relationOf = (relationId: string) =>
@@ -1439,7 +1441,7 @@ export function renderReleaseDiff(input: {
         ? `less the amount in “${valueLabel(String(pricing.amountOffFieldId))}”`
         : null,
     ].filter((rule): rule is string => rule !== null);
-    return `Prices “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} on every save: ${formula(entry.expression as Json)}, ${rules.join(', then ')}, rounded once half to even to the currency's minor unit; nobody types it in. A blank rule field applies no discount; a percent over 100 or a discount larger than the line leaves it blank, and the document cannot be issued until that is fixed. Documents already issued keep their amounts.${defaults(entry)}`;
+    return `Prices “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} on every save: ${formula(entry.expression as Json, true)}, ${rules.join(', then ')}, rounded once half to even to the currency's minor unit; nobody types it in. A blank rule field applies no discount; a credit line (a negative amount) keeps its sign. A percent outside 0 to 100, a negative amount off or a discount larger than the line is refused when the line is saved. Rules apply to lines saved after they go live: they cannot be added or changed while lines of this type exist, so every document already saved, issued or posted keeps its amounts.${defaults(entry)}`;
   };
   const computedLines: [keyof DiffDefinition, (entry: Json) => string][] = [
     [
