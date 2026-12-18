@@ -171,3 +171,29 @@ export function pricedApplication(kinds: readonly PricedKind[] = PRICED_KINDS) {
   const authored = pricedAuthored(kinds);
   return rentalApplication(authored, customPermissionBindings(authored));
 }
+
+/**
+ * The same documents before the owner prices them: the starting release of
+ * the Customize-path test, which drafts, approves and activates
+ * `pricingChange` through the Customize service.
+ */
+export function unpricedApplication(
+  kinds: readonly PricedKind[] = PRICED_KINDS,
+) {
+  const result = applyCustomizationPatches(
+    firstPartyAuthored,
+    kinds.map((kind) =>
+      change({ kind: 'changeSet', patches: pricedDocument(kind) }),
+    ),
+    undefined,
+    true,
+  );
+  assert.ok(
+    result.status === 'applied',
+    JSON.stringify(result.status === 'applied' ? null : result),
+  );
+  return rentalApplication(
+    result.authored,
+    customPermissionBindings(result.authored),
+  );
+}

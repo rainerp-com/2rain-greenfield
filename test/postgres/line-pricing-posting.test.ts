@@ -48,9 +48,11 @@ import {
   pricedApplication,
   pricedChanges,
   pricingChange,
+  unpricedApplication,
   type PricedKind,
 } from '../helpers/line-pricing-fixture.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
+import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 
 const table = (type: string) =>
   'north_star_module.' + physicalNameFor('table', ns + 'entity.custom_' + type);
@@ -412,6 +414,108 @@ test(
               error instanceof StoredComputationOnRowsRefusal &&
               error.entityId === ns + 'entity.custom_priced_invoice_lines',
           );
+        } finally {
+          await runtime.close();
+        }
+      },
+    );
+  },
+);
+
+test(
+  'an owner prices both documents through the Customize service: the preview names the rules, the change is approved and activated, and new lines are priced',
+  { timeout: 900_000 },
+  async () => {
+    const compiledApplication = unpricedApplication();
+    await withEphemeralPostgres(
+      'line-pricing-customize',
+      async ({ connection }) => {
+        const databaseUrl = `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`;
+        const runtime = await createComposedApplicationRuntime({
+          compiledApplication,
+          databaseUrl,
+          tenantSlug: 'line-pricing-customize',
+          migrationsDirectory,
+          inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
+          localDemoIdentity: true,
+          queryPolicyNarrowing: 'none',
+          capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+          providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+          writeInvariants: INVENTORY_WRITE_INVARIANTS,
+        });
+        try {
+          const world = worldOver(runtime, String(connection.database));
+          const opened = await openCustomizeService({
+            databaseUrl,
+            tenantSlug: 'line-pricing-customize',
+            compiledApplication: compiledApplication as never,
+          });
+          try {
+            const service = opened.service;
+            const drafted = await service.draft(
+              {
+                kind: 'changeSet',
+                patches: [
+                  pricingChange('priced_bill'),
+                  pricingChange('priced_invoice'),
+                ],
+              },
+              'visualBuilder',
+            );
+            assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+            for (const phrase of [
+              'Prices “Amount”',
+              '0 when “No charge” is ticked',
+              'less the percent in “Percent off” (0 to 100)',
+              'less the amount in “Amount off”',
+              'rounded once half to even',
+            ])
+              assert.ok(
+                drafted.renderedDiff.includes(phrase),
+                `the preview does not say ${phrase}: ${drafted.renderedDiff}`,
+              );
+            await service.approve(drafted.patchId);
+            await service.activate(drafted.patchId);
+          } finally {
+            await opened.close();
+          }
+          const party = randomUUID();
+          const created = await world.invoke('party_create', {
+            recordId: party,
+            values: {
+              [ns + 'field.party_number']: 'P-2',
+              [ns + 'field.party_name']: 'Counterparty B',
+              [ns + 'field.party_contact_summary']: 'Agreed terms',
+            },
+          });
+          assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
+          for (const kind of ['priced_bill', 'priced_invoice'] as const) {
+            const document = await world.create(
+              'custom_' + kind,
+              { name: kind + '-2', document_date: day, currency: 'CAD' },
+              { account: party },
+            );
+            const line = await world.create(
+              `custom_${kind}_lines`,
+              {
+                line_number: '1',
+                item: 'D',
+                quantity: '1',
+                unit_price: '10.25',
+                percent_off: '50',
+              },
+              { parent: document.recordId },
+            );
+            const read = await world.read(
+              `custom_${kind}_lines`,
+              line.recordId,
+            );
+            assert.equal(
+              Number(read.values[field(`${kind}_lines_amount`)]),
+              5.12,
+              `${kind}: the activated rule prices a new line`,
+            );
+          }
         } finally {
           await runtime.close();
         }
