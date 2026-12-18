@@ -11,3 +11,80 @@ REMAINING: (1) if not already merged, merge the eighth lane origin/packet/RATED-
 
 
 NOTE FROM THE FIX-243 HELPER: its new combined-business shards are numbered 122-131, so batch 244 must move its own shard 122 to 132 or later once the fixed batch 243 is merged. No batch-244 helper note arrived; read the commits on origin/claude/batch-244 (tip 1c31414e1) instead, and check with git merge-base --is-ancestor whether 82c2775c1 is already merged.
+
+
+ORCHESTRATOR CORRECTION (overrides REMAINING item 1 above): do NOT merge RATED-SOURCES-1. The helper found the language-coverage check runs out of memory with it (it carries UNIVERSAL-CALCULATIONS code whose recursive terms blow up the coverage walker; a separate lane, COVERAGE-RECURSION-1, is fixing the tool). Batch 244 is the seven merged lanes only. Also rerun the UPGRADE-1 expected-red control the helper re-pointed at sandbox-chain.ts; its one reproduction run failed under laptop load.
+
+HELPER HANDOFF NOTE (batch 244 helper):
+# Batch 244 handoff (2026-12-18, laptop closing)
+
+Branch `claude/batch-244` on origin, head **1c31414e10c55500f863af6739956f5deb5c2dca**. The tree is clean and pushed (plain push).
+Cut from batch-243 at 71f535e13. origin/main 0c290775e (PR 345, docs) is merged, with no file change.
+
+## Lanes
+Merged, one merge commit each, in order:
+1. COMPILE-PERF-3 8eea4343a
+2. BILLING-RULES-REDO-1 0ebfb5153
+3. JOB-PROFITABILITY-2 2db434742
+4. INTERCOMPANY-2 157b9032a
+5. OWNER-ACTIVATION-2 6d8706b7c
+6. BUILTIN-LINKS-1 4aabcdd30
+7. FIXED-ASSETS-1 bc3d275f0
+
+**RATED-SOURCES-1 82c2775c1 is NOT in.** The trial merge's conflicts were resolvable, but language coverage (`test/helpers/preflight-language-coverage.ts`) runs out of memory. It hit the limit on the merged tree after about 11 minutes, and on the lane tip alone it reached 3 GB and timed out at 900 s.
+
+The lane carries UNIVERSAL-CALCULATIONS-1/2. Their recursive NumberTerm/DerivedTerm/DerivedCondition types (least, greatest, round, conditional, dayCount) blow up the path count in `deriveClosedAxes` (test/helpers/language-conformance-ledger.ts). That needs a fix in the ledger machinery, not an integration edit, so I left the lane out. UNIVERSAL-CALCULATIONS-1 also has no decisions file.
+
+## Renumbered and moved
+- Migrations:
+  - 0186_ledger_record_profitability_own, 0187_ledger_statements, 0188_open_item_line_cost_object (JP-2)
+  - 0189_ledger_intercompany_gateway (IC-2)
+  - 0190_staff_activation_give_ups (OA-2)
+  - 0191_fixed_asset_register (FA-1)
+- Rung: LINE_COST_OBJECT_OPERATION_READER 127 → 130. BILLING-RULES-REDO-1's record text was changed 127 → 128 to match its source.
+- New PostgreSQL shard **122**, fully wired (ci.yml, run-matrix.sh, package.json, producers, lock test). It holds staff-owner-activation-recovery (240 s) and builtin-links (240 s), 480 s in total.
+- Files moved out of shards 116–121, which now hold exactly batch-243's files:
+  - open-item-line-cost-object → 115 (450 s)
+  - ledger-statements → 111 (460 s)
+  - ledger-intercompany-gateway → 6 (476 s)
+  - ledger-intercompany → 4 (480 s)
+- No shard is over 480 s.
+
+## Re-derived
+- Release app.authored.json and app.compiled.json, regenerated after JP-2 and after IC-2 (`--check` OK).
+- Booking-slot v1/v2 replay digests.
+- inventory-definition X9 release root.
+- SECTION-BLOCKS-s1 goldens: only the release hash and root changed.
+- db/schema.snapshot.json, taken from evidence.yml snapshots run 50296323405 at 8a4c6c83a. The fresh-tenant replay snapshot came out identical.
+- Coverage decision written: `decisions/JOB-PROFITABILITY-2.json`. One entry is marked unobserved: `openItemPostings[].counterRole.costObjectLink.$presence`.
+- Expected-red control UPGRADE-1 `upgrade-replayed-as-separate-drafts`, re-pointed to packages/customization/src/sandbox-chain.ts. COMPILE-PERF-3 moved that code. Validate now passes (3988 entries).
+
+## Test results (local)
+Passing:
+- regen-shared --check
+- language coverage: nothing to commit
+- prettier and eslint on changed files
+- 176/176 tests: hygiene, reachability, tenant-completeness, learn-tour, gateways, surface, ci-tiers, preflight
+- lock-observability 20/20
+- module-press-law 75/75
+- surface-data-binding 163/163 after the golden regeneration
+- the lanes' unit tests
+- booking-slot and inventory replay tests
+- discovery steps: L68 and L69 pass
+
+Cold-compile subtests hit the 90 s sandbox timeout on this laptop. The lane tip fails the same way, and no limit was changed. They are: compile-perf-combined cold, logistics/handyman every-step cold, and booking-slot "lifecycle on the owner type".
+
+**typecheck ran out of memory locally** at the default 2 GB heap; hosted preflight uses 5380 MB.
+
+`--run` of the re-pointed UPGRADE-1 control said "kill test does not pass with production restored". That run overlapped the architecture suite. The same test passed alone right after, so rerun the control on a quiet runner.
+
+No PostgreSQL test files were run locally.
+
+## Remaining
+1. Merge the fixed batch-243. It had not moved: origin/claude/batch-243 is still 71f535e13. When it moves, merge it and take its side for the shard and test-list files. Then run `node scripts/regen-shared.mjs --after-merge <pre-merge head>`. Renumber shard 122 if the fixer added a shard with that number.
+2. Optionally retry RATED-SOURCES-1 after a fix to the coverage walker.
+3. Dispatch the hosted preflight: `gh workflow run evidence.yml --ref codex/hosted-preflight -f mode=preflight -f ref=<full head>`. Iterate until green. Write $m/combined244-head and $m/preflight244-url.
+4. Rerun the UPGRADE-1 control (`bash scripts/check-expected-red.sh --run upgrade-replayed-as-separate-drafts`).
+5. Remove the scratch worktree /home/rvham/wt-cp3 (`git worktree remove --force` from /home/rvham/2rain-mapping-codex).
+
+Local PostgreSQL shared the Docker engine with two containers that are not mine (two-rain-customize-36870 and two-rain-demo-36869, up about 22 h); I left them running.
