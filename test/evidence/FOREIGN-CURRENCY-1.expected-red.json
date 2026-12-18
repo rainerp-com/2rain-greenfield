@@ -46,6 +46,11 @@
         },
         {
           "file": "test/unit/fx-settlement.test.ts",
+          "name": "three partial payments close the item with no base residue (issue rate 1.33335)",
+          "expected": "a closed item left a base residue on the control account"
+        },
+        {
+          "file": "test/unit/fx-settlement.test.ts",
           "name": "property: 5000 seeded sequences of partial settlements and unapplies close to zero in both currencies",
           "expected": "run \\d+: control base balance equals what is carried"
         }
@@ -85,7 +90,32 @@
         },
         {
           "file": "test/unit/fx-settlement.test.ts",
+          "name": "payable paid in full at 1.40 realizes a CAD 5.00 loss, debited to the gain/loss account",
+          "expected": "fx\\.rateFromLaterDay: the 2026-03-02 rate cannot convert 2026-02-03"
+        },
+        {
+          "file": "test/unit/fx-settlement.test.ts",
+          "name": "receivable collected at a lower rate is a loss; payable paid at a lower rate is a gain",
+          "expected": "fx\\.rateFromLaterDay: the 2026-03-02 rate cannot convert 2026-02-03"
+        },
+        {
+          "file": "test/unit/fx-settlement.test.ts",
+          "name": "three partial payments close the item with no base residue (issue rate 1.33335)",
+          "expected": "fx\\.rateFromLaterDay: the 2026-02-10 rate cannot convert 2026-02-03"
+        },
+        {
+          "file": "test/unit/fx-settlement.test.ts",
+          "name": "an unapplied payment restores its stored figures, not a recomputed rate",
+          "expected": "fx\\.rateFromLaterDay: the 2026-02-10 rate cannot convert 2026-02-03"
+        },
+        {
+          "file": "test/unit/fx-settlement.test.ts",
           "name": "a rate from a later day is refused; the settlement converts at its own date",
+          "expected": "fx\\.rateFromLaterDay: the 2026-03-02 rate cannot convert 2026-02-03"
+        },
+        {
+          "file": "test/unit/fx-settlement.test.ts",
+          "name": "property: 5000 seeded sequences of partial settlements and unapplies close to zero in both currencies",
           "expected": "fx\\.rateFromLaterDay: the 2026-03-02 rate cannot convert 2026-02-03"
         }
       ]
