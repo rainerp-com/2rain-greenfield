@@ -2,6 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { customPermissionBindings } from '../../packages/customization/src/index.js';
+import { ensureScope } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
 import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
@@ -14,12 +17,36 @@ import {
   planningSession,
   planGrant,
 } from '../helpers/staff-planning-session.js';
-import { field } from '../helpers/staff-preview-client.js';
-import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import { createMaterial, field } from '../helpers/staff-preview-client.js';
+import {
+  staffPricedReceipt,
+  staffStockCommands,
+} from '../helpers/staff-priced-receipt.js';
+
+// The installed release restricts one action nobody here uses to a role, so
+// every design's desired state names that role and publishing re-checks it.
+const RESTRICTION_ROLE = 'activation-check';
+function restrictedInitial() {
+  const authored = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  );
+  authored.operationRoleNarrowings = [
+    {
+      operationId: 'northstar.app:operation.sales_order_reopen',
+      roleKey: RESTRICTION_ROLE,
+    },
+  ];
+  return {
+    authored,
+    compiled: rentalApplication(authored, customPermissionBindings(authored)),
+  };
+}
 
 // OWNER-ACTIVATION-1. The owner designs, a second person approves, and the
-// deployed activation worker makes the design live. The test never calls the
-// publishing service and never hands the worker an attempt, patch or preparation.
+// deployed staff worker makes the design live through the publishing service's
+// own go-live checks. The test never calls the publishing service and never
+// hands the worker an attempt, patch or preparation.
 test('an independently approved owner design goes live through the activation worker and posts a bill', async () => {
   await withStaffBrowser(
     async (f) => {
@@ -27,6 +54,31 @@ test('an independently approved owner design goes live through the activation wo
       const { pool, review, handle, visit, builder, tenantId, environmentId } =
         session;
       const author = session.actor.principalId;
+      await pool.query(
+        'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,gen_random_uuid(),$3)',
+        [tenantId, environmentId, RESTRICTION_ROLE],
+      );
+      const restriction = (revoked: boolean) =>
+        pool.query(
+          `UPDATE platform.current_policy_roles SET revoked_at=${revoked ? 'now()' : 'NULL'}
+            WHERE tenant_id=$1 AND environment_id=$2 AND role_key=$3`,
+          [tenantId, environmentId, RESTRICTION_ROLE],
+        );
+      // A row written past its triggers: an approval the review path never makes.
+      const forge = async (set: string, params: unknown[]) => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query('SET LOCAL session_replication_role = replica');
+          await client.query(
+            `UPDATE platform.release_approvals SET ${set} WHERE activation_attempt_id=$1`,
+            params,
+          );
+          await client.query('COMMIT');
+        } finally {
+          client.release();
+        }
+      };
       const before = await session.active();
       const ns = 'northstar.app:';
       const prefix = ns + 'permission.custom_supplier_';
@@ -129,10 +181,25 @@ test('an independently approved owner design goes live through the activation wo
         verified: 0,
       });
 
-      // Another tenant's tick and an attempt that does not exist touch nothing.
+      const zero = { outcomes: 0, swaps: 0, verified: 0 };
+      const untouched = async () => {
+        assert.deepEqual(await counts(attempt), zero);
+        assert.equal(await current(), before.release);
+      };
+
+      // A real second tenant's tick and an attempt that does not exist touch nothing.
+      const other = await ensureScope(
+        pool,
+        'staff-owner-activation-other',
+        'production',
+      );
+      assert.notEqual(other.runtime.tenantId, tenantId);
       assert.deepEqual(
         await review.activations({
-          realm: { tenantId: randomUUID(), environmentId },
+          realm: {
+            tenantId: other.runtime.tenantId,
+            environmentId: other.runtime.environmentId,
+          },
         }),
         [],
         'another tenant activated this release',
@@ -142,22 +209,94 @@ test('an independently approved owner design goes live through the activation wo
       );
       assert.equal(await current(), before.release);
 
-      // Storage not ready: a tick without the storage worker leaves the same
-      // approval usable, with no outcome and no switch.
-      for (let i = 0; i < 2; i++) {
-        assert.deepEqual(await review.activations({ storage: false }), [
-          { attempt, status: 'STORAGE_NOT_READY' },
-        ]);
-        assert.deepEqual(await counts(attempt), {
-          outcomes: 0,
-          swaps: 0,
-          verified: 0,
-        });
-        assert.equal(await current(), before.release);
-      }
+      // A self-approved row, even if one existed, is not the worker's to make live.
+      const row = (
+        await pool.query(
+          'SELECT approving_human_id, staff_proof_id FROM platform.release_approvals WHERE activation_attempt_id=$1',
+          [attempt],
+        )
+      ).rows[0];
+      await forge('approving_human_id=initiating_human_id', [attempt]);
+      assert.deepEqual(
+        await review.activations(),
+        [],
+        'self-approved row activated',
+      );
+      await untouched();
+      await forge('approving_human_id=$2', [attempt, row.approving_human_id]);
+      // Nor is an approval made through the publishing service that no staff
+      // decision asked to go live.
+      await forge('staff_proof_id=NULL', [attempt]);
+      assert.deepEqual(
+        await review.activations(),
+        [],
+        'publishing-service approval activated',
+      );
+      await untouched();
+      await forge('staff_proof_id=$2', [attempt, row.staff_proof_id]);
 
-      // One full tick prepares storage and switches; the reader sees the
-      // candidate only after verification.
+      // Storage not ready: with the storage worker's login unavailable, two
+      // ticks report why and leave the same approval usable.
+      await pool.query('ALTER ROLE north_star_module_materializer NOLOGIN');
+      await pool.query(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename='north_star_module_materializer'",
+      );
+      for (let i = 1; i <= 2; i++) {
+        const [refused, ...rest] = await review.activations();
+        assert.deepEqual(rest, []);
+        assert.equal(refused?.attempt, attempt);
+        assert.ok(
+          refused?.status !== 'SWAPPED_VERIFIED' &&
+            refused?.status !== 'GAVE_UP' &&
+            /not permitted to log in/u.test(refused.reason) &&
+            refused.failures === i,
+          'storage not ready: ' + JSON.stringify(refused),
+        );
+        await untouched();
+      }
+      await pool.query('ALTER ROLE north_star_module_materializer LOGIN');
+
+      // A role the design's action restriction names, revoked after approval:
+      // publishing refuses at go-live, and so does the worker.
+      await restriction(true);
+      const [revoked, ...more] = await review.activations();
+      assert.deepEqual(more, []);
+      assert.match(
+        JSON.stringify(revoked),
+        /"status":"REFUSED","reason":"CUSTOMIZE_TARGET_NOT_FOUND: An action restriction names a role that is inactive/u,
+        'revoked restriction role went live',
+      );
+      await untouched();
+      await restriction(false);
+
+      // The exact-swap trigger disabled: refused, and a worker whose limit is
+      // one failure reports the attempt instead of retrying it.
+      await pool.query(
+        'ALTER TABLE platform.active_release_pointers DISABLE TRIGGER active_release_pointer_exact_swap',
+      );
+      const bounded = new Map();
+      const [unswapped] = await review.activations({
+        failures: bounded,
+        retryLimit: 1,
+      });
+      assert.match(
+        JSON.stringify(unswapped),
+        /"status":"FAILED","reason":"active_release_pointer_exact_swap is not enabled","failures":1/u,
+        'disabled swap trigger went live',
+      );
+      await untouched();
+      assert.deepEqual(
+        await review.activations({ failures: bounded, retryLimit: 1 }),
+        [{ ...unswapped, status: 'GAVE_UP' }],
+        'retried past its limit',
+      );
+      await untouched();
+      await pool.query(
+        'ALTER TABLE platform.active_release_pointers ENABLE TRIGGER active_release_pointer_exact_swap',
+      );
+
+      // One full worker pass prepares storage and switches; the reader sees
+      // the candidate only after verification.
       assert.deepEqual(await review.activations(), [
         { attempt, status: 'SWAPPED_VERIFIED' },
       ]);
@@ -173,6 +312,9 @@ test('an independently approved owner design goes live through the activation wo
       assert.deepEqual(await review.activations(), [], 'replay re-activated');
       assert.deepEqual(await counts(attempt), once);
       assert.equal(await current(), terms.candidate);
+
+      // The inventory scope moved with the release: the owner posts stock.
+      await staffPricedReceipt(f, handle, await createMaterial(f, handle));
 
       // The live design is used: post one supplier bill.
       const model = await session.active();
@@ -205,8 +347,8 @@ test('an independently approved owner design goes live through the activation wo
         );
       const { create } = await staffStockCommands(f, handle);
       const supplier = await create('party', {
-        number: 'S-01',
-        name: 'Supplier A',
+        number: 'S-02',
+        name: 'Supplier B',
       });
       const day = (
         await pool.query<{ day: string }>(
@@ -252,6 +394,6 @@ test('an independently approved owner design goes live through the activation wo
         ],
       );
     },
-    { drafts: true },
+    { drafts: true, initial: restrictedInitial() },
   );
 });

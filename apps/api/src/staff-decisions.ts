@@ -13,7 +13,6 @@ import {
   WORKFLOW_ENGINE_BUILD,
   WORKFLOW_HOST_VERSION,
 } from '../../../packages/postgres-provider/src/workflow-execution.js';
-import { PostgresModuleStorageMaterializer } from '../../../packages/postgres-provider/src/module-storage-materializer.js';
 import {
   AuthenticatedRequestEntryAdapter,
   type TrustedRequestContext,
@@ -251,33 +250,60 @@ export async function activateDecisionAttempt(
   return kernel.activate(system, command);
 }
 
+/** A failing attempt is retried on this many ticks, then reported, not retried. */
+export const ACTIVATION_RETRY_LIMIT = 5;
+
+/** The publishing service's go-live entry; nothing else of it is reachable. */
+export interface StaffPublisher {
+  activateApprovedAttempt(attempt: string): Promise<unknown>;
+}
+
+/**
+ * One activation worker: the verifier login, the publishing service and the
+ * failures it has seen, kept for the worker's lifetime (a restart resets them).
+ */
+export interface ActivationWorker {
+  readonly verifier: pg.Pool;
+  readonly publisher: StaffPublisher;
+  readonly failures: Map<string, { count: number; reason: string }>;
+  readonly retryLimit?: number;
+}
+
+export type ActivationResult =
+  | { attempt: MintedUuid; status: 'SWAPPED_VERIFIED' }
+  | {
+      attempt: MintedUuid;
+      status: 'REFUSED' | 'FAILED' | 'GAVE_UP';
+      reason: string;
+      failures: number;
+    };
+
 /**
  * OWNER-ACTIVATION-1: one worker tick that makes independently approved staff
  * designs live without anyone holding an attempt id. Discovery runs on the
  * verifier login and reads only attempts whose own approval came from a staff
  * proof by a person other than the author, with no terminal outcome and no
- * finished verification. Storage, when still needed and a materializer login
- * is given, is prepared by the unchanged worker for that attempt's own
- * preparation; the worker re-checks the approval itself. Activation is the
- * unchanged `activateDecisionAttempt`, so the kernel's swap and verification
- * decide. Without a materializer the tick leaves the approval usable.
+ * finished verification. Each one goes live only through the publishing
+ * service's `activateApprovedAttempt`: the same go-live checks, storage
+ * preparation, swap and inventory-scope move as a publish. A refusal is
+ * reported with its reason (`REFUSED`), any other error as `FAILED`; after
+ * `retryLimit` failures the attempt is reported `GAVE_UP` and not retried.
  */
 export async function runApprovedActivations(
-  pools: { verifier: pg.Pool; materializer?: pg.Pool },
+  worker: ActivationWorker,
   realm: ReleaseScope,
-) {
+): Promise<ActivationResult[]> {
   const system = await contextFor(
     realm,
     SYSTEM_EXECUTION_PRINCIPAL.principalId,
   );
   const approved = await withActivationVerifierTransaction(
-    pools.verifier,
+    worker.verifier,
     system,
     async (client) =>
       (
-        await client.query<{ attempt: MintedUuid; preparation: MintedUuid }>(
-          `SELECT attempt.activation_attempt_id AS attempt,
-                  approval.preparation_id AS preparation
+        await client.query<{ attempt: MintedUuid }>(
+          `SELECT attempt.activation_attempt_id AS attempt
              FROM platform.release_activation_attempts AS attempt
              JOIN platform.release_approvals AS approval
                ON approval.tenant_id = attempt.tenant_id
@@ -302,70 +328,84 @@ export async function runApprovedActivations(
         )
       ).rows,
   );
-  const kernel = new PostgresReleaseActivationService(pools.verifier, {
-    transaction: withActivationVerifierTransaction,
-  });
-  const results: { attempt: MintedUuid; status: string }[] = [];
-  for (const { attempt, preparation } of approved) {
-    try {
-      const command = { activationAttemptId: attempt };
-      if (pools.materializer && (await kernel.awaitsStorage(system, command)))
-        await prepareApprovedStorage(
-          pools.materializer,
-          system,
-          attempt,
-          preparation,
-        );
+  const limit = worker.retryLimit ?? ACTIVATION_RETRY_LIMIT;
+  const results: ActivationResult[] = [];
+  for (const { attempt } of approved) {
+    const failed = worker.failures.get(attempt);
+    if (failed && failed.count >= limit) {
       results.push({
         attempt,
-        status: (await activateDecisionAttempt(pools.verifier, realm, attempt))
-          .status,
+        status: 'GAVE_UP',
+        reason: failed.reason,
+        failures: failed.count,
       });
-    } catch {
-      results.push({ attempt, status: 'refused' });
+      continue;
     }
+    let refusal: { status: 'REFUSED' | 'FAILED'; reason: string };
+    try {
+      await worker.publisher.activateApprovedAttempt(attempt);
+      if (await verifiedAttempt(worker.verifier, system, attempt)) {
+        worker.failures.delete(attempt);
+        results.push({ attempt, status: 'SWAPPED_VERIFIED' });
+        continue;
+      }
+      refusal = {
+        status: 'FAILED',
+        reason: 'the release went live without this attempt verifying',
+      };
+    } catch (error) {
+      refusal = describeRefusal(error);
+    }
+    const count = (failed?.count ?? 0) + 1;
+    worker.failures.set(attempt, { count, reason: refusal.reason });
+    results.push({ attempt, ...refusal, failures: count });
   }
   return results;
 }
 
-// The storage worker on its own login: it reads the generation of the
-// attempt's preparation and runs the unchanged approved-attempt execution.
-async function prepareApprovedStorage(
+async function verifiedAttempt(
   pool: pg.Pool,
   system: TrustedRequestContext,
   attempt: MintedUuid,
-  preparation: MintedUuid,
 ) {
-  const client = await pool.connect();
-  let generation: string | undefined;
-  try {
-    await client.query('BEGIN READ ONLY');
-    await client.query(
-      `SELECT set_config('north_star.tenant_id', $1, true),
-              set_config('north_star.environment_id', $2, true)`,
-      [system.tenantId, system.environmentId],
-    );
-    const found = await client.query<{ generation_id: string }>(
-      `SELECT generation_id
-         FROM north_star_internal.module_storage_generations
-        WHERE tenant_id = $1 AND environment_id = $2 AND preparation_id = $3`,
-      [system.tenantId, system.environmentId, preparation],
-    );
-    await client.query('COMMIT');
-    check(found.rowCount === 1);
-    generation = found.rows[0]!.generation_id;
-  } finally {
-    client.release(true);
-  }
-  const prepared = await new PostgresModuleStorageMaterializer(
-    pool,
-  ).executeApprovedAttempt({
-    activationAttemptId: attempt,
-    context: system,
-    coordinatorId: randomUUID() as MintedUuid,
-    generationId: generation as MintedUuid,
-  });
-  check(prepared.disposition === 'READY_TO_SWAP');
+  return withActivationVerifierTransaction(pool, system, async (client) =>
+    Boolean(
+      (
+        await client.query(
+          `SELECT FROM platform.release_activation_verification_receipts
+            WHERE activation_attempt_id = $1 AND status = 'SWAPPED_VERIFIED'`,
+          [attempt],
+        )
+      ).rowCount,
+    ),
+  );
+}
+
+// A refusal carries a string code from the publishing service or the storage
+// worker; anything else is unexpected and reported as FAILED with its message.
+function describeRefusal(error: unknown): {
+  status: 'REFUSED' | 'FAILED';
+  reason: string;
+} {
+  const message = error instanceof Error ? error.message : String(error);
+  const code =
+    error instanceof Error && 'code' in error ? error.code : undefined;
+  return typeof code === 'string' && /^[A-Z][A-Z_]+$/u.test(code)
+    ? { status: 'REFUSED', reason: code + ': ' + message }
+    : { status: 'FAILED', reason: message };
+}
+
+/**
+ * One pass of the staff worker: apply pending passkey decisions, then make the
+ * independently approved designs live. `staff worker` runs it on its loop.
+ */
+export async function runStaffWorkerPass(
+  worker: ActivationWorker,
+  realm: StaffRealm,
+) {
+  const decisions = await runDecisionVerifier(worker.verifier, realm);
+  const activations = await runApprovedActivations(worker, realm);
+  return { decisions, activations };
 }
 
 export async function runDecisionVerifier(
