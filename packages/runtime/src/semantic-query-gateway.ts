@@ -193,6 +193,11 @@ export interface SemanticRecordDto {
           readonly amount: string;
         }[];
         readonly postingsTruncated?: boolean;
+        /**
+         * JOB-PROFITABILITY-2: what the figures are made of; 'document' is an
+         * invoice or bill posting, 'journal' anything else. Absent before 0185.
+         */
+        readonly sources?: readonly ('journal' | 'document')[];
       };
   readonly postingFacts?: readonly ImmutableJsonValue[];
   readonly archived: boolean;

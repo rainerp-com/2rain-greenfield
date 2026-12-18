@@ -9,7 +9,9 @@
       "original": "ELSE (set_ids->>(north_star_internal.ledger_dimension_join(a->'costObject',a->'dimensions')::text))::uuid END",
       "replacement": "ELSE NULL::uuid END",
       "test": {
-        "files": ["test/postgres/ledger-record-profitability.test.ts"]
+        "files": [
+          "test/postgres/ledger-record-profitability.test.ts"
+        ]
       },
       "kills": [
         {
@@ -31,7 +33,9 @@
       "original": "CASE WHEN original_entry IS NOT NULL THEN (original_sets->>((a->>'n')::integer-1))::uuid",
       "replacement": "CASE WHEN original_entry IS NOT NULL THEN NULL::uuid",
       "test": {
-        "files": ["test/postgres/ledger-record-profitability.test.ts"]
+        "files": [
+          "test/postgres/ledger-record-profitability.test.ts"
+        ]
       },
       "kills": [
         {
@@ -43,12 +47,14 @@
     },
     {
       "name": "jp1-report-ties",
-      "claim": "The record total is exactly its own posted lines and equals its reconciled company-report rows, or is withheld.",
-      "file": "db/migrations/0184_ledger_record_profitability.sql",
-      "original": "AND s.members @> jsonb_build_array(member)",
-      "replacement": "AND s.members IS NOT NULL",
+      "claim": "Only this record's own posted lines are read into its figures (renamed from 'report ties' by the JOB-PROFITABILITY-2 review fix; the tie to the ledger has its own controls in JOB-PROFITABILITY-2).",
+      "file": "db/migrations/0185_ledger_record_profitability_own.sql",
+      "original": "WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND s.members @> member\n        AND r.role_class IN ('income','expense')",
+      "replacement": "WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND s.members IS NOT NULL\n        AND r.role_class IN ('income','expense')",
       "test": {
-        "files": ["test/postgres/ledger-record-profitability.test.ts"]
+        "files": [
+          "test/postgres/ledger-record-profitability.test.ts"
+        ]
       },
       "kills": [
         {
@@ -66,11 +72,13 @@
     {
       "name": "jp1-company",
       "claim": "Only the entry company's lines reach the record.",
-      "file": "db/migrations/0184_ledger_record_profitability.sql",
-      "original": "WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND s.members",
-      "replacement": "WHERE (l.tenant_id,l.environment_id)=(t,e) AND s.members",
+      "file": "db/migrations/0185_ledger_record_profitability_own.sql",
+      "original": "WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND s.members @> member\n        AND r.role_class IN ('income','expense')",
+      "replacement": "WHERE (l.tenant_id,l.environment_id)=(t,e) AND s.members @> member\n        AND r.role_class IN ('income','expense')",
       "test": {
-        "files": ["test/postgres/ledger-record-profitability.test.ts"]
+        "files": [
+          "test/postgres/ledger-record-profitability.test.ts"
+        ]
       },
       "kills": [
         {
@@ -87,13 +95,15 @@
       "original": "CREATE TRIGGER ledger_lines_append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.ledger_lines",
       "replacement": "CREATE TRIGGER ledger_lines_append_only BEFORE DELETE OR TRUNCATE ON platform.ledger_lines",
       "test": {
-        "files": ["test/postgres/ledger-record-profitability.test.ts"]
+        "files": [
+          "test/postgres/ledger-record-profitability.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/ledger-record-profitability.test.ts",
           "name": "a posted dimension link cannot be changed",
-          "expected": "a posted dimension link was changed"
+          "expected": "Missing expected rejection: a posted dimension link was changed"
         }
       ]
     }
