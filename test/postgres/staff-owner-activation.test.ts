@@ -163,7 +163,11 @@ test('an independently approved owner design goes live through the activation wo
       ]);
       assert.equal(await current(), terms.candidate);
       const once = await counts(attempt);
-      assert.deepEqual(once, { outcomes: once.outcomes, swaps: 1, verified: 1 });
+      assert.deepEqual(once, {
+        outcomes: once.outcomes,
+        swaps: 1,
+        verified: 1,
+      });
 
       // Replay: the next tick finds nothing and changes nothing.
       assert.deepEqual(await review.activations(), [], 'replay re-activated');
