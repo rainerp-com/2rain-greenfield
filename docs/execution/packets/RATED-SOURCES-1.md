@@ -3,7 +3,7 @@
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 Branch `packet/RATED-SOURCES-1` from `origin/claude/batch-241` `fc2b52794`. Critical (money): drafts invoice amounts.
 No migration, no new grant or permission, no new change kind. Surface reader rung 116 (`DOCGEN_RATED_SURFACE_READER`).
-Merged first (never rebased): `packet/BILLABLE-SOURCES-1` `03f96127b` (no record on its branch: BUILT status not shown; built against its tip, risk noted) and `packet/UNIVERSAL-CALCULATIONS-1` `8469616a9` (BUILT).
+Merged first (never rebased): `packet/BILLABLE-SOURCES-1` (`03f96127b`, then its tip with its record via `aeb7b895a`), UNIVERSAL-CALCULATIONS-2 (via `aeb7b895a`) and `packet/UNIVERSAL-CALCULATIONS-1` `8469616a9` (BUILT).
 
 ## Inventory (at most 20 lines)
 - Exists: `collect` target of `declareDocumentGeneration` (BILLABLE-SOURCES-1): one press on a draft invoice bills every open record of up to 8 owner types, quantity (a field or measured hours) × price (a field or a linked field), half-even, consume-once (`docgen-collect.ts`, `document-generation.ts` `collectProblem`). UNIVERSAL-CALCULATIONS-1 stores if/else, min/max, round, day counts on records (`derivedDecimals`).
@@ -31,7 +31,7 @@ Merged first (never rebased): `packet/BILLABLE-SOURCES-1` `03f96127b` (no record
 Typecheck clean (5120 MB). eslint and prettier clean on touched files. `regen-shared --check` current. `test/unit/rated-sources.test.ts` 8/8; `test/postgres/rated-sources.test.ts` 6/6 (shard postgres-112, ~300 s); neighbours green: billable-sources-customize, ai-builder-parity (20/20), customization-ai-draft, customize-forms, docgen-customize, docgen-bill-customize, customize-screen, reader-rung-registry, universal-calculations. Expected-red: 4/4 red (`node test/helpers/expected-red.mjs run --manifest test/evidence/RATED-SOURCES-1.expected-red.json`). Not run here: `language-conformance-ledger` (over 15 min in this sandbox).
 
 ## Disclosed edits outside the topic (merge repairs)
-- `derived-calculation.ts`, `document-posting-engines.ts`, `test/unit/universal-calculations.test.ts`: `CALCULATION_OPERATION_READER` 127 → 129. UNIVERSAL-CALCULATIONS-1 and LINKED-STEP-MOVE (on the base) both took operation rung 127; `reader-rung-registry` failed after the merge.
+- Operation rung collision: UNIVERSAL-CALCULATIONS-1 and LINKED-STEP-MOVE (on the base) both take 127, so `reader-rung-registry` fails on this branch. A lane commit renumbered it to 129; a later commit by another session on this branch (`aeb7b895a`) restored 127 for the integrator to renumber. Left as is.
 - `test/unit/ai-builder-parity.test.ts`: lists `screen addFormula` (UNIVERSAL-CALCULATIONS-1's editor, member addDerivedValue) and the new collect variation (measured).
 
 ## Test it yourself
