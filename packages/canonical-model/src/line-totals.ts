@@ -2224,6 +2224,49 @@ export function bindLineTotals(
       )
     )
       return 'A stored value cannot read a total of lines the server, a line fill, a record template or a generation writes; compute it as a derived total of the record instead.';
+    // Fix round 3 (1b): an edit or archive of a progress measure's source
+    // line is written after the receipt (the floor), so after the refresh.
+    if (
+      (
+        v6 as { progressMeasures?: readonly { sourceLineType: string }[] }
+      ).progressMeasures?.some(
+        (measure) => measure.sourceLineType === lineEntityId,
+      )
+    )
+      return 'A stored value cannot read a total of lines a progress measure counts; compute it as a derived total of the record instead.';
+    // Fix round 3 (2b): the refresh is the record's own edit action.
+    if (
+      !v6.operations.some(
+        (operation) =>
+          operation.lifecycle === 'active' &&
+          operation.effect.kind === 'updateRecordEffect' &&
+          operation.effect.entity.targetId === entityId,
+      )
+    )
+      return 'A record whose stored value reads a total of its lines needs an edit action, so a line write can refresh it.';
+    // Fix round 3 (1d): a line value computed, through its own chain, from
+    // a total of the line's own lines changes by a refresh that never
+    // refreshes this record in turn.
+    const fromLineTotal = (fieldId: string, seen: Set<string>): boolean => {
+      if (rollupFields.has(fieldId) || derivedTotalIds.has(fieldId))
+        return true;
+      if (seen.has(fieldId)) return false;
+      seen.add(fieldId);
+      const declaration = declarations.derived.find(
+        (entry) => entry.fieldId === fieldId && entry.entityId === lineEntityId,
+      );
+      return (
+        declaration !== undefined &&
+        [...termFields(declaration.expression)].some((operand) =>
+          fromLineTotal(operand, seen),
+        )
+      );
+    };
+    if (
+      total.aggregandFieldId !== undefined &&
+      fromLineTotal(total.aggregandFieldId, new Set())
+    )
+      return 'A stored value cannot total a value its lines compute from a total of their own lines; compute it as a derived total of the record instead.';
     if (total.operator === 'count')
       return {
         precision: String(total.maximumLines).length,
@@ -4216,10 +4259,26 @@ export function bindLineTotals(
       );
     if (changedList) derived.set(entityId, attached as CompiledDerivedField[]);
   }
+  // Fix round 3 (1c): nor a header value derived from such a value through
+  // the header's own chain (the refresh rewrites it with no line re-derive).
+  const fromTotals = new Set(totalReads.keys());
+  for (let grew = fromTotals.size > 0; grew;) {
+    grew = false;
+    for (const declaration of declarations.derived)
+      if (
+        !fromTotals.has(declaration.fieldId) &&
+        [...termFields(declaration.expression)].some((operand) =>
+          fromTotals.has(operand),
+        )
+      ) {
+        fromTotals.add(declaration.fieldId);
+        grew = true;
+      }
+  }
   for (const [headerId, byLine] of headerReads)
     for (const fieldIds of byLine.values())
       for (const fieldId of fieldIds)
-        if (totalReads.has(fieldId))
+        if (fromTotals.has(fieldId))
           return refuse(
             '$.derivedDecimals',
             fieldId,

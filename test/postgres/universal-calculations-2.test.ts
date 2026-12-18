@@ -290,10 +290,10 @@ test(
                 },
               );
               assert.equal(edited.outcome, 'succeeded', JSON.stringify(edited));
-              const afterEdit = await eighth();
-              assert.notEqual(
-                afterEdit,
-                '38.48',
+              // 153.94 + 180.00 = 333.94 / 8 = 41.7425 -> 41.74
+              assert.equal(
+                await eighth(),
+                '41.74',
                 "a line edit left its header's stored total formula stale",
               );
               const archived = await world.invoke(
@@ -315,6 +315,37 @@ test(
                 '19.24',
                 "a line archive left its header's stored total formula stale",
               );
+              const restored = await world.invoke(
+                'custom_rental_contract_lines_restore',
+                {
+                  recordId: second,
+                  expectedRevision: archived.readBack!.revision,
+                },
+              );
+              assert.equal(
+                restored.outcome,
+                'succeeded',
+                JSON.stringify(restored),
+              );
+              assert.equal(
+                await eighth(),
+                '41.74',
+                "a line restore left its header's stored total formula stale",
+              );
+              const rearchived = await world.invoke(
+                'custom_rental_contract_lines_archive',
+                {
+                  recordId: second,
+                  expectedRevision: (
+                    await world.read('custom_rental_contract_lines', second)
+                  ).revision,
+                },
+              );
+              assert.equal(
+                rearchived.outcome,
+                'succeeded',
+                JSON.stringify(rearchived),
+              );
               // A save of the contract itself re-reads the total too.
               const headBefore = await world.read('custom_rental_contract', id);
               const saved = await world.invoke(
@@ -327,6 +358,197 @@ test(
               );
               assert.equal(saved.outcome, 'succeeded', JSON.stringify(saved));
               assert.equal(await eighth(), '19.24');
+            },
+          );
+
+          await t.test(
+            'fix round 3 (1a): a header save that re-derives its lines refreshes its stored total over them in the same write',
+            async () => {
+              const beta = await client({
+                [c('discount_percent')]: '10',
+                [c('rebate_rate')]: '0.01',
+              });
+              const head = await contract({ [h('revenue')]: '10' }, beta);
+              assert.equal(head.outcome, 'succeeded', JSON.stringify(head));
+              const id = head.readBack!.recordId;
+              for (const [number, weekday] of [
+                ['1', '40.35'],
+                ['2', '50'],
+              ] as const) {
+                const line = await world.invoke(
+                  'custom_rental_contract_lines_create',
+                  {
+                    recordId: randomUUID(),
+                    legalEntityId: COMPANY,
+                    values: {
+                      [l('line_number')]: number,
+                      [l('item')]: 'Lift',
+                      [l('start')]: '2026-12-18',
+                      [l('end')]: '2026-12-21',
+                      [l('minimum_days')]: '5',
+                      [l('weekday_rate')]: weekday,
+                      [l('weekend_rate')]: '25',
+                    },
+                    relations: { [PARENT]: id },
+                  },
+                );
+                assert.equal(line.outcome, 'succeeded', JSON.stringify(line));
+              }
+              // 153.94 + 180.00 = 333.94 / 8 = 41.7425 -> 41.74
+              assert.equal(
+                (await stored('custom_rental_contract', id))[h('lines_eighth')],
+                '41.74',
+              );
+              const current = await world.read('custom_client', beta);
+              const raised = await world.invoke('custom_client_update', {
+                recordId: beta,
+                expectedRevision: current.revision,
+                patch: { [c('discount_percent')]: '20' },
+              });
+              assert.equal(raised.outcome, 'succeeded', JSON.stringify(raised));
+              // The contract's save re-reads the client (20 %), which
+              // re-derives both lines: 136.84 + 160.00 = 296.84 / 8 =
+              // 37.105 -> half even 37.10, in this same write.
+              const before = await world.read('custom_rental_contract', id);
+              const saved = await world.invoke(
+                'custom_rental_contract_update',
+                {
+                  recordId: id,
+                  expectedRevision: before.revision,
+                  patch: { [h('revenue')]: '11' },
+                },
+              );
+              assert.equal(saved.outcome, 'succeeded', JSON.stringify(saved));
+              const after = await world.read('custom_rental_contract', id);
+              assert.equal(canonical(after.values[h('linked_discount')]), '20');
+              assert.equal(
+                canonical(after.values[h('lines_eighth')]),
+                '37.1',
+                'a header save that re-derived its lines left its stored total over them stale',
+              );
+              // The write's read-back is the row as committed.
+              assert.equal(saved.readBack!.revision, after.revision);
+              assert.equal(
+                canonical(saved.readBack!.values[h('lines_eighth')]),
+                '37.1',
+              );
+            },
+          );
+
+          await t.test(
+            'fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company',
+            async () => {
+              const otherCompany = '00000000-0000-4000-8000-0000000000c3';
+              const made = await world.invoke('legal_entity_create', {
+                recordId: otherCompany,
+                values: {
+                  [`${NS}:field.legal_entity_code`]: 'CALC2-C',
+                  [`${NS}:field.legal_entity_name`]: 'Third company',
+                  [`${NS}:field.legal_entity_is_default`]: false,
+                  [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+                },
+              });
+              assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+              const shared = randomUUID();
+              const lineIn = async (
+                headerId: string,
+                legalEntityId: string,
+              ) => {
+                const line = await world.invoke(
+                  'custom_rental_contract_lines_create',
+                  {
+                    recordId: shared,
+                    legalEntityId,
+                    values: {
+                      [l('line_number')]: '1',
+                      [l('item')]: 'Lift',
+                      [l('start')]: '2026-12-18',
+                      [l('end')]: '2026-12-21',
+                      [l('minimum_days')]: '5',
+                      [l('weekday_rate')]: '40.35',
+                      [l('weekend_rate')]: '25',
+                    },
+                    relations: { [PARENT]: headerId },
+                  },
+                );
+                assert.equal(line.outcome, 'succeeded', JSON.stringify(line));
+                return line;
+              };
+              // The other company's contract (client discount 50 %) holds a
+              // line with the same record id, archived, stored first.
+              const foreignClient = await client(
+                { [c('discount_percent')]: '50', [c('rebate_rate')]: '0.5' },
+                otherCompany,
+              );
+              const foreign = await contract(
+                { [h('revenue')]: '10' },
+                foreignClient,
+                otherCompany,
+              );
+              assert.equal(
+                foreign.outcome,
+                'succeeded',
+                JSON.stringify(foreign),
+              );
+              const foreignLine = await lineIn(
+                foreign.readBack!.recordId,
+                otherCompany,
+              );
+              const archived = await world.invoke(
+                'custom_rental_contract_lines_archive',
+                {
+                  recordId: shared,
+                  expectedRevision: foreignLine.readBack!.revision,
+                },
+              );
+              assert.equal(
+                archived.outcome,
+                'succeeded',
+                JSON.stringify(archived),
+              );
+              const own = await contract(
+                { [h('revenue')]: '10' },
+                await client({
+                  [c('discount_percent')]: '10',
+                  [c('rebate_rate')]: '0.01',
+                }),
+              );
+              assert.equal(own.outcome, 'succeeded', JSON.stringify(own));
+              const ownId = own.readBack!.recordId;
+              await lineIn(ownId, COMPANY);
+              assert.equal(
+                (await stored('custom_rental_contract', ownId))[
+                  h('lines_eighth')
+                ],
+                '19.24',
+              );
+              const edited = await world.invoke(
+                'custom_rental_contract_lines_update',
+                {
+                  recordId: shared,
+                  expectedRevision: (
+                    await world.read('custom_rental_contract_lines', shared)
+                  ).revision,
+                  patch: { [l('weekday_rate')]: '50' },
+                },
+              );
+              assert.equal(edited.outcome, 'succeeded', JSON.stringify(edited));
+              // 200.00 less 10 % = 180.00 (never the other company's 50 %).
+              assert.equal(
+                (await stored('custom_rental_contract_lines', shared))[
+                  l('rental_net')
+                ],
+                '180',
+                "a line edit read another company's header through a colliding record id",
+              );
+              // 180.00 / 8 = 22.50.
+              assert.equal(
+                (await stored('custom_rental_contract', ownId))[
+                  h('lines_eighth')
+                ],
+                '22.5',
+                "a line edit refreshed another company's header through a colliding record id",
+              );
             },
           );
 

@@ -2319,7 +2319,7 @@ export class PostgresModuleRuntimeInterpreter
                 // UPDATE. Project precisely the row that receipt will return
                 // with the physical table's types and the usual read mapping.
                 if (progress?.action === 'floor') writeSource = write;
-                const mutationResult = writeSource
+                let mutationResult = writeSource
                   ? await projectProgressSourceEdit(
                       client,
                       currentEntity,
@@ -2371,6 +2371,45 @@ export class PostgresModuleRuntimeInterpreter
                           this.#boundWriteInvariants(currentStorage),
                         )
                       : [];
+                // UNIVERSAL-CALCULATIONS-2 fix round 3 (1a): a header write
+                // that re-derived its lines re-reads its own totals over them
+                // as now left, in the same transaction, and the read-back is
+                // the row as committed.
+                const ownTotalChanges = lineChanges.length
+                  ? await refreshOwnTotals(
+                      client,
+                      currentStorage,
+                      request,
+                      prepareMutation,
+                      currentEntity,
+                      input,
+                      verifier,
+                      this.#boundWriteInvariants(currentStorage),
+                    )
+                  : [];
+                if (ownTotalChanges.length) {
+                  const company =
+                    input.editCompany ?? writerCompany(currentEntity, input);
+                  const record = await loadRawRecord(
+                    client,
+                    currentEntity,
+                    input.recordId,
+                    true,
+                    [],
+                    false,
+                    company,
+                  );
+                  if (!record)
+                    throw failure(
+                      'MODULE_MUTATION_READ_BACK_MISSING',
+                      'successful module mutation had no read-back record',
+                    );
+                  mutationResult = toDto(
+                    currentEntity,
+                    record,
+                    request.readBackDefinition.selections,
+                  );
+                }
                 // UNIVERSAL-CALCULATIONS-2 ruling 3: a line write refreshes
                 // its header's stored formulas over a total of its lines.
                 const totalChanges = await refreshHeaderTotals(
@@ -2383,12 +2422,16 @@ export class PostgresModuleRuntimeInterpreter
                   verifier,
                   this.#boundWriteInvariants(currentStorage),
                 );
-                const withTotals = totalChanges.length
-                  ? {
-                      ...preparation,
-                      changes: [...preparation.changes, ...totalChanges],
-                    }
-                  : preparation;
+                const ownChanges = ownTotalChanges.length
+                  ? mergeFieldChanges(preparation.changes, ownTotalChanges)
+                  : preparation.changes;
+                const withTotals =
+                  totalChanges.length || ownTotalChanges.length
+                    ? {
+                        ...preparation,
+                        changes: [...ownChanges, ...totalChanges],
+                      }
+                    : preparation;
 
                 const memberRows: Record<string, string> = {};
                 // X5-DOCGEN N1: the one line-insert path a create's lines take,
@@ -4717,10 +4760,13 @@ async function readStoredTotals(
  * UNIVERSAL-CALCULATIONS-2 ruling 3: after a line write (create, edit,
  * archive, restore, state move), its header's stored formulas over a total
  * of these lines are recomputed in the same transaction, through the
- * header's own edit checks, and ride on the line's change document. A
- * posted or issued header is never rewritten: a changed value is refused
- * MODULE_POSTED_AMOUNT_FROZEN by `deriveStoredDecimals`. The header row is
- * already held (the totalled relation's lock, taken after the line row).
+ * header's own edit action and checks (a header whose edit is refused in
+ * its state refuses the line write by that refusal), and ride on the line's
+ * change document. Once the header is posted or issued its totals are not
+ * re-read (`deriveStoredDecimals`), so its stored value is kept as posted.
+ * The header row is already held (the totalled relation's lock, taken
+ * after the line row). The line is read in its own company only (fix
+ * round 3, 2a: a record id may also name another company's line).
  */
 async function refreshHeaderTotals(
   client: PoolClient,
@@ -4762,6 +4808,7 @@ async function refreshHeaderTotals(
     let company: string | null =
       input.editCompany ?? writerCompany(line, input);
     if (request.definition.effect.kind !== 'createRecordEffect') {
+      const values: unknown[] = [input.recordId];
       const row = await client.query<QueryResultRow>(
         `SELECT ${quoted(relation.relationColumn.physicalName)} AS header_id${
           line.legalEntity
@@ -4771,8 +4818,9 @@ async function refreshHeaderTotals(
            FROM north_star_module.${quoted(line.physicalTableName)}
           WHERE tenant_id = north_star_internal.trusted_tenant_id()
             AND environment_id = north_star_internal.trusted_environment_id()
-            AND ${quoted(line.recordIdentity.column)} = $1`,
-        [input.recordId],
+            AND ${quoted(line.recordIdentity.column)} = $1
+            ${editCompanyClause(line, values, input.editCompany)}`,
+        values,
       );
       const value = row.rows[0]?.header_id;
       headerId = typeof value === 'string' ? value : null;
@@ -4781,55 +4829,18 @@ async function refreshHeaderTotals(
     }
     if (headerId === null) continue;
     if (header.legalEntity && company === null) continue;
-    const prior = await loadRawRecord(
+    for (const change of await refreshStoredTotals(
       client,
+      storage,
+      request,
+      prepare,
       header,
+      headerUpdate as RegisteredRecordOperationDefinition,
       headerId,
-      false,
-      [],
-      true,
       company,
-    );
-    if (!prior) continue;
-    const update = headerUpdate as RegisteredRecordOperationDefinition;
-    const derived = await deriveStoredDecimals(
-      client,
-      storage,
-      header,
-      update,
-      request.view,
-      {
-        recordId: headerId,
-        expectedRevision: prior.revision,
-        patch: {},
-        relations: {},
-        systemInput: null,
-        ...(company ? { editCompany: company } : {}),
-      },
-      prior,
-    );
-    if (!Object.keys(derived.input.patch).length) continue;
-    const prepared = await prepare(
-      client,
-      {
-        ...request,
-        definition: update,
-        input: { recordId: headerId, patch: {} },
-      },
-      storage,
-      header,
-      derived.input,
       verifying,
-      new Set(),
       writeInvariants,
-    );
-    refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
-    await updateRecord(
-      client,
-      header,
-      expandDateTimeInputs(header, prepared.input),
-    );
-    for (const change of prepared.changes)
+    ))
       changes.push(
         Object.freeze({
           ...change,
@@ -4838,6 +4849,129 @@ async function refreshHeaderTotals(
       );
   }
   return changes;
+}
+
+/**
+ * Fix round 3 (1a): a header write (an edit, or a move carrying a patch)
+ * that re-derived its lines re-reads its own stored formulas over a total of
+ * those lines, as this transaction now leaves them, through the same refresh
+ * a line write runs. Its changes join the header's own change document.
+ */
+async function refreshOwnTotals(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: SemanticOperationExecutionRequest,
+  prepare: Parameters<typeof rederiveHeaderLines>[3],
+  header: StorageEntity,
+  input: MutationInput,
+  verifying: boolean,
+  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+): Promise<readonly BusinessFieldChangeInput[]> {
+  const update = parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  ).find(
+    (op) =>
+      op.lifecycle === 'active' &&
+      op.effect.kind === 'updateRecordEffect' &&
+      op.effect.entity.targetId === header.entityId &&
+      'inputContract' in op &&
+      (op.inputContract?.derivedFields ?? []).some(
+        (field) => (field.totals ?? []).length > 0,
+      ),
+  );
+  if (!update || !('inputContract' in update)) return [];
+  return refreshStoredTotals(
+    client,
+    storage,
+    request,
+    prepare,
+    header,
+    update as RegisteredRecordOperationDefinition,
+    input.recordId,
+    input.editCompany ?? writerCompany(header, input),
+    verifying,
+    writeInvariants,
+  );
+}
+
+/** A later change of a field replaces its new state; its old state stays. */
+function mergeFieldChanges(
+  earlier: readonly BusinessFieldChangeInput[],
+  later: readonly BusinessFieldChangeInput[],
+): readonly BusinessFieldChangeInput[] {
+  const out = [...earlier];
+  for (const change of later) {
+    const at = out.findIndex((entry) => entry.fieldId === change.fieldId);
+    if (at < 0) out.push(change);
+    else out[at] = Object.freeze({ ...out[at]!, newState: change.newState });
+  }
+  return out;
+}
+
+/**
+ * Ruling 3: one record's stored formulas over its totals, re-read and, when
+ * changed, written through its edit action's checks in this transaction.
+ */
+async function refreshStoredTotals(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: SemanticOperationExecutionRequest,
+  prepare: Parameters<typeof rederiveHeaderLines>[3],
+  header: StorageEntity,
+  update: RegisteredRecordOperationDefinition,
+  headerId: string,
+  company: string | null,
+  verifying: boolean,
+  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+): Promise<readonly BusinessFieldChangeInput[]> {
+  const prior = await loadRawRecord(
+    client,
+    header,
+    headerId,
+    false,
+    [],
+    true,
+    company,
+  );
+  if (!prior) return [];
+  const derived = await deriveStoredDecimals(
+    client,
+    storage,
+    header,
+    update,
+    request.view,
+    {
+      recordId: headerId,
+      expectedRevision: prior.revision,
+      patch: {},
+      relations: {},
+      systemInput: null,
+      ...(company ? { editCompany: company } : {}),
+    },
+    prior,
+  );
+  if (!Object.keys(derived.input.patch).length) return [];
+  const prepared = await prepare(
+    client,
+    {
+      ...request,
+      definition: update,
+      input: { recordId: headerId, patch: {} },
+    },
+    storage,
+    header,
+    derived.input,
+    verifying,
+    new Set(),
+    writeInvariants,
+  );
+  refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
+  await updateRecord(
+    client,
+    header,
+    expandDateTimeInputs(header, prepared.input),
+  );
+  return prepared.changes;
 }
 
 /**
@@ -4877,6 +5011,8 @@ async function documentIsPosted(
     let company: string | null =
       input.editCompany ?? writerCompany(entity, input);
     if (prior) {
+      // Fix round 3 (2a): the stored line in the write's own company only.
+      const lineValues: unknown[] = [input.recordId];
       const row = await client.query<QueryResultRow>(
         `SELECT ${quoted(relation.relationColumn.physicalName)} AS document_id${
           entity.legalEntity
@@ -4886,8 +5022,9 @@ async function documentIsPosted(
            FROM north_star_module.${quoted(entity.physicalTableName)}
           WHERE tenant_id = north_star_internal.trusted_tenant_id()
             AND environment_id = north_star_internal.trusted_environment_id()
-            AND ${quoted(entity.recordIdentity.column)} = $1`,
-        [input.recordId],
+            AND ${quoted(entity.recordIdentity.column)} = $1
+            ${editCompanyClause(entity, lineValues, input.editCompany)}`,
+        lineValues,
       );
       const value = row.rows[0]?.document_id;
       documentId = typeof value === 'string' ? value : null;
@@ -5034,6 +5171,8 @@ async function readHeaderOperands(
       parentId = input.relations[relationId] ?? null;
       company = input.editCompany ?? writerCompany(entity, input);
     } else {
+      // Fix round 3 (2a): the stored row in the write's own company only.
+      const rowValues: unknown[] = [input.recordId];
       const row = await client.query<QueryResultRow>(
         `SELECT ${parentColumn} AS parent_record_id${
           entity.legalEntity
@@ -5043,8 +5182,9 @@ async function readHeaderOperands(
            FROM north_star_module.${quoted(entity.physicalTableName)}
           WHERE tenant_id = north_star_internal.trusted_tenant_id()
             AND environment_id = north_star_internal.trusted_environment_id()
-            AND ${quoted(entity.recordIdentity.column)} = $1`,
-        [input.recordId],
+            AND ${quoted(entity.recordIdentity.column)} = $1
+            ${editCompanyClause(entity, rowValues, input.editCompany)}`,
+        rowValues,
       );
       const value = row.rows[0]?.parent_record_id;
       parentId = typeof value === 'string' ? value : null;

@@ -810,3 +810,246 @@ test('ruling 3: a line never reads, through its header, a value computed from it
   );
   assert.match(JSON.stringify(refused), /computed from its own lines/u);
 });
+
+// ------------------------------- fix round 3: a stored total never goes stale
+// (re-review of a2fb4b2e8, section 1 and 2b; orchestrator ruling 1 of this
+// round). Each shape either refreshes the stored total in the same write or
+// is refused here by name.
+const normalizedStoredTotal = () =>
+  structuredClone(normalizeApplicationPackage(storedTotalAuthored())) as Json &
+    ReturnType<typeof normalizeApplicationPackage>;
+const refusalOf = (revision: ReturnType<typeof normalizeApplicationPackage>) =>
+  JSON.stringify(bindLineTotals(revision));
+
+test('fix round 3 (1b): a stored total over the source lines of a progress measure is refused by name', () => {
+  const revision = normalizedStoredTotal();
+  assert.equal(bindLineTotals(revision).status, 'bound');
+  (revision as Json).progressMeasures = [
+    {
+      id: `${NS}:measure.rental_lines_billed`,
+      sourceLineType: `${NS}:entity.custom_rental_contract_lines`,
+      sourceParentRelation: PARENT,
+      unitField: l('item'),
+      cap: { kind: 'storedField', fieldId: l('minimum_days') },
+    },
+  ];
+  assert.match(
+    refusalOf(revision),
+    /cannot read a total of lines a progress measure counts/u,
+    'a stored total over progress source lines (written after the refresh) was admitted',
+  );
+});
+
+test('fix round 3 (1c): a line never reads a header value derived, through any chain, from a total of its lines', () => {
+  const chained = applyCalculations(
+    [
+      {
+        kind: 'addField',
+        entity: CONTRACT,
+        field: { label: 'Line count', type: 'decimal', scale: 0 },
+      },
+      {
+        kind: 'addField',
+        entity: CONTRACT,
+        field: { label: 'Double count', type: 'decimal', scale: 0 },
+      },
+      {
+        kind: 'addDerivedValue',
+        schemaVersion: 'v6',
+        entity: CONTRACT,
+        value: {
+          kind: 'total',
+          label: 'Count of Lines',
+          relationId: PARENT,
+          operator: 'count',
+        },
+      },
+      {
+        kind: 'addDerivedValue',
+        schemaVersion: 'v6',
+        entity: CONTRACT,
+        value: {
+          kind: 'derived',
+          fieldId: h('line_count'),
+          expression: { kind: 'value', label: 'Count of Lines' },
+        },
+      },
+      {
+        kind: 'addDerivedValue',
+        schemaVersion: 'v6',
+        entity: CONTRACT,
+        value: {
+          kind: 'derived',
+          fieldId: h('double_count'),
+          expression: (
+            parseFormula('[Line count] * 2', [
+              { label: 'Line count', fieldId: h('line_count') },
+            ]) as { term: unknown }
+          ).term,
+        },
+      },
+    ],
+    storedTotalAuthored(),
+  );
+  assert.ok(chained.status === 'applied', JSON.stringify(chained));
+  const base = chained.authored as Json & { derivedDecimals: Json[] };
+  assert.equal(bind(base as unknown as Authored).status, 'bound');
+  const lineRead = structuredClone(base);
+  const target = lineRead.derivedDecimals.find(
+    (entry) =>
+      typeof entry.entityId === 'string' &&
+      entry.entityId.endsWith('custom_rental_contract_lines') &&
+      JSON.stringify(entry.expression).includes('"path"'),
+  );
+  assert.ok(target, 'the fixture has a line reading its header');
+  target.expression = {
+    kind: 'path',
+    relationIds: [PARENT],
+    fieldId: h('double_count'),
+  };
+  const refused = bind(lineRead as unknown as Authored);
+  assert.equal(
+    refused.status,
+    'refused',
+    'a line read a header value derived from a total of its own lines',
+  );
+  assert.match(JSON.stringify(refused), /computed from its own lines/u);
+});
+
+test("fix round 3 (1d): a stored total over a line value computed from a total of the line's own lines is refused", () => {
+  // Customize refuses a line table on a line table, so the shape is built
+  // as a package may state it: job lines as lines of a rental line, the
+  // rental line storing their count, the contract storing the highest one.
+  const revision = normalizedStoredTotal() as unknown as {
+    relations: Json[];
+    rollups: Json[];
+    derivedDecimals: Json[];
+  };
+  const parent = revision.relations.find(
+    (relation) => relation.relationId === PARENT,
+  )!;
+  const subLines = `${NS}:relation.custom_job_lines_rental_line`;
+  revision.relations.push({
+    ...parent,
+    relationId: subLines,
+    required: false,
+    sourceEntity: { ...(parent.sourceEntity as Json), targetId: JOB_LINES },
+    targetEntity: {
+      ...(parent.targetEntity as Json),
+      targetId: `${NS}:entity.custom_rental_contract_lines`,
+    },
+  });
+  const count = `${NS}:field.custom_rental_contract_lines_count_of_job_lines`;
+  revision.rollups.push({
+    schemaVersion: 'v6',
+    fieldId: count,
+    entityId: `${NS}:entity.custom_rental_contract_lines`,
+    label: 'Count of Job lines',
+    relationId: subLines,
+    operator: 'count',
+    maximumLines: 1000,
+    materialize: 'onRead',
+  });
+  revision.derivedDecimals.push({
+    schemaVersion: 'v6',
+    fieldId: l('days'),
+    entityId: `${NS}:entity.custom_rental_contract_lines`,
+    expression: { kind: 'field', fieldId: count },
+    rounding: 'halfAwayFromZero',
+  });
+  const asRevision = revision as unknown as ReturnType<
+    typeof normalizeApplicationPackage
+  >;
+  assert.equal(
+    bindLineTotals(asRevision).status,
+    'bound',
+    refusalOf(asRevision),
+  );
+  const highest = `${NS}:field.custom_rental_contract_highest_days_lines`;
+  revision.rollups.push({
+    schemaVersion: 'v6',
+    fieldId: highest,
+    entityId: CONTRACT,
+    label: 'Highest Days (Lines)',
+    relationId: PARENT,
+    operator: 'max',
+    aggregandFieldId: l('days'),
+    maximumLines: 1000,
+    materialize: 'onRead',
+  });
+  revision.derivedDecimals.push({
+    schemaVersion: 'v6',
+    fieldId: h('hours'),
+    entityId: CONTRACT,
+    expression: { kind: 'field', fieldId: highest },
+    rounding: 'halfAwayFromZero',
+  });
+  assert.match(
+    refusalOf(asRevision),
+    /cannot total a value its lines compute from a total of their own lines/u,
+    "a stored total over a line value computed from the line's own lines was admitted (the line's refresh never refreshes its header)",
+  );
+});
+
+test('fix round 3 (2b): a stored total on a record with no edit action is refused by name', () => {
+  const revision = normalizedStoredTotal();
+  const operations = (revision as unknown as { operations: Json[] }).operations;
+  (revision as unknown as { operations: Json[] }).operations =
+    operations.filter(
+      (operation) =>
+        operation.operationId !==
+        `${NS}:operation.custom_rental_contract_update`,
+    );
+  assert.match(
+    refusalOf(revision),
+    /reads a total of its lines needs an edit action/u,
+    'a stored total that no line write can refresh was admitted',
+  );
+});
+
+for (const [arm, change] of [
+  [
+    'the server',
+    (revision: Json) => {
+      revision.openItemApplications = [
+        { entityId: `${NS}:entity.custom_rental_contract_lines` },
+      ];
+      // The line's header read answers first otherwise (G16 amendment 3).
+      const share = (revision.derivedDecimals as Json[]).find(
+        (entry) => entry.fieldId === l('discount_share'),
+      )!;
+      share.expression = { kind: 'field', fieldId: l('discount') };
+    },
+  ],
+  [
+    'a line fill',
+    (revision: Json) => {
+      revision.lineFills = [{ targetLines: PARENT }];
+    },
+  ],
+  [
+    'a record template',
+    (revision: Json) => {
+      (revision.surfaces as Json[]).push({
+        recordTemplateBinding: { body: { parentRelationId: PARENT } },
+      });
+    },
+  ],
+  [
+    'a generation',
+    (revision: Json) => {
+      revision.documentGenerations = [
+        { target: { kind: 'invoice', lines: { toRelationId: PARENT } } },
+      ];
+    },
+  ],
+] as const)
+  test(`fix round 3 (section 3): a stored total over lines ${arm} writes is refused (deny by default)`, () => {
+    const revision = normalizedStoredTotal();
+    change(revision as Json);
+    assert.match(
+      refusalOf(revision),
+      /cannot read a total of lines the server, a line fill, a record template or a generation writes/u,
+      `a stored total over lines ${arm} writes (never refreshed) was admitted`,
+    );
+  });
