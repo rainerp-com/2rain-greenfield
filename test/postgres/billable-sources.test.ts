@@ -584,6 +584,90 @@ test(
               assert.equal(await issue(late, '100.00'), 'succeeded');
             },
           );
+
+          await t.test(
+            'C6: a record on a draft invoice that is later archived, or whose line is archived by hand, is released and collected by the next press; the restored draft bills nothing twice',
+            async () => {
+              const start = day(-170);
+              const end = day(-141);
+              const a1 = await delivery('A-1', acme, '2', '10.00', day(-165));
+              const a2 = await delivery('A-2', acme, '3', '10.00', day(-160));
+              const archived = await invoice(acme, start, end, 'Wrong ref');
+              assert.equal((await press(archived)).drafted, 2);
+              // The generic archive of a draft (an invoice type that
+              // declares one): the document row is archived, nothing else.
+              const archive = (on: boolean) =>
+                pool.query(
+                  `UPDATE ${tableOf(b.invoice)} SET archived_at = ${on ? 'clock_timestamp()' : 'NULL'}, revision = revision + 1
+                    WHERE tenant_id=$1 AND record_id=$2`,
+                  [tenant, archived],
+                );
+              await archive(true);
+              const fresh = await invoice(acme, start, end, 'Starts over');
+              const result = await press(fresh);
+              assert.equal(
+                result.drafted,
+                2,
+                `a record stranded on an archived draft is collected again: ${JSON.stringify(result)}`,
+              );
+              assert.deepEqual(
+                (await lines(fresh)).map((l) => [l.item, l.amount]),
+                [
+                  ['A-1', '20.00'],
+                  ['A-2', '30.00'],
+                ],
+              );
+              for (const id of [a1, a2])
+                assert.equal(await live(id), 1, 'exactly one live row each');
+              await archive(false);
+              assert.deepEqual(
+                await lines(archived),
+                [],
+                'the restored draft holds none of its withdrawn lines: it cannot bill them a second time',
+              );
+              // A collected line archived by hand on another live draft.
+              const a3 = await delivery('A-3', acme, '1', '10.00', day(-150));
+              const hand = await invoice(acme, day(-151), day(-149), 'Hand');
+              assert.equal((await press(hand)).drafted, 1);
+              const [line] = await lines(hand);
+              succeeded(
+                await world.invoke('custom_invoice_lines_archive', {
+                  recordId: line!.id,
+                  expectedRevision: line!.revision,
+                }),
+              );
+              const next = await invoice(acme, day(-151), day(-149), 'Next');
+              assert.equal(
+                (await press(next)).drafted,
+                1,
+                'a record whose line was archived by hand is collected again',
+              );
+              assert.equal(await live(a3), 1);
+            },
+          );
+
+          await t.test(
+            'C7: a record on an issued invoice is never billed again by a later invoice',
+            async () => {
+              const start = day(-230);
+              const end = day(-201);
+              const i1 = await delivery('I-1', acme, '4', '10.00', day(-220));
+              const issued = await invoice(acme, start, end, 'Issued');
+              assert.equal((await press(issued)).drafted, 1);
+              assert.equal(await issue(issued, '40.00'), 'succeeded');
+              const later = await invoice(acme, start, end, 'Later');
+              assert.equal(
+                await refusal(later),
+                'Nothing new to collect for this customer and period.',
+                'a record on an issued invoice is never billed again',
+              );
+              assert.equal(
+                await live(i1),
+                1,
+                'a record on an issued invoice keeps one live row',
+              );
+            },
+          );
         } finally {
           await opened.close();
           await app.close();

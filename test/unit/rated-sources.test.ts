@@ -270,7 +270,7 @@ test('a collect button over a rate-table band, a meter delta and two formulas ap
   });
   assert.equal(
     (
-      declared.target.sources[1]!.price as {
+      declared.target.sources[1]!.price as unknown as {
         lookups: { band: { measureFieldId?: string } }[];
       }
     ).lookups[0]!.band.measureFieldId,

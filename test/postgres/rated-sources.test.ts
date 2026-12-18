@@ -10,7 +10,11 @@
  * - Trip: Miles (a formula: End reading - Start reading) x the Per mile of
  *   the Mileage rate band its Miles fall in;
  * - Rental: Billable days (max(all days, Minimum days)) x Day price (the
- *   weekend rate when it spans a weekend, less the discount, half even).
+ *   weekend rate when it spans a weekend, less the discount of its CUSTOMER
+ *   read from the client record, half even).
+ * - Express shipment: the same Freight rate table, its Express per kg
+ *   column, matched on other keys; Visit: a price on a company-owned price
+ *   list it links to.
  *
  * - R1: every line is exact (a weight on a band edge takes the band that
  *   starts there, a second sheet prices its own rows, half-even once) and
@@ -20,6 +24,13 @@
  * - R4: a value no band covers is refused by name; nothing is drafted.
  * - R5: changing the table after issue does not reprice the issued invoice;
  *   the next invoice reads the new rate.
+ * - R6: a draft follows the table until it is issued (a re-press reprices
+ *   it); after issue a changed rate never reprices it, and a re-press on the
+ *   issued invoice is refused.
+ * - R7: two record types priced from one table read their own columns and
+ *   keys in one press.
+ * - R8: another company's records and another company's linked price are
+ *   never billed on this company's invoice.
  *
  * Freight, mileage and rentals are a test case only (rule 17).
  */
@@ -34,7 +45,6 @@ import {
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
-import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
 import { billableTypes } from '../helpers/billable-fixture.js';
@@ -42,6 +52,7 @@ import {
   collectRated,
   RATED,
   ratedFormulas,
+  ratedLinkedTypes,
   ratedTypes,
 } from '../helpers/rated-fixture.js';
 import {
@@ -88,6 +99,7 @@ test(
           for (const change of [
             ...billableTypes(),
             ratedTypes(),
+            ratedLinkedTypes(),
             ratedFormulas(),
             collectRated(),
           ])
@@ -172,11 +184,7 @@ test(
           };
           const create = async (
             local: string,
-<<<<<<< HEAD
-            values: Record<string, ImmutableJsonValue>,
-=======
             values: Record<string, string>,
->>>>>>> origin/packet/RATED-SOURCES-1
             relations: Record<string, string> = {},
             company: string | null = COMPANY,
           ) =>
@@ -198,16 +206,26 @@ test(
                 ),
               }),
             );
-          const client = (name: string) =>
-            create('client', { [f('client_name')]: name }, {}, null);
-          const acme = await client('Acme');
-          const beta = await client('Beta');
+          const client = (name: string, discount: string) =>
+            create(
+              'client',
+              {
+                [f('client_name')]: name,
+                [f('client_discount_percent')]: discount,
+              },
+              {},
+              null,
+            );
+          // The customer's discount lives on the customer record.
+          const acme = await client('Acme', '10');
+          const beta = await client('Beta', '0');
           const freight = (
             zone: string,
             sheet: string,
             from: string,
             perKg: string,
             company: string = COMPANY,
+            express?: string,
           ) =>
             create(
               'freight_rate',
@@ -217,6 +235,9 @@ test(
                 [f('freight_rate_sheet')]: sheet,
                 [f('freight_rate_from_weight')]: from,
                 [f('freight_rate_per_kg')]: perKg,
+                ...(express !== undefined && {
+                  [f('freight_rate_express_per_kg')]: express,
+                }),
               },
               {},
               company,
@@ -276,7 +297,6 @@ test(
             back: string,
             dayRate: string,
             weekendRate: string,
-            discount: string,
           ) => {
             const id = await create(
               'rental',
@@ -287,7 +307,6 @@ test(
                 [f('rental_back')]: back,
                 [f('rental_day_rate')]: dayRate,
                 [f('rental_weekend_rate')]: weekendRate,
-                [f('rental_discount')]: discount,
                 [f('rental_minimum_days')]: '2',
               },
               { [r.rentalClient]: acme },
@@ -446,7 +465,6 @@ test(
             '2026-11-16',
             '40',
             '50',
-            '10',
           );
           // Tuesday 17 to Wednesday 18: 1 day, billed the 2-day minimum.
           const r2 = await rental(
@@ -455,7 +473,6 @@ test(
             '2026-11-18',
             '40',
             '50',
-            '12.5',
           );
           let first = '';
 
@@ -471,18 +488,19 @@ test(
               assert.equal((await press(first)).drafted, 7);
               assert.deepEqual(await shown(first), [
                 // 100 x 0.90 (the band that starts at 100, not 1.20).
+                // The discount is Acme's 10%, read from the client record.
                 ['R1 weekend', '135.00'], // 3 days x (50 - 10%)
-                ['R2 minimum', '70.00'], // 2 days (minimum) x (40 - 12.5%)
+                ['R2 minimum', '72.00'], // 2 days (minimum) x (40 - 10%)
                 ['S1 edge', '90.00'],
                 ['S2 sheet B', '109.99'], // 99.99 x 1.10 = 109.989
                 ['S3 half even', '225.40'], // 250.45 x 0.90 = 225.405
                 ['T1 123.4 mi', '185.10'], // 123.4 x 1.50
                 ['T2 edge 100 mi', '150.00'], // 100 x 1.50 (edge)
               ]);
-              assert.equal(await issue(first, '965.49'), 'succeeded');
+              assert.equal(await issue(first, '967.49'), 'succeeded');
               assert.deepEqual(await journal(first), [
-                [role('receivable'), 'D', '96549'],
-                [role('revenue'), 'C', '96549'],
+                [role('receivable'), 'D', '96749'],
+                [role('revenue'), 'C', '96749'],
               ]);
             },
           );
@@ -526,6 +544,9 @@ test(
               await freight('Z1', 'A', '0', '0.01', second);
               await freight('Z1', 'A', '100', '0.02', second);
               await freight('Z7', 'A', '0', '0.03', second);
+              // A band only the other company starts, below 120 kg: read
+              // here it would price S4 at 0.05 (6.00), not 0.90.
+              await freight('Z1', 'A', '110', '0.05', second);
               const s4 = await shipment(
                 'S4 own company',
                 acme,
@@ -601,8 +622,8 @@ test(
               );
               assert.deepEqual(await shown(first), before, 'the issued lines');
               assert.deepEqual(await journal(first), [
-                [role('receivable'), 'D', '96549'],
-                [role('revenue'), 'C', '96549'],
+                [role('receivable'), 'D', '96749'],
+                [role('revenue'), 'C', '96749'],
               ]);
               await shipment(
                 'S8 new rate',
@@ -622,6 +643,199 @@ test(
               assert.deepEqual(await shown(august), [
                 ['S8 new rate', '500.00'],
               ]);
+              assert.deepEqual(
+                await shown(first),
+                before,
+                'pressing another invoice leaves the issued lines as issued',
+              );
+              assert.equal(
+                await live(s1),
+                1,
+                'the issued record keeps its one live row',
+              );
+            },
+          );
+
+          const setRate = async (perKg: string) =>
+            succeeded(
+              await world.invoke('custom_freight_rate_update', {
+                recordId: edgeRow,
+                expectedRevision: await revision(r.freightRate, edgeRow),
+                patch: { [f('freight_rate_per_kg')]: perKg },
+              }),
+            );
+          await t.test(
+            'R6: a draft follows the rate table until it is issued; after issue a changed rate never reprices it',
+            async () => {
+              const s10 = await shipment(
+                'S10 July',
+                acme,
+                'Z1',
+                'A',
+                '100',
+                '2026-07-10',
+              );
+              const july = await invoice(
+                acme,
+                '2026-07-01',
+                '2026-07-31',
+                'July',
+              );
+              assert.equal((await press(july)).drafted, 1);
+              assert.deepEqual(await shown(july), [['S10 July', '500.00']]);
+              await setRate('6');
+              const again = await press(july);
+              assert.deepEqual(
+                [again.withdrawn, again.drafted],
+                [1, 1],
+                'a re-press reprices the draft from the current table',
+              );
+              assert.deepEqual(await shown(july), [['S10 July', '600.00']]);
+              assert.equal(await issue(july, '600.00'), 'succeeded');
+              await setRate('7');
+              assert.match(
+                await refusal(july),
+                /only fills a draft invoice; this one is issued or void\./u,
+              );
+              const later = await invoice(
+                acme,
+                '2026-07-01',
+                '2026-07-31',
+                'July again',
+              );
+              assert.match(
+                await refusal(later),
+                /Nothing new to collect for this customer and period\./u,
+              );
+              assert.deepEqual(
+                await shown(july),
+                [['S10 July', '600.00']],
+                'an issued invoice never reprices',
+              );
+              assert.deepEqual(await journal(july), [
+                [role('receivable'), 'D', '60000'],
+                [role('revenue'), 'C', '60000'],
+              ]);
+              assert.equal(await live(s10), 1);
+            },
+          );
+
+          await t.test(
+            'R7: two record types priced from one rate table read their own price column and keys in one press',
+            async () => {
+              // Sheet X of zone Z1: Per kg 1.00, Express per kg 3.00.
+              await freight('Z1', 'X', '0', '1', COMPANY, '3');
+              await shipment(
+                'S11 standard',
+                acme,
+                'Z1',
+                'X',
+                '50',
+                '2026-06-10',
+              );
+              const express = await create(
+                'express_shipment',
+                {
+                  [f('express_shipment_name')]: 'E1 express',
+                  [f('express_shipment_currency')]: 'CAD',
+                  [f('express_shipment_zone')]: 'Z1',
+                  [f('express_shipment_service')]: 'X',
+                  [f('express_shipment_weight')]: '50',
+                  [f('express_shipment_shipped_on')]: '2026-06-11',
+                },
+                { [r.expressClient]: acme },
+              );
+              await finish('express_shipment', express);
+              const june = await invoice(
+                acme,
+                '2026-06-01',
+                '2026-06-30',
+                'June',
+              );
+              assert.equal((await press(june)).drafted, 2);
+              assert.deepEqual(
+                await shown(june),
+                [
+                  ['E1 express', '150.00'], // 50 x Express per kg 3.00
+                  ['S11 standard', '50.00'], // 50 x Per kg 1.00
+                ],
+                'each type is priced from its own column and keys of the one table',
+              );
+            },
+          );
+
+          await t.test(
+            "R8: another company's records and another company's linked price never reach this company's invoice",
+            async () => {
+              const second = (
+                await pool.query<{ id: string }>(
+                  `SELECT record_id::text AS id FROM ${tableOf(`${NS}:entity.legal_entity`)}
+                    WHERE tenant_id=$1 AND ${col(`${NS}:entity.legal_entity`, `${NS}:field.legal_entity_code`)} = 'RATED-B'`,
+                  [tenant],
+                )
+              ).rows[0]!.id;
+              const priceList = (
+                name: string,
+                price: string,
+                company: string,
+              ) =>
+                create(
+                  'price_list',
+                  {
+                    [f('price_list_name')]: name,
+                    [f('price_list_visit_price')]: price,
+                  },
+                  {},
+                  company,
+                );
+              const visit = async (
+                name: string,
+                list: string,
+                company: string,
+              ) => {
+                const id = await create(
+                  'visit',
+                  {
+                    [f('visit_name')]: name,
+                    [f('visit_currency')]: 'CAD',
+                    [f('visit_hours')]: '2',
+                    [f('visit_visited_on')]: '2026-05-10',
+                  },
+                  { [r.visitClient]: acme, [r.visitPriceList]: list },
+                  company,
+                );
+                await finish('visit', id);
+                return id;
+              };
+              const theirs = await priceList('Theirs', '99', second);
+              const elsewhere = await visit('V1 other company', theirs, second);
+              const may = await invoice(
+                acme,
+                '2026-05-01',
+                '2026-05-31',
+                'May',
+              );
+              assert.match(
+                await refusal(may),
+                /Nothing new to collect for this customer and period\./u,
+                "another company's record is never collected here",
+              );
+              assert.equal(await live(elsewhere), 0);
+              // A record of this company whose price link points at the
+              // other company's list (written straight to the row: the
+              // public create refuses such a link): its price is not read.
+              const ours = await priceList('Ours', '40', COMPANY);
+              const v2 = await visit('V2 our company', ours, COMPANY);
+              await pool.query(
+                `UPDATE ${tableOf(r.visit)} SET ${rel(r.visitPriceList)} = $3 WHERE tenant_id=$1 AND record_id=$2`,
+                [tenant, v2, theirs],
+              );
+              assert.match(
+                await refusal(may),
+                /V2 our company \(visit\) has no price; fill it and collect again\./u,
+                "another company's linked price is never billed",
+              );
+              assert.deepEqual(await lines(may), [], 'nothing drafted');
             },
           );
         } finally {
