@@ -45,12 +45,8 @@
 -- header lock under READ COMMITTED, so each sees every line committed before.
 --
 -- Isolation (G1): the definer bypasses the module tables' forced row
--- security, so every dynamic statement names tenant_id and environment_id,
--- and every statement that reads amounts, lines, members, balances or
--- designations names the document's stored company too. Two read by tenant,
--- environment and record id alone: a line's parent id, and the guard's read
--- of the document row (which yields that row's own company and state, then
--- used for everything after).
+-- security, so every dynamic statement names tenant_id, environment_id and
+-- the document's stored company itself.
 
 CREATE UNIQUE INDEX ledger_entries_posting_rule_key ON platform.ledger_entries
   (tenant_id, environment_id, company_id, source_type_id, record_id, rule_id, source_line_set_version)

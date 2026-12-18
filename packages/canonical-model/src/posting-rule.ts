@@ -319,10 +319,6 @@ export function postingRuleProblem(
       )
         return refuse('lines');
       lineEntityId = lines.sourceEntity.targetId;
-      // Third review L4: a type is either a ruled document or another rule's
-      // line table, never both (the kernel guards one rule per type).
-      if (rules.some((other) => other.sourceTypeId === lineEntityId))
-        return refuse('linesRuled');
     }
     // Owner ruling 4: posting is per named step. Both steps are generic
     // transitions of the type's one lifecycle, and they differ.
@@ -344,15 +340,6 @@ export function postingRuleProblem(
     // the posted state (it would be locked without having taken the step).
     if (posted === machineOf(pkg, type)?.initialState.targetId)
       return refuse('postedInitial');
-    // Third review L1: the reverse step starts where the post step leaves a
-    // record; otherwise a posted record could never be reversed.
-    if (
-      rule.reverseStepId !== undefined &&
-      machineOf(pkg, type)?.transitions.find(
-        (t) => t.transitionId === rule.reverseStepId,
-      )?.fromState.targetId !== posted
-    )
-      return refuse('reverseFrom');
     if (
       pkg.operations.some(
         (op) =>

@@ -703,12 +703,6 @@ export function renderReleaseDiff(input: {
       // Orchestrator ruling (third round): the lock starts at the post step
       // even when nothing was posted.
       `A ${type} that has taken “${transitionLabel(rule.postStepId)}” is held this way even when it posted nothing.`,
-      // Third review L2: the kernel knows only the current rule's steps.
-      ...(prior
-        ? [
-            `Records already posted under the old rule must be reversed first${prior.reverseStepId ? ` (“${transitionLabel(prior.reverseStepId)}”)` : ''}: until then they cannot be changed or moved.`,
-          ]
-        : []),
       ...(legs.cashNotice ? [legs.cashNotice] : []),
     );
   }

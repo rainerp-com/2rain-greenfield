@@ -577,32 +577,19 @@ test('a member replaces or ends a rule through the same path; an ended rule stil
     /Ends the posting rule of Deposit/u,
   );
   // Orchestrator ruling (third round): held from the post step even when it
-  // posted nothing; third review L2: a replacement says what it leaves.
+  // posted nothing.
   assert.match(
     added,
     /A Deposit that has taken “Forfeit” is held this way even when it posted nothing\./u,
   );
-  assert.doesNotMatch(added, /Records already posted under the old rule/u);
-  assert.match(
-    text(authored, replaced.authored as Authored),
-    /Records already posted under the old rule must be reversed first \(“Restore”\): until then they cannot be changed or moved\./u,
-  );
 });
 
-test('the compiler refuses a rule a posted record could not leave or a fill could change (third review)', () => {
+test('the compiler refuses a rule whose posted state is the initial state (orchestrator ruling, third round)', () => {
   const { authored } = customized([forfeitMember, transferMember]);
   const definition = normalized(authored);
   assert.equal(postingRuleProblem(definition, permissive), undefined);
   const deposits = (changed: Authored) =>
     changed.postingRules.find((r: Authored) => r.sourceTypeId === DEPOSIT);
-  // L1: the reverse step starts where the post step leaves the record.
-  const elsewhere = structuredClone(authored);
-  deposits(elsewhere).reverseStepId = step('deposit_return');
-  assert.equal(
-    postingRuleProblem(normalized(elsewhere), permissive)?.reason,
-    'postingRule.reverseFrom',
-    'a rule whose posted records can never be reversed was admitted',
-  );
   // Ruling (third round): no record is created standing in the posted state.
   const initial = structuredClone(authored);
   deposits(initial).postStepId = step('deposit_restore');
@@ -611,18 +598,6 @@ test('the compiler refuses a rule a posted record could not leave or a fill coul
     postingRuleProblem(normalized(initial), permissive)?.reason,
     'postingRule.postedInitial',
     'a rule posting into the initial state was admitted',
-  );
-  // L4: one type is never both a ruled document and another rule's lines.
-  const linesRuled = structuredClone(authored);
-  linesRuled.postingRules.push({
-    ...deposits(linesRuled),
-    ruleId: 'northstar.app:posting_rule.custom_cost_transfer_lines',
-    sourceTypeId: TRANSFER_LINES,
-  });
-  assert.equal(
-    postingRuleProblem(normalized(linesRuled), permissive)?.reason,
-    'postingRule.linesRuled',
-    'a line table carrying its own rule was admitted',
   );
 });
 

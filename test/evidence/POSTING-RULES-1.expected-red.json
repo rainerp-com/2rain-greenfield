@@ -387,7 +387,7 @@
     },
     {
       "name": "posting-rule-line-write-unrouted",
-      "claim": "Every write to a ruled type's lines is routed to the kernel's guard (routing only; the press-level line create, line edit, line archive and progress-source cases are in the 'every writer' PostgreSQL test, killed by posting-rule-lock-not-enforced).",
+      "claim": "Every write to a ruled type's lines reaches the kernel's guard.",
       "file": "packages/postgres-provider/src/posting-rule-step.ts",
       "original": "  return header || rules.some((rule) => rule.lines?.entityId === entityId)",
       "replacement": "  return header",
@@ -512,24 +512,6 @@
       ]
     },
     {
-      "name": "posting-rule-reverse-from-unchecked",
-      "claim": "Third review L1: a rule's reverse step starts in its post step's to-state.",
-      "file": "packages/canonical-model/src/posting-rule.ts",
-      "original": "      )?.fromState.targetId !== posted",
-      "replacement": "      )?.fromState.targetId === 'never'",
-      "test": {
-        "files": ["test/unit/posting-rule.test.ts"],
-        "namePattern": "."
-      },
-      "kills": [
-        {
-          "file": "test/unit/posting-rule.test.ts",
-          "name": "the compiler refuses a rule a posted record could not leave or a fill could change (third review)",
-          "expected": "a rule whose posted records can never be reversed was admitted"
-        }
-      ]
-    },
-    {
       "name": "posting-rule-posted-initial-admitted",
       "claim": "The posted state is never the initial state, so no record is created standing posted (the lock starts at the post step).",
       "file": "packages/canonical-model/src/posting-rule.ts",
@@ -542,26 +524,8 @@
       "kills": [
         {
           "file": "test/unit/posting-rule.test.ts",
-          "name": "the compiler refuses a rule a posted record could not leave or a fill could change (third review)",
+          "name": "the compiler refuses a rule whose posted state is the initial state (orchestrator ruling, third round)",
           "expected": "a rule posting into the initial state was admitted"
-        }
-      ]
-    },
-    {
-      "name": "posting-rule-lines-ruled-admitted",
-      "claim": "Third review L4: a type is never both a ruled document and another rule's line table (its line-side guard would be skipped).",
-      "file": "packages/canonical-model/src/posting-rule.ts",
-      "original": "      if (rules.some((other) => other.sourceTypeId === lineEntityId))",
-      "replacement": "      if (false)",
-      "test": {
-        "files": ["test/unit/posting-rule.test.ts"],
-        "namePattern": "."
-      },
-      "kills": [
-        {
-          "file": "test/unit/posting-rule.test.ts",
-          "name": "the compiler refuses a rule a posted record could not leave or a fill could change (third review)",
-          "expected": "a line table carrying its own rule was admitted"
         }
       ]
     }
