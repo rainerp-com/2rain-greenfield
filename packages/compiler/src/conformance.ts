@@ -641,7 +641,7 @@ const INVENTORY_MOVEMENT_MODULE_FIELD_RULES = Object.freeze([
 const INVENTORY_TRACKING_FIELD_LOCAL_ID = 'inventory_movement_tracking_number';
 /** The v1 version field, as every revision before the tracking member declared it. */
 const INVENTORY_MOVEMENT_VERSION_V1_RULE: InventoryMovementStorageModuleFieldRule =
-  Object.freeze({
+  {
     fieldLocalId: 'inventory_movement_stock_dimension_set_version',
     presence: 'required',
     shape: {
@@ -651,7 +651,7 @@ const INVENTORY_MOVEMENT_VERSION_V1_RULE: InventoryMovementStorageModuleFieldRul
       ],
     },
     storage: inventoryMovementStorageRule(),
-  });
+  };
 const INVENTORY_MOVEMENT_MODULE_RELATION_RULES = Object.freeze([
   {
     archiveBehavior: 'restrict',

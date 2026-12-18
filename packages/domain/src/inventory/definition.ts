@@ -129,6 +129,9 @@ function ids(namespace: string) {
         lineNumber: field('inventory_transaction_line', 'line_number'),
         quantity: field('inventory_transaction_line', 'quantity'),
         toLocationId: field('inventory_transaction_line', 'to_location_id'),
+        // LOT-SERIAL-1: the lot or serial the line moves; the posting kernel
+        // requires it for a tracked item and refuses it for an untracked one.
+        trackingNumber: field('inventory_transaction_line', 'tracking_number'),
         unitId: field('inventory_transaction_line', 'unit_id'),
       },
     },
@@ -529,6 +532,15 @@ export function inventoryModuleDefinition(
         60,
         text(32),
         { searchable: true },
+      ),
+      field(
+        definitionIds,
+        entityIds.transactionLine,
+        fieldIds.transactionLine.trackingNumber,
+        'Tracking number',
+        70,
+        text(80),
+        { optional: true, searchable: true },
       ),
 
       field(
