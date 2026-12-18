@@ -277,11 +277,20 @@ export function staffFieldPreview(
       // Complete the joined SQL read before invoking the query gateway.
       // It joins this same page snapshot separately for each live grant.
       // A new type is environment-wide; a company-only grant is insufficient.
-      const referenceChoices = await readableLineReferences(
-        queries,
-        view,
-        authored,
-      );
+      const referenceChoices: StaffLineReference[] = [];
+      for (const choice of staffLineReferenceTargets(authored)) {
+        let eligible = true;
+        for (const id of choice.queries) {
+          if (
+            (await queries.previewEligibility(view, id, null)) !== 'eligible'
+          ) {
+            eligible = false;
+            break;
+          }
+        }
+        if (eligible)
+          referenceChoices.push({ target: choice.target, label: choice.label });
+      }
       const receiptChoices = staffSettlementTargets(
         definition,
         referenceChoices,
@@ -762,11 +771,11 @@ export async function staffRefundPreview(
 }
 
 /**
- * The record types a staff author may link a line or a settlement to: every
+ * BANK-RECONCILIATION-1 (review R2): the record types a staff author may link
+ * a receipt to, by the rule the Customize form's choices above use: every
  * reference target of the authored release whose read queries the author is
- * eligible for. The Customize form's receipt, settlement and line-reference
- * choices read this list; BANK-RECONCILIATION-1: the AI drafter's customer
- * receipt selection (DraftingOptions.receiptReadable) reads the same list.
+ * eligible for. The AI drafter's customer receipt selection reads it
+ * (DraftingOptions.receiptReadable).
  */
 export async function readableLineReferences(
   queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
@@ -775,14 +784,11 @@ export async function readableLineReferences(
 ) {
   const readable: StaffLineReference[] = [];
   for (const choice of staffLineReferenceTargets(authored)) {
-    let eligible = true;
-    for (const id of choice.queries) {
-      if ((await queries.previewEligibility(view, id, null)) !== 'eligible') {
-        eligible = false;
-        break;
-      }
-    }
-    if (eligible) readable.push({ target: choice.target, label: choice.label });
+    const verdicts: string[] = [];
+    for (const query of choice.queries)
+      verdicts.push(await queries.previewEligibility(view, query, null));
+    if (verdicts.every((verdict) => verdict === 'eligible'))
+      readable.push({ target: choice.target, label: choice.label });
   }
   return readable;
 }

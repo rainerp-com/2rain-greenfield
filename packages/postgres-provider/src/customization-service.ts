@@ -1979,14 +1979,17 @@ export class PostgresCustomizationService {
         !matchesStaffPreview(await this.#active(actor), base)
       )
         return undefined;
-      const authored = canonicalAuthoredProjection(released);
-      const readable = await readableRefundReferences(queries, view, authored);
-      // BANK-RECONCILIATION-1: the customer receipt selection's list, the
-      // same one the Customize receipt form reads; saved against `base` too.
+      const readable = await readableRefundReferences(
+        queries,
+        view,
+        canonicalAuthoredProjection(released),
+      );
+      // BANK-RECONCILIATION-1: the customer receipt selection's list, by the
+      // Customize receipt form's rule; saved against `base` too.
       const receiptReadable = await readableLineReferences(
         queries,
         view,
-        authored,
+        canonicalAuthoredProjection(released),
       );
       return { readable, receiptReadable, base };
     });

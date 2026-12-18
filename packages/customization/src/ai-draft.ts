@@ -1024,7 +1024,9 @@ function customerReceiptChoices(
       .trim();
     return shown ? [{ target, label: shown }] : [];
   });
-  return distinctStaffReferences(visible);
+  // Worded apart from the supplier list's return, which a control targets.
+  const choices = distinctStaffReferences(visible);
+  return choices;
 }
 
 /**
