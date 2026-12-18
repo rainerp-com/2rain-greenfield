@@ -18,7 +18,8 @@ import {
 import { staffStartBooks } from '../helpers/staff-books-start.js';
 import { confirm, pending } from '../helpers/staff-passkey-review.js';
 import { planningSession } from '../helpers/staff-planning-session.js';
-import { field } from '../helpers/staff-preview-client.js';
+import { field, ownerSession } from '../helpers/staff-preview-client.js';
+import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 
 // OWNER-SEAT-1: a blank company run by the owner the attended install step
 // created, with none of the five fixture grants (owner working permissions,
@@ -148,6 +149,20 @@ test('a blank company is run by its seated owner: books, a named reviewer, an ap
       const browser = await launchStaffBrowser(f);
       try {
         const { page: ownerPage } = await ownerPageFor(browser, f);
+        // The seated owner creates the company's first location (the Builder
+        // opens on a location record); no installer location-create role.
+        const { invoke } = await staffStockCommands(f, await ownerSession(f));
+        const locationId = randomUUID();
+        await invoke('location_create', {
+          recordId: locationId,
+          relations: {},
+          values: {
+            [ns + 'field.location_code']: 'NORTH',
+            [ns + 'field.location_name']: 'North depot',
+            [ns + 'field.location_type']: ns + 'option.warehouse',
+          },
+        });
+        f.locationId = locationId;
         const session = await planningSession(f);
         const owner = session.actor.principalId;
         assert.equal(await eligible(owner), true, 'the install licence');
