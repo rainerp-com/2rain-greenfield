@@ -10,6 +10,7 @@ import {
   type UntrustedDefinitionSandboxAttestation,
 } from '@north-star/compiler';
 
+import { createChainApplier } from './apply.js';
 import { compileCustomizationCandidate } from './candidate.js';
 import {
   parseSerializedRelease,
@@ -66,6 +67,12 @@ function compileChain(
   let parent = parseSerializedRelease(request.tip);
   const steps: SandboxStep[] = [];
   const seen = new Map<string, Record<string, unknown>>();
+  // COMPILE-PERF-2: each prefix continues the previous prefix's replay
+  // instead of replaying the whole chain again (off on the reference path).
+  const applier =
+    COMPILE_REFERENCE_PATH || request.upgradeBaseRoot
+      ? undefined
+      : createChainApplier();
   for (
     let length = request.upgradeBaseRoot
       ? request.chain.length
@@ -86,6 +93,7 @@ function compileChain(
       ...(request.origins && { origins: request.origins }),
       upgradeReplay: !!request.upgradeBaseRoot,
       ...(request.activeRoleKeys && { activeRoleKeys: request.activeRoleKeys }),
+      ...(applier && { applier }),
       sandbox,
     });
     if (result.status === 'replayConflict') {
