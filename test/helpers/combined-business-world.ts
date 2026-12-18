@@ -1,0 +1,118 @@
+/**
+ * COMBINED-BUSINESS-1 on PostgreSQL: one shard of the combined business.
+ *
+ * A shard starts from the shipped release (`from` 0) or from the batches an
+ * earlier shard already published, installed as this deployment's own
+ * application (`installableRelease`), and then publishes ITS batches through
+ * the Customize service a person uses: draft (`visualBuilder`, the isolated
+ * compile), approve, activate. Every batch is published through that path in
+ * exactly one publishing shard; the operating shards publish the last two.
+ * The whole chain does not fit one shard: activating the 86-record-type
+ * release takes about a minute a batch (local: 931 s for all fifteen).
+ */
+import assert from 'node:assert/strict';
+
+import {
+  openCustomizeService,
+  startComposedApplication,
+} from '../../apps/api/src/composition-root.js';
+import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+import { worldOver } from '../agent/agent-world.js';
+import {
+  composeBusinesses,
+  installableRelease,
+  publishBatches,
+} from './combined-business.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+  type EphemeralPostgres,
+} from './postgres.js';
+
+let memo: readonly CustomizationPatch[] | undefined;
+/** The combined chain packed into publishable changes (15 today). */
+export function combinedBatches(): readonly CustomizationPatch[] {
+  memo ??= publishBatches(composeBusinesses().chain);
+  return memo;
+}
+
+export interface CombinedWorld {
+  readonly app: Awaited<ReturnType<typeof startComposedApplication>>;
+  readonly world: ReturnType<typeof worldOver>;
+  readonly database: EphemeralPostgres;
+  readonly databaseUrl: string;
+  /** Milliseconds per published batch, for the record. */
+  readonly published: readonly { batch: number; ms: number }[];
+}
+
+/** Install, publish batches [from, to) through review and activation, run. */
+export async function withCombinedBusiness(
+  label: string,
+  range: { readonly from: number; readonly to: number },
+  run: (w: CombinedWorld) => Promise<void>,
+) {
+  const batches = combinedBatches();
+  assert.ok(range.to <= batches.length && range.from < range.to);
+  const start =
+    range.from === 0
+      ? undefined
+      : installableRelease(batches.slice(0, range.from));
+  await withEphemeralPostgres(
+    label,
+    async (database) => {
+      const { connection } = database;
+      const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+      const app = await startComposedApplication({
+        databaseUrl,
+        tenantSlug: label,
+        port: 0,
+        ...(start ? { compiledApplication: start } : {}),
+      });
+      const opened = await openCustomizeService({
+        databaseUrl,
+        tenantSlug: label,
+        ...(start ? { compiledApplication: start } : {}),
+      });
+      try {
+        const published: { batch: number; ms: number }[] = [];
+        for (let batch = range.from; batch < range.to; batch++) {
+          const began = performance.now();
+          const drafted = await opened.service.draft(
+            batches[batch],
+            'visualBuilder',
+          );
+          assert.equal(
+            drafted.status,
+            'drafted',
+            `batch ${String(batch)}: ${JSON.stringify(drafted).slice(0, 800)}`,
+          );
+          const patchId = (drafted as { patchId: string }).patchId;
+          await opened.service.approve(patchId);
+          const activated = await opened.service.activate(patchId);
+          assert.equal(
+            activated.status,
+            'activated',
+            `batch ${String(batch)}: ${JSON.stringify(activated).slice(0, 800)}`,
+          );
+          published.push({ batch, ms: Math.round(performance.now() - began) });
+        }
+        await run({
+          app,
+          world: worldOver(
+            app.runtime,
+            String(connection.database),
+            databaseUrl,
+            label,
+          ),
+          database,
+          databaseUrl,
+          published,
+        });
+      } finally {
+        await opened.close();
+        await app.close();
+      }
+    },
+    LINEAGE_INSTALL_VOLUME,
+  );
+}
