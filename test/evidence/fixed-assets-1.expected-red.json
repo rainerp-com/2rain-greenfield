@@ -60,6 +60,26 @@
           "file": "test/postgres/fixed-assets.test.ts",
           "name": "the SQL schedule and the canonical schedule agree to the minor unit",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "the final period absorbs the remainder and nothing posts past the life",
+          "expected": "fixedAsset.previewChanged"
+        },
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "a reversing run mirrors the newest period and the period can post again",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "a small amount over many periods posts zeros and stops at residual",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "the canonical schedule matches the posted history",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -92,7 +112,7 @@
       "kills": [
         {
           "file": "test/postgres/fixed-assets.test.ts",
-          "name": "registration links an already posted cost line and posts nothing",
+          "name": "a company-scoped grant does not reach another company",
           "expected": "fixedAsset.accountRefused"
         }
       ]

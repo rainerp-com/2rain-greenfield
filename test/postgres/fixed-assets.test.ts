@@ -354,12 +354,6 @@ test('fixed assets and depreciation', async (t) => {
             }),
             /fixedAsset.costLineRefused/u,
           );
-          // A cost line of another company is refused in this one.
-          const costB = await newPurchase(b, '2026-03-10', 50_000);
-          await assert.rejects(
-            register(a, randomUUID(), terms(a, costB)),
-            /fixedAsset.costLineRefused/u,
-          );
           // The accumulated account must be a fixed-asset account of the company.
           await assert.rejects(
             register(a, randomUUID(), {
@@ -747,7 +741,12 @@ test('fixed assets and depreciation', async (t) => {
             depreciate(b, asset, '2026-03', 10_000, clerk),
             /fixedAsset.permissionDenied/u,
           );
-          // An asset of company B is not found through company A.
+          // A cost line of company B is refused in company A.
+        await assert.rejects(
+          register(a, randomUUID(), terms(a, cost)),
+          /fixedAsset.costLineRefused/u,
+        );
+        // An asset of company B is not found through company A.
           await assert.rejects(
             depreciate(a, asset, '2026-03', 10_000),
             /fixedAsset.unavailable/u,
