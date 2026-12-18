@@ -162,8 +162,16 @@ async function bench(
   const accounts: Record<string, string> = {};
   for (const company of [COMPANY, second]) {
     await pool.query(
-      'INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,$4)',
+      "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start,home_currency,home_currency_source) VALUES ($1,$2,$3,$4,'CAD','owner')",
       [...scope, company, '2000-01-01'],
+    );
+    // FX-LANDING-1: the "another currency" source posts in USD, converted into
+    // the owner's CAD at an owner-entered rate of its document date.
+    await pool.query(
+      `INSERT INTO platform.dated_factors(tenant_id,environment_id,company_id,unit_kind,from_unit,to_unit,
+         factor_date,factor,source,revision,recorded_by)
+       VALUES ($1,$2,$3,'currency','USD','CAD','2020-05-03',1.35,'owner',1,gen_random_uuid())`,
+      [...scope, company],
     );
     await pool.query(
       'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES ($1,$2,$3)',

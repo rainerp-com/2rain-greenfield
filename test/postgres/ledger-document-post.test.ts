@@ -1259,8 +1259,10 @@ test(
               // A second reversal of one original is refused by the journal itself.
               const twice = await writeAsOwner(
                 `INSERT INTO platform.ledger_entries (tenant_id, environment_id, entry_id, company_id, currency_code,
-                   accounting_date, recorded_at, entry_kind, entry_number, inputs_digest, reverses_entry_id)
-                 SELECT $1,$2,gen_random_uuid(),$3,'CAD','2099-07-01',now(),'reversal',1000000 + n, repeat('0',64),$4
+                   accounting_date, recorded_at, entry_kind, entry_number, inputs_digest, reverses_entry_id,
+                   home_currency, rate)
+                 SELECT $1,$2,gen_random_uuid(),$3,'CAD','2099-07-01',now(),'reversal',1000000 + n, repeat('0',64),$4,
+                   'CAD',1
                    FROM generate_series(1,2) n`,
                 [tenant, environment, COMPANY, original!.id],
               );

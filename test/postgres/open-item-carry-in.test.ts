@@ -140,7 +140,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
           [second, null],
         ] as const) {
           await pool.query(
-            'INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,$4)',
+            "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start,home_currency,home_currency_source) VALUES ($1,$2,$3,$4,'CAD','default')",
             [...scope, company, start],
           );
           await pool.query(
@@ -1210,7 +1210,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
                   ).rows[0]!;
                   const tenant = [other.tenant, other.environment];
                   await db.query(
-                    "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,'2026-01-15')",
+                    "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start,home_currency,home_currency_source) VALUES ($1,$2,$3,'2026-01-15','CAD','default')",
                     [...tenant, COMPANY],
                   );
                   await db.query(

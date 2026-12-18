@@ -202,7 +202,7 @@ test(
           // The company's books and one account per role (open-item
           // posting's setup), so issue posts instead of booksNotStarted.
           await pool.query(
-            'INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,$4)',
+            "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start,home_currency,home_currency_source) VALUES ($1,$2,$3,$4,'CAD','default')",
             [tenant, environment, COMPANY, '2000-01-01'],
           );
           await pool.query(
