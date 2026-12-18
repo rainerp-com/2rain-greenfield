@@ -53,6 +53,10 @@ import {
   HEADER_READ_OPERATION_READER,
 } from './header-reads.js';
 import {
+  declaresLinePricing,
+  LINE_PRICING_OPERATION_READER,
+} from './line-pricing.js';
+import {
   declaresLinkedSteps,
   LINKED_STEP_OPERATION_READER,
   LINKED_STEP_RETURN_OPERATION_READER,
@@ -182,6 +186,10 @@ export function postingOperationReaderFloors(
   // without re-deriving the lines that read it.
   if (declaresHeaderReads(revision))
     declared.push(HEADER_READ_OPERATION_READER);
+  // BILLING-RULES-REDO-1: a runtime below rung 127 cannot read a priced
+  // line's rules or its half-even rounding.
+  if (declaresLinePricing(revision))
+    declared.push(LINE_PRICING_OPERATION_READER);
   // LINKED-STEP S2: a runtime below rung 108 would refuse a Return step.
   if (declaresLinkedReturn(revision))
     declared.push(LINKED_STEP_RETURN_OPERATION_READER);

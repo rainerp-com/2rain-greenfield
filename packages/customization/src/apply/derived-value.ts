@@ -193,8 +193,10 @@ export function addDerivedValue(
         fieldId: value.fieldId,
         entityId: patch.entity,
         expression,
-        rounding: 'halfAwayFromZero',
+        // BILLING-RULES-REDO-1: a priced line rounds once, half to even.
+        rounding: value.pricing ? 'halfEven' : 'halfAwayFromZero',
         ...(value.absentAs ? { absentAs: value.absentAs } : {}),
+        ...(value.pricing ? { pricing: value.pricing } : {}),
       });
       if (before) {
         const after = bindStatus(authored);
