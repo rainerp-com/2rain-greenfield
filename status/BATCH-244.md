@@ -1,11 +1,11 @@
 # BATCH-244 cloud integration status
 
-Updated: 2026-12-18 ~15:10 UTC (sandbox clock)
+Updated: 2026-12-18 15:32 UTC
 
 ## Branches
-- claude/batch-244 (origin): **e03337a4a3ce158bfd948d0803b81935ee234831** (helper's 1c31414e1 + 7 fix commits below). Batch 243 NOT merged yet.
-- claude/batch-243 (watched): 71f535e13 -> 8e7590bac -> d5cff2c82 -> 91f9c241b. FIX-243 full CI #3 (91f9c241, their last allowed) https://github.com/rainerp-com/2rain-greenfield/actions/runs/50320099019 IN PROGRESS. Waiting.
-- merge ready: 3f4993c00 = merge of 91f9c241b into e03337a4a, pushed ONLY to backup branch claude/batch-244-merge-wip (not to claude/batch-244). Shard 132 wired; compile-perf-combined -> walkthroughs; regen --after-merge: nothing to renumber; regen --check current; typecheck 0; eslint clean; test-reachability + hygiene + ci-tiers + ci-main-push + logic-block + ai-builder-parity 102/103 (1 = Docker).
+- claude/batch-244 (origin): **3f4993c00a6a3ef17ccc305193258bd8418f43dc** = verified batch 243 (91f9c241b) merged into e03337a4a (helper's 1c31414e1 + 7 fix commits below). Plain fast-forward push.
+- claude/batch-243: 91f9c241b, FIX-243 DONE: full CI #3 https://github.com/rainerp-com/2rain-greenfield/actions/runs/50320099019 success. Merged.
+- the merge (shard 132 wired; compile-perf-combined -> walkthroughs; regen --after-merge: nothing to renumber; regen --check current; typecheck 0; eslint clean; wiring tests 102/103 with 1 needing Docker). Leftover backup branch claude/batch-244-merge-wip (= 3f4993c00); the session's delete was refused (403). Safe to delete.
 
 ## Scope
 - Seven lanes merged by the helper. RATED-SOURCES-1 (82c2775c1) NOT merged, per orchestrator correction (coverage walker OOM; COVERAGE-RECURSION-1 owns the fix). Checked: 82c2775c1 is not an ancestor of the head.
@@ -28,8 +28,10 @@ Environment note: the sandbox Node is 22.23.5; the repo pins 22.22.2. Three bill
 - Hosted preflight 9e12e7a3b: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50313120392 — success
 - Hosted preflight 43007deed: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50313635283 — success
 - Hosted preflight e3cff703a: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50319556585 — success
-- Hosted preflight e03337a4a: dispatched
-- Full CI: not dispatched (waits for FIX-243 green + merge)
+- Hosted preflight e03337a4a: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50321715076 — success
+- Hosted preflight 3f4993c00: dispatched
+- Schema snapshots (evidence mode=snapshots) on e03337a4a: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50322452153 — in progress (cross-check; batch 243 adds no migration)
+- **Full CI #1 on claude/batch-244 @ 3f4993c00: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50326323898 — IN PROGRESS**
 
 ## Verified locally (cloud sandbox, 4 cores / 15 GB)
 - typecheck (5120 MB heap) exit 0; regen-shared --check current; prettier + eslint on all changed files clean
