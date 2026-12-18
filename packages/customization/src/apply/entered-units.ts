@@ -222,21 +222,6 @@ export function declareEnteredUnits(
     return invalid(
       'Enter the quantity, unit and unit cost on optional fields of each line. Only the conversion fills the stock unit and the cost per stock unit.',
     );
-  const scale = (fieldId: string) =>
-    Number(
-      (fields.find((f) => f.fieldId === fieldId)?.fieldType as Json | undefined)
-        ?.scale ?? -1,
-    );
-  // The line keeps its value only to the entered price's places, so it may
-  // not be coarser than the cost per stock unit.
-  if (
-    roles.unitCost &&
-    entered.unitCost &&
-    scale(entered.unitCost) < scale(roles.unitCost)
-  )
-    return invalid(
-      'Give the entered unit cost at least as many decimal places as the stock unit cost.',
-    );
   if (
     ((work.quantityEntries ?? []) as Json[]).some(
       (entry) => entry.entityId === line,

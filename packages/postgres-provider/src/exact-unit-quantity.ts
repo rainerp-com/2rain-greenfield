@@ -88,6 +88,9 @@ function scaled(units: bigint, scale: number): string {
  * three-pack at 10.00 stored at two places (3.33 each, 9.99) refuses
  * instead of losing a cent; at nine places it keeps 10.00.
  */
+/** The most minor-unit places any ISO 4217 currency uses. */
+const MINOR_UNIT_LIMIT = 4;
+
 export function exactUnitCost(
   enteredPrice: unknown,
   enteredQuantity: string,
@@ -122,9 +125,11 @@ export function exactUnitCost(
   const magnitude = baseCost < 0n ? -baseCost : baseCost;
   if (magnitude >= 10n ** BigInt(bounds.precision))
     return { refusal: 'UNIT_QUANTITY_OUT_OF_RANGE' };
-  // The value is kept to the finer of the two places, so a coarse entered
-  // price field cannot hide a lost fraction of the stock cost.
-  const p = Math.max(bounds.enteredScale, s);
+  // The line value is compared at least as finely as any currency's minor
+  // unit (four places at most, ISO 4217) that the stock cost can hold, so a
+  // coarse entered price field cannot hide a lost cent; an entered price
+  // finer still is compared at its own places.
+  const p = Math.max(bounds.enteredScale, Math.min(s, MINOR_UNIT_LIMIT));
   const kept = halfEven(
     base.units * baseCost * 10n ** BigInt(p),
     10n ** BigInt(base.scale + s),

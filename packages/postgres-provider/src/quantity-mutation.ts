@@ -332,6 +332,21 @@ export async function prepareQuantities(
         patch[b.price.enteredFieldId] = null;
     }
     const paired = amount && !clear;
+    // A price is per its entered unit: a new unit without a new price would
+    // silently reread the old price per the new unit.
+    const priorUnit =
+      ctx.prior?.[b.enteredCodeId] ?? ctx.prior?.[b.baseCodeId] ?? null;
+    if (
+      paired &&
+      b.price &&
+      !has(b.price.enteredFieldId) &&
+      ctx.prior?.[b.price.enteredFieldId] != null &&
+      patch[b.enteredCodeId] !== priorUnit
+    )
+      throw ctx.refuse(
+        'UNIT_ENTRY_GROUP_INVALID',
+        'Enter the price per the new unit',
+      );
     if (!paired && patch[b.fieldId] === null) {
       patch[b.baseCodeId] = null;
       continue;

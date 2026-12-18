@@ -598,6 +598,9 @@ export function hasDocumentPosting(value: unknown): boolean {
  * stock unit are optional fields only the conversion writes, beside a
  * required stock quantity; the quantity entry admits the binding itself,
  * and the stock read refuses a line whose figure is still empty.
+ * This relaxation is safe only because `invalidQuantityEntry` refuses any
+ * posting that names a measured line's group unless `stockConsumer` holds
+ * (quantity-entry.ts): change the two together.
  */
 function convertedOutput(
   pkg: unknown,

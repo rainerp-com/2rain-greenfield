@@ -16,9 +16,13 @@ export function quantityOutputs(entry: QuantityEntry) {
 type Revision = VersionedNormalizedApplicationPackage;
 /**
  * INVENTORY-FOR-CUSTOM-APPS-1: the one way a measured line may feed stock.
- * The stock engine receives or issues the stored base quantity in the base
- * code its item owns, and an actual cost only as the server-written cost per
- * base unit. No other member of the group may appear in the block.
+ * The stock engine receives the stored base quantity in the base code its
+ * item owns, and an actual cost only as the server-written cost per base
+ * unit. No other member of the group may appear in the block. Only a receipt
+ * reads a measured line directly: lines that take stock are copied onto a
+ * slip, which holds the converted figures only. `convertedOutput` in
+ * document-posting.ts relaxes "required role, required field" for exactly
+ * these outputs and relies on this check refusing every other block.
  */
 function stockConsumer(
   revision: Revision,
@@ -54,7 +58,7 @@ function stockConsumer(
   return (
     operation.lifecycle === 'active' &&
     b.engine === stockRoute.capabilityId &&
-    (b.effect === 'receive' || b.effect === 'issue') &&
+    b.effect === 'receive' &&
     parent?.sourceEntity.targetId === entry.entityId &&
     roles.quantity === entry.fieldId &&
     roles.unit === entry.baseCodeId &&
@@ -248,16 +252,10 @@ export function invalidQuantityEntry(
           currencyBindingOf(revision, f) !== null
         );
       };
-      const priceScale = (id: string) => {
-        const t = field(b.entityId, id)?.fieldType;
-        return t?.kind === 'exactDecimalFieldType' ? t.scale : -1;
-      };
       if (
         b.price.enteredFieldId === b.price.fieldId ||
         money(b.price.enteredFieldId) ||
         money(b.price.fieldId) ||
-        // A coarser entered price could not show the stock cost's value.
-        priceScale(b.price.enteredFieldId) < priceScale(b.price.fieldId) ||
         // The basis exists only for the stock cost it feeds.
         !revision.operations.some(
           (op) =>

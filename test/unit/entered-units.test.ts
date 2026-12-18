@@ -106,6 +106,36 @@ test('a price per entered unit converts to the cost of one stock unit exactly', 
     exactUnitCost('1.00', '1', '24', '24', '1', { ...bounds, precision: 1 }),
     { refusal: 'UNIT_QUANTITY_OUT_OF_RANGE' },
   );
+  // A whole-number entered price beside a two-place stock cost: 3 x 3.33 is
+  // 9.99, not 10, even though both round to 10 at the entered price's places.
+  assert.deepEqual(
+    exactUnitCost('10', '1', '3', '3', '1', {
+      enteredScale: 0,
+      precision: 22,
+      scale: 2,
+    }),
+    { refusal: 'UNIT_COST_NOT_EXACT' },
+    'a coarse entered price field hid a lost cent of the stock cost',
+  );
+  // A three-place currency with a two-place entered price: 3 x 0.333 is
+  // 0.999, not 1.000.
+  assert.deepEqual(
+    exactUnitCost('1.00', '1', '3', '3', '1', {
+      enteredScale: 2,
+      precision: 23,
+      scale: 3,
+    }),
+    { refusal: 'UNIT_COST_NOT_EXACT' },
+    'a two-place entered price hid a lost mill of a three-place cost',
+  );
+  assert.deepEqual(
+    exactUnitCost('24', '2', '48', '24', '1', {
+      enteredScale: 0,
+      precision: 22,
+      scale: 2,
+    }),
+    { baseCost: '1' },
+  );
 });
 
 function receiptWithEntry(
@@ -190,6 +220,78 @@ test('the stock engine may read only the converted figures of a measured line', 
   assert.ok(refused(owner));
 });
 
+test('a posting that names any clerk-entered figure is refused even outside the roles it binds', () => {
+  const { authored } = receiptWithEntry();
+  const accepted = catalogDefinition(authored);
+  assert.equal(invalidQuantityEntry(accepted), undefined);
+  for (const id of [ENTERED.quantity, ENTERED.unit, ENTERED.unitCost]) {
+    const revision = structuredClone(accepted) as unknown as {
+      operations: { documentPosting?: Json }[];
+    };
+    const block = revision.operations.find(
+      (o) => o.documentPosting?.effect === 'receive',
+    )!.documentPosting!;
+    block.options = { ...(block.options as Json), extra: id };
+    assert.notEqual(
+      invalidQuantityEntry(revision as never),
+      undefined,
+      'the stock posting could read a clerk-entered figure: ' + id,
+    );
+  }
+  // Only a receipt reads a measured line; lines that take stock go by slip.
+  const issued = structuredClone(accepted) as unknown as {
+    operations: { documentPosting?: Json }[];
+  };
+  issued.operations.find(
+    (o) => o.documentPosting?.effect === 'receive',
+  )!.documentPosting!.effect = 'issue';
+  assert.notEqual(invalidQuantityEntry(issued as never), undefined);
+});
+
+test('Customize reuses the shared Unit lists only in the shape it created', () => {
+  const { authored } = receiptWithEntry();
+  const shipment = () =>
+    draftLinkedDocument(
+      authored,
+      'northstar.app:entity.location',
+      'Shipment',
+      'exactDecimal',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Shipped',
+        reference: { target: 'northstar.app:entity.item', label: 'Product' },
+        stock: true,
+        enteredUnits: true,
+      },
+    );
+  const reused = applyCustomizationPatches(
+    authored,
+    [patch(shipment())],
+    undefined,
+    true,
+  );
+  assert.equal(reused.status, 'applied', JSON.stringify(reused));
+  const lists = (reused as { authored: Json }).authored.entities as Json[];
+  assert.equal(
+    lists.filter((e) => e.label === 'Unit conversion').length,
+    1,
+    'a second conversion list was created',
+  );
+  const reshaped = structuredClone(authored);
+  const code = (reshaped.fields as Json[]).find(
+    (f) => f.fieldId === 'northstar.app:field.custom_unit_code',
+  )!;
+  delete code.businessKey;
+  const refused = applyCustomizationPatches(
+    reshaped,
+    [patch(shipment())],
+    undefined,
+    true,
+  );
+  assert.equal(refused.status, 'refused');
+  assert.match(JSON.stringify(refused), /Keep the Unit and Unit conversion/u);
+});
+
 test('Customize refuses an entered unit whose stock figures a clerk could type', () => {
   const { setup, receipt } = pricedReceiptFixture();
   const changed = structuredClone(enteredUnitsReceipt(receipt)) as unknown as {
@@ -233,6 +335,10 @@ test('the compiled approval names what the clerk enters and what the conversion 
     /Each Entries line is entered as “Entered quantity” in “Entered unit” at “Entered unit cost” per that unit\. On save the matching Unit conversion writes “Arrived” in “Unit”, the item's own stock unit, and “Unit cost” per stock unit\./u,
   );
   assert.match(text, /New record type "Unit conversion"/u);
+  assert.match(
+    text,
+    /Units are kept in the Unit list and conversions in the Unit conversion list; changing the unit needs a new price per that unit\./u,
+  );
 });
 
 test('both drafters offer job costing on line stock only where cost reads exist', () => {
