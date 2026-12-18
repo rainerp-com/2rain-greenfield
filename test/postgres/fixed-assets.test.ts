@@ -742,11 +742,11 @@ test('fixed assets and depreciation', async (t) => {
             /fixedAsset.permissionDenied/u,
           );
           // A cost line of company B is refused in company A.
-        await assert.rejects(
-          register(a, randomUUID(), terms(a, cost)),
-          /fixedAsset.costLineRefused/u,
-        );
-        // An asset of company B is not found through company A.
+          await assert.rejects(
+            register(a, randomUUID(), terms(a, cost)),
+            /fixedAsset.costLineRefused/u,
+          );
+          // An asset of company B is not found through company A.
           await assert.rejects(
             depreciate(a, asset, '2026-03', 10_000),
             /fixedAsset.unavailable/u,
