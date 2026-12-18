@@ -78,7 +78,11 @@ export function bookkeepingBankIds(namespace: string) {
       },
       {
         permissionId: `${namespace}:permission.bookkeeping_bank_reconcile`,
-        label: 'Reconcile bank statements',
+        // Review L6: this permission alone posts fees and interest of any
+        // amount between the bank and a fee, other-expense or other-income
+        // account, from statement lines the same person types.
+        label:
+          'Reconcile bank statements, including posting bank fees and interest of any amount from statement lines',
       },
       {
         permissionId: `${namespace}:permission.bookkeeping_bank_unreconcile`,
@@ -100,7 +104,17 @@ interface Field {
   readonly argument: string;
   readonly label: string;
   readonly required: boolean;
+  /** A text area: the input keeps its line breaks (a pasted CSV file). */
+  readonly multiline?: true;
 }
+
+// L2 (review): one open reconciliation exists per account AND currency.
+const CURRENCY: Field = {
+  name: 'currency',
+  argument: 'currency',
+  label: 'Currency (only when the account has statements in more than one)',
+  required: false,
+};
 
 const TASKS: readonly {
   readonly step: BankStep;
@@ -203,15 +217,16 @@ const TASKS: readonly {
       {
         name: 'csv',
         argument: 'statementCsv',
-        label: 'Statement lines (CSV)',
+        label: 'Statement lines (CSV: paste the file, one line per row)',
         required: true,
+        multiline: true,
       },
     ],
   },
   {
     step: 'match',
     description:
-      'Match statement lines to journal lines on the bank account (same amount, dated on or before the statement end), or undo matches.',
+      'Match statement lines to journal lines on the bank account (same amount, dated by the statement end), or undo matches. Undoing a line whose fee or interest was posted reverses that entry (one such line per step).',
     fields: [
       {
         name: 'bank',
@@ -219,6 +234,7 @@ const TASKS: readonly {
         label: 'Bank account code',
         required: true,
       },
+      CURRENCY,
       {
         name: 'pairs',
         argument: 'pairs',
@@ -237,7 +253,7 @@ const TASKS: readonly {
   {
     step: 'linePost',
     description:
-      'Post a statement line the books do not have yet: money out as a bank fee (to a bank fees or other expense account), money in as interest (to an other income account). A journal entry is written and matched to the line.',
+      'Post a statement line the books lack: money out as a bank fee (bank fees or other expense account), money in as interest (other income account). The entry is matched to the line; undoing that match reverses it.',
     fields: [
       {
         name: 'bank',
@@ -245,6 +261,7 @@ const TASKS: readonly {
         label: 'Bank account code',
         required: true,
       },
+      CURRENCY,
       {
         name: 'line',
         argument: 'statementLine',
@@ -262,13 +279,21 @@ const TASKS: readonly {
   {
     step: 'complete',
     description:
-      'Complete the open bank reconciliation: every statement line matched and the closing balance equal to the bank account balance in the books at the statement end. The matches are then locked.',
+      'Complete when every statement line is matched and the closing balance plus outstanding items (uncleared cheques, deposits in transit; listed for you, older ones named below) equals the books. Items carry forward; matches lock.',
     fields: [
       {
         name: 'bank',
         argument: 'bankAccountId',
         label: 'Bank account code',
         required: true,
+      },
+      CURRENCY,
+      {
+        name: 'outstanding',
+        argument: 'outstanding',
+        label:
+          'Older outstanding items: journal entry numbers (entry:line when not line 1), comma-separated',
+        required: false,
       },
     ],
   },
@@ -283,13 +308,14 @@ const TASKS: readonly {
         label: 'Bank account code',
         required: true,
       },
+      CURRENCY,
       { name: 'reason', argument: 'reason', label: 'Reason', required: true },
     ],
   },
   {
     step: 'discard',
     description:
-      'Discard the unfinished bank reconciliation of an account (for a statement typed or imported wrongly). Its matches are released, its statement is kept as history. A reason is required and kept.',
+      'Discard the unfinished reconciliation of an account (wrong statement). Fees and interest posted from its lines stay in the books: undo their matches first (that reverses them). A reason is required and kept.',
     fields: [
       {
         name: 'bank',
@@ -297,6 +323,7 @@ const TASKS: readonly {
         label: 'Bank account code',
         required: true,
       },
+      CURRENCY,
       { name: 'reason', argument: 'reason', label: 'Reason', required: true },
     ],
   },
@@ -319,6 +346,7 @@ export function bookkeepingBankActions(id: Id): Record<string, unknown>[] {
         orderKey: (at + 1) * 10,
         type: 'text',
         required: field.required,
+        ...(field.multiline && { presentation: { kind: 'multiline' } }),
       })),
       steps: [
         {

@@ -857,6 +857,7 @@ test(
                     book: 3475,
                     difference: 0,
                     outstanding: 3475,
+                    outstandingItems: 2,
                     statementTotal: 3475,
                     unmatchedLines: 2,
                   },
@@ -939,9 +940,11 @@ test(
                   `a statement that does not add up was started: ${offByOne.outcome}`,
                 );
                 // The statement adds up and every line is matched, but the
-                // books hold one more bank payment of 1.00 (a cheque written
-                // on 25 March): the bank's closing balance is 1.00 above the
-                // books', so completion is refused.
+                // books hold one more bank payment of 1.00 dated 25 February,
+                // before this first statement starts and not named as an
+                // outstanding item (ruling 2 lists the period's own uncleared
+                // lines by itself): the statement plus the outstanding items
+                // is 1.00 above the books, so completion is refused.
                 await client.query(
                   "SELECT set_config('north_star.ledger_entry_written','',true)",
                 );
@@ -951,7 +954,7 @@ test(
                     (await pointer()).release,
                     a.id,
                     'manual',
-                    JSON.stringify({ civil: '2026-03-25' }),
+                    JSON.stringify({ civil: '2026-02-25' }),
                     'CAD',
                     JSON.stringify([
                       { accountId: a.fees, side: 'D', amount: 100 },
@@ -964,6 +967,12 @@ test(
                     }),
                   ],
                 );
+                const cheque = (
+                  await client.query<{ id: string }>(
+                    "SELECT entry_id::text AS id FROM platform.ledger_entries WHERE company_id=$1 AND accounting_date='2026-02-25'",
+                    [a.id],
+                  )
+                ).rows[0]!.id;
                 const started = await statement(client);
                 assert.equal(started.outcome, 'admitted', started.outcome);
                 const id = started.result.changes[0].new.reconciliationId;
@@ -982,8 +991,22 @@ test(
                 const figures = (await review(client, id)).figures;
                 assert.deepEqual(
                   [figures.difference, figures.book, figures.outstanding],
-                  [100, 3375, -100],
+                  [100, 3375, 0],
                 );
+                // Named as an outstanding item, the uncleared cheque closes
+                // the gap and the month completes.
+                const listed = await applyIn(
+                  client,
+                  reconciler,
+                  'complete',
+                  a.id,
+                  {
+                    reconciliationId: id,
+                    reconciliationRevision: 2,
+                    outstanding: [{ entryId: cheque, lineNumber: 2 }],
+                  },
+                );
+                assert.equal(listed.outcome, 'admitted', listed.outcome);
               });
             },
           );
@@ -1268,6 +1291,486 @@ test(
                   reason: 'Wrong file',
                 });
               });
+            },
+          );
+
+          /** Close company A's books through `day` inside the open transaction. */
+          const closeThrough = async (client: PoolClient, day: string) => {
+            await client.query(
+              `INSERT INTO platform.boundary_lock_events (tenant_id,environment_id,owner_engine,boundary,scope_id,
+               event_number,action,span,prior_through,new_through,snapshot_counter,exception_count,principal_id,invocation_id)
+               VALUES ($1,$2,'northstar.ledger','closedThrough',$3,
+                 (SELECT coalesce(max(event_number),0)+1 FROM platform.boundary_lock_events WHERE scope_id=$3),
+                 'close','period',NULL,$4,0,0,gen_random_uuid(),gen_random_uuid())`,
+              [tenant, environment, a.id, day],
+            );
+            await client.query(
+              'SELECT north_star_internal.ledger_set_closed_through($1,$2)',
+              [a.id, day],
+            );
+          };
+          /** A manual bank payment on company A's bank account (Dr fees, Cr bank: line 2 is the bank line). */
+          const payment = async (
+            client: PoolClient,
+            day: string,
+            amount: number,
+          ) => {
+            await client.query(
+              "SELECT set_config('north_star.ledger_entry_written','',true)",
+            );
+            return (
+              await client.query<{ id: string }>(
+                'SELECT north_star_internal.ledger_write_entry($1,$2,$3,$4,$5,$6,$7,NULL) AS id',
+                [
+                  (await pointer()).release,
+                  a.id,
+                  'manual',
+                  JSON.stringify({ civil: day }),
+                  'CAD',
+                  JSON.stringify([
+                    { accountId: a.fees, side: 'D', amount },
+                    { accountId: a.bank, side: 'C', amount },
+                  ]),
+                  JSON.stringify({
+                    operationReceiptId: randomUUID(),
+                    entryOrdinal: 1,
+                    reasonCode: 'test.manual',
+                  }),
+                ],
+              )
+            ).rows[0]!.id;
+          };
+
+          await t.test(
+            'a fee posted from a statement line posts at most once: its match is undone only by reversing it, and its statement is not discarded while it is bound',
+            async () => {
+              await flow(async (client) => {
+                // March with a third line the books do not have: a 0.40 charge.
+                const lines = [
+                  ...csv,
+                  {
+                    date: '2026-03-28',
+                    amount: -40,
+                    description: 'Account charge',
+                  },
+                ];
+                const { id } = await ready(client, {
+                  lines,
+                  closingBalance: 3435,
+                });
+                const post = (
+                  reconciliation: string,
+                  revision: number,
+                  line: number,
+                  accountId: string,
+                ) =>
+                  applyIn(client, reconciler, 'post', a.id, {
+                    reconciliationId: reconciliation,
+                    reconciliationRevision: revision,
+                    statementLine: line,
+                    accountId,
+                  });
+                const posted = await post(id, 1, 3, a.fees);
+                assert.equal(posted.outcome, 'admitted', posted.outcome);
+                const first = posted.result.changes[0].new.entryId;
+                const again = await post(id, 2, 3, a.fees);
+                assert.match(
+                  again.outcome,
+                  /bank\.statementLineMatched: 3/u,
+                  `a matched statement line was posted again: ${again.outcome}`,
+                );
+                const toRevenue = await post(id, 2, 2, a.revenue);
+                assert.match(
+                  toRevenue.outcome,
+                  /bank\.feeAccountRefused/u,
+                  `a fee was posted to a revenue account: ${toRevenue.outcome}`,
+                );
+                const toFees = await post(id, 2, 1, a.fees);
+                assert.match(
+                  toFees.outcome,
+                  /bank\.interestAccountRefused/u,
+                  `interest was posted to a fee account: ${toFees.outcome}`,
+                );
+                const discard = (reconciliation: string, revision: number) =>
+                  applyIn(client, reconciler, 'discard', a.id, {
+                    reconciliationId: reconciliation,
+                    reconciliationRevision: revision,
+                    reason: 'Closing balance mistyped',
+                  });
+                const bound = await discard(id, 2);
+                assert.match(
+                  bound.outcome,
+                  /bank\.postedLinesBound: 3/u,
+                  `a reconciliation with a posted line was discarded: ${bound.outcome}`,
+                );
+                // The reversal is dated as the fee: refused in closed books.
+                await client.query('SAVEPOINT closed');
+                await closeThrough(client, '2026-03-31');
+                const closedUndo = await match(client, id, 2, [], [3]);
+                assert.match(closedUndo.outcome, /ledger\.closedBooks/u);
+                await client.query('ROLLBACK TO SAVEPOINT closed');
+                const undone = await match(client, id, 2, [], [3]);
+                assert.equal(undone.outcome, 'admitted', undone.outcome);
+                const reversal = (
+                  undone.result.changes[0].new as unknown as {
+                    reversalEntryId: string;
+                  }
+                ).reversalEntryId;
+                assert.ok(
+                  reversal,
+                  'undoing the posted line wrote no reversal',
+                );
+                assert.deepEqual(
+                  (await linesOf(client, reversal)).map((l) => [
+                    l.account,
+                    l.side,
+                    l.amount,
+                    l.day,
+                  ]),
+                  [
+                    [a.fees, 'C', '40', '2026-03-28'],
+                    [a.bank, 'D', '40', '2026-03-28'],
+                  ],
+                );
+                const rematched = await match(client, id, 3, [
+                  { statementLine: 3, entryId: first, lineNumber: 2 },
+                ]);
+                assert.match(rematched.outcome, /bank\.entryReversed/u);
+                const discarded = await discard(id, 3);
+                assert.equal(discarded.outcome, 'admitted', discarded.outcome);
+                // The corrected statement, imported again: its line posts once more.
+                const reimported = await statement(client, {
+                  lines,
+                  closingBalance: 3435,
+                });
+                assert.equal(
+                  reimported.outcome,
+                  'admitted',
+                  reimported.outcome,
+                );
+                const reposted = await post(
+                  reimported.result.changes[0].new.reconciliationId,
+                  1,
+                  3,
+                  a.fees,
+                );
+                assert.equal(reposted.outcome, 'admitted', reposted.outcome);
+                const net = await client.query<{ n: string }>(
+                  `SELECT coalesce(sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END),0)::text AS n
+                     FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id, environment_id, entry_id)
+                    WHERE l.account_id=$1 AND x.reason_code IN ('bank.fee','bank.interest','bank.postReversal')`,
+                  [a.fees],
+                );
+                assert.equal(
+                  net.rows[0]!.n,
+                  '40',
+                  "the statement line's fee is in the books more than once",
+                );
+              });
+            },
+          );
+
+          await t.test(
+            'a month completes with an uncleared cheque listed as outstanding; it carries to the next statement',
+            async () => {
+              await flow(async (client) => {
+                const { id, depositEntry } = await ready(client);
+                const cheque = await payment(client, '2026-03-25', 100);
+                const before = await review(client, id);
+                assert.equal(before.figures.outstandingItems, 3);
+                const matched = await match(client, id, 1, [
+                  { statementLine: 1, entryId: depositEntry, lineNumber: 1 },
+                  { statementLine: 2, entryId: fee, lineNumber: 2 },
+                ]);
+                assert.equal(matched.outcome, 'admitted', matched.outcome);
+                const after = await review(client, id);
+                assert.deepEqual(
+                  [
+                    after.figures.difference,
+                    after.figures.book,
+                    after.figures.outstanding,
+                  ],
+                  [0, 3375, -100],
+                );
+                // A line already matched is not an outstanding item.
+                const wrong = await applyIn(
+                  client,
+                  reconciler,
+                  'complete',
+                  a.id,
+                  {
+                    reconciliationId: id,
+                    reconciliationRevision: 2,
+                    outstanding: [{ entryId: depositEntry, lineNumber: 1 }],
+                  },
+                );
+                assert.match(wrong.outcome, /bank\.outstandingRefused/u);
+                const done = await complete(client, id, 2);
+                assert.equal(done.outcome, 'admitted', done.outcome);
+                const carried = await client.query<{
+                  entry: string;
+                  amount: string;
+                }>(
+                  'SELECT entry_id::text AS entry, amount::text AS amount FROM platform.bank_outstanding_items WHERE reconciliation_id=$1',
+                  [id],
+                );
+                assert.deepEqual(carried.rows, [
+                  { entry: cheque, amount: '-100' },
+                ]);
+                // April: the cheque clears; the carried item is matched.
+                const april = await statement(client, {
+                  periodStart: '2026-04-01',
+                  periodEnd: '2026-04-30',
+                  openingBalance: 3475,
+                  closingBalance: 3375,
+                  lines: [
+                    {
+                      date: '2026-04-03',
+                      amount: -100,
+                      description: 'Cheque 101',
+                    },
+                  ],
+                });
+                assert.equal(april.outcome, 'admitted', april.outcome);
+                const next = april.result.changes[0].new.reconciliationId;
+                const listed = await review(client, next);
+                assert.deepEqual(
+                  [listed.figures.outstandingItems, listed.figures.difference],
+                  [1, 0],
+                );
+                assert.deepEqual(
+                  listed.lines[0]!.proposals.map((p) => p.entryId),
+                  [],
+                  'a cheque written 9 days earlier is outside the 3-day window',
+                );
+                const cleared = await match(client, next, 1, [
+                  { statementLine: 1, entryId: cheque, lineNumber: 2 },
+                ]);
+                assert.equal(cleared.outcome, 'admitted', cleared.outcome);
+                const aprilDone = await complete(client, next, 2);
+                assert.equal(aprilDone.outcome, 'admitted', aprilDone.outcome);
+              });
+            },
+          );
+
+          await t.test(
+            'a step named by bank account needs the currency when two reconciliations are open; a line date must be a date',
+            async () => {
+              await flow(async (client) => {
+                const cad = await ready(client);
+                const usd = await statement(client, {
+                  currency: 'USD',
+                  openingBalance: 0,
+                  closingBalance: 0,
+                  lines: [],
+                });
+                assert.equal(usd.outcome, 'admitted', usd.outcome);
+                const byAccount = await applyIn(
+                  client,
+                  reconciler,
+                  'discard',
+                  a.id,
+                  { bankAccountId: '1000', reason: 'Wrong file' },
+                );
+                assert.match(
+                  byAccount.outcome,
+                  /bank\.reconciliationAmbiguous/u,
+                  `a step by account picked one of two reconciliations: ${byAccount.outcome}`,
+                );
+                const named = await applyIn(
+                  client,
+                  reconciler,
+                  'discard',
+                  a.id,
+                  {
+                    bankAccountId: '1000',
+                    currency: 'USD',
+                    reason: 'Wrong file',
+                  },
+                );
+                assert.equal(named.outcome, 'admitted', named.outcome);
+                const states = await client.query<{
+                  id: string;
+                  state: string;
+                }>(
+                  'SELECT reconciliation_id::text AS id, state FROM platform.bank_reconciliations WHERE reconciliation_id = ANY($1::uuid[]) ORDER BY currency_code',
+                  [[cad.id, usd.result.changes[0].new.reconciliationId]],
+                );
+                assert.deepEqual(
+                  states.rows.map((r) => r.state),
+                  ['open', 'discarded'],
+                );
+                const badDate = await statement(client, {
+                  currency: 'EUR',
+                  closingBalance: 1,
+                  lines: [{ date: '2026-02-30', amount: 1, description: 'x' }],
+                });
+                assert.match(badDate.outcome, /bank\.statementLineInvalid/u);
+              });
+            },
+          );
+
+          await t.test(
+            'a discard needs an open reconciliation and a reason',
+            async () => {
+              await flow(async (client) => {
+                const { id, depositEntry } = await ready(client);
+                const blank = await applyIn(
+                  client,
+                  reconciler,
+                  'discard',
+                  a.id,
+                  {
+                    reconciliationId: id,
+                    reconciliationRevision: 1,
+                    reason: '  ',
+                  },
+                );
+                assert.match(
+                  blank.outcome,
+                  /bank\.reasonRequired/u,
+                  `a reconciliation was discarded without a reason: ${blank.outcome}`,
+                );
+                await match(client, id, 1, [
+                  { statementLine: 1, entryId: depositEntry, lineNumber: 1 },
+                  { statementLine: 2, entryId: fee, lineNumber: 2 },
+                ]);
+                const done = await complete(client, id, 2);
+                assert.equal(done.outcome, 'admitted', done.outcome);
+                const completed = await applyIn(
+                  client,
+                  reconciler,
+                  'discard',
+                  a.id,
+                  {
+                    reconciliationId: id,
+                    reconciliationRevision: 3,
+                    reason: 'Wrong file',
+                  },
+                );
+                assert.match(
+                  completed.outcome,
+                  /bank\.reconciliationNotOpen/u,
+                  `a completed reconciliation was discarded: ${completed.outcome}`,
+                );
+              });
+            },
+          );
+
+          await t.test(
+            'the statement Task takes a pasted multi-line CSV through the company page form',
+            async () => {
+              // Review R1: the owner's browser path. The page renders the CSV
+              // input as a text area (a single-line input drops line breaks);
+              // the form the server rendered is filled and submitted as a
+              // browser would, and the statement starts with both lines.
+              const c = await company();
+              const cookie = 'northstar-demo-actor=manager';
+              const page = `${app.baseUrl}/?${new URLSearchParams({
+                surface: NS + 'surface.legal_entity_detail',
+                record: c.id,
+              }).toString()}`;
+              const visit = async (form?: URLSearchParams) => {
+                const response = await fetch(page, {
+                  redirect: 'manual',
+                  headers: {
+                    cookie,
+                    ...(form && {
+                      'content-type': 'application/x-www-form-urlencoded',
+                    }),
+                  },
+                  ...(form && { method: 'POST', body: form.toString() }),
+                });
+                return { status: response.status, html: await response.text() };
+              };
+              const formWith = (html: string, marker: string) => {
+                const forms = [
+                  ...html.matchAll(/<form\b[^>]*>.*?<\/form>/gsu),
+                ].filter((m) => m[0].includes(marker));
+                assert.equal(
+                  forms.length,
+                  1,
+                  'expected one form with ' + marker,
+                );
+                return forms[0]![0];
+              };
+              const decoded = (v: string) =>
+                v
+                  .replaceAll('&quot;', '"')
+                  .replaceAll('&#39;', "'")
+                  .replaceAll('&lt;', '<')
+                  .replaceAll('&gt;', '>')
+                  .replaceAll('&amp;', '&');
+              const fieldsOf = (form: string) => {
+                const fields = new URLSearchParams();
+                for (const input of form.matchAll(/<input\b[^>]*>/gu)) {
+                  const name = /\bname="([^"]+)"/u.exec(input[0])?.[1];
+                  if (name === undefined) continue;
+                  fields.set(
+                    decoded(name),
+                    decoded(/\bvalue="([^"]*)"/u.exec(input[0])?.[1] ?? ''),
+                  );
+                }
+                return fields;
+              };
+              const action = NS + 'action.bookkeeping_bank_statement';
+              const input = (name: string) =>
+                NS + 'input.bookkeeping_bank_statement_' + name;
+              const opened = await visit();
+              assert.equal(opened.status, 200, 'the company page did not load');
+              const start = formWith(
+                opened.html,
+                `name="compositionAction" value="${action}"`,
+              );
+              const task = await visit(fieldsOf(start));
+              assert.equal(task.status, 200, 'the statement Task did not open');
+              const inputs = formWith(task.html, 'name="taskToken"');
+              assert.match(
+                inputs,
+                new RegExp(
+                  `<textarea name="${input('csv').replaceAll('.', '\\.')}"`,
+                  'u',
+                ),
+                'the statement CSV is not a multi-line input',
+              );
+              const typed = fieldsOf(inputs);
+              for (const [name, value] of Object.entries({
+                bank: '1000',
+                currency: 'CAD',
+                start: '2026-05-01',
+                end: '2026-05-31',
+                opening: '0.00',
+                closing: '9.75',
+                // As a browser sends a text area: CRLF line breaks.
+                csv: 'Date,Amount,Description\r\n2026-05-04,10.00,Deposit\r\n2026-05-20,-0.25,"Fee, May"\r\n',
+              }))
+                typed.set(input(name), value);
+              typed.set('taskStage', 'prepare');
+              const review = await visit(typed);
+              assert.equal(
+                review.status,
+                200,
+                'the Task review did not render',
+              );
+              const confirmForm = formWith(review.html, 'name="preparedId"');
+              const confirm = fieldsOf(confirmForm);
+              confirm.set('taskStage', 'confirm');
+              const confirmed = await visit(confirm);
+              assert.equal(confirmed.status, 200, confirmed.html.slice(0, 400));
+              const stored = await pool.query<{
+                lines: number;
+                closing: string;
+              }>(
+                `SELECT (SELECT count(*)::int FROM platform.bank_statement_lines s WHERE s.reconciliation_id = r.reconciliation_id) AS lines,
+                        r.closing_balance::text AS closing
+                   FROM platform.bank_reconciliations r WHERE r.company_id = $1`,
+                [c.id],
+              );
+              assert.deepEqual(
+                stored.rows,
+                [{ lines: 2, closing: '975' }],
+                'the pasted statement did not start with both lines',
+              );
             },
           );
         } finally {

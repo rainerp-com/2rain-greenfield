@@ -23,8 +23,8 @@ export const BANK_STEPS: readonly BankStep[] = Object.freeze(
 
 /**
  * The page's text arguments made into the ledger's arguments: optional empty
- * inputs dropped, the receipt and match lists and statement line numbers
- * parsed, the statement CSV read (amounts stay decimal text). Returns a
+ * inputs dropped, the receipt, match and outstanding-item lists and
+ * statement line numbers parsed, the statement CSV read (amounts stay decimal text). Returns a
  * refusal reason instead of throwing. Values the ledger resolves (account
  * codes, entry numbers, decimal amounts) pass through unchanged.
  */
@@ -55,6 +55,12 @@ export function bankArgumentsFromPage(
       if (parsed.some((p) => p === null))
         return { refusal: 'bank.receiptsInvalid' };
       out.receipts = parsed;
+    }
+    if (step === 'complete' && typeof out.outstanding === 'string') {
+      const parsed = list(out.outstanding).map(line);
+      if (parsed.some((p) => p === null))
+        return { refusal: 'bank.outstandingInvalid' };
+      out.outstanding = parsed;
     }
     if (step === 'match') {
       if (typeof out.pairs === 'string') {

@@ -1033,6 +1033,74 @@ test(
                 );
               },
             );
+            // BANK-RECONCILIATION-1 (review D1 note): the bank's receipt-void
+            // guard on the document's real issue and void operations, not a
+            // direct writer call. The deposit row stands in for a posted bank
+            // deposit holding the receipt's undeposited-funds line (its own
+            // suite, bank-reconciliation.test.ts, posts real deposits).
+            if (direction === 'receivable')
+              await t.test(
+                'receivable: the real open-item void of a receipt held by a bank deposit is refused until the deposit is voided',
+                async () => {
+                  const cash = await b.draft('receipt', [['5', null]]);
+                  await b.ok(cash.issue('5'));
+                  const held = (
+                    await pool.query<{ entry: string; line: number }>(
+                      `SELECT x.entry_id::text AS entry, l.line_number AS line
+                         FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id, environment_id, entry_id)
+                        WHERE (x.tenant_id, x.environment_id, x.record_id, x.reason_code) = ($1,$2,$3,'openItem.issue')
+                          AND l.role_id = $4 AND l.side = 'D'`,
+                      [...b.scope, cash.recordId, role('undeposited_funds')],
+                    )
+                  ).rows;
+                  assert.equal(
+                    held.length,
+                    1,
+                    'the receipt did not debit undeposited funds',
+                  );
+                  const bank = randomUUID();
+                  const deposit = randomUUID();
+                  await pool.query(
+                    "INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,$4,'1000',$5,true,'Bank')",
+                    [...b.scope, COMPANY, bank, role('cash')],
+                  );
+                  await pool.query(
+                    `INSERT INTO platform.bank_deposits (tenant_id,environment_id,company_id,deposit_id,bank_account_id,currency_code,
+                       total,entry_id,state,invocation_id,principal_id)
+                     VALUES ($1,$2,$3,$4,$5,'CAD',500,$6,'posted',gen_random_uuid(),gen_random_uuid())`,
+                    [...b.scope, COMPANY, deposit, bank, held[0]!.entry],
+                  );
+                  await pool.query(
+                    `INSERT INTO platform.bank_deposit_items (tenant_id,environment_id,company_id,deposit_id,entry_id,line_number,amount)
+                     VALUES ($1,$2,$3,$4,$5,$6,500)`,
+                    [
+                      ...b.scope,
+                      COMPANY,
+                      deposit,
+                      held[0]!.entry,
+                      held[0]!.line,
+                    ],
+                  );
+                  assert.match(
+                    await b.resultOf(cash.withdraw()),
+                    /bank\.receiptDeposited/u,
+                    'the real open-item void of a deposited receipt was admitted',
+                  );
+                  assert.equal(await b.entries(cash.recordId), 1);
+                  await pool.query(
+                    `UPDATE platform.bank_deposits SET state='voided', void_entry_id=entry_id, void_reason='Deposit undone',
+                       void_invocation_id=gen_random_uuid(), void_principal_id=gen_random_uuid(), voided_at=clock_timestamp()
+                     WHERE (tenant_id,environment_id,deposit_id)=($1,$2,$3)`,
+                    [...b.scope, deposit],
+                  );
+                  await pool.query(
+                    'UPDATE platform.bank_deposit_items SET live=false WHERE (tenant_id,environment_id,deposit_id)=($1,$2,$3)',
+                    [...b.scope, deposit],
+                  );
+                  await b.ok(cash.withdraw());
+                  assert.equal(await b.entries(cash.recordId), 2);
+                },
+              );
             await t.test(
               `${direction}: a zero-total item voids and releases its claims`,
               async () => {

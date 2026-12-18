@@ -13,8 +13,13 @@
 -- journal line is matched at most once while the match is live
 -- (bank_matches_entry_once). The reconciliation writes no journal entry: an
 -- unmatched fee or interest line is posted through an existing document and
--- its journal line is then matched. Completion requires every statement line
--- matched and a zero difference; a completed reconciliation refuses every
+-- its journal line is then matched. A fee or interest posted from a statement
+-- line is bound to that line (bank_line_posts): undoing that match writes the
+-- entry's reversing entry, and a reconciliation is not discarded while one is
+-- still bound, so such a line posts at most once (net) whatever is re-imported.
+-- Completion requires every statement line matched and a zero difference
+-- after the outstanding items (journal lines not yet on a statement, listed and
+-- carried to the next reconciliation); a completed reconciliation refuses every
 -- match change until an explicit, separately permissioned, audited reopen.
 --
 -- Every operation is a confirmation-class apply on the books pattern (0074,
@@ -136,6 +141,50 @@ CREATE UNIQUE INDEX bank_matches_entry_once ON platform.bank_reconciliation_matc
 CREATE UNIQUE INDEX bank_matches_statement_once ON platform.bank_reconciliation_matches
   (tenant_id, environment_id, reconciliation_id, statement_line) WHERE live;
 
+-- A fee or interest entry posted from a statement line (bank_apply_line_post),
+-- bound to that line while live. Undoing its match writes the mirror entry and
+-- ends the binding (live false, the reversal kept); a statement line has at
+-- most one live post, and a reconciliation with a live post is not discarded.
+CREATE TABLE platform.bank_line_posts (
+  tenant_id uuid NOT NULL,
+  environment_id uuid NOT NULL,
+  company_id uuid NOT NULL,
+  reconciliation_id uuid NOT NULL,
+  statement_line integer NOT NULL,
+  entry_id uuid NOT NULL,
+  live boolean NOT NULL DEFAULT true,
+  invocation_id uuid NOT NULL,
+  reversal_entry_id uuid,
+  reversal_invocation_id uuid,
+  PRIMARY KEY (tenant_id, environment_id, entry_id),
+  CHECK (live = (reversal_entry_id IS NULL)),
+  CHECK ((reversal_entry_id IS NULL) = (reversal_invocation_id IS NULL)),
+  FOREIGN KEY (tenant_id, environment_id, reconciliation_id, statement_line) REFERENCES platform.bank_statement_lines,
+  FOREIGN KEY (tenant_id, environment_id, company_id, reconciliation_id) REFERENCES platform.bank_reconciliations,
+  FOREIGN KEY (tenant_id, environment_id, entry_id) REFERENCES platform.ledger_entries (tenant_id, environment_id, entry_id),
+  FOREIGN KEY (tenant_id, environment_id, reversal_entry_id) REFERENCES platform.ledger_entries (tenant_id, environment_id, entry_id)
+);
+CREATE UNIQUE INDEX bank_line_posts_once ON platform.bank_line_posts
+  (tenant_id, environment_id, reconciliation_id, statement_line) WHERE live;
+
+-- The outstanding items a completion listed: journal lines on the bank account
+-- not on any statement yet (uncleared cheques, deposits in transit), with the
+-- revision the completion gave the reconciliation. The next reconciliation of
+-- the account and currency carries the ones still unmatched.
+CREATE TABLE platform.bank_outstanding_items (
+  tenant_id uuid NOT NULL,
+  environment_id uuid NOT NULL,
+  company_id uuid NOT NULL,
+  reconciliation_id uuid NOT NULL,
+  completion bigint NOT NULL CHECK (completion >= 1),
+  entry_id uuid NOT NULL,
+  entry_line integer NOT NULL,
+  amount bigint NOT NULL CHECK (amount <> 0),
+  PRIMARY KEY (tenant_id, environment_id, reconciliation_id, completion, entry_id, entry_line),
+  FOREIGN KEY (tenant_id, environment_id, company_id, reconciliation_id) REFERENCES platform.bank_reconciliations,
+  FOREIGN KEY (tenant_id, environment_id, entry_id, entry_line) REFERENCES platform.ledger_lines
+);
+
 -- The audit of every reconciliation step, one row per step, append-only.
 CREATE TABLE platform.bank_reconciliation_events (
   tenant_id uuid NOT NULL,
@@ -154,9 +203,9 @@ CREATE TABLE platform.bank_reconciliation_events (
   FOREIGN KEY (tenant_id, environment_id, company_id, reconciliation_id) REFERENCES platform.bank_reconciliations
 );
 
--- Append-only facts; the two state columns move only forward or by the named
--- operations (a deposit to voided; a match to not live; a reconciliation
--- between open and completed with its revision advanced).
+-- Append-only facts; the state columns move only forward or by the named
+-- operations (a deposit to voided; a match or a line post to not live; a
+-- reconciliation between open and completed with its revision advanced).
 CREATE FUNCTION north_star_internal.bank_rows_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE old_row jsonb; new_row jsonb; moving text[]; BEGIN
@@ -165,12 +214,13 @@ DECLARE old_row jsonb; new_row jsonb; moving text[]; BEGIN
   moving := CASE TG_TABLE_NAME
     WHEN 'bank_deposits' THEN ARRAY['state','void_entry_id','void_reason','void_invocation_id','void_principal_id','voided_at']
     WHEN 'bank_reconciliations' THEN ARRAY['state','revision','completed_at']
+    WHEN 'bank_line_posts' THEN ARRAY['live','reversal_entry_id','reversal_invocation_id']
     ELSE ARRAY['live','unmatch_invocation_id'] END;
   IF (new_row - moving) <> (old_row - moving)
      OR (TG_TABLE_NAME = 'bank_deposits' AND NOT (old_row->>'state' = 'posted' AND new_row->>'state' = 'voided'))
      OR (TG_TABLE_NAME = 'bank_reconciliations'
        AND ((new_row->>'revision')::bigint <> (old_row->>'revision')::bigint + 1 OR old_row->>'state' = 'discarded'))
-     OR (TG_TABLE_NAME IN ('bank_deposit_items','bank_reconciliation_matches')
+     OR (TG_TABLE_NAME IN ('bank_deposit_items','bank_reconciliation_matches','bank_line_posts')
        AND NOT ((old_row->>'live')::boolean AND NOT (new_row->>'live')::boolean)) THEN
     RAISE EXCEPTION 'bank.appendOnly'; END IF;
   RETURN NEW; END $$;
@@ -178,16 +228,17 @@ CREATE FUNCTION north_star_internal.bank_rows_frozen() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   RAISE EXCEPTION 'bank.appendOnly'; END $$;
 DO $guards$ DECLARE name text; BEGIN
-  FOREACH name IN ARRAY ARRAY['bank_deposits','bank_deposit_items','bank_reconciliations','bank_reconciliation_matches'] LOOP
+  FOREACH name IN ARRAY ARRAY['bank_deposits','bank_deposit_items','bank_reconciliations','bank_reconciliation_matches',
+      'bank_line_posts'] LOOP
     EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON platform.%I FOR EACH ROW
       EXECUTE FUNCTION north_star_internal.bank_rows_guard()', name || '_guard', name);
     EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON platform.%I FOR EACH STATEMENT
       EXECUTE FUNCTION north_star_internal.bank_rows_frozen()', name || '_no_truncate', name); END LOOP;
-  FOREACH name IN ARRAY ARRAY['bank_statement_lines','bank_reconciliation_events'] LOOP
+  FOREACH name IN ARRAY ARRAY['bank_statement_lines','bank_reconciliation_events','bank_outstanding_items'] LOOP
     EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.%I FOR EACH STATEMENT
       EXECUTE FUNCTION north_star_internal.bank_rows_frozen()', name || '_append_only', name); END LOOP;
   FOREACH name IN ARRAY ARRAY['bank_deposits','bank_deposit_items','bank_reconciliations','bank_statement_lines',
-      'bank_reconciliation_matches','bank_reconciliation_events'] LOOP
+      'bank_reconciliation_matches','bank_reconciliation_events','bank_line_posts','bank_outstanding_items'] LOOP
     EXECUTE format('REVOKE ALL ON platform.%I FROM PUBLIC, north_star_runtime', name);
     EXECUTE format('ALTER TABLE platform.%I ENABLE ROW LEVEL SECURITY', name);
     EXECUTE format('ALTER TABLE platform.%I FORCE ROW LEVEL SECURITY', name); END LOOP; END $guards$;
@@ -244,6 +295,13 @@ LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
     RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   RETURN (value #>> '{}')::uuid; END $$;
 
+-- A civil date (YYYY-MM-DD) or NULL for anything else, so a statement's dates
+-- are refused by name (review L5) instead of a raw conversion error.
+CREATE FUNCTION north_star_internal.bank_civil_date(civil text) RETURNS date
+LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  RETURN north_star_internal.ledger_civil_date(civil);
+EXCEPTION WHEN OTHERS THEN RETURN NULL; END $$;
+
 CREATE FUNCTION north_star_internal.bank_minor(value jsonb) RETURNS bigint
 LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF jsonb_typeof(value) IS DISTINCT FROM 'number' OR value::text !~ '^-?[0-9]{1,15}$' THEN
@@ -255,8 +313,10 @@ LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
 -- (the number the journal shows), a deposit by its entry number, an amount as a
 -- decimal text in the currency's minor unit (a JSON number stays minor units),
 -- a new deposit or reconciliation ID may be left out (generated), and the
--- reconciliation of a step may be named by its bank account (the open one; for
--- reopen the latest completed one), its revision then read as it stands.
+-- reconciliation of a step may be named by its bank account and, when the
+-- account has reconciliations in more than one currency, its currency (the open
+-- one; for reopen the latest completed one; more than one candidate is refused
+-- by name, never guessed), its revision then read as it stands.
 -- Every canonical value is still checked by the apply that follows.
 CREATE FUNCTION north_star_internal.bank_amount(value jsonb, currency text) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -273,7 +333,7 @@ CREATE FUNCTION north_star_internal.bank_resolve(company uuid, args jsonb, step 
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   uuid_re text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'; key text; found_id uuid;
-  currency text; r platform.bank_reconciliations; BEGIN
+  currency text; r platform.bank_reconciliations; candidates integer; BEGIN
   IF jsonb_typeof(args) IS DISTINCT FROM 'object' THEN RETURN args; END IF;
   -- Accounts by code.
   FOREACH key IN ARRAY ARRAY['bankAccountId', 'accountId'] LOOP
@@ -283,7 +343,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       IF NOT FOUND THEN RAISE EXCEPTION 'bank.accountUnknown: %', args->>key; END IF;
       args := jsonb_set(args, ARRAY[key], to_jsonb(found_id)); END IF; END LOOP;
   -- Journal lines by entry number.
-  FOREACH key IN ARRAY ARRAY['receipts', 'match'] LOOP
+  FOREACH key IN ARRAY ARRAY['receipts', 'match', 'outstanding'] LOOP
     IF jsonb_typeof(args->key) = 'array' THEN
       args := jsonb_set(args, ARRAY[key], (SELECT coalesce(jsonb_agg(CASE WHEN jsonb_typeof(x) = 'object' AND x ? 'entryNumber'
             AND NOT x ? 'entryId' THEN (x - 'entryNumber') || jsonb_build_object('entryId', coalesce((SELECT to_jsonb(v.entry_id)
@@ -317,15 +377,24 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     args := jsonb_set(args, '{expectedTotal}', north_star_internal.bank_amount(args->'expectedTotal', currency)); END IF;
   -- The reconciliation by its bank account.
   IF step IN ('match', 'post', 'complete', 'discard', 'reopen') AND NOT args ? 'reconciliationId' THEN
-    IF jsonb_typeof(args->'bankAccountId') IS DISTINCT FROM 'string' THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+    IF jsonb_typeof(args->'bankAccountId') IS DISTINCT FROM 'string'
+       OR coalesce(jsonb_typeof(args->'currency'), 'string') <> 'string' THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+    -- One open reconciliation exists per account AND currency: an account with
+    -- several currencies in play needs the currency named.
+    SELECT count(DISTINCT x.currency_code) INTO candidates FROM platform.bank_reconciliations x
+      WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company) AND x.bank_account_id::text = args->>'bankAccountId'
+        AND x.state = CASE step WHEN 'reopen' THEN 'completed' ELSE 'open' END
+        AND (args->>'currency' IS NULL OR x.currency_code = btrim(args->>'currency'));
+    IF candidates > 1 THEN RAISE EXCEPTION 'bank.reconciliationAmbiguous'; END IF;
     SELECT * INTO r FROM platform.bank_reconciliations x
       WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company) AND x.bank_account_id::text = args->>'bankAccountId'
         AND x.state = CASE step WHEN 'reopen' THEN 'completed' ELSE 'open' END
+        AND (args->>'currency' IS NULL OR x.currency_code = btrim(args->>'currency'))
       ORDER BY x.period_end DESC LIMIT 1;
     IF NOT FOUND THEN RAISE EXCEPTION 'bank.reconciliationUnavailable'; END IF;
     args := args || jsonb_build_object('reconciliationId', r.reconciliation_id);
     IF NOT args ? 'reconciliationRevision' THEN args := args || jsonb_build_object('reconciliationRevision', r.revision); END IF; END IF;
-  IF step IN ('match', 'post', 'complete', 'discard', 'reopen') THEN args := args - 'bankAccountId'; END IF;
+  IF step IN ('match', 'post', 'complete', 'discard', 'reopen') THEN args := args - 'bankAccountId' - 'currency'; END IF;
   RETURN args; END $$;
 
 -- The active bank (cash-role) account of the company, read FOR SHARE.
@@ -557,14 +626,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
        OR jsonb_typeof(l->'description') IS DISTINCT FROM 'string' OR char_length(l->>'description') > 500) THEN
     RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   currency := args->>'currency';
-  first := north_star_internal.ledger_civil_date(args->>'periodStart');
-  last := north_star_internal.ledger_civil_date(args->>'periodEnd');
+  first := north_star_internal.bank_civil_date(args->>'periodStart');
+  last := north_star_internal.bank_civil_date(args->>'periodEnd');
   opening := north_star_internal.bank_minor(args->'openingBalance');
   closing := north_star_internal.bank_minor(args->'closingBalance');
   IF first IS NULL OR last IS NULL OR last < first THEN RAISE EXCEPTION 'bank.periodInvalid'; END IF;
   IF EXISTS (SELECT FROM jsonb_array_elements(lines) l
       WHERE north_star_internal.bank_minor(l->'amount') = 0
-        OR north_star_internal.ledger_civil_date(l->>'date') NOT BETWEEN first AND last) THEN
+        OR north_star_internal.bank_civil_date(l->>'date') IS NULL
+        OR north_star_internal.bank_civil_date(l->>'date') NOT BETWEEN first AND last) THEN
     RAISE EXCEPTION 'bank.statementLineInvalid'; END IF;
   IF closing - opening <> (SELECT coalesce(sum((l->>'amount')::bigint), 0) FROM jsonb_array_elements(lines) l) THEN
     RAISE EXCEPTION 'bank.statementDoesNotAddUp: %',
@@ -613,21 +683,58 @@ DECLARE r platform.bank_reconciliations; BEGIN
   IF r.revision <> (args->>'reconciliationRevision')::bigint THEN RAISE EXCEPTION 'bank.reconciliationChanged'; END IF;
   RETURN r; END $$;
 
+-- A journal entry that a later entry has netted to zero on the bank account
+-- (a voided deposit and its void; a reversed statement-line post and its
+-- reversal): never matched, never an outstanding item.
+CREATE FUNCTION north_star_internal.bank_entry_netted(company uuid, entry uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.bank_deposits d
+      WHERE (d.tenant_id, d.environment_id, d.company_id) = (north_star_internal.trusted_tenant_id(),
+        north_star_internal.trusted_environment_id(), $1) AND d.state = 'voided' AND $2 IN (d.entry_id, d.void_entry_id))
+    OR EXISTS (SELECT FROM platform.bank_line_posts p
+      WHERE (p.tenant_id, p.environment_id, p.company_id) = (north_star_internal.trusted_tenant_id(),
+        north_star_internal.trusted_environment_id(), $1) AND NOT p.live AND $2 IN (p.entry_id, p.reversal_entry_id))
+$$;
+
+-- Undo the binding of a fee or interest entry posted from a statement line:
+-- the exact mirror of the entry through the one writer, dated as the entry
+-- (so refused by the writer when that day is in closed books), reason
+-- bank.postReversal; the binding is kept as history with its reversal.
+CREATE FUNCTION north_star_internal.bank_reverse_post(released uuid, company uuid, posted uuid, invocation uuid)
+RETURNS uuid LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  legs jsonb; day date; currency text; reversal uuid; BEGIN
+  SELECT x.accounting_date, x.currency_code INTO day, currency FROM platform.ledger_entries x
+    WHERE (x.tenant_id, x.environment_id, x.company_id, x.entry_id) = (t, e, company, posted);
+  SELECT jsonb_agg(jsonb_build_object('accountId', l.account_id, 'side', CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END,
+      'amount', l.amount) ORDER BY l.line_number) INTO legs
+    FROM platform.ledger_lines l WHERE (l.tenant_id, l.environment_id, l.entry_id) = (t, e, posted);
+  reversal := north_star_internal.ledger_write_entry(released, company, 'manual',
+    jsonb_build_object('civil', to_char(day, 'YYYY-MM-DD')), currency, legs,
+    jsonb_build_object('operationReceiptId', invocation, 'entryOrdinal', 1, 'reasonCode', 'bank.postReversal'), NULL);
+  UPDATE platform.bank_line_posts p SET live = false, reversal_entry_id = reversal, reversal_invocation_id = invocation
+    WHERE (p.tenant_id, p.environment_id, p.entry_id) = (t, e, posted) AND p.live;
+  RETURN reversal; END $$;
+
 -- Confirm matches and undo matches on an open reconciliation. Arguments:
 -- reconciliationId, reconciliationRevision, match [{statementLine, entryId,
 -- lineNumber}] and unmatch [statementLine] (unmatch first; together 1-500).
 -- A journal line matches when it is on the reconciliation's account, company
 -- and currency, dated on or before the period end, its signed amount (debit +,
--- credit -) equals the statement line's, and it is not matched elsewhere.
+-- credit -) equals the statement line's, it is not matched elsewhere and not
+-- netted. Undoing the match of a line whose fee or interest was posted from it
+-- writes that entry's reversing entry (one such line per step: the writer
+-- writes one entry per transaction).
 CREATE FUNCTION platform.bank_apply_match(grant_key uuid, released uuid, expected_fence bigint,
   operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   args jsonb := input->'arguments'; head record; r platform.bank_reconciliations; m jsonb; s platform.bank_statement_lines;
-  l record; matched integer := 0; unmatched integer := 0; n integer; deposit_state text; BEGIN
+  l record; matched integer := 0; unmatched integer := 0; n integer; deposit_state text; released_entry uuid;
+  reversal uuid; BEGIN
   SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_match',
     'northstar.ledger:permission.bank_reconcile', released, expected_fence, operation, request_key, channel,
-    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','match','unmatch','bankAccountId']);
+    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','match','unmatch','bankAccountId','currency']);
   args := north_star_internal.bank_resolve(head.company, input->'arguments', 'match');
   IF jsonb_typeof(coalesce(args->'match', '[]')) <> 'array' OR jsonb_typeof(coalesce(args->'unmatch', '[]')) <> 'array'
      OR jsonb_array_length(coalesce(args->'match', '[]')) + jsonb_array_length(coalesce(args->'unmatch', '[]'))
@@ -644,8 +751,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF r.state <> 'open' THEN RAISE EXCEPTION 'bank.reconciliationLocked'; END IF;
   FOR n IN SELECT x::text::integer FROM jsonb_array_elements(coalesce(args->'unmatch', '[]')) x LOOP
     UPDATE platform.bank_reconciliation_matches x SET live = false, unmatch_invocation_id = head.invocation
-      WHERE (x.tenant_id, x.environment_id, x.reconciliation_id, x.statement_line) = (t, e, r.reconciliation_id, n) AND x.live;
+      WHERE (x.tenant_id, x.environment_id, x.reconciliation_id, x.statement_line) = (t, e, r.reconciliation_id, n) AND x.live
+      RETURNING x.entry_id INTO released_entry;
     IF NOT FOUND THEN RAISE EXCEPTION 'bank.notMatched: %', n; END IF;
+    -- The line's posted fee or interest is reversed, never left behind (M1).
+    IF EXISTS (SELECT FROM platform.bank_line_posts p
+        WHERE (p.tenant_id, p.environment_id, p.reconciliation_id, p.statement_line, p.entry_id)
+          = (t, e, r.reconciliation_id, n, released_entry) AND p.live) THEN
+      IF reversal IS NOT NULL THEN RAISE EXCEPTION 'bank.onePostedLinePerStep'; END IF;
+      reversal := north_star_internal.bank_reverse_post(released, r.company_id, released_entry, head.invocation); END IF;
     unmatched := unmatched + 1; END LOOP;
   FOR m IN SELECT x FROM jsonb_array_elements(coalesce(args->'match', '[]')) x LOOP
     SELECT * INTO s FROM platform.bank_statement_lines x
@@ -665,6 +779,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, r.company_id)
         AND (x.entry_id = (m->>'entryId')::uuid OR x.void_entry_id = (m->>'entryId')::uuid) FOR SHARE;
     IF deposit_state = 'voided' THEN RAISE EXCEPTION 'bank.depositVoided'; END IF;
+    -- A reversed statement-line post and its reversal net to zero.
+    IF EXISTS (SELECT FROM platform.bank_line_posts p
+        WHERE (p.tenant_id, p.environment_id, p.company_id) = (t, e, r.company_id) AND NOT p.live
+          AND (m->>'entryId')::uuid IN (p.entry_id, p.reversal_entry_id)) THEN
+      RAISE EXCEPTION 'bank.entryReversed'; END IF;
     IF l.currency_code <> r.currency_code THEN RAISE EXCEPTION 'bank.currencyMismatch'; END IF;
     IF l.accounting_date > r.period_end THEN RAISE EXCEPTION 'bank.entryAfterPeriod'; END IF;
     IF l.signed <> s.amount THEN RAISE EXCEPTION 'bank.amountMismatch: statement %, journal %', s.amount, l.signed; END IF;
@@ -683,20 +802,75 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   UPDATE platform.bank_reconciliations x SET revision = x.revision + 1
     WHERE (x.tenant_id, x.environment_id, x.reconciliation_id) = (t, e, r.reconciliation_id);
   PERFORM north_star_internal.bank_event(r.company_id, r.reconciliation_id, 'match', NULL,
-    jsonb_build_object('match', coalesce(args->'match', '[]'), 'unmatch', coalesce(args->'unmatch', '[]')), head.invocation);
+    jsonb_build_object('match', coalesce(args->'match', '[]'), 'unmatch', coalesce(args->'unmatch', '[]'))
+      || CASE WHEN reversal IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('reversalEntryId', reversal) END, head.invocation);
   RETURN north_star_internal.bank_textual(jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
     'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact',
       'reconciliation', 'old', jsonb_build_object('revision', r.revision), 'new', jsonb_build_object(
-        'revision', r.revision + 1, 'matched', matched, 'unmatched', unmatched))))); END $$;
+        'revision', r.revision + 1, 'matched', matched, 'unmatched', unmatched)
+        || CASE WHEN reversal IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('reversalEntryId', reversal) END)))); END $$;
 
--- The figures of a reconciliation. cleared: the sum of its live matched journal
--- lines (signed, debit +). book: the balance of the bank account in the
--- reconciliation's currency in the books at the statement date (every journal
--- line on it dated on or before the period end). difference = closing - book:
--- zero means the bank's closing balance agrees with the books (ruling 4).
--- outstanding = book - opening - cleared: the books' movement not yet on a
--- statement (uncleared cheques and deposits), shown, not required to be zero.
-CREATE FUNCTION north_star_internal.bank_figures(r platform.bank_reconciliations) RETURNS jsonb
+-- The journal lines of a reconciliation's account and currency that are not on
+-- any statement: dated on or before the period end, not live-matched anywhere,
+-- not netted. `listed` marks the ones a completion lists by default as its
+-- outstanding items (ruling 2): after a completed reconciliation of the account
+-- and currency, the lines dated after its period end and the outstanding
+-- items it carried; for the first one, the lines dated inside its period.
+-- Older lines (part of the bank's typed opening balance, or cleared before)
+-- are listed only when the person names them.
+CREATE FUNCTION north_star_internal.bank_open_lines(r platform.bank_reconciliations)
+RETURNS TABLE (entry_id uuid, line_number integer, amount bigint, entry_number bigint, accounting_date date, listed boolean)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT j.entry_id, j.line_number, CASE j.side WHEN 'D' THEN j.amount ELSE -j.amount END, x.entry_number, x.accounting_date,
+      CASE WHEN prior.reconciliation_id IS NULL THEN x.accounting_date >= r.period_start
+        ELSE x.accounting_date > prior.period_end OR EXISTS (SELECT FROM platform.bank_outstanding_items c
+          WHERE (c.tenant_id, c.environment_id, c.reconciliation_id, c.completion, c.entry_id, c.entry_line)
+            = (prior.tenant_id, prior.environment_id, prior.reconciliation_id, prior.revision, j.entry_id, j.line_number)) END
+    FROM platform.ledger_lines j JOIN platform.ledger_entries x USING (tenant_id, environment_id, entry_id)
+    LEFT JOIN LATERAL (SELECT p.* FROM platform.bank_reconciliations p
+        WHERE (p.tenant_id, p.environment_id, p.company_id, p.bank_account_id, p.currency_code)
+          = (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id, r.currency_code)
+          AND p.state = 'completed' AND p.period_end < r.period_start
+        ORDER BY p.period_end DESC LIMIT 1) prior ON true
+    WHERE (j.tenant_id, j.environment_id, j.company_id, j.account_id, j.currency_code)
+        = (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id, r.currency_code)
+      AND x.accounting_date <= r.period_end
+      AND NOT EXISTS (SELECT FROM platform.bank_reconciliation_matches m
+        WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id, m.entry_line)
+          = (j.tenant_id, j.environment_id, j.company_id, j.entry_id, j.line_number) AND m.live)
+      AND NOT north_star_internal.bank_entry_netted(r.company_id, j.entry_id)
+$$;
+
+-- The outstanding items of a reconciliation: the listed open lines plus the
+-- older open lines the person names in `extra` ([{entryId, lineNumber}]); a
+-- named line that is not an older open line of this account is refused.
+CREATE FUNCTION north_star_internal.bank_outstanding(r platform.bank_reconciliations, extra jsonb) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE refused text; BEGIN
+  SELECT coalesce((SELECT v.entry_number::text FROM platform.ledger_entries v
+      WHERE (v.tenant_id, v.environment_id, v.company_id, v.entry_id::text) = (r.tenant_id, r.environment_id, r.company_id, x->>'entryId')),
+      x->>'entryId') || ':' || (x->>'lineNumber') INTO refused
+    FROM jsonb_array_elements(extra) x
+    WHERE NOT EXISTS (SELECT FROM north_star_internal.bank_open_lines(r) o
+      WHERE NOT o.listed AND o.entry_id::text = x->>'entryId' AND o.line_number::text = x->>'lineNumber')
+    LIMIT 1;
+  IF refused IS NOT NULL THEN RAISE EXCEPTION 'bank.outstandingRefused: %', refused; END IF;
+  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('entryId', o.entry_id, 'lineNumber', o.line_number,
+        'entryNumber', o.entry_number, 'date', to_char(o.accounting_date, 'YYYY-MM-DD'), 'amount', o.amount)
+      ORDER BY o.accounting_date, o.entry_number, o.line_number), '[]')
+    FROM north_star_internal.bank_open_lines(r) o
+    WHERE o.listed OR EXISTS (SELECT FROM jsonb_array_elements(extra) x
+      WHERE o.entry_id::text = x->>'entryId' AND o.line_number::text = x->>'lineNumber')); END $$;
+
+-- The figures of a reconciliation with its outstanding `items`. cleared: the
+-- sum of its live matched journal lines (signed, debit +). book: the balance
+-- of the bank account in the reconciliation's currency in the books at the
+-- statement date (every journal line on it dated on or before the period
+-- end). outstanding: the sum of the items. difference = opening + cleared +
+-- outstanding - book: zero means the statement balance plus the outstanding
+-- items equals the books (ruling 2; with every statement line matched,
+-- opening + cleared is the closing balance, the statement having added up).
+CREATE FUNCTION north_star_internal.bank_figures(r platform.bank_reconciliations, items jsonb) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH cleared AS (SELECT coalesce(sum(CASE j.side WHEN 'D' THEN j.amount ELSE -j.amount END), 0) AS amount
       FROM platform.bank_reconciliation_matches m
@@ -708,11 +882,13 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       FROM platform.ledger_lines j JOIN platform.ledger_entries x USING (tenant_id, environment_id, entry_id)
       WHERE (j.tenant_id, j.environment_id, j.company_id, j.account_id, j.currency_code)
           = (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id, r.currency_code)
-        AND x.accounting_date <= r.period_end)
+        AND x.accounting_date <= r.period_end),
+    outstanding AS (SELECT coalesce(sum((i->>'amount')::bigint), 0) AS amount, count(*) AS n
+      FROM jsonb_array_elements(items) i)
   SELECT jsonb_build_object('opening', r.opening_balance, 'closing', r.closing_balance,
     'cleared', cleared.amount, 'book', book.amount,
-    'difference', r.closing_balance - book.amount,
-    'outstanding', book.amount - r.opening_balance - cleared.amount,
+    'outstanding', outstanding.amount, 'outstandingItems', outstanding.n,
+    'difference', r.opening_balance + cleared.amount + outstanding.amount - book.amount,
     'statementTotal', (SELECT coalesce(sum(s.amount), 0) FROM platform.bank_statement_lines s
       WHERE (s.tenant_id, s.environment_id, s.reconciliation_id) = (r.tenant_id, r.environment_id, r.reconciliation_id)),
     'unmatchedLines', (SELECT count(*) FROM platform.bank_statement_lines s
@@ -720,37 +896,57 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
         AND NOT EXISTS (SELECT FROM platform.bank_reconciliation_matches m
           WHERE (m.tenant_id, m.environment_id, m.reconciliation_id, m.statement_line)
             = (s.tenant_id, s.environment_id, s.reconciliation_id, s.line_number) AND m.live)))
-  FROM cleared, book
+  FROM cleared, book, outstanding
 $$;
 
--- Complete: every statement line matched and a zero difference between the
--- statement's closing balance and the books' bank balance at the statement
--- date. The matches are then locked until an explicit reopen. The bank
--- account's rows are read FOR SHARE so no journal line lands on it meanwhile.
+-- Complete: every statement line matched and a zero difference: the
+-- statement balance plus the outstanding items (the listed ones and the older
+-- ones named in `outstanding`, [{entryId, lineNumber}], at most 500) equals the
+-- books' bank balance at the statement date. The items are stored with the
+-- completion and carried to the next reconciliation; the matches are locked
+-- until an explicit reopen. The bank account row is read FOR SHARE, which keeps
+-- it active but does NOT stop a journal line dated in the period from being
+-- written during or after completion (the writer takes accounts FOR SHARE
+-- too); nothing re-checks such a line yet (follow-up BANK-CLOSE-CHECK).
 CREATE FUNCTION platform.bank_apply_complete(grant_key uuid, released uuid, expected_fence bigint,
   operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  args jsonb; head record; r platform.bank_reconciliations; figures jsonb; BEGIN
+  args jsonb; head record; r platform.bank_reconciliations; figures jsonb; extra jsonb; items jsonb; BEGIN
   SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_complete',
     'northstar.ledger:permission.bank_reconcile', released, expected_fence, operation, request_key, channel,
-    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','bankAccountId']);
+    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','bankAccountId','currency','outstanding']);
   args := north_star_internal.bank_resolve(head.company, input->'arguments', 'complete');
+  extra := coalesce(args->'outstanding', '[]');
+  IF jsonb_typeof(extra) <> 'array' OR jsonb_array_length(extra) > 500
+     OR EXISTS (SELECT FROM jsonb_array_elements(extra) x WHERE jsonb_typeof(x) IS DISTINCT FROM 'object'
+       OR x - 'entryId' - 'lineNumber' <> '{}' OR jsonb_typeof(x->'lineNumber') IS DISTINCT FROM 'number'
+       OR (x->>'lineNumber') !~ '^[1-9][0-9]{0,8}$'
+       OR coalesce(x->>'entryId', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+     OR (SELECT count(DISTINCT (x->>'entryId', x->>'lineNumber')) FROM jsonb_array_elements(extra) x)
+        <> jsonb_array_length(extra) THEN
+    RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   r := north_star_internal.bank_open_reconciliation(head.company, args);
   IF r.state <> 'open' THEN RAISE EXCEPTION 'bank.reconciliationLocked'; END IF;
   PERFORM north_star_internal.bank_account(head.company, r.bank_account_id);
-  figures := north_star_internal.bank_figures(r);
+  items := north_star_internal.bank_outstanding(r, extra);
+  figures := north_star_internal.bank_figures(r, items);
   IF (figures->>'unmatchedLines')::bigint > 0 THEN
     RAISE EXCEPTION 'bank.statementLinesUnmatched: %', figures->>'unmatchedLines'; END IF;
   IF (figures->>'difference')::bigint <> 0 THEN
     RAISE EXCEPTION 'bank.differenceNotZero: %', figures->>'difference'; END IF;
   UPDATE platform.bank_reconciliations x SET state = 'completed', completed_at = clock_timestamp(), revision = x.revision + 1
     WHERE (x.tenant_id, x.environment_id, x.reconciliation_id) = (t, e, r.reconciliation_id);
+  INSERT INTO platform.bank_outstanding_items (tenant_id, environment_id, company_id, reconciliation_id, completion,
+      entry_id, entry_line, amount)
+    SELECT t, e, r.company_id, r.reconciliation_id, r.revision + 1, (i->>'entryId')::uuid, (i->>'lineNumber')::integer,
+      (i->>'amount')::bigint FROM jsonb_array_elements(items) i;
   PERFORM north_star_internal.bank_event(r.company_id, r.reconciliation_id, 'complete', NULL, figures, head.invocation);
   RETURN north_star_internal.bank_textual(jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
     'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact',
       'reconciliation', 'old', jsonb_build_object('state', 'open', 'revision', r.revision),
-      'new', jsonb_build_object('state', 'completed', 'revision', r.revision + 1))))); END $$;
+      'new', jsonb_build_object('state', 'completed', 'revision', r.revision + 1,
+        'outstandingItems', jsonb_array_length(items)))))); END $$;
 
 -- Reopen (un-reconcile) the latest completed reconciliation of its account and
 -- currency, with a typed reason, under its own permission.
@@ -761,7 +957,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   args jsonb := input->'arguments'; head record; r platform.bank_reconciliations; reason text; BEGIN
   SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_reopen',
     'northstar.ledger:permission.bank_unreconcile', released, expected_fence, operation, request_key, channel,
-    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','reason','bankAccountId']);
+    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','reason','bankAccountId','currency']);
   args := north_star_internal.bank_resolve(head.company, input->'arguments', 'reopen');
   IF coalesce(jsonb_typeof(args->'reason'), 'null') NOT IN ('null', 'string')
      OR char_length(coalesce(args->>'reason', '')) > 500 THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
@@ -785,7 +981,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 
 -- Post a bank fee or interest from an unmatched statement line, through the one
 -- writer, and match it to that line in the same step (owner-visible: a journal
--- entry with reason bank.fee or bank.interest, and a 'post' event row).
+-- entry with reason bank.fee or bank.interest, and a 'post' event row). The
+-- entry is bound to the line (bank_line_posts): undoing the match reverses it,
+-- and the reconciliation is not discarded while it is bound, so the line posts
+-- at most once (net) even when the statement is discarded and imported again.
 -- Arguments: reconciliationId, reconciliationRevision, statementLine,
 -- accountId. Money out (a negative line) is a fee: Dr the chosen bank-fees or
 -- other-expense account, Cr the bank. Money in is interest: Dr the bank, Cr
@@ -799,7 +998,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   counter uuid; counter_role text; entry uuid; reason text; bank_line integer; BEGIN
   SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_line_post',
     'northstar.ledger:permission.bank_reconcile', released, expected_fence, operation, request_key, channel,
-    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','statementLine','accountId','bankAccountId']);
+    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','statementLine','accountId','bankAccountId',
+      'currency']);
   args := north_star_internal.bank_resolve(head.company, input->'arguments', 'post');
   IF jsonb_typeof(args->'statementLine') IS DISTINCT FROM 'number' OR (args->>'statementLine') !~ '^[1-9][0-9]{0,8}$' THEN
     RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
@@ -836,6 +1036,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   INSERT INTO platform.bank_reconciliation_matches (tenant_id, environment_id, company_id, reconciliation_id,
       statement_line, entry_id, entry_line, invocation_id)
     VALUES (t, e, r.company_id, r.reconciliation_id, s.line_number, entry, bank_line, head.invocation);
+  INSERT INTO platform.bank_line_posts (tenant_id, environment_id, company_id, reconciliation_id, statement_line,
+      entry_id, invocation_id)
+    VALUES (t, e, r.company_id, r.reconciliation_id, s.line_number, entry, head.invocation);
   UPDATE platform.bank_reconciliations x SET revision = x.revision + 1
     WHERE (x.tenant_id, x.environment_id, x.reconciliation_id) = (t, e, r.reconciliation_id);
   PERFORM north_star_internal.bank_event(r.company_id, r.reconciliation_id, 'post', NULL,
@@ -849,7 +1052,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 -- Discard an unfinished (open) reconciliation, with a typed reason: its matches
 -- are released, its statement and events stay as history, and the account's
 -- one open slot is free for a corrected statement (ruling 7). Never a
--- completed one (that is reopen, then discard).
+-- completed one (that is reopen, then discard). Refused while a fee or interest
+-- posted from one of its lines is still bound (bank.postedLinesBound: lines):
+-- undo each such match first, which writes its reversing entry, so no posted
+-- entry outlives its statement line (M1).
 CREATE FUNCTION platform.bank_apply_discard(grant_key uuid, released uuid, expected_fence bigint,
   operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -857,7 +1063,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   args jsonb := input->'arguments'; head record; r platform.bank_reconciliations; reason text; released_matches integer; BEGIN
   SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_discard',
     'northstar.ledger:permission.bank_reconcile', released, expected_fence, operation, request_key, channel,
-    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','reason','bankAccountId']);
+    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','reason','bankAccountId','currency']);
   args := north_star_internal.bank_resolve(head.company, input->'arguments', 'discard');
   IF coalesce(jsonb_typeof(args->'reason'), 'null') NOT IN ('null', 'string')
      OR char_length(coalesce(args->>'reason', '')) > 500 THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
@@ -865,10 +1071,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF reason IS NULL THEN RAISE EXCEPTION 'bank.reasonRequired'; END IF;
   r := north_star_internal.bank_open_reconciliation(head.company, args);
   IF r.state <> 'open' THEN RAISE EXCEPTION 'bank.reconciliationNotOpen'; END IF;
+  IF EXISTS (SELECT FROM platform.bank_line_posts p
+      WHERE (p.tenant_id, p.environment_id, p.reconciliation_id) = (t, e, r.reconciliation_id) AND p.live) THEN
+    RAISE EXCEPTION 'bank.postedLinesBound: %', (SELECT string_agg(p.statement_line::text, ', ' ORDER BY p.statement_line)
+      FROM platform.bank_line_posts p
+      WHERE (p.tenant_id, p.environment_id, p.reconciliation_id) = (t, e, r.reconciliation_id) AND p.live); END IF;
   UPDATE platform.bank_reconciliation_matches x SET live = false, unmatch_invocation_id = head.invocation
     WHERE (x.tenant_id, x.environment_id, x.reconciliation_id) = (t, e, r.reconciliation_id) AND x.live;
   GET DIAGNOSTICS released_matches = ROW_COUNT;
-  UPDATE platform.bank_reconciliations x SET state = 'discarded', revision = x.revision + 1
+  UPDATE platform.bank_reconciliations x SET state = 'discarded', completed_at = NULL, revision = x.revision + 1
     WHERE (x.tenant_id, x.environment_id, x.reconciliation_id) = (t, e, r.reconciliation_id);
   PERFORM north_star_internal.bank_event(r.company_id, r.reconciliation_id, 'discard', reason,
     jsonb_build_object('releasedMatches', released_matches), head.invocation);
@@ -949,7 +1160,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN jsonb_build_object('reconciliationId', r.reconciliation_id, 'state', r.state, 'revision', r.revision,
     'bankAccountId', r.bank_account_id, 'currency', r.currency_code,
     'periodStart', to_char(r.period_start, 'YYYY-MM-DD'), 'periodEnd', to_char(r.period_end, 'YYYY-MM-DD'),
-    'figures', north_star_internal.bank_figures(r),
+    'figures', north_star_internal.bank_figures(r, CASE WHEN r.state = 'completed' THEN (SELECT coalesce(jsonb_agg(
+        jsonb_build_object('amount', c.amount)), '[]') FROM platform.bank_outstanding_items c
+        WHERE (c.tenant_id, c.environment_id, c.reconciliation_id, c.completion) = (t, e, r.reconciliation_id, r.revision))
+      ELSE north_star_internal.bank_outstanding(r, '[]') END),
+    'outstandingItems', CASE WHEN r.state = 'open' THEN north_star_internal.bank_outstanding(r, '[]') END,
     'lines', (SELECT coalesce(jsonb_agg(jsonb_build_object('line', s.line_number,
         'date', to_char(s.statement_date, 'YYYY-MM-DD'), 'amount', s.amount, 'description', s.description,
         'match', (SELECT jsonb_build_object('entryId', m.entry_id, 'lineNumber', m.entry_line)
@@ -982,13 +1197,18 @@ DO $access$ DECLARE routine text; BEGIN
       'north_star_internal.bank_apply_head(uuid,text,text,uuid,bigint,text,uuid,text,text,jsonb,text[])',
       'north_star_internal.bank_uuid(jsonb)',
       'north_star_internal.bank_minor(jsonb)',
+      'north_star_internal.bank_civil_date(text)',
       'north_star_internal.bank_textual(jsonb)',
       'north_star_internal.bank_amount(jsonb,text)',
       'north_star_internal.bank_resolve(uuid,jsonb,text)',
       'north_star_internal.bank_account(uuid,uuid)',
       'north_star_internal.bank_event(uuid,uuid,text,text,jsonb,uuid)',
       'north_star_internal.bank_open_reconciliation(uuid,jsonb)',
-      'north_star_internal.bank_figures(platform.bank_reconciliations)',
+      'north_star_internal.bank_figures(platform.bank_reconciliations,jsonb)',
+      'north_star_internal.bank_entry_netted(uuid,uuid)',
+      'north_star_internal.bank_reverse_post(uuid,uuid,uuid,uuid)',
+      'north_star_internal.bank_open_lines(platform.bank_reconciliations)',
+      'north_star_internal.bank_outstanding(platform.bank_reconciliations,jsonb)',
       'north_star_internal.bank_may_read(uuid,uuid,bigint,text)',
       'platform.bank_apply_deposit(uuid,uuid,bigint,text,uuid,text,text,jsonb)',
       'platform.bank_apply_deposit_void(uuid,uuid,bigint,text,uuid,text,text,jsonb)',

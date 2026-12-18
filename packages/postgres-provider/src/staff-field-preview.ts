@@ -277,20 +277,11 @@ export function staffFieldPreview(
       // Complete the joined SQL read before invoking the query gateway.
       // It joins this same page snapshot separately for each live grant.
       // A new type is environment-wide; a company-only grant is insufficient.
-      const referenceChoices: StaffLineReference[] = [];
-      for (const choice of staffLineReferenceTargets(authored)) {
-        let eligible = true;
-        for (const id of choice.queries) {
-          if (
-            (await queries.previewEligibility(view, id, null)) !== 'eligible'
-          ) {
-            eligible = false;
-            break;
-          }
-        }
-        if (eligible)
-          referenceChoices.push({ target: choice.target, label: choice.label });
-      }
+      const referenceChoices = await readableLineReferences(
+        queries,
+        view,
+        authored,
+      );
       const receiptChoices = staffSettlementTargets(
         definition,
         referenceChoices,
@@ -768,6 +759,32 @@ export async function staffRefundPreview(
   >;
   const readable = await readableRefundReferences(queries, view, authored);
   return customerCreditRefundPreview(authored, readable, request);
+}
+
+/**
+ * The record types a staff author may link a line or a settlement to: every
+ * reference target of the authored release whose read queries the author is
+ * eligible for. The Customize form's receipt, settlement and line-reference
+ * choices read this list; BANK-RECONCILIATION-1: the AI drafter's customer
+ * receipt selection (DraftingOptions.receiptReadable) reads the same list.
+ */
+export async function readableLineReferences(
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  view: RequestRuntimeView,
+  authored: unknown,
+) {
+  const readable: StaffLineReference[] = [];
+  for (const choice of staffLineReferenceTargets(authored)) {
+    let eligible = true;
+    for (const id of choice.queries) {
+      if ((await queries.previewEligibility(view, id, null)) !== 'eligible') {
+        eligible = false;
+        break;
+      }
+    }
+    if (eligible) readable.push({ target: choice.target, label: choice.label });
+  }
+  return readable;
 }
 
 export async function readableRefundReferences(
