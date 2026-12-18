@@ -26,11 +26,24 @@ import { migrationsDirectory } from '../helpers/customization-fixture.js';
 import {
   line,
   note,
+  NOTE,
   NOTE_ACCOUNT,
   NOTE_LINES_PARENT,
 } from '../helpers/open-item-fixture.js';
 import { postedFormulasApplication } from '../helpers/posted-amounts-fixture.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
+import { escapeIdentifier } from 'pg';
+
+interface StoragePlan {
+  readonly entities: readonly {
+    readonly entityId: string;
+    readonly physicalTableName: string;
+    readonly columns: readonly {
+      readonly canonicalFieldId: string;
+      readonly physicalName: string;
+    }[];
+  }[];
+}
 
 const canonical = (value: unknown) =>
   typeof value === 'string'
@@ -43,7 +56,7 @@ test(
   async (t) => {
     await withEphemeralPostgres(
       'universal-calculations-2-posted',
-      async ({ connection }) => {
+      async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
         const tenantSlug = 'uc2-posted';
         const runtime = await createComposedApplicationRuntime({
@@ -210,6 +223,105 @@ test(
                   line('double_units')
                 ],
                 '6',
+              );
+            },
+          );
+
+          await t.test(
+            'a line write racing an issue waits for it under the header lock, then is refused',
+            async () => {
+              const draft = await world.invoke('custom_fee_note_create', {
+                recordId: randomUUID(),
+                legalEntityId: COMPANY,
+                values: {
+                  [note('name')]: 'Race',
+                  [note('currency')]: 'CAD',
+                },
+                relations: { [NOTE_ACCOUNT]: account.readBack!.recordId },
+              });
+              assert.equal(draft.outcome, 'succeeded', JSON.stringify(draft));
+              const raceNote = draft.readBack!.recordId;
+              const raceLine = await world.invoke(
+                'custom_fee_note_lines_create',
+                {
+                  recordId: randomUUID(),
+                  legalEntityId: COMPANY,
+                  values: {
+                    [line('line_number')]: '1',
+                    [line('item')]: 'Service',
+                    [line('amount')]: '10',
+                    [line('units')]: '1',
+                  },
+                  relations: { [NOTE_LINES_PARENT]: raceNote },
+                },
+              );
+              assert.equal(
+                raceLine.outcome,
+                'succeeded',
+                JSON.stringify(raceLine),
+              );
+              const lineId2 = raceLine.readBack!.recordId;
+              const revision = (await stored('custom_fee_note_lines', lineId2))
+                .revision;
+              // The issue's commit, as the core makes it: the document row is
+              // moved out of draft inside a transaction that holds its lock.
+              const plan = (
+                await pool.query<{ plan: StoragePlan }>(
+                  `SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS plan
+                     FROM platform.active_release_pointers p
+                     JOIN platform.tenants tn ON tn.id = p.tenant_id
+                     JOIN platform.tenant_release_projection_links projection USING (tenant_id, environment_id, release_id)
+                     JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
+                     JOIN platform.release_artifact_blobs blob ON blob.content_hash = chunk.chunk_hash
+                       AND blob.artifact_kind = 'projectionChunk'
+                    WHERE tn.slug = $1
+                      AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'`,
+                  [tenantSlug],
+                )
+              ).rows[0]!.plan;
+              const entity = plan.entities.find(
+                (entry) => entry.entityId === NOTE,
+              )!;
+              const stateColumn = entity.columns.find(
+                (entry) =>
+                  entry.canonicalFieldId ===
+                  'northstar.app:derived_state_field.machine.custom_fee_note',
+              )!.physicalName;
+              const issuing = await pool.connect();
+              try {
+                await issuing.query('BEGIN');
+                await issuing.query(
+                  `UPDATE north_star_module.${escapeIdentifier(entity.physicalTableName)}
+                      SET ${escapeIdentifier(stateColumn)} = $2
+                    WHERE record_id = $1`,
+                  [raceNote, 'northstar.app:state.custom_fee_note_open'],
+                );
+                let settled = false;
+                const racing = codeOf(() =>
+                  world.invoke('custom_fee_note_lines_update', {
+                    recordId: lineId2,
+                    expectedRevision: revision,
+                    patch: { [line('units')]: '7' },
+                  }),
+                ).finally(() => {
+                  settled = true;
+                });
+                await new Promise((resolve) => setTimeout(resolve, 1_500));
+                const waited = !settled;
+                await issuing.query('COMMIT');
+                const result = await racing;
+                assert.ok(
+                  waited && result === 'MODULE_POSTED_AMOUNT_FROZEN',
+                  `a line write read the document as draft while its issue committed (${String(result)}, waited: ${String(waited)})`,
+                );
+              } finally {
+                issuing.release();
+              }
+              assert.equal(
+                (await stored('custom_fee_note_lines', lineId2)).values[
+                  line('double_units')
+                ],
+                '2',
               );
             },
           );
