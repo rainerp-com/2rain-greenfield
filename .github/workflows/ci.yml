@@ -806,16 +806,16 @@ jobs:
             119,
             120,
             121,
+            122,
+            123,
+            124,
+            125,
+            126,
+            127,
+            128,
+            129,
+            130,
             131,
-            132,
-            133,
-            134,
-            135,
-            136,
-            137,
-            138,
-            139,
-            140,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1196,36 +1196,36 @@ jobs:
       - name: Run PostgreSQL shard 121
         if: matrix.shard == 121
         run: corepack pnpm test:postgres:121
+      - name: Run PostgreSQL shard 122
+        if: matrix.shard == 122
+        run: corepack pnpm test:postgres:122
+      - name: Run PostgreSQL shard 123
+        if: matrix.shard == 123
+        run: corepack pnpm test:postgres:123
+      - name: Run PostgreSQL shard 124
+        if: matrix.shard == 124
+        run: corepack pnpm test:postgres:124
+      - name: Run PostgreSQL shard 125
+        if: matrix.shard == 125
+        run: corepack pnpm test:postgres:125
+      - name: Run PostgreSQL shard 126
+        if: matrix.shard == 126
+        run: corepack pnpm test:postgres:126
+      - name: Run PostgreSQL shard 127
+        if: matrix.shard == 127
+        run: corepack pnpm test:postgres:127
+      - name: Run PostgreSQL shard 128
+        if: matrix.shard == 128
+        run: corepack pnpm test:postgres:128
+      - name: Run PostgreSQL shard 129
+        if: matrix.shard == 129
+        run: corepack pnpm test:postgres:129
+      - name: Run PostgreSQL shard 130
+        if: matrix.shard == 130
+        run: corepack pnpm test:postgres:130
       - name: Run PostgreSQL shard 131
         if: matrix.shard == 131
         run: corepack pnpm test:postgres:131
-      - name: Run PostgreSQL shard 132
-        if: matrix.shard == 132
-        run: corepack pnpm test:postgres:132
-      - name: Run PostgreSQL shard 133
-        if: matrix.shard == 133
-        run: corepack pnpm test:postgres:133
-      - name: Run PostgreSQL shard 134
-        if: matrix.shard == 134
-        run: corepack pnpm test:postgres:134
-      - name: Run PostgreSQL shard 135
-        if: matrix.shard == 135
-        run: corepack pnpm test:postgres:135
-      - name: Run PostgreSQL shard 136
-        if: matrix.shard == 136
-        run: corepack pnpm test:postgres:136
-      - name: Run PostgreSQL shard 137
-        if: matrix.shard == 137
-        run: corepack pnpm test:postgres:137
-      - name: Run PostgreSQL shard 138
-        if: matrix.shard == 138
-        run: corepack pnpm test:postgres:138
-      - name: Run PostgreSQL shard 139
-        if: matrix.shard == 139
-        run: corepack pnpm test:postgres:139
-      - name: Run PostgreSQL shard 140
-        if: matrix.shard == 140
-        run: corepack pnpm test:postgres:140
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale
