@@ -2807,10 +2807,25 @@ function documentGenerationSentence(
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
     );
   return (
-    `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} linked back to it${backLinkNote}` +
+    `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${
+      // DOCUMENT-FROM-SOURCE-1: a built-in target has no link back; the
+      // press keeps what it raised from what, and the record is a draft.
+      target.backLinkRelationId
+        ? `${entity(target.entityId)} linked back to it${backLinkNote}`
+        : `draft ${entity(target.entityId)}, which then goes through its own review and approval`
+    }` +
     (copies.length ? `, copying ${and(copies)}` : '') +
     (target.lines
-      ? `, and up to 100 ${lineTable(target.lines.fromRelationId)} lines into ${lineTable(target.lines.toRelationId)}${target.lines.map.length ? ` (copying ${and(target.lines.map.map((m) => named(m.from)))})` : ''}, each calculated and checked as if a person added it`
+      ? `, and up to 100 ${lineTable(target.lines.fromRelationId)} lines${
+          // DOCUMENT-FROM-SOURCE-1: only the lines short of what they need.
+          target.lines.shortfall
+            ? ` whose ${named(target.lines.shortfall.neededFieldId)} is more than their ${named(target.lines.shortfall.haveFieldId)}`
+            : ''
+        } into ${lineTable(target.lines.toRelationId)}${target.lines.map.length ? ` (copying ${and(target.lines.map.map((m) => named(m.from)))})` : ''}${
+          target.lines.shortfall
+            ? `, with the difference copied into ${named(target.lines.shortfall.toFieldId)}; if no line is short the button refuses`
+            : ''
+        }, each calculated and checked as if a person added it`
       : '') +
     '. ' +
     (target.repeat === 'once'

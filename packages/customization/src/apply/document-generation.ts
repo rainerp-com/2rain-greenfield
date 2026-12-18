@@ -205,6 +205,13 @@ function buildGeneration(
             fromRelationId: target.lines.from,
             toRelationId: target.lines.to,
             map: target.lines.map,
+            ...(target.lines.short && {
+              shortfall: {
+                neededFieldId: target.lines.short.needed,
+                haveFieldId: target.lines.short.have,
+                toFieldId: target.lines.short.into,
+              },
+            }),
           },
         }),
         ...(target.perLine && {
