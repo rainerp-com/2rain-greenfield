@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { declareLineStock } from './apply/line-stock.js';
 import { isLineEntity } from './apply/editor.js';
 import { isTenantId, namespaceOf } from './apply/shared.js';
+import { hasStockCostInputs } from './line-stock.js';
 import { relationLabels } from './relation-labels.js';
 import {
   DeclareLineStockSchema,
@@ -52,6 +53,8 @@ export interface LineStockTarget {
   readonly locations: readonly (LineStockChoice & {
     readonly on: 'line' | 'header';
   })[];
+  /** INVENTORY-FOR-CUSTOM-APPS-1: withCost only when the cost reads exist. */
+  readonly costings: readonly ('quantityOnly' | 'withCost')[];
 }
 
 const id = z.string().min(1).max(180).meta({ description: 'ID' });
@@ -66,6 +69,7 @@ export const LineStockDraft = z.strictObject({
   quantity: id,
   unit: id.optional(),
   location: z.strictObject({ on: z.enum(['line', 'header']), link: id }),
+  costing: z.enum(['quantityOnly', 'withCost']).optional(),
 });
 
 export function lineStockTargets(source: unknown): LineStockTarget[] {
@@ -146,6 +150,9 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
       quantities,
       units,
       locations,
+      costings: hasStockCostInputs(source as never)
+        ? ['quantityOnly', 'withCost']
+        : ['quantityOnly'],
     };
     // The record-level rules: apply must accept the first choice.
     const trial = lineStockMember(target, {
@@ -185,7 +192,7 @@ function lineStockMember(
     ...(choice.unit !== undefined && { unit: choice.unit }),
     location: { on: choice.location.on, link: choice.location.link },
     take: { when: 'button' },
-    costing: 'quantityOnly',
+    costing: choice.costing ?? 'quantityOnly',
   } as DeclareLineStock;
 }
 
@@ -226,10 +233,17 @@ export function draftLineStock(
     throw new Error(
       `Choose where stock comes from: ${target.locations.map((l) => `${l.label} (on the ${l.on === 'line' ? 'lines' : 'record'})`).join(', ')}.`,
     );
+  if (choice.costing !== undefined && !target.costings.includes(choice.costing))
+    throw new Error(
+      'Record cost only after stock costing is set up; choose quantity only.',
+    );
   return lineStockMember(target, choice);
 }
 
 /** The sentence the form shows for a target. */
-export function lineStockSentence(target: LineStockTarget): string {
-  return `Each ${target.linesLabel} line of a ${target.label} that names an Item takes that many from stock when a person presses Take, and puts back what is returned. A person confirms every slip.`;
+export function lineStockSentence(
+  target: LineStockTarget,
+  costing: 'quantityOnly' | 'withCost' = 'quantityOnly',
+): string {
+  return `Each ${target.linesLabel} line of a ${target.label} that names an Item takes that many from stock when a person presses Take, and puts back what is returned. A person confirms every slip.${costing === 'withCost' ? ` Each slip is charged to its ${target.label} at moving average cost.` : ''}`;
 }
