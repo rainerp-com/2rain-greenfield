@@ -181,6 +181,11 @@
           "file": "test/postgres/universal-calculations-2.test.ts",
           "name": "S1: a line's link to its header's type stores that record, not its header",
           "expected": "a formula stored another link's record"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "ruling 3: a stored formula over the lines total is current after every line write, exact and half even",
+          "expected": "a line write left its header's stored total formula stale"
         }
       ]
     },
