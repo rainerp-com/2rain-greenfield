@@ -107,6 +107,22 @@ export interface DocumentGenerationCreateTarget {
               readonly toFieldId: string;
             }
           | undefined;
+        /**
+         * BUILTIN-LINKS-2 (review S1): the source line's quantity is counted
+         * in a stored unit, and the target line holds no unit: its quantity
+         * is in the item's own (base) unit. The press reads each copied
+         * line's unit and its item's base unit in the same transaction and
+         * refuses, naming the line, unless an exact conversion exists. The
+         * binder derives it from both modules' declarations; it is never
+         * chosen by hand.
+         */
+        readonly unit?:
+          | {
+              readonly fromFieldId: string;
+              readonly itemFieldId: string;
+              readonly baseUnitFieldId: string;
+            }
+          | undefined;
       }
     | undefined;
   /**
@@ -144,6 +160,13 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
                 neededFieldId: canonicalId,
                 haveFieldId: canonicalId,
                 toFieldId: canonicalId,
+              })
+              .optional(),
+            unit: z
+              .strictObject({
+                fromFieldId: canonicalId,
+                itemFieldId: canonicalId,
+                baseUnitFieldId: canonicalId,
               })
               .optional(),
           })

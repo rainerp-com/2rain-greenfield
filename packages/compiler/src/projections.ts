@@ -7,6 +7,7 @@ import {
   DOCGEN_BILL_SURFACE_READER,
   DOCGEN_BUILT_IN_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
+  DOCGEN_LINE_UNIT_SURFACE_READER,
   DOCGEN_SHORTFALL_SURFACE_READER,
   DOCGEN_SURFACE_READER,
   documentGenerationsOf,
@@ -1150,6 +1151,12 @@ export function lowerBaseProjectionPayloads(
           (g) => g.target.kind === 'create' && g.target.lines?.shortfall,
         )
           ? DOCGEN_SHORTFALL_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // BUILTIN-LINKS-2: the press checks each copied line's unit.
+        generations.some(
+          (g) => g.target.kind === 'create' && g.target.lines?.unit,
+        )
+          ? DOCGEN_LINE_UNIT_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),

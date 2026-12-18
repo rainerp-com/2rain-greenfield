@@ -159,6 +159,10 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'never',
     reason: 'the line table a module admits a Raise to write (X5-DOCGEN-3b)',
   },
+  'queries[].generationSource.lines.relation': {
+    class: 'never',
+    reason: 'the line table a module admits a Raise to read (BUILTIN-LINKS-2)',
+  },
   'documentGenerations[].target.header[].from': {
     class: 'emit',
     reason:
