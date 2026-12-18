@@ -837,8 +837,8 @@ test(
                 );
                 await client.query(
                   `INSERT INTO platform.ledger_balances (tenant_id,environment_id,company_id,account_id,currency_code,
-                   accounting_month,debit_total,credit_total,recorded_horizon)
-                 VALUES ($1,$2,$3,'00000000-0000-4000-8000-00000000c105','CAD','2025-06-01',100,0,clock_timestamp())`,
+                   accounting_month,debit_total,credit_total,recorded_horizon,home_debit_total,home_credit_total)
+                 VALUES ($1,$2,$3,'00000000-0000-4000-8000-00000000c105','CAD','2025-06-01',100,0,clock_timestamp(),100,0)`,
                   [tenant, environment, b],
                 );
               });
@@ -1350,8 +1350,8 @@ test(
               await trusted((client) =>
                 client.query(
                   `INSERT INTO platform.ledger_balances (tenant_id,environment_id,company_id,account_id,currency_code,
-                   accounting_month,debit_total,credit_total,recorded_horizon)
-                 VALUES ($1,$2,$3,$4,'CAD','2025-02-01',100,0,clock_timestamp())`,
+                   accounting_month,debit_total,credit_total,recorded_horizon,home_debit_total,home_credit_total)
+                 VALUES ($1,$2,$3,$4,'CAD','2025-02-01',100,0,clock_timestamp(),100,0)`,
                   [tenant, environment, id, stray],
                 ),
               );
@@ -1377,15 +1377,16 @@ test(
                   const entry = randomUUID();
                   await client.query(
                     `INSERT INTO platform.ledger_entries (tenant_id,environment_id,entry_id,company_id,currency_code,
-                     accounting_date,recorded_at,entry_kind,operation_receipt_id,entry_ordinal,entry_number,inputs_digest)
+                     accounting_date,recorded_at,entry_kind,operation_receipt_id,entry_ordinal,entry_number,inputs_digest,
+                     home_currency,rate)
                    VALUES ($1,$2,$3,$4,'CAD','2025-01-20',clock_timestamp(),'manual',gen_random_uuid(),1,
-                     999999,repeat('0',64))`,
+                     999999,repeat('0',64),'CAD',1)`,
                     [tenant, environment, entry, id],
                   );
                   await client.query(
                     `INSERT INTO platform.ledger_lines (tenant_id,environment_id,entry_id,line_number,company_id,
-                     account_id,role_id,side,currency_code,amount)
-                   SELECT $1,$2,$3,n,$4,$5,'northstar.ledger:role.cash',CASE WHEN n % 2 = 0 THEN 'C' ELSE 'D' END,'CAD',1
+                     account_id,role_id,side,currency_code,amount,home_amount)
+                   SELECT $1,$2,$3,n,$4,$5,'northstar.ledger:role.cash',CASE WHEN n % 2 = 0 THEN 'C' ELSE 'D' END,'CAD',1,1
                      FROM generate_series(1,50001) n`,
                     [tenant, environment, entry, id, cash],
                   );

@@ -36,8 +36,48 @@ function x21Writer(): string {
     .replace(
       'north_star_internal.ledger_write_entry(',
       'north_star_internal.ledger_write_entry_x21(',
+    )
+    .split('\n')
+    .map((line) => {
+      // FX-LANDING-1: the X21 writer predates FX-1's home columns (0185).
+      // These tests write home-currency entries only, where FX-1 stores rate 1
+      // and home amount = amount; the replayed writer stores exactly that, so
+      // what is compared (the inputs digest and the legs) is unchanged.
+      for (const [from, to] of X21_HOME_COLUMNS)
+        if (line.trimEnd().endsWith(from))
+          return line.slice(0, line.lastIndexOf(from)) + to;
+      return line;
+    })
+    .join('\n')
+    .replace(
+      "currency, (a->>'amount')::bigint, CASE WHEN",
+      "currency, (a->>'amount')::bigint, (a->>'amount')::bigint, CASE WHEN",
     );
 }
+
+const X21_HOME_COLUMNS: readonly (readonly [string, string])[] = [
+  [
+    'debit_total, credit_total, recorded_horizon)',
+    'debit_total, credit_total, recorded_horizon, home_debit_total, home_credit_total)',
+  ],
+  [
+    "FILTER (WHERE a->>'side' = 'C'), 0), recorded",
+    "FILTER (WHERE a->>'side' = 'C'), 0), recorded, coalesce(sum((a->>'amount')::bigint) FILTER (WHERE a->>'side' = 'D'), 0), coalesce(sum((a->>'amount')::bigint) FILTER (WHERE a->>'side' = 'C'), 0)",
+  ],
+  [
+    'recorded_horizon = greatest(b.recorded_horizon, EXCLUDED.recorded_horizon);',
+    'recorded_horizon = greatest(b.recorded_horizon, EXCLUDED.recorded_horizon), home_debit_total = b.home_debit_total + EXCLUDED.home_debit_total, home_credit_total = b.home_credit_total + EXCLUDED.home_credit_total;',
+  ],
+  [
+    'entry_number, inputs_digest)',
+    'entry_number, inputs_digest, home_currency, rate)',
+  ],
+  ['entry_no, digest);', 'entry_no, digest, currency, 1);'],
+  [
+    'currency_code, amount, dimension_set_id)',
+    'currency_code, amount, home_amount, dimension_set_id)',
+  ],
+];
 
 test(
   'ME-3a: ledger lines carry up to four dimension kinds',
