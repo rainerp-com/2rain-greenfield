@@ -13,6 +13,7 @@ import * as customization from '../../packages/customization/src/index.js';
 import { describeDrafterKind } from '../../packages/customization/src/ai-draft-kinds.js';
 import { postingRuleId } from '../../packages/customization/src/open-item-posting.js';
 import { patchFromForm } from '../../apps/web/src/customize-screen.js';
+import { linkedStepDoorForms } from '../../apps/web/src/surface-composition.js';
 import {
   CREDIT,
   CREDIT_ACCOUNT,
@@ -383,4 +384,45 @@ test('a credit note names its deferred invoice through Customize, the drafter an
     describeDrafterKind('declareOpenItemPosting'),
     /creditsInvoiceRelationId/u,
   );
+});
+
+test('the company page offers a reviewed Task as a review door posting its record', () => {
+  const action = {
+    actionId: 'northstar.app:action.bookkeeping_recognition_run',
+    label: 'Recognize revenue',
+    description: 'Moves earned revenue.',
+    conditions: [],
+    inputs: [],
+    steps: [],
+  };
+  const html = linkedStepDoorForms(
+    {
+      record: { recordId: 'c1', revision: 4, values: {} },
+      url: '/company/c1',
+      offeredActionIds: new Set(),
+      linkedStepDoors: [
+        {
+          actionId: action.actionId,
+          label: action.label,
+          operationId: 'northstar.app:operation.bookkeeping_recognition_run',
+          door: true,
+          sentence: action.description,
+          reviewed: true,
+        },
+      ],
+      children: [],
+    } as never,
+    [action] as never,
+  );
+  assert.match(
+    html,
+    /data-review-door="northstar\.app:action\.bookkeeping_recognition_run"/u,
+  );
+  assert.match(
+    html,
+    /name="operationId" value="northstar\.app:operation\.bookkeeping_recognition_run"/u,
+  );
+  assert.match(html, /name="recordId" value="c1"/u);
+  assert.match(html, />Review Recognize revenue</u);
+  assert.doesNotMatch(html, /also does a step on the record it links to/u);
 });
