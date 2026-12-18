@@ -195,12 +195,12 @@
         {
           "file": "test/postgres/universal-calculations-2.test.ts",
           "name": "fix round 3 (1a): a header save that re-derives its lines refreshes its stored total over them in the same write",
-          "expected": "the lines did not read the linked client's discount through their header"
+          "expected": "the stored total over the lines is not their amount as written"
         },
         {
           "file": "test/postgres/universal-calculations-2.test.ts",
           "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
-          "expected": "the line did not read its own company's header"
+          "expected": "the stored total over the lines is not its own company's lines as written"
         }
       ]
     },
@@ -235,6 +235,11 @@
           "file": "test/postgres/universal-calculations-2.test.ts",
           "name": "a later change of the client alone does not recalculate the contract; an edit of the contract's own operand reads the client then",
           "expected": "two formulas of one save read two different snapshots"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1a): a header save that re-derives its lines refreshes its stored total over them in the same write",
+          "expected": "the header save did not re-read the linked client"
         }
       ]
     },
@@ -319,6 +324,11 @@
           "file": "test/postgres/universal-calculations-2-posted.test.ts",
           "name": "a line write racing an issue waits for it under the header lock, then is refused",
           "expected": "a line write read the document as draft while its issue committed"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "once issued, a new line created under it is refused by the platform; nothing is added",
+          "expected": "a line was created, with its stored amount computed, under an issued document"
         }
       ]
     },
@@ -421,6 +431,16 @@
           "file": "test/postgres/universal-calculations-2.test.ts",
           "name": "ruling 3: a stored formula over the lines total is current after every line write, exact and half even",
           "expected": "a line write left its header's stored total formula stale"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1a): a header save that re-derives its lines refreshes its stored total over them in the same write",
+          "expected": "the stored total over the lines is not their amount as written"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
+          "expected": "the stored total over the lines is not its own company's lines as written"
         }
       ]
     },
@@ -438,6 +458,16 @@
           "file": "test/postgres/universal-calculations-2.test.ts",
           "name": "ruling 3: a stored formula over the lines total is current after every line write, exact and half even",
           "expected": "a line write left its header's stored total formula stale"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1a): a header save that re-derives its lines refreshes its stored total over them in the same write",
+          "expected": "the stored total over the lines is not their amount as written"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
+          "expected": "the stored total over the lines is not its own company's lines as written"
         }
       ]
     },

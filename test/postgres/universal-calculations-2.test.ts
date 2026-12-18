@@ -398,7 +398,7 @@ test(
               assert.equal(
                 (await stored('custom_rental_contract', id))[h('lines_eighth')],
                 '41.74',
-                "the lines did not read the linked client's discount through their header",
+                'the stored total over the lines is not their amount as written',
               );
               const current = await world.read('custom_client', beta);
               const raised = await world.invoke('custom_client_update', {
@@ -421,7 +421,11 @@ test(
               );
               assert.equal(saved.outcome, 'succeeded', JSON.stringify(saved));
               const after = await world.read('custom_rental_contract', id);
-              assert.equal(canonical(after.values[h('linked_discount')]), '20');
+              assert.equal(
+                canonical(after.values[h('linked_discount')]),
+                '20',
+                'the header save did not re-read the linked client',
+              );
               assert.equal(
                 canonical(after.values[h('lines_eighth')]),
                 '37.1',
@@ -522,7 +526,7 @@ test(
                   h('lines_eighth')
                 ],
                 '19.24',
-                "the line did not read its own company's header",
+                "the stored total over the lines is not its own company's lines as written",
               );
               const edited = await world.invoke(
                 'custom_rental_contract_lines_update',
