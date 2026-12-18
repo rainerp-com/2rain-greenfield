@@ -700,6 +700,15 @@ export function renderReleaseDiff(input: {
       rule.reverseStepId
         ? `While posted, a ${type} cannot be changed where the rule reads it, archived, or moved by any step but “${transitionLabel(rule.reverseStepId)}”.`
         : `Once posted, a ${type} cannot be changed where the rule reads it, archived, or moved by any step.`,
+      // Orchestrator ruling (third round): the lock starts at the post step
+      // even when nothing was posted.
+      `A ${type} that has taken “${transitionLabel(rule.postStepId)}” is held this way even when it posted nothing.`,
+      // Third review L2: the kernel knows only the current rule's steps.
+      ...(prior
+        ? [
+            `Records already posted under the old rule must be reversed first${prior.reverseStepId ? ` (“${transitionLabel(prior.reverseStepId)}”)` : ''}: until then they cannot be changed or moved.`,
+          ]
+        : []),
       ...(legs.cashNotice ? [legs.cashNotice] : []),
     );
   }

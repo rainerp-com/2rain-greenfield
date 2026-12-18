@@ -43,6 +43,11 @@ import {
   DEPOSIT,
   deposit as depositField,
   forfeitMember,
+  ORDER_LINES_PARENT,
+  orderField,
+  orderLine,
+  orderMember,
+  progressPatches,
   postingRuleCustomized,
   role as ledgerRole,
   step as stepId,
@@ -826,6 +831,197 @@ test(
           ['6000', 'D', '2000'],
           ['2300', 'C', '2000'],
         ]);
+      },
+    );
+  },
+);
+
+test(
+  'POSTING-RULES-1: every writer of a posted record meets the lock in the shared mutation preparation',
+  { timeout: 1_800_000 },
+  async () => {
+    await withBooks(
+      'posting-rule-lock',
+      [forfeitMember, transferMember, ...progressPatches, orderMember],
+      async ({
+        pool,
+        world,
+        entries,
+        depositIn,
+        stepOf,
+        edit,
+        addLine,
+        outcome,
+        revisions,
+      }) => {
+        const sentence =
+          /MODULE_POSTING_RULE_REFUSED.*This record is posted\. Take its reverse step before changing it\./su;
+        const read = async (type: string, id: string) =>
+          world.read(`custom_${type}`, id);
+        /** Archives a record through the press; the outcome or its refusal. */
+        const archive = async (type: string, id: string) =>
+          outcome(
+            world.invoke(`custom_${type}_archive`, {
+              recordId: id,
+              expectedRevision: (await read(type, id)).revision,
+            }),
+          );
+
+        // Ruling (2): the lock starts when the record passes its post step,
+        // whether or not any amount posted. Kept 0, Forfeit posts nothing,
+        // then an edit to 150 is refused; the books and the deposit agree.
+        const zero = await depositIn(COMPANY, '0');
+        assert.equal(await stepOf('deposit_action_forfeit', zero), 'succeeded');
+        assert.equal((await entries(pool, zero)).length, 0);
+        assert.match(
+          await edit('deposit', zero, { [field('deposit_kept')]: '150' }),
+          sentence,
+          'a record posted with nothing was edited to post something',
+        );
+        assert.equal(
+          (await read('deposit', zero)).values[field('deposit_kept')],
+          '0.00',
+        );
+        // The reverse step lifts it: then the edit goes through.
+        assert.equal(await stepOf('deposit_action_restore', zero), 'succeeded');
+        assert.equal(
+          await edit('deposit', zero, { [field('deposit_kept')]: '150' }),
+          'succeeded',
+        );
+
+        // Header archive of a posted record (the press).
+        const kept = await depositIn(COMPANY, '150');
+        assert.equal(await stepOf('deposit_action_forfeit', kept), 'succeeded');
+        assert.match(
+          await archive('deposit', kept),
+          sentence,
+          'a posted record was archived',
+        );
+        assert.equal((await read('deposit', kept)).archived, false);
+        assert.equal((await entries(pool, kept)).length, 1);
+
+        // Line create and line edit of a posted record through the press: the
+        // lock refuses them before the line table's own header guard.
+        const transfer = randomUUID();
+        assert.equal(
+          await outcome(
+            world.invoke('custom_cost_transfer_create', {
+              recordId: transfer,
+              legalEntityId: COMPANY,
+              values: {
+                [field('cost_transfer_name')]: 'December',
+                [field('cost_transfer_currency')]: 'CAD',
+                [field('cost_transfer_transfer_date')]: '2026-12-12',
+              },
+              relations: {},
+            }),
+          ),
+          'succeeded',
+        );
+        const transferLines = [randomUUID(), randomUUID()].sort();
+        for (const [index, id] of transferLines.entries())
+          assert.equal(
+            await outcome(addLine(transfer, id, index + 1, '10')),
+            'succeeded',
+          );
+        revisions.set(
+          transfer,
+          (await read('cost_transfer', transfer)).revision,
+        );
+        assert.equal(
+          await stepOf('cost_transfer_action_approve', transfer),
+          'succeeded',
+        );
+        assert.match(
+          await outcome(addLine(transfer, randomUUID(), 3, '5')),
+          sentence,
+          'a line was added to a posted record',
+        );
+        assert.match(
+          await outcome(
+            world.invoke('custom_cost_transfer_lines_update', {
+              recordId: transferLines[0]!,
+              expectedRevision: (
+                await read('cost_transfer_lines', transferLines[0]!)
+              ).revision,
+              patch: { [transferLine('amount')]: '99' },
+            }),
+          ),
+          sentence,
+          'a line of a posted record was edited',
+        );
+        assert.equal((await entries(pool, transfer)).length, 1);
+
+        // Progress source writes (third review R1 (a)): an Order's lines are
+        // counted by a Usage, so its line edits and archives and its own
+        // archive are deferred until after the receipt. Each is refused on
+        // the row as it will be written; nothing is written.
+        const order = randomUUID();
+        await world.invoke('custom_order_create', {
+          recordId: order,
+          legalEntityId: COMPANY,
+          values: {
+            [orderField('name')]: 'Order',
+            [orderField('currency')]: 'CAD',
+            [orderField('order_date')]: '2026-12-12',
+          },
+          relations: {},
+        });
+        const orderLines = [randomUUID(), randomUUID()].sort();
+        for (const [index, id] of orderLines.entries())
+          assert.equal(
+            await outcome(
+              world.invoke('custom_order_lines_create', {
+                recordId: id,
+                legalEntityId: COMPANY,
+                values: {
+                  [orderLine('line_number')]: String(index + 1),
+                  [orderLine('amount')]: index === 0 ? '40' : '60',
+                  [orderLine('ordered')]: '5',
+                  [orderLine('unit')]: 'ea',
+                },
+                relations: { [ORDER_LINES_PARENT]: order },
+              }),
+            ),
+            'succeeded',
+          );
+        revisions.set(order, (await read('order', order)).revision);
+        assert.equal(await stepOf('order_action_approve', order), 'succeeded');
+        const orderEntries = await entries(pool, order);
+        assert.equal(orderEntries.length, 1);
+        const lineBefore = await read('order_lines', orderLines[0]!);
+        assert.match(
+          await outcome(
+            world.invoke('custom_order_lines_update', {
+              recordId: orderLines[0]!,
+              expectedRevision: lineBefore.revision,
+              patch: { [orderLine('amount')]: '10' },
+            }),
+          ),
+          sentence,
+          'a progress source line of a posted record was edited',
+        );
+        assert.match(
+          await archive('order_lines', orderLines[1]!),
+          sentence,
+          'a progress source line of a posted record was archived',
+        );
+        assert.match(
+          await archive('order', order),
+          sentence,
+          'a posted record with progress source lines was archived',
+        );
+        const lineAfter = await read('order_lines', orderLines[0]!);
+        assert.deepEqual(
+          [lineAfter.revision, lineAfter.values[orderLine('amount')]],
+          [lineBefore.revision, '40.00'],
+        );
+        assert.equal(
+          (await read('order_lines', orderLines[1]!)).archived,
+          false,
+        );
+        assert.equal((await read('order', order)).archived, false);
+        assert.equal((await entries(pool, order)).length, 1);
       },
     );
   },

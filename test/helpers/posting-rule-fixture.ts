@@ -163,6 +163,138 @@ export const forfeitMember = {
   ],
 } as const;
 
+/**
+ * Third review R1 (a): a ruled type whose lines carry a progress measure. An
+ * Order's lines are counted by a Usage's lines (Issue / Void), so every edit
+ * and archive of an Order line, and the archive of an Order, is a progress
+ * source write the press defers until after the receipt. The Order's rule
+ * posts each line to expense and their sum out of prepaid on Approve.
+ */
+export const ORDER = entity('order');
+export const ORDER_LINES = entity('order_lines');
+export const orderField = (local: string) => field(`order_${local}`);
+export const orderLine = (local: string) => field(`order_lines_${local}`);
+export const ORDER_LINES_PARENT = relation('order_lines_parent');
+export const USAGE_LINES_PARENT = relation('usage_lines_parent');
+export const USAGE_LINES_ORDER_LINE = relation('usage_lines_order_line');
+export const usageLine = (local: string) => field(`usage_lines_${local}`);
+
+export const progressPatches = [
+  {
+    kind: 'addRecordType',
+    label: 'Order',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Currency', type: 'currency', required: true },
+      { label: 'Order date', type: 'date', required: true },
+    ],
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: ORDER,
+    initial: 'Draft',
+    states: [{ label: 'Draft' }, { label: 'Approved' }, { label: 'Closed' }],
+    transitions: [
+      { label: 'Approve', from: 'Draft', to: 'Approved' },
+      { label: 'Close', from: 'Approved', to: 'Closed' },
+    ],
+  },
+  {
+    kind: 'addLineTable',
+    entity: ORDER,
+    label: 'Lines',
+    fields: [
+      { label: 'Amount', ...money, required: true },
+      {
+        label: 'Ordered',
+        type: 'exactDecimal',
+        precision: 29,
+        scale: 9,
+        required: true,
+      },
+      { label: 'Unit', type: 'text', required: true },
+    ],
+  },
+  {
+    kind: 'addRecordType',
+    label: 'Usage',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  },
+  {
+    kind: 'addLineTable',
+    entity: entity('usage'),
+    label: 'Lines',
+    fields: [
+      {
+        label: 'Used',
+        type: 'exactDecimal',
+        precision: 29,
+        scale: 9,
+        required: true,
+      },
+      { label: 'Unit', type: 'text', required: true },
+    ],
+  },
+  {
+    kind: 'addLink',
+    entity: entity('usage_lines'),
+    label: 'Order line',
+    target: ORDER_LINES,
+    required: true,
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: entity('usage'),
+    initial: 'Draft',
+    states: [{ label: 'Draft' }, { label: 'Issued' }],
+    transitions: [
+      { label: 'Issue', from: 'Draft', to: 'Issued' },
+      { label: 'Void', from: 'Issued', to: 'Draft' },
+    ],
+    progress: {
+      sourceLink: USAGE_LINES_ORDER_LINE,
+      quantity: usageLine('used'),
+      unit: usageLine('unit'),
+      apply: 'Issue',
+      undo: 'Void',
+      cap: {
+        kind: 'stored',
+        quantity: orderLine('ordered'),
+        unit: orderLine('unit'),
+      },
+    },
+  },
+];
+
+export const orderMember = {
+  kind: 'addPostingRule',
+  schemaVersion: 'v6',
+  entity: ORDER,
+  lineRelation: ORDER_LINES_PARENT,
+  postStep: step('order_approve'),
+  reverseStep: step('order_close'),
+  dateField: orderField('order_date'),
+  currencyField: orderField('currency'),
+  legs: [
+    {
+      legId: 'to_expense',
+      side: 'debit',
+      roleId: role('expense'),
+      scope: 'line',
+      amount: { kind: 'field', fieldId: orderLine('amount') },
+    },
+    {
+      legId: 'out_of_prepaid',
+      side: 'credit',
+      roleId: role('prepaid_expense'),
+      scope: 'header',
+      amount: { kind: 'lineSum', fieldId: orderLine('amount') },
+    },
+  ],
+} as const;
+
 /** The cost transfer: each line to expense, their sum out of prepaid expense. */
 export const transferMember = {
   kind: 'addPostingRule',

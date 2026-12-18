@@ -576,6 +576,118 @@ test('a member replaces or ends a rule through the same path; an ended rule stil
     text(authored, ended.authored as Authored),
     /Ends the posting rule of Deposit/u,
   );
+  // Orchestrator ruling (third round): held from the post step even when it
+  // posted nothing; third review L2: a replacement says what it leaves.
+  assert.match(
+    added,
+    /A Deposit that has taken “Forfeit” is held this way even when it posted nothing\./u,
+  );
+  assert.doesNotMatch(added, /Records already posted under the old rule/u);
+  assert.match(
+    text(authored, replaced.authored as Authored),
+    /Records already posted under the old rule must be reversed first \(“Restore”\): until then they cannot be changed or moved\./u,
+  );
+});
+
+test('the compiler refuses a rule a posted record could not leave or a fill could change (third review)', () => {
+  const { authored } = customized([forfeitMember, transferMember]);
+  const definition = normalized(authored);
+  assert.equal(postingRuleProblem(definition, permissive), undefined);
+  const deposits = (changed: Authored) =>
+    changed.postingRules.find((r: Authored) => r.sourceTypeId === DEPOSIT);
+  // L1: the reverse step starts where the post step leaves the record.
+  const elsewhere = structuredClone(authored);
+  deposits(elsewhere).reverseStepId = step('deposit_return');
+  assert.equal(
+    postingRuleProblem(normalized(elsewhere), permissive)?.reason,
+    'postingRule.reverseFrom',
+    'a rule whose posted records can never be reversed was admitted',
+  );
+  // Ruling (third round): no record is created standing in the posted state.
+  const initial = structuredClone(authored);
+  deposits(initial).postStepId = step('deposit_restore');
+  delete deposits(initial).reverseStepId;
+  assert.equal(
+    postingRuleProblem(normalized(initial), permissive)?.reason,
+    'postingRule.postedInitial',
+    'a rule posting into the initial state was admitted',
+  );
+  // L4: one type is never both a ruled document and another rule's lines.
+  const linesRuled = structuredClone(authored);
+  linesRuled.postingRules.push({
+    ...deposits(linesRuled),
+    ruleId: 'northstar.app:posting_rule.custom_cost_transfer_lines',
+    sourceTypeId: TRANSFER_LINES,
+  });
+  assert.equal(
+    postingRuleProblem(normalized(linesRuled), permissive)?.reason,
+    'postingRule.linesRuled',
+    'a line table carrying its own rule was admitted',
+  );
+});
+
+test('a line fill on a ruled type may not name the posted state (third review R1 (b))', () => {
+  const id = (kind: string, local: string) =>
+    `northstar.app:${kind}.custom_${local}`;
+  const fillOf = (states: readonly string[]) => {
+    const { authored, bindings } = customized([
+      transferMember,
+      {
+        kind: 'addRecordType',
+        label: 'Pattern',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Batch', type: 'decimal', scale: 2 },
+        ],
+      },
+      {
+        kind: 'addLineTable',
+        entity: id('entity', 'pattern'),
+        label: 'Lines',
+        fields: [{ label: 'Note', type: 'text' }],
+      },
+      {
+        kind: 'addField',
+        entity: TRANSFER,
+        field: { label: 'Ordered', type: 'decimal', scale: 2 },
+      },
+      {
+        kind: 'addLink',
+        entity: TRANSFER,
+        label: 'Pattern',
+        target: id('entity', 'pattern'),
+      },
+    ]);
+    authored.lineFills = [
+      {
+        id: id('operation', 'cost_transfer_fill'),
+        targetEntity: TRANSFER,
+        targetLines: id('relation', 'cost_transfer_lines_parent'),
+        sourceLink: id('relation', 'cost_transfer_pattern'),
+        sourceLines: id('relation', 'pattern_lines_parent'),
+        scale: {
+          targetQuantityField: id('field', 'cost_transfer_ordered'),
+          sourceBatchField: id('field', 'pattern_batch'),
+        },
+        map: [
+          {
+            from: id('field', 'pattern_lines_note'),
+            to: id('field', 'cost_transfer_lines_note'),
+            scaled: false,
+          },
+        ],
+        allowedStates: states.map((s) => id('state', `cost_transfer_${s}`)),
+      },
+    ];
+    return compileRule(authored, bindings);
+  };
+  assert.deepEqual(fillOf(['draft']), []);
+  assert.deepEqual(
+    fillOf(['draft', 'approved']),
+    ['lineFill.frozenState'],
+    'a fill could append lines to a posted record',
+  );
 });
 
 test('the post step plans one balanced entry by role; the preview names every line', () => {
