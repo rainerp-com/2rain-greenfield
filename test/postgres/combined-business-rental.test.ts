@@ -15,6 +15,7 @@ import test from 'node:test';
 
 import pg from 'pg';
 
+import { DATE_TIME_VALUE_VERSION } from '../../packages/canonical-model/src/date-time-field.js';
 import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
@@ -99,10 +100,14 @@ test(
             values: {
               [fld('rental_order_name')]: 'Excavator for a week',
               [fld('rental_order_currency')]: 'CAD',
-              [fld('rental_order_start')]: new Date(now).toISOString(),
-              [fld('rental_order_end')]: new Date(
-                now + 7 * 86_400_000,
-              ).toISOString(),
+              [fld('rental_order_start')]: {
+                schemaVersion: DATE_TIME_VALUE_VERSION,
+                civil: civil(new Date(now)),
+              },
+              [fld('rental_order_end')]: {
+                schemaVersion: DATE_TIME_VALUE_VERSION,
+                civil: civil(new Date(now + 7 * 86_400_000)),
+              },
             },
             relations: { [rel('rental_order_customer')]: lethbridge },
           },
@@ -113,7 +118,10 @@ test(
         await t.test(
           'the quote is approved by a second person, then accepted and reserved',
           async () => {
-            await assert.rejects(move('approve', order), /APPROVAL/u);
+            await assert.rejects(
+              move('approve', order),
+              /This action needs an approval of the current version of the record\./u,
+            );
             const runtimePool = new pg.Pool({
               ...w.database.connection,
               max: 2,
@@ -184,13 +192,18 @@ test(
                 state: string;
               };
             };
+            // Booked from the next whole minute (a booking cannot start in
+            // the past); the hand-over waits for it (it must fall inside the
+            // agreed hours). The booking engine reads the database clock.
+            const next = Math.ceil(Date.now() / 60_000) * 60_000;
+            const from = next - Date.now() < 15_000 ? next + 60_000 : next;
             const held = await call('hold', {
               resourceId: unit.recordId,
               quantity: '1',
               interval: {
                 kind: 'time',
-                start: civil(new Date(now - 3_600_000)),
-                end: civil(new Date(now + 8 * 3_600_000)),
+                start: civil(new Date(from)),
+                end: civil(new Date(from + 8 * 3_600_000)),
               },
             });
             assert.equal(held.state, 'hold');
@@ -199,10 +212,13 @@ test(
               bookingRevision: held.revision,
             });
             assert.equal(confirmed.state, 'confirmed');
+            await new Promise((done) =>
+              setTimeout(done, Math.max(0, from - Date.now()) + 3_000),
+            );
             const out = await call('start', {
               bookingId: held.bookingId,
               bookingRevision: confirmed.revision,
-              effectiveAt: new Date(Date.now() - 60_000).toISOString(),
+              effectiveAt: new Date(Date.now() - 1_000).toISOString(),
               reason: 'Handed over at the yard',
             });
             assert.equal(out.state, 'inUse');
