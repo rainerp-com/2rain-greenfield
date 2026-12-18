@@ -8,8 +8,31 @@
       "file": "packages/customization/src/change-kinds/index.ts",
       "original": "  const descriptor = BY_KIND.get(patch.kind) as ChangeKindDescriptor<",
       "replacement": "  const descriptor = BY_KIND.get(CHANGE_KINDS[0].kind) as ChangeKindDescriptor<",
-      "test": { "files": ["test/unit/change-kind-descriptors.test.ts"] },
-      "kills": []
+      "test": {
+        "files": ["test/unit/change-kind-descriptors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "addCalendarViewRevision: apply dispatches to the descriptor's own apply",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "addCalendarResourceRowsRevision: apply dispatches to the descriptor's own apply",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "addTimelineViewRevision: apply dispatches to the descriptor's own apply",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "declareBookingSet: apply dispatches to the descriptor's own apply",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
     },
     {
       "name": "described-repairable-authority",
@@ -17,8 +40,36 @@
       "file": "packages/customization/src/change-kinds/descriptor.ts",
       "original": "    .filter((d) => d.refusal.repairable)",
       "replacement": "    .filter((d) => !d.refusal.repairable)",
-      "test": { "files": ["test/unit/change-kind-descriptors.test.ts"] },
-      "kills": []
+      "test": {
+        "files": ["test/unit/change-kind-descriptors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "addBoardViewRevision: each derived registry holds the descriptor's entry",
+          "expected": "the AI drafter repairs exactly what the descriptor allows"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "addCalendarViewRevision: each derived registry holds the descriptor's entry",
+          "expected": "the AI drafter repairs exactly what the descriptor allows"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "addCalendarResourceRowsRevision: each derived registry holds the descriptor's entry",
+          "expected": "the AI drafter repairs exactly what the descriptor allows"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "addTimelineViewRevision: each derived registry holds the descriptor's entry",
+          "expected": "the AI drafter repairs exactly what the descriptor allows"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "declareBookingSet: each derived registry holds the descriptor's entry",
+          "expected": "the AI drafter repairs exactly what the descriptor allows"
+        }
+      ]
     }
   ]
 }

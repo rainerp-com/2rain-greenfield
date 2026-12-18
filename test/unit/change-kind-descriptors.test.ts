@@ -96,45 +96,40 @@ for (const descriptor of CHANGE_KINDS as readonly ChangeKindDescriptor[]) {
   });
 
   test(`${kind}: apply dispatches to the descriptor's own apply`, () => {
-    // A member with only its kind: the dispatched apply and the descriptor's
-    // apply must give the same refusal or the same failure.
-    const patch = { kind } as never;
-    const board = () => ({ check: 'authoring' as const });
-    const viaRegistry = outcome(() =>
-      applyOne(
-        structuredClone(authored) as Json,
-        patch,
-        [],
-        undefined,
-        board(),
-      ),
-    );
-    const direct = outcome(() =>
-      descriptor.apply(structuredClone(authored) as Json, patch, {
-        previous: [],
-        board: board(),
-        identityOnly: false,
-        changeSetBefore: [],
-      }),
-    );
-    assert.deepEqual(viaRegistry, direct);
-    for (const other of CHANGE_KINDS as readonly ChangeKindDescriptor[]) {
-      if (other === descriptor) continue;
-      const foreign = outcome(() =>
-        other.apply(structuredClone(authored) as Json, patch, {
-          previous: [],
-          board: board(),
-          identityOnly: false,
-          changeSetBefore: [],
-        }),
+    // Two probes: a member with only its kind, and one repeating a revision
+    // ID already in the chain. The dispatched apply and the descriptor's own
+    // apply must give the same refusal or the same failure on each.
+    const probes = [
+      { patch: { kind }, previous: [] },
+      {
+        patch: { kind, revisionId: 'probe' },
+        previous: [{ kind, revisionId: 'probe' }],
+      },
+    ];
+    const context = (previous: unknown[]) => ({
+      previous: previous as never,
+      board: { check: 'authoring' as const },
+      identityOnly: false,
+      changeSetBefore: [],
+    });
+    for (const { patch, previous } of probes) {
+      const viaRegistry = outcome(() =>
+        applyOne(
+          structuredClone(authored) as Json,
+          patch as never,
+          previous as never,
+          undefined,
+          { check: 'authoring' },
+        ),
       );
-      if (JSON.stringify(foreign) !== JSON.stringify(direct)) continue;
-      // Two kinds may fail alike on an empty member; the review label
-      // still tells them apart.
-      assert.notEqual(
-        other.builder.reviewLabel('x'),
-        descriptor.builder.reviewLabel('x'),
+      const direct = outcome(() =>
+        descriptor.apply(
+          structuredClone(authored) as Json,
+          patch as never,
+          context(previous),
+        ),
       );
+      assert.deepEqual(viaRegistry, direct, JSON.stringify(patch));
     }
   });
 }
