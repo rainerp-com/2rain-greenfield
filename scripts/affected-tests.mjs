@@ -19,10 +19,11 @@
 // unstaged and untracked) counts as changed.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, normalize, posix, relative, resolve } from 'node:path';
+import { join, normalize, posix, relative, resolve } from 'node:path';
 import process from 'node:process';
 import console from 'node:console';
 import { fileURLToPath } from 'node:url';
+import { performance } from 'node:perf_hooks';
 
 export const TEST_FILE =
   /^(?:test\/(?:architecture|unit|compiler|agent|integration|postgres|performance)\/(?:[\w-]+\/)*[\w.-]+\.test\.ts|apps\/web\/test\/(?:[\w-]+\/)*[\w.-]+\.(?:test|spec)\.ts)$/u;
@@ -313,5 +314,4 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     );
     for (const test of shown) console.log(test);
   }
-  void dirname;
 }

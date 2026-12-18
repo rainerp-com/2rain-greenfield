@@ -1,4 +1,4 @@
-// postgres-suite: postgres-3 (estimate 60 s)
+// postgres-suite: postgres-102 (estimate 150 s)
 // DEV-SPEED-1: a restored installed-database snapshot is the captured database:
 // the same schema, roles, memberships and every row; reopening the runtime on
 // it installs nothing and returns the captured identity.
