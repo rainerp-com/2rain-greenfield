@@ -54,6 +54,8 @@ import {
 } from './booking.js';
 import {
   declaresHeaderReads,
+  declaresLinkReads,
+  LINK_READ_OPERATION_READER,
   HEADER_READ_OPERATION_READER,
 } from './header-reads.js';
 import {
@@ -200,10 +202,13 @@ export function postingOperationReaderFloors(
   // line's rules or its half-even rounding.
   if (declaresLinePricing(revision))
     declared.push(LINE_PRICING_OPERATION_READER);
-  // UNIVERSAL-CALCULATIONS-1: a runtime below rung 129 cannot read a least,
+  // UNIVERSAL-CALCULATIONS-1: a runtime below rung 127 cannot read a least,
   // greatest, round, if/else or day-count term.
   if (declaresCalculation(revision))
     declared.push(CALCULATION_OPERATION_READER);
+  // UNIVERSAL-CALCULATIONS-2 (a): a runtime below rung 128 refuses a formula
+  // that reads a record its record links to.
+  if (declaresLinkReads(revision)) declared.push(LINK_READ_OPERATION_READER);
   // LINKED-STEP S2: a runtime below rung 108 would refuse a Return step.
   if (declaresLinkedReturn(revision))
     declared.push(LINKED_STEP_RETURN_OPERATION_READER);

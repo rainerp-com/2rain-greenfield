@@ -11,7 +11,7 @@
  * share: the pinned-shape parser of the new terms, explicit rounding modes,
  * the weekday and weekend-day count, and the owner-facing type rules.
  *
- * Operation catalog reader 129 (127 in its packet; renumbered at merge, LINKED-STEP-MOVE holds 127): a runtime below it cannot parse these terms
+ * Operation catalog reader 127: a runtime below it cannot parse these terms
  * in a contract's `derivedFields` or a query's derived totals, so a release
  * that declares one anywhere takes this rung.
  */
@@ -29,7 +29,7 @@ import {
   type DerivedCondition,
 } from './line-totals-schema.js';
 
-export const CALCULATION_OPERATION_READER = 129;
+export const CALCULATION_OPERATION_READER = 127;
 
 const CALCULATION_KINDS = new Set([
   'least',

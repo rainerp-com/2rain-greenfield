@@ -70,7 +70,7 @@
       "name": "header-write-whole-or-nothing",
       "claim": "One line refusing (here an overflow) refuses the header edit whole; a per-line skip would commit the header with that line stale and the rest moved (C2, I2).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);\n  await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));",
+      "original": "  refuseDerivedOverflow(\n    derived.overflow,\n    derived.zoneMismatch,\n    derived.frozen ?? null,\n  );\n  await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));",
       "replacement": "  if (derived.overflow) return [];\n  await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));",
       "test": {
         "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
@@ -87,8 +87,8 @@
       "name": "line-reads-header-under-lock",
       "claim": "A line write reads its header FOR NO KEY UPDATE, so a line created while the header changes stores the committed new value, never the old one (amendment 1).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      selectSql(header, predicates, 'LIMIT 1 FOR NO KEY UPDATE'),",
-      "replacement": "      selectSql(header, predicates, 'LIMIT 1'),",
+      "original": "        linked ? 'LIMIT 1 FOR KEY SHARE' : 'LIMIT 1 FOR NO KEY UPDATE',",
+      "replacement": "        linked ? 'LIMIT 1 FOR KEY SHARE' : 'LIMIT 1',",
       "test": {
         "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
       },
@@ -239,9 +239,9 @@
     },
     {
       "name": "parent-relation-only",
-      "claim": "Only the line table's parent relation is followed; a reference link to the same type (a separate record, its own grant) is refused (amendment 6, C4).",
+      "claim": "Only the line table's parent relation is followed as the header; a reference link of the line (UNIVERSAL-CALCULATIONS-2 (a)) is read as a linked record and only for a field of the record it points to, never anything else (amendment 6, C4).",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "      relation.ownership !== 'parentScopedChild' ||",
+      "original": "      source.entity.targetId !== linkedId ||",
       "replacement": "      false ||",
       "test": {
         "files": ["test/unit/g16-linked-reads-s2.test.ts"]
@@ -373,8 +373,8 @@
       "name": "header-read-closure",
       "claim": "A stored value that reads another stored value of its row which shows a header field shows that field too, and owes I6 and the reader proof (fix round 1).",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "        for (const sourceId of carried.sourceIds) sourceIds.add(sourceId);",
-      "replacement": "        void carried.sourceIds;",
+      "original": "      for (const operand of termFields(entry.expression)) {",
+      "replacement": "      for (const operand of [] as string[]) {",
       "test": {
         "files": ["test/unit/g16-linked-reads-s2.test.ts"]
       },

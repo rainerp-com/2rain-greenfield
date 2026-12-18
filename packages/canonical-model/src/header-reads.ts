@@ -21,6 +21,40 @@ function readsHeader(term: unknown, depth = 0): boolean {
   return pinnedSubterms(term).some((sub) => readsHeader(sub, depth + 1));
 }
 
+/**
+ * UNIVERSAL-CALCULATIONS-2 (a): operation catalog reader 128. A runtime below
+ * it reads a `path` only through a line's parent link and refuses a formula
+ * that reads a record it links to. (Renumber at integration if taken.)
+ */
+export const LINK_READ_OPERATION_READER = 128;
+
+function pathRelations(term: unknown, out: Set<string>, depth = 0): void {
+  if (!isRecord(term) || depth > 16) return;
+  if (term.kind === 'path' && Array.isArray(term.relationIds))
+    for (const id of term.relationIds) if (typeof id === 'string') out.add(id);
+  for (const sub of pinnedSubterms(term)) pathRelations(sub, out, depth + 1);
+}
+
+/** The package declares a stored derived value that reads a linked record. */
+export function declaresLinkReads(revision: unknown): boolean {
+  if (
+    !isRecord(revision) ||
+    !Array.isArray(revision.derivedDecimals) ||
+    !Array.isArray(revision.relations)
+  )
+    return false;
+  const read = new Set<string>();
+  for (const declaration of revision.derivedDecimals as unknown[])
+    if (isRecord(declaration)) pathRelations(declaration.expression, read);
+  return (revision.relations as unknown[]).some(
+    (relation) =>
+      isRecord(relation) &&
+      relation.ownership === 'reference' &&
+      typeof relation.relationId === 'string' &&
+      read.has(relation.relationId),
+  );
+}
+
 /** The package declares a stored derived value that reads its header. */
 export function declaresHeaderReads(revision: unknown): boolean {
   if (!isRecord(revision) || !Array.isArray(revision.derivedDecimals))
