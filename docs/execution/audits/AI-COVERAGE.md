@@ -69,6 +69,8 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 | bookkeeping_draft_reopen | transitionState | o0/none | yes | yes | yes | yes |  |
 | bookkeeping_draft_restore | restoreRecord | o0/none | yes | yes | yes | yes |  |
 | bookkeeping_draft_update | updateRecord | o0/none | yes | yes | yes | yes |  |
+| bookkeeping_recognition_run | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
+| bookkeeping_recognition_reverse | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
 | customer_credit_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
 | customer_credit_create | createRecord | o0/none | yes | yes | yes | yes |  |
 | customer_credit_post | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
@@ -608,8 +610,8 @@ is reachable again is stale and fails the test. Non-catalog gaps use `surface:<n
 | surface:report-read | 2026-12-10 | unowned | G-REPORT, section A2 |
 | surface:unattended-agent | 2026-12-10 | N5 ruling | section C |
 | surface:durable-run | 2026-12-10 | unowned | section B |
-
-(No `catalog:` rows: every operation and query on main is reachable.)
+| catalog:bookkeeping_recognition_run | 2026-12-18 | DEFERRED-REVENUE-1 (engine review, person confirms) | an AI employee reaches it through the same review |
+| catalog:bookkeeping_recognition_reverse | 2026-12-18 | DEFERRED-REVENUE-1 (engine review, person confirms) | an AI employee reaches it through the same review |
 
 ## Appendix: method
 

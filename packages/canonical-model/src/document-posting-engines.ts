@@ -43,6 +43,10 @@ import {
   ORDER_ACTION_OPERATION_READER,
 } from './order-action.js';
 import { declaresStructure, STRUCTURE_OPERATION_READER } from './structure.js';
+import {
+  declaresRecognition,
+  RECOGNITION_OPERATION_READER,
+} from './recognition.js';
 import { hasTimeClock, TIME_CLOCK_OPERATION_READER } from './time-clock.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
 import {
@@ -248,6 +252,10 @@ export function postingOperationReaderFloors(
   // target without applying its source.
   if (declaresTargetIssue(revision))
     declared.push(TARGET_ISSUE_OPERATION_READER);
+  // DEFERRED-REVENUE-1: a runtime below rung 133 would credit a line to be
+  // recognized over time straight to its income role.
+  if (declaresRecognition(revision))
+    declared.push(RECOGNITION_OPERATION_READER);
   // OO-2a: a runtime below rung 115 does not know the carry-in binding.
   if (declaresCarryIn(revision)) declared.push(CARRY_IN_OPERATION_READER);
   // P2P-2: a runtime below rung 112 cannot read a chained cap or reduce link.

@@ -365,7 +365,7 @@ export const DRAFTER_KINDS = {
   declareOpenItemPosting: {
     input: OpenItemPostingChoiceSchema,
     guidance:
-      'Set the counter role for one listed issuing type. Use only its offered roles. With line choice off, list only the default. With line choice on, choose at least two roles. Amounts, sides and taxes are calculated at issue. To record each line against the job, project or other record its lines link to, set costObjectLink to one listed line link for that type. Refuse a second posting, extra amounts or additional legs.',
+      'Set the counter role for one listed issuing type. Use only its offered roles. With line choice off, list only the default. With line choice on, choose at least two roles. For a lined invoice whose lines are earned over time (a subscription, a service term, a prepaid plan), set recognizeOverTime to endDate (each line gets a start and an end date) or periods (a start date and a number of months); for a lined credit note offered credit links, set creditsInvoiceRelationId to the offered link that names the invoice it credits; never compute schedules or amounts. Amounts, sides and taxes are calculated at issue. To record each line against the job, project or other record its lines link to, set costObjectLink to one listed line link for that type. Refuse a second posting, extra amounts or additional legs.',
   },
   declareCustomerLink: {
     input: CustomerLinkDrafterInput,

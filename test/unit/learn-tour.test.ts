@@ -203,7 +203,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" form="${form}">': 1,
   },
   'apps/web/src/surface-composition.ts': {
-    anchored: 2,
+    // DEFERRED-REVENUE-1: the review door of a reviewed Task.
+    anchored: 3,
     '<button type="button" data-task-open>': 1,
     '<button type="button" class="secondary-action" data-task-close hidden ar': 1,
     '<button name="taskStage" value="requestApproval">': 1,
@@ -301,7 +302,12 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
     (sum, counts) => sum + (counts.anchored ?? 0),
     0,
   );
-  assert.equal(anchored, 6, 'the six anchored renderer sites the record names');
+  // DEFERRED-REVENUE-1 adds the seventh: the review door of a reviewed Task.
+  assert.equal(
+    anchored,
+    7,
+    'the seven anchored renderer sites the records name',
+  );
   const registry = readFileSync(
     resolve('apps/web/src/component-registry.ts'),
     'utf8',
@@ -420,5 +426,6 @@ test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those 
   // OWNER-SEAT-1 (owner ruling 1): the Admin role's "all" no longer includes
   // the explicit-only "Set up stock accounting" task, so its guide has one
   // composition-run task fewer (55, 177 before the ruling).
+  // DEFERRED-REVENUE-1: Recognize revenue and Reverse last recognition.
   assert.deepEqual([unreached.length, guide.document.tasks.length], [57, 179]);
 });

@@ -47,6 +47,7 @@ import {
 } from '../../canonical-model/src/record-import.js';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
+import { reviewsRecognition } from '../../canonical-model/src/recognition.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { SET_RELATION_ARGUMENT_KEYS } from '../../canonical-model/src/link-set.js';
@@ -1732,6 +1733,8 @@ function operationCatalogPayload(
                     declaresJournalCostObject(operation) ||
                     declaresDocumentStock(operation) ||
                     reviewsStockTransfer(operation) ||
+                    // DEFERRED-REVENUE-1: the ledger's review supplies them.
+                    reviewsRecognition(operation) ||
                     'booking' in operation ||
                     // TIME-CLOCK: clock out carries its entry; clock in none.
                     'timeClock' in operation ||

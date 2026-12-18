@@ -272,6 +272,7 @@ export * from './line-totals.js';
 export * from './quantity-entry.js';
 export * from './open-item.js';
 export * from './open-item-detail.js';
+export * from './recognition.js';
 export * from './progress.js';
 export * from './progress-reader.js';
 export * from './document-tax.js';

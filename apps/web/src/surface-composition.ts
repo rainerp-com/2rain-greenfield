@@ -195,6 +195,11 @@ export interface CompositionData {
     readonly door: boolean;
     /** The plain sentence shown instead when it may not. */
     readonly sentence: string;
+    /**
+     * DEFERRED-REVENUE-1: a single-step Task whose operation is reviewed by
+     * its engine before confirmation (prepareIssueConfirmation), not a move.
+     */
+    readonly reviewed?: true;
   }[];
   /**
    * BOOKING-SLOT-UI T3: the owner's live bookings, read once per render when
@@ -656,6 +661,44 @@ export async function loadSurfaceComposition(
     const linked = action.steps.find((step) =>
       moveDeclaresLinkedStep(view, step.operation.targetId),
     );
+    const reviewed =
+      !linked &&
+      action.steps.length === 1 &&
+      action.inputs.length === 0 &&
+      requiresIssueReview(view, action.steps[0]!.operation.targetId)
+        ? action.steps[0]!
+        : null;
+    if (reviewed) {
+      // The engine reviews the record's due work itself; the door posts the
+      // page's record to that review, where a person confirms or leaves.
+      try {
+        if (
+          reviewed.bindings.some(
+            (binding) =>
+              binding.path.length === 1 &&
+              binding.path[0] === 'recordId' &&
+              binding.value.source === 'record' &&
+              binding.value.field === 'recordId',
+          ) &&
+          (await gateways.operationGateway.previewTaskEligibility(
+            view,
+            [reviewed.operation.targetId],
+            scope,
+          )) === 'eligible'
+        )
+          doors.push({
+            actionId: action.actionId,
+            label: action.label,
+            operationId: reviewed.operation.targetId,
+            door: true,
+            sentence: action.description ?? '',
+            reviewed: true,
+          });
+      } catch {
+        // An unavailable policy decision withholds the door.
+      }
+      continue;
+    }
     if (!linked) continue;
     try {
       if (
@@ -2384,6 +2427,8 @@ export function linkedStepDoorForms(
         return '';
       if (!door.door)
         return `<p data-linked-step-door-note="${h(door.actionId)}">${h(door.sentence)}</p>`;
+      if (door.reviewed)
+        return `<form method="post" action="${h(data.url)}" data-review-door="${h(door.actionId)}"><input type="hidden" name="operationId" value="${h(door.operationId)}"><input type="hidden" name="recordId" value="${h(data.record.recordId)}"><input type="hidden" name="expectedRevision" value="${h(String(data.record.revision))}"><p>${h(door.sentence)} You review what it will do before you confirm it.</p><button data-action-id="${h(door.operationId)}">Review ${h(door.label)}</button></form>`;
       return `<form method="post" action="${h(data.url)}" data-linked-step-door="${h(door.actionId)}"><input type="hidden" name="operationId" value="${h(door.operationId)}"><input type="hidden" name="recordId" value="${h(data.record.recordId)}"><input type="hidden" name="expectedRevision" value="${h(String(data.record.revision))}"><p>${h(door.label)} also does a step on the record it links to; a person reviews and confirms it.</p><button data-action-id="${h(door.operationId)}">Review ${h(door.label)}</button></form>`;
     })
     .join('');

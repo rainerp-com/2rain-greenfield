@@ -78,6 +78,9 @@ const reads: Record<string, readonly ChildRead[]> = {
   bookkeeping_intercompany_designate: [],
   bookkeeping_intercompany_post: [],
   bookkeeping_intercompany_reverse: [],
+  // Recognition runs and their reversal act on the company record alone.
+  bookkeeping_recognition_run: [],
+  bookkeeping_recognition_reverse: [],
   // Posting a staged journal reads its lines (DOCUMENT-POSTING slice 1).
   bookkeeping_draft_post: [journalLines],
   bookkeeping_draft_ready: [journalLines],

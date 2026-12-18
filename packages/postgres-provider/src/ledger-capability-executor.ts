@@ -57,6 +57,14 @@ export const LEDGER_BOOKS_REOPEN_CAPABILITY =
 /** Choose the stock accounts and enable a stock action (STOCK-ACCOUNT-SETUP-1). */
 export const LEDGER_STOCK_SETUP_CAPABILITY =
   'northstar.ledger:capability.ledger_stock_setup';
+/**
+ * DEFERRED-REVENUE-1: the period recognition run and its reversal, both
+ * under the recognition_run permission.
+ */
+export const LEDGER_RECOGNITION_RUN_CAPABILITY =
+  'northstar.ledger:capability.ledger_recognition_run';
+export const LEDGER_RECOGNITION_REVERSE_CAPABILITY =
+  'northstar.ledger:capability.ledger_recognition_reverse';
 /** The post of a staged document (DOCUMENT-POSTING slice 1). */
 export const LEDGER_GENERAL_LEDGER_CAPABILITY =
   'northstar.ledger:capability.general_ledger';
@@ -105,6 +113,16 @@ export const LEDGER_BOOKS_REOPEN_GRANT = Object.freeze({
 export const LEDGER_STOCK_SETUP_GRANT = Object.freeze({
   action: 'setupStock',
   permissionId: 'northstar.ledger:permission.stock_setup',
+  resourceId: 'northstar.ledger:capability.books',
+} as const satisfies CurrentPolicyPermissionBinding);
+
+/**
+ * recognition_run: run a period's revenue recognition and reverse a run
+ * (DEFERRED-REVENUE-1). Never implied by books_close or journal_post.
+ */
+export const LEDGER_RECOGNITION_RUN_GRANT = Object.freeze({
+  action: 'recognize',
+  permissionId: 'northstar.ledger:permission.recognition_run',
   resourceId: 'northstar.ledger:capability.books',
 } as const satisfies CurrentPolicyPermissionBinding);
 
@@ -284,6 +302,26 @@ const STOCK_SETUP: LedgerAction = Object.freeze({
 });
 
 /**
+ * The person confirms the reviewed due rows of one company, currency and
+ * day by their digest (platform.ledger_recognition_review).
+ */
+const RECOGNITION_RUN: LedgerAction = Object.freeze({
+  capabilityId: LEDGER_RECOGNITION_RUN_CAPABILITY,
+  apply: 'platform.ledger_apply_recognition_run',
+  argumentKeys: Object.freeze(['date', 'currency', 'digest']),
+  engineGrants: Object.freeze([LEDGER_RECOGNITION_RUN_GRANT]),
+  target: 'company',
+});
+
+const RECOGNITION_REVERSE: LedgerAction = Object.freeze({
+  capabilityId: LEDGER_RECOGNITION_REVERSE_CAPABILITY,
+  apply: 'platform.ledger_apply_recognition_reverse',
+  argumentKeys: Object.freeze(['runId']),
+  engineGrants: Object.freeze([LEDGER_RECOGNITION_RUN_GRANT]),
+  target: 'company',
+});
+
+/**
  * The post of a staged document through the general document-posting binding
  * (DOCUMENT-POSTING slice 1): the target is the draft, the ledger resolves its
  * company, tables and columns from the released binding and storage plan.
@@ -395,6 +433,8 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
   async prepareIssueReview(
     request: IssueReviewRequest,
   ): Promise<OperationReview> {
+    if (this.action === RECOGNITION_RUN || this.action === RECOGNITION_REVERSE)
+      return this.#recognitionReview(request);
     if (
       !declaresJournalCostObject(request.definition) ||
       !UUID.test(request.recordId) ||
@@ -437,6 +477,112 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         ...dimensionColumns(request.definition),
       ],
       rows: plan.rows,
+    };
+  }
+
+  /**
+   * DEFERRED-REVENUE-1: the ledger proposes the run (the earliest open month
+   * with recognition due, else today) or the reversal of the latest run, and
+   * the person confirms exactly the reviewed input: the run's digest binds
+   * every due move, the reversal names its run.
+   */
+  async #recognitionReview(
+    request: IssueReviewRequest,
+  ): Promise<OperationReview> {
+    if (
+      request.definition.effect.capability.targetId !== this.capabilityId ||
+      !UUID.test(request.recordId) ||
+      request.recordId !== request.company
+    )
+      return refused();
+    interface Leg {
+      readonly code: string;
+      readonly label: string;
+      readonly side: string;
+      readonly amount: string;
+    }
+    const review = await withTrustedRequestTransaction(
+      this.service.pool,
+      request.context,
+      async (client) =>
+        (
+          await client.query<{
+            review: {
+              revision: number;
+              date: string;
+              currency: string;
+              digest: string;
+              earlierOpen: string | null;
+              closedThrough: string | null;
+              rows: readonly { kind: string }[];
+              legs: readonly Leg[];
+              latestRun: {
+                runId: string;
+                date: string;
+                currency: string;
+                legs: readonly Leg[];
+              } | null;
+            };
+          }>(
+            'SELECT platform.ledger_recognition_review($1,$2,$3,NULL,NULL) AS review',
+            [
+              request.company,
+              request.view.release.releaseId,
+              request.view.pointer.fence,
+            ],
+          )
+        ).rows[0]!.review,
+    );
+    const columns = ['Account', 'Debit', 'Credit'];
+    const rows = (legs: readonly Leg[]) =>
+      legs.map((leg) => [
+        leg.code + ' ' + leg.label,
+        leg.side === 'D' ? leg.amount : '',
+        leg.side === 'C' ? leg.amount : '',
+      ]);
+    if (this.action === RECOGNITION_REVERSE) {
+      const run = review.latestRun;
+      if (!run) return refused('recognition.runUnavailable');
+      // A reversal is dated the run's own day; a closed day is refused before
+      // anyone confirms (the engine refuses it again by the same name).
+      if (review.closedThrough !== null && run.date <= review.closedThrough)
+        return refused(
+          `recognition.reversalPeriodClosed: ${review.closedThrough}; reopen the books to reverse this run`,
+        );
+      return {
+        input: {
+          recordId: request.recordId,
+          expectedRevision: review.revision,
+          arguments: { runId: run.runId },
+        },
+        summary: `Reverse the recognition run of ${run.date} in ${run.currency} (minor units)`,
+        columns,
+        rows: rows(run.legs).map(([account, debit, credit]) => [
+          account!,
+          credit!,
+          debit!,
+        ]),
+      };
+    }
+    if (review.rows.length === 0) return refused('recognition.nothingDue');
+    const count = (kind: string) =>
+      review.rows.filter((row) => row.kind === kind).length;
+    return {
+      input: {
+        recordId: request.recordId,
+        expectedRevision: review.revision,
+        arguments: {
+          date: review.date,
+          currency: review.currency,
+          digest: review.digest,
+        },
+      },
+      summary:
+        `Recognize revenue in ${review.currency} through ${review.date} (minor units): ` +
+        `${count('recognize')} month shares, ${count('reduce')} credit reductions, ` +
+        `${count('undo') + count('restore')} undone after a void`,
+      columns,
+      rows: rows(review.legs),
     };
   }
 
@@ -770,6 +916,8 @@ export const LEDGER_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOp
     ledgerFactory(BOOKS_CLOSE),
     ledgerFactory(BOOKS_REOPEN),
     ledgerFactory(STOCK_SETUP),
+    ledgerFactory(RECOGNITION_RUN),
+    ledgerFactory(RECOGNITION_REVERSE),
     ledgerFactory(DOCUMENT_POST),
     ledgerFactory(INTERCOMPANY_DESIGNATE),
     ledgerFactory(INTERCOMPANY_POST),

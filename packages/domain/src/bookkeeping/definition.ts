@@ -11,6 +11,10 @@ import {
   LEDGER_INTERCOMPANY_REVERSE_CAPABILITY_ID,
   bookkeepingIntercompanyIds,
 } from './intercompany.js';
+  LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID,
+  LEDGER_RECOGNITION_RUN_CAPABILITY_ID,
+  bookkeepingRecognitionIds,
+} from './recognition.js';
 
 const version = 'v6' as const;
 const normalizationProfileVersion = 'northstar.normalization/v6' as const;
@@ -116,6 +120,7 @@ export function bookkeepingModuleDefinition(
   const definitionIds = ids(namespace);
   const closeIds = bookkeepingCloseIds(namespace);
   const intercompanyIds = bookkeepingIntercompanyIds(namespace);
+  const recognitionIds = bookkeepingRecognitionIds(namespace);
   // DOCUMENT-POSTING slice 1: the staged manual journal and its post.
   const draft = bookkeepingDraftDeclarations(
     namespace,
@@ -167,6 +172,8 @@ export function bookkeepingModuleDefinition(
         LEDGER_INTERCOMPANY_DESIGNATE_CAPABILITY_ID,
         LEDGER_INTERCOMPANY_POST_CAPABILITY_ID,
         LEDGER_INTERCOMPANY_REVERSE_CAPABILITY_ID,
+        LEDGER_RECOGNITION_RUN_CAPABILITY_ID,
+        LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID,
         draft.capabilityId,
       ].map(ledgerCapability),
       report.capability,
@@ -252,6 +259,19 @@ export function bookkeepingModuleDefinition(
         LEDGER_INTERCOMPANY_REVERSE_CAPABILITY_ID,
         intercompanyIds.permissionIds.reverse,
       ),
+      // DEFERRED-REVENUE-1: run and reverse recognition, one permission.
+      ledgerOperation(
+        recognitionIds.operationIds.run,
+        'Recognize revenue',
+        LEDGER_RECOGNITION_RUN_CAPABILITY_ID,
+        recognitionIds.permissionId,
+      ),
+      ledgerOperation(
+        recognitionIds.operationIds.reverse,
+        'Reverse last recognition',
+        LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID,
+        recognitionIds.permissionId,
+      ),
       ...draft.operations,
     ],
     package: {
@@ -287,6 +307,7 @@ export function bookkeepingModuleDefinition(
         intercompanyIds.permissionIds.reverse,
         'Reverse intercompany step',
       ),
+      ledgerPermission(recognitionIds.permissionId, 'Recognize revenue'),
       ...draft.permissions,
       report.permission,
     ],

@@ -146,6 +146,14 @@ export interface DiffDefinition extends LayoutDefinition {
           defaultRoleId: string;
           allowedRoleIds: readonly string[];
           lineRoleFieldId?: string | undefined;
+          recognition?:
+            | {
+                startFieldId?: string | undefined;
+                endFieldId?: string | undefined;
+                periodsFieldId?: string | undefined;
+                creditsRelationId?: string | undefined;
+              }
+            | undefined;
           stockLines?:
             | {
                 itemFieldId: string;
@@ -596,6 +604,11 @@ export function renderReleaseDiff(input: {
       `Each ${entityLabel(to, e.entityId)} line is entered as ${label(e.enteredFieldId)} in ${label(e.enteredCodeId)}${e.price ? ` at ${label(e.price.enteredFieldId)} per that unit` : ''}. On save the matching ${entityLabel(to, e.conversion.entityId)} writes ${label(e.fieldId)} in ${label(e.baseCodeId)}, the item's own stock unit${e.price ? `, and ${label(e.price.fieldId)} per stock unit` : ''}. A quantity that does not convert exactly${e.price ? ' or a cost that would change the line value' : ''} is refused. Units are kept in the ${entityLabel(to, e.unit.entityId)} list and conversions in the ${entityLabel(to, e.conversion.entityId)} list${e.price ? '; changing the unit needs a new price per that unit' : ''}.`,
     );
   }
+  const relationLabel = (definition: DiffDefinition, relationId: string) =>
+    String(
+      definition.relations?.find((r) => r.relationId === relationId)?.label ??
+        relationId,
+    );
   // Describe the compiled quantities and dependencies, never the draft.
   // An owner label can itself contain “ plus ” or “ minus ”. Double the
   // delimiters so one name cannot read as several contributing records.
@@ -702,6 +715,15 @@ export function renderReleaseDiff(input: {
     lines.push(
       `${entityLabel(to, rule.openItemEntityId)} posts to ${postingRoleLabel(roles.defaultRoleId)}.${roles.lineRoleFieldId ? ' Each line chooses its role and may instead use ' + other.join(', ') + '.' : ' Every amount uses this role.'}`,
     );
+    const recognition = roles.recognition;
+    if (recognition?.startFieldId)
+      lines.push(
+        `A line with "${fieldLabel(to, recognition.startFieldId)}" set posts to Deferred revenue and moves to its role day by day, booked month by month ${recognition.endFieldId ? 'through "' + fieldLabel(to, recognition.endFieldId) + '"' : 'over "' + fieldLabel(to, recognition.periodsFieldId!) + '" months'}, when a person with "Recognize revenue" confirms each run on the company page. Close refuses while recognition is due.`,
+      );
+    else if (recognition?.creditsRelationId)
+      lines.push(
+        `A credit note whose "${relationLabel(to, recognition.creditsRelationId)}" names a deferred invoice reduces that invoice's revenue still to be recognized, spread over its remaining months, at the next recognition run.`,
+      );
   }
   for (const rule of from.openItemPostings ?? [])
     if (!to.openItemPostings?.some((next) => next.id === rule.id))
