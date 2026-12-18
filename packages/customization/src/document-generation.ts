@@ -74,7 +74,19 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       /** Required on a tenant target; X5-DOCGEN-3b: optional on a built-in one. */
       backLink: id.optional(),
       header: map,
-      lines: z.strictObject({ from: id, to: id, map: map.min(1) }).optional(),
+      lines: z
+        .strictObject({
+          from: id,
+          to: id,
+          map: map.min(1),
+          /**
+           * DOCUMENT-FROM-SOURCE-1: copy only the lines whose `needed` is
+           * more than their `have`, writing the difference `into` a field
+           * of the new line ("order only what the job is short of").
+           */
+          short: z.strictObject({ needed: id, have: id, into: id }).optional(),
+        })
+        .optional(),
       /**
        * X5-DOCGEN-3a: one record per live line of this source line table;
        * the header map may then copy the line's fields and links.

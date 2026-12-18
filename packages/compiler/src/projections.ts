@@ -7,6 +7,7 @@ import {
   DOCGEN_BILL_SURFACE_READER,
   DOCGEN_BUILT_IN_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
+  DOCGEN_SHORTFALL_SURFACE_READER,
   DOCGEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
@@ -1143,6 +1144,12 @@ export function lowerBaseProjectionPayloads(
             !/:entity\.custom_/u.test(g.target.entityId),
         )
           ? DOCGEN_BUILT_IN_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // DOCUMENT-FROM-SOURCE-1: copying only the short lines.
+        generations.some(
+          (g) => g.target.kind === 'create' && g.target.lines?.shortfall,
+        )
+          ? DOCGEN_SHORTFALL_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
