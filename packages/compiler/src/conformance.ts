@@ -3178,8 +3178,11 @@ export function validateInventoryMovementCandidate(
   }
 
   const stock = nestedRecord(compiled.release.contract, ['stockDimensionSet']);
-  const v1 = stock ? nestedRecord(stock, ['v1']) : undefined;
-  const allowedVersions = v1?.allowedVersions;
+  // LOT-SERIAL-1: a candidate may stamp any version the newest declared set allows.
+  const newest = stock
+    ? (nestedRecord(stock, ['v2']) ?? nestedRecord(stock, ['v1']))
+    : undefined;
+  const allowedVersions = newest?.allowedVersions;
   const dimensions = stock?.dimensions;
   const version = candidateRecord.stockDimensionSetVersion;
 
@@ -3887,6 +3890,37 @@ function validateStockDimensionSet(
     'structurallyUnreachable',
     'INVENTORY_STOCK_DIMENSION_UNSPECIFIED_FORBIDDEN',
   );
+  // LOT-SERIAL-1 (ADR-0016 v2): the one added member and how v1 resolves it.
+  expectInventoryLiteral(
+    diagnostics,
+    definition,
+    ['stockDimensionSet', 'v2', 'addedMember'],
+    'trackingNumber',
+  );
+  expectInventoryStringArray(
+    diagnostics,
+    definition,
+    ['stockDimensionSet', 'v2', 'allowedVersions'],
+    ['v1', 'v2'],
+  );
+  expectInventoryLiteral(
+    diagnostics,
+    definition,
+    ['stockDimensionSet', 'v2', 'membersRequiredAtPosting'],
+    true,
+  );
+  expectInventoryLiteral(
+    diagnostics,
+    definition,
+    ['stockDimensionSet', 'v2', 'unspecifiedMember'],
+    'northstar.stock-tracking-number:unspecified',
+  );
+  expectInventoryLiteral(
+    diagnostics,
+    definition,
+    ['stockDimensionSet', 'v2', 'unspecifiedMembers'],
+    'resolvedFromVersionStamp',
+  );
   expectInventoryLiteral(
     diagnostics,
     definition,
@@ -4020,7 +4054,7 @@ function validateMovementContract(
     isRecord(versionField) && isRecord(versionField.valueShape)
       ? versionField.valueShape
       : undefined;
-  if (!sameStringArray(versionShape?.allowedValues, ['v1'])) {
+  if (!sameStringArray(versionShape?.allowedValues, ['v1', 'v2'])) {
     diagnostics.push(
       inventoryDiagnostic(
         'INVENTORY_STOCK_DIMENSION_VERSION_UNKNOWN',
