@@ -171,7 +171,7 @@ test('a saved record gets the calculated price, a default and its guard from app
   assert.deepEqual(
     await save(
       [USED, LIMITS],
-      { ...RECORD, [f('discount')]: '15' },
+      { ...RECORD, [f('day_rate')]: '100.00', [f('discount')]: '15' },
       {
         create: false,
       },

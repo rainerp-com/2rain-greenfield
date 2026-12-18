@@ -2493,7 +2493,7 @@ export class PostgresCustomizationService {
     await this.#assertCurrentBase(context, active);
     const reproduced = await this.#reproduce(context, active);
     const provisional = preparePatchForRecording(
-      parsed.patch,
+      change,
       parseNormalizedApplicationPackageJson(
         reproduced.candidate.normalizedDefinitionBytes,
       ),

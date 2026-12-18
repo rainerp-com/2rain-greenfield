@@ -81,6 +81,7 @@ const DECIMAL_KINDS = new Set([
   'quantityFieldType',
 ]);
 const CANONICAL_DECIMAL = /^(-?)(0|[1-9]\d*)(?:\.(\d*[1-9]))?$/u;
+const STORED_DECIMAL = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?$/u;
 
 /** A stored field value as the block's port reads it, or why it cannot. */
 function readPort(
@@ -106,9 +107,11 @@ function readPort(
           : 'is too large';
       }
       if (!DECIMAL_KINDS.has(kind)) return 'is not a number field';
-      const match = CANONICAL_DECIMAL.exec(value);
+      // A stored value may carry its column's trailing zeros (100.00).
+      const match = STORED_DECIMAL.exec(value);
       if (!match) return 'is not a number';
-      const [, sign, whole, fraction = ''] = match;
+      const [, sign, whole] = match;
+      const fraction = (match[3] ?? '').replace(/0+$/u, '');
       if (fraction.length > places)
         return `has more than ${String(places)} decimal places`;
       const scaled = Number(`${sign!}${whole!}${fraction.padEnd(places, '0')}`);

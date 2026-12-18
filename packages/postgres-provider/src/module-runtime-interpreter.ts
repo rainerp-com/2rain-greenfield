@@ -1130,8 +1130,7 @@ export class PostgresModuleRuntimeInterpreter
 
   async #executeQuery(
     request:
-      | SemanticAggregateQueryExecutionRequest
-      | SemanticQueryExecutionRequest,
+      SemanticAggregateQueryExecutionRequest | SemanticQueryExecutionRequest,
   ): Promise<SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope> {
     // Clocked totals require more than one statement: the parent membership
     // and each count/sum must observe the same set of ended entries. Reuse
@@ -1153,8 +1152,7 @@ export class PostgresModuleRuntimeInterpreter
 
   async #queryInContext(
     request:
-      | SemanticAggregateQueryExecutionRequest
-      | SemanticQueryExecutionRequest,
+      SemanticAggregateQueryExecutionRequest | SemanticQueryExecutionRequest,
     clocked: boolean,
   ): Promise<SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope> {
     try {
@@ -2008,8 +2006,7 @@ export class PostgresModuleRuntimeInterpreter
     let recordCompany: string | null = null;
     const otherEditOwners: string[] = [];
     let selection:
-      | (TemplateApplicationSelection & { applied: boolean })
-      | null = null;
+      (TemplateApplicationSelection & { applied: boolean }) | null = null;
     const progress = request.definition.progress;
     let writeSource: (() => Promise<SemanticRecordDto>) | undefined;
     // LINKED-STEP S1 (A2): verify the reviewed token here, then attest each
@@ -2094,8 +2091,7 @@ export class PostgresModuleRuntimeInterpreter
             parsedInput: ReturnType<typeof parseMutationInput>,
             raised: RaisedCreateLines | undefined,
             selection:
-              | (TemplateApplicationSelection & { applied: boolean })
-              | null,
+              (TemplateApplicationSelection & { applied: boolean }) | null,
           ) => {
             assertOperationSystemInputStorageContract(
               request.definition,
@@ -2253,6 +2249,7 @@ export class PostgresModuleRuntimeInterpreter
                   currentStorage,
                   currentEntity,
                   request.definition,
+                  this.#documentNumbers === 'verificationSentinel',
                   await deriveStoredDecimals(
                     client,
                     currentStorage,
@@ -2813,8 +2810,7 @@ export class PostgresModuleRuntimeInterpreter
             selection = (
               await client.query<{
                 selection:
-                  | (TemplateApplicationSelection & { applied: boolean })
-                  | null;
+                  (TemplateApplicationSelection & { applied: boolean }) | null;
               }>(
                 'SELECT platform.open_record_template_create($1,$2,$3,$4,$5,$6) AS selection',
                 args,
@@ -3637,8 +3633,7 @@ class ValidatedPinnedStorageTargetCache {
 
   constructor(
     private readonly observe:
-      | ((observation: PinnedStorageTargetCacheObservation) => void)
-      | undefined,
+      ((observation: PinnedStorageTargetCacheObservation) => void) | undefined,
   ) {}
 
   get(
@@ -4612,8 +4607,14 @@ async function applyLogicBlocksToSave<
   definition:
     | RegisteredRecordOperationDefinition
     | RegisteredTransitionOperationDefinition,
+  /**
+   * Release verification writes synthetic values to prove storage; a block
+   * is the tenant's own rule for real records and is not run on them.
+   */
+  verification: boolean,
   derived: T,
 ): Promise<T> {
+  if (verification) return derived;
   const bound = logicBlocksUsedOn(
     storage.logicBlockDefinition,
     definition.effect.entity.targetId,
@@ -5650,14 +5651,12 @@ async function prepareMutationOnClient(
       ...changes,
       ...Object.keys(restored)
         .sort()
-        .map(
-          (fieldId): BusinessFieldChangeInput => ({
-            classification: 'INTERNAL',
-            fieldId: auditFieldId(fieldId),
-            newState: valueState(null),
-            oldState: valueState(''),
-          }),
-        ),
+        .map((fieldId): BusinessFieldChangeInput => ({
+          classification: 'INTERNAL',
+          fieldId: auditFieldId(fieldId),
+          newState: valueState(null),
+          oldState: valueState(''),
+        })),
     ],
     expectedRevision: input.expectedRevision,
     input:
@@ -6515,20 +6514,19 @@ function withLinkedStepChanges(
       ...command.change,
       changes: Object.freeze([
         ...command.change.changes,
-        ...runs.map(
-          (run): BusinessFieldChangeInput =>
-            Object.freeze({
-              classification: 'INTERNAL',
-              fieldId: auditFieldId(run.stepId),
-              newState: valueState({
-                targetRecordId: run.targetRecordId,
-                outcome: run.outcome,
-                bookingRequestKey: run.bookingRequestKey,
-                handedOverBy: run.handedOverBy,
-                handedOverAt: run.handedOverAt,
-              }),
-              oldState: Object.freeze({ state: 'ABSENT' }),
+        ...runs.map((run): BusinessFieldChangeInput =>
+          Object.freeze({
+            classification: 'INTERNAL',
+            fieldId: auditFieldId(run.stepId),
+            newState: valueState({
+              targetRecordId: run.targetRecordId,
+              outcome: run.outcome,
+              bookingRequestKey: run.bookingRequestKey,
+              handedOverBy: run.handedOverBy,
+              handedOverAt: run.handedOverAt,
             }),
+            oldState: Object.freeze({ state: 'ABSENT' }),
+          }),
         ),
       ]),
     }),
@@ -8135,8 +8133,7 @@ async function lockedPolicyVersion(
 export async function assertScopePolicyCurrent(
   client: PoolClient,
   request:
-    | SemanticAggregateQueryExecutionRequest
-    | SemanticQueryExecutionRequest,
+    SemanticAggregateQueryExecutionRequest | SemanticQueryExecutionRequest,
 ): Promise<void> {
   const scope =
     ('companyListScope' in request && request.companyListScope) ||
@@ -8230,8 +8227,7 @@ function statementMemoClient(
 
 export function identicalReadKey(
   request:
-    | SemanticAggregateQueryExecutionRequest
-    | SemanticQueryExecutionRequest,
+    SemanticAggregateQueryExecutionRequest | SemanticQueryExecutionRequest,
 ): string | null {
   try {
     return `module-read:${JSON.stringify([
@@ -8254,11 +8250,9 @@ async function executeQueryOnClient(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   request:
-    | SemanticAggregateQueryExecutionRequest
-    | SemanticQueryExecutionRequest,
+    SemanticAggregateQueryExecutionRequest | SemanticQueryExecutionRequest,
   observeAggregateCache:
-    | ((observation: AggregateCacheObservation) => void)
-    | undefined,
+    ((observation: AggregateCacheObservation) => void) | undefined,
   snapshot: ReadSnapshotHandle | null = null,
   recordFactReader?: RecordFactReader,
 ): Promise<SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope> {
@@ -8525,8 +8519,7 @@ async function executeAggregateQuery(
   request: SemanticAggregateQueryExecutionRequest,
   readScope: VerifiedLegalEntityReadScope | null,
   observeAggregateCache:
-    | ((observation: AggregateCacheObservation) => void)
-    | undefined,
+    ((observation: AggregateCacheObservation) => void) | undefined,
 ): Promise<SemanticAggregateResultEnvelope> {
   const { definition, filterPlans, parameterValues } = request;
   const aggregate = definition.aggregate;
@@ -9988,8 +9981,7 @@ async function readBoardPage(
   client: PoolClient,
   entity: StorageEntity,
   request:
-    | SemanticQueryExecutionRequest
-    | SemanticAggregateQueryExecutionRequest,
+    SemanticQueryExecutionRequest | SemanticAggregateQueryExecutionRequest,
   definition: RegisteredQueryDefinition,
   readScope: VerifiedLegalEntityReadScope | null,
   input: ImmutableJsonValue,
@@ -10718,8 +10710,7 @@ interface FigureSumPlan {
 }
 
 type FigureOperandPlan =
-  | { readonly figureId: string }
-  | { readonly column: string };
+  { readonly figureId: string } | { readonly column: string };
 
 type FigureThresholdPlan =
   | { readonly column: string }
@@ -14537,9 +14528,7 @@ function rawRecord(entity: StorageEntity, row: QueryResultRow): RawRecord {
   );
   return Object.freeze({
     archivedAt: (row[entity.archive.archivedAtColumn] ?? null) as
-      | Date
-      | string
-      | null,
+      Date | string | null,
     recordId: requiredUuid(row[entity.recordIdentity.column], 'recordId'),
     revision,
     values: Object.freeze(values),
@@ -15196,13 +15185,11 @@ function validateMutationInput(
         fieldId,
       );
     }
-    if (
-      !(
-        civilInputs.includes(fieldId) &&
-        typeof value === 'string' &&
-        isValidIsoDate(value)
-      )
-    )
+    if (!(
+      civilInputs.includes(fieldId) &&
+      typeof value === 'string' &&
+      isValidIsoDate(value)
+    ))
       validateFieldValue(field, value);
   }
   if (input.expectedRevision === null) {
@@ -15585,11 +15572,7 @@ function isValidIsoDateTime(
   value: string,
   precision: 'millisecond' | 'second' | null,
   timezoneSemantics:
-    | 'calendarDate'
-    | 'localWallTime'
-    | 'offsetDateTime'
-    | 'utcInstant'
-    | null,
+    'calendarDate' | 'localWallTime' | 'offsetDateTime' | 'utcInstant' | null,
 ): boolean {
   if (
     precision === null ||

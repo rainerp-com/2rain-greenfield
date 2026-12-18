@@ -116,8 +116,13 @@ export async function runLogicBlockIsolate(
       );
       // SANDBOXED-LOGIC-2: an engine abort (for example deep nesting that
       // fails while the runtime is freed) is a typed failure, not a throw.
+      // A clean exit can be seen before the outcome message is, so only an
+      // abnormal one decides; a clean exit without an outcome meets the
+      // watchdog.
       worker.once('error', () => resolve({ kind: 'execution-failed' }));
-      worker.once('exit', () => resolve({ kind: 'execution-failed' }));
+      worker.once('exit', (code) => {
+        if (code !== 0) resolve({ kind: 'execution-failed' });
+      });
     });
   } finally {
     clearTimeout(startup);
