@@ -142,8 +142,8 @@
       "name": "reverse-mirror-cost-sets",
       "claim": "A reversal copies each original line's stored cost-object set, so it takes the cost back off the job.",
       "file": "db/migrations/0185_ledger_home_amounts.sql",
-      "original": "CASE WHEN original_entry IS NOT NULL THEN (original_sets",
-      "replacement": "CASE WHEN original_entry IS NOT NULL AND kind = 'posting' THEN (original_sets",
+      "original": "CASE WHEN original_entry IS NOT NULL AND a->>'lineKind' IS NULL",
+      "replacement": "CASE WHEN original_entry IS NOT NULL AND kind = 'posting' AND a->>'lineKind' IS NULL",
       "test": {
         "files": ["test/postgres/ledger-cost-objects.test.ts"]
       },
