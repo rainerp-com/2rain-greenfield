@@ -540,7 +540,7 @@ export function inventoryModuleDefinition(
         'Tracking number',
         70,
         text(80),
-        { optional: true, searchable: true },
+        { optional: true },
       ),
 
       field(
@@ -910,7 +910,7 @@ export function inventoryModuleDefinition(
         'Tracking number',
         165,
         text(80),
-        { optional: true, searchable: true },
+        { optional: true },
       ),
 
       field(

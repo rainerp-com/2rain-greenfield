@@ -626,10 +626,7 @@ const INVENTORY_MOVEMENT_MODULE_FIELD_RULES = Object.freeze([
     fieldLocalId: 'inventory_movement_tracking_number',
     presence: 'optional',
     shape: { kind: 'text', maximumLength: 80 },
-    storage: inventoryMovementStorageRule({
-      defaultSemantics: 'nullable',
-      searchable: true,
-    }),
+    storage: inventoryMovementStorageRule({ defaultSemantics: 'nullable' }),
   },
   {
     fieldLocalId: 'inventory_movement_reversal_of_movement_id',
