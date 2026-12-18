@@ -7,7 +7,9 @@
  * role; an existing key replaces the selection only of a role that is itself
  * an explicit selection without staff management. The staff role catalog
  * versions a role by its key, label and grants, so a replaced selection is a
- * new version that nobody holds until an owner assigns it again.
+ * new version. Nobody gains what it adds until an owner assigns that version;
+ * when it goes live, the holders of an older version lose what it removes
+ * (narrowing ruling, migration 0184).
  */
 import { compareCodeUnits } from '../../../canonical-model/src/diagnostics.js';
 import type { SingleCustomizationPatch } from '../patch.js';

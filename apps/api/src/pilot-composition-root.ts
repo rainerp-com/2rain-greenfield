@@ -50,7 +50,10 @@ export async function createPilotApplication(options: {
   /** Draft capability only. The ERP listener has no release administration credentials. */
   draftStaffPreview?: PostgresCustomizationService['draftStaffPreview'];
   prepareStaffReview?: PostgresCustomizationService['prepareStaffReview'];
-  /** ROLE-PUBLISH-SIGNED-1: counts for the role composer's narrowing preview. */
+  /**
+   * ROLE-PUBLISH-SIGNED-1: counts for the role composer's narrowing preview.
+   * Required for the composer: without it no role composer is built.
+   */
   staffRoleHolderLosses?: PostgresCustomizationService['staffRoleHolderLosses'];
   identityCa?: Buffer;
   contactEntry?: boolean;
@@ -175,18 +178,21 @@ export async function createPilotApplication(options: {
               submit: options.prepareStaffReview,
             }),
           }),
-          // ROLE-PUBLISH-SIGNED-1: the staff role composer, same writer.
-          roleDraft: staffRoleDraft(pool, queryGateway, {
-            key: options.rateKey,
-            write: options.draftStaffPreview,
-            ...(options.prepareStaffReview && {
-              submit: options.prepareStaffReview,
-            }),
-            ...(options.staffRoleHolderLosses && {
+        }),
+        // ROLE-PUBLISH-SIGNED-1: the staff role composer, same writer. Review
+        // fix S1: it is composed only with the holder count, so its preview
+        // never says nobody loses anything without having counted.
+        ...(options.draftStaffPreview &&
+          options.staffRoleHolderLosses && {
+            roleDraft: staffRoleDraft(pool, queryGateway, {
+              key: options.rateKey,
+              write: options.draftStaffPreview,
+              ...(options.prepareStaffReview && {
+                submit: options.prepareStaffReview,
+              }),
               losses: options.staffRoleHolderLosses,
             }),
           }),
-        }),
         receiptRootKids: options.receiptRootKids ?? [],
         ...(options.contactEntry
           ? { contactStaffOrigin: r.identityOrigin }

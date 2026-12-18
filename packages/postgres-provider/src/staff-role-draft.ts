@@ -52,7 +52,8 @@ export type StaffRoleDraftResult =
       readonly entityLabel: string;
       readonly choices: readonly StaffRolePermissionChoice[];
       readonly role: StaffRoleTerms & {
-        readonly losses?: StaffRoleHolderLosses;
+        /** Present for a changed role; null when the count was unreadable. */
+        readonly losses?: StaffRoleHolderLosses | null;
       };
       readonly draft: {
         readonly token: string;
@@ -84,6 +85,46 @@ export type StaffRoleDraftResult =
  * patch. Neither grants anything: a different person approves with a passkey,
  * and only an owner's later assignment gives the role to anyone.
  */
+/**
+ * Ruling D3 (same-company rule): what an author may put into one role. Every
+ * permission held anywhere is offered; a selection is composed against the
+ * environment-wide grants plus those of the one company that holds all of it,
+ * or against the environment-wide grants alone (so it is refused) when no
+ * single company does.
+ */
+function heldScopes(
+  rows: readonly { company: string | null; permission_id: string }[],
+) {
+  const everywhere = new Set<string>();
+  const companies = new Map<string, Set<string>>();
+  for (const row of rows) {
+    if (row.company === null) everywhere.add(row.permission_id);
+    else {
+      const set = companies.get(row.company) ?? new Set<string>();
+      set.add(row.permission_id);
+      companies.set(row.company, set);
+    }
+  }
+  const scopes: ReadonlySet<string>[] = [
+    everywhere,
+    ...[...companies.values()].map(
+      (company) => new Set([...everywhere, ...company]),
+    ),
+  ];
+  return {
+    offered: new Set(
+      rows.map((row) => row.permission_id),
+    ) as ReadonlySet<string>,
+    within(selection: readonly unknown[]): ReadonlySet<string> {
+      return (
+        scopes.find((scope) =>
+          selection.every((id) => typeof id === 'string' && scope.has(id)),
+        ) ?? everywhere
+      );
+    },
+  };
+}
+
 export function staffRoleDraft(
   pool: Pool,
   queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
@@ -91,7 +132,8 @@ export function staffRoleDraft(
     readonly key: Buffer;
     readonly write: PostgresCustomizationService['draftStaffPreview'];
     readonly submit?: PostgresCustomizationService['prepareStaffReview'];
-    readonly losses?: PostgresCustomizationService['staffRoleHolderLosses'];
+    /** Review fix S1: required; the composer never previews uncounted. */
+    readonly losses: PostgresCustomizationService['staffRoleHolderLosses'];
   },
 ) {
   return async (
@@ -118,16 +160,19 @@ export function staffRoleDraft(
           ],
         );
         if (rows.length !== 1) return null;
-        // What the author may delegate: their own live grants, held in
-        // every company the role can be assigned in (ruling D3), that is
-        // through an environment-wide membership.
-        const held = await client.query<{ permission_id: string }>(
-          `SELECT DISTINCT g.permission_id
+        // What the author may delegate: their own live grants, by the scope
+        // they are held in (null: every company). Ruling D3, same-company
+        // rule: one role draws on the environment-wide grants plus those of
+        // at most one company.
+        const held = await client.query<{
+          company: string | null;
+          permission_id: string;
+        }>(
+          `SELECT DISTINCT m.legal_entity_id::text AS company, g.permission_id
              FROM platform.current_policy_memberships m
              JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
              JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
             WHERE (m.tenant_id, m.environment_id, m.principal_id) = ($1, $2, $3)
-              AND m.legal_entity_id IS NULL
               AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL`,
           [context.tenantId, context.environmentId, context.principalId],
         );
@@ -161,7 +206,7 @@ export function staffRoleDraft(
         return {
           definition: rows[0]!.desired_state,
           policyEpoch: snapshot.policyVersion,
-          held: new Set(held.rows.map((row) => row.permission_id)),
+          held: heldScopes(held.rows),
           saved: saved.rows.flatMap((row) => {
             if (
               createHash('sha256').update(row.payload).digest('hex') !==
@@ -186,7 +231,7 @@ export function staffRoleDraft(
       'eligible'
     )
       return null;
-    const choices = staffRoleChoices(definition, source.held);
+    const choices = staffRoleChoices(definition, source.held.offered);
     if (request === undefined) {
       for (const patch of source.saved) {
         const role = (patch as { kind?: unknown; role?: unknown }).role as
@@ -203,7 +248,11 @@ export function staffRoleDraft(
           label: role.label,
           permissionIds: role.applicationPermissions as string[],
         };
-        const rebuilt = composeStaffRole(definition, source.held, choice);
+        const rebuilt = composeStaffRole(
+          definition,
+          source.held.within(choice.permissionIds),
+          choice,
+        );
         if (
           rebuilt.status !== 'proposed' ||
           canonicalize(rebuilt.change) !== canonicalize(patch)
@@ -218,22 +267,32 @@ export function staffRoleDraft(
       }
       return { status: 'ready', entityLabel: paired.label, choices };
     }
-    const composed = composeStaffRole(definition, source.held, request);
+    const composed = composeStaffRole(
+      definition,
+      source.held.within(
+        Array.isArray(request.permissionIds) ? request.permissionIds : [],
+      ),
+      request,
+    );
     if (composed.status !== 'proposed')
       return { status: 'invalid', entityLabel: paired.label, choices };
     // Narrowing ruling: the preview says how many people lose what when a
     // narrower version goes live. Nobody gains an added permission then.
-    let losses: StaffRoleHolderLosses | undefined;
-    if (composed.terms.revises && drafts.losses) {
-      const counted = await drafts.losses(
-        context,
-        composed.terms.roleKey,
-        composed.change.role.applicationPermissions,
-      );
+    // Review fix S1 / ruling 2: a count that cannot be read is null, and the
+    // preview then says the count is unavailable, never that nobody loses.
+    let losses: StaffRoleHolderLosses | null | undefined;
+    if (composed.terms.revises) {
+      const counted = await drafts
+        .losses(
+          context,
+          composed.terms.roleKey,
+          composed.change.role.applicationPermissions,
+        )
+        .catch(() => null);
       const labelOf = new Map<string, string>(
         definition.permissions.map((p) => [p.permissionId, p.label] as const),
       );
-      losses = {
+      losses = counted && {
         people: counted.people,
         lost: counted.lost.map((entry) => ({
           ...entry,
@@ -279,7 +338,10 @@ export function staffRoleDraft(
       status: 'preview',
       entityLabel: paired.label,
       choices,
-      role: { ...composed.terms, ...(losses && { losses }) },
+      role: {
+        ...composed.terms,
+        ...(losses !== undefined && { losses }),
+      },
       draft: {
         token: token.toString('hex'),
         async save(supplied: string) {

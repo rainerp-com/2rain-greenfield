@@ -29,13 +29,16 @@ export interface StaffRoleTerms {
     readonly added: readonly StaffRolePermission[];
     readonly removed: readonly StaffRolePermission[];
   };
-  /** Narrowing ruling: who loses what when this version goes live. */
+  /**
+   * Narrowing ruling: who loses what when this version goes live. Present for
+   * a changed role; null when the count could not be read (review fix S1).
+   */
   readonly losses?: {
     readonly people: number;
     readonly lost: readonly (StaffRolePermission & {
       readonly people: number;
     })[];
-  };
+  } | null;
 }
 
 /** The provider's answer for one signed-in Builder request. */

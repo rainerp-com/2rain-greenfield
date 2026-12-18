@@ -142,16 +142,16 @@
         {
           "file": "test/postgres/staff-published-assignment.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
-          "expected": "a permission held in one company only was delegable"
+          "expected": "permissions held in two different companies were delegable together"
         }
       ]
     },
     {
       "name": "role-delegable-from-another-company",
-      "claim": "Ruling D3: a permission the author holds in one company only is not delegable into a role that can be assigned in any company.",
+      "claim": "Ruling D3 (same-company rule): an author may compose a role from what they hold in one company, but permissions held in two different companies never combine into one role.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "         AND m.legal_entity_id IS NULL\n         AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL\n         AND g.permission_id = selected.permission_id)\n",
-      "replacement": "         AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL\n         AND g.permission_id = selected.permission_id)\n",
+      "original": "            AND (h.legal_entity_id IS NULL OR h.legal_entity_id = scope.company)))\n",
+      "replacement": "            AND true))\n",
       "test": {
         "files": ["test/postgres/staff-published-assignment.test.ts"],
         "namePattern": "composes a two-permission role"
@@ -160,7 +160,7 @@
         {
           "file": "test/postgres/staff-published-assignment.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
-          "expected": "a permission held in one company only was delegable"
+          "expected": "permissions held in two different companies were delegable together"
         }
       ]
     },
@@ -233,6 +233,58 @@
           "file": "test/postgres/staff-published-assignment.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
           "expected": "activating a narrower role changed what its author holds"
+        }
+      ]
+    },
+    {
+      "name": "role-preview-nobody-loses-with-holders",
+      "claim": "Review fix S1: the role composer's preview of a changed role says nobody loses anything only for a counted zero; with holders who lose something it names them.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "          : losses.people === 0\n",
+      "replacement": "          : losses.people >= 0\n",
+      "test": {
+        "files": ["test/unit/staff-role-terms.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-role-terms.test.ts",
+          "name": "a changed role preview names the holders who lose something and never says nobody loses",
+          "expected": "the preview said nobody loses anything while holders lose"
+        }
+      ]
+    },
+    {
+      "name": "role-preview-uncounted-as-nobody",
+      "claim": "Review fix S1 / ruling 2: when the holder count cannot be read, the preview says the count is unavailable and never that nobody loses anything.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "          ? '<p>The number of people who hold this role now is unavailable, so what they would lose is not shown.</p>'\n",
+      "replacement": "          ? '<p>Nobody who holds this role now loses anything.</p>'\n",
+      "test": {
+        "files": ["test/unit/staff-role-terms.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-role-terms.test.ts",
+          "name": "a changed role preview says nobody loses anything only for a counted zero",
+          "expected": "the preview said nobody loses anything without a count"
+        }
+      ]
+    },
+    {
+      "name": "role-without-storage-not-reviewable",
+      "claim": "Review fix S2 / ruling 3: a composed role on a release with no storage change (a company with no owner-built storage) is sent for review and reviewable on the no-storage preparation.",
+      "file": "db/migrations/0184_staff_review_without_storage.sql",
+      "original": "        OR (x.terms->0->'change'->>'kind'='saveStaffRole'\n          AND p.transition_plan_digest IS NULL\n",
+      "replacement": "        OR (x.terms->0->'change'->>'kind'='saveStaffRole'\n          AND false\n",
+      "test": {
+        "files": ["test/postgres/staff-published-assignment.test.ts"],
+        "namePattern": "composes a two-permission role"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-published-assignment.test.ts",
+          "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
+          "expected": "MEASURE"
         }
       ]
     }

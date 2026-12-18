@@ -2,9 +2,10 @@
 -- whose release may change no storage. Admit its single-patch staff review on
 -- the existing no-storage preparation, and only for that one patch kind: every
 -- other staff-reviewed patch still needs a PREPARED storage generation. A
--- composed role stays reviewable only while its author still holds each of its
--- permissions in every company (an environment-wide membership). Everything
--- else in 0163 is unchanged. Below: holders of a narrowed role are narrowed.
+-- composed role stays reviewable only while its author still holds all of its
+-- permissions within one scope (environment-wide plus at most one company), and
+-- its terms state how many holders lose something. Everything else in 0163 is
+-- unchanged. Below: holders of a narrowed role are narrowed.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_release_terms(t uuid,e uuid,target uuid,kind text)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT jsonb_build_object('preparation',p.preparation_id,'candidate',r.release_id,'root',r.content_hash,
@@ -19,6 +20,22 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       WHERE (we.tenant_id,we.environment_id,we.verification_evidence_id,we.verified_release_id,we.verified_release_root) =
         (r.tenant_id,r.environment_id,r.verification_evidence_id,r.release_id,r.content_hash)),
     'patches',x.terms,'upgrade',u.upgrade_id,'base',u.base_release_id,'upgradePatchIds',convert_from(u.payload,'UTF8')::jsonb->'patchIds')
+    -- Ruling 2: a composed role's reviewer is told how many people who hold
+    -- the role now lose what it removes when it goes live, counted now. The
+    -- count is part of the reviewed terms, so a changed count needs a new review.
+    || CASE WHEN x.terms->0->'change'->>'kind'='saveStaffRole' THEN jsonb_build_object('roleHolders',
+      (SELECT CASE count(DISTINCT m.principal_id) WHEN 0 THEN 'Nobody who holds this role now loses anything when this goes live.'
+          WHEN 1 THEN '1 person who holds this role now loses what this change removes when it goes live.'
+          ELSE count(DISTINCT m.principal_id)::text||' people who hold this role now lose what this change removes when it goes live.' END
+         FROM platform.current_policy_memberships m
+         JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+         JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+        WHERE (m.tenant_id,m.environment_id)=(t,e) AND m.staff_company_assignment AND m.revoked_at IS NULL
+          AND r.staff_role_version AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+          AND r.role_key='staff-business:'||(x.terms->0->'change'->'role'->>'roleKey')||':'||r.role_id::text
+          AND g.permission_id NOT LIKE 'northstar.runtime:%'
+          AND NOT (x.terms->0->'change'->'role'->'applicationPermissions' ? g.permission_id)))
+      ELSE '{}'::jsonb END
   FROM platform.release_activation_preparations p
   JOIN platform.active_release_pointers a ON (a.tenant_id,a.environment_id,a.pointer_id,a.fence)
     =(p.tenant_id,p.environment_id,p.expected_pointer_id,p.expected_fence) AND a.release_id IS NOT DISTINCT FROM p.expected_release_id
@@ -56,17 +73,22 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
           AND NOT EXISTS (SELECT FROM north_star_internal.module_storage_generations g
             WHERE (g.tenant_id,g.environment_id,g.preparation_id)=(t,e,target))
           AND p.created_at > clock_timestamp() - interval '23 hours'))
-      -- A composed role's author must still hold every permission it names, in
-      -- every company the role can be assigned in: an environment-wide grant.
+      -- A composed role's author must still hold every permission it names,
+      -- all within one scope (ruling D3, same-company rule): environment-wide
+      -- grants plus those of at most one company the author is a member of.
       AND (x.terms->0->'change'->>'kind' IS DISTINCT FROM 'saveStaffRole'
-        OR NOT EXISTS (SELECT FROM jsonb_array_elements_text(x.terms->0->'change'->'role'->'applicationPermissions') selected(permission_id)
-          WHERE NOT EXISTS (SELECT FROM platform.current_policy_memberships m
-            JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
-            JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
-            WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,(x.terms->0->>'author')::uuid)
-              AND m.legal_entity_id IS NULL
-              AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
-              AND g.permission_id=selected.permission_id)))))
+        OR EXISTS (SELECT FROM (SELECT NULL::uuid AS company UNION
+            SELECT m.legal_entity_id FROM platform.current_policy_memberships m
+             WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,(x.terms->0->>'author')::uuid)
+               AND m.legal_entity_id IS NOT NULL AND m.revoked_at IS NULL) scope
+          WHERE NOT EXISTS (SELECT FROM jsonb_array_elements_text(x.terms->0->'change'->'role'->'applicationPermissions') selected(permission_id)
+            WHERE NOT EXISTS (SELECT FROM platform.current_policy_memberships m
+              JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+              JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+              WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,(x.terms->0->>'author')::uuid)
+                AND (m.legal_entity_id IS NULL OR m.legal_entity_id=scope.company)
+                AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+                AND g.permission_id=selected.permission_id))))))
     AND ((kind='customize')=(x.terms IS NOT NULL OR u.upgrade_id IS NOT NULL))
 $$;
 
@@ -126,7 +148,8 @@ DECLARE h record; kept jsonb; version uuid; usable boolean; at timestamptz:=cloc
      ORDER BY m.principal_id,m.legal_entity_id
   LOOP
     SELECT coalesce(jsonb_agg(pair ORDER BY (pair->>0) COLLATE "C",(pair->>1) COLLATE "C"),'[]'::jsonb) INTO kept
-      FROM jsonb_array_elements(coalesce(h.held,'[]'::jsonb)) pair WHERE h.grants @> jsonb_build_array(pair);
+      FROM jsonb_array_elements(coalesce(h.held,'[]'::jsonb)) pair
+     WHERE EXISTS (SELECT FROM jsonb_array_elements(h.grants) allowed WHERE allowed=pair);
     IF jsonb_array_length(kept)=jsonb_array_length(coalesce(h.held,'[]'::jsonb)) THEN CONTINUE; END IF;
     -- The same version formula as the catalog: a pure narrowing lands on it.
     version:=substr(encode(sha256(convert_to(jsonb_build_array('staff-role/v1',h.role_key,h.label,kept)::text,'UTF8')),
@@ -157,7 +180,8 @@ DECLARE h record; kept jsonb; version uuid; usable boolean; at timestamptz:=cloc
       SELECT NEW.tenant_id,NEW.environment_id,NEW.activation_attempt_id,NEW.activated_release_id,NEW.fence,
         h.principal_id,h.legal_entity_id,h.role_key,h.role_id,CASE WHEN usable THEN version END,
         (SELECT jsonb_agg(pair ORDER BY (pair->>0) COLLATE "C",(pair->>1) COLLATE "C")
-           FROM jsonb_array_elements(h.held) pair WHERE NOT kept @> jsonb_build_array(pair)),at; END LOOP;
+           FROM jsonb_array_elements(h.held) pair
+          WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(kept) k WHERE k=pair)),at; END LOOP;
   RETURN NEW; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.staff_narrow_role_holders(),
   north_star_internal.staff_role_narrowings_append_only() FROM PUBLIC;

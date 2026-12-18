@@ -2121,7 +2121,7 @@ function roleForm(base: string, role: StaffRoleScreen): string {
   );
 }
 
-function roleTerms(role: StaffRoleScreen): string {
+export function roleTerms(role: StaffRoleScreen): string {
   const terms = role.terms;
   if (!terms) return '';
   const list = (items: readonly { label: string; permissionId: string }[]) =>
@@ -2154,9 +2154,13 @@ function roleTerms(role: StaffRoleScreen): string {
         (terms.revises.removed.length
           ? `<p>Removed from the current role:</p>${list(terms.revises.removed)}`
           : '') +
-        (losses && losses.people > 0
-          ? `<p>When this goes live, ${losses.people === 1 ? '1 person who holds this role loses' : `${losses.people} people who hold this role lose`}:</p><ul>${lost}</ul>`
-          : '<p>Nobody who holds this role now loses anything.</p>') +
+        // Review fix S1 / ruling 2: "nobody loses" only for a counted zero;
+        // a count that was not read is said to be unavailable.
+        (!losses
+          ? '<p>The number of people who hold this role now is unavailable, so what they would lose is not shown.</p>'
+          : losses.people === 0
+            ? '<p>Nobody who holds this role now loses anything.</p>'
+            : `<p>When this goes live, ${losses.people === 1 ? '1 person who holds this role loses' : `${losses.people} people who hold this role lose`}:</p><ul>${lost}</ul>`) +
         '<p>Nobody gains an added permission until an owner assigns this version.</p>'
       : '<p>Nobody holds it until an owner assigns it.</p>') +
     '<p>Another person must approve it.</p>'

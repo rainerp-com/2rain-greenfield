@@ -462,29 +462,41 @@ async function checkStaffAuthor(
  * permission of a composed role must be granted to the author now, through an
  * active membership, role and grant of their own (read under their context,
  * so the membership-scoped policies apply). Composing a role grants nothing.
- * Ruling D3: a permission is delegable only where the author holds it in the
- * company the role is assigned in. A role is offered for assignment in every
- * company, so only an environment-wide membership (no company) counts; a
- * permission held in one company alone is not delegable.
+ * Ruling D3 (same-company rule, orchestrator round 2): the whole selection
+ * must be held within ONE scope: environment-wide memberships, plus the
+ * memberships of at most one company. An author who is a member of one
+ * company only may compose from what they hold there (the company assignment
+ * ceiling of 0118 keeps their delegation to that company); permissions held
+ * in two different companies never combine into one role. Returns the first
+ * permission missing from the environment-wide scope when no scope holds the
+ * whole selection, else null.
  */
 async function undelegablePermission(
   client: pg.PoolClient,
   actor: TrustedRequestContext,
   permissionIds: readonly string[],
 ): Promise<string | null> {
-  const { rows } = await client.query<{ permission_id: string }>(
-    `SELECT selected.permission_id
-       FROM unnest($4::text[]) AS selected(permission_id)
-      WHERE NOT EXISTS (
-        SELECT FROM platform.current_policy_memberships m
-        JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
-        JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
-       WHERE (m.tenant_id, m.environment_id, m.principal_id) = ($1, $2, $3)
-         AND m.legal_entity_id IS NULL
-         AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
-         AND g.permission_id = selected.permission_id)
-      ORDER BY selected.permission_id COLLATE "C"
-      LIMIT 1`,
+  const { rows } = await client.query<{ permission_id: string | null }>(
+    `WITH held AS (
+       SELECT DISTINCT m.legal_entity_id, g.permission_id
+         FROM platform.current_policy_memberships m
+         JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+         JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
+        WHERE (m.tenant_id, m.environment_id, m.principal_id) = ($1, $2, $3)
+          AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL),
+     scope AS (
+       SELECT NULL::uuid AS company
+       UNION SELECT legal_entity_id FROM held WHERE legal_entity_id IS NOT NULL),
+     missing AS (
+       SELECT scope.company, selected.permission_id
+         FROM scope CROSS JOIN unnest($4::text[]) AS selected(permission_id)
+        WHERE NOT EXISTS (SELECT FROM held h
+          WHERE h.permission_id = selected.permission_id
+            AND (h.legal_entity_id IS NULL OR h.legal_entity_id = scope.company)))
+     SELECT CASE WHEN EXISTS (SELECT FROM scope WHERE NOT EXISTS (
+              SELECT FROM missing WHERE missing.company IS NOT DISTINCT FROM scope.company))
+       THEN NULL
+       ELSE (SELECT min(permission_id COLLATE "C") FROM missing WHERE company IS NULL) END AS permission_id`,
     [actor.tenantId, actor.environmentId, actor.principalId, permissionIds],
   );
   return rows[0]?.permission_id ?? null;
@@ -493,7 +505,7 @@ async function undelegablePermission(
 function roleNotDelegable(permissionId: string) {
   return new CustomizationServiceRefusal(
     'CUSTOMIZE_ROLE_NOT_DELEGABLE',
-    `You can only give a role permissions you hold yourself; you do not hold ${permissionId}.`,
+    `You can only give a role permissions you hold yourself, all in one company or in every company; you do not hold ${permissionId} with the rest.`,
   );
 }
 
@@ -2847,8 +2859,9 @@ export class PostgresCustomizationService {
   ): Promise<{
     readonly people: number;
     readonly lost: readonly { permissionId: string; people: number }[];
-  }> {
-    if (!isStaffRequest(actor)) return { people: 0, lost: [] };
+  } | null> {
+    // Review fix S1: no count is not a counted zero.
+    if (!isStaffRequest(actor)) return null;
     const { rows } = await this.connection.adminPool.query<{
       permission_id: string | null;
       people: number;
