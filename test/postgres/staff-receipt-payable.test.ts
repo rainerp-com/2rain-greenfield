@@ -24,6 +24,7 @@ import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
 import {
   assertSeatedBookkeeper,
+  unseatOwner,
   staffPutAccounts,
 } from '../helpers/staff-books-start.js';
 import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
@@ -414,6 +415,13 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
             ...target,
             ...(expectedReviewDigest !== undefined && { expectedReviewDigest }),
           });
+        // OWNER-SEAT-1: the seat holds the issue from the verified design;
+        // unseat it so the review is observed before the grant below.
+        await unseatOwner(
+          pool,
+          f.realm,
+          ns + 'permission.' + name + '_action_issue',
+        );
         await assert.rejects(
           issue(),
           /RECEIPT_ISSUE_UNAVAILABLE/u,
