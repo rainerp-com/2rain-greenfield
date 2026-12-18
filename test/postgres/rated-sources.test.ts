@@ -9,9 +9,9 @@
  *   weight-break table; a second rate sheet is more rows);
  * - Trip: Miles (a formula: End reading - Start reading) x the Per mile of
  *   the Mileage rate band its Miles fall in;
- * - Rental: Billable days (max(all days, Minimum days)) x Day price (the
- *   weekend rate when it spans a weekend, less the discount of its CUSTOMER
- *   read from the client record, half even).
+ * - Rental: Billable days (max(all days, Minimum days)) x a price formula
+ *   (the weekend rate when it spans a weekend, less the discount of its
+ *   CUSTOMER read from the client record at the press, half even).
  * - Express shipment: the same Freight rate table, its Express per kg
  *   column, matched on other keys; Visit: a price on a company-owned price
  *   list it links to.
@@ -31,6 +31,9 @@
  *   keys in one press.
  * - R8: another company's records and another company's linked price are
  *   never billed on this company's invoice.
+ * - R9 (RATED-SOURCES-2): the rental's price reads its customer's discount
+ *   through the link at each press: a changed discount reprices the draft
+ *   (the rental's stored copy is not used), and is frozen at issue.
  *
  * Freight, mileage and rentals are a test case only (rule 17).
  */
@@ -841,6 +844,86 @@ test(
                 [['V2 our company', '80.00']],
                 '2 h x 40.00 from this company’s price list',
               );
+            },
+          );
+          await t.test(
+            "R9: the customer's discount is read from the customer at each press: a draft follows it until it is issued, and an issued invoice never reprices",
+            async () => {
+              const setDiscount = async (percent: string) =>
+                succeeded(
+                  await world.invoke('custom_client_update', {
+                    recordId: acme,
+                    expectedRevision: await revision(r.client, acme),
+                    patch: { [f('client_discount_percent')]: percent },
+                  }),
+                );
+              // Tuesday 7 to Thursday 9 April: 2 days at 40, Acme at 10%.
+              const r9 = await rental(
+                'R9 April',
+                '2026-04-07',
+                '2026-04-09',
+                '40',
+                '50',
+              );
+              const april = await invoice(
+                acme,
+                '2026-04-01',
+                '2026-04-30',
+                'April',
+              );
+              assert.equal((await press(april)).drafted, 1);
+              assert.deepEqual(await shown(april), [['R9 April', '72.00']]);
+              // Acme's discount changes; the rental is not touched.
+              await setDiscount('15');
+              const stored = (
+                await pool.query<{ copy: string }>(
+                  `SELECT ${col(r.rental, f('rental_customer_discount'))}::text AS copy
+                     FROM ${tableOf(r.rental)} WHERE tenant_id=$1 AND record_id=$2`,
+                  [tenant, r9],
+                )
+              ).rows[0]!.copy;
+              assert.equal(
+                Number(stored),
+                10,
+                'the rental still stores the discount of its last save',
+              );
+              const again = await press(april);
+              assert.deepEqual(
+                [again.withdrawn, again.drafted],
+                [1, 1],
+                "a re-press reprices the draft from the customer's current discount",
+              );
+              assert.deepEqual(
+                await shown(april),
+                [['R9 April', '68.00']],
+                '2 days x (40 less 15%), not the 10% the rental stored',
+              );
+              assert.equal(await issue(april, '68.00'), 'succeeded');
+              await setDiscount('20');
+              assert.match(
+                await refusal(april),
+                /only fills a draft invoice; this one is issued or void\./u,
+              );
+              const later = await invoice(
+                acme,
+                '2026-04-01',
+                '2026-04-30',
+                'April again',
+              );
+              assert.match(
+                await refusal(later),
+                /Nothing new to collect for this customer and period\./u,
+              );
+              assert.deepEqual(
+                await shown(april),
+                [['R9 April', '68.00']],
+                'the discount is frozen at issue',
+              );
+              assert.deepEqual(await journal(april), [
+                [role('receivable'), 'D', '6800'],
+                [role('revenue'), 'C', '6800'],
+              ]);
+              await setDiscount('10');
             },
           );
         } finally {

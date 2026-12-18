@@ -10,7 +10,11 @@ import {
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 
-import { derivedOperandIds } from '../../canonical-model/src/line-totals.js';
+import {
+  derivedOperandIds,
+  termHeaderReads,
+} from '../../canonical-model/src/line-totals.js';
+import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
 
 import { generationChoiceProblem } from './apply/document-generation.js';
 import { isTenantId } from './apply/shared.js';
@@ -70,11 +74,17 @@ export interface CollectRecordType {
   readonly amounts: readonly CollectChoice[];
   /** Instants: a start and an end measure the hours billed. */
   readonly instants: readonly CollectChoice[];
-  /** A price on a record this one links to. */
+  /**
+   * A price on a record this one links to; RATED-SOURCES-2: also a number a
+   * price formula reads through the link at the press (`[link].[field]`).
+   */
   readonly linkedPrices: readonly {
     readonly via: string;
     readonly fieldId: string;
     readonly label: string;
+    /** The link's own label and the field's (the formula's `[link].[field]`). */
+    readonly link: string;
+    readonly fieldLabel: string;
   }[];
   readonly keys: readonly CollectKey[];
   /** Fields that can be copied onto the invoice line. */
@@ -273,6 +283,8 @@ export function collectTargets(source: unknown): CollectTarget[] {
                 via: r.relationId,
                 fieldId: p.id,
                 label: `${p.label} of its ${linkLabel(r.relationId)}`,
+                link: linkLabel(r.relationId),
+                fieldLabel: p.label,
               })),
             ),
             keys: keys(e.entityId),
@@ -476,9 +488,22 @@ export function draftCollect(
           );
         values.add(lookup.value);
       }
-      for (const operand of derivedOperandIds(price.expression))
+      // RATED-SOURCES-2: a number read through a listed link.
+      const hops = termHeaderReads(price.expression as DerivedTerm);
+      for (const hop of hops)
+        if (
+          !record.linkedPrices.some(
+            (p) => p.via === hop.relationId && p.fieldId === hop.fieldId,
+          )
+        )
+          throw new Error(
+            `The price formula of ${name} reads only listed numbers of the records ${name} links to.`,
+          );
+      const linked = new Set(hops.map((hop) => hop.fieldId));
+      for (const operand of derivedOperandIds(price.expression as DerivedTerm))
         if (
           !values.has(operand) &&
+          !linked.has(operand) &&
           !listed([...record.numbers, ...record.amounts], operand)
         )
           throw new Error(

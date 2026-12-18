@@ -11,11 +11,11 @@
  *   reading, End reading, Miles = End - Start, a formula) billed Miles x the
  *   band its Miles fall in (a meter delta as the quantity);
  * - Rental (Out, Back, Day rate, Weekend rate, Minimum days) whose
- *   Billable days = max(all days, Minimum days), Customer discount = the
- *   Discount percent of its Client (read from the customer record, never
- *   typed on the rental) and Day price = the weekend rate when the rental
- *   spans a weekend, less the customer discount, half even: all formulas,
- *   billed Billable days x Day price;
+ *   Billable days = max(all days, Minimum days) and Base rate = the weekend
+ *   rate when the rental spans a weekend (stored formulas), billed Billable
+ *   days x its collect price formula: the base rate less the Discount
+ *   percent of its Client, read from the customer record at each press
+ *   (RATED-SOURCES-2; never typed on the rental, never the copy it stored);
  * - Express shipment (Zone, Service, Weight) priced from the SAME Freight
  *   rate table, but its Express per kg column and matched on Sheet = its
  *   Service and Zone = its Zone (another read of one table);
@@ -264,6 +264,19 @@ export function ratedFormulas() {
 
 const revenue = 'northstar.ledger:role.revenue';
 
+/**
+ * RATED-SOURCES-2: the rental's collect price as typed in the collect form:
+ * its base rate less its client's Discount percent, read through the Client
+ * link when the button is pressed, half even to the cent per day.
+ */
+export const RENTAL_PRICE_FORMULA =
+  'round([Base rate] * (1 - [Client].[Discount percent] * 0.01), 2, half_even)';
+export function rentalPriceTerm(): unknown {
+  const parsed = customization.parseFormula(RENTAL_PRICE_FORMULA, RENTAL);
+  assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
+  return (parsed as { term: unknown }).term;
+}
+
 /** The three rated sources, as the collect member names them. */
 export function ratedSources() {
   return [
@@ -321,7 +334,9 @@ export function ratedSources() {
       states: [r.state('rental_done')],
       earned: f('rental_back'),
       quantity: { fieldId: f('rental_billable_days') },
-      price: { fieldId: f('rental_day_price') },
+      // RATED-SOURCES-2: the customer's discount is read from the CLIENT at
+      // each press (not the copy the rental stored when it was saved).
+      price: { expression: rentalPriceTerm() },
       roleId: revenue,
       copy: [{ from: f('rental_name'), to: f('invoice_lines_item') }],
     },

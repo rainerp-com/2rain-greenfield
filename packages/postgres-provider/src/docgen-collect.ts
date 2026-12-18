@@ -24,7 +24,9 @@ import {
 import {
   derivedOperandIds,
   evaluateDerivedField,
+  termHeaderReads,
 } from '../../canonical-model/src/line-totals.js';
+import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
@@ -194,8 +196,7 @@ export async function executeCollect(
         (binding, i, all) =>
           binding.item.lines !== undefined &&
           binding.item.entityId !== issue.item.entityId &&
-          all.findIndex((b) => b.item.entityId === binding.item.entityId) ===
-            i,
+          all.findIndex((b) => b.item.entityId === binding.item.entityId) === i,
       ),
   ];
   const item = issue.item;
@@ -259,8 +260,37 @@ export async function executeCollect(
       };
     });
     const looked = new Set(lookups.map((l) => l.decl.valueFieldId));
+    // RATED-SOURCES-2: each number the formula reads through a link: the
+    // linked record's live value at this press (of this company only when
+    // its type is company-owned), never a copy stored on the billed record.
+    const hops = (
+      calc ? termHeaderReads(calc.expression as DerivedTerm) : []
+    ).map((hop, i) => {
+      const relation = storage.relations.find(
+        (x) =>
+          x.relationId === hop.relationId &&
+          x.sourceEntityId === entity.entityId,
+      );
+      if (!relation) throw unbound();
+      const target = entityOf(relation.targetEntityId);
+      const alias = `l${String(i)}`;
+      return {
+        fieldId: hop.fieldId,
+        cell: `(${alias}.${column(target, hop.fieldId)})`,
+        join: `LEFT JOIN ${fulfillmentTable(target)} ${alias}
+                 ON ${alias}.tenant_id = s.tenant_id AND ${alias}.environment_id = s.environment_id
+                AND ${alias}.record_id = s.${column(entity, relation.relationId)} AND ${alias}.archived_at IS NULL${
+                  target.legalEntity
+                    ? ` AND ${alias}.${identifier(target.legalEntity.column)} = $4`
+                    : ''
+                }`,
+      };
+    });
+    const linked = new Set(hops.map((hop) => hop.fieldId));
     const operands = calc
-      ? [...derivedOperandIds(calc.expression)].filter((id) => !looked.has(id))
+      ? [...derivedOperandIds(calc.expression as DerivedTerm)].filter(
+          (id) => !looked.has(id) && !linked.has(id),
+        )
       : [];
     const price = calc
       ? undefined
@@ -275,6 +305,7 @@ export async function executeCollect(
       ...operands.map(
         (id) => [`op:${id}`, `(s.${column(entity, id)})`] as const,
       ),
+      ...hops.map((hop) => [`op:${hop.fieldId}`, hop.cell] as const),
       ...lookups.flatMap(({ decl }, i) => [
         ...(decl.band?.measureFieldId
           ? [
@@ -322,7 +353,12 @@ export async function executeCollect(
       cells,
       name: name === undefined ? undefined : identifier(name),
       digest: collectSourceDigest(src),
-      calc: calc && { decl: calc, lookups, operands },
+      calc: calc && {
+        decl: calc,
+        lookups,
+        operands: [...operands, ...linked],
+      },
+      joins: hops.map((hop) => hop.join).join('\n'),
     };
   });
   const scope = [r.context.tenantId, r.context.environmentId] as const;
@@ -418,7 +454,7 @@ export async function executeCollect(
             `SELECT s.record_id::text, s.revision::text,
                     ${plan.name ? `s.${plan.name}::text` : 'NULL::text'} AS name,
                     ${json(plan.cells)} AS cells
-               FROM ${fulfillmentTable(entity)} s ${pricedJoin}
+               FROM ${fulfillmentTable(entity)} s ${pricedJoin} ${plan.joins}
               WHERE s.tenant_id=$1 AND s.environment_id=$2 AND s.archived_at IS NULL
                 AND s.${identifier(entity.legalEntity!.column)} = $4
                 AND s.${plan.party} = $3::uuid
@@ -617,7 +653,7 @@ export async function executeCollect(
           try {
             outcome = evaluateDerivedField(
               {
-                expression: plan.calc.decl.expression,
+                expression: plan.calc.decl.expression as DerivedTerm,
                 precision: 38,
                 scale: COLLECT_PRICE_SCALE,
               },
@@ -871,9 +907,10 @@ export async function executeCollect(
         if (skipped && skipped === pending.length)
           refused('Every open record comes to 0.00; nothing was billed.');
         refused(
-          ['Nothing new to collect for this customer and period.', ...held].join(
-            ' ',
-          ),
+          [
+            'Nothing new to collect for this customer and period.',
+            ...held,
+          ].join(' '),
         );
       }
       // The core writes one line set per call: copied cells must agree, so

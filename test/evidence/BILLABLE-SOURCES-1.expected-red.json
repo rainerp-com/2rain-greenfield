@@ -139,7 +139,7 @@
       "name": "billable-collect-archived-releases",
       "claim": "Lost revenue, no message: a record collected onto a draft invoice that is later archived (or whose line is archived by hand) is released by the next press and collected there. Counting every live row on another invoice as billed strands it as billed forever.",
       "file": "packages/postgres-provider/src/docgen-collect.ts",
-      "original": "          const strand =\n            !other ||\n            other.archived ||\n            other.documentArchived ||\n            !other.documentDraft;\n",
+      "original": "          const strand =\n            other.archived || other.documentArchived || !other.documentDraft;\n",
       "replacement": "          const strand = false;\n",
       "test": {
         "files": ["test/postgres/billable-sources.test.ts"]

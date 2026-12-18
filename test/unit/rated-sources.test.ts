@@ -40,6 +40,7 @@ import { billableTypes } from '../helpers/billable-fixture.js';
 import {
   collectRated,
   RATED,
+  RENTAL_PRICE_FORMULA,
   ratedFormulas,
   ratedLinkedTypes,
   ratedSources,
@@ -372,6 +373,42 @@ test('each band refusal is a plain sentence from the shared binder', () => {
       }),
       /The price formula of Shipment nests more than 4 levels; put part of it in a calculated field of Shipment\./u,
     ],
+    // RATED-SOURCES-2: a number read through a link of the record.
+    [
+      withPrice({
+        expression: {
+          kind: 'path',
+          relationIds: [r.shipmentClient],
+          fieldId: f('client_name'),
+        },
+      }),
+      /The price formula of Shipment reads a value that is not a stored number of the record it links to\./u,
+    ],
+    [
+      withPrice({
+        expression: {
+          kind: 'path',
+          relationIds: [r.rentalClient],
+          fieldId: f('client_discount_percent'),
+        },
+      }),
+      /The price formula of Shipment reads through a link Shipment does not have\./u,
+    ],
+    [
+      withPrice({
+        expression: {
+          kind: 'arithmetic',
+          operator: 'add',
+          left: {
+            kind: 'path',
+            relationIds: [r.shipmentClient],
+            fieldId: f('client_discount_percent'),
+          },
+          right: { kind: 'field', fieldId: f('client_discount_percent') },
+        },
+      }),
+      /The price formula of Shipment reads one value two ways; read it once\./u,
+    ],
     [
       withBand({ on: f('shipment_zone') }),
       /Choose a number of Shipment that picks its band\./u,
@@ -427,7 +464,12 @@ test('the preview names the rate table, its keys, the band rule and that an issu
     /“Weight” × the price \[Per kg of Freight rate\], where \[Per kg of Freight rate\] is the “Per kg” of the “Freight rate” row whose “Zone” is its “Zone” and “Sheet” is its “Sheet” with the largest “From weight” at or below its quantity/u,
   );
   assert.match(text, /with the largest “From miles” at or below its “Miles”/u);
-  assert.match(text, /“Billable days” × “Day price”/u);
+  // RATED-SOURCES-2: the customer's discount is read through the link at
+  // each press, and the preview says so.
+  assert.match(
+    text,
+    /“Billable days” × the price round\(\[Base rate\] \* \(1 - \[Client\]\.\[Discount percent\] \* 0\.01\), 2, half_even\); \[Client\]\.\[Discount percent\] is read from the linked record at each press \(not when the billed record was last saved\): a draft follows it until it is issued, and an issued invoice never reprices/u,
+  );
   assert.match(
     text,
     /a value on a band's edge takes the band that starts there/u,
@@ -554,10 +596,11 @@ const applyAll = (members: readonly unknown[]) => {
   return on;
 };
 const problems = (authored: Json) =>
-  documentGenerationProblems(normalizeApplicationPackage(authored) as never).map(
-    (p) => p.message,
-  );
-const billedByPlan = 'Shipment is billed by a rate plan already; bill it one way.';
+  documentGenerationProblems(
+    normalizeApplicationPackage(authored) as never,
+  ).map((p) => p.message);
+const billedByPlan =
+  'Shipment is billed by a rate plan already; bill it one way.';
 const collectedAlready =
   'Shipment is collected by Collect billable already; bill it one way.';
 
@@ -697,8 +740,11 @@ test('the Customize form and the AI drafter draft the same collect member from t
           form[`${q}match${String(j)} record`] = String(m.record);
         });
       });
-      // The shipment's formula is typed; the others take the one lookup.
+      // The shipment's and the rental's formulas are typed (the rental's
+      // reads its client's discount through the link); the others take the
+      // one lookup.
       if (k === 0) form[`${p}formula`] = '[Per kg of Freight rate]';
+      if (src.entity === r.rental) form[`${p}formula`] = RENTAL_PRICE_FORMULA;
     } else if ('via' in price)
       form[`${p}price`] = `via|${String(price.via)}|${String(price.fieldId)}`;
     else form[`${p}price`] = `field|${String(price.fieldId)}`;
