@@ -68,6 +68,13 @@ export function pricedDocument(kind: PricedKind) {
       },
       { kind: 'addLink', entity: record, label: 'Account', target: party },
       linesOf(record),
+      // Money on its lines reads the order's currency, fixed at creation.
+      {
+        kind: 'addDerivedValue',
+        schemaVersion: 'v6',
+        entity: record,
+        value: { kind: 'createOnly', fieldId: field(`${kind}_currency`) },
+      },
     ];
   return [
     {

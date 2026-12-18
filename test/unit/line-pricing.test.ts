@@ -300,8 +300,7 @@ test('fix lane: a supplier that writes amounts directly refuses a priced line ty
   assert.ok(
     refused.status === 'refused' &&
       'message' in refused &&
-      String(refused.message) ===
-        `Invoice: ${PRICED_LINES_NOT_SUPPLIED}`,
+      String(refused.message) === `Invoice: ${PRICED_LINES_NOT_SUPPLIED}`,
     JSON.stringify(refused),
   );
   // A billing plan's drafted charges onto a priced line type: refused by
