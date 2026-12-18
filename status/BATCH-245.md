@@ -12,3 +12,8 @@
   - Rungs: RA 131/132, DR 133, UC1 calc 134, UC2 link-read 135, collect/rated surface 117/118 (BUILTIN-LINKS-2 surface 116 kept).
   - Language coverage: finishes under 3 GB (1.5 GB heap, ~8 s ledger) -> step 10 kept. New decision files for RA, DR, RATED-SOURCES-1 obligation kinds.
   - New shards 133-139.
+- 01:40 UTC: pins re-derived (commit 8b7fb073): release, schema snapshot, X9 root, booking-slot v1/v2, goldens, combined/compile-perf/census/learn-tour counts, PINNED_UNCLASSIFIED, AI-COVERAGE row, application-grants.tsv (+4 lines, below).
+  - CRITICAL READ OWED (grant SQL): application-grants.tsv lines added, each declared by OWNER-ACTIVATION-3's own 0194_staff_activation_settings.sql lines 117-118:
+    north_star_activation_verifier platform.staff_activation_waits INSERT/SELECT/UPDATE *
+    north_star_runtime platform.staff_activation_waits SELECT *
+  - gh workflow dispatch WORKS. Hosted preflight on 8b7fb073: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50410356453
