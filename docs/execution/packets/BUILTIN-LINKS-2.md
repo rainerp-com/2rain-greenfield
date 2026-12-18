@@ -1,6 +1,6 @@
 # BUILTIN-LINKS-2 — a built-in order raises documents, and a link carries a same-party rule
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Lane 2026-12-18, `packet/BUILTIN-LINKS-2` cut from the accepted `packet/BUILTIN-LINKS-1` tip `4aabcdd30` (BUILTIN-LINKS-1 is not changed). Charter P2 of `SMALLEST-CAPABILITY-SET` §4.2, the part BUILTIN-LINKS-1 left. No migration, no new grant, permission or change kind.
 Critical paths: none edited. Disclosed edits outside the topic: the compiler's validation witness search (`formula-validation-plan.ts`, `-witness.ts`) and the validation path resolver (`formula-validation-path.ts`).
@@ -38,11 +38,15 @@ Requirement rows: 26 (dist S10 re-recorded accepted + compiled; PostgreSQL). Row
 
 ## Controls
 
-`test/evidence/BUILTIN-LINKS-2.expected-red.json`: `bl2-runtime-company-lookup` (claim 3), `bl2-party-rule-reads-the-agreement` (claim 2), `bl2-drop-ship-once` (claim 1), `bl2-source-shape` and `bl2-builtin-source-never-bills` (claim 5). Each was run red; results are under Gates.
+`test/evidence/BUILTIN-LINKS-2.expected-red.json`: `bl2-runtime-company-lookup` (claim 3), `bl2-party-rule-reads-the-agreement` (claim 2), `bl2-drop-ship-once` (claim 1), `bl2-source-shape` and `bl2-builtin-source-never-bills` (claim 5). All five ran red; the results are under Gates.
 
 ## Gates
 
-GATES_PLACEHOLDER
+In the lane at `f4e0d5684`: typecheck clean (`tsc --noEmit`, 5120 MB). Eslint and prettier are clean on the touched files. `regen-shared --check` is current. `expected-red validate` reads 3902 entries in 342 manifests, all live.
+Unit: `builtin-links-2` 6/6. 620/621 across the 31 nearby suites (customize forms and screen, the four AI drafter suites, the five discovery suites, link, docgen and document-from-source, field and formula validation, G16, X3 guarded moves, workflow conditions, apply-split, reader rungs, sales definition). The one failure is `g16-linked-reads-s2` "rung 114", which runs `git show 7900ebd…`, an object missing from this shallow clone (environment, as BUILTIN-LINKS-1 noted).
+PostgreSQL: `builtin-links-2` 4/4 (about 255 s; claimed shard `postgres-113`, renumber at integration). The baseline inside every PostgreSQL control run re-passed it at the final code.
+Controls: all five ran red with exactly their declared kills and were restored (`expected-red: OK`). The PostgreSQL runtime company control ran twice. The party-rule control kills the go-live itself: activation's verifier refuses the release ("verification negative probe unexpectedly succeeded").
+Not verified: full CI, a browser run, `builtin-links` (BUILTIN-LINKS-1's PostgreSQL file, untouched code paths except the binder's source rule), and the screen list's linked label for a person without the linked read.
 
 ## Test it yourself
 
@@ -51,5 +55,5 @@ GATES_PLACEHOLDER
 3. In the app: Customize → add the field "Drop ship supplier" on Sales order → "A button on Sales order creates a Purchase order", copy the supplier and the lines → on a sales order press it: one draft purchase order. Customize → Validation on Sales order → compare "Customer party id" Equal to "Agreement · Customer id".
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"BUILTIN-LINKS-2","base":"4aabcdd30cf5183d24b95583c1f58d3cebfa2887","head":"HEAD_PLACEHOLDER","changedPaths":["docs/execution/audits/DIST-CUSTOMIZE-GAPS.md","package.json","packages/canonical-model/src/document-generation.ts","packages/canonical-model/src/formula-validation-path.ts","packages/compiler/src/formula-validation-plan.ts","packages/compiler/src/formula-validation-witness.ts","packages/customization/src/document-generation-draft.ts","test/architecture/repository-hygiene.test.ts","test/evidence/BUILTIN-LINKS-2.expected-red.json","test/helpers/builtin-links-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/builtin-links-2.test.ts","test/unit/builtin-links-2.test.ts","test/unit/dist-discovery.test.ts","test/unit/docgen-customize.test.ts"],"symbols":["builtInGenerationSource","satisfiesValidations"]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"BUILTIN-LINKS-2","base":"4aabcdd30cf5183d24b95583c1f58d3cebfa2887","head":"f4e0d5684f1766f7d668631cbe968ffac25eb661","changedPaths":["docs/execution/audits/DIST-CUSTOMIZE-GAPS.md","package.json","packages/canonical-model/src/document-generation.ts","packages/canonical-model/src/formula-validation-path.ts","packages/compiler/src/formula-validation-plan.ts","packages/compiler/src/formula-validation-witness.ts","packages/customization/src/document-generation-draft.ts","test/architecture/repository-hygiene.test.ts","test/evidence/BUILTIN-LINKS-2.expected-red.json","test/helpers/builtin-links-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/builtin-links-2.test.ts","test/unit/builtin-links-2.test.ts","test/unit/dist-discovery.test.ts","test/unit/docgen-customize.test.ts"],"symbols":["builtInGenerationSource","satisfiesValidations"]}
 ```
