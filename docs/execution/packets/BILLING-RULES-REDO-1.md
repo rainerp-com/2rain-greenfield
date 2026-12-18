@@ -1,7 +1,7 @@
 # BILLING-RULES-REDO-1 — pricing rules on owner-built priced lines: no charge, percent off, amount off; half-even; posted exactly
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: Built (merged at a0467518e); integrated batch-241 verification in progress.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50240439658
 Lane 2026-12-18, `packet/BILLING-RULES-REDO-1` from `claude/batch-239` at `357561176`. Tier Critical (money); no §4 Critical path touched.
 No migration. Operation reader rung 128 (`LINE_PRICING_OPERATION_READER`; 127 on its base, renumbered at the batch-241 merge because LINKED-MOVE-REDO-1 also took 127).
 Redo of PR #259 (design PR #240), which is not merged. #259 hung rules on the X5 Bill button with its own v6 key and migration; this redo adds one
@@ -59,6 +59,10 @@ Not run: full CI, unit walkthroughs, browser suites, other PostgreSQL shards.
    ticked, then less the percent in “Percent off” (0 to 100), then less the amount in “Amount off”, rounded once half to even". Approve and activate.
 3. Add lines: 1 x 10.25 at 50% gives 5.12 (half to even); 4 x 2.50 at 10% less 0.25 gives 8.75; tick No charge gives 0; Percent off 150 gives a blank amount, and Issue
    refuses until it is fixed. Issue: the journal posts the sum of the stored amounts. Try to edit an issued line: refused.
+
+## Review
+
+Review: ACCEPT with one medium defect, being fixed in a follow-up. A gross that contains a division is rounded twice, by at most one cent; the stored amount equals the posted amount. Reader rung after integration: line pricing 128.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"BILLING-RULES-REDO-1","base":"357561176e49d9221cf1c4949e28b3ce22f8dc66","head":"5c374064484b764d7a901130e34751059b58f0df","changedPaths":["package.json","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/index.ts","packages/canonical-model/src/line-pricing.ts","packages/canonical-model/src/line-totals-schema.ts","packages/canonical-model/src/line-totals.ts","packages/canonical-model/src/reader-rungs.ts","packages/customization/src/apply/derived-value.ts","packages/customization/src/derived-value.ts","packages/customization/src/render.ts","test/architecture/repository-hygiene.test.ts","test/evidence/BILLING-RULES-REDO-1.expected-red.json","test/fixtures/g2/language-conformance/decisions/BILLING-RULES-REDO-1.json","test/helpers/line-pricing-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/line-pricing-posting.test.ts","test/unit/line-pricing.test.ts"],"symbols":[{"path":"packages/canonical-model/src/line-pricing.ts","name":"priceLine"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"roundHalfEven"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"bindingMinorUnit"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"declaresLinePricing"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"LINE_PRICING_OPERATION_READER"},{"path":"packages/canonical-model/src/line-totals.ts","name":"evaluateDerivedField"},{"path":"packages/canonical-model/src/line-totals.ts","name":"derivedOperandsChanged"},{"path":"packages/canonical-model/src/line-totals.ts","name":"parseCompiledDerivedFields"},{"path":"packages/canonical-model/src/line-totals.ts","name":"bindLineTotals"}]}
