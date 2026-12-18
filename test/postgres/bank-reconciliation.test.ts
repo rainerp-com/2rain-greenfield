@@ -32,6 +32,8 @@ const STEPS = {
   match: ['bank_apply_match', 'bank_match'],
   complete: ['bank_apply_complete', 'bank_complete'],
   reopen: ['bank_apply_reopen', 'bank_reopen'],
+  post: ['bank_apply_line_post', 'bank_line_post'],
+  discard: ['bank_apply_discard', 'bank_discard'],
 } as const;
 type Step = keyof typeof STEPS;
 /** The fields of an apply's change that these tests read. */
@@ -705,7 +707,9 @@ test(
                   opening: 0,
                   closing: 3475,
                   cleared: 0,
-                  difference: 3475,
+                  book: 3475,
+                  difference: 0,
+                  outstanding: 3475,
                   statementTotal: 3475,
                   unmatchedLines: 2,
                 });
@@ -728,6 +732,7 @@ test(
                 const after = await review(client, id);
                 assert.equal(after.figures.difference, 0);
                 assert.equal(after.figures.cleared, 3475);
+                assert.equal(after.figures.outstanding, 0);
                 const done = await complete(client, id, 2);
                 assert.equal(done.outcome, 'admitted', done.outcome);
                 const locked = await match(client, id, 3, [], [1]);
@@ -769,10 +774,47 @@ test(
             'a reconciliation with a non-zero difference cannot be completed',
             async () => {
               await flow(async (client) => {
-                // Every line matched, but the closing balance is off by one cent.
-                const { id, depositEntry } = await ready(client, {
+                // A closing balance one cent off its lines is refused at import.
+                const made = await deposit(client, [r1, r2], 3500);
+                assert.equal(made.outcome, 'admitted', made.outcome);
+                const offByOne = await statement(client, {
                   closingBalance: 3476,
                 });
+                assert.match(
+                  offByOne.outcome,
+                  /bank\.statementDoesNotAddUp: 1/u,
+                );
+                // The statement adds up and every line is matched, but the
+                // books hold one more bank payment of 1.00 (a cheque written
+                // on 25 March): the bank's closing balance is 1.00 above the
+                // books', so completion is refused.
+                await client.query(
+                  "SELECT set_config('north_star.ledger_entry_written','',true)",
+                );
+                await client.query(
+                  'SELECT north_star_internal.ledger_write_entry($1,$2,$3,$4,$5,$6,$7,NULL)',
+                  [
+                    (await pointer()).release,
+                    a.id,
+                    'manual',
+                    JSON.stringify({ civil: '2026-03-25' }),
+                    'CAD',
+                    JSON.stringify([
+                      { accountId: a.fees, side: 'D', amount: 100 },
+                      { accountId: a.bank, side: 'C', amount: 100 },
+                    ]),
+                    JSON.stringify({
+                      operationReceiptId: randomUUID(),
+                      entryOrdinal: 1,
+                      reasonCode: 'test.manual',
+                    }),
+                  ],
+                );
+                const started = await statement(client);
+                assert.equal(started.outcome, 'admitted', started.outcome);
+                const id = started.result.changes[0].new.reconciliationId;
+                const depositEntry = made.result.changes[0].new.entryId;
+                assert.equal((await review(client, id)).figures.difference, 100);
                 const matched = await match(client, id, 1, [
                   { statementLine: 1, entryId: depositEntry, lineNumber: 1 },
                   { statementLine: 2, entryId: fee, lineNumber: 2 },
@@ -781,7 +823,7 @@ test(
                 const done = await complete(client, id, 2);
                 assert.match(
                   done.outcome,
-                  /bank\.differenceNotZero: 1/u,
+                  /bank\.differenceNotZero: 100/u,
                   `a reconciliation completed with a difference: ${done.outcome}`,
                 );
               });
@@ -972,7 +1014,7 @@ test(
                   openingBalance: 3475,
                   closingBalance: 3476,
                 });
-                assert.match(second.outcome, /bank_reconciliations_one_open/u);
+                assert.match(second.outcome, /bank\.reconciliationOpen/u);
               });
             },
           );
