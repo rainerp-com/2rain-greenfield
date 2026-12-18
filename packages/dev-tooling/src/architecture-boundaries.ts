@@ -434,6 +434,14 @@ function scanPlainAuthorityViolations(
   const loginRetention =
     /^db\/migrations\/\d{4}_staff_login_creation\.sql$/u.test(repoPath) ||
     repoPath === 'db/schema.snapshot.json';
+  // LIST-SEARCH-TYPO T1: the search vocabulary is derived from records, never
+  // a record. Its migration and snapshot may drain the log, replace the sweep's
+  // staging and prune words no record holds, in those three tables only.
+  const searchVocabulary =
+    /^db\/migrations\/\d{4}_search_vocabulary\.sql$/u.test(repoPath) ||
+    repoPath === 'db/schema.snapshot.json';
+  const searchVocabularyDelete =
+    /^DELETE FROM north_star_internal\.search_vocab(?:_pending|_live)? AS [a-z]\b/u;
   const ordinaryDeletes =
     /\b(?:hardDeleteBusinessRecord|physicalDeleteBusinessRecord|purgeBusinessData)\b|\bDELETE\s+FROM\b/gi;
   for (const match of source.matchAll(ordinaryDeletes)) {
@@ -443,6 +451,11 @@ function scanPlainAuthorityViolations(
         'DELETE FROM platform.staff_login_transactions WHERE binding IN (',
         match.index,
       )
+    )
+      continue;
+    if (
+      searchVocabulary &&
+      searchVocabularyDelete.test(source.slice(match.index, match.index + 80))
     )
       continue;
     addViolation(

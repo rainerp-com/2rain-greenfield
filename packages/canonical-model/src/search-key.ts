@@ -182,3 +182,134 @@ export function escapeLikePattern(value: string): string {
     .replaceAll('%', '!%')
     .replaceAll('_', '!_');
 }
+
+/*
+ * LIST-SEARCH-TYPO slice T1: the vocabulary word rule (v1), its deletions and
+ * the distance. `north_star_internal.search_words_v1` (migration) is the SQL
+ * twin of `searchVocabularyWords`; parity is tested.
+ */
+export const SEARCH_VOCABULARY_WORD_MIN = 3;
+export const SEARCH_VOCABULARY_WORD_MAX = 32;
+/** Typed tokens shorter than this are never corrected (design §2.2). */
+export const SEARCH_CORRECTION_TOKEN_MIN = 4;
+export const SEARCH_CORRECTION_PER_TOKEN = 3;
+export const SEARCH_CORRECTION_PER_SEARCH = 4;
+
+/** The words of a value: split where v1 removes characters, 3-32 code points, no ASCII digit. */
+export function searchVocabularyWords(value: string): string[] {
+  const words = new Set<string>();
+  for (const part of searchTokens(value)) {
+    const length = Array.from(part).length;
+    if (
+      length >= SEARCH_VOCABULARY_WORD_MIN &&
+      length <= SEARCH_VOCABULARY_WORD_MAX &&
+      !/[0-9]/u.test(part)
+    )
+      words.add(part);
+  }
+  return [...words];
+}
+
+/** The word and its one-code-point deletions (`search_deletes_v1`). */
+export function searchVocabularyDeletes(word: string): string[] {
+  const points = Array.from(word);
+  const deletes = new Set([word]);
+  for (let index = 0; index < points.length; index += 1)
+    deletes.add(
+      [...points.slice(0, index), ...points.slice(index + 1)].join(''),
+    );
+  return [...deletes];
+}
+
+/** Optimal-string-alignment distance over code points (a swap is one edit). */
+export function optimalStringAlignmentDistance(
+  left: string,
+  right: string,
+): number {
+  const a = Array.from(left);
+  const b = Array.from(right);
+  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) =>
+    Array.from({ length: b.length + 1 }, (_, j) =>
+      i === 0 ? j : j === 0 ? i : 0,
+    ),
+  );
+  for (let i = 1; i <= a.length; i += 1)
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let best = Math.min(
+        d[i - 1]![j]! + 1,
+        d[i]![j - 1]! + 1,
+        d[i - 1]![j - 1]! + cost,
+      );
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+        best = Math.min(best, d[i - 2]![j - 2]! + 1);
+      d[i]![j] = best;
+    }
+  return d[a.length]![b.length]!;
+}
+
+/** A typed token is a correction candidate: 4+ code points and no ASCII digit. */
+export function correctableSearchToken(token: string): boolean {
+  return (
+    Array.from(token).length >= SEARCH_CORRECTION_TOKEN_MIN &&
+    !/[0-9]/u.test(token)
+  );
+}
+
+export interface SearchVocabularySegmentLike extends SearchKeySegmentLike {
+  readonly canonicalFieldId: string;
+  readonly role: 'display' | 'identifier' | 'text';
+  readonly withheld?: true;
+}
+
+/** Name parts of a field id that mark a v1 vocabulary field (design §2.1). */
+const VOCABULARY_NAME_PARTS = new Set([
+  'name',
+  'names',
+  'firstname',
+  'lastname',
+  'surname',
+  'forename',
+  'recipient',
+  'city',
+  'town',
+  'street',
+  'address',
+]);
+
+/** The field's own name ends in a name, city or address part (`ship_to_city`, `address_line1`). */
+function vocabularyFieldName(canonicalFieldId: string): boolean {
+  const parts = (canonicalFieldId.split(/[:.]/u).at(-1) ?? '')
+    .toLowerCase()
+    .split('_');
+  const last = parts.at(-1) ?? '';
+  return (
+    VOCABULARY_NAME_PARTS.has(last) ||
+    (/^line[0-9]*$/u.test(last) && parts.at(-2) === 'address')
+  );
+}
+
+/**
+ * The v1 vocabulary segments of a key: the display field, and the fields whose
+ * name says they hold a name, a city or an address line. Notes, descriptions
+ * and other free text (unless the display field), withheld segments and
+ * codes are not words to correct.
+ */
+export function searchVocabularySegments<T extends SearchVocabularySegmentLike>(
+  segments: readonly T[],
+): T[] {
+  return segments
+    .filter(
+      (segment) =>
+        segment.withheld !== true &&
+        (segment.role === 'display' ||
+          vocabularyFieldName(segment.canonicalFieldId)),
+    )
+    .sort((left, right) =>
+      left.sourceColumn < right.sourceColumn
+        ? -1
+        : left.sourceColumn > right.sourceColumn
+          ? 1
+          : 0,
+    );
+}

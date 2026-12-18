@@ -31,6 +31,7 @@
     "./inventory-write-invariants": "./src/inventory-write-invariants.ts",
     "./personal-inbox": "./src/personal-inbox.ts",
     "./ledger-scheduled-reversals": "./src/ledger-scheduled-reversals.ts",
+    "./search-vocabulary": "./src/search-vocabulary.ts",
     "./active-release-root": "./src/active-release-root.ts",
     "./readiness": "./src/readiness.ts",
     "./release-activation-service": "./src/release-activation-service.ts",
