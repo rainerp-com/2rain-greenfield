@@ -141,3 +141,17 @@ export async function ownerRetiresAccount(
   );
   assert.deepEqual(rows, [{ active: false }], 'the account is still active');
 }
+
+/** Seconds spent in each journey phase. Diagnostics only, never a gate. */
+export function phaseClock() {
+  let last = performance.now();
+  const seconds: Record<string, number> = {};
+  return {
+    mark(phase: string) {
+      const now = performance.now();
+      seconds[phase] = Math.round((now - last) / 1000);
+      last = now;
+    },
+    seconds,
+  };
+}

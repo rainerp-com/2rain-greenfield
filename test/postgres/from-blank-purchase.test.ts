@@ -10,6 +10,7 @@ import {
   netByRole,
   ownerRetiresAccount,
   today,
+  phaseClock,
 } from '../helpers/from-blank-journey.js';
 import { publishThroughReview } from '../helpers/staff-customer-credit.js';
 import { publishInflowDesign } from '../helpers/staff-fresh-inflow.js';
@@ -34,7 +35,8 @@ import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
 // person, then receives 5 units at CAD 4, bills, pays and applies the payment.
 // Every step that is not a signed-in request is a named debt; the exact set
 // is asserted at the end.
-test('from a blank company, a signed-in owner sets up and runs a purchase', async () => {
+test('from a blank company, a signed-in owner sets up and runs a purchase', async (t) => {
+  const clock = phaseClock();
   const ns = 'northstar.app:';
   const bill = 'custom_supplier_bill';
   const payment = 'custom_outgoing_funds';
@@ -46,12 +48,14 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
       await assertEnrolledAuthor(session);
       const { handle, visit, builder, actor, active } = session;
 
+      clock.mark('sign-in and invitation');
       // Supply plan and priced receipt, each approved and activated.
       const { grant: authorize } = await publishInflowDesign(
         f,
         session,
         'booked',
         false,
+        false, // the refusal probes stay with the staff inflow tests
       );
       for (const id of [
         'custom_source_requests_create',
@@ -69,6 +73,7 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
         await staffStockCommands(f, handle)
       ).create('party', { number: 'S-01', name: 'Supplier A' });
 
+      clock.mark('supply designs');
       // Books start and the Canadian starter chart through the company
       // page, then a request for 5 and a receipt of 5 units at CAD 4.
       const received = await storePostedReceipt(
@@ -85,6 +90,7 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
         'the receipt did not book CAD 20 of stock against received-not-billed',
       );
 
+      clock.mark('books and receipt');
       // Supplier bill matched to the receipt.
       const path = postedDeliveryPath(
         (await active()).definition,
@@ -119,6 +125,7 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
       ])
         await grantBill(ns + 'permission.' + bill + '_' + suffix);
 
+      clock.mark('bill design');
       // Supplier payment and its application to the bill.
       const paid = await publishThroughReview(
         session,
@@ -142,6 +149,7 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
       ])
         await grantPayment(ns + 'permission.' + permission);
 
+      clock.mark('payment design');
       // Bill the 5 received units at CAD 4 and issue it.
       const { create } = await staffStockCommands(f, handle);
       const invoice = await create(
@@ -167,6 +175,7 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
         'the bill did not move received-not-billed to the payable',
       );
 
+      clock.mark('bill');
       // Pay CAD 20 from the one active cash account: the owner retires the
       // starter chart's second cash account on the company page first.
       await ownerRetiresAccount(f, session, {
@@ -229,10 +238,12 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
       );
       assert.deepEqual(await netByRole(f), books, 'applying posted money');
 
+      clock.mark('payment and application');
       await assertReviewerApprovals(f, actor.principalId, 4);
     },
     { drafts: true, debts },
   );
+  t.diagnostic(JSON.stringify(clock.seconds));
   // The scoreboard. Delete a line here when its step becomes signed-in.
   assertDebts(debts, [
     'operatorInstallsTenantWithCompany',

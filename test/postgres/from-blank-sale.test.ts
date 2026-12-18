@@ -7,7 +7,7 @@ import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { enrolBuilderBooks } from '../helpers/builder-stock-books.js';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
-import { netByRole } from '../helpers/from-blank-journey.js';
+import { netByRole, phaseClock } from '../helpers/from-blank-journey.js';
 import { staffAppliedReceipt } from '../helpers/staff-applied-receipt.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { publishThroughReview } from '../helpers/staff-customer-credit.js';
@@ -37,7 +37,8 @@ import { publishSupplyForSale } from '../helpers/staff-supply-for-sale.js';
 // 10 units at CAD 2.50, ships 6, invoices CAD 33.06, receives the payment and
 // applies it. Every step that is not a signed-in request is a named debt; the
 // exact set is asserted at the end.
-test('from a blank company, a signed-in owner sets up and runs a sale', async () => {
+test('from a blank company, a signed-in owner sets up and runs a sale', async (t) => {
+  const clock = phaseClock();
   const ns = 'northstar.app:';
   const local = 'custom_dispatch_orders';
   const stock = deriveLineStockIds(ns + 'entity.' + local + '_lines');
@@ -49,6 +50,7 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async ()
       const { handle, visit, builder, actor, pool, tenantId, environmentId } =
         session;
 
+      clock.mark('sign-in and invitation');
       // Order with stock issue and invoice, approved and activated.
       const ordered = await publishThroughReview(
         session,
@@ -94,6 +96,7 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async ()
       ])
         await grant(ns + 'permission.' + permission);
 
+      clock.mark('order design');
       // Customer receipt and its application to the invoice.
       const receipts = await publishThroughReview(
         session,
@@ -118,13 +121,17 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async ()
       ])
         await grantReceipt(ns + 'permission.' + permission);
 
+      clock.mark('receipt design');
       // Supply plan and priced receipt that bring the stock in.
+      // The refusal probes stay with the staff inflow tests.
       const incoming = await publishSupplyForSale(
         f,
         session,
         stock.takeOperationId,
+        false,
       );
 
+      clock.mark('supply designs');
       // Books start and the Canadian starter chart through the company page.
       const saleStock = [stock.issueOperationId, stock.returnOperationId];
       const accounts = await prepareStockAccounts(
@@ -165,11 +172,13 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async ()
         'assigned',
       );
 
+      clock.mark('books setup');
       // Receive 10 units at CAD 2.50.
       const item = await createMaterial(f, handle);
       const check = stockList(f, visit, item);
       await books.check('receipt', await incoming(books, item, check));
 
+      clock.mark('receive');
       // Order 6 for CAD 33.06 and ship them.
       const { create, invoke } = await staffStockCommands(f, handle);
       const customer = await create('party', {
@@ -236,6 +245,7 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async ()
       await books.check('issue', shipped.rows[0]!.movement_id);
       await check(0, 0, 4);
 
+      clock.mark('order and ship');
       // Invoice CAD 33.06, then receive and apply the customer's payment.
       const invoice = await staffIssuedInvoice(f, handle, order, customer);
       await staffAppliedReceipt(
@@ -260,10 +270,12 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async ()
       );
       await check(0, 0, 4);
 
+      clock.mark('invoice, payment and application');
       await assertReviewerApprovals(f, actor.principalId, 4);
     },
     { drafts: true, debts },
   );
+  t.diagnostic(JSON.stringify(clock.seconds));
   // The scoreboard. Delete a line here when its step becomes signed-in.
   assertDebts(debts, [
     'operatorInstallsTenantWithCompany',
