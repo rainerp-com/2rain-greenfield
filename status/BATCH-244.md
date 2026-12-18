@@ -1,10 +1,11 @@
 # BATCH-244 cloud integration status
 
-Updated: 2026-12-18 ~15:05 UTC
+Updated: 2026-12-18 14:26 UTC (sandbox clock; earlier timestamps here were estimates)
 
 ## Branches
 - claude/batch-244 (origin): **43007deed94267346a016b671746d73afd2c4755** (helper's 1c31414e1 + 4 fix commits below). Batch 243 NOT merged yet.
-- claude/batch-243 (watched): 71f535e13 -> 8e7590bac -> d5cff2c82. FIX-243's full CI #1 (8e7590bac) failed in shard 124 only; FIX-243 re-split (d5cff2c8), new runs pending. Not verified yet -> waiting (poll every 10 min).
+- claude/batch-243 (watched): 71f535e13 -> 8e7590bac -> d5cff2c82. FIX-243's full CI #1 (8e7590bac) failed in shard 124 only; re-split d5cff2c8: preflight green, full CI #2 https://github.com/rainerp-com/2rain-greenfield/actions/runs/50314017180 IN PROGRESS. Waiting (poll every 10 min).
+- local, NOT pushed: c90d55b45 = merge of d5cff2c82 into 43007deed (shard 132 wired, compile-perf-combined moved to walkthroughs, root `test` aggregate includes 132). regen --check current; test-reachability + repository-hygiene + ci-tiers + ci-main-push 72/73 (the 1 red needs real Docker).
 
 ## Scope
 - Seven lanes merged by the helper. RATED-SOURCES-1 (82c2775c1) NOT merged, per orchestrator correction (coverage walker OOM; COVERAGE-RECURSION-1 owns the fix). Checked: 82c2775c1 is not an ancestor of the head.
@@ -17,14 +18,15 @@ Updated: 2026-12-18 ~15:05 UTC
 ## Runs
 - Hosted preflight 1c31414e1: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50308104829 — success
 - Hosted preflight 53eea2b80: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50311985648 — success
-- Hosted preflight 43007deed: dispatched (see next update)
+- Hosted preflight 9e12e7a3b: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50313120392 — success
+- Hosted preflight 43007deed: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50313635283 — success
 - Full CI: not dispatched (waits for FIX-243 green + merge)
 
 ## Verified locally (cloud sandbox, 4 cores / 15 GB)
 - typecheck (5120 MB heap) exit 0; regen-shared --check current; prettier + eslint on all changed files clean
 - PostgreSQL, all 10 files the lanes added/touched, serial: builtin-links 4/4 (242 s), fixed-assets 22/22, ledger-intercompany-gateway 7/7, ledger-intercompany 11/11, ledger-record-profitability 7/7, ledger-statements 4/4, line-pricing-posting 2/2 (225 s), open-item-line-cost-object 4/4, staff-owner-activation-recovery 1/1 (282 s), staff-owner-activation 1/1
 - unit: the 20 touched files (+ai-builder-parity) 480/482, the only red is fix 1 above; cold compile subtests passed here (61 s, within 90 s)
-- architecture suite: 370/378. Red: #89 (fixed, fix 2); #73-75, #259 need a real Docker daemon (sandbox has fake-docker; "docker ps failed"); #324, #336 rely on chmod 0500 which root ignores; #280 needed history missing from the shallow clone (unshallowed since; rerun pending). None of those files is touched by the batch.
+- architecture suite: 370/378. Red: #89 (fixed, fix 2); #73-75, #259 need a real Docker daemon (sandbox has fake-docker; "docker ps failed"); #324, #336 rely on chmod 0500 which root ignores; #280 needed history missing from the shallow clone (after unshallow: surface-grammar-conformance 28/28). None of those files is touched by the batch.
 - check-expected-red static: OK (3988 entries); --self-test OK (38 controls)
 
 ## Not verified
