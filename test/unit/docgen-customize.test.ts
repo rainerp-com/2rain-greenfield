@@ -686,7 +686,8 @@ test('X5-DOCGEN-3b: each built-in target refusal in its plain sentence', () => {
     [
       'a built-in type its module does not admit',
       raisePurchaseOrder({
-        entity: 'northstar.app:entity.sales_order',
+        // DOCUMENT-FROM-SOURCE-1 admits the sales order; a shipment is not.
+        entity: 'northstar.app:entity.shipment',
         header: [],
         lines: undefined,
       }),

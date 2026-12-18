@@ -5,11 +5,15 @@ import { launchStaffBrowser, ownerPageFor } from './staff-browser-sign-in.js';
 import { inviteReviewer } from './staff-passkey-review.js';
 import { ownerSession, transport } from './staff-preview-client.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
-import { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
+import type { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import type { VersionedNormalizedApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { itemFlowsOf } from '../../packages/canonical-model/src/item-flow.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import {
+  operatorGrantsCustomizeAuthor,
+  operatorGrantsPublishedPermission,
+} from './from-blank-debts.js';
 export async function planningSession(f: BrowserStaffFixture) {
   return beginPlanning(f, await ownerSession(f));
 }
@@ -53,7 +57,7 @@ export async function assertEnrolledAuthor(
 async function beginPlanning(f: BrowserStaffFixture, handle: string) {
   const { pool, review, realm } = f;
   assert.ok(review);
-  await grantPreview(f);
+  await operatorGrantsCustomizeAuthor(f.debts, () => grantPreview(f));
   const visit = transport(f, handle);
   const { builder } = previewPaths(f);
   const { tenantId, environmentId } = realm;
@@ -112,22 +116,12 @@ export function planGrant(
   f: BrowserStaffFixture,
   permissions: Parameters<typeof currentPolicyBindingsFromPermissions>[0],
 ) {
-  const {
-    pool,
-    realm: { tenantId, environmentId },
-  } = f;
-  const bindings = currentPolicyBindingsFromPermissions(permissions);
-  const grant = async (id: string) => {
-    const permission = bindings.find((p) => p.permissionId === id);
-    assert.ok(permission, 'missing plan grant ' + id);
-    const grant = await pool.query(
-      `INSERT INTO platform.current_policy_permission_grants
-       (tenant_id,environment_id,role_id,permission_id,resource_id)
-     SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
-      WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL`,
-      [tenantId, environmentId, id, permission.resourceId],
+  return (id: string) =>
+    operatorGrantsPublishedPermission(
+      f.debts,
+      f.pool,
+      f.realm,
+      permissions,
+      id,
     );
-    assert.equal(grant.rowCount, 1);
-  };
-  return grant;
 }

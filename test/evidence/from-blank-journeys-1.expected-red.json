@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "FROM-BLANK-JOURNEYS-1",
+  "entries": [
+    {
+      "name": "purchase-hidden-author-grant",
+      "file": "test/helpers/staff-planning-session.ts",
+      "claim": "An operator grant the purchase journey relies on cannot be hidden from its scoreboard of debts.",
+      "original": "await operatorGrantsCustomizeAuthor(f.debts, () => grantPreview(f));",
+      "replacement": "await grantPreview(f);",
+      "test": {
+        "files": ["test/postgres/from-blank-purchase.test.ts"],
+        "namePattern": "from a blank company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/from-blank-purchase.test.ts",
+          "name": "from a blank company, a signed-in owner sets up and runs a purchase",
+          "expected": "the journey used a different set of operator or service steps"
+        }
+      ]
+    },
+    {
+      "name": "sale-hidden-cost-of-sales",
+      "file": "test/helpers/builder-stock-books.ts",
+      "claim": "An operator stock account designation the sale journey relies on cannot be hidden from its scoreboard of debts.",
+      "original": "await operatorDesignatesCostOfSales(debts, db, COMPANY, expense);",
+      "replacement": "await operatorDesignatesCostOfSales(undefined, db, COMPANY, expense);",
+      "test": {
+        "files": ["test/postgres/from-blank-sale.test.ts"],
+        "namePattern": "from a blank company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/from-blank-sale.test.ts",
+          "name": "from a blank company, a signed-in owner sets up and runs a sale",
+          "expected": "the journey used a different set of operator or service steps"
+        }
+      ]
+    }
+  ]
+}

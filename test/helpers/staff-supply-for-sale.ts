@@ -24,9 +24,16 @@ export async function publishSupplyForSale(
   f: BrowserStaffFixture,
   session: Awaited<ReturnType<typeof planningSession>>,
   takeOperationId: string,
+  probes = true,
 ) {
   const { pool, tenantId, environmentId, handle, active } = session;
-  const { grant } = await publishInflowDesign(f, session, 'booked', false);
+  const { grant } = await publishInflowDesign(
+    f,
+    session,
+    'booked',
+    false,
+    probes,
+  );
   const released = await active();
   assert.deepEqual(
     released.flows.map((flow) => flow.settledStockOperationId).sort(),

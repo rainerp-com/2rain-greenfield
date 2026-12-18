@@ -25,10 +25,21 @@ import { staffRequestEntry } from '../../packages/postgres-provider/src/request-
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
+import { serviceSendsOwnerCommand } from './from-blank-debts.js';
 
 import type { QueryPolicyNarrowingGateway } from '../../packages/runtime/src/semantic-query-gateway.js';
 
 export async function staffDocumentGateway(
+  f: BrowserStaffFixture,
+  handle: string,
+  queryPolicyNarrowing?: QueryPolicyNarrowingGateway,
+) {
+  return serviceSendsOwnerCommand(f.debts, () =>
+    ownerGateway(f, handle, queryPolicyNarrowing),
+  );
+}
+
+async function ownerGateway(
   f: BrowserStaffFixture,
   handle: string,
   queryPolicyNarrowing?: QueryPolicyNarrowingGateway,
