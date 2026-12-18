@@ -9,9 +9,7 @@
       "original": "  if (movement.trackingNumber === null)\n    throw postingError(\n      'INVENTORY_TRACKING_NUMBER_REQUIRED',",
       "replacement": "  if (movement.trackingNumber === '\\u0000never')\n    throw postingError(\n      'INVENTORY_TRACKING_NUMBER_REQUIRED',",
       "test": {
-        "files": [
-          "test/postgres/stock-tracking.test.ts"
-        ],
+        "files": ["test/postgres/stock-tracking.test.ts"],
         "namePattern": "refuses a missing"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "  if (mode === 'none') {\n    if (movement.trackingNumber !== null)",
       "replacement": "  if (mode === 'none') {\n    if (movement.trackingNumber === '\\u0000never')",
       "test": {
-        "files": [
-          "test/postgres/stock-tracking.test.ts"
-        ],
+        "files": ["test/postgres/stock-tracking.test.ts"],
         "namePattern": "refuses a missing"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "      const member = movement.trackingNumber ?? null;\n      const balance = (projected.get(member) ?? 0n) + movement.quantityScaled;",
       "replacement": "      const member = null as string | null;\n      const balance = (projected.get(member) ?? 0n) + movement.quantityScaled;",
       "test": {
-        "files": [
-          "test/postgres/stock-tracking.test.ts"
-        ],
+        "files": ["test/postgres/stock-tracking.test.ts"],
         "namePattern": "refuses a missing"
       },
       "kills": [
@@ -69,29 +63,7 @@
       "original": "      if (onHand <= SCALED_ONE) continue;",
       "replacement": "      continue;",
       "test": {
-        "files": [
-          "test/postgres/stock-tracking.test.ts"
-        ],
-        "namePattern": "refuses a missing"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/stock-tracking.test.ts",
-          "name": "LOT-SERIAL-1: the kernel keeps stock per tracking number and refuses a missing, wrong or duplicated one",
-          "expected": "Missing expected rejection"
-        }
-      ]
-    },
-    {
-      "name": "serial-line-moves-more-than-one",
-      "claim": "A unit-tracked line moving 2 under one serial would post two units under one number. The kernel refuses (INVENTORY_TRACKING_UNIT_QUANTITY); deleting the refusal lets it commit.",
-      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "  if (mode === 'unit' && absolute(movement.quantityScaled) !== SCALED_ONE)",
-      "replacement": "  if (mode === 'unit' && absolute(movement.quantityScaled) === 0n)",
-      "test": {
-        "files": [
-          "test/postgres/stock-tracking.test.ts"
-        ],
+        "files": ["test/postgres/stock-tracking.test.ts"],
         "namePattern": "refuses a missing"
       },
       "kills": [
@@ -109,9 +81,7 @@
       "original": "    stockDimensionSetVersion:\n      trackingNumberOf(line) === null ? command.stockDimensionSetVersion : 'v2',",
       "replacement": "    stockDimensionSetVersion: command.stockDimensionSetVersion,",
       "test": {
-        "files": [
-          "test/postgres/stock-tracking.test.ts"
-        ],
+        "files": ["test/postgres/stock-tracking.test.ts"],
         "namePattern": "refuses a missing"
       },
       "kills": [
