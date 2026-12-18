@@ -1,4 +1,4 @@
-// postgres-suite: postgres-113 (estimate 260 s)
+// postgres-suite: postgres-113 (estimate 300 s)
 /**
  * BUILTIN-LINKS-2 on PostgreSQL, through the Customize service a person uses.
  * Every change is drafted from the live catalog (the choice the screen form
@@ -7,7 +7,8 @@
  * - Drop ship: "Order from supplier" on a sales order raises one draft
  *   purchase order through the purchase order's own create, in the sales
  *   order's company, its two lines copied (item and quantity; no price). A
- *   second press raises nothing.
+ *   second press raises nothing. A line in another unit than its item
+ *   refuses the press, naming the line, and nothing is created (review S1).
  * - The party rule: a sales order linked to its own customer's agreement is
  *   kept; one linked to ANOTHER customer's agreement in the same company is
  *   refused, and so is an edit that moves a linked order to another
@@ -319,6 +320,67 @@ test(
           );
 
           await t.test(
+            'a line in another unit than its item refuses the press, naming the line; nothing is created',
+            async () => {
+              // Review S1: the line's own create accepts a unit other than
+              // the item's (a Raise, an import or an API write can save one);
+              // the purchase order line counts in the item's own unit.
+              let order = succeeded(
+                await salesOrder(null, { [DROP.supplierField]: supplier }),
+              );
+              for (const [n, quantity, unit] of [
+                ['1', '4', 'EA'],
+                ['2', '2', 'CS'],
+              ] as const)
+                succeeded(
+                  await world.invoke('sales_order_line_create', {
+                    recordId: randomUUID(),
+                    legalEntityId: COMPANY,
+                    values: {
+                      [a('sales_order_line_line_number')]: n,
+                      [a('sales_order_line_item_id')]: item,
+                      [a('sales_order_line_ordered_quantity')]: quantity,
+                      [a('sales_order_line_unit_id')]: unit,
+                      [a('sales_order_line_unit_price')]: '12.50',
+                    },
+                    relations: { [DROP.salesLines]: order.recordId },
+                  }),
+                );
+              order = await world.read('sales_order', order.recordId);
+              const purchases = await countOf(L.purchaseOrder);
+              const purchaseLines = await countOf(
+                'northstar.app:entity.purchase_order_line',
+              );
+              const outcome = await outcomeText(
+                world.invoke(
+                  local(DROP.operation),
+                  {
+                    recordId: order.recordId,
+                    expectedRevision: order.revision,
+                  },
+                  { actor: 'manager', idempotencyKey: randomUUID() },
+                ),
+              );
+              assert.doesNotMatch(
+                outcome,
+                /"outcome":"succeeded"/u,
+                'a line in another unit never raises a purchase order',
+              );
+              assert.match(
+                outcome,
+                /Line 2 is in CS; the line it raises is counted in the item's own unit, EA, and CS has no exact conversion to EA\. Nothing was raised\./u,
+                'the refusal names the line and both units',
+              );
+              assert.equal(await countOf(L.purchaseOrder), purchases);
+              assert.equal(
+                await countOf('northstar.app:entity.purchase_order_line'),
+                purchaseLines,
+                'nothing is created',
+              );
+            },
+          );
+
+          await t.test(
             "the party rule: an order keeps its own customer's agreement; another customer's agreement in the same company is refused, on create and on an edit",
             async () => {
               // The rule goes live here: activation runs its proved examples
@@ -384,6 +446,33 @@ test(
                 )
               ).rows[0]!.customer;
               assert.equal(stored, customer);
+              // Review announce 4: an existing order linked later. The
+              // built-in order's update takes no link (it is set at create;
+              // Customize emits no set operation for it), so the write is
+              // refused before any rule is read.
+              const unlinked = succeeded(await salesOrder(null));
+              const later = await outcomeText(
+                world.invoke('sales_order_update', {
+                  recordId: unlinked.recordId,
+                  expectedRevision: unlinked.revision,
+                  patch: { [a('sales_order_notes')]: 'Linked later' },
+                  relations: { [L.salesOrderAgreement]: theirs.recordId },
+                }),
+              );
+              assert.doesNotMatch(
+                later,
+                /"outcome":"succeeded"/u,
+                "an existing order is never linked later to another customer's agreement",
+              );
+              assert.match(later, /operation input has unknown keys/u);
+              const link = (
+                await pool.query<{ link: string | null }>(
+                  `SELECT ${rel(L.salesOrderAgreement)}::text AS link
+                     FROM ${tableName(L.salesOrder)} WHERE tenant_id = $1 AND record_id = $2`,
+                  [app.runtime.identity.tenantId, unlinked.recordId],
+                )
+              ).rows[0]!.link;
+              assert.equal(link, null, 'nothing is stored');
             },
           );
 
@@ -417,7 +506,7 @@ test(
             'without the agreement read grant, no agreement value is shown through the link and the party rule refuses rather than reads',
             async () => {
               const mine = await agreement('AGR-13 mine', COMPANY);
-              succeeded(await salesOrder(mine.recordId));
+              const linkedOrder = succeeded(await salesOrder(mine.recordId));
               const grant = async (revoke: boolean) => {
                 const changed = await pool.query(
                   `UPDATE platform.current_policy_permission_grants
@@ -447,6 +536,14 @@ test(
                   listed,
                   /AGR-13 mine/u,
                   'no agreement label leaks',
+                );
+                // Review announce 4: the list is not denied as a whole; the
+                // linked order is still listed (the screen's label path,
+                // `relationLabels`, is not exercised here).
+                assert.ok(
+                  listed.startsWith('[') &&
+                    listed.includes(linkedOrder.recordId),
+                  `the sales order list still answers: ${listed.slice(0, 200)}`,
                 );
                 const orders = await countOf(L.salesOrder);
                 const written = await outcomeText(salesOrder(mine.recordId));

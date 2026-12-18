@@ -646,6 +646,11 @@ export function docgenLineUnit(
   let unit: LineUnit | undefined;
   if (source) {
     const s = source;
+    const stray =
+      target &&
+      copies.find((p) => p.to === target.fieldId && p.from !== s.fieldId);
+    if (stray)
+      return `Only ${labelOf(s.fieldId)} can be copied into ${labelOf(target.fieldId)}: another number of the line is not known to be counted in its unit.`;
     for (const copy of copies.filter((p) => p.from === s.fieldId)) {
       if (!target || copy.to !== target.fieldId) {
         // Copied into anything but a declared quantity: its unit travels.

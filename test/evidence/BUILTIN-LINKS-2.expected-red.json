@@ -96,6 +96,57 @@
       "test": {
         "files": ["test/unit/builtin-links-2.test.ts"]
       }
+    },
+    {
+      "name": "bl2-line-unit-checked-at-the-press",
+      "claim": "Wrong quantity (review S1): a sales order line in another unit than its item (2 CS) never raises a purchase order line that counts in the item's own unit (2 each); the press reads each copied line's unit and its item's base unit and refuses, naming the line, before anything is created.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "      if (line.unit !== base)\n",
+      "replacement": "      if (false)\n",
+      "kills": [
+        {
+          "file": "test/postgres/builtin-links-2.test.ts",
+          "name": "a line in another unit than its item refuses the press, naming the line; nothing is created",
+          "expected": "a line in another unit never raises a purchase order"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/builtin-links-2.test.ts"]
+      }
+    },
+    {
+      "name": "bl2-line-unit-declared",
+      "claim": "Wrong quantity (review S1): a declaration that copies a line quantity into a line counting in the item's own unit must carry the unit check both modules declare; a hand-made one that copies the bare number never compiles.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (\n    canonicalize(unitNeed.unit ?? null) !==\n    canonicalize(create.lines?.unit ?? null)\n  )\n",
+      "replacement": "  if (false)\n",
+      "kills": [
+        {
+          "file": "test/unit/builtin-links-2.test.ts",
+          "name": "a raised line keeps its unit: the drop-ship press checks each line against its item; a quantity never travels without its item or unit",
+          "expected": "a hand-made declaration that copies the bare number is refused"
+        }
+      ],
+      "test": {
+        "files": ["test/unit/builtin-links-2.test.ts"]
+      }
+    },
+    {
+      "name": "bl2-revoked-grant-read",
+      "claim": "Wider grant (review, owner ruling 3): without the linked record type's read grant the party rule's linked read is never authorized, so the write is refused (operand unreadable) rather than answered. The decision is removed where it is made; dropping only the A5 check at the read site does not go red, because the selection loop below it skips the same unauthorized path.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        if (\n          decision.decision === 'ALLOW' &&\n          decision.policyVersion === request.policyVersion\n        )\n          authorized.add(queryId);\n",
+      "replacement": "        if (decision.policyVersion === request.policyVersion)\n          authorized.add(queryId);\n",
+      "kills": [
+        {
+          "file": "test/postgres/builtin-links-2.test.ts",
+          "name": "without the agreement read grant, no agreement value is shown through the link and the party rule refuses rather than reads",
+          "expected": "the write is refused without the agreement read"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/builtin-links-2.test.ts"]
+      }
     }
   ]
 }

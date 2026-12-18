@@ -1667,7 +1667,7 @@ function fieldForm(targets: CustomizationTargets): string {
   return (
     journalCostObjectForms(targets) +
     postingForms(targets) +
-    `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>Add fields</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label><details><summary>Add more fields to this record type</summary><p class="hint">Review and activate all the fields together. Leave unused rows blank.</p>${fieldRows('additional')}</details><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button class="primary-action" type="submit">Draft fields</button></p></fieldset></form>`
+    `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>Add fields</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <label>Pick from <select name="field_1_pickFrom"><option value="">(typed text)</option>${options}</select></label><p class="hint">For a text field on a sales or purchase order that holds another record, such as a supplier: people choose that record by name.</p> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label><details><summary>Add more fields to this record type</summary><p class="hint">Review and activate all the fields together. Leave unused rows blank.</p>${fieldRows('additional')}</details><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button class="primary-action" type="submit">Draft fields</button></p></fieldset></form>`
   );
 }
 
@@ -2118,7 +2118,7 @@ function validationForm(
     .join('');
   const comparison =
     target.fields.length > 1 || related
-      ? `<form method="post" data-customize-form="compareValidationFields">${subject}<input type="hidden" name="check" value="compareFields"><fieldset class="panel"><legend>Compare fields</legend><label>Field to check <select name="fieldId" required>${fields}</select></label><label>Comparison <select name="operator" required>${comparisons}</select></label><label>Other field <select name="otherField" required><option value="">Choose a field</option><optgroup label="This record">${fields}</optgroup>${related ? `<optgroup label="Related record">${related}</optgroup>` : ''}</select></label><label>Message when the comparison fails <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft field comparison</button></p></fieldset></form>`
+      ? `<form method="post" data-customize-form="compareValidationFields">${subject}<input type="hidden" name="check" value="compareFields"><fieldset class="panel"><legend>Compare fields</legend><label>Field to check <select name="fieldId" required>${fields}</select></label><label>Comparison <select name="operator" required>${comparisons}</select></label><label>Other field <select name="otherField" required><option value="">Choose a field</option><optgroup label="This record">${fields}</optgroup>${related ? `<optgroup label="Related record">${related}</optgroup>` : ''}</select></label>${related ? '<p class="hint">A comparison with a related record is checked only when the link is set: a record with no related record passes.</p>' : ''}<label>Message when the comparison fails <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft field comparison</button></p></fieldset></form>`
       : '';
   return `${pageHeading('Add validation for ' + target.label)}${literal}${comparison}${backLink()}`;
 }
@@ -2606,7 +2606,14 @@ export function patchFromForm(
             throw new Error(`Enter a name for field ${String(n)}.`);
           continue;
         }
-        patches.push({ entity: form.entity, field: entry, kind: 'addField' });
+        const pickFrom =
+          n === 1 ? String(form.field_1_pickFrom ?? '').trim() : '';
+        patches.push({
+          entity: form.entity,
+          field: entry,
+          kind: 'addField',
+          ...(pickFrom && { pickFrom }),
+        });
       }
       return patches.length === 1 ? patches[0] : { kind: 'changeSet', patches };
     }
@@ -4498,9 +4505,9 @@ function documentGenerationForms(
             : ''
         }${
           t.states.length
-            ? `<fieldset><legend>Only while the ${escapeHtml(t.sourceLabel)} is ${t.raisesItself ? '(tick at least one: a new one starts elsewhere)' : '(none ticked: always)'}</legend>${t.states.map((st, i) => `<label><input type="checkbox" name="state ${String(i)}" value="${escapeHtml(st.id)}"> ${escapeHtml(st.label)}</label>`).join('')}</fieldset>`
+            ? `<fieldset><legend>Only while the ${escapeHtml(t.sourceLabel)} is ${t.raisesItself ? '(tick at least one: a new one starts elsewhere)' : '(none ticked: in every state, a draft or cancelled one included)'}</legend>${t.states.map((st, i) => `<label><input type="checkbox" name="state ${String(i)}" value="${escapeHtml(st.id)}"> ${escapeHtml(st.label)}</label>`).join('')}</fieldset>`
             : ''
-        }<label>How often <select name="repeat"><option value="once">Once per ${escapeHtml(t.sourceLabel)}</option>${t.builtIn ? '' : '<option value="eachPress">Every press creates another</option>'}</select></label><button>Review button</button></fieldset></form>`,
+        }<label>How often <select name="repeat"><option value="once">Once per ${escapeHtml(t.sourceLabel)}</option>${t.builtIn ? '' : '<option value="eachPress">Every press creates another</option>'}</select></label>${t.builtIn ? `<p class="hint">Once means once: lines added to the ${escapeHtml(t.sourceLabel)} after the press are not copied.</p>` : ''}<button>Review button</button></fieldset></form>`,
     )
     .join('');
 }

@@ -165,11 +165,17 @@ export const DROP = {
   partyRule: `${NS}rule.custom_sales_order_customer_party_id_equal_custom_sales_order_agreement_custom_agreement_customer_id`,
 } as const;
 
+/**
+ * The supplier is chosen with the ordinary record picker (search by name),
+ * as the purchase order's own supplier is; the field stores the party's ID
+ * (owner ruling 4).
+ */
 export function dropShipField() {
   return {
     kind: 'addField',
     entity: LINKS.salesOrder,
     field: { label: 'Drop ship supplier', type: 'text' },
+    pickFrom: `${NS}entity.party`,
   };
 }
 

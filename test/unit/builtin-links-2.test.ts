@@ -389,3 +389,171 @@ test('the payment link: a record type you built links to the built-in customer p
   });
   assert.notEqual(on.status, 'applied');
 });
+
+/**
+ * Review S1 (owner ruling 1): a button never copies a line quantity without
+ * its unit. The purchase order line counts in the item's own unit, so the
+ * drop-ship button carries the unit check its press runs (`lines.unit`,
+ * derived from both modules, never chosen by hand); a target line that holds
+ * a unit takes the unit with the quantity.
+ */
+test('a raised line keeps its unit: the drop-ship press checks each line against its item; a quantity never travels without its item or unit', () => {
+  const targets = catalog(withField);
+  const outcome = applied(
+    withField,
+    draftDocumentGeneration(targets.documentGenerations!, dropShipChoice()),
+  );
+  compiles(outcome);
+  const generation = (outcome.authored.documentGenerations as Row[]).find(
+    (g) => g.operationId === DROP.operation,
+  )!;
+  const target = generation.target as {
+    lines: { map: Row[]; unit?: unknown } & Row;
+  } & Row;
+  assert.deepEqual(target.lines.unit, {
+    fromFieldId: LINKS.app('sales_order_line_unit_id'),
+    itemFieldId: LINKS.app('sales_order_line_item_id'),
+    baseUnitFieldId: LINKS.app('item_base_unit'),
+  });
+  const def = normalizeApplicationPackage(outcome.authored as never) as never;
+  const problem = (decl: unknown) =>
+    documentGenerationProblem(def, decl as never);
+  const bare = Object.fromEntries(
+    Object.entries(target.lines).filter(([key]) => key !== 'unit'),
+  );
+  assert.equal(
+    problem({ ...generation, target: { ...target, lines: bare } }),
+    "Order from supplier must check each line's unit as Purchase order declares.",
+    'a hand-made declaration that copies the bare number is refused',
+  );
+  assert.match(
+    problem({
+      ...generation,
+      target: {
+        ...target,
+        lines: {
+          ...target.lines,
+          map: target.lines.map.filter(
+            (p) => p.from !== LINKS.app('sales_order_line_item_id'),
+          ),
+        },
+      },
+    }) ?? '',
+    // The purchase line requires its item, so the required-field rule names
+    // it first; either way the quantity never travels without its item.
+    /Item id/u,
+    'a quantity copied without its item is refused',
+  );
+  // A target line that holds a unit takes it with the quantity (a sales
+  // order raising a sales order: 2 CS stays 2 CS).
+  const line = (local: string) => LINKS.app(`sales_order_line_${local}`);
+  const repeat = (map: { from: string; to: string }[]) => ({
+    schemaVersion: 'v6',
+    operationId: DROP.operation,
+    label: 'Repeat order',
+    sourceEntityId: LINKS.salesOrder,
+    gateStateIds: ['northstar.app:state.sales_order_released'],
+    target: {
+      kind: 'create',
+      entityId: LINKS.salesOrder,
+      stampFieldIds: [LINKS.app('sales_order_order_date')],
+      header: [
+        {
+          from: LINKS.app('sales_order_customer_party_id'),
+          to: LINKS.app('sales_order_customer_party_id'),
+        },
+        {
+          from: LINKS.app('sales_order_currency'),
+          to: LINKS.app('sales_order_currency'),
+        },
+      ],
+      lines: {
+        fromRelationId: DROP.salesLines,
+        toRelationId: DROP.salesLines,
+        map,
+      },
+      repeat: 'once',
+    },
+  });
+  const copy = (...locals: string[]) =>
+    locals.map((l) => ({ from: line(l), to: line(l) }));
+  assert.match(
+    problem(repeat(copy('item_id', 'ordered_quantity', 'unit_price'))) ?? '',
+    // The sales line requires its unit, so the required-field rule names it.
+    /\bUnit\b/u,
+    'a quantity copied into a line that holds a unit takes its unit',
+  );
+  assert.equal(
+    problem(
+      repeat(copy('item_id', 'unit_id', 'ordered_quantity', 'unit_price')),
+    ),
+    null,
+    'with its unit the quantity is copied as it is: no press-time conversion',
+  );
+});
+
+/** Owner ruling 4: the supplier is picked by name, never a pasted ID. */
+test('the drop-ship supplier is chosen with the ordinary record picker; the form and the drafter draft the same field', async () => {
+  const editorField = (authored: Row) =>
+    (authored.surfaces as Row[])
+      .flatMap(
+        (s) =>
+          ((s.documentEditor as Row | undefined)?.headerFields as
+            Row[] | undefined) ?? [],
+      )
+      .find((f) => f.fieldId === DROP.supplierField);
+  assert.deepEqual(editorField(withField)?.reference, {
+    queryId: 'northstar.app:query.party_list',
+    getQueryId: 'northstar.app:query.party_get',
+    labelFieldIds: ['northstar.app:field.party_name'],
+  });
+  compiles(applied(types, dropShipField()));
+  const targets = catalog(types);
+  const drafted: unknown[] = [];
+  const response = await screen(
+    targets,
+    drafted,
+  )({
+    kind: 'addField',
+    entity: LINKS.salesOrder,
+    field_1_label: 'Drop ship supplier',
+    field_1_type: 'text',
+    field_1_pickFrom: 'northstar.app:entity.party',
+  });
+  assert.equal(response.statusCode, 200, response.html);
+  const proposal = await draftPatchFromRequest(
+    scripted('addField', dropShipField()),
+    'Add a drop ship supplier to sales orders, chosen from my parties',
+    targets,
+  );
+  assert.equal(proposal.status, 'parsed', JSON.stringify(proposal));
+  assert.equal(
+    bytes(parseCustomizationPatch(drafted[0])),
+    bytes(parseCustomizationPatch((proposal as { patch: unknown }).patch)),
+  );
+  assert.equal(
+    bytes(parseCustomizationPatch(drafted[0])),
+    bytes(parseCustomizationPatch(dropShipField())),
+  );
+  for (const [member, why] of [
+    [
+      {
+        ...dropShipField(),
+        field: { label: 'Supplier count', type: 'number' },
+      },
+      'a number',
+    ],
+    [
+      { ...dropShipField(), entity: LINKS.agreement },
+      'a record with no document editor',
+    ],
+  ] as const) {
+    const refused = apply(types, member);
+    assert.equal(refused.status, 'refused', why);
+    assert.match(
+      (refused as { message: string }).message,
+      /A record picker fills a text field on the header of a record entered in a document editor/u,
+      why,
+    );
+  }
+});

@@ -1494,7 +1494,13 @@ export function renderReleaseDiff(input: {
     );
     lines.push(
       guard ??
-        `Checks ${entityLabel(to, rule.targetId)} on save. The form shows “${rule.message}” when the check fails. Existing records keep their values.`,
+        `Checks ${entityLabel(to, rule.targetId)} on save. The form shows “${rule.message}” when the check fails. Existing records keep their values.${
+          // BUILTIN-LINKS-2 (review low 4): a check through a link reads
+          // nothing when the link is empty, and that record passes.
+          JSON.stringify(rule).includes('"relationIds":[')
+            ? ' A record with no linked record passes this check.'
+            : ''
+        }`,
     );
   }
   for (const rule of from.formulaRules ?? []) {

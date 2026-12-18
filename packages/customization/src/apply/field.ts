@@ -12,6 +12,7 @@ import type {
 import { unsupported } from '../patch.js';
 import {
   editorField,
+  linkTarget,
   lineTableHeader,
   declareDefaultList,
   longTextFields,
@@ -125,6 +126,32 @@ export function addField(
       );
   }
   const lineHeader = lineTableHeader(authored, entityId);
+  // BUILTIN-LINKS-2 (owner ruling 4): a text field that holds another
+  // record's ID is filled with the ordinary record picker (search by name),
+  // as the built-in supplier and customer fields are, never a pasted ID.
+  const pickFrom = patch.kind === 'addField' ? patch.pickFrom : undefined;
+  const picked = pickFrom === undefined ? null : linkTarget(authored, pickFrom);
+  if (pickFrom !== undefined) {
+    const editorSurface = list(authored, 'surfaces').some(
+      (surface) =>
+        surface.documentEditor !== undefined &&
+        ['form', 'detail', 'list'].some(
+          (role) =>
+            surface.surfaceId ===
+            `${namespaceOf(authored)}:surface.${localOf(entityId)}_${role}`,
+        ),
+    );
+    if (field.type !== 'text' || lineHeader || !editorSurface)
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        `A record picker fills a text field on the header of a record entered in a document editor; choose a text field on such a record instead of ${String(entity.label)}.`,
+      );
+    if (!picked)
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        `There is no record type ${pickFrom} with a list and a page to pick from.`,
+      );
+  }
   const problem = uniqueFieldProblem(
     [field],
     entity.companyOwnership,
@@ -338,6 +365,13 @@ export function addField(
           ...(field.type === 'longText'
             ? { presentation: { kind: 'multiline' } }
             : {}),
+          ...(picked && {
+            reference: {
+              queryId: picked.queryId,
+              getQueryId: picked.getQueryId,
+              labelFieldIds: [picked.fieldId],
+            },
+          }),
         });
       else if (surface.surfaceRole === 'form') {
         const form = (surface.form ??= {

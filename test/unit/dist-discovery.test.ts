@@ -293,11 +293,11 @@ const STEPS: readonly Step[] = [
   { id: 'S09 the return raises a customer credit (a credit note from the return)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to create.', keep: false,
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise credit', source: ent('customer_return'),
       target: { kind: 'create', entity: fp('entity', 'customer_credit'), backLink: rel('customer_return_customer'), header: [] } }) },
-  // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareDocumentGeneration in the drafter; this variant is not drafted (the drafter raises only from a listed company-owned record type).
-  // BUILTIN-LINKS-2 closed: the built-in sale order is a Raise source (by shape); its lines are copied into the purchase order's own create, the supplier from a field the owner added.
-  { id: 'S10 drop ship: a sale order line raises a purchase order to the supplier', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
+  // BUILTIN-LINKS-2 closed: the built-in sale order is a Raise source (by shape); its lines are copied into the purchase order's own create, each line's unit checked against its item at the press, the supplier from a field the owner added and fills with the party picker.
+  // Review fix (announce 6): drafted; test/unit/builtin-links-2.test.ts has the scripted drafter draft this button byte for byte with the screen form.
+  { id: 'S10 drop ship: a sale order line raises a purchase order to the supplier', kind: 'declareDocumentGeneration', drafter: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
     build: () => ({ kind: 'changeSet', patches: [
-      addField(SO, { label: 'Drop ship supplier', type: 'text' }),
+      { ...addField(SO, { label: 'Drop ship supplier', type: 'text' }), pickFrom: fp('entity', 'party') },
       { kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise purchase order', source: SO,
         target: { kind: 'create', entity: PO,
           header: [{ from: fld('sales_order_drop_ship_supplier'), to: fp('field', 'purchase_order_supplier_party_id') }, { from: fp('field', 'sales_order_currency'), to: fp('field', 'purchase_order_currency') }],
