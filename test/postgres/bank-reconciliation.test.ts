@@ -34,6 +34,23 @@ const STEPS = {
   reopen: ['bank_apply_reopen', 'bank_reopen'],
 } as const;
 type Step = keyof typeof STEPS;
+/** The fields of an apply's change that these tests read. */
+interface Applied {
+  changes: [
+    {
+      new: {
+        entryId: string;
+        depositId: string;
+        reconciliationId: string;
+        total: number;
+      };
+    },
+  ];
+}
+interface Review {
+  figures: Record<string, number>;
+  lines: { proposals: { entryId: string; lineNumber: number }[] }[];
+}
 
 test(
   'bank deposits and reconciliation: grouped once, matched once, completed only at zero',
@@ -269,7 +286,11 @@ test(
               return written.rows[0]!.id;
             });
           /** A posted customer receipt: Dr undeposited funds, Cr revenue (line 1 is the receipt line). */
-          const receipt = async (books: Books, day: string, amount: number) => ({
+          const receipt = async (
+            books: Books,
+            day: string,
+            amount: number,
+          ) => ({
             entryId: await entry(books, 'posting', day, [
               {
                 accountId: books.undeposited,
@@ -355,7 +376,7 @@ test(
                 ? 'RELEASE SAVEPOINT step'
                 : 'ROLLBACK TO SAVEPOINT step',
             );
-            return outcome as { outcome: string; result: any };
+            return outcome as { outcome: string; result: Applied };
           };
           /** A flow in one rolled-back transaction of the owner pool (reads see its rows). */
           const flow = async <T>(
@@ -543,7 +564,10 @@ test(
                   [{ entryId: r1.entryId, lineNumber: 2 }],
                   1000,
                 );
-                assert.match(revenueLine.outcome, /bank\.notUndepositedReceipt/u);
+                assert.match(
+                  revenueLine.outcome,
+                  /bank\.notUndepositedReceipt/u,
+                );
                 const changed = await deposit(client, [r1], 999);
                 assert.match(changed.outcome, /bank\.depositTotalChanged/u);
                 const notBank = await deposit(client, [r1], 1000, {
@@ -627,7 +651,7 @@ test(
               [who],
             );
             return (
-              await client.query<{ r: any }>(
+              await client.query<{ r: Review }>(
                 'SELECT platform.bank_reconciliation_review($1,$2,$3,$4,3) AS r',
                 [a.id, current.release, current.fence, id],
               )
@@ -643,7 +667,10 @@ test(
             const started = await statement(client, extra);
             assert.equal(started.outcome, 'admitted', started.outcome);
             const id = started.result.changes[0].new.reconciliationId as string;
-            return { id, depositEntry: made.result.changes[0].new.entryId as string };
+            return {
+              id,
+              depositEntry: made.result.changes[0].new.entryId as string,
+            };
           };
           const match = (
             client: PoolClient,
@@ -683,13 +710,16 @@ test(
                   unmatchedLines: 2,
                 });
                 assert.deepEqual(
-                  before.lines.map((l: any) =>
-                    l.proposals.map((p: any) => [p.entryId, p.lineNumber]),
+                  before.lines.map((l) =>
+                    l.proposals.map((p) => [p.entryId, p.lineNumber]),
                   ),
                   [[[depositEntry, 1]], [[fee, 2]]],
                 );
                 const early = await complete(client, id, 1);
-                assert.match(early.outcome, /bank\.statementLinesUnmatched: 2/u);
+                assert.match(
+                  early.outcome,
+                  /bank\.statementLinesUnmatched: 2/u,
+                );
                 const matched = await match(client, id, 1, [
                   { statementLine: 1, entryId: depositEntry, lineNumber: 1 },
                   { statementLine: 2, entryId: fee, lineNumber: 2 },
@@ -706,16 +736,22 @@ test(
                   /bank\.reconciliationLocked/u,
                   `a completed reconciliation's match changed: ${locked.outcome}`,
                 );
-                const voidLocked = await applyIn(client, depositor, 'void', a.id, {
-                  depositId: (
-                    await client.query<{ id: string }>(
-                      'SELECT deposit_id::text AS id FROM platform.bank_deposits WHERE entry_id=$1',
-                      [depositEntry],
-                    )
-                  ).rows[0]!.id,
-                  date: '2026-04-02',
-                  reason: 'mistake',
-                });
+                const voidLocked = await applyIn(
+                  client,
+                  depositor,
+                  'void',
+                  a.id,
+                  {
+                    depositId: (
+                      await client.query<{ id: string }>(
+                        'SELECT deposit_id::text AS id FROM platform.bank_deposits WHERE entry_id=$1',
+                        [depositEntry],
+                      )
+                    ).rows[0]!.id,
+                    date: '2026-04-02',
+                    reason: 'mistake',
+                  },
+                );
                 assert.match(voidLocked.outcome, /bank\.depositReconciled/u);
                 const events = await client.query<{ action: string }>(
                   'SELECT action FROM platform.bank_reconciliation_events WHERE reconciliation_id=$1 ORDER BY event_number',
@@ -779,7 +815,10 @@ test(
                 const again = await match(client, id, 2, [
                   { statementLine: 2, entryId: depositEntry, lineNumber: 1 },
                 ]);
-                assert.match(again.outcome, /bank\.(amountMismatch|entryAlreadyMatched)/u);
+                assert.match(
+                  again.outcome,
+                  /bank\.(amountMismatch|entryAlreadyMatched)/u,
+                );
               });
             },
           );
@@ -841,7 +880,11 @@ test(
                   unreconciler,
                   'reopen',
                   a.id,
-                  { reconciliationId: id, reconciliationRevision: 3, reason: ' ' },
+                  {
+                    reconciliationId: id,
+                    reconciliationRevision: 3,
+                    reason: ' ',
+                  },
                 );
                 assert.match(noReason.outcome, /bank\.reasonRequired/u);
                 const reopened = await applyIn(
@@ -887,18 +930,26 @@ test(
                   { statementLine: 1, entryId: depositEntry, lineNumber: 1 },
                   { statementLine: 2, entryId: fee, lineNumber: 2 },
                 ]);
-                assert.equal((await complete(client, id, 2)).outcome, 'admitted');
+                assert.equal(
+                  (await complete(client, id, 2)).outcome,
+                  'admitted',
+                );
                 const april = {
                   periodStart: '2026-04-01',
                   periodEnd: '2026-04-30',
-                  lines: [{ date: '2026-04-02', amount: 100, description: 'x' }],
+                  lines: [
+                    { date: '2026-04-02', amount: 100, description: 'x' },
+                  ],
                 };
                 const wrongOpening = await statement(client, {
                   ...april,
                   openingBalance: 0,
                   closingBalance: 100,
                 });
-                assert.match(wrongOpening.outcome, /bank\.openingMismatch: 3475/u);
+                assert.match(
+                  wrongOpening.outcome,
+                  /bank\.openingMismatch: 3475/u,
+                );
                 const overlap = await statement(client, {
                   ...april,
                   periodStart: '2026-03-31',
