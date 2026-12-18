@@ -9,7 +9,10 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider
 import { INVENTORY_WRITE_INVARIANTS } from '@north-star/postgres-provider/inventory-write-invariants';
 import { PostgresReleaseActivationService } from '@north-star/postgres-provider/release-activation-service';
 import { withActivationVerifierTransaction } from '@north-star/postgres-provider/request-context';
-import { readUnboundPermissionAcknowledgementFor } from '../../web/scripts/unbound-permission-acknowledgement.js';
+import {
+  readUnboundPermissionAcknowledgementFor,
+  type UnboundPermissionAcknowledgementInput,
+} from '../../web/scripts/unbound-permission-acknowledgement.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from './erp-capabilities.js';
 import { check, type StaffRealm } from './staff-protocol.js';
 
@@ -97,7 +100,11 @@ export async function openStaffPublisher(
 export async function readStaffRelease(
   authoredPath: string,
   compiledPath: string,
-) {
+): Promise<{
+  authored: Record<string, unknown>;
+  compiled: unknown;
+  acknowledgement: UnboundPermissionAcknowledgementInput;
+}> {
   const authored = JSON.parse(await readFile(authoredPath, 'utf8')) as Record<
     string,
     unknown
