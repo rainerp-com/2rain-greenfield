@@ -1,3 +1,4 @@
+import { KERNEL_MOVED_MACHINES } from './workflows.js';
 import { physicalNameFor, postgresqlTypeFor } from './storage.js';
 import { orderStockLinesMatch } from './order-stock-lines.js';
 import { compiledCapabilityDeclarations } from '../../canonical-model/src/capability-moves.js';
@@ -539,7 +540,16 @@ export function documentPostingReleaseProblem(
   // POSTING-RULES-1: a posting rule is proved at compile (balance, roles,
   // stored amounts, named steps, company scope); the posting kernel reads its
   // catalog (compared above) on the named step (migration 0184).
-  const rule = postingRuleProblem(revision, context);
+  const rule = postingRuleProblem(revision, {
+    ...context,
+    // Fourth review: an engine-moved machine (its own state writer, outside
+    // the posting kernel) never carries a rule.
+    kernelMovedMachine: (machineId) =>
+      machineId.includes(':machine.') &&
+      KERNEL_MOVED_MACHINES.includes(
+        machineId.slice(machineId.indexOf(':machine.') + ':machine.'.length),
+      ),
+  });
   if (rule) return { operationId: rule.ruleId, reason: rule.reason };
   if (declared.length === 0 && !costObjects && !dimensions) return undefined;
   const problem = documentPostingDeclarationProblem(revision, {

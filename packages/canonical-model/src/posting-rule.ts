@@ -110,6 +110,71 @@ export interface PostingRuleContext {
   readonly companyScopedRelation: (relationId: string) => boolean;
   /** The relation is stored as declared (column, ownership, nullability). */
   readonly storedLink: (relation: Relation) => boolean;
+  /**
+   * Fourth review: a platform engine moves this machine's state by its own
+   * writer, outside the posting kernel (the compiler's KERNEL_MOVED_MACHINES).
+   */
+  readonly kernelMovedMachine: (machineId: string) => boolean;
+}
+
+/**
+ * Orchestrator ruling 1 (fourth round): a customer link's Approve or Decline
+ * moves the record by its own writer (migration 0127,
+ * `platform.contact_decide`), never through the posting kernel or the
+ * posted-record lock. So no decide link may take a posting rule's post step
+ * or reverse step, or move a record into or out of the rule's posted state.
+ * Both compile checks refuse the pairing: `postingRuleProblem` (reason
+ * `postingRule.customerDecision`) and the compiler's
+ * `customerDecisionRefusal` (this sentence).
+ */
+export const POSTING_RULE_CUSTOMER_DECISION_REFUSAL =
+  "A customer's Approve or Decline may not take a posting rule's post or reverse step, or move a record into or out of the rule's posted state: the posting would be skipped.";
+
+/**
+ * The ID of the first posting rule on `entityId` that one of the decide
+ * link's moves (`operationIds`) would bypass, or undefined. An operation that
+ * is not a generic transition is the customer-link check's own refusal.
+ */
+export function customerDecisionBypassesRule(
+  definition: {
+    readonly stateMachines: Pkg['stateMachines'];
+    readonly operations: Pkg['operations'];
+  },
+  entityId: string,
+  operationIds: readonly string[],
+): string | undefined {
+  const rules =
+    (definition as { postingRules?: readonly PostingRuleDeclaration[] })
+      .postingRules ?? [];
+  for (const rule of rules) {
+    if (rule.sourceTypeId !== entityId) continue;
+    const machine = machineOf(definition as Pkg, entityId);
+    const posted = machine?.transitions.find(
+      (t) => t.transitionId === rule.postStepId,
+    )?.toState.targetId;
+    for (const operationId of operationIds) {
+      const operation = definition.operations.find(
+        (o) => o.operationId === operationId,
+      );
+      if (operation?.effect.kind !== 'transitionStateEffect') continue;
+      const transitionId = (
+        operation.effect as { transition?: { targetId?: string } }
+      ).transition?.targetId;
+      const edge = machine?.transitions.find(
+        (t) => t.transitionId === transitionId,
+      );
+      if (
+        transitionId === rule.postStepId ||
+        (rule.reverseStepId !== undefined &&
+          transitionId === rule.reverseStepId) ||
+        (posted !== undefined &&
+          (edge?.fromState.targetId === posted ||
+            edge?.toState.targetId === posted))
+      )
+        return rule.ruleId;
+    }
+  }
+  return undefined;
 }
 
 export interface PostingRuleProblem {
@@ -161,6 +226,15 @@ export function postingRuleBalances(legs: readonly PostingRuleLeg[]): boolean {
     net.set(term, (net.get(term) ?? 0) + (leg.side === 'debit' ? 1 : -1));
   }
   return [...net.values()].every((count) => count === 0);
+}
+
+interface CustomerLinkShape {
+  readonly entityId: string;
+  readonly purpose: {
+    readonly kind: string;
+    readonly approveOperationId?: string;
+    readonly declineOperationId?: string;
+  };
 }
 
 type Machine = Pkg['stateMachines'][number];
@@ -340,6 +414,29 @@ export function postingRuleProblem(
     // the posted state (it would be locked without having taken the step).
     if (posted === machineOf(pkg, type)?.initialState.targetId)
       return refuse('postedInitial');
+    // Orchestrator ruling 1 (fourth round): a platform engine that moves the
+    // type's machine by its own writer (sales order, purchase order,
+    // bookkeeping draft) never meets the kernel, so its types take no rule.
+    const machineId = machineOf(pkg, type)?.machineId;
+    if (machineId !== undefined && context.kernelMovedMachine(machineId))
+      return refuse('kernelMoved');
+    // Orchestrator ruling 1 (fourth round): nor may a customer's decision
+    // (migration 0127) take its post or reverse step or touch its posted state.
+    if (
+      (
+        (pkg as { customerLinks?: readonly CustomerLinkShape[] })
+          .customerLinks ?? []
+      ).some(
+        (link) =>
+          link.entityId === type &&
+          link.purpose.kind === 'decide' &&
+          customerDecisionBypassesRule(pkg, type, [
+            link.purpose.approveOperationId ?? '',
+            link.purpose.declineOperationId ?? '',
+          ]) === rule.ruleId,
+      )
+    )
+      return refuse('customerDecision');
     if (
       pkg.operations.some(
         (op) =>

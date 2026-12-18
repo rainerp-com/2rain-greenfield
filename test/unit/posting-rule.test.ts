@@ -13,6 +13,7 @@ import {
   postingRulePreview,
   postingRuleProblem,
   postingRulesOf,
+  POSTING_RULE_CUSTOMER_DECISION_REFUSAL,
   type AccountDesignation,
   type PostingBooks,
   type PostingDocumentSnapshot,
@@ -22,6 +23,7 @@ import {
   type VersionedNormalizedApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
+import { customerDecisionRefusal } from '../../packages/compiler/src/documents.js';
 import { compileOpenItems } from '../helpers/open-item-fixture.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
@@ -34,6 +36,7 @@ import {
   forfeitMember,
   postingRuleCustomized,
   role,
+  state,
   step,
   transferLine,
   transferMember,
@@ -120,6 +123,7 @@ const permissive: PostingRuleContext = {
   companyOwnedEntity: () => true,
   companyScopedRelation: () => true,
   storedLink: () => true,
+  kernelMovedMachine: () => false,
 };
 
 function compileRule(authored: Authored, bindings: readonly unknown[]) {
@@ -340,6 +344,133 @@ test('a step a capability moves never carries a rule (review L4)', () => {
     postingRuleProblem(definition, permissive)?.reason,
     'postingRule.capabilityLeavesPosted',
     'a capability may move a posted record out of its posted state',
+  );
+});
+
+test('a customer decision never takes a ruled step or touches the posted state (fourth review R1)', () => {
+  // Orchestrator ruling 1 (fourth round): a customer link's Approve/Decline
+  // moves the record by the contact writer (migration 0127), never the
+  // posting kernel or the lock. Deposit: Held -Forfeit-> Forfeited (posted),
+  // Restore is the reverse step.
+  const { authored } = customized([forfeitMember]);
+  const action = (local: string) =>
+    `northstar.app:operation.custom_deposit_action_${local}`;
+  const none = 'northstar.app:operation.custom_deposit_none';
+  const withLink = (
+    approve: string,
+    decline: string,
+    change?: (definition: Authored) => void,
+  ) => {
+    const definition = structuredClone(normalized(authored)) as Authored;
+    change?.(definition);
+    definition.customerLinks = [
+      {
+        schemaVersion: 'v6',
+        definitionId: 'northstar.app:customer_link.custom_deposit_decide',
+        entityId: DEPOSIT,
+        purpose: {
+          kind: 'decide',
+          approveOperationId: approve,
+          declineOperationId: decline,
+        },
+      },
+    ];
+    return definition as VersionedNormalizedApplicationPackage;
+  };
+  const writeOff = (definition: Authored) => {
+    // A move out of the posted state that is neither the post nor the
+    // reverse step (Recheck shares Restore's edge, so it gets its own).
+    definition.stateMachines
+      .find((m: Authored) => m.entity.targetId === DEPOSIT)
+      .transitions.push({
+        transitionId: step('deposit_write_off'),
+        fromState: { targetId: state('deposit_forfeited') },
+        toState: { targetId: state('deposit_returned') },
+      });
+    definition.operations.push({
+      operationId: action('write_off'),
+      lifecycle: 'active',
+      effect: {
+        kind: 'transitionStateEffect',
+        transition: { targetId: step('deposit_write_off') },
+      },
+    });
+  };
+  const reverseOnReturn = (definition: Authored) => {
+    // L1: the reverse step need not start in the posted state, so the
+    // reverse branch is proved on its own (Return: Held to Returned).
+    definition.postingRules[0].reverseStepId = step('deposit_return');
+  };
+  const cases: readonly [string, VersionedNormalizedApplicationPackage][] = [
+    ['post step', withLink(action('forfeit'), none)],
+    ['reverse step', withLink(action('return'), none, reverseOnReturn)],
+    ['leaves the posted state', withLink(action('write_off'), none, writeOff)],
+  ];
+  for (const [branch, definition] of cases) {
+    assert.equal(
+      postingRuleProblem(definition, permissive)?.reason,
+      'postingRule.customerDecision',
+      `a customer decision on the ${branch} was admitted`,
+    );
+    const link = (definition as Authored).customerLinks[0].purpose;
+    assert.equal(
+      customerDecisionRefusal(definition as never, DEPOSIT, [
+        link.approveOperationId,
+        link.declineOperationId,
+      ] as const),
+      POSTING_RULE_CUSTOMER_DECISION_REFUSAL,
+      `the customer link check admitted a decision on the ${branch}`,
+    );
+  }
+  // Admitted: a decide link on the ruled type whose moves never touch the
+  // posted state (Return: Held to Returned, with Restore the reverse step).
+  const clear = withLink(action('return'), none);
+  assert.equal(postingRuleProblem(clear, permissive), undefined);
+  assert.notEqual(
+    customerDecisionRefusal(clear as never, DEPOSIT, [
+      action('return'),
+      none,
+    ] as const),
+    POSTING_RULE_CUSTOMER_DECISION_REFUSAL,
+  );
+  // Without a rule the customer link check says nothing about posting.
+  const unruled = structuredClone(clear) as Authored;
+  delete unruled.postingRules;
+  assert.notEqual(
+    customerDecisionRefusal(unruled as never, DEPOSIT, [
+      action('forfeit'),
+      action('return'),
+    ] as const),
+    POSTING_RULE_CUSTOMER_DECISION_REFUSAL,
+  );
+});
+
+test('a type whose machine a platform engine moves never carries a rule (fourth review census)', () => {
+  // The sales order, purchase order and bookkeeping draft machines are moved
+  // by engine writers that declare no moves and never meet the kernel.
+  const { authored } = customized([forfeitMember]);
+  assert.equal(
+    postingRuleProblem(normalized(authored), {
+      ...permissive,
+      kernelMovedMachine: (id) => id === 'northstar.app:machine.custom_deposit',
+    })?.reason,
+    'postingRule.kernelMoved',
+    'a rule was admitted on an engine-moved machine',
+  );
+  // Through the compiler: a rule on the sales order's generic Cancel (Draft
+  // to Cancelled) while the fulfilment engine's Cancel also reaches Cancelled.
+  const onOrder = structuredClone(authored);
+  Object.assign(onOrder.postingRules[0], {
+    sourceTypeId: 'northstar.app:entity.sales_order',
+    postStepId: 'northstar.app:transition.sales_order_draft_cancel',
+  });
+  delete onOrder.postingRules[0].reverseStepId;
+  assert.ok(
+    compileRule(
+      onOrder,
+      postingRuleCustomized([forfeitMember]).bindings,
+    ).includes('postingRule.kernelMoved'),
+    'the compiler admitted a rule on an engine-moved machine',
   );
 });
 

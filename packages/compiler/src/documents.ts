@@ -6,6 +6,10 @@ import {
   documentAttachPermission,
   documentGenerateOperation,
 } from '../../canonical-model/src/documents.js';
+import {
+  POSTING_RULE_CUSTOMER_DECISION_REFUSAL,
+  customerDecisionBypassesRule,
+} from '../../canonical-model/src/posting-rule.js';
 
 import {
   templateFieldIds,
@@ -316,6 +320,11 @@ export function customerDecisionRefusal(
   const refuse =
     'A customer decision needs two different ordinary moves of this record type that leave the same state for states that are no longer editable: no approval block, review fields, guard rule, engine, posting or workflow trigger, and not a line table.';
   if (operationIds[0] === operationIds[1]) return refuse;
+  // Orchestrator ruling 1 (fourth round): the contact writer (0127) moves the
+  // record outside the posting kernel, so it may not take a posting rule's
+  // step or touch its posted state (`postingRuleProblem` refuses the same).
+  if (customerDecisionBypassesRule(definition, entityId, operationIds))
+    return POSTING_RULE_CUSTOMER_DECISION_REFUSAL;
   if (
     (definition.relations ?? []).some(
       (r) =>

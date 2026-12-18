@@ -528,6 +528,42 @@
           "expected": "a rule posting into the initial state was admitted"
         }
       ]
+    },
+    {
+      "name": "posting-rule-customer-decision-admitted",
+      "claim": "Orchestrator ruling 1 (fourth round): a customer link's Approve/Decline (migration 0127, outside the posting kernel and the lock) may not take a rule's post or reverse step or move a record into or out of its posted state; both compile checks refuse the pairing.",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "        return rule.ruleId;",
+      "replacement": "        return undefined;",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a customer decision never takes a ruled step or touches the posted state (fourth review R1)",
+          "expected": "a customer decision on the post step was admitted"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-kernel-moved-admitted",
+      "claim": "Fourth review census: a type whose machine a platform engine moves by its own writer (sales order, purchase order, bookkeeping draft; moves undeclared, outside the posting kernel) never carries a rule.",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "      return refuse('kernelMoved');",
+      "replacement": "      void 0;",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a type whose machine a platform engine moves never carries a rule (fourth review census)",
+          "expected": "a rule was admitted on an engine-moved machine"
+        }
+      ]
     }
   ]
 }
