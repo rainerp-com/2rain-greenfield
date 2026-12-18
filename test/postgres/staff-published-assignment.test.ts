@@ -2087,7 +2087,11 @@ test('a signed-in owner composes a two-permission role, another person approves 
             );
           assert.equal(await readable(), 'eligible');
           base = field((await visit(builder)).html, 'previewBase');
-          const narrowedRole = new URLSearchParams(form([roleCreate]));
+          // A mixed change: drops read, keeps create, adds update. The holder
+          // (on create + read) keeps only create; update needs an assignment.
+          const narrowedRole = new URLSearchParams(
+            form([roleCreate, roleUpdate]),
+          );
           const narrowPreview = await visit(builder, narrowedRole);
           assert.equal(narrowPreview.status, 200, 'no narrowing preview');
           assert.match(
@@ -2139,23 +2143,29 @@ test('a signed-in owner composes a two-permission role, another person approves 
           assert.ok(narrower);
           assert.deepEqual(
             narrower.grants.filter(([p]) => p.startsWith(ns)),
-            [[roleCreate, roleTransaction]],
+            [
+              [roleCreate, roleTransaction],
+              [roleUpdate, roleTransaction],
+            ],
           );
-          assert.deepEqual(
-            await assignedRole(),
-            [narrower.version],
+          const [narrowedTo, ...others] = await assignedRole();
+          assert.deepEqual(others, []);
+          assert.notEqual(
+            narrowedTo,
+            desk.version,
             'publishing a narrower role left its holder on the wider version',
           );
+          assert.notEqual(narrowedTo, narrower.version);
           assert.equal(
             await readable(),
             'ineligible',
             'the holder can still read after the narrowing went live',
           );
-          assert.deepEqual(await available(f.company), [
-            'eligible',
-            'ineligible',
-            'ineligible',
-          ]);
+          assert.deepEqual(
+            await available(f.company),
+            ['eligible', 'ineligible', 'ineligible'],
+            'a narrowing gave its holder an added permission',
+          );
           assert.deepEqual(
             (
               await pool.query(
@@ -2172,7 +2182,7 @@ test('a signed-in owner composes a two-permission role, another person approves 
                 legal_entity_id: f.company,
                 role_key: 'stock-count-desk',
                 from_role_version: desk.version,
-                to_role_version: narrower.version,
+                to_role_version: narrowedTo,
                 removed: [[roleRead, roleTransaction]],
               },
             ],

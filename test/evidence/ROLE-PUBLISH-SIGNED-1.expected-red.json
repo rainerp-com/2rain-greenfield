@@ -201,11 +201,11 @@
       ]
     },
     {
-      "name": "role-widening-widens-holders",
-      "claim": "Publishing a wider version of a live role widens nobody: holders keep what they hold until an owner assigns the wider version.",
+      "name": "role-narrowing-gives-added-permission",
+      "claim": "Neither a wider nor a mixed version of a live role gives a holder anything added: at go-live a holder keeps only what both versions allow, never the new version's additions (a pure widening moves nobody).",
       "file": "db/migrations/0184_staff_review_without_storage.sql",
-      "original": "      FROM jsonb_array_elements(coalesce(h.held,'[]'::jsonb)) pair WHERE h.grants @> jsonb_build_array(pair);\n",
-      "replacement": "      FROM jsonb_array_elements(h.grants) pair;\n",
+      "original": "    IF jsonb_array_length(kept)=jsonb_array_length(coalesce(h.held,'[]'::jsonb)) THEN CONTINUE; END IF;\n",
+      "replacement": "    IF jsonb_array_length(kept)=jsonb_array_length(coalesce(h.held,'[]'::jsonb)) THEN CONTINUE; END IF;\n    kept:=h.grants;\n",
       "test": {
         "files": ["test/postgres/staff-published-assignment.test.ts"],
         "namePattern": "composes a two-permission role"
@@ -214,7 +214,7 @@
         {
           "file": "test/postgres/staff-published-assignment.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
-          "expected": "publishing a wider role moved its holder to it"
+          "expected": "a narrowing gave its holder an added permission"
         }
       ]
     },
