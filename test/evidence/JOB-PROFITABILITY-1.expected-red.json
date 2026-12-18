@@ -43,10 +43,10 @@
     },
     {
       "name": "jp1-report-ties",
-      "claim": "The record figures equal its posted lines and the reconciled company report.",
+      "claim": "The record total is exactly its own posted lines and equals its reconciled company-report rows, or is withheld.",
       "file": "db/migrations/0184_ledger_record_profitability.sql",
-      "original": "'signed',CASE WHEN (r.role_class='income') = (l.side='C') THEN l.amount ELSE -l.amount END",
-      "replacement": "'signed',l.amount",
+      "original": "AND s.members @> jsonb_build_array(member)",
+      "replacement": "AND s.members IS NOT NULL",
       "test": {
         "files": ["test/postgres/ledger-record-profitability.test.ts"]
       },
