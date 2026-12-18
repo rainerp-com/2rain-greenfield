@@ -1,127 +1,67 @@
 FIX LANE RATED-SOURCES-1. Continue branch packet/RATED-SOURCES-1 from its current tip (git fetch origin; git switch packet/RATED-SOURCES-1; never rebase or force-push; no PR, no full CI). Read the original brief first: git show origin/claude/lane-briefs:lane-briefs/P3.md (its rules, PostgreSQL sandbox recipe, gates and record format all apply). An independent reviewer read your packet; the review follows. Fix EVERY silent defect it lists, with a test and an expected-red control for each, fix the announce-themselves issues, and replace any control it calls not genuine. Do not weaken any existing test, control or limit. When done: record line 3 must read exactly "Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)", the record-claim head must be the final head, and the record must list each review item -> what changed. FINAL MESSAGE: head SHA, each item -> change, gates with counts.
-THIS LANE NOW OWNS TWO PACKETS (RATED-SOURCES-1 and BILLABLE-SOURCES-1, which must land together because collect alone has no screen form or drafter entry). ORCHESTRATOR RULINGS (owner delegated; record as taken): (1) the price is frozen at ISSUE, not at the button press: a draft reprices from the current table until issued, and an issued document never reprices; add the 'changed table does not reprice an issued document' control; (2) NO third closed price kind: a band/zone/weight-break/tier is a lookup inside the universal calculation language. Merge origin/packet/UNIVERSAL-CALCULATIONS-2 (lookups along relationships and into an owner table; in review now) and express the band, the weekend rate, the minimum days and the customer discount (read from the CUSTOMER record, not typed on the rental) as calculations; (3) actually collapse bindRatePlan: its two existing sources become calculated quantities with identical results on existing fixtures (prove byte-identical amounts), and guidance text alone is not a collapse; (4) never renumber another packet's reader rung inside that packet's files: take the next free rung for yours (127 linked move, 128 line pricing are taken on main) and leave theirs to the integrator. Archived draft invoice must release its collected records (as the two existing billers do), with a control showing a record on an issued invoice is never billed again and a released one is billed next time; add the missing test and control for 'never another company's or customer's lines'; rate-table row cache must be keyed by table AND record type/columns.
+NOTE FROM THE ORCHESTRATOR, OVERRIDING THE FIRST SENTENCE ABOVE: this packet was ACCEPTED at 82c2775c1 and is being merged as it stands. Do NOT push to packet/RATED-SOURCES-1. Create a NEW branch packet/RATED-SOURCES-2 from origin/packet/RATED-SOURCES-1 with its own record docs/execution/packets/RATED-SOURCES-2.md, and do only this: (1) two invoice types that collect the same record type must not steal the record from each other's draft or jam the other's issue with a false 'archived' note (docgen-collect.ts near line 689): a record belongs to the first open draft that collected it; the second press says plainly that it is already on draft X; (2) add a test and an expected-red control for the one-billing-path refusal (a record type billed by a rate plan or Bill button is refused as a collect source, in both package orders); (3) fix the lows the review lists. RULINGS: a draft reprices only when someone presses again (issue never re-reads the rate table) - keep; the customer discount is frozen at ISSUE, not when the rental was last saved - change this, with a test. Do NOT attempt the bindRatePlan collapse; it becomes its own design-first packet. Status line when done: 'Status: BUILT (gates green in lane; full CI rides the orchestrator batch)'.
 
 ===== REVIEW =====
-VERDICT: REVISE d8c750ea5d46129ab444179551d665f72a72b982
+VERDICT: ACCEPT 82c2775c17628c8255b6a4ae2359f79d3788cc7f
 
-Reviewed: origin/packet/RATED-SOURCES-1 at d8c750ea5d46129ab444179551d665f72a72b982. Merge-base is fc2b52794874a42b2bfbf0adf867b9910281a4cb (origin/claude/batch-241), which is NOT 3071170a5 or 357561176; it is the base the P3 brief names. The lane merged two packet branches in first: packet/BILLABLE-SOURCES-1 at 03f96127b (merge 1dd4ea3ab) and packet/UNIVERSAL-CALCULATIONS-1 at 8469616a9 (merge 8e4861968). Only this packet's own commits were reviewed: `git diff 8e4861968..d8c750ea5` (28 files). Line numbers below are in the tip files. Read-only review; nothing was run.
+Re-review of the combined fix lane (RATED-SOURCES-1 + BILLABLE-SOURCES-1) on origin/packet/RATED-SOURCES-1 at 82c2775c17628c8255b6a4ae2359f79d3788cc7f. Diff read: `git diff d8c750ea5..82c2775c1`. Read-only; nothing was run (lane gate counts are the lane's own claim). The merged UNIVERSAL-CALCULATIONS-1/-2 code was checked to be byte-identical to that packet's tip 056e32636 (same added/removed lines per file through merge aeb7b895a; no lane commit touched it afterwards except the behaviour-preserving hoist of `numberTermSchema` in `line-totals-schema.ts`) and is NOT reviewed here: it has its own review. No conflict markers remain at the tip. No migration, no grant, no `billing*.ts` file touched.
 
-You are the fix lane. You have not seen this review. Fix on the same branch (never rebase), keep every existing test and control, add a test and an expected-red control for the silent defect.
+ACCEPT means: what is built has no silent defect of medium or higher severity. It does not mean ruling 3 was built (it was not; see "The STOP"). The items under "Do next" are small and should ride the next touch of this branch or the integration batch; none is a silent wrong amount.
 
-## Silent defects
+You are the fix lane (or the integrator). You have not seen this review.
 
-### 1. MEDIUM/HIGH — two record types sharing one rate table are priced from the FIRST type's columns (wrong amount, no message)
+## 1. Earlier review items, checked in code at the tip
 
-File: `packages/postgres-provider/src/docgen-collect.ts:393-430` and `:538`.
+All fixed unless marked.
 
-```
-const bandRows = new Map<string, readonly BandRow[]>();
-for (const plan of plans) {
-  if (!plan.band || bandRows.has(plan.band.decl.tableEntityId)) continue;
-  ... SELECT from = decl.fromFieldId, price = decl.priceFieldId, keys = decl.match[].tableKey ...
-  bandRows.set(decl.tableEntityId, ...)
-```
+- RATED defect 1 (one table, two sources priced from the first source's columns): FIXED. `docgen-collect.ts:431-475` caches rows under `lookupReadKey` (`document-generation.ts:1570`: table + value field + band start + ordered table keys). Everything read from a row is in the key. Test R7 (150.00 / 50.00 from one table), control `rated-read-shape-cache` genuine.
+- BILLABLE defect 1 / RATED L1 (archived draft strands records): FIXED. `docgen-collect.ts:664-704` looks up every not-issued live row; a row on another invoice whose line or document is archived, or whose document is no longer a draft, is withdrawn and released. Release of an issued row is impossible: `platform.open_item_supply_lines` requires `issued_at IS NULL` and an exact count, else `openItem.supplyWithdrawRefused` (so a press racing an issue rolls back). Test C6, control `billable-collect-archived-releases` genuine. One new side effect: see Do next 1.
+- Ruling 1 / RATED L2 (frozen at issue, not at press): BUILT AS "repriced on every press". Each line is drafted under sha256(declaration digest + cents) (`:637-645`); a re-press whose amount moved withdraws and redrafts (`:710`). Issued rows are covered and never reviewed (`:678`). Test R6 (500 -> 600 on re-press, issued stays 600.00, journal 60000). Controls `rated-draft-reprices`, `rated-issued-never-reprices` genuine (the second is mostly killed by the core's own `supplyWithdrawRefused`: the core is the real protection, the executor line is belt and braces).
+- Ruling 2 (no third closed price kind): BUILT IN PART. `price.kind: 'band'` is gone; `'calculated'` = a `NumberTerm` expression evaluated by the shared `evaluateDerivedField` + up to 4 declared lookups. See rulings below for what is not as ruled.
+- Ruling 4 (never renumber another packet's rung): FIXED. `CALCULATION_OPERATION_READER` is 127 again in its own file. Consequence, announced by the lane: on this branch 127 (linked move / calculations) and 128 (line pricing / link read) collide and `reader-rung-registry` is 3/4. Integration precondition, not a defect.
+- Consume-once kills on an ISSUED invoice: FIXED (C7 and R2 pinned).
+- Never another company's lines: FIXED for the source filter (R8 + control `collect-source-in-company`). The linked-price company join has no control; R8 instead asserts the storage refuses the cross-company link (foreign key). Accepted.
+- `rated-table-in-company` amount kill: FIXED (R3 seeds another company's band at 110; 108.00 pinned).
+- Collect with confirmation `none`: FIXED (unit case + control `billable-collect-confirmed`).
+- RATED L5 (name the keys in "no rate"): FIXED (`:548`). L3/L4, BILLABLE L2/L6: preview sentences added. RATED L6 / BILLABLE L4 (two billing paths on one type): refusal added (`document-generation.ts:1118-1142`) but UNTESTED, see Do next 2.
+- Left open and named by the lane, still open: RATED L7 (one row with no start blocks its sheet), BILLABLE L1 (prefix read of every row of the type in the company grows without bound, and now also feeds `suppliedLineStates` with every open row of every customer), L3 (a billed record edited after issue gets no note), L5 (cents for every currency), L7 (zero-amount record stays open).
 
-The rows are cached per table entity only, but what is read from each row (`fromFieldId`, `priceFieldId`, the `match` table keys and their order) belongs to the first plan that names the table. A later source naming the same table with a different start column, price column or match keys is priced by `ratedPrice` (`:538-546`) from the first source's cells. Nothing in `bandProblem` (`packages/canonical-model/src/document-generation.ts:1345`) refuses two sources sharing a table.
+## 2. The one question on the new diff
 
-Failing scenario: rate table "Freight rate" (Zone, From weight, Per kg, Express per kg). Collect button with Shipment priced "band from From weight, price Per kg, match Zone" and Express shipment priced "... price Express per kg, match Zone". A 100 kg express shipment is drafted at the Per kg rate and issues and posts at that amount. Variants: second source uses another start column (From miles vs From weight) or other match keys (its record keys are compared against the first source's table columns: wrong sheet, or a misleading "no rate").
+No silent wrong amount, repeated or lost billing, post-issue reprice, or cross-company read found. Checked specifically: cache key completeness; duplicate lookup value refused (`calculatedPriceProblem`: "looks the same value up twice") so two lookups cannot overwrite each other's value; a lookup never read by the formula is refused; a refused candidate with a line already on the draft is withdrawn and named, never left at an old price after a press; amount = quantity x price rounded once half-even, price carried to 12 places (a formula with a division is rounded twice in principle: 12 places, then the cent; negligible); the hoisted schema is the same schema.
 
-Fix expected: key the cache by the full read shape (table + fromFieldId + priceFieldId + ordered tableKeys), or read per plan. Test on PostgreSQL: two source types on one table with different price columns and different match keys, asserting each line amount. Control: collapse the cache key back to the table ID; the second source's amount goes red.
+## 3. Do next (small; none is a silent wrong amount)
 
-## Low (list, fix if cheap)
+1. LOW/MEDIUM, announces itself, regression from the archive fix. `docgen-collect.ts:689-694`: `strand = !other || ...`. `suppliedLineStates` (`open-item-capability-executor.ts:3077`) reads only THIS invoice type's line table, but the prefix read returns rows on every invoice type (the supply key names none by design: "billed once across every invoice type"). Scenario: invoice types "Invoice" and "Progress invoice" each have a collect button naming Shipment. Draft X (Invoice) collects shipment R. A press on draft Y (Progress invoice) finds X's row, does not find its line in Y's table (`other === undefined`), releases the row with the note "Released a record from an invoice that was archived" (untrue) and drafts R on Y. X keeps its live line with a released row and can no longer issue (`openItem.lineSourceChanged`); a press on X steals R back and adds a second line. No double bill reaches an issued invoice (the issue fence refuses a live line whose row is released), but both drafts fight and jam. Fix: treat `!other` as covered (do not strand), or resolve the row's line in the line table of the invoice type that holds it. Test: two invoice types collecting one record type; press X, press Y says nothing new, X still issues. Control: restore `!other ||`.
+2. Missing test and control for the one-billing-path refusal (`document-generation.ts:1118-1142`). It is the guard the STOP's safety rests on, it reads `billingPlans` through a cast, and it finds the billed type only through `bindings.agreedInterval.startFieldId`. By reading: `bindRatePlan` always writes `agreedInterval` (also for booking possession, `apply/billing-binding.ts:481`), and the compiler runs `documentGenerationProblems` on the whole package (`compiler.ts:717`), so both orders (collect then rate plan, rate plan then collect) are refused. Not run. Add unit cases for: a rate plan with the agreed interval source, with booking possession, with a logical date-time start, a Bill button, each in both orders; and one control removing the `if (rated)` return.
+3. `docgen-collect.ts:91-93` header comment still says a linked price is "the price at the press: changing it later does not hold the invoice (press again ... after withdrawing)". The code now reprices on a re-press. Correct the comment.
+4. Record: there is no "Stops" section (the STOP is the status line and ruling 3); the record-claim head is 9bd651a50, one record-only commit behind the tip.
 
-- L1 Inherited from BILLABLE-SOURCES-1 (fix there, re-merge here): a record collected on a draft invoice that is then archived stays "billed" forever (`docgen-collect.ts:459-478` only inspects this invoice's rows). See that packet's review.
-- L2 A draft invoice keeps the rate read at the press: changing the rate row (or a linked price) before issue does not hold the invoice and a re-press does not re-read it (digest and record revision unchanged). The charter says "frozen at issue"; the packet freezes at the press. Either withdraw-and-redraft when the looked-up price differs on a re-press, or keep and say so in the record as a decision.
-- L3 Every live row of the rate table counts, whatever its state: a rate table with a Draft/Approved lifecycle bills draft rates. Allow an optional state filter or state it in the preview sentence.
-- L4 A plain-number rate is billed in whatever currency the record has (only fixed-currency money prices are checked; stored-currency refused). Say so in the sentence or suggest currency as a match key.
-- L5 Text match keys compare exactly ("Z1" vs "z1" gives "no rate"): announces itself, but name the key and value in the refusal.
-- L6 `collectProblem` does not refuse a collect source type that already has a `bindRatePlan` binding with drafts: the same rental can be billed by both paths (different suppliers, consume-once does not see it). The fixture bills rentals through collect; add the refusal or a preview warning.
-- L7 `selectBand` returns `noStart` when ANY row of the sheet lacks a start, which blocks every record of that sheet (announced).
+## 4. Rulings for the owner (how the lane read them)
 
-## Announce-themselves (one line each)
+- Ruling 1, rate tables: a draft is repriced when someone presses again. Issuing does not re-read the table. A draft pressed Monday at 0.90 and issued Wednesday after the rate went to 1.10, with no press in between, issues at 0.90 (the amount the draft shows). Accept, or ask for an issue-time hold.
+- Ruling 1/2, customer discount: the discount is read from the customer record, but through a stored formula on the rental (`[Client].[Discount percent]`), which UNIVERSAL-CALCULATIONS-2 stores when the RENTAL is saved and does not refresh when the customer changes. Change Acme's discount from 10 to 15 after the rental exists: every later press still bills 10 until the rental is edited. Frozen at the record's last save, not at issue. It is stated in the design-time preview ("read when this record is saved"). A price formula cannot read a link directly (a `path` term is refused). Accept as "the discount agreed when the rental was made", or charter a press-time link read.
+- Ruling 2: a band is no longer a price kind, but the lookup is a declared input of the collect price only (`lookups` on the collect source), not a term of the formula language. A stored formula cannot look up a rate table. If the language later gets its own lookup term, collect's `lookups` is a second lookup shape to fold in. The surface rung 116 freezes this shape.
+- Ruling 3: not built. See below.
 
-- More than 500 live rows in a rate table refuses the press (no silent truncation; LIMIT without ORDER is safe because of the refusal).
-- Rungs: surface reader 116 claimed (`DOCGEN_RATED_SURFACE_READER`); the packet also renumbered UNIVERSAL-CALCULATIONS-1's `CALCULATION_OPERATION_READER` 127 to 129 inside that packet's files (`derived-calculation.ts`, `document-posting-engines.ts`, its unit test). Integration must take that renumber from one place only.
-- Merged BILLABLE-SOURCES-1 at 03f96127b, two record-only commits behind its tip; any BILLABLE fix must be re-merged.
-- `ai-builder-parity.test.ts`: only additions (collect row measured; `screen addFormula` listed as a member row for UNIVERSAL-CALCULATIONS-1). Not weakened.
-- Form and drafter both call `draftCollect` and go through `service.draft(..., 'visualBuilder')`: normal draft, preview, independent approval. Form output is escaped. Form offers 2 match keys / 2 copies, schema allows 4 matches; the drafter is capped to the form's limits, so parity holds.
-- No migration, no grant change in this packet's own commits.
+## 5. The STOP (ruling 3: collapse bindRatePlan)
 
-## Controls
+Plain answer: leaving `bindRatePlan` as it is, is SAFE to merge now. Do the collapse later as its own packet.
 
-- `rated-band-edge-once`, `rated-sheet-keys`, `rated-half-even-once`: genuine (the last repeats BILLABLE's mutation on a different assertion).
-- `rated-table-in-company`: genuine removal; its pinned kills are the "Two rates of" refusal only because the test's other-company rows share starts. R3 does assert 108.00, so also pin the amount kill with a seed whose starts differ.
-- `rated-collect-once`: same line as BILLABLE's control; only kill is R1 via `openItem.supplyDuplicate` (the older draft-only key), not R2, the test that names the claim. Pin an R2 kill (issue first, second invoice, expect a drafted line or a second live row under the mutation).
-- Missing: the charter's third control, "a changed table does not reprice an issued invoice". The record argues none is needed. Add one anyway at the only place this packet could break it (e.g. mutate so an issued row is treated as stale/withdrawable, or assert in R5 that a re-press on the issued invoice is refused "only fills a draft") or get the owner to waive it.
-- Missing: any test or control for defect 1.
+- This branch does not add to or change the rate-plan mechanism: no `billing*.ts` file is in the diff. `bindRatePlan` is already on main; merging neither spreads it nor makes removing it harder. Nothing new depends on it.
+- The two mechanisms cannot give two answers for one record: a record type billed by a rate plan (or a Bill button) cannot be a collect source, and the reverse, refused at compile. A type is billed one way. (That refusal is by reading only; Do next 2.)
+- The lane's reason holds in the code: a rate plan rates a schedule with pricing windows, advance/arrears timing, proration, meter readings and booking hand-over/return evidence with early-return and minimum-term rules. The formula language reads one record's numbers. "Identical amounts" needs evidence and schedule reads inside the language first: a design, in files another topic owns. A forced collapse here would be the riskier act on a money path.
+- What merging does bake in: collect's own lookup shape (see ruling 2). That is the thing to settle before more is built on it, not `bindRatePlan`.
 
-## Charter fit (section 4.2 P3, section 5 STOP list) — rulings the packet made
+Recommendation: merge both packets together as they stand (with the integrator fixing the 127/128 rung collision), take Do next 1 and 2 in the same batch or the next touch, and charter "RATE-PLAN-COLLAPSE" as a design-first packet (evidence and schedule reads in the formula language, then byte-identical amounts on the existing rate-plan fixtures).
 
-- The price is a third closed `price.kind` (`field | linked | band`) on collect, not a C1 expression with a lookup term as the charter words it ("a rate plan is a C1 price expression"). The listed follow-ups (tiered, flat per band, validity dates) would each be another kind or key: the pattern STOP rule 1 and rule 4 warn about. Owner ruling needed; not a correctness defect.
-- "Collapses `bindRatePlan` ... drafted as `collect` from then on": only the drafter guidance text steers to collect; `bindRatePlan` and its `agreedInterval|bookingPossession` enum stay fully draftable.
-- Row 1's "customer discount" is a Discount field on the rental in the fixture, not a value read from the customer (UNIVERSAL-CALCULATIONS-1 lists one-hop customer lookups as a follow-up). Row 1 is proved only in that weaker form.
-- Not verified here: that a stored formula value always refreshes with a revision bump when its inputs change (UNIVERSAL-CALCULATIONS-1's remit); the issue fence relies on it.
+## 6. Controls
 
-## Generic?
+Genuine (mutation removes the named protection, kill is on the named claim): `rated-band-edge-once`, `rated-sheet-keys`, `rated-half-even-once`, `rated-read-shape-cache`, `rated-draft-reprices`, `rated-collect-once` (R2 kill present), `rated-table-in-company` (still lists "Two rates of" as an alternative on R3; the 108.00 kill is pinned beside it), `rated-issued-never-reprices` (six of seven kills are the core refusing the withdrawal), `billable-collect-consume-once` (C7 kill present), `-void-releases`, `-customer-filter`, `-half-even`, `-archived-releases`, `-confirmed`, `collect-source-in-company`.
+Missing: the one-billing-path refusal (Do next 2); the cross-invoice-type case (Do next 1).
 
-Yes: the rate table is any owner-built record type, the keys any text/number/link, no industry noun in runtime code, one catalog for the screen and the drafter.
+## 7. Generic?
 
-Framing note: the template's question list did not steer the main finding; it came from reading the cache key against the per-source declaration.
+Yes. Any owner-built company-owned record type is a source; any owner-built record type is a rate table; keys are any text, number or link; the price is the shared formula terms; screen form and AI drafter go through the same `draftCollect` (2 lookups in the form and drafter, 4 in the schema). No industry noun in runtime code.
 
-===== SECOND REVIEW: BILLABLE-SOURCES-1 (already merged into your branch at 03f96127b; merge its current tip origin/packet/BILLABLE-SOURCES-1 and fix these here too) =====
-VERDICT: REVISE c2417c6b8163c64c22e360004f0fab4e3d456367
-
-Reviewed: origin/packet/BILLABLE-SOURCES-1 at c2417c6b8163c64c22e360004f0fab4e3d456367 (code last changed at 03f96127b; the two later commits are the record only). Merge-base with origin/claude/batch-240 is 3071170a5 (as expected). No other packet branch merged in. Read-only review; nothing was run.
-
-You are the fix lane. You have not seen this review. Fix on the same branch (never rebase), keep every existing test and control, add a test and an expected-red control for each silent defect below.
-
-## Silent defects
-
-### 1. MEDIUM — archiving a draft invoice strands its collected records as "billed" forever (lost revenue, no message)
-
-File: `packages/postgres-provider/src/docgen-collect.ts:388-408` (review step).
-
-```
-const mine = supplied.filter((row) => row.item_id === invoiceId && !row.issued);
-const states = await suppliedLineStates(..., mine.map((row) => row.line_id));
-...
-if (row.item_id !== invoiceId || row.issued) { covered.add(key); continue; }
-```
-
-A live consume-once row on ANY other invoice marks the record covered, without looking at that other invoice. But a draft open item can be archived by the generic archive (`packages/canonical-model/src/open-item.ts:1094-1115`: update, archive and restore are draft-only, i.e. allowed on drafts), and nothing releases supplied rows on archive (only issue/void via `open_item_mark_supplied` and a supplier withdrawal via `open_item_supply_lines` set `released_at`). The two existing suppliers handle exactly this: `docgen-bill.ts:461-490` and `billing-generate.ts:482,552` treat a row whose document is archived or no longer a draft (`documentArchived`, `!documentDraft`) or whose line is archived as stale and withdraw it. Collect does not.
-
-Failing scenario: January draft invoice A for Acme collects three deliveries. The clerk archives draft A (wrong customer reference, starts over). New draft B for Acme, January: press says "Nothing new to collect" (or, worse, silently collects only the newer records when some exist). The three deliveries are never billed; nobody will press on archived A to withdraw them. Same strand when a collected line is archived by hand on another still-live draft that is later archived.
-
-Fix expected: fetch `suppliedLineStates` for every not-issued live row (not only `mine`). A row on another invoice whose line is archived, whose document is archived, or whose document is not a draft and not issued is withdrawn (pushed to `withdraw`, released through `recordSuppliedLines`) and its record is left uncovered so this press drafts it; mirror docgen-bill. Keep "live row on another live draft or issued invoice = covered". Check `withdrawLines`/`open_item_supply_lines` accept a line of another item (bill already does this cross-invoice). Test: collect on A, archive A, collect on B gets the records, each record has exactly one live row; restore A afterwards and show A cannot issue a second copy (its lines are archived/withdrawn). Control: remove the new stale-on-archived-document clause; the test goes red with "Nothing new to collect".
-
-## Low (list, fix if cheap)
-
-- L1 `docgen-collect.ts:373-387`: the review reads every consume-once row ever written for the record type in the company (issued and released included; `collectSupplyKeyPrefix(entityId)` has no record or period part), on every press. It grows without bound (12k rows a year at 1,000 deliveries a month). Prefer `platform.open_item_supplied_by_source` per candidate, or filter by candidate IDs. Say so in the record if left.
-- L2 Source records are read under the module role with no read-permission check on the source types, the linked price type, or the copied fields; record names appear in refusal text (`nameOf`). The rendered sentence says only "may read the invoice". Either check the presser's read on each source type or state it in the sentence ("reads X, Y for you").
-- L3 After issue nothing stops a billed record from being edited (hours 1.25 to 5): it is never billed again (covered by the issued row) and no note is given. Bill has the `notOnInvoice` guard (`docgen-invoiced-guard.ts`); collect sources get none. Either extend the guard or add a note on the next press as bill does for a moved issued line (`docgen-bill.ts` "already on an issued invoice").
-- L4 No guard against two billing paths on one record type: a type with `bindRatePlan` drafts or a `bill` button can also be a collect source; suppliers and keys differ, so consume-once does not stop a double bill. Refuse in `collectProblem` or state it in the preview sentence.
-- L5 "Half-even at the currency minor unit" is at the cent for every currency (`billableCents` x100; core `SuppliedLine.cents`). This is the supply core's existing convention; say so in the record (JPY, KWD are not handled).
-- L6 A linked price (`price.kind linked`) is a bare number billed in whatever currency the record has; only a fixed/stored-currency money price is currency-checked.
-- L7 A zero-amount record stays open forever and counts toward the 200 cap on every press.
-
-## Announce-themselves (one line each)
-
-- One record with no price, a negative amount or a bad tax code refuses the whole draft part; withdrawals still commit (named in notes).
-- More than 200 pending records refuses; the user must shorten the period.
-- A hand-deleted collected line blocks issue (`openItem.lineSourceChanged`) and comes back on the next press; there is no way to exclude one record from an invoice.
-- Rung: surface reader 115 claimed (`DOCGEN_COLLECT_SURFACE_READER`); renumber at integration. No migration.
-- `apply/document-generation.ts` flips the invoice line-number field from required to optional when a collect button is added (as bill does); say so in the record.
-- STOP list rule 6: this branch alone lands `collect` JSON-only (no screen form, no drafter entry). It must not merge before RATED-SOURCES-1, which adds both.
-
-## Controls
-
-- `billable-collect-consume-once`: genuine removal, but every pinned kill is `openItem.supplyDuplicate` / `notOpen`, i.e. the older draft-only key (0082) catching the re-draft, not a second bill reaching an invoice. No kill shows a record on an ISSUED invoice billed again, which is what the claim names. Add a kill from a test that issues A, then presses B and asserts 0 drafted (under the mutation it must show a drafted line or a second live row).
-- `billable-collect-void-releases`, `billable-collect-customer-filter`, `billable-collect-half-even`: genuine.
-- Missing: the brief says "never another company's lines". The source company filter (`AND s.<company> = $4`, line ~336) and the linked-price company join (line ~321) have no test (no second-company record is seeded) and no control. Add both.
-- `X5-DOCGEN-2 docgen2-binder-confirmation-none` re-point is equivalent (same clause, widened to `kind !== 'create'`); not weakened. Add a unit case that a `collect` operation with confirmation `none` is refused, since the widened clause is only killed through bill.
-
-## Generic?
-
-Yes: any company-owned owner-built record type with a customer link, a state machine and a date can be a source; no industry noun in runtime code. Gaps to genericity are the follow-ups already listed (grouping, platform time-clock entries).
-
-Framing note: the template's question list did not steer the main finding; it came from comparing collect against the two existing suppliers.
+Framing note: the brief's framing (STOP is about bindRatePlan) did steer where I looked for the duplicate mechanism; the nearer duplication risk I found is the lookup shape, not bindRatePlan. The cross-invoice-type finding came from reading the archive fix against the supply key's own promise, not from the question list.
