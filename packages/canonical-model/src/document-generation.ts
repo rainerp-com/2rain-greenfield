@@ -12,6 +12,10 @@ import type {
 import { canonicalize } from './canonicalize.js';
 import { TAX_CODE_PATTERN } from './document-tax.js';
 import { bindOpenItems, isOpenItemIssue } from './open-item.js';
+import {
+  PRICED_LINES_NOT_SUPPLIED,
+  pricedLineEntities,
+} from './line-pricing.js';
 
 /**
  * X5-DOCGEN slice 1, Raise (docs/design-notes/X5-DOCGEN.md §2.1, §3 "Record
@@ -798,6 +802,10 @@ function billProblem(
     return 'Choose an invoice type: a receivable with lines.';
   const item = issue.item;
   const docLines = item.lines!;
+  // BILLING-RULES-REDO-1 fix lane: a billed line's amount is written as
+  // supplied; a priced line type would store it without its rules.
+  if (pricedLineEntities(def).has(docLines.entityId))
+    return `${document.label}: ${PRICED_LINES_NOT_SUPPLIED}`;
   const fieldOn = (entityId: string, fieldId: string) =>
     def.fields.find(
       (f) =>

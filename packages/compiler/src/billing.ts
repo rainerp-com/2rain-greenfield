@@ -17,6 +17,10 @@ import {
   billingPlanRoles,
 } from '../../canonical-model/src/billing-role-sources.js';
 import { serviceUseProvider } from '../../canonical-model/src/service-evidence.js';
+import {
+  PRICED_LINES_NOT_SUPPLIED,
+  pricedLineEntities,
+} from '../../canonical-model/src/line-pricing.js';
 
 // Quote declarations can be compiled before sources attach. A live binding
 // must resolve every dependency to a scoped, permissioned release member.
@@ -331,6 +335,10 @@ function billingDraftProblem(
   )
     return invalid;
   const lines = document.lines;
+  // BILLING-RULES-REDO-1 fix lane: a drafted charge's amount is written as
+  // supplied; a priced line type would store it without its rules.
+  if (pricedLineEntities(def).has(lines.entityId))
+    return `${invalid}: ${PRICED_LINES_NOT_SUPPLIED}`;
   const classified = draftLinesProblem(
     def,
     p,
