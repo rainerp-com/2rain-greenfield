@@ -129,6 +129,11 @@ const MOVEMENT_COLUMN_CLASSIFICATION: Readonly<Record<string, string>> =
     inventory_movement_source_type: 'integrity',
     inventory_movement_stock_dimension_set_version:
       'excluded: a command input with no header counterpart',
+    // LOT-SERIAL-1 (ADR-0016 v2): a stock-identity member. The posting kernel
+    // compares it with the stock line's own tracking number before commit;
+    // this arm does not yet, which is a declared limit (follow-up).
+    inventory_movement_tracking_number:
+      'balance: declared limit, compared with the stock line by the posting kernel but not yet by this arm',
     inventory_movement_unit_id: 'balance',
   });
 
