@@ -65,6 +65,11 @@ const commitment = z.strictObject({
   holdSeconds: z.int().min(1).max(86400),
   unit: z.string().min(1).max(120),
   scale: z.int().min(0).max(18),
+  /** RESOURCE-ALLOCATION-1: on a limited role's Hold only. While the owning
+   * record is outside the states its role may be held in, it keeps no live
+   * booking in that role: a move out of those states is refused until the
+   * booking is cancelled or returned (bookingReleaseGuards). */
+  releaseOutsideStates: z.literal(true).optional(),
 });
 const fulfilment = commitment.extend({
   bindingVersion: z.literal('booking.fulfilment/v1'),

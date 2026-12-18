@@ -1,0 +1,476 @@
+// postgres-suite: postgres-84 (estimate 240 s)
+/**
+ * RESOURCE-ALLOCATION-1 (docs/execution/packets/RESOURCE-ALLOCATION-1.md): one
+ * allocation block for every owner-built resource. Three unrelated record
+ * pairs are built only from Customize members (declareBookableResource,
+ * declareBookingSlot, declareResourceEligibility, declareLifecycle,
+ * limitBookingStates): a rental asset on a rental order, a technician on a
+ * work order (matched by skill), a vehicle on a delivery. They share one
+ * availability engine and one set of booking rows. The work order's
+ * technician role is limited to Open with `release`, so a cancelled work
+ * order keeps no technician. Controls: test/evidence/RESOURCE-ALLOCATION-1.expected-red.json.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { after, before, test } from 'node:test';
+import pg from 'pg';
+
+import {
+  applyCustomizationPatches,
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  bookingStatesTargets,
+  customizationTargets,
+  draftBookableResource,
+  draftBookingSlot,
+  draftBookingStates,
+  draftResourceEligibility,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import {
+  COMPANY,
+  NS,
+  withAgentWorlds,
+  type AgentWorld,
+  type AgentWorlds,
+} from '../agent/agent-world.js';
+import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
+
+type Row = Record<string, unknown>;
+type World = AgentWorld & { close(): Promise<void> };
+const id = (local: string) => `${NS}:${local}`;
+const entity = (local: string) => id(`entity.custom_${local}`);
+const PAIRS = [
+  { owner: 'rental_order', resource: 'asset', role: 'asset' },
+  { owner: 'work_order', resource: 'technician', role: 'technician' },
+  { owner: 'delivery', resource: 'vehicle', role: 'vehicle' },
+] as const;
+const day = '2031-05-06';
+const interval = (start: string, end: string) => ({
+  kind: 'time',
+  start: `${day}T${start}`,
+  end: `${day}T${end}`,
+});
+
+function applied(base: Row, chain: readonly CustomizationPatch[]): Row {
+  const result = applyCustomizationPatches(base, chain);
+  assert.equal(
+    result.status,
+    'applied',
+    JSON.stringify(result.status === 'applied' ? null : result).slice(0, 800),
+  );
+  return (result as { authored: Row }).authored;
+}
+
+const recordType = (label: string, extra: readonly string[] = []) =>
+  ({
+    kind: 'addRecordType',
+    label,
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text' },
+      ...extra.map((l) => ({ label: l, type: 'text' })),
+    ],
+  }) as unknown as CustomizationPatch;
+
+/** The application: three pairs through the same members, nothing else. */
+function allocationChain(base: Row): CustomizationPatch[] {
+  const types = [
+    recordType('Asset'),
+    recordType('Technician', ['Skill']),
+    recordType('Vehicle'),
+    recordType('Rental order'),
+    recordType('Work order', ['Skill']),
+    recordType('Delivery'),
+    {
+      kind: 'declareLifecycle',
+      entity: entity('work_order'),
+      initial: 'Open',
+      states: [{ label: 'Open' }, { label: 'Cancelled' }],
+      transitions: [
+        { label: 'Cancel', from: 'Open', to: 'Cancelled' },
+        { label: 'Reopen', from: 'Cancelled', to: 'Open' },
+      ],
+    } as unknown as CustomizationPatch,
+  ];
+  const typed = applied(base, types);
+  const chain: CustomizationPatch[] = [...types];
+  const resources: CustomizationPatch[] = [];
+  for (const pair of PAIRS) {
+    const resource = draftBookableResource(
+      bookableResourceTargets(typed as never),
+      {
+        kind: 'declareBookableResource',
+        bookableResource: { action: 'declare', entityId: entity(pair.resource) },
+      },
+    );
+    resources.push(resource);
+  }
+  const withResources = applied(base, [...chain, ...resources]);
+  const slots: CustomizationPatch[] = [];
+  for (const [i, pair] of PAIRS.entries())
+    slots.push(
+      draftBookingSlot(
+        bookableResourceTargets(withResources as never),
+        bookingOwnerTargets(withResources as never),
+        {
+          kind: 'declareBookingSlot',
+          bookingSlot: {
+            action: 'declare',
+            ownerEntityId: entity(pair.owner),
+            resourceEntityId: entity(pair.resource),
+            role: pair.role,
+            roleLabel: pair.resource[0]!.toUpperCase() + pair.resource.slice(1),
+          },
+        },
+        [resources[i]!],
+      ),
+    );
+  chain.push(...resources, ...slots);
+  const booked = applied(base, chain);
+  // Skills: a technician is eligible only when its Skill matches the work's.
+  const eligibility = draftResourceEligibility(
+    customizationTargets(booked as never).bookingRules!,
+    {
+      kind: 'declareResourceEligibility',
+      eligibility: {
+        action: 'declare',
+        holdOperationId: id('operation.custom_work_order_technician_hold'),
+        condition: {
+          source: 'candidate',
+          required: true,
+          workFields: [id('field.custom_work_order_skill')],
+          fieldId: id('field.custom_technician_skill'),
+        },
+      },
+    },
+  );
+  chain.push(eligibility);
+  const ruled = applied(base, chain);
+  // The business's policy: a technician is held while the work order is Open
+  // and must be given back before it is cancelled.
+  chain.push(
+    ...draftBookingStates(bookingStatesTargets(ruled), {
+      kind: 'limitBookingStates',
+      bookingStates: {
+        action: 'limit',
+        slotId: id('slot.custom_work_order_technician'),
+        states: ['Open'],
+        release: true,
+      },
+    }),
+  );
+  return chain;
+}
+
+let fixture: ReturnType<typeof nextPlatformRelease> | undefined;
+function allocationRelease() {
+  if (!fixture) {
+    const base = JSON.parse(
+      readFileSync('apps/web/release/app.authored.json', 'utf8'),
+    ) as Row;
+    const authored = applied(base, allocationChain(base));
+    authored.package = base.package;
+    fixture = nextPlatformRelease(
+      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      authored,
+      customPermissionBindings(authored),
+    );
+  }
+  return fixture;
+}
+
+let worlds!: AgentWorlds;
+let release!: () => void;
+let running!: Promise<unknown>;
+before(async () => {
+  await new Promise<void>((ready, failed) => {
+    running = withAgentWorlds('resource-allocation', async (w) => {
+      worlds = w;
+      ready();
+      await new Promise<void>((done) => (release = done));
+    }).catch(failed);
+  });
+});
+after(async () => {
+  release?.();
+  await running;
+});
+
+const fresh = (name: string) =>
+  worlds.fresh(name, allocationRelease()) as Promise<World>;
+const field = (local: string, name: string) => id(`field.custom_${local}_${name}`);
+type Booking = { bookingId: string; revision: number; state: string };
+const holdIn = async (
+  w: World,
+  owner: string,
+  role: string,
+  recordId: string,
+  resourceId: string,
+  start: string,
+  end: string,
+) =>
+  (
+    await w.invoke(`custom_${owner}_${role}_hold`, {
+      recordId,
+      expectedRevision: (await w.read(`custom_${owner}`, recordId)).revision,
+      arguments: { resourceId, quantity: '1', interval: interval(start, end) },
+    })
+  ).capabilityResult as Booking;
+const commandIn = async (
+  w: World,
+  owner: string,
+  role: string,
+  verb: 'confirm' | 'cancel',
+  recordId: string,
+  booking: { bookingId: string; revision: number },
+) =>
+  w.invoke(`custom_${owner}_${role}_${verb}`, {
+    recordId,
+    expectedRevision: (await w.read(`custom_${owner}`, recordId)).revision,
+    arguments: {
+      bookingId: booking.bookingId,
+      bookingRevision: booking.revision,
+      ...(verb === 'cancel' ? { reason: null } : {}),
+    },
+  });
+const move = async (w: World, recordId: string, verb: 'cancel' | 'reopen') =>
+  w.invoke(`custom_work_order_action_${verb}`, {
+    recordId,
+    expectedRevision: (await w.read('custom_work_order', recordId)).revision,
+  });
+const live = (admin: pg.Pool, recordId: string) =>
+  admin
+    .query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM platform.booking_commitments c
+         JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
+        WHERE o.record_id=$1 AND c.state IN ('hold','confirmed','inUse')`,
+      [recordId],
+    )
+    .then((r) => r.rows[0]!.n);
+
+test('one block allocates an asset, a technician and a vehicle; a second confirmed allocation of a capacity-1 resource is refused', async () => {
+  const w = await fresh('allocation-overlap');
+  const admin = new pg.Pool({ connectionString: w.databaseUrl });
+  try {
+    // One engine and one set of rows: every pair lands in the same tables.
+    const rows = new Set<string>();
+    for (const pair of PAIRS) {
+      const resource = await w.create(`custom_${pair.resource}`, {
+        name: `${pair.resource} 1`,
+        ...(pair.resource === 'technician' ? { skill: 'Electrical' } : {}),
+      });
+      const values = (name: string) => ({
+        name,
+        ...(pair.owner === 'work_order' ? { skill: 'Electrical' } : {}),
+      });
+      const first = await w.create(`custom_${pair.owner}`, values('First'));
+      const second = await w.create(`custom_${pair.owner}`, values('Second'));
+      const a = await holdIn(
+        w,
+        pair.owner,
+        pair.role,
+        first.recordId,
+        resource.recordId,
+        '09:00',
+        '12:00',
+      );
+      assert.equal(a.state, 'hold', pair.owner);
+      const confirmed = await commandIn(
+        w,
+        pair.owner,
+        pair.role,
+        'confirm',
+        first.recordId,
+        a,
+      );
+      assert.equal(confirmed.outcome, 'succeeded', pair.owner);
+      // The overlapping second allocation of the same capacity-1 resource.
+      await assert.rejects(
+        holdIn(
+          w,
+          pair.owner,
+          pair.role,
+          second.recordId,
+          resource.recordId,
+          '11:00',
+          '13:00',
+        ),
+        { message: 'booking.noLongerAvailable' },
+        `${pair.owner}: an overlapping allocation of a capacity-1 ${pair.resource} was accepted`,
+      );
+      // Back to back is not an overlap.
+      const next = await holdIn(
+        w,
+        pair.owner,
+        pair.role,
+        second.recordId,
+        resource.recordId,
+        '12:00',
+        '13:00',
+      );
+      assert.equal(next.state, 'hold', pair.owner);
+      const found = await admin.query<{ entity_id: string }>(
+        `SELECT DISTINCT d.entity_id FROM platform.booking_commitments c
+           JOIN platform.booking_resources d USING (tenant_id,environment_id,resource_key)
+          WHERE d.record_id=$1`,
+        [resource.recordId],
+      );
+      assert.deepEqual(
+        found.rows.map((r) => r.entity_id),
+        [entity(pair.resource)],
+      );
+      rows.add(entity(pair.resource));
+    }
+    assert.equal(rows.size, 3);
+  } finally {
+    await admin.end();
+    await w.close();
+  }
+});
+
+test("a technician is matched by skill, and another company's technician is never allocated", async () => {
+  const w = await fresh('allocation-company');
+  try {
+    const plumber = await w.create('custom_technician', {
+      name: 'Plumber',
+      skill: 'Plumbing',
+    });
+    const order = await w.create('custom_work_order', {
+      name: 'Rewire',
+      skill: 'Electrical',
+    });
+    await assert.rejects(
+      holdIn(
+        w,
+        'work_order',
+        'technician',
+        order.recordId,
+        plumber.recordId,
+        '09:00',
+        '10:00',
+      ),
+      { message: 'booking.resourceIneligible' },
+    );
+    const otherCompany = randomUUID();
+    const company = await w.invoke('legal_entity_create', {
+      recordId: otherCompany,
+      values: {
+        [`${NS}:field.legal_entity_code`]: 'RA-B',
+        [`${NS}:field.legal_entity_name`]: 'Second company',
+        [`${NS}:field.legal_entity_is_default`]: false,
+        [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+      },
+    });
+    assert.equal(company.outcome, 'succeeded', JSON.stringify(company));
+    const foreignId = randomUUID();
+    const foreign = await w.invoke('custom_technician_create', {
+      recordId: foreignId,
+      legalEntityId: otherCompany,
+      values: {
+        [field('technician', 'name')]: 'Electrician B',
+        [field('technician', 'skill')]: 'Electrical',
+      },
+      relations: {},
+    });
+    assert.equal(foreign.outcome, 'succeeded', JSON.stringify(foreign));
+    assert.notEqual(otherCompany, COMPANY);
+    await assert.rejects(
+      holdIn(
+        w,
+        'work_order',
+        'technician',
+        order.recordId,
+        foreignId,
+        '09:00',
+        '10:00',
+      ),
+      { message: 'booking.endpointUnavailable' },
+      "another company's technician was allocated",
+    );
+  } finally {
+    await w.close();
+  }
+});
+
+test('a work order cannot be cancelled while it holds a technician; once given back it cancels', async () => {
+  const w = await fresh('allocation-release');
+  const admin = new pg.Pool({ connectionString: w.databaseUrl });
+  try {
+    const tech = await w.create('custom_technician', {
+      name: 'Sam',
+      skill: 'Electrical',
+    });
+    const order = await w.create('custom_work_order', {
+      name: 'Rewire',
+      skill: 'Electrical',
+    });
+    const held = await holdIn(
+      w,
+      'work_order',
+      'technician',
+      order.recordId,
+      tech.recordId,
+      '09:00',
+      '12:00',
+    );
+    const confirmed = await commandIn(
+      w,
+      'work_order',
+      'technician',
+      'confirm',
+      order.recordId,
+      held,
+    );
+    assert.equal(confirmed.outcome, 'succeeded');
+    await assert.rejects(
+      move(w, order.recordId, 'cancel'),
+      (error: unknown) =>
+        /Cancel or return the booking/u.test(String(error)) ||
+        /MODULE_OPERATION_PRECONDITION_REFUSED/u.test(
+          JSON.stringify(error, Object.getOwnPropertyNames(error as object)),
+        ),
+      'a work order was cancelled while keeping its technician',
+    );
+    // Nothing moved: still Open, still one live allocation.
+    const state = id('derived_state_field.machine.custom_work_order');
+    assert.equal(
+      (await w.read('custom_work_order', order.recordId)).values[state],
+      id('state.custom_work_order_open'),
+    );
+    assert.equal(await live(admin, order.recordId), 1);
+    const cancelled = await commandIn(
+      w,
+      'work_order',
+      'technician',
+      'cancel',
+      order.recordId,
+      { bookingId: held.bookingId, revision: 2 },
+    );
+    assert.equal(cancelled.outcome, 'succeeded');
+    assert.equal((await move(w, order.recordId, 'cancel')).outcome, 'succeeded');
+    assert.equal(
+      (await w.read('custom_work_order', order.recordId)).values[state],
+      id('state.custom_work_order_cancelled'),
+    );
+    assert.equal(await live(admin, order.recordId), 0);
+    // Outside Open the technician cannot be held again (the state limit).
+    await assert.rejects(
+      holdIn(
+        w,
+        'work_order',
+        'technician',
+        order.recordId,
+        tech.recordId,
+        '13:00',
+        '14:00',
+      ),
+      { message: 'booking.ownerStateNotAllowed' },
+    );
+  } finally {
+    await admin.end();
+    await w.close();
+  }
+});

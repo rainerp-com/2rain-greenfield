@@ -46,6 +46,8 @@ import {
 } from './derived-division.js';
 import {
   BOOKING_STATE_LIMIT_OPERATION_READER,
+  BOOKING_RELEASE_OPERATION_READER,
+  hasBookingRelease,
   hasBookingStateLimit,
 } from './booking.js';
 import {
@@ -202,6 +204,10 @@ export function postingOperationReaderFloors(
   // booking state limit (§2.1 reader floor 3).
   if (hasBookingStateLimit(revision))
     declared.push(BOOKING_STATE_LIMIT_OPERATION_READER);
+  // RESOURCE-ALLOCATION-1: a runtime below this rung would let a record leave
+  // its bookable states with a live booking.
+  if (hasBookingRelease(revision))
+    declared.push(BOOKING_RELEASE_OPERATION_READER);
   // ACCT-DOC-CORE: a runtime below rung 113 would issue without the
   // application or post a declared stock line to expense.
   if (declaresIssueApplyContract(revision))

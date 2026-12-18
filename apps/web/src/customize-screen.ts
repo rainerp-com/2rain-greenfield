@@ -906,6 +906,10 @@ export async function renderCustomizeScreen(
                       states: Object.entries(submission)
                         .filter(([name]) => name.startsWith('state:'))
                         .map(([name]) => name.slice('state:'.length)),
+                      // RESOURCE-ALLOCATION-1: give the booking back first.
+                      ...(submission.release === 'on'
+                        ? { release: true }
+                        : {}),
                     },
             });
           } catch (error) {
@@ -3961,7 +3965,7 @@ function bookingStatesForms(targets: readonly BookingStatesTarget[]): string {
       const open = t.current
         ? `<form method="post">${head}<input type="hidden" name="bookingAction" value="open"><button>Allow booking in every state</button></form>`
         : '';
-      return `<form method="post" data-booking-states="${escapeHtml(t.slotId)}"><fieldset class="panel"><legend>When can ${escapeHtml(t.roleLabel)} be booked on a ${escapeHtml(t.ownerLabel)}?</legend><p>${escapeHtml(bookingStatesSentence(t))}</p>${head}<input type="hidden" name="bookingAction" value="limit">${t.states.map((s) => `<label><input type="checkbox" name="state:${escapeHtml(s.stateId)}"${t.current?.includes(s.stateId) ? ' checked' : ''}> ${escapeHtml(s.label)}</label>`).join(' ')}<button>Review when it can be booked</button></fieldset></form>${open}`;
+      return `<form method="post" data-booking-states="${escapeHtml(t.slotId)}"><fieldset class="panel"><legend>When can ${escapeHtml(t.roleLabel)} be booked on a ${escapeHtml(t.ownerLabel)}?</legend><p>${escapeHtml(bookingStatesSentence(t))}</p>${head}<input type="hidden" name="bookingAction" value="limit">${t.states.map((s) => `<label><input type="checkbox" name="state:${escapeHtml(s.stateId)}"${t.current?.includes(s.stateId) ? ' checked' : ''}> ${escapeHtml(s.label)}</label>`).join(' ')}${t.canRelease ? `<label><input type="checkbox" name="release"${t.releases ? ' checked' : ''}> Cancel or return the booking before the ${escapeHtml(t.ownerLabel)} leaves these states</label>` : ''}<button>Review when it can be booked</button></fieldset></form>${open}`;
     })
     .join('');
 }

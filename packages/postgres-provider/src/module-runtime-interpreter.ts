@@ -50,7 +50,10 @@ import {
 } from '../../runtime/src/timeline-read.js';
 import type { StockSettlementRead } from '../../canonical-model/src/item-flow.js';
 import type { SurfaceTimeline } from '../../canonical-model/src/resource-timeline.js';
-import { BOOKING_WINDOW_BINDING } from '../../canonical-model/src/booking.js';
+import {
+  BOOKING_WINDOW_BINDING,
+  bookingReleaseGuards,
+} from '../../canonical-model/src/booking.js';
 import { readBookingWindow, traversalHash } from './booking-window.js';
 import {
   calendarBinding,
@@ -2680,6 +2683,23 @@ export class PostgresModuleRuntimeInterpreter
                 ),
               ),
             };
+          // RESOURCE-ALLOCATION-1: a move that leaves the states a role may
+          // be held in, while that role still holds a live booking, is
+          // refused in this transaction (the booking tables are read as the
+          // runtime login, after A's UPDATE; migration 0184).
+          if (
+            request.definition.effect.kind === 'transitionStateEffect' &&
+            bookingReleaseGuards(
+              request.view.projections.operation.payload,
+              request.definition.effect.entity.targetId,
+            ).length
+          )
+            await requireBookingsReleased(
+              client,
+              request.view.release.releaseId,
+              request.definition.effect.entity.targetId,
+              request.input,
+            );
           if (selection)
             await client.query(
               'SELECT platform.finish_record_template_create($1,$2,$3,$4,$5,$6,$7)',
@@ -6406,6 +6426,39 @@ function requireStateWriteInvariants(
  * the linked record, the outcome, the booking request key, and who handed
  * over and when -- beside the move's own state change.
  */
+/** RESOURCE-ALLOCATION-1: refuse the move while a released role is live. */
+async function requireBookingsReleased(
+  client: PoolClient,
+  releaseId: string,
+  entityId: string,
+  input: unknown,
+): Promise<void> {
+  const recordId =
+    typeof input === 'object' && input !== null && 'recordId' in input
+      ? String((input as { recordId: unknown }).recordId)
+      : null;
+  if (!recordId)
+    throw failure(
+      'MODULE_OPERATION_PRECONDITION_REFUSED',
+      'a move with a booking release names no record',
+    );
+  const due = await client.query<{
+    due: { slotId: string; holdOperationId: string }[];
+  }>('SELECT north_star_internal.booking_release_due($1,$2,$3) AS due', [
+    releaseId,
+    entityId,
+    recordId,
+  ]);
+  const first = due.rows[0]?.due[0];
+  if (first)
+    throw failure(
+      'MODULE_OPERATION_PRECONDITION_REFUSED',
+      'Cancel or return the booking on this record before it moves to this state.',
+      first.slotId,
+      Object.freeze({ reason: 'bookingReleaseRequired', slotId: first.slotId }),
+    );
+}
+
 function withLinkedStepChanges(
   command: AcceptedMutationCommand,
   runs: readonly LinkedStepRun[],

@@ -453,7 +453,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.bookingStates?.length
       ? [
-          'Booking roles whose owner has states, for limitBookingStates (slotId, owner states by label, current limit or null when open):',
+          'Booking roles whose owner has states, for limitBookingStates (slotId, owner states by label, current limit or null when open, whether leaving them needs the booking given back):',
           ...targets.bookingStates.map((o) =>
             JSON.stringify({
               slotId: o.slotId,
@@ -464,6 +464,8 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                 o.current?.map(
                   (c) => o.states.find((s) => s.stateId === c)?.label ?? c,
                 ) ?? null,
+              release: o.releases,
+              canRelease: o.canRelease,
             }),
           ),
         ]

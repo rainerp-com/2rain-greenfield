@@ -69,6 +69,11 @@ export const BOOKING_EXACT_SET_OPERATION_READER = 44;
  * that carries a state limit needs the executor and `booking_apply` that
  * evaluate it; an older reader would ignore the limit silently. */
 export const BOOKING_STATE_LIMIT_OPERATION_READER = 110;
+/** RESOURCE-ALLOCATION-1: a limited role whose Hold carries
+ * `releaseOutsideStates` refuses its owner's move out of the allowed states
+ * while a booking in the role is live; a runtime below this rung would run the
+ * move and strand the booking, so a release declaring one asks for it. */
+export const BOOKING_RELEASE_OPERATION_READER = 127;
 /** The commands a state limit applies to; Cancel is never limited (C1). */
 export const BOOKING_LIMITED_COMMANDS: readonly string[] = Object.freeze([
   'hold',
@@ -105,6 +110,60 @@ export function hasBookingStateLimit(value: unknown): boolean {
       bookingStateLimit(op.precondition) !== null,
   );
 }
+/** Any active booking operation of a definition or catalog that asks its
+ * owner to release the role outside the allowed states. */
+export function hasBookingRelease(value: unknown): boolean {
+  if (!record(value) || !Array.isArray(value.operations)) return false;
+  return (value.operations as unknown[]).some(
+    (op) =>
+      record(op) &&
+      record(op.booking) &&
+      op.booking.releaseOutsideStates !== undefined,
+  );
+}
+
+export interface BookingReleaseGuard {
+  readonly slotId: string;
+  readonly holdOperationId: string;
+  readonly stateFieldId: string;
+  readonly states: readonly string[];
+}
+
+/**
+ * RESOURCE-ALLOCATION-1: the roles of `ownerEntity` whose Hold carries
+ * `releaseOutsideStates` and a state limit, read from a pinned catalog. A move
+ * of the owner to a state of `stateFieldId` outside `states` must find no
+ * live booking in `slotId` (the interpreter asks the booking writer's tables).
+ */
+export function bookingReleaseGuards(
+  catalog: unknown,
+  ownerEntity: string,
+): readonly BookingReleaseGuard[] {
+  if (!record(catalog) || !Array.isArray(catalog.operations)) return [];
+  const guards: BookingReleaseGuard[] = [];
+  for (const op of catalog.operations as unknown[]) {
+    if (
+      !record(op) ||
+      op.lifecycle !== 'active' ||
+      !record(op.booking) ||
+      op.booking.releaseOutsideStates !== true ||
+      op.booking.ownerEntity !== ownerEntity ||
+      typeof op.booking.slotId !== 'string' ||
+      typeof op.operationId !== 'string'
+    )
+      continue;
+    const limit = bookingStateLimit(op.precondition);
+    if (!limit) continue;
+    guards.push({
+      slotId: op.booking.slotId,
+      holdOperationId: op.operationId,
+      stateFieldId: limit.fieldId,
+      states: limit.states,
+    });
+  }
+  return guards;
+}
+
 export function hasBookingExactSet(value: unknown): boolean {
   return bookingCatalogTerms(value).some(
     ([, b]) => record(b) && b.bindingVersion === 'booking.exactSet/v1',
@@ -477,6 +536,16 @@ export function bookingDeclarationProblem(
         b.resourceEligibility,
         operation.readBack.targetId,
       )
+    )
+      return operation.operationId;
+    // RESOURCE-ALLOCATION-1: the release rule rides a limited unit or pool
+    // role's Hold only; without the limit it would name no states to leave.
+    if (
+      b.releaseOutsideStates &&
+      (b.bindingVersion !== 'booking.commitment/v1' ||
+        b.operation !== 'hold' ||
+        b.kind === 'class' ||
+        !bookingStateLimit(operation.precondition))
     )
       return operation.operationId;
     if (
