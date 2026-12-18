@@ -381,7 +381,7 @@
         {
           "file": "test/postgres/resource-allocation.test.ts",
           "name": "find first available: the earliest start each technician can take, past bookings, days off and closed days",
-          "expected": "the working day after his day off"
+          "expected": "never before opening"
         }
       ]
     },

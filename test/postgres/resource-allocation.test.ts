@@ -1697,7 +1697,7 @@ test('find first available: the earliest start each technician can take, past bo
     assert.equal(
       await local(byId.get(kim.recordId.toLowerCase()) ?? null),
       `${day}T12:00`,
-      'Kim: after the morning booking',
+      'Kim: the first working hour after the morning booking (never before opening)',
     );
     assert.equal(
       await local(byId.get(sam.recordId.toLowerCase()) ?? null),
