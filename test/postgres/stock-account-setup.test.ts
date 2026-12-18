@@ -1000,15 +1000,6 @@ test(
           /stockSetup\.alreadyChosen/u,
           'a second inventory account replaced the first: ' + other.text,
         );
-        const otherDirect = await asRuntime(w, principal, async (client) =>
-          client.query(APPLY, await attestDirect(w, principal, otherPair)),
-        );
-        assert.match(
-          otherDirect,
-          /stockSetup\.alreadyChosen: the inventory and clearing accounts are already set/u,
-          'the wrapper did not refuse a second, different pair by name: ' +
-            otherDirect,
-        );
         const again = await run(chosen);
         assert.match(again.text, /stockSetup\.alreadySetUp/u, again.text);
         assert.deepEqual(await storedStockSetup(pool, realm, COMPANY), stored);
@@ -1063,6 +1054,17 @@ test(
           /stockSetup\.alreadyChosen: the inventory and clearing accounts are already set/u,
           'a second, different pair enabled an action under accounts it does not post to: ' +
             steerNew,
+        );
+        // The wrapper names the refusal (checked here, after the harm case,
+        // so a missing refusal reds on the harm first).
+        const otherDirect = await asRuntime(w, principal, async (client) =>
+          client.query(APPLY, await attestDirect(w, principal, otherPair)),
+        );
+        assert.match(
+          otherDirect,
+          /stockSetup\.alreadyChosen: the inventory and clearing accounts are already set/u,
+          'the wrapper did not refuse a second, different pair by name: ' +
+            otherDirect,
         );
         const reconfirmed = await reviewStep(w, principal, typed);
         if (!('args' in reconfirmed)) assert.fail(JSON.stringify(reconfirmed));
