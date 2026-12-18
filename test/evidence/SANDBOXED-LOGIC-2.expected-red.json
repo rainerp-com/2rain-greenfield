@@ -397,6 +397,142 @@
           "expected": "an evaluation ran past its tenant’s cap"
         }
       ]
+    },
+    {
+      "name": "logic-block-site-create-update",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review S1: the one shared site in prepareMutationOnClient runs every approved block and its guard on create and update; removing it leaves that writer storing a stale calculated value and skipping the guard.",
+      "original": "  const logic = await applyLogicBlocksToWrite(\n    client,\n    request,\n    storage,\n    entity,\n    input,\n    verifying,\n    lockedPrior,\n  );\n",
+      "replacement": "  const logic = {\n    input,\n    prior: lockedPrior,\n    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),\n  };\n",
+      "test": {
+        "files": ["test/postgres/logic-block-record.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-record.test.ts",
+          "name": "an assistant-drafted, independently approved calculation prices a real record, a guard refuses, and a hostile block is contained",
+          "expected": "'1\\.00' !== '400\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-site-move",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review S1: the one shared site in prepareMutationOnClient runs every approved block and its guard on a move with arguments; removing it leaves that writer storing a stale calculated value and skipping the guard.",
+      "original": "  const logic = await applyLogicBlocksToWrite(\n    client,\n    request,\n    storage,\n    entity,\n    input,\n    verifying,\n    lockedPrior,\n  );\n",
+      "replacement": "  const logic = {\n    input,\n    prior: lockedPrior,\n    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),\n  };\n",
+      "test": {
+        "files": ["test/postgres/logic-block-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-move.test.ts",
+          "name": "a move with arguments recomputes a calculated field and meets its guard (Extend sets Days to 90, 60-day guard)",
+          "expected": "the move did not recompute the calculated field"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-site-line-fill",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review S1: the one shared site in prepareMutationOnClient runs every approved block and its guard on line fill; removing it leaves that writer storing a stale calculated value and skipping the guard.",
+      "original": "  const logic = await applyLogicBlocksToWrite(\n    client,\n    request,\n    storage,\n    entity,\n    input,\n    verifying,\n    lockedPrior,\n  );\n",
+      "replacement": "  const logic = {\n    input,\n    prior: lockedPrior,\n    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),\n  };\n",
+      "test": {
+        "files": ["test/postgres/logic-block-line-fill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-line-fill.test.ts",
+          "name": "line fill runs the calculation and its guard on every line it creates",
+          "expected": "line fill stored a line without its calculated value"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-site-template-lines",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review S1: the one shared site in prepareMutationOnClient runs every approved block and its guard on template lines; removing it leaves that writer storing a stale calculated value and skipping the guard.",
+      "original": "  const logic = await applyLogicBlocksToWrite(\n    client,\n    request,\n    storage,\n    entity,\n    input,\n    verifying,\n    lockedPrior,\n  );\n",
+      "replacement": "  const logic = {\n    input,\n    prior: lockedPrior,\n    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),\n  };\n",
+      "test": {
+        "files": ["test/postgres/logic-block-template-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-template-lines.test.ts",
+          "name": "template lines run the calculation and its guard on every line a create inserts",
+          "expected": "a template line was stored without its calculated value"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-site-rederive",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review S1: the one shared site in prepareMutationOnClient runs every approved block and its guard on header-driven line re-derivation; removing it leaves that writer storing a stale calculated value and skipping the guard.",
+      "original": "  const logic = await applyLogicBlocksToWrite(\n    client,\n    request,\n    storage,\n    entity,\n    input,\n    verifying,\n    lockedPrior,\n  );\n",
+      "replacement": "  const logic = {\n    input,\n    prior: lockedPrior,\n    classifications: new Map<string, 'PUBLIC' | 'INTERNAL'>(),\n  };\n",
+      "test": {
+        "files": ["test/postgres/logic-block-rederive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-rederive.test.ts",
+          "name": "a header edit that re-derives a line recomputes its calculated field and meets its guard",
+          "expected": "a re-derived line kept a stale calculated value"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-move-kind",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Review S1 / scenario B: a move (with arguments) runs the blocks and their guard; \"Extend sets Days to 90\" is refused by the 60-day guard.",
+      "original": "    effect.kind !== 'updateRecordEffect' &&\n    effect.kind !== 'transitionStateEffect'\n  )\n    return none;\n",
+      "replacement": "    effect.kind !== 'updateRecordEffect'\n  )\n    return none;\n",
+      "test": {
+        "files": ["test/postgres/logic-block-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-move.test.ts",
+          "name": "a move with arguments recomputes a calculated field and meets its guard (Extend sets Days to 90, 60-day guard)",
+          "expected": "the move did not recompute the calculated field"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-draft-target-check",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "Owner ruling 2: drafting refuses, against the compiled candidate and by the field label, a calculation that would set a field the platform computes or one only a create writes.",
+      "original": "    if (useIssues.length)\n      return {\n",
+      "replacement": "    if (false)\n      return {\n",
+      "test": {
+        "files": ["test/postgres/logic-block-targets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-targets.test.ts",
+          "name": "a calculation may not target a platform-computed or create-only field, an empty optional input is null, and an unchanged value stays out of the change",
+          "expected": "a calculation targeting a platform-computed field was drafted"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-release-admission",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "claim": "Owner ruling 3: release admission (every install and approval) refuses a release whose block fails its own examples through its stored program.",
+      "original": "  if (logicIssues.length) throw new LogicBlockReleaseRefusal(logicIssues);\n",
+      "replacement": "  void logicIssues;\n",
+      "test": {
+        "files": ["test/postgres/logic-block-release.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-release.test.ts",
+          "name": "a release whose calculation fails its own examples is not admitted",
+          "expected": "a release whose calculation fails its own example was admitted"
+        }
+      ]
     }
   ]
 }

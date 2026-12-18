@@ -262,7 +262,12 @@ export class LogicBlockEvaluationSlots {
   #total = 0;
 
   constructor(
-    readonly limits: typeof LOGIC_BLOCK_EVALUATION_LIMITS = LOGIC_BLOCK_EVALUATION_LIMITS,
+    readonly limits: {
+      readonly perTenant: number;
+      readonly process: number;
+      readonly waiting: number;
+      readonly waitMs: number;
+    } = LOGIC_BLOCK_EVALUATION_LIMITS,
   ) {}
 
   /** Evaluations of `tenant` running now (test seam and diagnostics). */

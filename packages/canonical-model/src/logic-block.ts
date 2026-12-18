@@ -50,13 +50,15 @@ const scalarPort = z.strictObject({
   key: portKey,
   label: portLabel,
   type: z.enum(LOGIC_BLOCK_SCALAR_TYPES),
-  /**
-   * SANDBOXED-LOGIC-2 (owner ruling 1): an optional input receives `null`
-   * when the field it reads is empty, instead of refusing the save. Only a
-   * top-level input may be optional, and the block must carry an example
-   * with that input `null`, so the reviewer sees what it gives for an empty
-   * field.
-   */
+});
+/**
+ * SANDBOXED-LOGIC-2 (owner ruling 1): an optional input receives `null` when
+ * the field it reads is empty, instead of refusing the save. Only a top-level
+ * input may be optional (an output or a list column refuses the key), and
+ * the block must carry an example with that input `null`, so the reviewer
+ * sees what it gives for an empty field.
+ */
+const inputScalarPort = scalarPort.extend({
   optional: z.literal(true).optional(),
 });
 const rowsPort = z.strictObject({
@@ -69,14 +71,17 @@ const rowsPort = z.strictObject({
     .max(LOGIC_BLOCK_LIMITS.columns)
     .refine(uniqueKeys, 'Column keys must be unique'),
 });
-export const LogicBlockPortSchema = z.union([scalarPort, rowsPort]);
+export const LogicBlockPortSchema = z.union([inputScalarPort, rowsPort]);
 export type LogicBlockPort = z.infer<typeof LogicBlockPortSchema>;
 
-const ports = z
-  .array(LogicBlockPortSchema)
-  .min(1)
-  .max(LOGIC_BLOCK_LIMITS.ports)
-  .refine(uniqueKeys, 'Port keys must be unique');
+const portList = <T extends z.ZodType<{ key: string }>>(port: T) =>
+  z
+    .array(port)
+    .min(1)
+    .max(LOGIC_BLOCK_LIMITS.ports)
+    .refine(uniqueKeys, 'Port keys must be unique');
+const inputPorts = portList(LogicBlockPortSchema);
+const outputPorts = portList(z.union([scalarPort, rowsPort]));
 
 const values = z.record(z.string(), z.json());
 export const LogicBlockExampleSchema = z.strictObject({
@@ -155,8 +160,8 @@ export const LogicBlockDefinitionSchema = z
         (text) => !LOGIC_BLOCK_UNSAFE_TEXT.test(text.replaceAll('\n', '')),
         'A description holds no control or text-direction characters',
       ),
-    inputs: ports,
-    outputs: ports,
+    inputs: inputPorts,
+    outputs: outputPorts,
     /** The statements inside `function compute(input: Input): Output { ... }`. */
     body: z
       .string()
@@ -187,24 +192,6 @@ export const LogicBlockDefinitionSchema = z
       .optional(),
   })
   .superRefine((block, context) => {
-    for (const [side, declared] of [
-      ['inputs', block.inputs],
-      ['outputs', block.outputs],
-    ] as const)
-      declared.forEach((port, index) => {
-        const optionalColumn =
-          port.type === 'rows' &&
-          port.columns.some((column) => column.optional);
-        if (
-          (side === 'outputs' && port.type !== 'rows' && port.optional) ||
-          optionalColumn
-        )
-          context.addIssue({
-            code: 'custom',
-            path: [side, index],
-            message: 'Only an input read from a field can be optional',
-          });
-      });
     for (const port of block.inputs)
       if (
         port.type !== 'rows' &&
