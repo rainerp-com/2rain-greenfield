@@ -1383,7 +1383,8 @@ function validatePinnedInventoryMovementEntity(
   // revision that declares the member must also declare v2. Never a mixture.
   const declaresTracking = fields.some(
     (field) =>
-      canonicalFieldLocalId(field.fieldId) === INVENTORY_TRACKING_FIELD_LOCAL_ID,
+      canonicalFieldLocalId(field.fieldId) ===
+      INVENTORY_TRACKING_FIELD_LOCAL_ID,
   );
   const rules = new Map<string, InventoryMovementStorageModuleFieldRule>(
     INVENTORY_MOVEMENT_MODULE_FIELD_RULES.filter(

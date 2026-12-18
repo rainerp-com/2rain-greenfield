@@ -63,7 +63,11 @@ async function world(fixture: Fixture) {
   ];
 
   /** Read from PostgreSQL directly: the ledger is the only truth. */
-  const balance = async (item: string, place: string, tracking: string | null) =>
+  const balance = async (
+    item: string,
+    place: string,
+    tracking: string | null,
+  ) =>
     canonical(
       (
         await fixture.pool.query<{ quantity: string }>(
@@ -238,9 +242,12 @@ test(
         { tracking: 'L-18', version: 'v2' },
         { tracking: 'L-17', version: 'v2' },
       ]);
-      await w.refused('INVENTORY_TRACKING_NUMBER_REQUIRED', 'adjustment', batch, [
-        [null, main, '1'],
-      ]);
+      await w.refused(
+        'INVENTORY_TRACKING_NUMBER_REQUIRED',
+        'adjustment',
+        batch,
+        [[null, main, '1']],
+      );
       // A lot that is not at the place refuses, even with 15 on hand in all.
       await w.refused('INVENTORY_STOCK_NEGATIVE', 'adjustment', batch, [
         [main, null, '-1', 'L-99'],

@@ -141,3 +141,44 @@ era boundary that nobody declared.
   dimension cannot change an existing answer."
 - G3 gate: balances are reconstructible per dimension-set version, and a recorded negative
   control proves the reconstruction fails when the version stamp is absent.
+
+## Amendment v2 — one tracking-number member (LOT-SERIAL-1)
+
+Status: **Proposed (awaiting owner)**. Built on branch `packet/LOT-SERIAL-1` only, under
+merge hold. Decision memo: `lane-briefs/STOCK-DIMENSIONS-DECISION.md`, option A.
+
+**The question for the owner:** add one permanent "tracking number" member to stock
+identity, used for both lots and serials, with all earlier stock shown as "Not tracked",
+accepting that the member can never be removed from a database once it has posted its
+first tracked (v2) movement?
+
+What v2 declares (the frozen contract `stockDimensionSet.v2`, validated by the compiler):
+
+- `northstar.stock-dimension-set` v2 = (legalEntityId, itemId, locationId, trackingNumber).
+- An item is not tracked, tracked by batch (a lot of any quantity) or tracked by unit (a
+  serial: each movement moves exactly one and the number is on hand at most once in the
+  company). The owner names the number (lot, serial, batch, heat) in their own words.
+- A movement carrying a tracking number is stamped `v2`; every other movement stays `v1`.
+  A v1 movement's tracking member resolves from its stamp to the declared unspecified
+  member `northstar.stock-tracking-number:unspecified` ("Not tracked"). That value is never
+  stored and never accepted as a real number. No posted movement is edited; a release from
+  before v2 still compiles (the compiler admits the v1 shape or the v2 shape, never a mix).
+- The posting kernel, inside the posting transaction and under the item row lock every
+  posting already takes, refuses: a number on an untracked item, a missing number on a
+  tracked one, a unit line moving other than one, and a unit number on hand twice anywhere
+  in the company. The per-identity negative check now projects per tracking number and
+  refuses a negative tracked balance whatever the company's negative-stock dial says: that
+  is how a wrong lot and a serial shipped twice refuse.
+- Serialization: the advisory lock stays per (company, item, place); cross-place serial
+  uniqueness rides the existing `FOR NO KEY UPDATE` item row lock.
+- `posted_stock_balance` (ADR-0057) stays the per-(company, item, place) rollup, summed over
+  tracking numbers; per-number balances are read from the movement ledger. Reservations
+  hold by item and place as today.
+- Cost stays moving average per item. Per-lot or per-unit actual cost is a later per-item
+  choice, not part of v2.
+
+Not yet built (follow-ups, each blocked on this decision): the re-baseline operation that
+assigns numbers to existing "Not tracked" stock; tracking capture on goods receipts,
+shipments, owner-built stock documents, counts and reservations (those families refuse a
+tracked item today, fail-closed); a tracking-mode immutability guard once movements exist;
+the lot trace report; expiry on the tracking number.

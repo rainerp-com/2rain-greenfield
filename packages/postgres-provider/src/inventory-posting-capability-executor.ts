@@ -1083,11 +1083,10 @@ function inventoryDraftBinding(
         line,
         'inventory_transaction_line_to_location_id',
       ),
-      trackingNumber: line.columns.some(
-        (column) =>
-          column.canonicalFieldId.endsWith(
-            ':field.inventory_transaction_line_tracking_number',
-          ),
+      trackingNumber: line.columns.some((column) =>
+        column.canonicalFieldId.endsWith(
+          ':field.inventory_transaction_line_tracking_number',
+        ),
       )
         ? physicalField(line, 'inventory_transaction_line_tracking_number')
         : null,

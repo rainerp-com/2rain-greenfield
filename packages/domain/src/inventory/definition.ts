@@ -765,10 +765,7 @@ export function inventoryModuleDefinition(
         fieldIds.movement.stockDimensionSetVersion,
         'Stock dimension set version',
         10,
-        enumeration(definitionIds, 'stock_dimension_set_version', [
-          'v1',
-          'v2',
-        ]),
+        enumeration(definitionIds, 'stock_dimension_set_version', ['v1', 'v2']),
       ),
       field(
         definitionIds,

@@ -2821,7 +2821,12 @@ function resolvePostingStorage(
       'inventory_movement_reversal_of_movement_id',
     ).name,
     movementStockVersionV1: requiredEnumOption(movementStockVersion, 'v1'),
-    tracking: trackingBinding(item, movement, movementStockVersion, transactionLine),
+    tracking: trackingBinding(
+      item,
+      movement,
+      movementStockVersion,
+      transactionLine,
+    ),
     periodLock,
     periodLockClosedThroughColumn:
       periodLockEntity.periodLock.closedThroughColumn,
@@ -4630,8 +4635,7 @@ async function enforceTrackedUnits(
   if (!binding.tracking) return;
   const tracked = movements.filter(
     (movement) =>
-      movement.trackingNumber !== null &&
-      modes.get(movement.itemId) === 'unit',
+      movement.trackingNumber !== null && modes.get(movement.itemId) === 'unit',
   );
   const grouped = Map.groupBy(
     tracked,
@@ -6516,8 +6520,9 @@ async function verifyShipmentPosting(
   const verify = async (
     entity: EntityBinding,
     id: string,
-    expected: Record<string, unknown>,
+    authoredExpected: Record<string, unknown>,
   ) => {
+    const expected = withEmptyTracking(binding, entity, authoredExpected);
     const result = await client.query<Record<string, unknown>>(
       `SELECT row.*, (SELECT relname FROM pg_class WHERE oid=row.tableoid) AS "__relation"
          FROM ${table(binding, entity)} row
@@ -6756,8 +6761,9 @@ async function verifyGoodsReceiptPosting(
   const verify = async (
     entity: EntityBinding,
     id: string,
-    expected: Record<string, unknown>,
+    authoredExpected: Record<string, unknown>,
   ) => {
+    const expected = withEmptyTracking(binding, entity, authoredExpected);
     const result = await client.query(
       `SELECT row.*, (SELECT relname FROM pg_class WHERE oid=row.tableoid) AS "__relation" FROM ${table(binding, entity)} row WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(entity.legalEntityColumn!)}=$3 AND ${quoted(entity.recordIdColumn)}=$4`,
       [context.tenantId, context.environmentId, command.legalEntityId, id],
@@ -6925,6 +6931,28 @@ async function verifyQuantityCompanions(
   }
 }
 
+/**
+ * LOT-SERIAL-1. Goods receipts, shipments and declared stock documents carry no
+ * tracking number yet (a tracked item refuses there), so the movement and
+ * companion line they write must hold none: compared, not ignored.
+ */
+function withEmptyTracking(
+  binding: PostingStorageBinding,
+  entity: EntityBinding,
+  expected: Record<string, unknown>,
+): Record<string, unknown> {
+  const column = !binding.tracking
+    ? null
+    : entity.entityId === binding.movement.entityId
+      ? binding.tracking.movementTrackingColumn
+      : entity.entityId === binding.transactionLine.entityId
+        ? binding.tracking.transactionLineTrackingColumn
+        : null;
+  return column === null || column in expected
+    ? expected
+    : { ...expected, [column]: null };
+}
+
 async function verifyDocumentCompanions(
   client: PoolClient,
   binding: PostingStorageBinding,
@@ -6936,8 +6964,9 @@ async function verifyDocumentCompanions(
   const verify = async (
     entity: EntityBinding,
     id: string,
-    expected: Record<string, unknown>,
+    authoredExpected: Record<string, unknown>,
   ) => {
+    const expected = withEmptyTracking(binding, entity, authoredExpected);
     const {
       rows: [row],
     } = await client.query(
@@ -7771,6 +7800,18 @@ async function assertCompanionIdentitiesPersisted(
           String(line.companionUnitId) === expected.unitId,
           lineProjection,
         ),
+        // LOT-SERIAL-1: a count line carries no tracking number yet.
+        ...(binding.tracking
+          ? [
+              verified(
+                binding.tracking.transactionLineTrackingColumn,
+                (line.companionPersistedRow as Record<string, unknown>)[
+                  binding.tracking.transactionLineTrackingColumn
+                ] === null,
+                lineProjection,
+              ),
+            ]
+          : []),
         verified(
           binding.transactionLineLineNumberColumn,
           String(line.companionLineNumber) === expected.sourceLine,

@@ -6,6 +6,7 @@
  * which is all the slip ever copies. A work order is a test case only.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -19,9 +20,12 @@ import {
   lineStockTargets,
 } from '../../packages/customization/src/line-stock-draft.js';
 import {
+  applyCustomizationPatches,
   compileInSandbox,
   preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
+import { draftLinkedDocument } from '../../packages/customization/src/linked-document-draft.js';
+import * as entered from '../helpers/entered-units-fixture.js';
 import {
   acknowledgement,
   applyChain,
@@ -184,4 +188,65 @@ test('apply refuses an entered unit whose stock quantity a person could leave ou
     })();
     assert.notEqual(result.status, 'applied', JSON.stringify(overrides));
   }
+});
+
+test('merge lane (LOT-SERIAL-1 base): the Builder checkbox and the Customize form draft the identical entered-units member', () => {
+  const authored = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Json;
+  const builder = draftLinkedDocument(
+    authored,
+    'northstar.app:entity.location',
+    'Shipment',
+    'exactDecimal',
+    {
+      linesLabel: 'Entries',
+      valueLabel: 'Shipped',
+      reference: { target: 'northstar.app:entity.item', label: 'Product' },
+      stock: true,
+      enteredUnits: true,
+    },
+  ) as { patches: Json[] };
+  const member = builder.patches.find(
+    (c) => c.kind === 'declareLineStock',
+  ) as Json;
+  assert.ok(member, 'the Builder drafts line stock');
+  // The record and its lines without the stock member, then the form's draft.
+  const host = applyCustomizationPatches(
+    authored,
+    [
+      preparePatchForRecording(
+        entered.patch({
+          ...builder,
+          patches: builder.patches.filter((c) => c.kind !== 'declareLineStock'),
+        }),
+      ),
+    ],
+    undefined,
+    true,
+  );
+  assert.equal(host.status, 'applied', JSON.stringify(host));
+  const target = lineStockTargets((host as { authored: Json }).authored).find(
+    (t) => t.recordType === member.recordType,
+  );
+  assert.ok(target, 'the form offers the Builder-made lines');
+  const drafted = draftLineStock([target], {
+    kind: 'declareLineStock',
+    lineTable: target.lines,
+    item: member.item,
+    quantity: member.quantity,
+    unit: member.unit,
+    location: member.location,
+    enteredUnits: member.enteredUnits,
+  }) as Json;
+  for (const key of [
+    'recordType',
+    'lines',
+    'item',
+    'quantity',
+    'unit',
+    'enteredUnits',
+    'location',
+  ])
+    assert.deepEqual(drafted[key], member[key], key);
 });
