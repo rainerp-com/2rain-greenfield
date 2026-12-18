@@ -25,6 +25,7 @@ import {
   calculationsAuthored,
   CONTRACT,
   h,
+  HEADER_PICKER,
   l,
   LINE_PICKER,
   LINES,
@@ -195,6 +196,39 @@ test(
               const lossValues = await stored(CONTRACT, loss.recordId);
               assert.equal(lossValues[h('margin')], '-50');
               assert.equal(lossValues[h('commission')], '0');
+            },
+          );
+
+          await t.test(
+            'a quotient under round stores the owner mode, rounded once (1.00 / 8 half even 0.12; 2.00 / 3 down 0.66)',
+            async () => {
+              const eighth = await header({ [h('split_amount')]: '1' });
+              const values = await stored(CONTRACT, eighth.recordId);
+              assert.equal(
+                values[h('eighth_share')],
+                '0.12',
+                'double rounding: the stored quotient is not half even',
+              );
+              const third = await header({ [h('split_amount')]: '2' });
+              const thirds = await stored(CONTRACT, third.recordId);
+              assert.equal(
+                thirds[h('third_share')],
+                '0.66',
+                'double rounding: the stored quotient is not rounded down',
+              );
+              const parsed = customization.parseFormula(
+                'round([Split amount] / 8, 2, half_even)',
+                HEADER_PICKER,
+              );
+              assert.deepEqual(
+                customization.previewFormula(
+                  (parsed as { term: customization.DerivedValueTerm }).term,
+                  { precision: 18, scale: 2 },
+                  { [h('split_amount')]: '1.00' },
+                ),
+                { status: 'value', value: values[h('eighth_share')] },
+                'rounding drift: the preview differs from the stored quotient',
+              );
             },
           );
 

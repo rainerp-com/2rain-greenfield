@@ -11,6 +11,7 @@
  *                    the margin is positive, else 0 (half even)
  *   labour:          regular = min(hours, 8); overtime = max(hours - 8, 0);
  *                    labour = regular x rate + overtime x 1.5 x rate
+ *   split (fix round): a quotient rounded half even / down, once
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -53,6 +54,9 @@ export const HEADER_FIELDS = [
   { label: 'Regular hours', type: 'decimal', scale: 2 },
   { label: 'Overtime hours', type: 'decimal', scale: 2 },
   { label: 'Labour', ...money },
+  { label: 'Split amount', ...money },
+  { label: 'Eighth share', ...money },
+  { label: 'Third share', ...money },
 ];
 export const LINE_FIELDS = [
   { label: 'Start', type: 'date' },
@@ -115,6 +119,9 @@ export const FORMULAS: readonly Formula[] = [
     'Labour',
     'round([Regular hours] * [Labour rate] + [Overtime hours] * [Overtime rate], 2, half_even)',
   ],
+  // Fix round (S1): a quotient rounded by the owner's mode, once.
+  [CONTRACT, 'Eighth share', 'round([Split amount] / 8, 2, half_even)'],
+  [CONTRACT, 'Third share', 'round([Split amount] / 3, 2, down)'],
 ];
 
 export const pickerOf = (entity: string) =>

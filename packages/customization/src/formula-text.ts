@@ -11,7 +11,13 @@
  *   min(a, b)  max(a, b)                   the smaller / larger of two values
  *   round(x, 2)  round(x, 2, half_even)    half_even | half_up | up | down
  *   if([Hours] > 8, a, b)                  =, <>, <, <=, >, >=; and(..), or(..)
- *   days([Start], [End])                   calendar days between two dates
+ *   days([Start], [End])                   whole calendar days between two
+ *                                          DATE fields (a date-time span is
+ *                                          rounded half up to whole days)
+ *   duration([From], [To], hours, 2, up)   days | hours | minutes, places,
+ *                                          half_up | up | down
+ *   shift([Sold], 365, days)               a date moved by a whole number
+ *   divide([Cost], [Quantity], 4)          a division kept to given places
  *   weekdays([Start], [End])  weekend_days([Start], [End])
  *
  * `previewFormula` evaluates the expression Customize places for a parsed
@@ -41,6 +47,11 @@ export type FormulaParse =
 
 const ROUNDING_WORDS = {
   half_even: 'halfEven',
+  half_up: 'halfAwayFromZero',
+  up: 'ceiling',
+  down: 'floor',
+} as const;
+const DURATION_ROUNDING_WORDS = {
   half_up: 'halfAwayFromZero',
   up: 'ceiling',
   down: 'floor',
@@ -138,12 +149,19 @@ export function parseFormula(
     position += 1;
   };
   const fieldNamed = (label: string, header: boolean): DerivedValueTerm => {
-    const key = label.toLowerCase();
-    const hit = fields.find(
+    const key = label.trim().toLowerCase();
+    // Fix round (L2): labels that differ only by case or surrounding spaces
+    // name no field; the owner is told both, never given the first silently.
+    const hits = fields.filter(
       (field) =>
         field.label.trim().toLowerCase() === key &&
         Boolean(field.relationId) === header,
     );
+    if (hits.length > 1)
+      return fail(
+        `“${label}” could be ${hits.map((field) => `[${field.label}]`).join(' or ')}: rename one of these fields so each name is distinct.`,
+      );
+    const hit = hits[0];
     if (!hit) {
       const offered = fields
         .filter((field) => Boolean(field.relationId) === header)
@@ -265,6 +283,95 @@ export function parseFormula(
           rounding: 'halfAwayFromZero',
         };
       }
+      // Fix round (L3): every term the language holds has a spelling, so a
+      // printed formula re-reads to the same term (hours stay hours).
+      case 'duration': {
+        expect('(');
+        const from = expression();
+        expect(',');
+        const to = expression();
+        expect(',');
+        const unit = peek();
+        if (
+          unit?.kind !== 'name' ||
+          !['days', 'hours', 'minutes'].includes(unit.text)
+        )
+          fail(`duration() measures days, hours or minutes${where(unit)}.`);
+        position += 1;
+        expect(',');
+        const places = peek();
+        if (
+          places?.kind !== 'number' ||
+          places.text.includes('.') ||
+          Number(places.text) > 6
+        )
+          fail(`duration() keeps 0 to 6 whole decimal places${where(places)}.`);
+        position += 1;
+        expect(',');
+        const mode = peek();
+        if (
+          mode?.kind !== 'name' ||
+          !Object.hasOwn(DURATION_ROUNDING_WORDS, mode.text)
+        )
+          fail(`duration() rounds half_up, up or down${where(mode)}.`);
+        position += 1;
+        expect(')');
+        return {
+          kind: 'duration',
+          unit: unit!.text as 'days' | 'hours' | 'minutes',
+          from,
+          to,
+          scale: Number(places!.text),
+          rounding:
+            DURATION_ROUNDING_WORDS[
+              mode!.text as keyof typeof DURATION_ROUNDING_WORDS
+            ],
+        };
+      }
+      case 'shift': {
+        expect('(');
+        const from = expression();
+        expect(',');
+        const amount = expression();
+        expect(',');
+        const unit = peek();
+        if (
+          unit?.kind !== 'name' ||
+          !['days', 'hours', 'minutes'].includes(unit.text)
+        )
+          fail(`shift() moves by days, hours or minutes${where(unit)}.`);
+        position += 1;
+        expect(')');
+        return {
+          kind: 'shift',
+          unit: unit!.text as 'days' | 'hours' | 'minutes',
+          from,
+          amount,
+        };
+      }
+      case 'divide': {
+        expect('(');
+        const left = expression();
+        expect(',');
+        const right = expression();
+        expect(',');
+        const places = peek();
+        if (
+          places?.kind !== 'number' ||
+          places.text.includes('.') ||
+          Number(places.text) > 18
+        )
+          fail(`divide() keeps 0 to 18 whole decimal places${where(places)}.`);
+        position += 1;
+        expect(')');
+        return {
+          kind: 'arithmetic',
+          operator: 'divide',
+          left,
+          right,
+          scale: Number(places!.text),
+        };
+      }
       case 'weekdays':
       case 'weekend_days': {
         const { terms } = argumentsOf(name.text, 2);
@@ -284,7 +391,7 @@ export function parseFormula(
       }
       default:
         return fail(
-          `“${name.text}” is not a function. Use min, max, round, if, days, weekdays, weekend_days or header[...].`,
+          `“${name.text}” is not a function. Use min, max, round, if, days, weekdays, weekend_days, duration, shift, divide or header[...].`,
         );
     }
   };
@@ -306,6 +413,15 @@ export function parseFormula(
       position += 1;
       return { kind: 'decimalLiteral', value: literal(number.text, true) };
     }
+    // Fix round: a leading minus on any other value negates it, as -1 x
+    // that value (the same currency and unit as the value, unlike 0 - x).
+    if (token.text === '-')
+      return {
+        kind: 'arithmetic',
+        operator: 'multiply',
+        left: { kind: 'decimalLiteral', value: '-1' },
+        right: primary(),
+      };
     return fail(`“${token.text}”${where(token)} cannot start a value.`);
   };
   const product = (): DerivedValueTerm => {
@@ -400,11 +516,19 @@ export function formulaText(
         return `if(${when(term.when)}, ${print(term.then)}, ${print(term.else)})`;
       case 'dayCount':
         return `${term.days === 'weekdays' ? 'weekdays' : 'weekend_days'}(${print(term.from)}, ${print(term.to)})`;
+      // Fix round (L3): a duration prints its unit, places and rounding
+      // unless it is the plain days(a, b); a shift prints its unit.
       case 'duration':
-        return `days(${print(term.from)}, ${print(term.to)})`;
+        return term.unit === 'days' &&
+          term.scale === 0 &&
+          term.rounding === 'halfAwayFromZero'
+          ? `days(${print(term.from)}, ${print(term.to)})`
+          : `duration(${print(term.from)}, ${print(term.to)}, ${term.unit}, ${String(term.scale)}, ${ROUNDING_TEXT[term.rounding]})`;
       case 'shift':
-        return `(${print(term.from)} + ${print(term.amount)})`;
+        return `shift(${print(term.from)}, ${print(term.amount)}, ${term.unit})`;
       case 'arithmetic': {
+        if (term.operator === 'divide' && term.scale !== undefined)
+          return `divide(${print(term.left)}, ${print(term.right)}, ${String(term.scale)})`;
         const level =
           term.operator === 'add' || term.operator === 'subtract' ? 1 : 2;
         const sign = { add: '+', subtract: '-', multiply: '*', divide: '/' }[

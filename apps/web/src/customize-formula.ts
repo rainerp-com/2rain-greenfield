@@ -75,7 +75,7 @@ export function formulaSelector(
 }
 
 const HELP =
-  'Use [Field name], header[Field name] for a number of the record this line belongs to, + − * /, min(a, b), max(a, b), round(x, 2) or round(x, 2, half_even | half_up | up | down), if(condition, then, otherwise) with =, <>, <, <=, >, >= and and(...), or(...), days(start, end), weekdays(start, end) and weekend_days(start, end).';
+  'Use [Field name], header[Field name] for a number of the record this line belongs to, + − * /, min(a, b), max(a, b), round(x, 2) or round(x, 2, half_even | half_up | up | down), if(condition, then, otherwise) with =, <>, <, <=, >, >= and and(...), or(...), days(start, end) for whole days between two date fields, duration(start, end, hours, 2, up) for days, hours or minutes with places and rounding (half_up | up | down), weekdays(start, end) and weekend_days(start, end), shift(date, 365, days) and divide(a, b, 4) for a division kept to 4 places. A leading minus negates a value (-[Margin]).';
 
 /** The editor, with the owner's last input, a message and a sample result. */
 export function formulaForm(

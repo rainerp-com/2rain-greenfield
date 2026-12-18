@@ -22,6 +22,7 @@ import { comparesDateTimes } from './formula-validation-bindings.js';
 import {
   calculationChildren,
   comparisonRefusal,
+  conditionOperands,
   countDays,
   DAY_COUNT_TYPE,
   evaluateCondition,
@@ -31,7 +32,10 @@ import {
   roundExact,
   unifiedType,
 } from './derived-calculation.js';
-import type { DerivedCondition } from './line-totals-schema.js';
+import type {
+  CalculationRounding,
+  DerivedCondition,
+} from './line-totals-schema.js';
 import {
   DATE_MATHS_UNITS,
   DURATION_ROUNDINGS,
@@ -996,6 +1000,7 @@ export function exactQuotient(
   left: Exact,
   right: Exact,
   scale: number,
+  mode: CalculationRounding = 'halfAwayFromZero',
 ): Exact | null {
   if (right.coefficient === 0n) return null;
   // left/right = (lc / 10^ls) / (rc / 10^rs) = lc * 10^rs / (rc * 10^ls);
@@ -1006,7 +1011,21 @@ export function exactQuotient(
   const n = numerator < 0n ? -numerator : numerator;
   const d = denominator < 0n ? -denominator : denominator;
   let quotient = n / d;
-  if ((n % d) * 2n >= d) quotient += 1n;
+  const remainder = n % d;
+  // UNIVERSAL-CALCULATIONS-1 fix round (S1): the exact remainder decides the
+  // owner's mode in one step; a tie is exactly twice the remainder.
+  if (remainder !== 0n) {
+    const twice = remainder * 2n;
+    const up =
+      mode === 'ceiling'
+        ? !negative
+        : mode === 'floor'
+          ? negative
+          : mode === 'halfAwayFromZero'
+            ? twice >= d
+            : twice > d || (twice === d && quotient % 2n === 1n);
+    if (up) quotient += 1n;
+  }
   return { coefficient: negative ? -quotient : quotient, scale };
 }
 
@@ -1130,13 +1149,8 @@ export function evaluateDerivedField(
         };
       }
       case 'round': {
-        const operand = evaluate(term.operand);
-        return operand
-          ? {
-              coefficient: roundExact(operand, term.scale, term.rounding),
-              scale: term.scale,
-            }
-          : null;
+        const coefficient = roundedTo(term.operand, term.scale, term.rounding);
+        return coefficient === null ? null : { coefficient, scale: term.scale };
       }
       case 'conditional': {
         const holds = evaluateCondition(term.when, evaluate);
@@ -1187,6 +1201,50 @@ export function evaluateDerivedField(
         };
       }
     }
+  };
+  /**
+   * UNIVERSAL-CALCULATIONS-1 fix round (S1): `round(x, scale, mode)` as a
+   * coefficient at `scale`. A quotient in the rounded position (the operand,
+   * or a branch of an if/else or min/max under it) is computed straight to
+   * the round's places by the round's mode from the exact operands: it is
+   * never first rounded half away from zero (`round([A] / 8, 2, half_even)`
+   * of 1.00 is 0.12, not 0.13). Every mode is monotone, so rounding the
+   * smaller or larger value equals the smaller or larger rounded value. A
+   * quotient declared coarser than the round keeps its own places. The
+   * binder refuses a quotient anywhere else under a round
+   * (`roundsAQuotientTwice`).
+   */
+  const roundedTo = (
+    term: DerivedTerm,
+    scale: number,
+    mode: CalculationRounding,
+  ): bigint | null => {
+    if (
+      term.kind === 'arithmetic' &&
+      term.operator === 'divide' &&
+      (term.scale ?? 0) >= scale
+    ) {
+      const left = evaluate(term.left);
+      const right = evaluate(term.right);
+      if (!left || !right) return null;
+      return exactQuotient(left, right, scale, mode)?.coefficient ?? null;
+    }
+    if (term.kind === 'conditional') {
+      const holds = evaluateCondition(term.when, evaluate);
+      return holds === null
+        ? null
+        : roundedTo(holds ? term.then : term.else, scale, mode);
+    }
+    if (term.kind === 'least' || term.kind === 'greatest') {
+      const left = roundedTo(term.left, scale, mode);
+      const right = roundedTo(term.right, scale, mode);
+      if (left === null || right === null) return null;
+      return (term.kind === 'least' ? left <= right : left >= right)
+        ? left
+        : right;
+    }
+    const value = evaluate(term);
+    return value ? roundExact(value, scale, mode) : null;
   };
   if (field.valueType) {
     const result = temporal(field.expression);
@@ -1706,6 +1764,58 @@ export function termHasDivision(term: DerivedTerm): boolean {
     (term.kind === 'arithmetic' && term.operator === 'divide') ||
     termChildren(term).some(termHasDivision)
   );
+}
+
+export const ROUNDED_QUOTIENT_SENTENCE =
+  'A rounding is applied once: round the division itself (round([Amount] / 8, 2, half_even)), or put the division in a field of its own and round that field.';
+
+/** The term or any term inside it satisfies `test`. */
+function someTerm(
+  term: DerivedTerm,
+  test: (term: DerivedTerm) => boolean,
+): boolean {
+  return (
+    test(term) || termChildren(term).some((child) => someTerm(child, test))
+  );
+}
+
+/**
+ * UNIVERSAL-CALCULATIONS-1 fix round (S1): a round whose operand holds a
+ * quotient outside the rounded position (under +, -, x or another division)
+ * would round that quotient twice: first half away from zero at its own
+ * places, then by the owner's mode (which then does nothing). The evaluator
+ * rounds a quotient in the rounded position once (`roundedTo`); any other
+ * quotient under a round is refused at compile.
+ */
+export function roundsAQuotientTwice(term: DerivedTerm): boolean {
+  // `rounded`: the term is in the rounded position of the nearest round.
+  const walk = (
+    term: DerivedTerm,
+    rounded: boolean,
+    inRound: boolean,
+  ): boolean => {
+    if (term.kind === 'round') return walk(term.operand, true, true);
+    if (term.kind === 'arithmetic') {
+      if (term.operator === 'divide' && inRound && !rounded) return true;
+      return (
+        walk(term.left, false, inRound) || walk(term.right, false, inRound)
+      );
+    }
+    if (term.kind === 'conditional')
+      return (
+        conditionOperands(term.when).some((operand) =>
+          walk(operand, false, false),
+        ) ||
+        walk(term.then, rounded, inRound) ||
+        walk(term.else, rounded, inRound)
+      );
+    if (term.kind === 'least' || term.kind === 'greatest')
+      return (
+        walk(term.left, rounded, inRound) || walk(term.right, rounded, inRound)
+      );
+    return termChildren(term).some((child) => walk(child, false, inRound));
+  };
+  return walk(term, false, false);
 }
 
 function literalType(value: string): DisplayDecimalType {
@@ -2805,6 +2915,8 @@ export function bindLineTotals(
         id,
         `A rounding is applied once: round to no more than the ${String(targetType.scale)} decimal places of the field it fills.`,
       );
+    if (roundsAQuotientTwice(declaration.expression))
+      return refuse(path, id, ROUNDED_QUOTIENT_SENTENCE);
     // X7: a duration is rounded once, to its own scale; a finer duration
     // feeding a coarser field would be rounded twice.
     const finer = (term: DerivedTerm): boolean =>
@@ -3619,6 +3731,21 @@ export function bindLineTotals(
     const resultType = expressionType(declaration, new Set([id]));
     if (typeof resultType === 'string' && resultType !== 'cycle')
       return refuse(path, id, resultType);
+    // UNIVERSAL-CALCULATIONS-1 fix round (L1): a derived total is stored at
+    // its own places; a finer explicit rounding would be rounded twice.
+    if (
+      someTerm(
+        declaration.expression,
+        (term) => term.kind === 'round' && term.scale > declaration.scale,
+      )
+    )
+      return refuse(
+        path,
+        id,
+        `A rounding is applied once: round to no more than the ${String(declaration.scale)} decimal places of the value it fills.`,
+      );
+    if (roundsAQuotientTwice(declaration.expression))
+      return refuse(path, id, ROUNDED_QUOTIENT_SENTENCE);
     const nestedFine = nestedQuotientTooFine(
       declaration.expression,
       declaration.scale,
