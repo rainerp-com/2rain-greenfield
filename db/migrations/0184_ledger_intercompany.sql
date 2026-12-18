@@ -157,7 +157,8 @@ CREATE FUNCTION north_star_internal.ledger_intercompany_write_pair(released uuid
   reason text, day text, currency text, sides jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE first uuid; second uuid; written jsonb := '{}'; company uuid; BEGIN
-  SELECT min(k::uuid), max(k::uuid) INTO first, second FROM jsonb_object_keys(sides) k;
+  SELECT (array_agg(k::uuid ORDER BY k::uuid))[1], (array_agg(k::uuid ORDER BY k::uuid DESC))[1] INTO first, second
+    FROM jsonb_object_keys(sides) k;
   IF (SELECT count(*) FROM jsonb_object_keys(sides)) <> 2 OR first IS NULL OR first >= second THEN
     RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   FOREACH company IN ARRAY ARRAY[first, second] LOOP
@@ -175,7 +176,7 @@ DECLARE first uuid; second uuid; written jsonb := '{}'; company uuid; BEGIN
 -- company debits toAccount and credits its due-to-from-company account. Each
 -- entry balances in its own company. A retry with the same request key and the
 -- same input by the same person returns the stored step; anything else refuses.
-CREATE FUNCTION north_star_internal.ledger_intercompany_post(released uuid, request_key uuid, input jsonb) RETURNS jsonb
+CREATE FUNCTION north_star_internal.ledger_intercompany_post(released uuid, request uuid, input jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   who uuid := north_star_internal.ledger_intercompany_principal();
@@ -184,12 +185,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   from_pair platform.ledger_intercompany_accounts; to_pair platform.ledger_intercompany_accounts;
   txn uuid := gen_random_uuid(); written jsonb; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
-  IF released IS NULL OR request_key IS NULL OR jsonb_typeof(input) IS DISTINCT FROM 'object'
+  IF released IS NULL OR request IS NULL OR jsonb_typeof(input) IS DISTINCT FROM 'object'
      OR (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(input) k)
         IS DISTINCT FROM ARRAY['amount','currency','date','fromAccount','fromCompany','toAccount','toCompany']
      OR jsonb_typeof(input->'amount') IS DISTINCT FROM 'number' OR (input->>'amount') !~ '^[1-9][0-9]{0,17}$'
-    THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
-  BEGIN
+    THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF; BEGIN
     from_company := (input->>'fromCompany')::uuid; to_company := (input->>'toCompany')::uuid;
     offset_from := (input->>'fromAccount')::uuid; offset_to := (input->>'toAccount')::uuid;
   EXCEPTION WHEN invalid_text_representation THEN RAISE EXCEPTION 'ledger.invalidOperation'; END;
@@ -199,7 +199,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF NOT north_star_internal.ledger_may_intercompany(from_company) OR NOT north_star_internal.ledger_may_intercompany(to_company)
     THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
   digest := encode(sha256(convert_to(jsonb_build_object('principal', who, 'input', input)::text, 'UTF8')), 'hex');
-  SELECT * INTO prior FROM platform.ledger_intercompany_transactions x WHERE (x.tenant_id, x.environment_id, x.request_key) = (t, e, request_key);
+  SELECT * INTO prior FROM platform.ledger_intercompany_transactions x WHERE (x.tenant_id, x.environment_id, x.request_key) = (t, e, request);
   IF FOUND THEN
     IF prior.request_digest <> digest THEN RAISE EXCEPTION 'ledger.requestKeyReused'; END IF;
     RETURN jsonb_build_object('transactionId', prior.transaction_id, 'fromEntryId', prior.from_entry_id,
@@ -224,7 +224,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         jsonb_build_object('accountId', to_pair.due_to_account_id, 'side', 'C', 'amount', amount))));
   INSERT INTO platform.ledger_intercompany_transactions (tenant_id, environment_id, transaction_id, request_key, request_digest,
       principal_id, from_company_id, to_company_id, currency_code, amount, from_entry_id, to_entry_id)
-    VALUES (t, e, txn, request_key, digest, who, from_company, to_company, currency, amount,
+    VALUES (t, e, txn, request, digest, who, from_company, to_company, currency, amount,
       (written->>(from_company::text))::uuid, (written->>(to_company::text))::uuid);
   RETURN jsonb_build_object('transactionId', txn, 'fromEntryId', written->>(from_company::text),
     'toEntryId', written->>(to_company::text), 'replayed', false); END $$;

@@ -1,0 +1,668 @@
+// postgres-suite: postgres-3 (estimate 10 s)
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import pg, { type PoolClient } from 'pg';
+
+import {
+  loadMigrations,
+  runMigrations,
+} from '../../packages/postgres-provider/src/migrations.js';
+import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
+import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
+import { withEphemeralPostgres } from '../helpers/postgres.js';
+
+// INTERCOMPANY-1 (migration 0184). Three companies share ONE tenant and
+// environment. The three definers are granted to no one (the gateway operation
+// is INTERCOMPANY-2), so they are called as the owner with a trusted principal,
+// as the journal-core test calls the writer; the consolidated read is called as
+// north_star_runtime. Permission comes from live policy memberships, scoped to
+// one company or unscoped.
+
+const role = (name: string) => `northstar.ledger:role.${name}`;
+const JOURNAL = 'northstar.ledger:capability.journal';
+const BOOKS = 'northstar.ledger:capability.books';
+const INTERCOMPANY = 'northstar.ledger:permission.intercompany_post';
+const READ = 'northstar.ledger:permission.journal_read';
+const CONFIGURE = 'northstar.ledger:permission.books_configure';
+const RELEASE = randomUUID();
+
+interface Company {
+  id: string;
+  cash: string;
+  expense: string;
+  revenue: string;
+  dueFrom: string;
+  dueTo: string;
+  spareAsset: string;
+}
+interface Row {
+  row_kind: string;
+  company_id: string;
+  counterparty_company_id: string | null;
+  account_id: string | null;
+  debit: string;
+  credit: string;
+}
+
+test('ledger intercompany', { timeout: 600_000 }, async (t) => {
+  await withEphemeralPostgres(
+    'ledger-intercompany',
+    async ({ pool, connection }) => {
+      const tenant = randomUUID(),
+        environment = randomUUID();
+      const runtime = new pg.Pool({
+        ...connection,
+        user: 'north_star_runtime',
+        max: 1,
+      });
+      const admin = await pool.connect();
+      const sessions: PoolClient[] = [admin];
+      try {
+        await admin.query(
+          "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false)",
+          [tenant, environment],
+        );
+        await runMigrations(admin, await loadMigrations('db/migrations'));
+        await admin.query(
+          "INSERT INTO platform.tenants(id,slug) VALUES ($1,'ic')",
+          [tenant],
+        );
+        await admin.query(
+          "INSERT INTO platform.environments(tenant_id,id,slug) VALUES ($1,$2,'ic')",
+          [tenant, environment],
+        );
+        await seedBusinessCalendar(admin, {
+          tenantId: tenant,
+          timeZone: 'America/Vancouver',
+          boundary: '00:00',
+        });
+
+        const company = async (): Promise<Company> => {
+          const c: Company = {
+            id: randomUUID(),
+            cash: randomUUID(),
+            expense: randomUUID(),
+            revenue: randomUUID(),
+            dueFrom: randomUUID(),
+            dueTo: randomUUID(),
+            spareAsset: randomUUID(),
+          };
+          await admin.query(
+            'SELECT north_star_internal.ledger_provision_company($1)',
+            [c.id],
+          );
+          await admin.query(
+            "SELECT north_star_internal.ledger_set_books_start($1,'2026-01-01')",
+            [c.id],
+          );
+          for (const [account, code, kind] of [
+            [c.cash, '1000', 'cash'],
+            [c.dueFrom, '1910', 'other_current_asset'],
+            [c.spareAsset, '1920', 'other_current_asset'],
+            [c.dueTo, '2510', 'other_current_liability'],
+            [c.revenue, '4000', 'revenue'],
+            [c.expense, '6000', 'expense'],
+          ] as const)
+            await admin.query(
+              'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,true)',
+              [c.id, account, code, role(kind), `Account ${code}`],
+            );
+          return c;
+        };
+        const a = await company(),
+          b = await company(),
+          c = await company();
+        // Ordered so that A < B by ID: the write order is part of what is tested.
+        const [lo, hi] = [a, b].sort((x, y) => (x.id < y.id ? -1 : 1)) as [
+          Company,
+          Company,
+        ];
+
+        const policyRole = async (
+          grants: readonly (readonly [string, string])[],
+        ) => {
+          const id = randomUUID();
+          await admin.query(
+            'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
+            [tenant, environment, id, `ic_${id.slice(0, 8)}`],
+          );
+          for (const [permission, resource] of grants)
+            await admin.query(
+              'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,$5)',
+              [tenant, environment, id, permission, resource],
+            );
+          return id;
+        };
+        const member = (
+          principal: string,
+          policy: string,
+          legalEntity: string | null,
+        ) =>
+          admin.query(
+            'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
+            [tenant, environment, principal, policy, legalEntity],
+          );
+        const accountant = await policyRole([
+          [INTERCOMPANY, JOURNAL],
+          [READ, JOURNAL],
+          [CONFIGURE, BOOKS],
+        ]);
+        const reading = await policyRole([[READ, JOURNAL]]);
+        const owner = randomUUID(), // unscoped: every company
+          onlyA = randomUUID(), // intercompany_post and read in A only
+          readerA = randomUUID(); // reads A only
+        await member(owner, accountant, null);
+        await member(onlyA, accountant, a.id);
+        await member(readerA, reading, a.id);
+
+        /** Runs `sql` as the owner role with `who` as the trusted principal. */
+        const as = async <T extends pg.QueryResultRow>(
+          who: string,
+          sql: string,
+          params: unknown[],
+        ) => {
+          await admin.query(
+            "SELECT set_config('north_star.principal_id',$1,false)",
+            [who],
+          );
+          try {
+            return await admin.query<T>(sql, params);
+          } finally {
+            // Inside an aborted transaction this fails; its ROLLBACK resets it.
+            await admin
+              .query("SELECT set_config('north_star.principal_id','',false)")
+              .catch(() => undefined);
+          }
+        };
+        const settled = (pending: Promise<unknown>) =>
+          pending.then(
+            () => 'admitted',
+            (error: unknown) => String((error as Error).message),
+          );
+        /** `work` in a transaction that is always rolled back. */
+        const rolledBack = async (work: () => Promise<unknown>) => {
+          await admin.query('BEGIN');
+          try {
+            return await settled(work());
+          } finally {
+            await admin.query('ROLLBACK');
+          }
+        };
+        const designate = (
+          who: string,
+          x: Company,
+          y: Company,
+          dueFrom = x.dueFrom,
+          dueTo = x.dueTo,
+        ) =>
+          as(
+            who,
+            'SELECT north_star_internal.ledger_intercompany_designate($1,$2,$3,$4)',
+            [x.id, y.id, dueFrom, dueTo],
+          );
+        const input = (
+          from: Company,
+          to: Company,
+          amount = 12_345,
+          date = '2026-02-10',
+        ) => ({
+          fromCompany: from.id,
+          toCompany: to.id,
+          currency: 'CAD',
+          amount,
+          date,
+          fromAccount: from.cash,
+          toAccount: to.expense,
+        });
+        const post = (who: string, body: object, key: string = randomUUID()) =>
+          as<{
+            r: {
+              transactionId: string;
+              fromEntryId: string;
+              toEntryId: string;
+              replayed: boolean;
+            };
+          }>(
+            who,
+            'SELECT north_star_internal.ledger_intercompany_post($1,$2,$3) AS r',
+            [RELEASE, key, JSON.stringify(body)],
+          ).then((q) => q.rows[0]!.r);
+        const reverse = (
+          who: string,
+          transaction: string,
+          date = '2026-03-05',
+        ) =>
+          as<{
+            r: { fromEntryId: string; toEntryId: string; replayed: boolean };
+          }>(
+            who,
+            'SELECT north_star_internal.ledger_intercompany_reverse($1,$2,$3) AS r',
+            [RELEASE, transaction, date],
+          ).then((q) => q.rows[0]!.r);
+        const entries = async (x: Company) =>
+          Number(
+            (
+              await admin.query<{ n: string }>(
+                'SELECT count(*) AS n FROM platform.ledger_entries WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)',
+                [tenant, environment, x.id],
+              )
+            ).rows[0]!.n,
+          );
+        /** Net debit-positive balance of one account over all months. */
+        const net = async (x: Company, account: string) =>
+          Number(
+            (
+              await admin.query<{ n: string }>(
+                `SELECT coalesce(sum(debit_total - credit_total),0) AS n FROM platform.ledger_balances
+                WHERE (tenant_id,environment_id,company_id,account_id)=($1,$2,$3,$4)`,
+                [tenant, environment, x.id, account],
+              )
+            ).rows[0]!.n,
+          );
+        const lines = async (entry: string) =>
+          (
+            await admin.query<{
+              company_id: string;
+              account_id: string;
+              side: string;
+              amount: string;
+            }>(
+              `SELECT company_id, account_id, side, amount::text FROM platform.ledger_lines
+              WHERE (tenant_id,environment_id,entry_id)=($1,$2,$3) ORDER BY line_number`,
+              [tenant, environment, entry],
+            )
+          ).rows.map((l) => [
+            l.company_id,
+            l.account_id,
+            l.side,
+            Number(l.amount),
+          ]);
+        const consolidated = async (
+          who: string,
+          companies: string[],
+          month = '2026-12-01',
+        ) => {
+          const client = await runtime.connect();
+          try {
+            await client.query(
+              "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false)",
+              [tenant, environment, who],
+            );
+            return (
+              await client.query<Row>(
+                'SELECT * FROM platform.ledger_read_consolidated_trial_balance($1::uuid[],$2,$3)',
+                [companies, 'CAD', month],
+              )
+            ).rows;
+          } finally {
+            client.release();
+          }
+        };
+        const totals = (rows: Row[]) =>
+          rows.reduce(
+            (s, r) => [s[0]! + Number(r.debit), s[1]! + Number(r.credit)],
+            [0, 0] as number[],
+          );
+
+        await t.test(
+          'designation: kinds, one counterparty per account, and both companies in reach',
+          async () => {
+            assert.match(
+              await settled(designate(owner, a, b, a.cash, a.dueTo)),
+              /ledger\.intercompanyAccountKind/u,
+              'a cash account was designated as due-from',
+            );
+            assert.match(
+              await settled(designate(onlyA, a, b)),
+              /ledger\.unavailable/u,
+              'a person who cannot read company B designated a pair with B',
+            );
+            assert.match(
+              await settled(designate(onlyA, b, a, b.dueFrom, b.dueTo)),
+              /ledger\.unavailable/u,
+              "a member of company A only configured company B's books",
+            );
+            await designate(owner, a, b);
+            await designate(owner, b, a);
+            assert.match(
+              await settled(designate(owner, a, c, a.dueFrom, a.spareAsset)),
+              /ledger\.intercompanyAccountKind|ledger\.intercompanyDesignated/u,
+              'one account was designated for two counterparties',
+            );
+            assert.match(
+              await settled(designate(owner, a, b, a.spareAsset, a.dueTo)),
+              /ledger\.intercompanyDesignated/u,
+              'a second designation replaced the first',
+            );
+          },
+        );
+
+        let posted = {
+          transactionId: '',
+          fromEntryId: '',
+          toEntryId: '',
+          replayed: false,
+        };
+        await t.test(
+          'C1: one confirmed step posts a balanced entry in each company, linked both ways',
+          async () => {
+            const key = randomUUID();
+            const before = [await entries(a), await entries(b)];
+            posted = await post(owner, input(hi, lo), key);
+            assert.deepEqual(
+              [await entries(a), await entries(b)],
+              [before[0]! + 1, before[1]! + 1],
+              'C1 one side posted without the other',
+            );
+            assert.deepEqual(await lines(posted.fromEntryId), [
+              [hi.id, hi.dueFrom, 'D', 12_345],
+              [hi.id, hi.cash, 'C', 12_345],
+            ]);
+            assert.deepEqual(await lines(posted.toEntryId), [
+              [lo.id, lo.expense, 'D', 12_345],
+              [lo.id, lo.dueTo, 'C', 12_345],
+            ]);
+            const linked = await admin.query<{
+              company_id: string;
+              entry_id: string;
+            }>(
+              `SELECT company_id, entry_id FROM platform.ledger_entries WHERE (tenant_id,environment_id,operation_receipt_id)=($1,$2,$3)
+             AND reason_code = 'intercompany.post' ORDER BY company_id`,
+              [tenant, environment, posted.transactionId],
+            );
+            assert.deepEqual(
+              linked.rows.map((r) => r.entry_id).sort(),
+              [posted.fromEntryId, posted.toEntryId].sort(),
+              'the two entries are not linked through the step',
+            );
+            // A retry returns the stored step and writes nothing.
+            const again = await post(owner, input(hi, lo), key);
+            assert.equal(again.transactionId, posted.transactionId);
+            assert.equal(again.replayed, true);
+            assert.deepEqual(
+              [await entries(a), await entries(b)],
+              [before[0]! + 1, before[1]! + 1],
+              'a retry posted twice',
+            );
+            assert.match(
+              await settled(post(owner, input(hi, lo, 99), key)),
+              /ledger\.requestKeyReused/u,
+              'a different amount replayed under the same request key',
+            );
+          },
+        );
+
+        await t.test(
+          'C1: a refusal in either company leaves neither side posted',
+          async () => {
+            const before = [await entries(a), await entries(b)];
+            await setClosedThroughAsOwner(
+              admin,
+              'UPDATE platform.ledger_companies SET closed_through = $3 WHERE (tenant_id,environment_id,company_id) = ($1,$2,$4)',
+              [tenant, environment, '2026-02-28', hi.id],
+            );
+            try {
+              // The lower company writes first; the higher one is closed.
+              assert.match(
+                await settled(post(owner, input(lo, hi))),
+                /ledger\.closedBooks/u,
+              );
+              assert.match(
+                await settled(post(owner, input(hi, lo))),
+                /ledger\.closedBooks/u,
+              );
+            } finally {
+              await setClosedThroughAsOwner(
+                admin,
+                'UPDATE platform.ledger_companies SET closed_through = NULL WHERE (tenant_id,environment_id,company_id) = ($1,$2,$3)',
+                [tenant, environment, hi.id],
+              );
+            }
+            assert.match(
+              await settled(
+                post(owner, { ...input(hi, lo), fromAccount: hi.dueTo }),
+              ),
+              /ledger\.intercompanyOffsetRefused/u,
+              'a designated account was used as the offset',
+            );
+            assert.match(
+              await settled(post(owner, input(a, c))),
+              /ledger\.intercompanyNotDesignated/u,
+              'an undesignated pair posted',
+            );
+            assert.deepEqual(
+              [await entries(a), await entries(b)],
+              before,
+              'C1 one side posted without the other',
+            );
+          },
+        );
+
+        await t.test(
+          'C3: a member of only one company cannot create the pair',
+          async () => {
+            const before = [await entries(a), await entries(b)];
+            assert.match(
+              await rolledBack(() => post(onlyA, input(a, b))),
+              /ledger\.unavailable/u,
+              'C3 a member of only company A posted into company B',
+            );
+            assert.match(
+              await rolledBack(() => post(onlyA, input(b, a))),
+              /ledger\.unavailable/u,
+              'C3 a member of only company A posted from company B',
+            );
+            assert.match(
+              await rolledBack(() => reverse(onlyA, posted.transactionId)),
+              /ledger\.unavailable/u,
+              'C3 a member of only one company reversed the pair',
+            );
+            assert.deepEqual(
+              [await entries(a), await entries(b)],
+              before,
+              'C3 a refused step wrote an entry',
+            );
+          },
+        );
+
+        await t.test(
+          'C2: consolidation eliminates matched balances and shows an unmatched difference',
+          async () => {
+            const matched = await consolidated(owner, [a.id, b.id]);
+            const [debits, credits] = totals(matched);
+            assert.equal(
+              debits,
+              credits,
+              'the consolidated trial balance does not balance',
+            );
+            assert.equal(
+              matched.filter((r) => r.row_kind === 'difference').length,
+              0,
+              'a matched pair left a difference',
+            );
+            const eliminations = matched.filter(
+              (r) => r.row_kind === 'elimination',
+            );
+            assert.deepEqual(
+              eliminations
+                .map((r) => [r.account_id, Number(r.debit), Number(r.credit)])
+                .sort(),
+              [
+                [hi.dueFrom, 0, 12_345],
+                [lo.dueTo, 12_345, 0],
+              ].sort(),
+            );
+            // Only A selected: B is outside the group and nothing is eliminated.
+            assert.equal(
+              (await consolidated(owner, [a.id])).filter(
+                (r) => r.row_kind !== 'account',
+              ).length,
+              0,
+            );
+            // An entry on a designated account outside an intercompany step: the
+            // two sides no longer match and the remainder is its own line.
+            await as(
+              owner,
+              'SELECT north_star_internal.ledger_write_entry($1,$2,$3,$4,$5,$6,$7,NULL)',
+              [
+                RELEASE,
+                a.id,
+                'manual',
+                JSON.stringify({ civil: '2026-02-12' }),
+                'CAD',
+                JSON.stringify([
+                  { accountId: a.dueFrom, side: 'D', amount: 700 },
+                  { accountId: a.revenue, side: 'C', amount: 700 },
+                ]),
+                JSON.stringify({
+                  operationReceiptId: randomUUID(),
+                  entryOrdinal: 1,
+                }),
+              ],
+            );
+            const unmatched = await consolidated(owner, [a.id, b.id]);
+            const difference = unmatched.filter(
+              (r) => r.row_kind === 'difference',
+            );
+            assert.deepEqual(
+              difference.map((r) => [
+                r.company_id,
+                r.counterparty_company_id,
+                Number(r.debit),
+                Number(r.credit),
+              ]),
+              [[lo.id, hi.id, 700, 0]],
+              'C2 elimination hid an unmatched intercompany difference',
+            );
+            const [d2, c2] = totals(unmatched);
+            assert.equal(
+              d2,
+              c2,
+              'the consolidated trial balance does not balance',
+            );
+            // After elimination no designated account keeps a balance.
+            for (const account of [a.dueFrom, a.dueTo, b.dueFrom, b.dueTo]) {
+              const sum = unmatched
+                .filter((r) => r.account_id === account)
+                .reduce((s, r) => s + Number(r.debit) - Number(r.credit), 0);
+              assert.equal(
+                sum,
+                0,
+                `designated account ${account} kept a consolidated balance`,
+              );
+            }
+          },
+        );
+
+        await t.test(
+          'C4: consolidation refuses a company the reader cannot read',
+          async () => {
+            assert.ok(
+              (await consolidated(readerA, [a.id])).length > 0,
+              'a reader of A could not read A',
+            );
+            assert.match(
+              await settled(consolidated(readerA, [a.id, b.id])),
+              /ledger\.readUnavailable/u,
+              'C4 consolidation included a company the reader cannot read',
+            );
+            assert.match(
+              await settled(consolidated(readerA, [a.id, a.id])),
+              /ledger\.invalidOperation/u,
+            );
+            assert.match(
+              await settled(consolidated(readerA, [a.id], '2026-12-15')),
+              /ledger\.invalidOperation/u,
+            );
+          },
+        );
+
+        await t.test(
+          'C1: a reversal mirrors both sides together or not at all, once',
+          async () => {
+            const before = [await entries(a), await entries(b)];
+            await setClosedThroughAsOwner(
+              admin,
+              'UPDATE platform.ledger_companies SET closed_through = $3 WHERE (tenant_id,environment_id,company_id) = ($1,$2,$4)',
+              [tenant, environment, '2026-03-31', lo.id],
+            );
+            try {
+              assert.match(
+                await settled(reverse(owner, posted.transactionId)),
+                /ledger\.closedBooks/u,
+              );
+            } finally {
+              await setClosedThroughAsOwner(
+                admin,
+                'UPDATE platform.ledger_companies SET closed_through = NULL WHERE (tenant_id,environment_id,company_id) = ($1,$2,$3)',
+                [tenant, environment, lo.id],
+              );
+            }
+            assert.deepEqual(
+              [await entries(a), await entries(b)],
+              before,
+              'C1 one side reversed without the other',
+            );
+            const reversed = await reverse(owner, posted.transactionId);
+            assert.deepEqual(await lines(reversed.fromEntryId), [
+              [hi.id, hi.dueFrom, 'C', 12_345],
+              [hi.id, hi.cash, 'D', 12_345],
+            ]);
+            assert.deepEqual(await lines(reversed.toEntryId), [
+              [lo.id, lo.expense, 'C', 12_345],
+              [lo.id, lo.dueTo, 'D', 12_345],
+            ]);
+            assert.deepEqual(
+              [await entries(a), await entries(b)],
+              [before[0]! + 1, before[1]! + 1],
+            );
+            assert.equal(await net(hi, hi.cash), 0);
+            assert.equal(await net(lo, lo.dueTo), 0);
+            const again = await reverse(owner, posted.transactionId);
+            assert.equal(again.replayed, true);
+            assert.equal(again.fromEntryId, reversed.fromEntryId);
+            assert.deepEqual(
+              [await entries(a), await entries(b)],
+              [before[0]! + 1, before[1]! + 1],
+              'a reversal posted twice',
+            );
+          },
+        );
+
+        await t.test(
+          'nothing here is callable by the runtime role except the company-checked read',
+          async () => {
+            const { rows } = await admin.query<{
+              routine: string;
+              runtime: boolean;
+            }>(
+              `SELECT p.oid::regprocedure::text AS routine, has_function_privilege('north_star_runtime', p.oid, 'EXECUTE') AS runtime
+             FROM pg_proc p WHERE p.proname LIKE 'ledger%intercompany%' OR p.proname = 'ledger_read_consolidated_trial_balance'
+             ORDER BY 1`,
+            );
+            assert.deepEqual(
+              rows.filter((r) => r.runtime).map((r) => r.routine),
+              [
+                'platform.ledger_read_consolidated_trial_balance(uuid[],text,date)',
+              ],
+            );
+            for (const table of [
+              'ledger_intercompany_accounts',
+              'ledger_intercompany_transactions',
+              'ledger_intercompany_reversals',
+            ])
+              assert.match(
+                await settled(admin.query(`DELETE FROM platform.${table}`)),
+                /ledger\.intercompanyImmutable/u,
+                `${table} accepted a delete`,
+              );
+          },
+        );
+      } finally {
+        for (const s of sessions) s.release();
+        await runtime.end();
+      }
+    },
+  );
+});
