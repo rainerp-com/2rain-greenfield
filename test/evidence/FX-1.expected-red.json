@@ -402,19 +402,19 @@
     },
     {
       "name": "fx1-writer-patch-marked",
-      "claim": "Ruling 1: the 0143 writer is 0103's body plus marked FX-1 hunks only; an unmarked edit to the writer is caught before the hand-merge onto ME-3a and REVERSE-1.",
+      "claim": "Ruling 1: the 0185 writer (built as 0143) is the live predecessor's body (0155 at the FX-LANDING-1 re-cut) plus marked FX-1 hunks only; an unmarked edit to the writer is caught before the next re-cut.",
       "file": "db/migrations/0185_ledger_home_amounts.sql",
       "original": "  IF released IS NULL THEN RAISE EXCEPTION 'ledger.staleRelease'; END IF;",
       "replacement": "  IF released IS NULL THEN RAISE EXCEPTION 'ledger.staleRelease: %', company; END IF;",
       "test": {
         "files": ["test/architecture/ledger-writer-patch.test.ts"],
-        "namePattern": "^FX-1: the 0143 writer is the 0103 writer plus marked FX-1 hunks only$"
+        "namePattern": "^FX-1: the 0185 writer is the 0155 writer plus marked FX-1 hunks only$"
       },
       "kills": [
         {
           "file": "test/architecture/ledger-writer-patch.test.ts",
-          "name": "FX-1: the 0143 writer is the 0103 writer plus marked FX-1 hunks only",
-          "expected": "the 0143 writer carries an unmarked change to the 0103 body"
+          "name": "FX-1: the 0185 writer is the 0155 writer plus marked FX-1 hunks only",
+          "expected": "the 0185 writer carries an unmarked change to the 0155 body"
         }
       ]
     },
