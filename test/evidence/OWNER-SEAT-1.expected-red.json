@@ -58,8 +58,8 @@
       "name": "owner-seat-trigger-resync",
       "claim": "The seat follows each newly verified design (the trigger on SWAPPED_VERIFIED receipts is the only re-sync). An \"it works\" control: without it the owner holds less, not more.",
       "file": "db/migrations/0184_staff_owner_seat.sql",
-      "original": "  PERFORM north_star_internal.staff_owner_seat_sync(NEW.tenant_id,NEW.environment_id);\n  RETURN NULL; END $$;",
-      "replacement": "  RETURN NULL; END $$;",
+      "original": "  PERFORM north_star_internal.staff_owner_seat_sync(NEW.tenant_id,NEW.environment_id);\n  RETURN NULL;",
+      "replacement": "  RETURN NULL;",
       "test": {
         "files": ["test/postgres/staff-owner-seat-journey.test.ts"]
       },
@@ -111,8 +111,8 @@
       "name": "reviewer-design-review-only",
       "claim": "Owner ruling 2026-12-18 (4): a named reviewer may decide a design but never a platform release or a workflow retry (wider grant); without the bar the reviewer flag passes both.",
       "file": "db/migrations/0184_staff_owner_seat.sql",
-      "original": "  RETURN NOT north_star_internal.staff_design_review_only(t,p); END $$;",
-      "replacement": "  RETURN true; END $$;",
+      "original": "  RETURN NOT north_star_internal.staff_design_review_only(t,p);",
+      "replacement": "  RETURN true;",
       "test": {
         "files": ["test/postgres/staff-owner-seat-journey.test.ts"]
       },
