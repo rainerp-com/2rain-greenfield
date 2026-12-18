@@ -1,31 +1,41 @@
-# INVENTORY-FOR-CUSTOM-APPS-1 — Owner-built receipts take any unit; line stock can charge its record at cost from either drafter
+# INVENTORY-FOR-CUSTOM-APPS-1 — Owner-built receipts and shipments take any unit; line stock can charge its record at cost from either drafter
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Branch `packet/INVENTORY-FOR-CUSTOM-APPS-1` from `claude/batch-240` at `3071170a5`. No migration, permission, grant, reservation or stock-account change.
+Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
+Branch `packet/INVENTORY-FOR-CUSTOM-APPS-1` from `claude/batch-240` at `3071170a5`. No migration, permission, grant, reservation or stock-account change. Record-claim head `06cbae457` is the final code head; only this record's docs commit follows it.
+CI tier: pending full
 
 ## Today, missing, slice (≤20 lines)
-- **Exists.** Exact unit conversion on any v6 record write (`quantityEntries`, `quantity-mutation.ts`, `exact-unit-quantity.ts`): it refuses rather than rounds. The stock engine refuses a line whose unit is not the item's base unit (`inventory-posting-service.ts` `INVENTORY_ITEM_UNIT_MISMATCH`). Owner-built receipts come from `declareLifecycle.receiveStock` (`apply/lifecycle-receive.ts`), and line stock from `declareLineStock`.
-- **Missing.** Customize had no way to declare a conversion, and nothing in `packages/customization` named `quantityEntries`. The declaration check refused any `documentPosting` that named a measured field ("until an entered-price basis is declared"), so a measured line could never feed stock. Line stock could be charged at cost only through apply or a linked document; the shared `declareLineStock` drafter always emitted `quantityOnly`.
-- **Slice 1, unit conversions.** `receiveStock.enteredUnits {quantity, unit, unitCost?}` on the existing member. Apply creates one shared Unit list and Unit conversion list once (a conversion can name an item: "case of 24 gloves"), adds nine hidden evidence fields and declares the entry. The item owns it, so the server writes the item's base unit. A new optional `price` on the entry converts the price per entered unit to the cost per stock unit, half-even at the stored scale. The result is kept only while stock quantity × cost, rounded to the entered price's scale, still equals entered quantity × price. The stock engine may read only the converted quantity, unit and cost (`stockConsumer` in `quantity-entry.ts`). Reader rung 127 refuses the release on an older runtime. The posting kernel is unchanged.
-- **Slice 2, costing into owner-built jobs.** `declareLineStock` drafter targets list `costings`, adding `withCost` only when stock cost reads exist. The Customize form shows a Cost choice, and the AI guidance names it. Apply already maps `withCost` to moving average charged to the record.
-- **Why not lot/serial.** The engine has no lot or serial tracking to feed. Stock identity is (company, item, location) (`domain/inventory/contracts.ts:6`; ADR-0016 defers lots, serials and bins). The `lot_id` in `0108_custody_events.sql` is custody of a quantity, not inventory. Building it means a new stock key, a migration and kernel changes. That is a one-way design door, so it is listed as a follow-up and not built here.
+- **Exists.** Exact unit conversion on any v6 record write (`quantityEntries`, `quantity-mutation.ts`, `exact-unit-quantity.ts`), refusing rather than rounding. The stock engine refuses a line not in the item's base unit (`INVENTORY_ITEM_UNIT_MISMATCH`). Owner-built receipts come from `declareLifecycle.receiveStock`; owner-built shipments/issues from `declareLineStock` (slips).
+- **Missing (before).** Customize could not declare a conversion; a measured line could never feed stock; line stock was charged at cost only through apply or a linked document.
+- **Slice 1, unit conversions.** `enteredUnits` on `receiveStock` {quantity, unit, unitCost?} and on `declareLineStock` {quantity, unit}. Apply creates one shared Unit and Unit conversion list once (a conversion may name one item), nine hidden evidence fields, and the entry. The server writes the item's base unit, the stock quantity and, on a priced receipt, the cost per stock unit (half-even at its scale, kept only while the line value is unchanged at the finer of the entered price's places and the stock cost's places up to 4). A slip copies the converted host line. The Builder form offers "Lines can be entered in any unit" on receipts and on taking lines; the AI drafter takes the same members. Rung 127 refuses an older runtime. Posting kernel unchanged.
+- **Slice 2, costing into owner-built jobs.** The shared `declareLineStock` drafter offers `withCost` where stock cost reads exist.
+- **Not lot/serial.** Built separately by STOCK-DIMENSIONS-1; not here.
 
 ## Inventory (engine / owner-built through Customize today)
 | Capability | Engine | Customize before → after |
 |---|---|---|
-| Unit conversions | exact write-time conversion; posting needs the base unit | none → receipts in any unit (this packet) |
-| Lot / serial | none (ADR-0016) | none |
-| Backorders, special orders | partial reservations, open remainders (`fulfillment-lifecycle.ts`), no backorder state or sale→purchase link | progress caps, `declareItemFlow` (apply only) |
+| Unit conversions | exact write-time conversion; posting needs base unit | none → receipts and shipments in any unit, form and AI |
+| Lot / serial | none (ADR-0016) | none (STOCK-DIMENSIONS-1) |
+| Backorders, special orders | partial reservations, open remainders; no backorder state | progress caps, `declareItemFlow` (apply only) |
 | Drop shipping | none | none |
-| Costing into jobs | `documentStock` v3 moving average with `costObject`, P&L by cost object | apply and linked documents → also the shared drafter (this packet) |
-| Manufacturing | `structure/v1` explosion; issue, return and receive only; no produce effect or roll-up | structure, line fill, line stock; finished goods only at a typed cost |
-| Replenishment | reorder point and up-to on items; Buying worklist suggests; nothing generates orders | `declareItemFlow` feeds the worklist (apply only) |
+| Costing into jobs | `documentStock` v3 moving average with `costObject` | apply/linked documents → also the shared drafter |
+| Manufacturing | `structure/v1`; issue/return/receive; no produce | structure, line fill, line stock |
+| Replenishment | reorder point; Buying worklist suggests | `declareItemFlow` feeds the worklist (apply only) |
+
+## Review items → what changed (review of 0419e8f)
+- S1 cleared line reread the case price as cost per each / dropped a typed price → `quantity-mutation.ts`: on clear, null the entered price only when the write has none; never fall back to the prior price after a clear. PG cases (both faces); controls `cleared-line-rereads-case-price`, `typed-price-discarded-on-clear`.
+- S2 value check only as fine as the entered price field → `exactUnitCost` compares at max(entered places, min(stock cost places, 4)); 4 = most ISO 4217 minor units, so a non-terminating price per case still converts. Unit cases: 0-place entered price (10 → 3.33 refused), 2-place price with 3-place cost; control `coarse-entered-price-loses-cent`. A declaration-time "entered ≥ stock scale" rule was tried and dropped: the drafted stock cost has 18 places, so it refused every normal receipt.
+- L1 new unit kept the old price → refused (`UNIT_ENTRY_GROUP_INVALID`) unless a new price comes in the same write; approval sentence says so. PG case; control `new-unit-rereads-old-price`.
+- L2 save-time positive/base-unit check skipped → not changed: a rule touching the stock quantity is refused by the quantity entry's own check; the conversion writes the item's base unit and posting refuses zero/negative (loud).
+- L3 `convertedOutput` vs `stockConsumer` → cross-referencing comments in both.
+- L4 `stockConsumer` admitted `issue` → receipts only; taking lines go by slip. Unit case.
+- L5 reused catalogue checked loosely → field kinds, case-insensitive key and create-only code are checked. Unit case.
+- Missing control → `posting-reads-entered-figure` (`every` → `true`), killed by a case naming each entered field in the block's options (binding `roles.quantity` is already refused by its own check, so it could not kill this mutation).
+- Announce: rung 127 collides with UNIVERSAL-CALCULATIONS-1 → renumber at integration. Shared lists → regenerate with `scripts/regen-shared.mjs`. Approval names both lists. Form now offers entered units. `check-records.sh` not run (shallow clone).
 
 ## Follow-up packets (one line each)
-- ENTERED-UNITS-ISSUE: the same `enteredUnits` on `declareLineStock` and staff issue documents (sell by the case, stock in each).
-- ENTERED-UNITS-FORM: the Builder receipt form and staff field preview offer "Enter in any unit", using `receiveAgainstSupplyWithCost`.
-- ENTERED-UNITS-POST-E2E: a signed-in receipt in cases posted through review, checking movement 48 EA and value 48.00.
-- LOT-SERIAL-1 (design first): add a stock identity key for lot and serial, with negative-lot and serial-once guards in the serializer.
+- ENTERED-UNITS-POST-E2E: signed-in receipt in cases and a slip take of a shipment in cases, checking movement 48 EA and value 48.00.
+- ENTERED-UNITS-PLANS: entered units on planned (supply/demand) lines; their flow sums need a per-unit dimension.
 - BACKORDER-1: a backorder state on owner-built sale lines and a special-order link to a purchase line.
 - PRODUCE-1: a `produce` stock effect with finished-goods cost rolled up from consumed issues.
 - REPLENISH-1: a reviewed "Draft purchase" from Buying worklist suggestions.
@@ -33,24 +43,23 @@ Branch `packet/INVENTORY-FOR-CUSTOM-APPS-1` from `claude/batch-240` at `3071170a
 - ITEM-FLOW-DRAFTER: let the AI drafter offer `declareItemFlow`.
 
 ## Controls (test/evidence/INVENTORY-FOR-CUSTOM-APPS-1.expected-red.json, all run red)
-- `entered-quantity-posts-unconverted`: storing the entered quantity as stock is refused at release verification (coupled witness).
-- `case-price-posts-as-stock-cost`: a cost not divided by the conversion fails the 24-per-case oracle.
-- `rounded-stock-cost-loses-value`: without the value check, a three-pack at 10.00 stored at two places is accepted as 9.99.
-- `older-runtime-admits-price-basis`: without rung 127 the floor list omits the price reader.
-- "Serial issued twice" and "lot quantity going negative" are not applicable. No lot or serial tracking exists or was built; see follow-up.
-- Re-pointed, not weakened: `BUILDER-RECEIVE-1#builder-inflow-unit` now names the reshaped `requireBaseQuantity` call, and it still kills.
+- `entered-quantity-posts-unconverted`, `case-price-posts-as-stock-cost`, `rounded-stock-cost-loses-value`, `older-runtime-admits-price-basis` (first round).
+- `cleared-line-rereads-case-price`, `typed-price-discarded-on-clear`, `new-unit-rereads-old-price`, `coarse-entered-price-loses-cent`, `posting-reads-entered-figure` (this round).
+- `BUILDER-RECEIVE-1#builder-inflow-unit` still kills.
 
 ## Gates (lane)
-Typecheck clean. ESLint and Prettier are clean on touched files, and `regen-shared --check` is current. Unit tests: `entered-units` 6/6, `customization` 78/78, and the focused set (line stock, forms, rungs, line fill/totals, screen, AI drafts, item flow, posting requirements) 197/198. The one failure is a shallow-clone `git show`, which passes after fetching history (`line-totals` 37/37). PostgreSQL: `entered-units-receipt` 1/1; `measured-entry` + `measured-template-lines` 3/3. `check-records.sh` needs full history (not run in the shallow lane clone).
+Typecheck clean (`NODE_OPTIONS=--max-old-space-size=5120`). ESLint and Prettier clean on every touched file; `regen-shared --check` current. Unit: 497/497 across `entered-units` (11), `customization`, `line-stock-customize`, `customize-forms`, `item-flow-customize`, `published-posting-requirements`, `inventory-definition`, `structure`, `customization-upgrade`, `rental-customize-discovery`, `customer-credit-refund`, `progress-chain`, `line-totals` and `apps/web/test/surface-runtime-contract`. PostgreSQL: `entered-units-receipt` 2/2, `measured-entry` + `measured-template-lines` 3/3, `staff-field-preview` 5/5. Expected-red: 10/10 reproduced and restored (this packet's 9 plus `BUILDER-RECEIVE-1#builder-inflow-unit`). Not verified: a signed-in browser run of the new checkbox end to end, and a posted slip of a shipment in cases (the host line's 48 EA is checked; the slip copy is existing behaviour).
 
 ## Test it yourself
-1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/entered-units-receipt.test.ts`. A receipt line entered as 2 CS at 24 stores 48 EA at 1 each. Half a case, an unknown unit and a typed stock cost are refused. Repricing to 36 gives 1.5 each.
-2. `node --import tsx --test test/unit/entered-units.test.ts`. The approval reads: "Each Entries line is entered as “Entered quantity” in “Entered unit” at “Entered unit cost” per that unit…"
-3. In plain words: in Customize, make a priced receipt and choose entered units. Add Units EA and CS and a Unit conversion (CS → EA, 24 stock per 1 entered, item Gloves). Enter 2 CS at 24.00, and the line shows 48 EA at 1.00.
+1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/entered-units-receipt.test.ts`: 2 CS at 24 stores 48 EA at 1; clearing to 48 EA stores no cost; a new unit without a price is refused; a shipment line of 2 CS stores 48 EA.
+2. `node --import tsx --test test/unit/entered-units.test.ts`: the approval names both lists and the price rule.
+3. In Builder: preview a record with an Item link and a decimal quantity, choose "Take from stock" or a receive option, tick "Lines can be entered in any unit", preview again, save. Add Units EA and CS and a Unit conversion (CS → EA, 24 per 1, item Gloves); a line of 2 CS shows 48 EA.
 
 ## Decisions (one line each)
-- Widened `receiveStock` rather than adding a kind. The AI drafter takes `declareLifecycle` members as they are, so parity is automatic.
-- Stock unit and stock cost become optional fields only the conversion writes. Compiler role and column checks accept exactly those outputs (`convertedOutput`, `document-posting-admission.ts`), and the stock read already refuses an empty one.
-- A quantity saved without a price stores no cost (the receipt cannot post until priced). The release verifier's own measured scenario writes no price, so refusing it would block every release.
-- Unit codes are capped at 32 characters, the item base-unit length.
-- `document-posting-admission.ts` and `document-posting.ts` are touched minimally (posting admission). No stock-account designation or reservation file was touched.
+- Widened `receiveStock` and `declareLineStock` rather than adding a kind; the AI drafter takes both members as they are.
+- Shipments use the existing slip path: the host line stores the converted figures, so no issue binding reads a measured line.
+- A quantity saved without a price stores no cost (posting refuses until priced).
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"INVENTORY-FOR-CUSTOM-APPS-1","base":"3071170a5acda7a1bd0b53bcec4081c6be1a32cc","head":"06cbae457f8c05261121181cc4799a698b2fb979","changedPaths":["apps/web/src/app-server.ts","apps/web/src/component-registry.ts","apps/web/src/customize-screen.ts","apps/web/src/surface-runtime.ts","apps/web/test/surface-runtime-contract.test.ts","package.json","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/document-posting.ts","packages/canonical-model/src/quantity-entry-schema.ts","packages/canonical-model/src/quantity-entry.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/document-posting-admission.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/apply/entered-units.ts","packages/customization/src/apply/lifecycle-receive.ts","packages/customization/src/apply/line-stock.ts","packages/customization/src/line-stock-draft.ts","packages/customization/src/line-stock.ts","packages/customization/src/linked-document-draft.ts","packages/customization/src/patch.ts","packages/customization/src/render.ts","packages/postgres-provider/src/exact-unit-quantity.ts","packages/postgres-provider/src/quantity-mutation.ts","packages/postgres-provider/src/staff-field-preview.ts","test/architecture/repository-hygiene.test.ts","test/evidence/BUILDER-RECEIVE-1.expected-red.json","test/evidence/INVENTORY-FOR-CUSTOM-APPS-1.expected-red.json","test/helpers/entered-units-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/entered-units-receipt.test.ts","test/unit/entered-units.test.ts"],"symbols":[{"path":"packages/customization/src/apply/entered-units.ts","name":"declareEnteredUnits"},{"path":"packages/postgres-provider/src/exact-unit-quantity.ts","name":"exactUnitCost"},{"path":"packages/postgres-provider/src/quantity-mutation.ts","name":"prepareQuantities"},{"path":"packages/canonical-model/src/quantity-entry.ts","name":"stockConsumer"},{"path":"packages/canonical-model/src/document-posting.ts","name":"convertedOutput"}]}
+```
