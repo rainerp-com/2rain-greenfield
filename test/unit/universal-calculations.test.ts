@@ -31,6 +31,12 @@ import {
   renderReleaseDiff,
   type DerivedValueTerm,
 } from '../../packages/customization/src/index.js';
+import type { LiteralValidationTarget } from '../../packages/customization/src/validation-draft.js';
+import {
+  formulaForm,
+  formulaSelector,
+  formulaSubmission,
+} from '../../apps/web/src/customize-formula.js';
 import type { Authored } from '../helpers/line-totals-fixture.js';
 import {
   applyCalculations,
@@ -402,4 +408,79 @@ test('the release review names each calculation in words', () => {
   );
   void field;
   void formulaMembers;
+});
+
+// ------------------------------------------------------------ the screen
+
+test('the Customize formula editor checks with samples, then drafts one addDerivedValue member', () => {
+  const target = {
+    entityId: CONTRACT,
+    label: 'Contract',
+    operationIds: [],
+    fields: [
+      {
+        fieldId: h('hours'),
+        label: 'Hours',
+        valueType: {
+          kind: 'decimal',
+          precision: 18,
+          scale: 2,
+          currency: null,
+          unit: null,
+        },
+      },
+      {
+        fieldId: h('overtime_hours'),
+        label: 'Overtime hours',
+        valueType: {
+          kind: 'decimal',
+          precision: 18,
+          scale: 2,
+          currency: null,
+          unit: null,
+        },
+      },
+      { fieldId: h('name'), label: 'Name', valueType: { kind: 'text' } },
+    ],
+  } as const satisfies LiteralValidationTarget;
+  assert.match(formulaSelector([target]), /name="formula"/u);
+  const form = formulaForm(target);
+  assert.match(form, /<code>\[Hours\]<\/code>/u);
+  assert.doesNotMatch(
+    form,
+    /\[Name\]/u,
+    'a text field is not offered to a formula',
+  );
+  const input = {
+    entity: CONTRACT,
+    fieldId: h('overtime_hours'),
+    formula: 'max([Hours] - 8, 0)',
+    [`sample:${h('hours')}`]: '10.5',
+  };
+  const checked = formulaSubmission(target, { ...input, step: 'check' });
+  assert.equal(checked.status, 'form');
+  assert.match(
+    (checked as { html: string }).html,
+    /data-formula-sample="2\.5"/u,
+  );
+  const wrong = formulaSubmission(target, {
+    ...input,
+    formula: '[Hourz]',
+    step: 'draft',
+  });
+  assert.equal(wrong.status, 'form');
+  assert.match(
+    (wrong as { html: string }).html,
+    /There is no field named “Hourz”/u,
+  );
+  const drafted = formulaSubmission(target, { ...input, step: 'draft' });
+  assert.equal(drafted.status, 'draft');
+  assert.deepEqual(
+    (drafted as { member: unknown }).member,
+    formulaMember([CONTRACT, 'Overtime hours', 'max([Hours] - 8, 0)']),
+  );
+  assert.match(
+    (drafted as { preview: string }).preview,
+    /Overtime hours = max\(\[Hours\] - 8, 0\)/u,
+  );
 });
