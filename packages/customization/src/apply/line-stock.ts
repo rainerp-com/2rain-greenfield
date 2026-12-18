@@ -28,6 +28,7 @@ import {
   recordComposition,
   statePrecondition,
 } from './editor.js';
+import { declareEnteredUnits } from './entered-units.js';
 import { declareLifecycle } from './lifecycle.js';
 import { addLineTable } from './line-table.js';
 import { addLink } from './link.js';
@@ -263,6 +264,22 @@ export function declareLineStock(
     return refusal('CUSTOMIZE_DUPLICATE_LABEL', `${collision} already exists.`);
 
   const work = structuredClone(authored);
+  // INVENTORY-FOR-CUSTOM-APPS-1: a line entered in any unit stores the stock
+  // quantity in the item's own base unit, which is all a slip copies.
+  if (patch.enteredUnits) {
+    if (patch.unit === undefined)
+      return invalid(
+        'Choose an optional unit field on these lines for the stock unit the conversion writes.',
+      );
+    const entered = declareEnteredUnits(
+      work,
+      namespace,
+      lineEntityId,
+      { item: patch.item, quantity: patch.quantity, unit: patch.unit },
+      patch.enteredUnits,
+    );
+    if (entered) return entered;
+  }
   const outcome = mint(work, patch, ids, {
     lineEntityId,
     noun,

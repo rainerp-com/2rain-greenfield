@@ -214,6 +214,7 @@ export function staffFieldPreview(
         readonly progressRateLabel?: string;
         readonly progressBaseUnit?: true;
         readonly stockLimitLabel?: string;
+        readonly enteredUnits?: true;
         readonly invoice?: {
           readonly label: string;
           readonly amountLabel: string;
@@ -521,6 +522,9 @@ export function staffFieldPreview(
                         ...(target.document.progressBaseUnit !== undefined && {
                           progressBaseUnit: target.document.progressBaseUnit,
                         }),
+                        ...(target.document.enteredUnits !== undefined && {
+                          enteredUnits: target.document.enteredUnits,
+                        }),
                         ...(target.document.progressRateLabel !== undefined && {
                           progressRateLabel: target.document.progressRateLabel,
                         }),
@@ -602,6 +606,9 @@ export function staffFieldPreview(
         }),
         ...(target.document?.progressBaseUnit && {
           progressBaseUnitAvailable: true as const,
+        }),
+        ...(target.document?.enteredUnits && {
+          enteredUnitsAvailable: true as const,
         }),
         ...(target.document?.progressRateLabel && {
           progressRateAvailable: true as const,

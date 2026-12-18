@@ -304,7 +304,7 @@ export const DRAFTER_KINDS = {
   declareLineStock: {
     input: LineStockDraft,
     guidance:
-      'Let the lines of a listed record type take parts from stock: lineTable (its listed lines ID), item (the listed Item link on those lines), quantity (a listed number field on the lines, how many are used), optional unit (a listed text or choice field), and location (a listed Location link, on the line or on the record, for where stock comes from). noun is what the lines hold in the business’s own word (default the lines table’s label). A person presses Take on the record and confirms every slip; quantity only, no cost. One per lines table.',
+      'Let the lines of a listed record type take parts from stock: lineTable (its listed lines ID), item (the listed Item link on those lines), quantity (a listed number field on the lines, how many are used), optional unit (a listed text or choice field), and location (a listed Location link, on the line or on the record, for where stock comes from). noun is what the lines hold in the business’s own word (default the lines table’s label). A person presses Take on the record and confirms every slip. costing is quantityOnly (the default) or withCost when the target lists it: withCost charges each slip to the record at moving average cost. One per lines table.',
   },
   addLinkedStep: {
     input: LinkedStepDraft,
@@ -345,7 +345,7 @@ export const DRAFTER_KINDS = {
   declareLifecycle: {
     input: member('declareLifecycle'),
     guidance:
-      'Named states and actions on a tenant record type, or on its lines (entity = the chosen line table ID from addLineTable) when each line moves on its own; a line moves while its header is in a state with an action. Only when asked to count linked lines, set progress on the header. Select its lines’ required sourceLink to another line table, their decimal quantity and text unit fields, and apply and undo action labels from and back to the initial state. A stored cap names the source lines’ decimal quantity and text unit. A net cap names the earlier consuming record type in from, optionally subtracting another in minus. To give quantity back use reduce with the consuming record type in of. All must use the same source lines. Roles: success, attention, blocked, inProgress. from, to and initial are state labels.',
+      'Named states and actions on a tenant record type, or on its lines (entity = the chosen line table ID from addLineTable) when each line moves on its own; a line moves while its header is in a state with an action. Only when asked to count linked lines, set progress on the header. Select its lines’ required sourceLink to another line table, their decimal quantity and text unit fields, and apply and undo action labels from and back to the initial state. A stored cap names the source lines’ decimal quantity and text unit. A net cap names the earlier consuming record type in from, optionally subtracting another in minus. To give quantity back use reduce with the consuming record type in of. All must use the same source lines. Roles: success, attention, blocked, inProgress. from, to and initial are state labels. On a receipt with receiveStock, enteredUnits lets each line be entered in any unit: name the optional line fields the clerk fills (quantity, unit and, on a priced receipt, unitCost per that unit); receiveStock.unit and unitCost must then be optional fields, because only the conversion writes the stock unit and the cost per stock unit.',
   },
   extendLifecycle: {
     input: member('extendLifecycle'),
