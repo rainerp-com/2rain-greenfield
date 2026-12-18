@@ -214,7 +214,7 @@
         {
           "file": "test/postgres/staff-published-assignment.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
-          "expected": "a narrowing gave its holder an added permission"
+          "expected": "a narrowing gave its holder the new version with its additions"
         }
       ]
     },

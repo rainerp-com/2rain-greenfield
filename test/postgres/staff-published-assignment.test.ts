@@ -2292,7 +2292,7 @@ test('a signed-in owner composes a two-permission role, another person approves 
           assert.notEqual(
             narrowedTo,
             narrower.version,
-            'a narrowing gave its holder an added permission',
+            'a narrowing gave its holder the new version with its additions',
           );
           // A pure narrowing of a holding lands exactly on the catalog version.
           assert.deepEqual(
