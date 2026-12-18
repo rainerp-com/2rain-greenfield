@@ -154,9 +154,11 @@ export function walkClosedAxes(
     discriminant: string | null,
   ): readonly ClosedValue[] {
     if (discriminant === null) return [UNDISCRIMINATED_TERM];
-    return closedValuesOfProperty(checker, member, discriminant) ?? [
-      UNDISCRIMINATED_TERM,
-    ];
+    return (
+      closedValuesOfProperty(checker, member, discriminant) ?? [
+        UNDISCRIMINATED_TERM,
+      ]
+    );
   }
 
   function walk(
@@ -319,9 +321,7 @@ function closedValuesOfProperty(
   const declaration = property.valueDeclaration ?? property.declarations?.at(0);
   if (!declaration) return undefined;
   const propertyType = checker.getTypeOfSymbolAtLocation(property, declaration);
-  const members = propertyType.isUnion()
-    ? propertyType.types
-    : [propertyType];
+  const members = propertyType.isUnion() ? propertyType.types : [propertyType];
   const values: ClosedValue[] = [];
   for (const member of members) {
     const finite = finiteValue(member);
@@ -399,7 +399,9 @@ export function recursionAwareReader(
     );
   }
 
-  const ordered = [...targets].sort((left, right) => left.length - right.length);
+  const ordered = [...targets].sort(
+    (left, right) => left.length - right.length,
+  );
   for (;;) {
     let grew = false;
     const grow = (target: string, nodes: readonly unknown[]): void => {

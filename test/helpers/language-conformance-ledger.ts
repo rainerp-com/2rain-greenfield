@@ -40,8 +40,9 @@ export interface LanguageCoverageLedger {
   /**
    * COVERAGE-RECURSION-1: where each recursive definition re-enters
    * (language-coverage-walk.ts). Part of the digest; observation follows it.
+   * Always present on a derived ledger; a hand-built ledger may omit it.
    */
-  readonly recursion: readonly LanguageCoverageRecursivePosition[];
+  readonly recursion?: readonly LanguageCoverageRecursivePosition[];
   readonly roots: Readonly<{
     authoredLanguage: Readonly<{
       exportName: 'VersionedAuthoredApplicationPackage';
@@ -198,8 +199,11 @@ export function languageCoverageRootTypes(repositoryRoot = resolve('.')): {
 
 export function deriveLanguageCoverageLedger(
   repositoryRoot = resolve('.'),
+  types: ReturnType<
+    typeof languageCoverageRootTypes
+  > = languageCoverageRootTypes(repositoryRoot),
 ): LanguageCoverageLedger {
-  const { checker, roots } = languageCoverageRootTypes(repositoryRoot);
+  const { checker, roots } = types;
   const authored = walkClosedAxes(
     checker,
     roots.authoredLanguage,
@@ -270,7 +274,7 @@ export function observeLanguageCoverage(
   }
   const readers = new Map(
     (['authoredLanguage', 'loweredStorage'] as const).map((specification) => {
-      const positions = ledger.recursion.filter(
+      const positions = (ledger.recursion ?? []).filter(
         (position) => position.specification === specification,
       );
       const roots =
@@ -287,7 +291,7 @@ export function observeLanguageCoverage(
     }),
   );
   const positionAxes = new Set(
-    ledger.recursion.map((position) => position.axis),
+    (ledger.recursion ?? []).map((position) => position.axis),
   );
   const observed = new Set<string>();
   for (const obligation of ledger.obligations) {
@@ -1067,10 +1071,6 @@ function compareAxis(
     compareCodePoints(left.specification, right.specification) ||
     compareCodePoints(left.axis, right.axis)
   );
-}
-
-function compareValue(left: ClosedValue, right: ClosedValue): number {
-  return compareCodePoints(stableStringify(left), stableStringify(right));
 }
 
 export function compareCodePoints(left: string, right: string): number {

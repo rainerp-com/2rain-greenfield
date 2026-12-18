@@ -129,6 +129,7 @@ const suiteDefinitions = [
       'test/unit/item-flow-customize.test.ts',
       'test/unit/language-conformance-ledger.test.ts',
       'test/unit/language-coverage-credit.test.ts',
+      'test/unit/language-coverage-recursion.test.ts',
       'test/unit/learn-guide.test.ts',
       'test/unit/learn-tour.test.ts',
       'test/unit/ledger-dimensions.test.ts',

@@ -229,6 +229,7 @@ export const reachabilityProducers = [
     'test/unit/new-change-kind.test.ts',
     'test/unit/universal-calculations.test.ts',
     'test/unit/entered-units.test.ts',
+    'test/unit/language-coverage-recursion.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
