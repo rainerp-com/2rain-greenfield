@@ -1,7 +1,7 @@
 # OWNER-ACTIVATION-1 — An approved design goes live without a publishing-service call
 
 Status: Built (merged at 3a68f1910); integrated batch-242 verification in progress.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50251011024
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50264877820
 Base: `357561176` on `claude/batch-239`. Branch `packet/OWNER-ACTIVATION-1`. No migration, no grant, no Critical file edited.
 
 ## Choice (written before building; revised after review)

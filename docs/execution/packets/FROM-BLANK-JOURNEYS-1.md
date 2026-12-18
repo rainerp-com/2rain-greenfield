@@ -1,7 +1,7 @@
 # FROM-BLANK-JOURNEYS-1 — Scoreboard: a purchase and a sale from a blank company, with each remaining operator or service step named
 
 Status: Built (merged at da6663bdc); integrated batch-242 verification in progress.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50251011024
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50264877820
 Tier: test and helper files only. No production code, no migration, no grant added or widened. Shard wiring for 113 and 114 (111 and 112 in the lane; renumbered at the batch-242 merge, where batch-241 already held 111 and 112) in `.github/workflows/ci.yml`, `package.json` and `scripts/run-matrix.sh` follows how shard 110 was added. The `.github` change needs the orchestrator's Critical read before it is queued (AGENTS §5).
 
 ## Claims

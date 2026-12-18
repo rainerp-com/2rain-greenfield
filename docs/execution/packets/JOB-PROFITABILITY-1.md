@@ -1,7 +1,7 @@
 # JOB-PROFITABILITY-1 — A record's own page shows its revenue, cost by account group, margin and postings
 
 Status: Built (merged at ed2d866c7); integrated batch-242 verification in progress.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50251011024
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50264877820
 Branch `packet/JOB-PROFITABILITY-1` from `claude/batch-240` at `3071170a5`. Critical paths: one new migration (`db/migrations/0184_ledger_record_profitability.sql`, next free number; read-only function body, no table, grant or permission change).
 Merge: only after owner approves the rulings below
 

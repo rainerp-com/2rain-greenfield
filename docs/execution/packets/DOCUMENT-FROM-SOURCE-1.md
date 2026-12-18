@@ -1,7 +1,7 @@
 # DOCUMENT-FROM-SOURCE-1 — an owner-built record creates a draft purchase or sales order, optionally for only its short lines
 
 Status: Merged at 186fbe4dd (LEAD packet); integrated batch-242 verification in progress.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50251011024
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50264877820
 Lane 2026-12-18, `packet/DOCUMENT-FROM-SOURCE-1` from `3071170a5`. Critical paths: none. No migration, no new grant or permission. Stops: none.
 
 **Today (file evidence).** X5-DOCGEN "Raise" (`packages/customization/src/document-generation.ts`, executor `packages/postgres-provider/src/docgen-capability-executor.ts`) already lets a button on an owner-built record create another record through that record's own create operation, with header and line copies, a once-store (`platform.docgen_raised_records`) and the target's create grants checked at the press. X5-DOCGEN-3b admitted the built-in purchase order (`generationTarget` on `purchase_order_create`). **Missing:** the sales order was not admitted; every live line was copied (no "only what is short"); and the shared catalog the Customize form and the AI drafter use (`document-generation-draft.ts`) listed only record types the owner built, so neither could draft a purchase or sales order button.
