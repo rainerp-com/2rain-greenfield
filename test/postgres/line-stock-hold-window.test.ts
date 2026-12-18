@@ -109,6 +109,9 @@ const kitOrder = {
         { label: 'Close', from: 'Confirmed', to: 'Closed' },
         { label: 'Back to draft', from: 'Confirmed', to: 'Draft' },
         { label: 'Cancel', from: 'Draft', to: 'Cancelled' },
+        // APPROVAL-COMPOSES-1 ruling (a): out of a release state back into
+        // a holding step, so it holds again.
+        { label: 'Reopen', from: 'Cancelled', to: 'Confirmed' },
       ],
     },
   ],
@@ -386,6 +389,87 @@ test(
           );
 
           await t.test(
+            'a release move racing a partial slip posting leaves no hold behind',
+            async () => {
+              const item = await w.stockItem('HOLD-R', '10');
+              const order = await kit('KIT-R', item, '5', '2');
+              w.succeeded(await kitMove(order.recordId, 'confirm', 1));
+              w.succeeded(
+                await w.world.invoke(KIT_TAKE, { recordId: order.recordId }),
+              );
+              const [slip] = await kitSlips(order.recordId);
+              const reviewed = await w.review(slip!.id, KIT_ISSUE);
+              // The posting reads freely but waits to write its movements,
+              // after it planned the relief (holds and record locked); the
+              // Close (it ends the record, so it releases) starts while it
+              // waits. Then the posting commits first.
+              const blocker = await pool.connect();
+              let posting: Promise<unknown> | undefined;
+              let closing: Promise<string> | undefined;
+              try {
+                await blocker.query('BEGIN');
+                await blocker.query(
+                  `LOCK TABLE ${w.table(POSTED)} IN SHARE MODE`,
+                );
+                const waiting = async (n: number) => {
+                  for (let i = 0; ; i += 1) {
+                    const found = await pool.query<{ n: number }>(
+                      `SELECT count(*)::int AS n FROM pg_stat_activity
+                        WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+                    );
+                    if (found.rows[0]!.n >= n) return;
+                    if (i > 400) throw new Error('the sessions never queued');
+                    await sleep(25);
+                  }
+                };
+                posting = w.post(reviewed, KIT_ISSUE);
+                await waiting(1);
+                closing = rejected(kitMove(order.recordId, 'close', 2));
+                await waiting(2);
+                await blocker.query('COMMIT');
+              } catch (error) {
+                await blocker.query('ROLLBACK').catch(() => undefined);
+                throw error;
+              } finally {
+                blocker.release();
+              }
+              w.succeeded((await posting) as never);
+              assert.match(await closing, /^succeeded/u);
+              assert.equal(await w.onHand(item), 8);
+              // The Close saw the 3 the posting held again, and released it.
+              assert.deepEqual(await live(order.recordId), []);
+              const rows = await holds(order.recordId);
+              assert.deepEqual(
+                rows.map((h) => [h.state, h.quantity, h.remaining]),
+                [
+                  [option('released'), '5', '0'],
+                  [option('released'), '3', '0'],
+                ],
+              );
+            },
+          );
+
+          await t.test(
+            'ruling (a): a Reopen out of Cancelled holds again, and says plainly when the stock is short',
+            async () => {
+              const item = await w.stockItem('HOLD-O', '4');
+              const order = await kit('KIT-O', item, '3');
+              w.succeeded(await kitMove(order.recordId, 'cancel', 1));
+              assert.deepEqual(await live(order.recordId), []);
+              const other = await kit('KIT-O2', item, '3');
+              w.succeeded(await kitMove(other.recordId, 'confirm', 1));
+              assert.equal(
+                await rejected(kitMove(order.recordId, 'reopen', 2)),
+                'LINE_STOCK_HOLD_REFUSED: Only 1 of HOLD-O is free at this location; line 1 needs 3. Nothing was held. This move holds the stock again, so it waits until that much is free.',
+              );
+              assert.deepEqual(await live(order.recordId), []);
+              w.succeeded(await kitMove(other.recordId, 'back_to_draft', 2));
+              w.succeeded(await kitMove(order.recordId, 'reopen', 2));
+              assert.deepEqual(await live(order.recordId), ['3']);
+            },
+          );
+
+          await t.test(
             'two records holding the last units at once: exactly one holds',
             async () => {
               for (const round of [1, 2, 3]) {
@@ -620,7 +704,8 @@ test(
                 (r) => r.operationId === `${NS}:operation.location_create`,
               )[1]!.recordId;
               assert.notEqual(elsewhere, w.van);
-              assert.doesNotMatch(
+              // The real refusal: the generic update has no such field.
+              assert.equal(
                 await rejected(
                   w.world.invoke('custom_repair_order_update', {
                     recordId: job.recordId,
@@ -628,7 +713,7 @@ test(
                     patch: { [rel('repair_order_take_from')]: elsewhere },
                   }),
                 ),
-                /^succeeded/u,
+                'MODULE_FIELD_UNSUPPORTED: operation input contains a field outside its writable set',
               );
               assert.deepEqual(await live(job.recordId), ['2']);
               const place = await pool.query<{ place: string }>(

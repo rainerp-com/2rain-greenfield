@@ -607,6 +607,12 @@ export async function releaseLineStockHoldsOf(
   company: string,
   hostId: string,
   reason: string,
+  /**
+   * Write each release's transition row. Only a governed write can (the
+   * occurrence is sealed by its trust outbox row); the one caller outside
+   * one is a declined approval (`releaseLineStockHoldsOnDecline`).
+   */
+  named = true,
 ): Promise<number> {
   const cols = holdColumns(target);
   if (!cols) return 0;
@@ -633,7 +639,7 @@ export async function releaseLineStockHoldsOf(
     ],
   );
   for (const row of released.rows) {
-    await nameRelease(client, cols, row.company, row.id);
+    if (named) await nameRelease(client, cols, row.company, row.id);
     await writeReservationCoverage(
       client,
       cols.binding,
@@ -964,7 +970,7 @@ function stateFieldOf(
 
 /**
  * Whether the record is in a state in which it holds (ruling b), read under
- * a lock the caller already has or takes here (`lock`).
+ * the record's row lock the caller holds.
  */
 export async function lineStockRecordHolds(
   client: PoolClient,
@@ -1206,6 +1212,7 @@ async function applyPutBackHold(
  * the record placed before it (a Submit-time hold), in the decision's own
  * transaction, unless the record is at a step where Take can still use it.
  * The caller holds the record's row lock. Returns how many were released.
+ * The release writes no transition row (see below).
  */
 export async function releaseLineStockHoldsOnDecline(
   client: PoolClient,
@@ -1238,6 +1245,10 @@ export async function releaseLineStockHoldsOnDecline(
       company,
       hostId,
       'Released when the approval was declined',
+      // A decision is not a governed write: it has no trust outbox row to
+      // seal a transition occurrence, so this release names none (listed in
+      // the record). The reason and the decision row say what happened.
+      false,
     );
   }
   return released;
