@@ -564,6 +564,30 @@ export function renderReleaseDiff(input: {
       definition.fields.find((field) => field.fieldId === fieldId)?.label ??
         fieldId,
     );
+  // INVENTORY-FOR-CUSTOM-APPS-1: an entered unit and its stock conversion.
+  type Entered = {
+    entityId: string;
+    fieldId: string;
+    enteredFieldId: string;
+    enteredCodeId: string;
+    baseCodeId: string;
+    unit: { entityId: string };
+    conversion: { entityId: string };
+    price?: { enteredFieldId: string; fieldId: string };
+  };
+  const enteredOf = (definition: DiffDefinition) =>
+    ((definition as { quantityEntries?: readonly Entered[] }).quantityEntries ??
+      []) as readonly Entered[];
+  for (const e of enteredOf(to)) {
+    if (
+      enteredOf(from).some((old) => JSON.stringify(old) === JSON.stringify(e))
+    )
+      continue;
+    const label = (id: string) => '“' + fieldLabel(to, id) + '”';
+    lines.push(
+      `Each ${entityLabel(to, e.entityId)} line is entered as ${label(e.enteredFieldId)} in ${label(e.enteredCodeId)}${e.price ? ` at ${label(e.price.enteredFieldId)} per that unit` : ''}. On save the matching ${entityLabel(to, e.conversion.entityId)} writes ${label(e.fieldId)} in ${label(e.baseCodeId)}, the item's own stock unit${e.price ? `, and ${label(e.price.fieldId)} per stock unit` : ''}. A quantity that does not convert exactly${e.price ? ' or a cost that would change the line value' : ''} is refused. Units are kept in the ${entityLabel(to, e.unit.entityId)} list and conversions in the ${entityLabel(to, e.conversion.entityId)} list${e.price ? '; changing the unit needs a new price per that unit' : ''}.`,
+    );
+  }
   // Describe the compiled quantities and dependencies, never the draft.
   // An owner label can itself contain “ plus ” or “ minus ”. Double the
   // delimiters so one name cannot read as several contributing records.
