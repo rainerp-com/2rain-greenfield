@@ -239,6 +239,7 @@ exists (`session.ts:1170`). **Gap G-REPORT (see G):** pinned report measures and
 | query | type | discover | plan | execute | verify |
 |---|---|---|---|---|---|
 | bill_comparison_get | get | yes | n/a | n/a | n/a |
+| bookkeeping_balance_sheet | get | yes | n/a | n/a | n/a |
 | bookkeeping_draft_get | get | yes | n/a | n/a | n/a |
 | bookkeeping_draft_line_get | get | yes | n/a | n/a | n/a |
 | bookkeeping_draft_line_list | list | yes | n/a | n/a | n/a |
@@ -248,6 +249,7 @@ exists (`session.ts:1170`). **Gap G-REPORT (see G):** pinned report measures and
 | bookkeeping_draft_resolve | resolve | yes | n/a | n/a | n/a |
 | bookkeeping_draft_search | search | yes | n/a | n/a | n/a |
 | bookkeeping_gl_detail | get | yes | n/a | n/a | n/a |
+| bookkeeping_income_statement | get | yes | n/a | n/a | n/a |
 | bookkeeping_trial_balance | get | yes | n/a | n/a | n/a |
 | commercial_lines | list | yes | n/a | n/a | n/a |
 | commercial_order_get | get | yes | n/a | n/a | n/a |
