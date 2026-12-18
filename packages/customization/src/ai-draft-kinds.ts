@@ -308,7 +308,7 @@ export const DRAFTER_KINDS = {
   declareLineStock: {
     input: LineStockDraft,
     guidance:
-      'Let the lines of a listed record type take parts from stock: lineTable (its listed lines ID), item (the listed Item link on those lines), quantity (a listed number field on the lines, how many are used), optional unit (a listed text or choice field), and location (a listed Location link, on the line or on the record, for where stock comes from). noun is what the lines hold in the business’s own word (default the lines table’s label). A person presses Take on the record and confirms every slip; quantity only, no cost. One per lines table.',
+      'Let the lines of a listed record type take parts from stock: lineTable (its listed lines ID), item (the listed Item link on those lines), quantity (a listed number field on the lines, how many are used), optional unit (a listed text or choice field), and location (a listed Location link, on the line or on the record, for where stock comes from). noun is what the lines hold in the business’s own word (default the lines table’s label). A person presses Take on the record and confirms every slip; quantity only, no cost. Optional hold: on (listed moves, never one back to the start) holds stock for the open lines, releaseOn (listed moves) releases it. Optional takeIn: listed states of the record in which Take works; the record cannot leave them while a slip waits, and a state reached through an approval takes nothing before the approval. One per lines table.',
   },
   addLinkedStep: {
     input: LinkedStepDraft,

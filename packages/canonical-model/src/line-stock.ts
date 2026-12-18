@@ -32,6 +32,12 @@ export const LINE_STOCK_LIMIT_OPERATION_READER = 120;
  * binding's `hold` and never hold, release or relieve stock for the record.
  */
 export const LINE_STOCK_HOLD_OPERATION_READER = 129;
+/**
+ * APPROVAL-COMPOSES-1: a runtime below this rung would ignore the binding's
+ * `takeIn` and prepare a slip in any state, or let the record leave the
+ * take states while a slip waits.
+ */
+export const LINE_STOCK_TAKE_IN_OPERATION_READER = 130;
 
 /** The capability the Take and Put back draft operations run on (§5.1). */
 export const LINE_STOCK_DRAFT_CAPABILITY: string = route.capabilityId;
@@ -78,6 +84,22 @@ export const LineStockBinding = z.strictObject({
       .strictObject({
         placeMoves: z.array(id).min(1).max(64),
         releaseMoves: z.array(id).max(64),
+      })
+      .optional(),
+    /**
+     * APPROVAL-COMPOSES-1: the Take button prepares a slip only while the
+     * record is in one of `states`; `leaveMoves` is every active move of the
+     * record that ends outside them (reopen moves excepted, which already
+     * refuse), and each refuses while a slip waits. An approval on a move
+     * into a take state is checked by the move itself, so an unapproved
+     * record never takes.
+     */
+    takeIn: z
+      .strictObject({
+        /** The record's lifecycle state field (its machine's derived field). */
+        field: z.string().min(1).max(200),
+        states: z.array(id).min(1).max(12),
+        leaveMoves: z.array(id).max(64),
       })
       .optional(),
   }),
@@ -153,6 +175,43 @@ export function hasLineStockHold(value: unknown): boolean {
       record(lineStock.host) &&
       Object.hasOwn(lineStock.host, 'hold'),
   );
+}
+
+export function hasLineStockTakeIn(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock }) =>
+      record(lineStock) &&
+      record(lineStock.host) &&
+      Object.hasOwn(lineStock.host, 'takeIn'),
+  );
+}
+
+/**
+ * APPROVAL-COMPOSES-1: every active move of `machine`'s record that ends
+ * outside `states`, other than a reopen move, sorted.
+ */
+export function lineStockLeaveMoves(
+  operations: readonly Row[],
+  machine: Row,
+  states: readonly string[],
+  reopenMoves: readonly string[],
+): string[] {
+  return operations
+    .filter((o) => {
+      const e = record(o.effect) ? o.effect : {};
+      if (o.lifecycle === 'retired' || e.kind !== 'transitionStateEffect')
+        return false;
+      const transition = rows(machine, 'transitions').find(
+        (t) => t.transitionId === target(e.transition),
+      );
+      return (
+        transition !== undefined &&
+        !states.includes(String(target(transition.toState))) &&
+        !reopenMoves.includes(String(o.operationId))
+      );
+    })
+    .map((o) => String(o.operationId))
+    .sort();
 }
 
 export function hasLineStockLimit(value: unknown): boolean {
@@ -468,6 +527,31 @@ export function lineStockDeclarationProblem(
         )
       )
         return fail('lineStock.hold');
+    }
+    // APPROVAL-COMPOSES-1: the take states are states of this record's own
+    // lifecycle, and the leave moves are exactly every move out of them.
+    if (b.host.takeIn !== undefined) {
+      const { field, states, leaveMoves } = b.host.takeIn;
+      const known = new Set(
+        rows(machine, 'states').map((st) => String(st.stateId)),
+      );
+      if (
+        !machine ||
+        field !==
+          String(machine.machineId).replace(':', ':derived_state_field.') ||
+        new Set(states).size !== states.length ||
+        states.some((st) => !known.has(st)) ||
+        JSON.stringify([...leaveMoves].sort()) !==
+          JSON.stringify(
+            lineStockLeaveMoves(
+              operations,
+              machine,
+              states,
+              b.host.reopenMoves,
+            ),
+          )
+      )
+        return fail('lineStock.takeIn');
     }
   }
   return null;

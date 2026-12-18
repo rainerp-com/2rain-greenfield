@@ -57,6 +57,12 @@ export interface LineStockTarget {
    * A move back to the start (`toStart`) always releases and cannot hold.
    */
   readonly moves: readonly (LineStockChoice & { readonly toStart: boolean })[];
+  /**
+   * APPROVAL-COMPOSES-1: the record's lifecycle states, for "Take only
+   * while the record is". `approved` names a state entered only through a
+   * move that needs an approval.
+   */
+  readonly states: readonly (LineStockChoice & { readonly approved: boolean })[];
 }
 
 const id = z.string().min(1).max(180).meta({ description: 'ID' });
@@ -78,6 +84,8 @@ export const LineStockDraft = z.strictObject({
       releaseOn: z.array(id).max(64).optional(),
     })
     .optional(),
+  /** Take only while the record is in one of these listed states. */
+  takeIn: z.array(id).min(1).max(12).optional(),
 });
 
 export function lineStockTargets(source: unknown): LineStockTarget[] {
@@ -173,6 +181,18 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
             ]
           : [];
       });
+    const transitions = rows(machine, 'transitions');
+    const states = rows(machine, 'states').map((st) => {
+      const into = transitions.filter(
+        (t) => targetOf(t.toState) === st.stateId,
+      );
+      return {
+        id: String(st.stateId),
+        label: String(st.label ?? st.stateId),
+        approved:
+          into.length > 0 && into.every((t) => t.approval !== undefined),
+      };
+    });
     const target: LineStockTarget = {
       recordType,
       label: label(recordType),
@@ -183,6 +203,7 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
       units,
       locations,
       moves,
+      states,
     };
     // The record-level rules: apply must accept the first choice.
     const trial = lineStockMember(target, {
@@ -229,7 +250,10 @@ function lineStockMember(
         }),
       },
     }),
-    take: { when: 'button' },
+    take: {
+      when: 'button',
+      ...(choice.takeIn !== undefined && { inStates: [...choice.takeIn] }),
+    },
     costing: 'quantityOnly',
   } as DeclareLineStock;
 }
@@ -288,7 +312,26 @@ export function draftLineStock(
         `Choose when the hold is released: ${target.moves.map((c) => c.label).join(', ')}.`,
       );
   }
+  if (
+    choice.takeIn !== undefined &&
+    !choice.takeIn.every((st) => target.states.some((c) => c.id === st))
+  )
+    throw new Error(
+      target.states.length
+        ? `Choose when the button can take stock: ${target.states.map((c) => c.label).join(', ')}.`
+        : `${target.label} has no lifecycle to choose a step from.`,
+    );
   return lineStockMember(target, choice);
+}
+
+/** The sentence for chosen take states (APPROVAL-COMPOSES-1). */
+export function lineStockTakeInSentence(
+  target: LineStockTarget,
+  takeIn: readonly string[],
+): string {
+  const chosen = target.states.filter((st) => takeIn.includes(st.id));
+  const approved = chosen.some((st) => st.approved);
+  return `Take works only while the ${target.label} is ${chosen.map((st) => st.label).join(' or ')}, and the record cannot leave ${chosen.length === 1 ? 'that step' : 'those steps'} while a slip waits.${approved ? ' Reaching it needs an approval, so nothing is taken before the approval.' : ''}`;
 }
 
 /** The sentence the form shows for a target. */

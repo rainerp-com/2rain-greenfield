@@ -104,7 +104,16 @@ export const DeclareLineStockSchema = z.strictObject({
   take: z.discriminatedUnion('when', [
     z.strictObject({ when: z.literal('move'), moves: z.array(id).min(1) }),
     z.strictObject({ when: z.literal('line') }),
-    z.strictObject({ when: z.literal('button') }),
+    z.strictObject({
+      when: z.literal('button'),
+      /**
+       * APPROVAL-COMPOSES-1: the record's lifecycle states in which the
+       * button prepares a slip (state IDs). While a slip waits, no move may
+       * take the record out of them. With an approval on the move into one
+       * of them, an unapproved record cannot take stock.
+       */
+      inStates: z.array(id).min(1).max(12).optional(),
+    }),
   ]),
   /**
    * CUSTOM-RESERVATION-SOURCE-1: hold stock for the open lines. Each business

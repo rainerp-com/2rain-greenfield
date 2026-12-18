@@ -22,6 +22,7 @@ import {
 import {
   draftLineStock,
   lineStockHoldSentence,
+  lineStockTakeInSentence,
   lineStockSentence,
   type LineStockTarget,
 } from '../../../packages/customization/src/line-stock-draft.js';
@@ -779,6 +780,15 @@ export async function renderCustomizeScreen(
                     lineStockHoldSentence(
                       targets.find((t) => t.lines === member.lines)!,
                       member.hold,
+                    ),
+                  )}</p>`
+                : ''
+            }${
+              member.take.when === 'button' && member.take.inStates
+                ? `<p>${escapeHtml(
+                    lineStockTakeInSentence(
+                      targets.find((t) => t.lines === member.lines)!,
+                      member.take.inStates,
                     ),
                   )}</p>`
                 : ''
@@ -4272,7 +4282,7 @@ function lineStockForms(targets: readonly LineStockTarget[]): string {
   return targets
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label><p>Taken when a person presses Take; quantity only.</p>${lineStockHoldChoices(t)}<button>Review lines take stock</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label><p>Taken when a person presses Take; quantity only.</p>${lineStockTakeInChoices(t)}${lineStockHoldChoices(t)}<button>Review lines take stock</button></fieldset></form>`,
     )
     .join('');
 }
@@ -4294,6 +4304,21 @@ function lineStockHoldChoices(t: LineStockTarget): string {
     .join('')}</fieldset>`;
 }
 
+/**
+ * APPROVAL-COMPOSES-1: the steps in which Take works, one box per state.
+ * None ticked: Take works at every step, as before.
+ */
+function lineStockTakeInChoices(t: LineStockTarget): string {
+  if (!t.states.length) return '';
+  const box = (id: string, label: string) =>
+    `<label><input type="checkbox" name="take_in:${escapeHtml(id)}" value="1"> ${escapeHtml(label)}</label>`;
+  return `<fieldset><legend>Take only while the record is (optional)</legend><p>While a slip waits, the record cannot leave these steps. A step reached through an approval takes nothing before the approval.</p>${t.states
+    .map((st) =>
+      box(st.id, st.approved ? `${st.label} (after approval)` : st.label),
+    )
+    .join('')}</fieldset>`;
+}
+
 function lineStockSubmission(form: CustomizeScreenSubmission) {
   const [on, link] = unpair(form.location);
   const noun = String(form.noun ?? '').trim();
@@ -4305,6 +4330,7 @@ function lineStockSubmission(form: CustomizeScreenSubmission) {
       .sort();
   const holdOn = ticked('hold_on');
   const releaseOn = ticked('hold_release');
+  const takeIn = ticked('take_in');
   return {
     kind: 'declareLineStock',
     lineTable: String(form.lines ?? ''),
@@ -4316,6 +4342,7 @@ function lineStockSubmission(form: CustomizeScreenSubmission) {
     ...(holdOn.length && {
       hold: { on: holdOn, ...(releaseOn.length && { releaseOn }) },
     }),
+    ...(takeIn.length && { takeIn }),
   };
 }
 

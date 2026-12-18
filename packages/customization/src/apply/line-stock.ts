@@ -14,6 +14,7 @@
  */
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
+import { lineStockLeaveMoves } from '../../../canonical-model/src/line-stock.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
   deriveLineStockIds,
@@ -92,6 +93,8 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
   movesLater:
     'Moves that wait for stock are coming soon; leave them out for now.',
   catalog: 'The recorded stock IDs do not match this record type.',
+  takeIn: (record: string) =>
+    `Choose states of ${record}'s lifecycle in which the button prepares a slip.`,
   holdLifecycle:
     'Give this record type a lifecycle first; stock is held when the record moves.',
   holdMoves:
@@ -237,6 +240,21 @@ export function declareLineStock(
     if (mover)
       return invalid(LINE_STOCK_SENTENCES.unguardable(recordLabel, mover));
   }
+  // ---- APPROVAL-COMPOSES-1: the take states are the record's own states
+  const takeStates = patch.take.when === 'button' ? patch.take.inStates : [];
+  if (takeStates !== undefined && takeStates.length > 0) {
+    const known = new Set(
+      ((machine?.states as Json[] | undefined) ?? []).map((st) =>
+        String(st.stateId),
+      ),
+    );
+    if (
+      !machine ||
+      new Set(takeStates).size !== takeStates.length ||
+      takeStates.some((st) => !known.has(st))
+    )
+      return invalid(LINE_STOCK_SENTENCES.takeIn(recordLabel));
+  }
   // ---- CUSTOM-RESERVATION-SOURCE-1: the hold moves are the record's own
   if (patch.hold) {
     if (!machine) return invalid(LINE_STOCK_SENTENCES.holdLifecycle);
@@ -292,10 +310,14 @@ export function declareLineStock(
   return null;
 }
 
-/** The first thing other than the record's own generic moves that moves its machine. */
+/**
+ * The first thing other than the record's own generic moves that moves its
+ * machine. APPROVAL-COMPOSES-1: an approval is not one. It gates a generic
+ * move, which the generic writer still performs: the "nothing waiting"
+ * check, the hold and the decision's consumption all run in that move's one
+ * transaction, under the record's row lock.
+ */
 function foreignMover(authored: Readonly<Json>, machine: Json): string | null {
-  const transitions = (machine.transitions as Json[] | undefined) ?? [];
-  if (transitions.some((t) => t.approval !== undefined)) return 'an approval';
   const operations = list(authored, 'operations');
   for (const operation of operations) {
     if (operation.lifecycle === 'retired') continue;
@@ -722,6 +744,7 @@ function mint(
         ...(patch.unit === undefined ? {} : { unit: patch.unit }),
         location: { on: patch.location.on, relation: patch.location.link },
         reopenMoves: reopenMoves(work, patch.recordType),
+        ...takeInBinding(work, patch),
         ...(patch.hold && {
           hold: {
             placeMoves: [...patch.hold.on],
@@ -920,6 +943,27 @@ function recordMoves(work: Readonly<Json>, machine: Json): Map<string, string> {
       moves.set(String(o.operationId), to);
   }
   return moves;
+}
+
+/** APPROVAL-COMPOSES-1: the take states and every move out of them. */
+function takeInBinding(work: Json, patch: DeclareLineStock) {
+  const states = patch.take.when === 'button' ? patch.take.inStates : undefined;
+  if (!states?.length) return {};
+  const machine = list(work, 'stateMachines').find(
+    (m) => targetOf(m.entity) === patch.recordType && m.lifecycle !== 'retired',
+  )!;
+  return {
+    takeIn: {
+      field: String(machine.machineId).replace(':', ':derived_state_field.'),
+      states: [...states],
+      leaveMoves: lineStockLeaveMoves(
+        list(work, 'operations'),
+        machine,
+        states,
+        reopenMoves(work, patch.recordType),
+      ),
+    },
+  };
 }
 
 /** Every active move into the record's initial state (the reopen moves). */

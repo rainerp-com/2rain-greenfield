@@ -240,13 +240,19 @@ async function draftTake(
     binding.host.location.on === 'header'
       ? `, ${storage.relation(host, binding.host.location.relation)}::text AS location`
       : ', NULL::text AS location';
+  // APPROVAL-COMPOSES-1: the record's state, read under the same lock.
+  const takeIn = binding.host.takeIn;
+  const hostState = takeIn
+    ? `, ${storage.column(host, takeIn.field)}::text AS state`
+    : ', NULL::text AS state';
   const held = await client.query<{
     company: string;
     label: string | null;
     location: string | null;
+    state: string | null;
   }>(
     `SELECT ${storage.company(host)}::text AS company,
-            ${storage.column(host, names.hostLabel)}::text AS label${hostLocation}
+            ${storage.column(host, names.hostLabel)}::text AS label${hostLocation}${hostState}
        FROM ${storage.table(host)}
       WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid
         AND ${storage.archived(host)} IS NULL
@@ -256,6 +262,13 @@ async function draftTake(
   // Company and ID are the key: at most one row.
   const record = held.rows[0];
   if (!record) return refuse('Unavailable');
+  // APPROVAL-COMPOSES-1: only in a declared take state. A move into one that
+  // needs an approval ran only with a decision, so an unapproved record
+  // never gets here; while the slip waits, no move takes the record out.
+  if (takeIn && !takeIn.states.includes(String(record.state)))
+    return refuse(
+      `${sentence(noun)} can be taken from stock only at a later step of this record.`,
+    );
 
   // 2. Stale slips and returns: discarded only from Ready (N8).
   const discarded: string[] = [];
