@@ -12,18 +12,20 @@
  * This module is the one statement of the arithmetic. The SQL in the ledger
  * migration computes the same rows; the PostgreSQL test compares both.
  *
- * Straight line by month: period k of n is the k-th calendar month from the
- * start date's month. The amount recognized through period k is the line's
- * minor units times k/n, rounded half to even; each period's share is the
- * difference from the period before, so every share is non-negative, shares
- * differ by at most one minor unit, and the last period ends exactly at the
- * line amount (it absorbs the remainder).
+ * By days, exactly as ADR-0093 §4 states it: over the range [start, end)
+ * (end exclusive: the day after "recognize until", or `periods` whole months
+ * after the start), the amount earned through day D is
+ * floor(amount x (D - start) / (end - start)) in BigInt. Period k is the k-th
+ * calendar month the range touches; its share is the earned amount at the
+ * month's end (or at the range's end) less the earned amount at its start,
+ * so every share is non-negative and the last period takes the remainder:
+ * the shares sum exactly to the line amount.
  */
 
 /** A runtime below this rung would post a declared deferral as revenue. */
 export const RECOGNITION_OPERATION_READER = 127;
 
-/** The most periods one line may be recognized over (ten years). */
+/** The most calendar months one line may be recognized over (ten years). */
 export const RECOGNITION_MAXIMUM_PERIODS = 120;
 
 export interface RecognitionPeriod {
@@ -55,69 +57,93 @@ function civil(value: string): { y: number; m: number; d: number } {
 }
 
 const pad = (n: number, width = 2) => String(n).padStart(width, '0');
-
-function monthStart(y: number, m: number, offset: number): [number, number] {
-  const index = y * 12 + (m - 1) + offset;
-  return [Math.floor(index / 12), (index % 12) + 1];
-}
+const DAY = 86_400_000;
+const dayNumber = (value: string) => {
+  const { y, m, d } = civil(value);
+  return Date.UTC(y, m - 1, d) / DAY;
+};
+const civilOf = (day: number) => {
+  const date = new Date(day * DAY);
+  return `${pad(date.getUTCFullYear(), 4)}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
+};
 
 function lastDay(y: number, m: number): number {
   return new Date(Date.UTC(y, m, 0)).getUTCDate();
 }
 
-/** Half-to-even rounding of numerator / denominator, both non-negative. */
-export function roundHalfEven(numerator: bigint, denominator: bigint): bigint {
-  if (denominator <= 0n || numerator < 0n)
-    throw new RangeError('roundHalfEven takes a non-negative fraction');
-  const quotient = numerator / denominator;
-  const twice = (numerator % denominator) * 2n;
-  if (twice > denominator) return quotient + 1n;
-  if (twice < denominator) return quotient;
-  return quotient % 2n === 0n ? quotient : quotient + 1n;
+/** `periods` whole months after `start`, the day clamped to the month's end. */
+export function addMonths(start: string, periods: number): string {
+  const { y, m, d } = civil(start);
+  const index = y * 12 + (m - 1) + periods;
+  const [ny, nm] = [Math.floor(index / 12), (index % 12) + 1];
+  return `${pad(ny, 4)}-${pad(nm)}-${pad(Math.min(d, lastDay(ny, nm)))}`;
 }
 
-/** The number of calendar months from the start's month to the end's month,
- * both included. */
+/**
+ * The exclusive end of a line's range: the day after `until`, or `periods`
+ * whole months after `start`.
+ */
+export function recognitionEnd(
+  start: string,
+  through: { readonly until: string } | { readonly periods: number },
+): string {
+  if ('until' in through) {
+    if (through.until < start)
+      throw new RangeError('the end precedes the start');
+    return civilOf(dayNumber(through.until) + 1);
+  }
+  if (
+    !Number.isInteger(through.periods) ||
+    through.periods < 1 ||
+    through.periods > RECOGNITION_MAXIMUM_PERIODS
+  )
+    throw new RangeError('periods must be 1 to 120');
+  return addMonths(start, through.periods);
+}
+
+/** The calendar months the range [start, end) touches. */
 export function recognitionMonths(start: string, end: string): number {
   const a = civil(start);
-  const b = civil(end);
-  if (end < start) throw new RangeError('the end precedes the start');
+  if (end <= start) throw new RangeError('the end does not follow the start');
+  const b = civil(civilOf(dayNumber(end) - 1));
   return (b.y - a.y) * 12 + (b.m - a.m) + 1;
 }
 
 /**
- * The frozen schedule of one line: `amount` minor units from `start` over
- * `periods` calendar months, booked no earlier than `issueDay`.
+ * The frozen schedule of one line: `amount` minor units earned by days over
+ * [start, end), one period per calendar month, booked no earlier than
+ * `issueDay`.
  */
-export function straightLineSchedule(
+export function recognitionSchedule(
   amount: bigint,
   start: string,
-  periods: number,
+  end: string,
   issueDay: string,
 ): readonly RecognitionPeriod[] {
   if (amount < 0n) throw new RangeError('a recognized amount is not negative');
-  if (
-    !Number.isInteger(periods) ||
-    periods < 1 ||
-    periods > RECOGNITION_MAXIMUM_PERIODS
-  )
-    throw new RangeError('periods must be 1 to 120');
-  const { y, m } = civil(start);
+  const months = recognitionMonths(start, end);
+  if (months > RECOGNITION_MAXIMUM_PERIODS)
+    throw new RangeError('a line spans at most 120 calendar months');
   civil(issueDay);
-  const n = BigInt(periods);
+  const first = dayNumber(start);
+  const total = BigInt(dayNumber(end) - first);
+  const earned = (day: number) =>
+    (amount * BigInt(Math.max(0, Math.min(day, first + Number(total)) - first))) /
+    total;
+  const { y, m } = civil(start);
   const rows: RecognitionPeriod[] = [];
-  let before = 0n;
-  for (let k = 1; k <= periods; k += 1) {
-    const through = roundHalfEven(amount * BigInt(k), n);
-    const [py, pm] = monthStart(y, m, k - 1);
-    const end = `${pad(py, 4)}-${pad(pm)}-${pad(lastDay(py, pm))}`;
+  for (let k = 1; k <= months; k += 1) {
+    const index = y * 12 + (m - 1) + (k - 1);
+    const [py, pm] = [Math.floor(index / 12), (index % 12) + 1];
+    const monthStart = Date.UTC(py, pm - 1, 1) / DAY;
+    const nextStart = Date.UTC(py, pm, 1) / DAY;
+    const close = `${pad(py, 4)}-${pad(pm)}-${pad(lastDay(py, pm))}`;
     rows.push({
       index: k,
       month: `${pad(py, 4)}-${pad(pm)}-01`,
-      date: end < issueDay ? issueDay : end,
-      amount: through - before,
+      date: close < issueDay ? issueDay : close,
+      amount: earned(nextStart) - earned(Math.max(monthStart, first)),
     });
-    before = through;
   }
   return rows;
 }

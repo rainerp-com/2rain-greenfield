@@ -5,9 +5,9 @@ import {
   normalizeApplicationPackage,
   postingOperationReaderFloors,
   RECOGNITION_OPERATION_READER,
-  roundHalfEven,
+  recognitionEnd,
   recognitionMonths,
-  straightLineSchedule,
+  recognitionSchedule,
 } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { describeDrafterKind } from '../../packages/customization/src/ai-draft-kinds.js';
@@ -24,48 +24,75 @@ import {
   type Authored,
 } from '../helpers/open-item-fixture.js';
 
-// DEFERRED-REVENUE-1: the straight-line arithmetic, the posting-rule member,
+// DEFERRED-REVENUE-1: the by-days arithmetic, the posting-rule member,
 // and the one Customize choice the builder and the drafter share.
 
 const role = (name: string) => 'northstar.ledger:role.' + name;
 
-test('a straight-line schedule rounds half to even and ends exactly at the line', () => {
-  assert.equal(roundHalfEven(5n, 2n), 2n);
-  assert.equal(roundHalfEven(7n, 2n), 4n);
-  assert.equal(roundHalfEven(10n, 3n), 3n);
-  assert.equal(roundHalfEven(20n, 3n), 7n);
-  const shares = (amount: bigint, periods: number) =>
-    straightLineSchedule(amount, '2026-01-01', periods, '2026-01-01').map(
-      (p) => p.amount,
-    );
-  assert.deepEqual(shares(10000n, 3), [3333n, 3334n, 3333n]);
-  assert.deepEqual(shares(5n, 2), [2n, 3n]);
-  assert.deepEqual(shares(7n, 2), [4n, 3n]);
-  // A fixed share with the remainder last would end at -2 here.
-  assert.deepEqual(shares(5n, 8), [1n, 0n, 1n, 0n, 1n, 1n, 0n, 1n]);
-  for (const [amount, periods] of [
-    [0n, 4],
-    [1n, 120],
-    [999_999_999_999n, 7],
-    [12345n, 11],
+test('a schedule earns by days (ADR-0093 §4) and ends exactly at the line', () => {
+  const shares = (amount: bigint, start: string, until: string) =>
+    recognitionSchedule(
+      amount,
+      start,
+      recognitionEnd(start, { until }),
+      start,
+    ).map((p) => p.amount);
+  // 90 days: earned through 31 January floor(10000 x 31 / 90) = 3444,
+  // through 28 February floor(10000 x 59 / 90) = 6555, then all of it.
+  assert.deepEqual(
+    shares(10000n, '2026-01-01', '2026-03-31'),
+    [3444n, 3111n, 3445n],
+  );
+  // 55 days from 10 January: floor(220/55)=4, floor(500/55)=9, then 10.
+  assert.deepEqual(shares(10n, '2026-01-10', '2026-03-05'), [4n, 5n, 1n]);
+  // A share is never negative, even for one minor unit over many months.
+  assert.deepEqual(
+    shares(1n, '2026-01-01', '2026-08-31'),
+    [0n, 0n, 0n, 0n, 0n, 0n, 0n, 1n],
+  );
+  for (const [amount, start, end] of [
+    [0n, '2026-01-01', '2026-05-01'],
+    [1n, '2026-01-15', '2035-12-31'],
+    [999_999_999_999n, '2025-11-30', '2026-06-02'],
+    [12345n, '2024-02-29', '2025-01-17'],
   ] as const) {
-    const rows = shares(amount, periods);
+    const rows = recognitionSchedule(amount, start, end, start);
     assert.equal(
-      rows.reduce((a, b) => a + b, 0n),
+      rows.reduce((sum, row) => sum + row.amount, 0n),
       amount,
     );
-    assert.ok(rows.every((share) => share >= 0n));
-    assert.ok(
-      rows.every((share) => share - rows[0]! <= 1n && rows[0]! - share <= 1n),
-    );
+    assert.ok(rows.every((row) => row.amount >= 0n));
+    // Every running total is the ADR's floor at that month's end.
+    const first = Date.UTC(+start.slice(0, 4), +start.slice(5, 7) - 1, +start.slice(8));
+    const last = Date.UTC(+end.slice(0, 4), +end.slice(5, 7) - 1, +end.slice(8));
+    const total = BigInt((last - first) / 86_400_000);
+    let running = 0n;
+    for (const row of rows.slice(0, -1)) {
+      running += row.amount;
+      const next = Date.UTC(+row.month.slice(0, 4), +row.month.slice(5, 7), 1);
+      assert.equal(
+        running,
+        (amount * BigInt((next - first) / 86_400_000)) / total,
+      );
+    }
   }
 });
 
 test('periods are calendar months, booked at month end or on a later issue day', () => {
-  assert.equal(recognitionMonths('2026-01-31', '2026-03-01'), 3);
-  assert.equal(recognitionMonths('2025-11-15', '2026-02-14'), 4);
-  assert.throws(() => recognitionMonths('2026-03-01', '2026-02-01'));
-  const rows = straightLineSchedule(300n, '2024-01-20', 3, '2024-02-10');
+  assert.equal(recognitionMonths('2026-01-31', '2026-03-02'), 3);
+  assert.equal(recognitionMonths('2025-11-15', '2026-02-15'), 4);
+  assert.equal(recognitionMonths('2026-01-01', '2026-02-01'), 1);
+  assert.throws(() => recognitionMonths('2026-03-01', '2026-03-01'));
+  assert.equal(recognitionEnd('2026-01-31', { periods: 1 }), '2026-02-28');
+  assert.equal(recognitionEnd('2024-01-31', { periods: 1 }), '2024-02-29');
+  assert.equal(recognitionEnd('2026-01-15', { periods: 12 }), '2027-01-15');
+  assert.equal(recognitionEnd('2026-12-31', { until: '2026-12-31' }), '2027-01-01');
+  const rows = recognitionSchedule(
+    300n,
+    '2024-01-20',
+    recognitionEnd('2024-01-20', { periods: 2 }),
+    '2024-02-10',
+  );
   assert.deepEqual(
     rows.map((p) => [p.month, p.date]),
     [
@@ -74,11 +101,15 @@ test('periods are calendar months, booked at month end or on a later issue day',
       ['2024-03-01', '2024-03-31'],
     ],
   );
-  assert.throws(() => straightLineSchedule(1n, '2026-01-01', 0, '2026-01-01'));
+  assert.throws(() => recognitionEnd('2026-01-01', { periods: 0 }));
+  assert.throws(() => recognitionEnd('2026-01-01', { periods: 121 }));
+  assert.throws(() => recognitionEnd('2026-02-01', { until: '2026-01-31' }));
   assert.throws(() =>
-    straightLineSchedule(1n, '2026-01-01', 121, '2026-01-01'),
+    recognitionSchedule(1n, '2026-01-15', '2036-01-16', '2026-01-01'),
   );
-  assert.throws(() => straightLineSchedule(1n, '2026-02-30', 1, '2026-01-01'));
+  assert.throws(() =>
+    recognitionSchedule(1n, '2026-02-30', '2026-03-01', '2026-01-01'),
+  );
 });
 
 const base = openItemAuthored({ posting: [] });
