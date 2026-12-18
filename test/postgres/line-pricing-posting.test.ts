@@ -1,4 +1,4 @@
-// postgres-suite: postgres-66 (estimate 150 s)
+// postgres-suite: postgres-102 (estimate 160 s)
 /**
  * BILLING-RULES-REDO-1: pricing rules (no charge, percent off, amount off)
  * on owner-built documents with priced lines, one purchase (a payable bill)
