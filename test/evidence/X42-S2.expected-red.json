@@ -22,7 +22,7 @@
     {
       "name": "x42-s2-unverified-release",
       "claim": "A release can supply staff grants only after its exact pointer generation is verified.",
-      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "file": "db/migrations/0184_staff_owner_seat.sql",
       "original": "AND v.status='SWAPPED_VERIFIED'",
       "replacement": "AND true",
       "test": {
@@ -73,8 +73,8 @@
     {
       "name": "x42-s2-field-approval",
       "claim": "The field role receives only the declared application permissions.",
-      "file": "db/migrations/0118_staff_company_memberships.sql",
-      "original": "AND (role.value->'applicationPermissions'='\"all\"'::jsonb\n              OR role.value->'applicationPermissions' ? (permission->>'permissionId'))",
+      "file": "db/migrations/0184_staff_owner_seat.sql",
+      "original": "AND (selection='\"all\"'::jsonb OR selection ? (permission->>'permissionId'))",
       "replacement": "AND true",
       "test": {
         "files": ["test/postgres/staff-company-memberships.test.ts"]
