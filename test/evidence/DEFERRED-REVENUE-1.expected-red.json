@@ -260,7 +260,7 @@
         {
           "file": "test/postgres/ledger-recognition.test.ts",
           "name": "a run stays inside its company",
-          "expected": "."
+          "expected": "a run of one company read another company’s periods"
         }
       ]
     },
@@ -279,12 +279,12 @@
         {
           "file": "test/postgres/ledger-recognition.test.ts",
           "name": "the company page reviews the next run and the last run, and confirms them through the executor",
-          "expected": "."
+          "expected": "the company page could not review a run"
         },
         {
           "file": "test/postgres/ledger-recognition.test.ts",
           "name": "an AI employee’s run is pinned to the issuance that consumed its approval",
-          "expected": "."
+          "expected": "a delegated recognition run accepted another issuance"
         }
       ]
     }

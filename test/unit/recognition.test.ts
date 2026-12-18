@@ -249,12 +249,12 @@ test('the builder and the drafter share one choice, and old rule IDs are unchang
   );
   assert.equal(
     'recognizeOverTime' in
-      patchFromForm({
+      (patchFromForm({
         kind: 'declareOpenItemPosting',
         entity: NOTE,
         defaultRoleId: role('revenue'),
         recognizeOverTime: '',
-      }),
+      }) as object),
     false,
   );
   const plain = choice(NOTE);

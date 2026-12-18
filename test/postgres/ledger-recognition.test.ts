@@ -387,7 +387,7 @@ test(
           const operate = async (
             local: 'bookkeeping_recognition_run' | 'bookkeeping_recognition_reverse',
             owner: string,
-            args: Record<string, unknown>,
+            args: Record<string, string | null>,
             actor: 'manager' | 'buyer' = 'manager',
           ) =>
             world
@@ -1135,7 +1135,12 @@ test(
                   return { reviewed, outcome: result.outcome };
                 });
               // The earliest open month first, then the next.
-              const first = await page(RUN);
+              const first = await page(RUN).catch((error: unknown) => {
+                throw new Error(
+                  'the company page could not review a run: ' +
+                    (error as Error).message,
+                );
+              });
               assert.equal(first.outcome, 'succeeded');
               assert.match(first.reviewed.summary, /through 2026-01-31/u);
               assert.deepEqual(first.reviewed.rows, [
@@ -1448,7 +1453,11 @@ test(
                 await ok(doc.issue('30'));
               }
               const done = await run(first, '2026-01-31');
-              assert.equal(done.outcome, 'admitted');
+              assert.equal(
+                done.outcome,
+                'admitted',
+                'a run of one company read another company’s periods',
+              );
               assert.equal(done.reviewed.rows.length, 1);
               assert.deepEqual(
                 [(await balances(first))[REVENUE], (await balances(second))[REVENUE]],
