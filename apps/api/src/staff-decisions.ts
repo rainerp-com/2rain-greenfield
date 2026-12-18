@@ -441,7 +441,13 @@ async function recordGiveUp(
       `INSERT INTO platform.staff_activation_give_ups
          (tenant_id, environment_id, activation_attempt_id, failures, reason)
        VALUES ($1, $2, $3, $4, left($5, 2000)) ON CONFLICT DO NOTHING`,
-      [system.tenantId, system.environmentId, attempt, failed.count, failed.reason],
+      [
+        system.tenantId,
+        system.environmentId,
+        attempt,
+        failed.count,
+        failed.reason,
+      ],
     ),
   );
 }

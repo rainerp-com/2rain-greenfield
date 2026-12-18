@@ -462,7 +462,10 @@ export interface SurfaceRuntimeGateways {
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
         /** OWNER-ACTIVATION-2: approved changes the worker gave up on. */
-        activationGiveUps?: readonly { readonly reason: string; readonly failures: number }[];
+        activationGiveUps?: readonly {
+          readonly reason: string;
+          readonly failures: number;
+        }[];
         /** BUILDER-SUPPLIER-REOPEN-UI-1: plain 'ready' only; prefill only. */
         savedPayable?: StaffPayableChoice & { readonly label: string };
       }
@@ -487,7 +490,10 @@ export interface SurfaceRuntimeGateways {
         chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
-        activationGiveUps?: readonly { readonly reason: string; readonly failures: number }[];
+        activationGiveUps?: readonly {
+          readonly reason: string;
+          readonly failures: number;
+        }[];
         fieldType?: StaffLineValueType;
         document?: DocumentLabels;
         charge?: StaffChargeChoice;

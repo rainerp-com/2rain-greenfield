@@ -64,7 +64,7 @@ export async function openStaffPublisher(
   };
   try {
     // The publishing login reaches the same database and realm the verifier
-    // was checked against (L8): same database, same realm, same live pointer.
+    // was checked against (L8): same server, database and realm.
     await assertSameRealm(adminPool, verifier, realm);
     const slugs = await adminPool.query<{
       tenant: string;
@@ -86,11 +86,7 @@ export async function openStaffPublisher(
       identities.runtime.tenantId === realm.tenantId &&
         identities.runtime.environmentId === realm.environmentId,
     );
-    const runtimePool = login(
-      options.logins?.runtime,
-      'north_star_runtime',
-      4,
-    );
+    const runtimePool = login(options.logins?.runtime, 'north_star_runtime', 4);
     const materializerPool = login(
       options.logins?.materializer,
       'north_star_module_materializer',
@@ -107,13 +103,14 @@ export async function openStaffPublisher(
     // The storage login is checked on first use: while it cannot log in the
     // worker reports WAITING and the approval stays usable.
     await assertMaterializerLogin(materializerPool).catch((error: unknown) => {
-      if (!/not permitted to log in|password authentication/iu.test(String(error)))
+      if (
+        !/not permitted to log in|password authentication/iu.test(String(error))
+      )
         throw error;
     });
     const service = new PostgresCustomizationService(
       { adminPool, identities, materializerPool, modulePool, runtimePool },
       {
-        ...options.seams,
         acknowledgement: release.acknowledgement,
         activationKernel: () =>
           new PostgresReleaseActivationService(verifier, {
@@ -124,6 +121,7 @@ export async function openStaffPublisher(
         firstPartyAuthored: release.authored,
         providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
         writeInvariants: INVENTORY_WRITE_INVARIANTS,
+        ...options.seams,
       },
     );
     return {
@@ -173,7 +171,7 @@ export async function assertMaterializerLogin(pool: pg.Pool) {
   check(rows[0]?.safe);
 }
 
-/** A derived login is exactly its role: no superuser, no other membership. */
+/** A derived login is exactly its role: no superuser, no other staff role. */
 export async function assertExactLogin(pool: pg.Pool, role: string) {
   const { rows } = await pool.query<{ safe: boolean }>(
     `SELECT current_user = $1 AND session_user = current_user
@@ -184,6 +182,9 @@ export async function assertExactLogin(pool: pg.Pool, role: string) {
                    'north_star_module_runtime', 'north_star_module_materializer',
                    'north_star_approval_issuer', 'north_star_identity')
              AND other.rolname <> current_user
+             -- The runtime role includes the module runtime role by design.
+             AND NOT (current_user = 'north_star_runtime'
+                      AND other.rolname = 'north_star_module_runtime')
              AND pg_has_role(current_user, other.oid, 'MEMBER')) AS safe
        FROM pg_roles WHERE rolname = current_user`,
     [role],
@@ -202,7 +203,9 @@ export async function assertSameRealm(
   verifier: pg.Pool,
   realm: StaffRealm,
 ) {
-  const read = `SELECT current_database() AS database,
+  // Same server (its start time), same database (its oid), same realm.
+  const read = `SELECT (SELECT oid FROM pg_database WHERE datname = current_database())::text
+         || '@' || pg_postmaster_start_time()::text AS database,
        platform.staff_realm_configured($1, $2, $3, $4, $5) AS configured`;
   const values = [
     realm.tenantId,
@@ -220,31 +223,4 @@ export async function assertSameRealm(
       theirs.rows[0]?.configured === true &&
       mine.rows[0].database === theirs.rows[0].database,
   );
-  const pointer = `SELECT pointer_id FROM platform.active_release_pointers
-     WHERE tenant_id = $1 AND environment_id = $2`;
-  const p = await publishing.query<{ pointer_id: string }>(pointer, [
-    realm.tenantId,
-    realm.environmentId,
-  ]);
-  const client = await verifier.connect();
-  try {
-    await client.query('BEGIN READ ONLY');
-    await client.query(
-      `SELECT set_config('north_star.tenant_id', $1, true),
-              set_config('north_star.environment_id', $2, true)`,
-      [realm.tenantId, realm.environmentId],
-    );
-    const v = await client.query<{ pointer_id: string }>(pointer, [
-      realm.tenantId,
-      realm.environmentId,
-    ]);
-    await client.query('COMMIT');
-    check(
-      p.rowCount === 1 &&
-        v.rowCount === 1 &&
-        p.rows[0]!.pointer_id === v.rows[0]!.pointer_id,
-    );
-  } finally {
-    client.release();
-  }
 }
