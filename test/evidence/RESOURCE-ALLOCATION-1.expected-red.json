@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "allocation-overlap-capacity-one",
-      "claim": "An owner-built capacity-1 resource (asset, technician, vehicle) that is confirmed for a time range refuses a second, overlapping allocation through the same block: the unit exclusion covers confirmed claims against a new hold.",
-      "file": "db/migrations/0088_booking_class_reservation.sql",
-      "original": "state IN ('hold','confirmed','inUse') AND binding->>'operation' IS DISTINCT FROM 'recordOutage'",
-      "replacement": "state IN ('inUse') AND binding->>'operation' IS DISTINCT FROM 'recordOutage'",
+      "claim": "An owner-built capacity-1 resource (asset, technician, vehicle) that is confirmed for a time range refuses a second, overlapping allocation through the same block: the unit exclusion covers confirmed claims against a new hold. (Review fix: now targets the live named exclusion in 0185, which this packet wrote.)",
+      "file": "db/migrations/0185_booking_resource_plan.sql",
+      "original": "state IN ('hold','confirmed','inUse') AND binding->>'operation' IS DISTINCT FROM 'recordOutage' AND NOT",
+      "replacement": "state IN ('inUse') AND binding->>'operation' IS DISTINCT FROM 'recordOutage' AND NOT",
       "test": {
         "files": ["test/postgres/resource-allocation.test.ts"],
         "namePattern": "one block allocates"
@@ -107,6 +107,78 @@
           "file": "test/postgres/resource-allocation.test.ts",
           "name": "a Cancel running under REPEATABLE READ while a Hold commits ahead of it is refused, never answered from a stale snapshot",
           "expected": "a stale snapshot let the work order be cancelled with 1 live technician booking"
+        }
+      ]
+    },
+    {
+      "name": "allocation-outside-working-calendar",
+      "claim": "An allocation outside the resource's working calendar (before working hours) is refused, never accepted silently.",
+      "file": "db/migrations/0185_booking_resource_plan.sql",
+      "original": "    IF cursor_at < opens OR cursor_at >= closes THEN RETURN false; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/resource-allocation.test.ts"],
+        "namePattern": "working hours"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation.test.ts",
+          "name": "a technician is allocated only inside working hours on working days, and never on a day off",
+          "expected": "a technician was allocated outside the working calendar"
+        }
+      ]
+    },
+    {
+      "name": "allocation-day-off",
+      "claim": "An allocation that overlaps a day off kept for the resource is refused.",
+      "file": "db/migrations/0185_booking_resource_plan.sql",
+      "original": "    IF overlapping>0 THEN RAISE EXCEPTION 'booking.resourceTimeOff'; END IF; END IF;",
+      "replacement": "    END IF;",
+      "test": {
+        "files": ["test/postgres/resource-allocation.test.ts"],
+        "namePattern": "working hours"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation.test.ts",
+          "name": "a technician is allocated only inside working hours on working days, and never on a day off",
+          "expected": "a technician was allocated on a day off"
+        }
+      ]
+    },
+    {
+      "name": "allocation-capacity-n",
+      "claim": "A resource with capacity two refuses a third overlapping allocation.",
+      "file": "db/migrations/0185_booking_resource_plan.sql",
+      "original": "  IF overlapping>capacity THEN RAISE EXCEPTION",
+      "replacement": "  IF overlapping>capacity+1 THEN RAISE EXCEPTION",
+      "test": {
+        "files": ["test/postgres/resource-allocation.test.ts"],
+        "namePattern": "capacity two"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation.test.ts",
+          "name": "a vehicle with capacity two takes two overlapping deliveries and refuses a third; only the Overbook action, under its own permission, exceeds it",
+          "expected": "a third overlapping delivery was allocated on a capacity-2 vehicle"
+        }
+      ]
+    },
+    {
+      "name": "allocation-overbook-only-by-its-action",
+      "claim": "Only the Overbook action (its own permission) exceeds the capacity; an ordinary Hold never does.",
+      "file": "db/migrations/0185_booking_resource_plan.sql",
+      "original": "  IF NEW.binding->'overbook'='true'::jsonb THEN RETURN NEW; END IF;",
+      "replacement": "  IF NEW.binding ? 'operation' THEN RETURN NEW; END IF;",
+      "test": {
+        "files": ["test/postgres/resource-allocation.test.ts"],
+        "namePattern": "capacity two"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation.test.ts",
+          "name": "a vehicle with capacity two takes two overlapping deliveries and refuses a third; only the Overbook action, under its own permission, exceeds it",
+          "expected": "a third overlapping delivery was allocated on a capacity-2 vehicle"
         }
       ]
     }

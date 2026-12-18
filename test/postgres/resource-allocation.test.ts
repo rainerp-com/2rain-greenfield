@@ -25,6 +25,7 @@ import {
   draftBookableResource,
   draftBookingSlot,
   draftBookingStates,
+  draftResourceBlock,
   draftResourceEligibility,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
@@ -69,7 +70,11 @@ function applied(base: Row, chain: readonly CustomizationPatch[]): Row {
   return (result as { authored: Row }).authored;
 }
 
-const recordType = (label: string, extra: readonly string[] = []) =>
+const recordType = (
+  label: string,
+  extra: readonly string[] = [],
+  typed: readonly { label: string; type: string }[] = [],
+) =>
   ({
     kind: 'addRecordType',
     label,
@@ -77,6 +82,7 @@ const recordType = (label: string, extra: readonly string[] = []) =>
     fields: [
       { label: 'Name', type: 'text' },
       ...extra.map((l) => ({ label: l, type: 'text' })),
+      ...typed,
     ],
   }) as unknown as CustomizationPatch;
 
@@ -85,7 +91,22 @@ function allocationChain(base: Row): CustomizationPatch[] {
   const types = [
     recordType('Asset'),
     recordType('Technician', ['Skill']),
-    recordType('Vehicle'),
+    recordType('Vehicle', [], [{ label: 'Capacity', type: 'number' }]),
+    // Days off: an owner-built record linking a technician, from and to dates.
+    recordType(
+      'Time off',
+      [],
+      [
+        { label: 'From', type: 'date' },
+        { label: 'To', type: 'date' },
+      ],
+    ),
+    {
+      kind: 'addLink',
+      entity: entity('time_off'),
+      label: 'Technician',
+      target: entity('technician'),
+    } as unknown as CustomizationPatch,
     recordType('Rental order'),
     recordType('Work order', ['Skill']),
     recordType('Delivery'),
@@ -167,6 +188,47 @@ function allocationChain(base: Row): CustomizationPatch[] {
         slotId: id('slot.custom_work_order_technician'),
         states: ['Open'],
         release: true,
+      },
+    }),
+  );
+  // RESOURCE-ALLOCATION-1 (review fix): each resource's plan, drafted by the
+  // same function the Customize form and the AI drafter use. A technician
+  // works Monday to Friday 08:00-17:00 and has days off; a vehicle takes as
+  // many deliveries at once as its Capacity says, and may be overbooked
+  // through its own action.
+  const planned = applied(base, chain);
+  const offers = customizationTargets(planned as never).bookingRules!;
+  const off = offers.blocks
+    .find((b) => b.resourceEntity === entity('technician'))!
+    .timeOffSources.find((x) => x.entityId === entity('time_off'))!;
+  chain.push(
+    draftResourceBlock(offers, {
+      kind: 'declareResourceBlock',
+      resourceBlock: {
+        action: 'declare',
+        resourceEntity: entity('technician'),
+        plan: {
+          calendar: { days: [1, 2, 3, 4, 5], from: '08:00', to: '17:00' },
+          timeOff: {
+            entityId: off.entityId,
+            relationId: off.relationId,
+            fromFieldId: off.dates.find((d) => d.label === 'From')!.fieldId,
+            toFieldId: off.dates.find((d) => d.label === 'To')!.fieldId,
+          },
+        },
+      },
+    }),
+    draftResourceBlock(offers, {
+      kind: 'declareResourceBlock',
+      resourceBlock: {
+        action: 'declare',
+        resourceEntity: entity('vehicle'),
+        plan: {
+          capacityFieldId: offers.blocks.find(
+            (b) => b.resourceEntity === entity('vehicle'),
+          )!.capacityFields[0]!.fieldId,
+          overbook: true,
+        },
       },
     }),
   );
@@ -875,6 +937,204 @@ test('a Cancel running under REPEATABLE READ while a Hold commits ahead of it is
     }
   } finally {
     await admin.end();
+    await w.close();
+  }
+});
+
+const holdOn = async (
+  w: World,
+  owner: 'work_order' | 'delivery',
+  local: string,
+  recordId: string,
+  resourceId: string,
+  date: string,
+  start: string,
+  end: string,
+) =>
+  (
+    await w.invoke(local, {
+      recordId,
+      expectedRevision: (await w.read(`custom_${owner}`, recordId)).revision,
+      arguments: {
+        resourceId,
+        quantity: '1',
+        interval: {
+          kind: 'time',
+          start: `${date}T${start}`,
+          end: `${date}T${end}`,
+        },
+      },
+    })
+  ).capabilityResult as Booking;
+
+test('a technician is allocated only inside working hours on working days, and never on a day off', async () => {
+  const w = await fresh('allocation-calendar');
+  try {
+    const sam = await w.create('custom_technician', {
+      name: 'Sam',
+      skill: 'Electrical',
+    });
+    const kim = await w.create('custom_technician', {
+      name: 'Kim',
+      skill: 'Electrical',
+    });
+    const order = () =>
+      w.create('custom_work_order', { name: 'Job', skill: 'Electrical' });
+    const hold = 'custom_work_order_technician_hold';
+    const on = 'work_order' as const;
+    // 07:00 is before working hours; Saturday is not a working day.
+    await assert.rejects(
+      holdOn(
+        w,
+        on,
+        hold,
+        (await order()).recordId,
+        sam.recordId,
+        day,
+        '07:00',
+        '09:00',
+      ),
+      { message: 'booking.outsideWorkingCalendar' },
+      'a technician was allocated outside the working calendar',
+    );
+    await assert.rejects(
+      holdOn(
+        w,
+        on,
+        hold,
+        (await order()).recordId,
+        sam.recordId,
+        '2031-05-10',
+        '09:00',
+        '10:00',
+      ),
+      { message: 'booking.outsideWorkingCalendar' },
+      'a technician was allocated on a day that is not a working day',
+    );
+    // A day off, kept as an owner-built record linking the technician.
+    await w.create(
+      'custom_time_off',
+      { name: 'Leave', from: day, to: day },
+      { technician: sam.recordId },
+    );
+    await assert.rejects(
+      holdOn(
+        w,
+        on,
+        hold,
+        (await order()).recordId,
+        sam.recordId,
+        day,
+        '09:00',
+        '10:00',
+      ),
+      { message: 'booking.resourceTimeOff' },
+      'a technician was allocated on a day off',
+    );
+    // Inside the calendar, on another technician (no day off), it is held.
+    const held = await holdOn(
+      w,
+      on,
+      hold,
+      (await order()).recordId,
+      kim.recordId,
+      day,
+      '08:00',
+      '17:00',
+    );
+    assert.equal(held.state, 'hold');
+    // The next working day, Sam works again.
+    const next = await holdOn(
+      w,
+      on,
+      hold,
+      (await order()).recordId,
+      sam.recordId,
+      '2031-05-07',
+      '09:00',
+      '10:00',
+    );
+    assert.equal(next.state, 'hold');
+  } finally {
+    await w.close();
+  }
+});
+
+test('a vehicle with capacity two takes two overlapping deliveries and refuses a third; only the Overbook action, under its own permission, exceeds it', async () => {
+  const w = await fresh('allocation-capacity');
+  try {
+    const van = await w.create('custom_vehicle', {
+      name: 'Van',
+      capacity: '2',
+    });
+    const delivery = () => w.create('custom_delivery', { name: 'Drop' });
+    const hold = 'custom_delivery_vehicle_hold';
+    const on = 'delivery' as const;
+    const a = await holdOn(
+      w,
+      on,
+      hold,
+      (await delivery()).recordId,
+      van.recordId,
+      day,
+      '09:00',
+      '12:00',
+    );
+    const b = await holdOn(
+      w,
+      on,
+      hold,
+      (await delivery()).recordId,
+      van.recordId,
+      day,
+      '10:00',
+      '11:00',
+    );
+    assert.deepEqual([a.state, b.state], ['hold', 'hold']);
+    const third = await delivery();
+    await assert.rejects(
+      holdOn(w, on, hold, third.recordId, van.recordId, day, '10:30', '11:30'),
+      { message: 'booking.noLongerAvailable' },
+      'a third overlapping delivery was allocated on a capacity-2 vehicle',
+    );
+    // After 11:00 one place is free again.
+    const c = await holdOn(
+      w,
+      on,
+      hold,
+      (await delivery()).recordId,
+      van.recordId,
+      day,
+      '11:00',
+      '12:00',
+    );
+    assert.equal(c.state, 'hold');
+    // The Overbook action exceeds the capacity; it runs under its own
+    // permission, not the delivery's edit permission.
+    const over = await holdOn(
+      w,
+      on,
+      `${hold}_overbook`,
+      third.recordId,
+      van.recordId,
+      day,
+      '10:30',
+      '11:30',
+    );
+    assert.equal(over.state, 'hold');
+    const view = await viewOf(w);
+    const catalog = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    );
+    const permissionOf = (local: string) =>
+      catalog.find((o) => o.operationId === id(`operation.${local}`))!
+        .permissionId;
+    assert.equal(
+      permissionOf(`${hold}_overbook`),
+      id('permission.custom_delivery_vehicle_hold_overbook'),
+    );
+    assert.notEqual(permissionOf(`${hold}_overbook`), permissionOf(hold));
+  } finally {
     await w.close();
   }
 });

@@ -263,7 +263,7 @@ export const DRAFTER_KINDS = {
   declareResourceBlock: {
     input: ResourceBlockDraft,
     guidance:
-      'Prevent new bookings of a bookable resource, or of a member of a reservable class, while its required choice field or its lifecycle state ("State") has any selected value. Use the offered resource, field and value IDs. Existing bookings keep their release and recovery commands.',
+      'Prevent new bookings of a bookable resource, or of a member of a reservable class, while its required choice field or its lifecycle state ("State") has any selected value. Use the offered resource, field and value IDs. Existing bookings keep their release and recovery commands. A named resource (one offering capacityFields and timeOffSources) can also carry a plan, alone or beside the status: calendar {days: ISO weekdays 1 (Monday) to 7 (Sunday), ascending, from and to as HH:MM, to may be 24:00} keeps every hold and confirmation inside working hours in the business time zone; timeOff {entityId, relationId, fromFieldId, toFieldId} from a listed timeOffSource refuses bookings that overlap a listed day-off record (whole days from..to); capacityFieldId names a listed whole-number field: how many bookings may overlap (blank reads 1); overbook true (needs a capacity) adds an Overbook action per role under its own permission, which no role holds until the owner grants it. To change a declared rule, retire it and declare it again in the same change.',
   },
   declareResourceEligibility: {
     input: ResourceEligibilityDraft,

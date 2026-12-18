@@ -6,6 +6,7 @@ import {
 export {
   BookingOperationBinding,
   BookingResourceBlocks,
+  BookingResourcePlan,
   BookingResourceEligibility,
 } from './booking-binding-schema.js';
 import {
@@ -74,6 +75,11 @@ export const BOOKING_STATE_LIMIT_OPERATION_READER = 110;
  * while a booking in the role is live; a runtime below this rung would run the
  * move and strand the booking, so a release declaring one asks for it. */
 export const BOOKING_RELEASE_OPERATION_READER = 127;
+/** RESOURCE-ALLOCATION-1 (review fix): a unit Hold carrying `resourcePlan`
+ * (working calendar, days off, capacity, overbooking) needs the booking
+ * writer's plan trigger (migration 0185); an older runtime would book outside
+ * the calendar or past the capacity silently. */
+export const BOOKING_PLAN_OPERATION_READER = 128;
 /** The commands a state limit applies to; Cancel is never limited (C1). */
 export const BOOKING_LIMITED_COMMANDS: readonly string[] = Object.freeze([
   'hold',
@@ -119,6 +125,18 @@ export function hasBookingRelease(value: unknown): boolean {
       record(op) &&
       record(op.booking) &&
       op.booking.releaseOutsideStates !== undefined,
+  );
+}
+
+/** Any operation of a definition or catalog carrying a resource plan. */
+export function hasBookingPlan(value: unknown): boolean {
+  if (!record(value) || !Array.isArray(value.operations)) return false;
+  return (value.operations as unknown[]).some(
+    (op) =>
+      record(op) &&
+      record(op.booking) &&
+      (op.booking.resourcePlan !== undefined ||
+        op.booking.overbook !== undefined),
   );
 }
 
@@ -435,6 +453,7 @@ export function bookingDeclarationProblem(
 ): string | undefined {
   const configs = new Map<string, string>();
   const holdConditions = new Map<string, string>();
+  const resourcePlans = new Map<string, string>();
   const resourcePredicates = new Map<string, string>();
   const exactRevisions = new Map<string, string>();
   const setPermissions = new Map<string, string>();
@@ -548,6 +567,27 @@ export function bookingDeclarationProblem(
         !bookingStateLimit(operation.precondition))
     )
       return operation.operationId;
+    // RESOURCE-ALLOCATION-1 (review fix): a plan rides a named resource's
+    // Hold only; an Overbook Hold carries the plan it may exceed, with a
+    // capacity to exceed. Every Hold of one resource type agrees on the plan.
+    if (
+      (b.resourcePlan || b.overbook) &&
+      (b.bindingVersion !== 'booking.commitment/v1' ||
+        b.operation !== 'hold' ||
+        b.kind !== 'unit' ||
+        (b.overbook && !b.resourcePlan?.capacityFieldId))
+    )
+      return operation.operationId;
+    if (operation.lifecycle === 'active' && b.resourcePlan) {
+      const signature = JSON.stringify({
+        ...b.resourcePlan,
+        overbook: undefined,
+      });
+      const seen = resourcePlans.get(b.resourceEntity);
+      if (seen !== undefined && seen !== signature)
+        return operation.operationId;
+      resourcePlans.set(b.resourceEntity, signature);
+    }
     if (
       operation.lifecycle === 'active' &&
       b.bindingVersion === 'booking.commitment/v1' &&

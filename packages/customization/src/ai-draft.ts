@@ -394,15 +394,24 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.bookingRules?.blocks.length
       ? [
-          'Resource block targets:',
-          ...targets.bookingRules.blocks.map(
-            ({ resourceEntity, label, fields, current }) =>
-              JSON.stringify({
-                resourceEntity,
-                label,
-                fields,
-                current: current?.predicate,
-              }),
+          'Resource block targets (fields block by status; a named resource can also carry a plan: working hours, days off from a listed record type, a capacity from a listed whole-number field, overbooking):',
+          ...targets.bookingRules.blocks.map((block) =>
+            JSON.stringify({
+              resourceEntity: block.resourceEntity,
+              label: block.label,
+              fields: block.fields,
+              current: block.current?.predicate,
+              ...(block.canPlan
+                ? {
+                    capacityFields: block.capacityFields,
+                    timeOffSources: block.timeOffSources,
+                    currentPlan:
+                      (block.current && 'plan' in block.current
+                        ? block.current.plan
+                        : undefined) ?? null,
+                  }
+                : {}),
+            }),
           ),
         ]
       : []),

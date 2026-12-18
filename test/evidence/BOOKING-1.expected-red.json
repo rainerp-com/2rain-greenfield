@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "unit-exclusion",
-      "claim": "Overlapping occupied intervals on one unit exclude each other.",
-      "file": "db/migrations/0088_booking_class_reservation.sql",
-      "original": "state IN ('hold','confirmed','inUse') AND binding->>'operation' IS DISTINCT FROM 'recordOutage'",
-      "replacement": "state IN ('confirmed','inUse') AND binding->>'operation' IS DISTINCT FROM 'recordOutage'",
+      "claim": "Overlapping occupied intervals on one unit exclude each other. (RESOURCE-ALLOCATION-1 review fix: retargeted to the live definition; 0185 replaces the 0088 exclusion by name and the same mutation applies there.)",
+      "file": "db/migrations/0185_booking_resource_plan.sql",
+      "original": "state IN ('hold','confirmed','inUse') AND binding->>'operation' IS DISTINCT FROM 'recordOutage' AND NOT",
+      "replacement": "state IN ('confirmed','inUse') AND binding->>'operation' IS DISTINCT FROM 'recordOutage' AND NOT",
       "test": {
         "files": ["test/postgres/booking-commitments.test.ts"]
       },

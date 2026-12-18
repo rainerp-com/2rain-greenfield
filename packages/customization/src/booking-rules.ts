@@ -4,6 +4,7 @@ import {
   BOOKING_CAPABILITY,
   BookingResourceBlocks,
   BookingResourceEligibility,
+  BookingResourcePlan,
   CanonicalIdSchema,
   canonicalize,
   type BookingOperationBinding,
@@ -33,7 +34,20 @@ const contract = z.strictObject({
   availability: z.array(read).nonempty(),
 });
 const header = { targetId: id, declarationRevision: id };
-const blockChoices = contract.extend({ predicate: BookingResourceBlocks });
+/**
+ * RESOURCE-ALLOCATION-1 (review fix): the block member is widened with a
+ * resource's `plan` (working calendar, days off, capacity, overbooking;
+ * BookingResourcePlan). A status block alone keeps its bytes.
+ */
+const blockChoices = contract
+  .extend({
+    predicate: BookingResourceBlocks.optional(),
+    plan: BookingResourcePlan.optional(),
+  })
+  .refine(
+    (c) => c.predicate !== undefined || c.plan !== undefined,
+    'A resource rule names a blocking status or a plan.',
+  );
 const eligibilityChoices = contract.extend({
   candidateEntity: id,
   candidateReadPermission: id,
@@ -59,7 +73,15 @@ const retire = z.literal('retire');
 export const ResourceBlockDraft = z.strictObject({
   kind: z.literal(blockKind),
   resourceBlock: z.discriminatedUnion('action', [
-    BookingResourceBlocks.extend({ action, resourceEntity: id }),
+    z.strictObject({
+      action,
+      resourceEntity: id,
+      /** A required choice field (or the state) and the values that block. */
+      fieldId: id.optional(),
+      values: BookingResourceBlocks.shape.values.optional(),
+      /** RESOURCE-ALLOCATION-1: working hours, days off, capacity, overbooking. */
+      plan: BookingResourcePlan.optional(),
+    }),
     z.strictObject({ action: retire, resourceEntity: id }),
   ]),
 });
@@ -113,6 +135,45 @@ function revision(
 export function lifecycleStateField(machineId: string) {
   const [namespace, local] = machineId.split(':');
   return `${namespace}:derived_state_field.${local}`;
+}
+
+/**
+ * RESOURCE-ALLOCATION-1 (review fix): record types that can keep a resource's
+ * days off: a link to the resource and two date fields (from, to), each
+ * offered with its label. Whole days in the business time zone.
+ */
+function timeOffSources(source: Catalog, resourceEntity: string) {
+  const label = (entity: string) =>
+    String(source.entities.find((e) => e.entityId === entity)?.label ?? entity);
+  return (source.relations ?? [])
+    .filter(
+      (r) =>
+        active(r) &&
+        r.cardinality === 'manyToOne' &&
+        target(r.targetEntity) === resourceEntity &&
+        target(r.sourceEntity) !== resourceEntity,
+    )
+    .flatMap((r) => {
+      const entityId = target(r.sourceEntity);
+      const dates = source.fields
+        .filter(
+          (f) =>
+            active(f) &&
+            target(f.entity) === entityId &&
+            (f.fieldType as Row).kind === 'dateFieldType',
+        )
+        .map((f) => ({ fieldId: String(f.fieldId), label: String(f.label) }));
+      return dates.length >= 2
+        ? [
+            {
+              entityId,
+              label: label(entityId),
+              relationId: String(r.relationId),
+              dates,
+            },
+          ]
+        : [];
+    });
 }
 
 export function bookingRuleTargets(source: Catalog) {
@@ -230,7 +291,15 @@ export function bookingRuleTargets(source: Catalog) {
     const ops = operations.filter(
       ({ b }) => b.resourceEntity === resourceEntity,
     );
-    const current = ops.find(({ b }) => b.resourceBlocks);
+    const current = ops.find(
+      ({ b }) =>
+        b.resourceBlocks ||
+        (b.bindingVersion === 'booking.commitment/v1' && b.resourcePlan),
+    );
+    const plan =
+      current?.b.bindingVersion === 'booking.commitment/v1'
+        ? current.b.resourcePlan
+        : undefined;
     return [
       {
         resourceEntity,
@@ -239,9 +308,36 @@ export function bookingRuleTargets(source: Catalog) {
         anchors: ops.map((o) => o.binding),
         availability: reads(qs),
         fields: blockFields(resourceEntity, null),
-        current: current?.b.resourceBlocks && {
+        // RESOURCE-ALLOCATION-1 (review fix): what a plan can use. A plan
+        // alone is anchored on the first unit Hold (it carries the plan).
+        planAnchor: ops.find(
+          ({ b }) =>
+            b.bindingVersion === 'booking.commitment/v1' &&
+            b.operation === 'hold' &&
+            b.kind === 'unit' &&
+            !b.overbook,
+        )?.binding.operationId,
+        canPlan: ops.some(
+          ({ b }) =>
+            b.bindingVersion === 'booking.commitment/v1' &&
+            b.operation === 'hold' &&
+            b.kind === 'unit',
+        ),
+        capacityFields: source.fields
+          .filter(
+            (f) =>
+              active(f) &&
+              target(f.entity) === resourceEntity &&
+              (f.fieldType as Row).kind === 'integerFieldType',
+          )
+          .map((f) => ({ fieldId: String(f.fieldId), label: String(f.label) })),
+        timeOffSources: timeOffSources(source, resourceEntity),
+        current: current && {
           operationId: current.binding.operationId,
-          predicate: current.b.resourceBlocks,
+          ...(current.b.resourceBlocks && {
+            predicate: current.b.resourceBlocks,
+          }),
+          ...(plan && { plan }),
         },
       },
     ];
@@ -288,6 +384,11 @@ export function bookingRuleTargets(source: Catalog) {
           anchors: ops.map((o) => o.binding),
           availability: reads(gets),
           fields: blockFields(memberEntity, gets),
+          // A class member carries no plan (named resources only).
+          planAnchor: undefined as string | undefined,
+          canPlan: false,
+          capacityFields: [] as { fieldId: string; label: string }[],
+          timeOffSources: [] as ReturnType<typeof timeOffSources>,
           current:
             current?.b.bindingVersion === 'booking.class/v1' &&
             current.b.memberBlocks
@@ -448,16 +549,45 @@ function invalidEligibilityField(
 function blockChoicesFor(
   t: BookingRuleTargets['blocks'][number],
   op: Bind,
-  predicate: z.infer<typeof BookingResourceBlocks>,
+  predicate: z.infer<typeof BookingResourceBlocks> | undefined,
+  plan?: z.infer<typeof BookingResourcePlan>,
 ) {
   return {
     anchors: [op],
     availability: t.availability,
-    predicate: {
-      fieldId: predicate.fieldId,
-      values: ordered(predicate.values),
-    },
+    ...(predicate && {
+      predicate: {
+        fieldId: predicate.fieldId,
+        values: ordered(predicate.values),
+      },
+    }),
+    ...(plan && { plan }),
   };
+}
+
+/** The first plan choice the resource cannot use, or undefined. */
+function invalidPlan(
+  t: BookingRuleTargets['blocks'][number],
+  plan: z.infer<typeof BookingResourcePlan>,
+): string | undefined {
+  if (!t.canPlan) return t.resourceEntity;
+  if (
+    plan.capacityFieldId &&
+    !t.capacityFields.some((f) => f.fieldId === plan.capacityFieldId)
+  )
+    return plan.capacityFieldId;
+  if (plan.overbook && !plan.capacityFieldId) return 'overbook';
+  const off = plan.timeOff;
+  if (off) {
+    const source = t.timeOffSources.find(
+      (x) => x.entityId === off.entityId && x.relationId === off.relationId,
+    );
+    if (!source) return off.relationId;
+    for (const f of [off.fromFieldId, off.toFieldId])
+      if (!source.dates.some((d) => d.fieldId === f)) return f;
+    if (off.fromFieldId === off.toFieldId) return off.toFieldId;
+  }
+  return undefined;
 }
 function eligibilityChoicesFor(
   t: BookingRuleTargets['eligibility'][number],
@@ -482,10 +612,28 @@ export function draftResourceBlock(
     throw new Error(
       'Choose an offered resource with the requested rule state.',
     );
-  const pred = d.action === 'retire' ? t.current!.predicate : d;
-  const problem = invalidBlockField(t, pred);
+  const pred =
+    d.action === 'retire'
+      ? t.current!.predicate
+      : d.fieldId !== undefined || d.values !== undefined
+        ? BookingResourceBlocks.parse({ fieldId: d.fieldId, values: d.values })
+        : undefined;
+  const plan =
+    d.action === 'retire'
+      ? (t.current as { plan?: z.infer<typeof BookingResourcePlan> }).plan
+      : d.plan;
+  if (!pred && !plan)
+    throw new Error(
+      `Say what makes ${t.label} unavailable: a status, working hours, days off or a capacity.`,
+    );
+  const planProblem = plan && invalidPlan(t, plan);
+  if (planProblem)
+    throw new Error(
+      `${t.label} cannot use that plan: choose working days and hours, a listed days-off record type with its link and two dates, or a listed whole-number field as its capacity (overbooking needs a capacity). Unavailable: ${planProblem}`,
+    );
+  const problem = pred ? invalidBlockField(t, pred) : undefined;
   const optional =
-    problem === pred.fieldId
+    pred && problem === pred.fieldId
       ? offers.optionalChoices?.find(
           (f) => f.fieldId === pred.fieldId && f.entity === t.resourceEntity,
         )
@@ -501,8 +649,11 @@ export function draftResourceBlock(
     );
   const op =
     t.anchors.find((a) => a.operationId === t.current?.operationId) ??
+    (pred
+      ? undefined
+      : t.anchors.find((a) => a.operationId === t.planAnchor)) ??
     t.anchors[0]!;
-  const choices = blockChoicesFor(t, op, pred);
+  const choices = blockChoicesFor(t, op, pred, plan);
   return {
     kind: blockKind,
     targetId: t.resourceEntity,
@@ -607,9 +758,14 @@ export function applyBookingRule(
     );
     if (!op) return p.choices.anchors[0]!.operationId;
     const pred = p.choices.predicate;
-    const problem = invalidBlockField(t, pred);
+    const problem = pred ? invalidBlockField(t, pred) : undefined;
     if (problem) return problem;
-    if (canonicalize(blockChoicesFor(t, op, pred)) !== canonicalize(p.choices))
+    const planProblem = p.choices.plan && invalidPlan(t, p.choices.plan);
+    if (planProblem) return planProblem;
+    if (
+      canonicalize(blockChoicesFor(t, op, pred, p.choices.plan)) !==
+      canonicalize(p.choices)
+    )
       return op.operationId;
   } else {
     const t = offers.eligibility.find((t) => t.holdOperationId === p.targetId);
@@ -628,13 +784,85 @@ export function applyBookingRule(
     p.kind !== blockKind
       ? 'resourceEligibility'
       : offers.blocks.find((t) => t.resourceEntity === p.targetId)!.carrier;
-  for (const { operationId } of p.choices.anchors) {
-    const binding = ops.find((op) => op.operationId === operationId)!
-      .booking as Row;
-    binding[carrier] = p.choices.predicate;
+  const predicate = p.choices.predicate;
+  if (predicate) {
+    for (const { operationId } of p.choices.anchors) {
+      const binding = ops.find((op) => op.operationId === operationId)!
+        .booking as Row;
+      binding[carrier] = predicate;
+    }
+    if (carrier === 'resourceBlocks')
+      growAvailability(authored, p.targetId, predicate.fieldId);
   }
-  if (carrier === 'resourceBlocks')
-    growAvailability(authored, p.targetId, p.choices.predicate.fieldId);
+  if ('plan' in p.choices && p.choices.plan)
+    return applyResourcePlan(authored, p.targetId, p.choices.plan);
+  return null;
+}
+
+/**
+ * RESOURCE-ALLOCATION-1 (review fix): the plan rides every unit Hold of the
+ * resource type (the booking writer reads it from each booking row,
+ * migration 0185). With `overbook`, each such Hold gains an Overbook twin:
+ * the same binding with `overbook: true`, under its own permission (a copy of
+ * the owner's edit permission). Customize grants it to no role; an owner
+ * grants it to the people who may overbook.
+ */
+function applyResourcePlan(
+  authored: Row,
+  resourceEntity: string,
+  plan: z.infer<typeof BookingResourcePlan>,
+): string | null {
+  const ops = authored.operations as Row[];
+  const permissions = authored.permissions as Row[];
+  const holds = ops.filter((op) => {
+    const b = op.booking as Row | undefined;
+    return (
+      active(op) &&
+      b?.bindingVersion === 'booking.commitment/v1' &&
+      b.operation === 'hold' &&
+      b.kind === 'unit' &&
+      b.resourceEntity === resourceEntity &&
+      b.overbook === undefined
+    );
+  });
+  if (!holds.length) return resourceEntity;
+  for (const hold of holds) {
+    (hold.booking as Row).resourcePlan = JSON.parse(
+      JSON.stringify(plan),
+    ) as Row;
+    if (!plan.overbook) continue;
+    const operationId = String(hold.operationId) + '_overbook';
+    const permissionId =
+      String(hold.operationId).replace(':operation.', ':permission.') +
+      '_overbook';
+    if (
+      ops.some((op) => op.operationId === operationId) ||
+      permissions.some((x) => x.permissionId === permissionId)
+    )
+      return operationId;
+    const write = permissions.find(
+      (x) => active(x) && x.permissionId === target(hold.permission),
+    );
+    if (!write) return target(hold.permission);
+    const role = String(hold.label ?? '').replace(/^Hold /u, '');
+    permissions.push({
+      ...write,
+      permissionId,
+      label: 'Overbook ' + role,
+    });
+    ops.push({
+      ...(JSON.parse(JSON.stringify(hold)) as Row),
+      operationId,
+      label: 'Overbook ' + role,
+      permission: { ...(hold.permission as Row), targetId: permissionId },
+      // A person confirms an overbooking (it exceeds the capacity).
+      confirmation: 'humanRequired',
+      booking: {
+        ...(JSON.parse(JSON.stringify(hold.booking)) as Row),
+        overbook: true,
+      },
+    });
+  }
   return null;
 }
 

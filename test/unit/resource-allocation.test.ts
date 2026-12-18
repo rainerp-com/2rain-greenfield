@@ -14,6 +14,7 @@ import test from 'node:test';
 
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
+  BOOKING_PLAN_OPERATION_READER,
   BOOKING_RELEASE_OPERATION_READER,
   BOOKING_STATE_LIMIT_OPERATION_READER,
   bookingDeclarationProblem,
@@ -28,7 +29,11 @@ import {
   bookingStatesSentence,
   bookingStatesTargets,
   compileInSandbox,
+  customizationTargets,
   draftBookingStates,
+  draftResourceBlock,
+  draftingSystemPrompt,
+  type CustomizationPatch,
   serializeRelease,
 } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -242,5 +247,205 @@ test('the approver is told every writer is covered, archive is refused, and rows
   assert.match(
     bookingStatesSentence(t),
     /It cannot be archived then either; one already outside them keeps its booking until it is cancelled or returned\./u,
+  );
+});
+
+// RESOURCE-ALLOCATION-1 (review fix): a named resource's plan through
+// declareResourceBlock (widened): working calendar, days off, capacity and
+// overbooking. The booking writer's enforcement is in
+// test/postgres/resource-allocation.test.ts.
+const EQUIPMENT = `${NS}:entity.custom_equipment`;
+const planChain: CustomizationPatch[] = [
+  ...f.chain,
+  {
+    kind: 'addField',
+    entity: EQUIPMENT,
+    field: { label: 'Units', type: 'number' },
+  } as unknown as CustomizationPatch,
+  {
+    kind: 'addRecordType',
+    label: 'Equipment leave',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text' },
+      { label: 'From', type: 'date' },
+      { label: 'To', type: 'date' },
+    ],
+  } as unknown as CustomizationPatch,
+  {
+    kind: 'addLink',
+    entity: `${NS}:entity.custom_equipment_leave`,
+    label: 'Equipment',
+    target: EQUIPMENT,
+  } as unknown as CustomizationPatch,
+];
+const planBase = applied(base, planChain);
+const planOffers = customizationTargets(planBase as never).bookingRules!;
+const equipmentOffer = planOffers.blocks.find(
+  (b) => b.resourceEntity === EQUIPMENT,
+)!;
+const source = equipmentOffer.timeOffSources[0]!;
+const fullPlan = {
+  calendar: { days: [1, 2, 3, 4, 5], from: '08:00', to: '17:00' },
+  timeOff: {
+    entityId: source.entityId,
+    relationId: source.relationId,
+    fromFieldId: source.dates.find((d) => d.label === 'From')!.fieldId,
+    toFieldId: source.dates.find((d) => d.label === 'To')!.fieldId,
+  },
+  capacityFieldId: equipmentOffer.capacityFields[0]!.fieldId,
+  overbook: true as const,
+};
+const planMember = draftResourceBlock(planOffers, {
+  kind: 'declareResourceBlock',
+  resourceBlock: {
+    action: 'declare',
+    resourceEntity: EQUIPMENT,
+    plan: fullPlan,
+  },
+});
+const planned = applied(base, [...planChain, planMember]);
+
+test('the plan is offered for a named resource: a whole-number capacity field and a days-off record type with two dates', () => {
+  assert.equal(equipmentOffer.canPlan, true);
+  assert.deepEqual(
+    equipmentOffer.capacityFields.map((x) => x.label),
+    ['Units'],
+  );
+  assert.equal(source.label, 'Equipment leave');
+  assert.deepEqual(
+    source.dates.map((d) => d.label),
+    ['From', 'To'],
+  );
+});
+
+test('the plan rides every unit Hold of the resource; overbooking mints an Overbook action under its own permission that no role lists', () => {
+  const hold = op(planned, 'hold');
+  assert.deepEqual((hold.booking as Row).resourcePlan, fullPlan);
+  for (const verb of ['confirm', 'cancel', 'changeInterval'])
+    assert.equal((op(planned, verb).booking as Row).resourcePlan, undefined);
+  const overbook = (planned.operations as Row[]).find(
+    (o) => o.operationId === `${String(hold.operationId)}_overbook`,
+  )!;
+  assert.equal((overbook.booking as Row).overbook, true);
+  assert.equal((overbook.booking as Row).operation, 'hold');
+  assert.equal(overbook.confirmation, 'humanRequired');
+  assert.equal(overbook.label, 'Overbook Equipment');
+  const permissionId = (overbook.permission as Row).targetId as string;
+  assert.notEqual(permissionId, (hold.permission as Row).targetId);
+  assert.ok(
+    (planned.permissions as Row[]).some((x) => x.permissionId === permissionId),
+  );
+  // Granted to no role: no listed staff role names it ("all" is the owner's
+  // every-permission role by definition).
+  for (const role of planned.staffRoles as Row[])
+    if (Array.isArray(role.applicationPermissions))
+      assert.ok(!role.applicationPermissions.includes(permissionId));
+  assert.equal(bookingDeclarationProblem(normalized(planned)), undefined);
+  assert.ok(
+    postingOperationReaderFloors(normalized(planned)).includes(
+      BOOKING_PLAN_OPERATION_READER,
+    ),
+  );
+});
+
+test('the compiler admits a plan only on a unit Hold, and an Overbook only with a capacity', () => {
+  const onConfirm = structuredClone(planned);
+  (op(onConfirm, 'confirm').booking as Row).resourcePlan = {
+    capacityFieldId: fullPlan.capacityFieldId,
+  };
+  assert.equal(
+    bookingDeclarationProblem(normalized(onConfirm)),
+    String(op(planned, 'confirm').operationId),
+  );
+  const noCapacity = structuredClone(planned);
+  const twin = (noCapacity.operations as Row[]).find(
+    (o) => (o.booking as Row | undefined)?.overbook === true,
+  )!;
+  (twin.booking as Row).resourcePlan = { calendar: fullPlan.calendar };
+  assert.equal(
+    bookingDeclarationProblem(normalized(noCapacity)),
+    String(twin.operationId),
+  );
+});
+
+test('the drafter refuses a plan the resource cannot use, in plain words', () => {
+  assert.throws(
+    () =>
+      draftResourceBlock(planOffers, {
+        kind: 'declareResourceBlock',
+        resourceBlock: {
+          action: 'declare',
+          resourceEntity: EQUIPMENT,
+          plan: { overbook: true, calendar: fullPlan.calendar },
+        },
+      }),
+    /overbooking needs a capacity/u,
+  );
+  assert.throws(
+    () =>
+      draftResourceBlock(planOffers, {
+        kind: 'declareResourceBlock',
+        resourceBlock: {
+          action: 'declare',
+          resourceEntity: EQUIPMENT,
+          plan: { capacityFieldId: `${NS}:field.custom_equipment_name` },
+        },
+      }),
+    /cannot use that plan/u,
+  );
+  assert.throws(
+    () =>
+      draftResourceBlock(planOffers, {
+        kind: 'declareResourceBlock',
+        resourceBlock: {
+          action: 'declare',
+          resourceEntity: EQUIPMENT,
+          plan: { calendar: { days: [5, 1], from: '08:00', to: '17:00' } },
+        },
+      }),
+    /each working day once/u,
+  );
+  // Retire and declare again in one change: the plan can be changed.
+  const retired = draftResourceBlock(
+    customizationTargets(planned as never).bookingRules!,
+    {
+      kind: 'declareResourceBlock',
+      resourceBlock: { action: 'retire', resourceEntity: EQUIPMENT },
+    },
+  );
+  const again = applied(base, [...planChain, planMember, retired]);
+  assert.equal((op(again, 'hold').booking as Row).resourcePlan, undefined);
+});
+
+test('the AI drafter is shown the same plan choices', () => {
+  const prompt = draftingSystemPrompt(customizationTargets(planBase as never));
+  assert.match(
+    prompt,
+    /"capacityFields":\[\{"fieldId":"[^"]+","label":"Units"\}\]/u,
+  );
+  assert.match(
+    prompt,
+    /"timeOffSources":\[\{"entityId":"[^"]+custom_equipment_leave"/u,
+  );
+});
+
+test('a planned release compiles through the sandbox', async () => {
+  const compiled = JSON.parse(
+    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+  ) as unknown;
+  const result = await compileInSandbox({
+    acknowledgement: readUnboundPermissionAcknowledgementFor(
+      authoredPath,
+      'northstar.app:package.application',
+    ),
+    base,
+    chain: [...planChain, planMember],
+    tip: serializeRelease(parseCompiledApplication(compiled).application),
+  });
+  assert.equal(
+    result.status,
+    'compiled',
+    JSON.stringify(result).slice(0, 1500),
   );
 });
