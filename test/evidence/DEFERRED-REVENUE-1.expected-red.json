@@ -223,7 +223,7 @@
     },
     {
       "name": "revrec-company-boundary",
-      "claim": "A run reads only its own company's rows. Without the company in the due read a run of one company picks up another company's due periods.",
+      "claim": "A run reads only its own company's rows. Without the company in the due read, every run of one company picks up the other companies' due periods (the writer then refuses the foreign accounts, so each run in the file fails rather than crossing silently); every test that runs recognition goes red.",
       "file": "db/migrations/0184_ledger_recognition.sql",
       "original": "    WHERE (s.tenant_id, s.environment_id, s.company_id, s.currency_code) = (t, e, company, currency)\n    ORDER BY s.schedule_id LOOP\n    IF r.state = 1",
       "replacement": "    WHERE (s.tenant_id, s.environment_id, s.currency_code) = (t, e, currency)\n    ORDER BY s.schedule_id LOOP\n    IF r.state = 1",
@@ -231,6 +231,61 @@
         "files": ["test/postgres/ledger-recognition.test.ts"]
       },
       "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "each period is recognized once, and a second confirmation finds nothing due",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a line-period stands recognized at most once in storage",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a void stops recognition and undoes the revenue already recognized",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "recognition into closed books is refused, Close waits for recognition, and the month is caught up later",
+          "expected": "the books closed while recognition was due"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "reversing a run and running again restores exactly the original months",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a run is reversed by its mirror and can run again; only a permitted person runs",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "the company page reviews the next run and the last run, and confirms them through the executor",
+          "expected": "the company page could not review a run"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a credit note reduces the remaining periods pro rata, and its void restores them",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a voided credit note restores the reduction of periods not yet recognized",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a standing credit note leaves exact totals at the end",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "an AI employee’s run is pinned to the issuance that consumed its approval",
+          "expected": "a delegated recognition run accepted another issuance"
+        },
         {
           "file": "test/postgres/ledger-recognition.test.ts",
           "name": "a run stays inside its company",
