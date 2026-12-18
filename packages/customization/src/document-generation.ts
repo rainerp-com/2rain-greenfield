@@ -157,7 +157,11 @@ export function generationStem(patch: DeclareDocumentGeneration): string {
       : patch.target.kind === 'bill'
         ? patch.target.document
         : undefined;
-  return (to === undefined ? `${local(patch.source)}_collect` : `${local(patch.source)}_${local(to)}`)
+  return (
+    to === undefined
+      ? `${local(patch.source)}_collect`
+      : `${local(patch.source)}_${local(to)}`
+  )
     .slice(0, 64)
     .replace(/_+$/u, '');
 }

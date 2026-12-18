@@ -211,7 +211,8 @@ export async function executeCollect(
         ? [['tax', `(s.${column(entity, taxFieldId)})`] as const]
         : []),
       ...(src.copy ?? []).map(
-        (m, k) => [`copy${String(k)}`, `(s.${column(entity, m.from)})`] as const,
+        (m, k) =>
+          [`copy${String(k)}`, `(s.${column(entity, m.from)})`] as const,
       ),
       ...fenceKeys(src).map(
         (key) => [`fence:${key}`, `(s.${column(entity, key)})`] as const,
@@ -363,7 +364,11 @@ export async function executeCollect(
         candidates.map((c) => [`${c.entity.entityId}\u0000${c.recordId}`, c]),
       );
       const nameOf = (c: Candidate) =>
-        `${blank(c.name) ?? 'A record'} (${String(c.entity.entityId.split('.').pop()).replace(/^custom_/u, '').replace(/_/gu, ' ')})`;
+        `${blank(c.name) ?? 'A record'} (${String(
+          c.entity.entityId.split('.').pop(),
+        )
+          .replace(/^custom_/u, '')
+          .replace(/_/gu, ' ')})`;
 
       // 3. Review: every live consume-once row of each billable type.
       const supplied: (SuppliedRow & { readonly digest: string })[] = [];
@@ -450,7 +455,9 @@ export async function executeCollect(
           c.src.quantity.kind === 'duration' ? MICROS_PER_HOUR : 1n,
         );
         if (amount === undefined) {
-          refusals.push(`${nameOf(c)} has a quantity or price that is not a number.`);
+          refusals.push(
+            `${nameOf(c)} has a quantity or price that is not a number.`,
+          );
           continue;
         }
         if (amount === 0n) {

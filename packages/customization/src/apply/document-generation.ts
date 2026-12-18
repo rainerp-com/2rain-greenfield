@@ -424,9 +424,7 @@ function collectDeclaration(
       >;
       readonly lineEntityId: string;
     } {
-  const item = rows(work, 'openItems').find(
-    (i) => i.entityId === patch.source,
-  );
+  const item = rows(work, 'openItems').find((i) => i.entityId === patch.source);
   const docLines = item?.lines as Json | undefined;
   const lineRelation =
     docLines &&

@@ -1113,8 +1113,7 @@ function collectProblem(
       return `Choose a link of ${label} to the ${invoice.label}'s customer.`;
     if ('fieldId' in src.currency) {
       const currency = stored(src.entityId, src.currency.fieldId);
-      if (!currency)
-        return `Choose a stored currency field of ${label}.`;
+      if (!currency) return `Choose a stored currency field of ${label}.`;
     }
     const states = statesOf(def, src.entityId);
     if (src.billableStateIds.some((s) => !states.has(s)))
@@ -1179,7 +1178,8 @@ function collectProblem(
       return `${invoice.label} has one account for every line; a posting role cannot be chosen per record type.`;
     const code = src.taxCode;
     if (issue.tax) {
-      if (!code) return `${invoice.label} is taxed; choose a tax code for ${label}.`;
+      if (!code)
+        return `${invoice.label} is taxed; choose a tax code for ${label}.`;
       if ('code' in code && !TAX_CODE_PATTERN.test(code.code))
         return 'Choose a tax code from the catalog.';
       if ('fieldId' in code) {

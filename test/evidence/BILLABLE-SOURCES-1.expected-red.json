@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "packet": "BILLABLE-SOURCES-1",
+  "entries": [
+    {
+      "name": "billable-collect-consume-once",
+      "claim": "Repeated billing: every collected record is supplied as a consume-once row, so it is billed once across draft and issued invoices until its invoice is voided. Supplied without consume_once, the review no longer sees it and the index no longer refuses a second live row: the same record is billed again.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "              consumeOnce: true,\n",
+      "replacement": "              consumeOnce: false,\n",
+      "test": {
+        "files": ["test/postgres/billable-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C1: approved time entries and consumed parts land on one invoice for the customer and period; 1.25 h x 10.10 is 12.62; issue posts exactly the line total",
+          "expected": "PLACEHOLDER"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C2: a collected record is billed once: a second invoice for the same customer and period collects nothing, and a second live row is refused",
+          "expected": "PLACEHOLDER"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C3: voiding the invoice frees its records; the next invoice collects them again",
+          "expected": "PLACEHOLDER"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C5: a record changed after it was collected holds the invoice until the next press replaces its line",
+          "expected": "PLACEHOLDER"
+        }
+      ]
+    },
+    {
+      "name": "billable-collect-void-releases",
+      "claim": "A voided invoice leaves no record billed: the review counts only live (not released) rows, so a record freed by the void is collected again. Counting released rows keeps it billed forever.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "        ).rows.filter((row) => !row.released))\n",
+      "replacement": "        ).rows)\n",
+      "test": {
+        "files": ["test/postgres/billable-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C3: voiding the invoice frees its records; the next invoice collects them again",
+          "expected": "PLACEHOLDER"
+        }
+      ]
+    },
+    {
+      "name": "billable-collect-customer-filter",
+      "claim": "Crossed customer: a press collects only records linked to the invoice's stored customer. Without the filter, another customer's approved records land on this customer's invoice.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "                AND s.${plan.party} = $3::uuid\n",
+      "replacement": "                AND $3::uuid IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/billable-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C1: approved time entries and consumed parts land on one invoice for the customer and period; 1.25 h x 10.10 is 12.62; issue posts exactly the line total",
+          "expected": "PLACEHOLDER"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C3b: another customer's records never reach this customer's invoice",
+          "expected": "PLACEHOLDER"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C3: voiding the invoice frees its records; the next invoice collects them again",
+          "expected": "PLACEHOLDER"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C4: three deliveries in one month land on one invoice per customer",
+          "expected": "PLACEHOLDER"
+        }
+      ]
+    },
+    {
+      "name": "billable-collect-half-even",
+      "claim": "Wrong amount: a line is quantity x price rounded half-even to the cent, and the issue posts exactly the line total (1.25 h x 10.10 = 12.62, posted 92.62 other income). Rounding a half up drafts and posts 12.63.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (twice > denominator || (twice === denominator && whole % 2n === 1n))\n",
+      "replacement": "  if (twice > denominator || twice === denominator)\n",
+      "test": {
+        "files": ["test/postgres/billable-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C1: approved time entries and consumed parts land on one invoice for the customer and period; 1.25 h x 10.10 is 12.62; issue posts exactly the line total",
+          "expected": "PLACEHOLDER"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C3: voiding the invoice frees its records; the next invoice collects them again",
+          "expected": "PLACEHOLDER"
+        }
+      ]
+    }
+  ]
+}
