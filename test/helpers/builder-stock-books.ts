@@ -3,6 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
 import type { Pool, PoolClient } from 'pg';
 import { COMPANY } from '../agent/agent-world.js';
+import {
+  type DebtLedger,
+  operatorDesignatesCostOfSales,
+  operatorDesignatesStockAccounts,
+  operatorEnablesStockBooksRoute,
+} from './from-blank-debts.js';
 
 const assetRole = 'northstar.ledger:role.inventory_asset';
 const clearingRole = 'northstar.ledger:role.accrued_liability';
@@ -44,6 +50,7 @@ export async function enrolBuilderBooks(
   race: boolean,
   receiptEffect: 'receipt' | 'receive' = 'receipt',
   selected?: { asset: string; clearing: string; expense: string },
+  debts?: DebtLedger,
 ) {
   const { asset, clearing, expense } = selected ?? {
     asset: randomUUID(),
@@ -85,22 +92,12 @@ export async function enrolBuilderBooks(
         );
     }
     // Designating accounts still requires the database setup operator.
-    await db.query('SELECT north_star_internal.stock_enrol_company($1,$2,$3)', [
-      COMPANY,
-      asset,
-      clearing,
-    ]);
-    await db.query(
-      'SELECT north_star_internal.stock_designate_cost_of_sales($1,$2)',
-      [COMPANY, expense],
-    );
+    await operatorDesignatesStockAccounts(debts, db, COMPANY, asset, clearing);
+    await operatorDesignatesCostOfSales(debts, db, COMPANY, expense);
   });
   const enable = async (operation: string) =>
     scoped(async (db) => {
-      await db.query(
-        'SELECT north_star_internal.stock_enable_document_books($1,$2)',
-        [COMPANY, operation],
-      );
+      await operatorEnablesStockBooksRoute(debts, db, COMPANY, operation);
     });
   const confirmReturn = async <T>(submit: () => Promise<T>) => {
     if (!race) return submit();

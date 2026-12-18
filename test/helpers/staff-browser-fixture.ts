@@ -2,6 +2,16 @@ import { PostgresReleaseActivationService } from '../../packages/postgres-provid
 import { withActivationVerifierTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { approveSubmittedField } from './staff-decision-checks.js';
 import {
+  type DebtLedger,
+  fixtureFabricatesReviewer,
+  fixtureSeedsFirstLocation,
+  operatorGrantsOwnerInstalledPermissions,
+  operatorInstallsTenantWithCompany,
+  operatorInvitesFirstOwner,
+  serviceActivatesApprovedRelease,
+  serviceMaterializesApprovedStorage,
+} from './from-blank-debts.js';
+import {
   openCustomizationService,
   type DraftOutcome,
   type PostgresCustomizationService,
@@ -114,6 +124,8 @@ export interface BrowserStaffFixture {
   company: string;
   locationId: string;
   locationTable: string;
+  /** FROM-BLANK-JOURNEYS-1: records each operator or service step used. */
+  debts?: DebtLedger;
   review?: {
     beforeWriter?: (action: 'save' | 'submit') => Promise<void>;
     onClose: (close: () => Promise<void>) => void;
@@ -142,6 +154,7 @@ export async function withStaffBrowser<T>(
   run: (fixture: BrowserStaffFixture) => Promise<T>,
   options: {
     drafts?: boolean;
+    debts?: DebtLedger;
     filteredListener?: {
       active: () => boolean;
       policy: Exclude<
@@ -174,17 +187,20 @@ export async function withStaffBrowser<T>(
       // The one-time installer seeds a record through the real operation gateway.
       // Both HTTP listeners below use only the staff entry adapter.
       let installer: ComposedApplicationRuntime['identity'] | null = null;
-      const app = await createComposedApplicationRuntime({
-        authenticateRequest: async () => installer,
-        compiledApplication: compiled,
-        databaseUrl: db('postgres'),
-        tenantSlug: 'staff-browser',
-        migrationsDirectory: 'db/migrations',
-        providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
-        writeInvariants: INVENTORY_WRITE_INVARIANTS,
-        inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
-        capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
-      });
+      const { debts } = options;
+      const app = await operatorInstallsTenantWithCompany(debts, () =>
+        createComposedApplicationRuntime({
+          authenticateRequest: async () => installer,
+          compiledApplication: compiled,
+          databaseUrl: db('postgres'),
+          tenantSlug: 'staff-browser',
+          migrationsDirectory: 'db/migrations',
+          providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+          writeInvariants: INVENTORY_WRITE_INVARIANTS,
+          inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
+          capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+        }),
+      );
       installer = app.identity;
       const { tenantId, environmentId } = app.identity;
       const seedRole = [tenantId, environmentId, randomUUID()];
@@ -197,51 +213,53 @@ export async function withStaffBrowser<T>(
       assert.ok(location);
       assert.match(location.physicalTableName, /^nsm_t_[a-z2-7]+$/u);
       try {
-        await pool.query(
-          "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'fixture-location-create')",
-          seedRole,
-        );
-        await pool.query(
-          'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id) VALUES($1,$2,$3,gen_random_uuid(),$4)',
-          [...seedRole, installer.principalId],
-        );
-        const invoke = CURRENT_POLICY_RUNTIME_BINDINGS.find(
-          (b) =>
-            b.resourceId === 'northstar.runtime:gateway.semantic-operation',
-        );
-        assert.ok(invoke);
-        await pool.query(
-          `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+        await fixtureSeedsFirstLocation(debts, async () => {
+          await pool.query(
+            "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'fixture-location-create')",
+            seedRole,
+          );
+          await pool.query(
+            'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id) VALUES($1,$2,$3,gen_random_uuid(),$4)',
+            [...seedRole, installer.principalId],
+          );
+          const invoke = CURRENT_POLICY_RUNTIME_BINDINGS.find(
+            (b) =>
+              b.resourceId === 'northstar.runtime:gateway.semantic-operation',
+          );
+          assert.ok(invoke);
+          await pool.query(
+            `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
           VALUES($1,$2,$3,$4,$5), ($1,$2,$3,'northstar.app:permission.location_create','northstar.app:entity.location')`,
-          [...seedRole, invoke.permissionId, invoke.resourceId],
-        );
-        const created = await app.entry.run({ headers: {} }, (view) =>
-          app.operationGateway.invoke(
-            view,
-            {
-              confirmationGrant: null,
-              idempotencyKey: randomUUID(),
-              input: {
-                recordId: locationId,
-                relations: {},
-                values: {
-                  'northstar.app:field.location_code': 'NORTH',
-                  'northstar.app:field.location_name': 'North depot',
-                  'northstar.app:field.location_type':
-                    'northstar.app:option.warehouse',
+            [...seedRole, invoke.permissionId, invoke.resourceId],
+          );
+          const created = await app.entry.run({ headers: {} }, (view) =>
+            app.operationGateway.invoke(
+              view,
+              {
+                confirmationGrant: null,
+                idempotencyKey: randomUUID(),
+                input: {
+                  recordId: locationId,
+                  relations: {},
+                  values: {
+                    'northstar.app:field.location_code': 'NORTH',
+                    'northstar.app:field.location_name': 'North depot',
+                    'northstar.app:field.location_type':
+                      'northstar.app:option.warehouse',
+                  },
                 },
+                operationId: 'northstar.app:operation.location_create',
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
               },
-              operationId: 'northstar.app:operation.location_create',
-              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-            },
-            app.operationMediation.issueInvocation(view, 'UI'),
-          ),
-        );
-        assert.equal(created.outcome, 'succeeded');
-        await pool.query(
-          'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
-          seedRole,
-        );
+              app.operationMediation.issueInvocation(view, 'UI'),
+            ),
+          );
+          assert.equal(created.outcome, 'succeeded');
+          await pool.query(
+            'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
+            seedRole,
+          );
+        });
         installer = null;
       } finally {
         await app.close();
@@ -292,28 +310,42 @@ export async function withStaffBrowser<T>(
           identityOrigin: 'https://localhost:' + idPort,
           rpId: 'localhost',
         };
-        const invitation = await bootstrapStaff(pool, r, {
-          name: 'Pilot owner',
-          contact: 'attended channel',
-        });
+        const invitation = await operatorInvitesFirstOwner(debts, () =>
+          bootstrapStaff(pool, r, {
+            name: 'Pilot owner',
+            contact: 'attended channel',
+          }),
+        );
         const policy = currentPolicyBindingsFromPermissions(
           parseNormalizedApplicationPackageJson(
             parseCompiledApplication(compiled).application
               .normalizedDefinitionBytes,
           ).permissions,
         );
-        for (const binding of [...CURRENT_POLICY_RUNTIME_BINDINGS, ...policy]) {
-          if (
-            options.initial?.excludePermissions?.includes(binding.permissionId)
-          )
-            continue;
-          await pool.query(
-            `INSERT INTO platform.current_policy_permission_grants
+        await operatorGrantsOwnerInstalledPermissions(debts, async () => {
+          for (const binding of [
+            ...CURRENT_POLICY_RUNTIME_BINDINGS,
+            ...policy,
+          ]) {
+            if (
+              options.initial?.excludePermissions?.includes(
+                binding.permissionId,
+              )
+            )
+              continue;
+            await pool.query(
+              `INSERT INTO platform.current_policy_permission_grants
         (tenant_id,environment_id,role_id,permission_id,resource_id) SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
         WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' ON CONFLICT DO NOTHING`,
-            [tenantId, environmentId, binding.permissionId, binding.resourceId],
-          );
-        }
+              [
+                tenantId,
+                environmentId,
+                binding.permissionId,
+                binding.resourceId,
+              ],
+            );
+          }
+        });
         const idPool = new pg.Pool({
           ...connection,
           user: 'north_star_identity',
@@ -393,82 +425,88 @@ export async function withStaffBrowser<T>(
               return writer.service.prepareStaffReview(...args);
             },
             approve: (target, author) =>
-              approveSubmittedField(pool, connection, r, target, author),
-            activate: writer.service.activate.bind(writer.service),
-            materializeAttempt: async (attempt, preparation) => {
-              const worker = new pg.Pool({
-                ...connection,
-                user: 'north_star_module_materializer',
-                max: 2,
-              });
-              try {
-                const client = await worker.connect();
-                let generation;
+              fixtureFabricatesReviewer(debts, () =>
+                approveSubmittedField(pool, connection, r, target, author),
+              ),
+            activate: (patch) =>
+              serviceActivatesApprovedRelease(debts, () =>
+                writer.service.activate(patch),
+              ),
+            materializeAttempt: (attempt, preparation) =>
+              serviceMaterializesApprovedStorage(debts, async () => {
+                const worker = new pg.Pool({
+                  ...connection,
+                  user: 'north_star_module_materializer',
+                  max: 2,
+                });
                 try {
-                  const session = (
-                    await client.query<{
-                      user: string;
-                      superuser: boolean;
-                      elevated: boolean;
-                    }>(
-                      `SELECT session_user::text AS user,
+                  const client = await worker.connect();
+                  let generation;
+                  try {
+                    const session = (
+                      await client.query<{
+                        user: string;
+                        superuser: boolean;
+                        elevated: boolean;
+                      }>(
+                        `SELECT session_user::text AS user,
                               (SELECT rolsuper FROM pg_roles WHERE rolname = session_user) AS superuser,
                               pg_has_role(session_user, 'north_star_activation_verifier', 'MEMBER')
                                 OR pg_has_role(session_user, 'north_star_runtime', 'MEMBER')
                                 OR pg_has_role(session_user, 'north_star_approval_issuer', 'MEMBER') AS elevated`,
-                    )
-                  ).rows[0]!;
-                  assert.deepEqual(session, {
-                    user: 'north_star_module_materializer',
-                    superuser: false,
-                    elevated: false,
-                  });
-                  await client.query('BEGIN READ ONLY');
-                  await client.query(
-                    `SELECT set_config('north_star.tenant_id', $1, true),
+                      )
+                    ).rows[0]!;
+                    assert.deepEqual(session, {
+                      user: 'north_star_module_materializer',
+                      superuser: false,
+                      elevated: false,
+                    });
+                    await client.query('BEGIN READ ONLY');
+                    await client.query(
+                      `SELECT set_config('north_star.tenant_id', $1, true),
                             set_config('north_star.environment_id', $2, true)`,
-                    [tenantId, environmentId],
-                  );
-                  const found = await client.query<{
-                    generation_id: string;
-                    state: string;
-                  }>(
-                    `SELECT generation_id, state
+                      [tenantId, environmentId],
+                    );
+                    const found = await client.query<{
+                      generation_id: string;
+                      state: string;
+                    }>(
+                      `SELECT generation_id, state
                        FROM north_star_internal.module_storage_generations
                       WHERE tenant_id = $1 AND environment_id = $2
                         AND preparation_id = $3`,
-                    [tenantId, environmentId, preparation],
-                  );
-                  await client.query('COMMIT');
-                  assert.equal(
-                    found.rowCount,
-                    1,
-                    'no single prepared generation',
-                  );
-                  generation = found.rows[0]!;
+                      [tenantId, environmentId, preparation],
+                    );
+                    await client.query('COMMIT');
+                    assert.equal(
+                      found.rowCount,
+                      1,
+                      'no single prepared generation',
+                    );
+                    generation = found.rows[0]!;
+                  } finally {
+                    client.release(true);
+                  }
+                  const context = await new AuthenticatedRequestEntryAdapter(
+                    async () => ({
+                      tenantId,
+                      environmentId,
+                      principalId: SYSTEM_EXECUTION_PRINCIPAL.principalId,
+                    }),
+                  ).enter({});
+                  const result = await new PostgresModuleStorageMaterializer(
+                    worker,
+                  ).executeApprovedAttempt({
+                    activationAttemptId: attempt,
+                    context,
+                    coordinatorId: randomUUID(),
+                    generationId: generation.generation_id,
+                  });
+                  return { generation, result };
                 } finally {
-                  client.release(true);
+                  await worker.end();
                 }
-                const context = await new AuthenticatedRequestEntryAdapter(
-                  async () => ({
-                    tenantId,
-                    environmentId,
-                    principalId: SYSTEM_EXECUTION_PRINCIPAL.principalId,
-                  }),
-                ).enter({});
-                const result = await new PostgresModuleStorageMaterializer(
-                  worker,
-                ).executeApprovedAttempt({
-                  activationAttemptId: attempt,
-                  context,
-                  coordinatorId: randomUUID(),
-                  generationId: generation.generation_id,
-                });
-                return { generation, result };
-              } finally {
-                await worker.end();
-              }
-            },
+              }),
           };
         }
         const instances = [];
@@ -510,6 +548,7 @@ export async function withStaffBrowser<T>(
           company: COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId,
           locationId,
           locationTable: location.physicalTableName,
+          ...(debts ? { debts } : {}),
           ...(review ? { review } : {}),
         });
       } finally {

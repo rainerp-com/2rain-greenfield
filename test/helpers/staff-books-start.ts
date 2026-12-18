@@ -7,6 +7,10 @@ import {
   type SemanticOperationRequestEnvelope,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
+import {
+  type DebtLedger,
+  operatorGrantsTemporaryBookkeeper,
+} from './from-blank-debts.js';
 import { staffDocumentGateway } from './staff-document-stock.js';
 import {
   ACCOUNT_PUT_ACTION,
@@ -36,21 +40,29 @@ export async function provisionStaffBookkeeper(
   realm: { tenantId: string; environmentId: string },
   principal: string,
   company: string,
+  debts?: DebtLedger,
 ) {
   const { tenantId, environmentId } = realm;
   const role = randomUUID();
-  await pool.query(
-    'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
-    [tenantId, environmentId, role, 'test-books-configure-' + role.slice(0, 8)],
-  );
-  await pool.query(
-    'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,$5)',
-    [tenantId, environmentId, role, ...LEDGER_BOOKS_GRANT],
-  );
-  await pool.query(
-    'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
-    [tenantId, environmentId, principal, role, company],
-  );
+  await operatorGrantsTemporaryBookkeeper(debts, async () => {
+    await pool.query(
+      'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
+      [
+        tenantId,
+        environmentId,
+        role,
+        'test-books-configure-' + role.slice(0, 8),
+      ],
+    );
+    await pool.query(
+      'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,$5)',
+      [tenantId, environmentId, role, ...LEDGER_BOOKS_GRANT],
+    );
+    await pool.query(
+      'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
+      [tenantId, environmentId, principal, role, company],
+    );
+  });
   return {
     role,
     async revoke() {

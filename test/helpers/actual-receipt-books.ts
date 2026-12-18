@@ -3,6 +3,12 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { COMPANY } from '../agent/agent-world.js';
 import { setClosedThroughAsOwner } from './ledger-closed-through-fixture.js';
+import {
+  type DebtLedger,
+  operatorDesignatesCostOfSales,
+  operatorDesignatesStockAccounts,
+  operatorEnablesStockBooksRoute,
+} from './from-blank-debts.js';
 
 // No opening balance, supplied purchase or cost-of-sales account. The receipt
 // must establish both its own book value and its own clearing entitlement.
@@ -15,6 +21,7 @@ export async function actualReceiptBooks(
   pool: Pool,
   scope: { t: string; e: string },
   selected?: { asset: string; clearing: string },
+  debts?: DebtLedger,
 ) {
   const keys = [scope.t, scope.e, COMPANY];
   const { asset, clearing } = selected ?? {
@@ -66,18 +73,11 @@ export async function actualReceiptBooks(
       await addAccount(db, clearing, '2100', 'accrued_liability');
     }
     // Designating the accounts still requires the database setup operator.
-    await db.query('SELECT north_star_internal.stock_enrol_company($1,$2,$3)', [
-      COMPANY,
-      asset,
-      clearing,
-    ]);
+    await operatorDesignatesStockAccounts(debts, db, COMPANY, asset, clearing);
   });
   const enable = (op: string) =>
     scoped(async (db) => {
-      await db.query(
-        'SELECT north_star_internal.stock_enable_document_books($1,$2)',
-        [COMPANY, op],
-      );
+      await operatorEnablesStockBooksRoute(debts, db, COMPANY, op);
     });
   const enableIssue = async (op: string) => {
     await assert.rejects(
@@ -87,10 +87,7 @@ export async function actualReceiptBooks(
     );
     await scoped(async (db) => {
       await addAccount(db, expense, '5000', 'cost_of_sales');
-      await db.query(
-        'SELECT north_star_internal.stock_designate_cost_of_sales($1,$2)',
-        [COMPANY, expense],
-      );
+      await operatorDesignatesCostOfSales(debts, db, COMPANY, expense);
     });
     await enable(op);
   };
