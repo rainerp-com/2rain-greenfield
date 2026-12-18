@@ -1,6 +1,6 @@
 # BATCH-244 cloud integration status
 
-Updated: 2026-12-18 ~16:40 UTC
+Updated: 2026-12-18 ~17:10 UTC
 
 ## Branches
 - claude/batch-244 (origin): **4754e641923548b43cd7eea59203de34778d4ba2** = 3f4993c00 (verified batch 243 91f9c241b merged) + 4 fix commits from full CI #1 (fixes 7-10 below).
@@ -39,7 +39,8 @@ Environment note: the sandbox Node is 22.23.5; the repo pins 22.22.2. Three bill
 - Full CI #1 @ 3f4993c00: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50326323898 — failure: shards 3, 85, 102 and PostgreSQL commercial workflows (fixes 7-10), reachability + CI gate as consequences; everything else green (unit, walkthroughs, architecture, node suites, the other PG shards incl. 132)
 - Hosted preflight 4754e6419: dispatched
 - Full CI #2 @ 4754e6419: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50332449609 attempt 1 — failure: ONLY shard 114 (from-blank-sale: 'the owner could not submit the document', 403 at 374 s), plus reachability + CI gate as consequences. All other jobs green, incl. shards 3, 85, 102, commercial workflows (fixes 7-10 confirmed). from-blank-sale passed in run #1 on equivalent code and passes locally (464 s, Node 22.22.2); no batch change since run #1 touches it -> treated as flake.
-- **Full CI #2 attempt 2 (rerun-failed-jobs only; not a full-matrix rerun, not a new dispatch): IN PROGRESS**
+- Full CI #2 attempt 2 (rerun-failed-jobs only): shard 114 **passed**; reachability then failed 'Missing reachability evidence for unit' because the gate wants every suite's evidence from the same attempt. A failed-jobs re-run cannot turn this run green; lesson recorded for future lanes.
+- **Full CI #3 (last allowed dispatch) @ 4754e6419, no code change: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50340332397 — IN PROGRESS**
 
 ## Verified locally (cloud sandbox, 4 cores / 15 GB)
 - typecheck (5120 MB heap) exit 0; regen-shared --check current; prettier + eslint on all changed files clean
