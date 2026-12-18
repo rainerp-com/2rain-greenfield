@@ -1,8 +1,9 @@
 # FOREIGN-CURRENCY-1 — the settlement maths for foreign-currency invoices and bills; the ledger half stops on held branches
 
 Status: STOP (the ledger half needs the already-built but held FX-1 and ME-1a branches; a second copy in the shared ledger writer would duplicate them)
-Tier: unit only · Critical paths: none · Branch `packet/FOREIGN-CURRENCY-1` from `3071170a5` (batch-240)
+CI tier: pending full
 Merge: only after owner approves the rulings below
+Critical paths: none · Branch `packet/FOREIGN-CURRENCY-1` from `3071170a5` (batch-240) · Stops: this one (AGENTS §3 (b))
 
 ## What exists today, what is missing, what this slice builds
 - Exists on main: documents and open items carry a currency (`ledger_entries.currency_code`, `ledger_currencies` with ISO minor units, 0071:23-29); every entry is in ONE currency, with no base amount and no rate.
