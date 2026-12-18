@@ -6,6 +6,10 @@ import { guardMoveRuleSentence } from './guard-move.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { relationLabels } from './relation-labels.js';
+import { formulaText } from './formula-text.js';
+import type { DerivedValueTerm } from './derived-value.js';
+import { derivedOperandIds } from '../../canonical-model/src/line-totals.js';
+import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
 import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
 import {
   canonicalize,
@@ -2742,21 +2746,48 @@ function documentGenerationSentence(
   // BILLABLE-SOURCES-1: the collect button, one sentence per record type.
   if (target.kind === 'collect') {
     const document = entity(generation.sourceEntityId);
-    // RATED-SOURCES-1: a rate table band in words.
-    const bandWords = (
-      band: Extract<(typeof target.sources)[number]['price'], { kind: 'band' }>,
+    // RATED-SOURCES-1: a calculated price in words: its formula, then each
+    // lookup it reads.
+    const calculatedWords = (
+      calc: Extract<
+        (typeof target.sources)[number]['price'],
+        { kind: 'calculated' }
+      >,
       hours: boolean,
     ) => {
-      const sheet = band.match?.length
-        ? ` whose ${and(band.match.map((m) => `${named(m.tableKey)} is its ${named(m.recordKey)}`))}`
+      const lookups = calc.lookups ?? [];
+      const valueLabel = (fieldId: string) => {
+        const lookup = lookups.find((l) => l.valueFieldId === fieldId);
+        const field = to.fields.find((f) => f.fieldId === fieldId);
+        const own = String(field?.label ?? fieldId);
+        return lookup
+          ? `${own} of ${label(to.entities, 'entityId', lookup.tableEntityId)}`
+          : own;
+      };
+      const formula = formulaText(
+        calc.expression as unknown as DerivedValueTerm,
+        [...derivedOperandIds(calc.expression as DerivedTerm)].map(
+          (fieldId) => ({ fieldId, label: valueLabel(fieldId) }),
+        ),
+      );
+      const each = lookups.map((lookup) => {
+        const sheet = lookup.match?.length
+          ? ` whose ${and(lookup.match.map((m) => `${named(m.tableKey)} is its ${named(m.recordKey)}`))}`
+          : '';
+        if (!lookup.band)
+          return `[${valueLabel(lookup.valueFieldId)}] is the ${named(lookup.valueFieldId)} of the one ${entity(lookup.tableEntityId)} row${sheet}`;
+        const by =
+          lookup.band.measureFieldId !== undefined
+            ? `its ${named(lookup.band.measureFieldId)}`
+            : hours
+              ? 'its hours'
+              : 'its quantity';
+        return `[${valueLabel(lookup.valueFieldId)}] is the ${named(lookup.valueFieldId)} of the ${entity(lookup.tableEntityId)} row${sheet} with the largest ${named(lookup.band.fromFieldId)} at or below ${by} (a value on a band's edge takes the band that starts there)`;
+      });
+      const tables = lookups.length
+        ? `, where ${and(each)}; every live row of the table counts, whatever its state, and a plain-number rate is billed in the record's currency; a draft follows the table until it is issued, and an issued invoice never reprices`
         : '';
-      const by =
-        band.measureFieldId !== undefined
-          ? `its ${named(band.measureFieldId)}`
-          : hours
-            ? 'its hours'
-            : 'its quantity';
-      return `the ${named(band.priceFieldId)} of the ${entity(band.tableEntityId)} row${sheet} with the largest ${named(band.fromFieldId)} at or below ${by} (a value on a band's edge takes the band that starts there; read when the button is pressed, so a later change to the table never reprices an issued invoice)`;
+      return `the price ${formula}${tables}`;
     };
     const kinds = target.sources.map((src) => {
       const quantity =
@@ -2768,7 +2799,7 @@ function documentGenerationSentence(
           ? named(src.price.fieldId)
           : src.price.kind === 'linked'
             ? `${named(src.price.fieldId)} of its ${named(src.price.relationId)}`
-            : bandWords(src.price, src.quantity.kind === 'duration');
+            : calculatedWords(src.price, src.quantity.kind === 'duration');
       const role = src.role
         ? `, posting to ${postingRoleLabel(src.role.roleId)}`
         : '';

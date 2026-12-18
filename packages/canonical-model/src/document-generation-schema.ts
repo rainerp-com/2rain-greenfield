@@ -1,5 +1,14 @@
 import { z } from 'zod';
 
+import { numberTermSchema, type NumberTerm } from './line-totals-schema.js';
+
+/** RATED-SOURCES-1: most lookups one calculated price reads. */
+export const COLLECT_LOOKUP_CAP = 4;
+/** The canonical signed decimal (schemas.ts; repeated: that module imports this one). */
+const decimal = z
+  .string()
+  .regex(/^(?:0|-?(?:[1-9]\d*(?:\.\d*[1-9])?|0\.\d*[1-9]))$/);
+
 /**
  * X5-DOCGEN declarations (see document-generation.ts). One optional v6 key, a
  * list, emitted only when declared (the `documentTaxes` pattern), so a
@@ -62,7 +71,7 @@ export interface DocumentGenerationBillableSource {
         readonly relationId: string;
         readonly fieldId: string;
       }
-    | DocumentGenerationBandPrice;
+    | DocumentGenerationCalculatedPrice;
   readonly role?: { readonly roleId: string } | undefined;
   readonly taxCode?:
     { readonly code: string } | { readonly fieldId: string } | undefined;
@@ -71,26 +80,44 @@ export interface DocumentGenerationBillableSource {
 }
 
 /**
- * RATED-SOURCES-1: the price of a billable record looked up at the press in
- * an owner-built rate table (a company-owned record type you built). The
- * rows whose `match` keys equal the record's are the record's rate sheet;
- * among them the row with the largest `fromFieldId` at or below the measured
- * value (the record's `measureFieldId`, or else the billed quantity) is its
- * band, both edges exact: a value on an edge is in the band that starts
- * there, never in two. Its `priceFieldId` is the price per unit. The amount
- * (quantity x price, half-even to the cent) is drafted onto the invoice line
- * at the press; the open-item core posts exactly that line at issue, so a
- * later change to the table never reprices an issued invoice.
+ * RATED-SOURCES-1: the price of a billable record as a calculation in the
+ * one formula language (`NumberTerm`, the same terms a derived total reads:
+ * + - x /, min, max, round, if/else), evaluated at the press. A `field` term
+ * reads a stored number of the billed record (a typed value or a stored
+ * formula), or the `valueFieldId` of one of `lookups`: the value of the row of
+ * an owner-built table the lookup picks. There is no closed list of price
+ * kinds: a band, a zone, a weight break or a customer rate is a lookup, and
+ * anything done to it is the formula. A draft is repriced from the current
+ * tables at every press until it is issued; the open-item core posts exactly
+ * the issued lines, so an issued invoice never reprices.
  */
-export interface DocumentGenerationBandPrice {
-  readonly kind: 'band';
+export interface DocumentGenerationCalculatedPrice {
+  readonly kind: 'calculated';
+  readonly expression: NumberTerm;
+  readonly lookups?: readonly DocumentGenerationLookup[] | undefined;
+}
+
+/**
+ * RATED-SOURCES-1: one lookup in an owner table (a company-owned record type
+ * you built; read in the invoice's company). The rows whose `match` keys
+ * equal the record's are its rows. With `band`, the row with the largest
+ * `fromFieldId` at or below the measured value (the record's
+ * `measureFieldId`, or else the billed quantity) is chosen, both edges exact:
+ * a value on an edge is in the band that starts there, never in two. Without
+ * `band`, exactly one row must match. The lookup's value is the chosen row's
+ * `valueFieldId`.
+ */
+export interface DocumentGenerationLookup {
   readonly tableEntityId: string;
-  /** A number of a table row: the band starts at this value (inclusive). */
-  readonly fromFieldId: string;
-  /** A number or amount of a table row: the price per unit in that band. */
-  readonly priceFieldId: string;
-  /** A stored number of the billed record the band is chosen by. */
-  readonly measureFieldId?: string | undefined;
+  readonly valueFieldId: string;
+  readonly band?:
+    | {
+        /** A number of a table row: the band starts at this value. */
+        readonly fromFieldId: string;
+        /** A stored number of the billed record the band is chosen by. */
+        readonly measureFieldId?: string | undefined;
+      }
+    | undefined;
   /** Equal keys (a field or link of each) that pick the record's rows. */
   readonly match?:
     | readonly {
@@ -299,22 +326,36 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
                   relationId: canonicalId,
                   fieldId: canonicalId,
                 }),
-                // RATED-SOURCES-1: a band lookup in an owner rate table.
+                // RATED-SOURCES-1: a calculation over the record's numbers
+                // and the values of owner-table lookups.
                 z.strictObject({
-                  kind: z.literal('band'),
-                  tableEntityId: canonicalId,
-                  fromFieldId: canonicalId,
-                  priceFieldId: canonicalId,
-                  measureFieldId: canonicalId.optional(),
-                  match: z
+                  kind: z.literal('calculated'),
+                  expression: numberTermSchema(canonicalId, decimal),
+                  lookups: z
                     .array(
                       z.strictObject({
-                        tableKey: canonicalId,
-                        recordKey: canonicalId,
+                        tableEntityId: canonicalId,
+                        valueFieldId: canonicalId,
+                        band: z
+                          .strictObject({
+                            fromFieldId: canonicalId,
+                            measureFieldId: canonicalId.optional(),
+                          })
+                          .optional(),
+                        match: z
+                          .array(
+                            z.strictObject({
+                              tableKey: canonicalId,
+                              recordKey: canonicalId,
+                            }),
+                          )
+                          .min(1)
+                          .max(4)
+                          .optional(),
                       }),
                     )
                     .min(1)
-                    .max(4)
+                    .max(COLLECT_LOOKUP_CAP)
                     .optional(),
                 }),
               ]),

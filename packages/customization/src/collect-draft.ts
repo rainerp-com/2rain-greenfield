@@ -1,11 +1,16 @@
 import {
   bindOpenItems,
+  CanonicalIdSchema,
+  CanonicalSignedDecimalStringSchema,
+  collectPriceTermSchema,
   isOpenItemIssue,
   normalizeApplicationPackage,
   VersionedNormalizedApplicationPackageSchema,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
+
+import { derivedOperandIds } from '../../canonical-model/src/line-totals.js';
 
 import { generationChoiceProblem } from './apply/document-generation.js';
 import { isTenantId } from './apply/shared.js';
@@ -24,9 +29,9 @@ import { relationLabels } from './relation-labels.js';
  * invoice type, the record types you built that could be billed, with their
  * customer links, states, dates, numbers (stored values and calculations
  * alike, so the quantity and price can be any calculated value), prices
- * through links, and the record types that can serve as a rate table (a band
- * lookup: where each band starts, its price, and the values a row is matched
- * on). The draft takes only listed IDs, never an amount and never `ids`; the
+ * through links, and the record types that can serve as a rate table (a
+ * lookup a price formula reads: its value, where each band starts, and the
+ * values a row is matched on). The draft takes only listed IDs, never an amount and never `ids`; the
  * shared binder (`documentGenerationProblem`) gives the final sentence.
  */
 
@@ -105,6 +110,8 @@ export interface CollectTarget {
 export const COLLECT_MATCH_LIMIT = 2;
 export const COLLECT_COPY_LIMIT = 2;
 export const COLLECT_SOURCE_LIMIT = 8;
+/** Lookups one price formula reads (the form and the drafter alike). */
+export const COLLECT_LOOKUP_LIMIT = 2;
 
 const NUMBER_KINDS = new Set(['exactDecimalFieldType', 'integerFieldType']);
 
@@ -340,15 +347,34 @@ export const CollectDraftSource = z.strictObject({
   price: z.union([
     z.strictObject({ fieldId: id }),
     z.strictObject({ via: id, fieldId: id }),
+    // RATED-SOURCES-1: a calculation (the formula language's number terms)
+    // over listed numbers of the record and the values of listed lookups.
     z.strictObject({
-      table: id,
-      from: id,
-      rate: id,
-      on: id.optional(),
-      match: z
-        .array(z.strictObject({ table: id, record: id }))
+      expression: collectPriceTermSchema(
+        CanonicalIdSchema,
+        CanonicalSignedDecimalStringSchema,
+      ),
+      lookups: z
+        .array(
+          z
+            .strictObject({
+              table: id,
+              value: id,
+              from: id.optional(),
+              on: id.optional(),
+              match: z
+                .array(z.strictObject({ table: id, record: id }))
+                .min(1)
+                .max(COLLECT_MATCH_LIMIT)
+                .optional(),
+            })
+            .refine(
+              (l) => l.on === undefined || l.from !== undefined,
+              'A lookup chooses a band by a value only when it names where each band starts.',
+            ),
+        )
         .min(1)
-        .max(COLLECT_MATCH_LIMIT)
+        .max(COLLECT_LOOKUP_LIMIT)
         .optional(),
     }),
   ]),
@@ -430,20 +456,34 @@ export function draftCollect(
         `Choose a listed number of ${name} (or a start and end time) for the quantity.`,
       );
     const price = src.price;
-    if ('table' in price) {
-      const table = target.tables.find((t) => t.entity === price.table);
-      if (!table) throw new Error(`Choose a listed rate table for ${name}.`);
-      if (
-        !listed(table.numbers, price.from) ||
-        !listed([...table.numbers, ...table.amounts], price.rate) ||
-        (price.on !== undefined && !listed(record.numbers, price.on)) ||
-        (price.match ?? []).some(
-          (m) => !listed(table.keys, m.table) || !listed(record.keys, m.record),
+    if ('expression' in price) {
+      const lookups = price.lookups ?? [];
+      const values = new Set<string>();
+      for (const lookup of lookups) {
+        const table = target.tables.find((t) => t.entity === lookup.table);
+        if (!table) throw new Error(`Choose a listed rate table for ${name}.`);
+        if (
+          (lookup.from !== undefined && !listed(table.numbers, lookup.from)) ||
+          !listed([...table.numbers, ...table.amounts], lookup.value) ||
+          (lookup.on !== undefined && !listed(record.numbers, lookup.on)) ||
+          (lookup.match ?? []).some(
+            (m) =>
+              !listed(table.keys, m.table) || !listed(record.keys, m.record),
+          )
         )
-      )
-        throw new Error(
-          `Choose listed values of ${table.label} (where a band starts, its price, what it is matched on) and of ${name}.`,
-        );
+          throw new Error(
+            `Choose listed values of ${table.label} (where a band starts, its price, what it is matched on) and of ${name}.`,
+          );
+        values.add(lookup.value);
+      }
+      for (const operand of derivedOperandIds(price.expression))
+        if (
+          !values.has(operand) &&
+          !listed([...record.numbers, ...record.amounts], operand)
+        )
+          throw new Error(
+            `The price formula of ${name} reads only listed numbers of ${name} and the values it looks up.`,
+          );
     } else if ('via' in price) {
       if (
         !record.linkedPrices.some(

@@ -5,8 +5,9 @@ import type {
 import { createHash } from 'node:crypto';
 
 import type {
-  DocumentGenerationBandPrice,
   DocumentGenerationBillableSource,
+  DocumentGenerationCalculatedPrice,
+  DocumentGenerationLookup,
   DocumentGenerationBillTarget,
   DocumentGenerationCollectTarget,
   DocumentGenerationDeclaration,
@@ -15,6 +16,8 @@ import type {
 import { canonicalize } from './canonicalize.js';
 import { TAX_CODE_PATTERN } from './document-tax.js';
 import { bindOpenItems, isOpenItemIssue } from './open-item.js';
+import { derivedOperandIds } from './line-totals.js';
+import type { DerivedTerm, NumberTerm } from './line-totals-schema.js';
 
 /**
  * X5-DOCGEN slice 1, Raise (docs/design-notes/X5-DOCGEN.md §2.1, §3 "Record
@@ -72,7 +75,8 @@ export const DOCGEN_HEADER_FENCE_CAP = 12;
 export const DOCGEN_COLLECT_SURFACE_READER = 115;
 /**
  * RATED-SOURCES-1: surface manifest reader rung of a release whose collect
- * generation prices a source from a rate table (`price.kind` band).
+ * generation prices a source by a calculation (`price.kind` calculated,
+ * with owner-table lookups).
  */
 export const DOCGEN_RATED_SURFACE_READER = 116;
 /** Most records one collect press bills (each is one invoice line). */
@@ -80,8 +84,10 @@ export const DOCGEN_COLLECT_CAP = 200;
 
 export {
   documentGenerationSchemas,
-  type DocumentGenerationBandPrice,
   type DocumentGenerationBillableSource,
+  type DocumentGenerationCalculatedPrice,
+  type DocumentGenerationLookup,
+  COLLECT_LOOKUP_CAP,
   type DocumentGenerationBillTarget,
   type DocumentGenerationCollectTarget,
   type DocumentGenerationDeclaration,
@@ -1143,47 +1149,60 @@ function collectProblem(
         return `Choose a start and an end time of ${label} to measure the hours billed.`;
     }
     // The price: a number of the record, of the record it links to, or
-    // (RATED-SOURCES-1) of the band row of an owner rate table.
-    let priceHolder = src.entityId;
-    let priceFieldId: string;
-    if (src.price.kind === 'linked') {
-      const priced = def.relations.find(
-        (r) =>
-          r.relationId === (src.price as { relationId: string }).relationId &&
-          r.sourceEntity.targetId === src.entityId &&
-          r.ownership === 'reference' &&
-          isActive(r),
+    // (RATED-SOURCES-1) a calculation over the record's numbers and the
+    // values of owner-table lookups. Each money operand is currency-checked.
+    let priceFields: Field[];
+    if (src.price.kind === 'calculated') {
+      const read = calculatedPriceProblem(
+        def,
+        src,
+        src.price,
+        label,
+        invoice.entityId,
       );
-      if (!priced)
-        return `Choose a link of ${label} to the record that holds its price.`;
-      priceHolder = priced.targetEntity.targetId;
-      priceFieldId = src.price.fieldId;
-    } else if (src.price.kind === 'band') {
-      const problem = bandProblem(def, src, src.price, label, invoice.entityId);
-      if (problem) return problem;
-      priceHolder = src.price.tableEntityId;
-      priceFieldId = src.price.priceFieldId;
-    } else priceFieldId = src.price.fieldId;
-    const price = stored(priceHolder, priceFieldId);
-    if (!numeric(price) || price!.fieldType.kind === 'quantityFieldType')
-      return `Choose a price of ${label}: a number or an amount.`;
-    const priceCurrency = lineAmountCurrency(def, price!);
-    if (priceCurrency?.kind === 'stored' && src.price.kind === 'band')
-      return `${price!.label} keeps its currency in another field; keep the rate table's prices as plain numbers or in one currency.`;
-    if (priceCurrency?.kind === 'fixed') {
-      if (
-        !('code' in src.currency) ||
-        src.currency.code !== priceCurrency.currencyCode
-      )
-        return `${price!.label} is in ${priceCurrency.currencyCode}; collect ${label} in ${priceCurrency.currencyCode}.`;
-    } else if (priceCurrency?.kind === 'stored') {
-      // A stored-currency price bills only in that same currency field.
-      if (
-        src.price.kind !== 'field' ||
-        !('fieldId' in src.currency) ||
-        priceCurrency.fieldId !== src.currency.fieldId
-      )
-        return `${price!.label} keeps its currency in another field; collect ${label} in that currency.`;
+      if (typeof read === 'string') return read;
+      priceFields = read;
+    } else {
+      let priceHolder = src.entityId;
+      if (src.price.kind === 'linked') {
+        const priced = def.relations.find(
+          (r) =>
+            r.relationId === (src.price as { relationId: string }).relationId &&
+            r.sourceEntity.targetId === src.entityId &&
+            r.ownership === 'reference' &&
+            isActive(r),
+        );
+        if (!priced)
+          return `Choose a link of ${label} to the record that holds its price.`;
+        priceHolder = priced.targetEntity.targetId;
+      }
+      const price = stored(priceHolder, src.price.fieldId);
+      if (!numeric(price) || price!.fieldType.kind === 'quantityFieldType')
+        return `Choose a price of ${label}: a number or an amount.`;
+      priceFields = [price!];
+    }
+    for (const price of priceFields) {
+      const priceCurrency = lineAmountCurrency(def, price);
+      const onRecord = price.entity.targetId === src.entityId;
+      if (priceCurrency?.kind === 'fixed') {
+        if (
+          !('code' in src.currency) ||
+          src.currency.code !== priceCurrency.currencyCode
+        )
+          return `${price.label} is in ${priceCurrency.currencyCode}; collect ${label} in ${priceCurrency.currencyCode}.`;
+      } else if (priceCurrency?.kind === 'stored') {
+        // A stored-currency price bills only in that same currency field
+        // of the billed record itself.
+        if (
+          src.price.kind === 'linked' ||
+          !onRecord ||
+          !('fieldId' in src.currency) ||
+          priceCurrency.fieldId !== src.currency.fieldId
+        )
+          return src.price.kind === 'calculated' && !onRecord
+            ? `${price.label} keeps its currency in another field; keep a looked-up price a plain number or in one currency.`
+            : `${price.label} keeps its currency in another field; collect ${label} in that currency.`;
+      }
     }
     // The posting role: one per billed record type when lines choose.
     if (roleFieldId !== undefined) {
@@ -1334,35 +1353,118 @@ export function billableCents(
 /** RATED-SOURCES-1: most rows of one rate table a press reads. */
 export const BAND_TABLE_ROW_CAP = 500;
 
+/** RATED-SOURCES-1: the deepest nesting a calculated price may have. */
+export const COLLECT_PRICE_DEPTH = 4;
+
+function termDepth(term: DerivedTerm): number {
+  switch (term.kind) {
+    case 'field':
+    case 'decimalLiteral':
+      return 0;
+    case 'round':
+      return 1 + termDepth(term.operand);
+    case 'conditional': {
+      const sides = (c: typeof term.when): number =>
+        c.kind === 'compare'
+          ? Math.max(termDepth(c.left), termDepth(c.right))
+          : Math.max(...c.terms.map(sides));
+      return (
+        1 +
+        Math.max(sides(term.when), termDepth(term.then), termDepth(term.else))
+      );
+    }
+    case 'least':
+    case 'greatest':
+    case 'arithmetic':
+      return 1 + Math.max(termDepth(term.left), termDepth(term.right));
+    default:
+      return Number.POSITIVE_INFINITY;
+  }
+}
+
 /**
- * RATED-SOURCES-1: why a band price of one billable source cannot bind, in
- * a plain sentence; null when it binds. The table is a record type you built
- * (not a line table, not the billed type, not the invoice); its start and
- * price are stored numbers; the measure, when named, is a stored number of
- * the billed record; each match pairs a field or link of a table row with
- * one of the record of the same kind.
+ * RATED-SOURCES-1: why a calculated price of one billable source cannot
+ * bind, in a plain sentence; or the number fields it reads (for the currency
+ * checks). The expression reads stored numbers or amounts of the billed record
+ * (typed or stored formulas; never a total computed on read) and the value of
+ * each lookup, each lookup is read by the expression, and nests at most four
+ * levels. Each lookup's table is a record type you built (not a line table,
+ * not the billed type, not the invoice); its value and band start are stored
+ * numbers of a row; the measure, when named, is a stored number of the
+ * billed record; each match pairs a field or link of a table row with one of
+ * the record of the same kind.
  */
-function bandProblem(
+function calculatedPriceProblem(
   def: Def,
   src: DocumentGenerationBillableSource,
-  band: DocumentGenerationBandPrice,
+  price: DocumentGenerationCalculatedPrice,
+  label: string,
+  invoiceEntityId: string,
+): string | Field[] {
+  const computed = readOnlyComputed(def);
+  const fieldOf = (entityId: string, fieldId: string) =>
+    def.fields.find(
+      (f) =>
+        f.fieldId === fieldId &&
+        f.entity.targetId === entityId &&
+        isActive(f) &&
+        !computed.has(f.fieldId),
+    );
+  const priceLike = (f: Field | undefined) =>
+    f?.fieldType.kind === 'exactDecimalFieldType' ||
+    f?.fieldType.kind === 'integerFieldType' ||
+    f?.fieldType.kind === 'moneyFieldType';
+  if (termDepth(price.expression) > COLLECT_PRICE_DEPTH)
+    return `The price formula of ${label} nests more than ${String(COLLECT_PRICE_DEPTH)} levels; put part of it in a calculated field of ${label}.`;
+  const read: Field[] = [];
+  const looked = new Map<string, DocumentGenerationLookup>();
+  for (const lookup of price.lookups ?? []) {
+    const problem = lookupProblem(def, src, lookup, label, invoiceEntityId);
+    if (problem) return problem;
+    if (looked.has(lookup.valueFieldId))
+      return `The price formula of ${label} looks the same value up twice; look it up once.`;
+    looked.set(lookup.valueFieldId, lookup);
+  }
+  const operands = derivedOperandIds(price.expression);
+  for (const fieldId of operands) {
+    const lookup = looked.get(fieldId);
+    const field = lookup
+      ? fieldOf(lookup.tableEntityId, fieldId)
+      : fieldOf(src.entityId, fieldId);
+    if (!priceLike(field))
+      return lookup
+        ? `Choose a number or amount of the looked-up table for the price of ${label}.`
+        : `The price formula of ${label} reads a value that is not a stored number of ${label}.`;
+    read.push(field!);
+  }
+  for (const fieldId of looked.keys())
+    if (!operands.has(fieldId))
+      return `The price formula of ${label} looks a value up it never reads; read it or remove the lookup.`;
+  return read;
+}
+
+/** RATED-SOURCES-1: why one owner-table lookup cannot bind, or null. */
+function lookupProblem(
+  def: Def,
+  src: DocumentGenerationBillableSource,
+  lookup: DocumentGenerationLookup,
   label: string,
   invoiceEntityId: string,
 ): string | null {
-  const table = def.entities.find((e) => e.entityId === band.tableEntityId);
+  const table = def.entities.find((e) => e.entityId === lookup.tableEntityId);
   const tableIsLine = def.relations.some(
     (r) =>
       r.ownership === 'parentScopedChild' &&
-      r.sourceEntity.targetId === band.tableEntityId &&
+      r.sourceEntity.targetId === lookup.tableEntityId &&
       isActive(r),
   );
   if (
     !table ||
     !isActive(table) ||
-    !/:entity\.custom_/u.test(band.tableEntityId) ||
+    !/:entity\.custom_/u.test(lookup.tableEntityId) ||
     tableIsLine ||
-    band.tableEntityId === src.entityId ||
-    band.tableEntityId === invoiceEntityId
+    lookup.tableEntityId === src.entityId ||
+    lookup.tableEntityId === invoiceEntityId
   )
     return `Choose a record type you built as the rate table of ${label}.`;
   const computed = readOnlyComputed(def);
@@ -1378,15 +1480,25 @@ function bandProblem(
     (f?.fieldType.kind === 'exactDecimalFieldType' ||
       f?.fieldType.kind === 'integerFieldType') &&
     !amountCurrency(def, f);
-  if (!plainNumber(fieldOf(band.tableEntityId, band.fromFieldId)))
-    return `Choose a number of ${table.label} where each band starts.`;
-  if (band.priceFieldId === band.fromFieldId)
-    return `Choose another number of ${table.label} for the price.`;
+  const value = fieldOf(lookup.tableEntityId, lookup.valueFieldId);
   if (
-    band.measureFieldId !== undefined &&
-    !plainNumber(fieldOf(src.entityId, band.measureFieldId))
+    value?.fieldType.kind !== 'exactDecimalFieldType' &&
+    value?.fieldType.kind !== 'integerFieldType' &&
+    value?.fieldType.kind !== 'moneyFieldType'
   )
-    return `Choose a number of ${label} that picks its band.`;
+    return `Choose a number or amount of ${table.label} for the price.`;
+  if (lookup.band) {
+    if (!plainNumber(fieldOf(lookup.tableEntityId, lookup.band.fromFieldId)))
+      return `Choose a number of ${table.label} where each band starts.`;
+    if (lookup.valueFieldId === lookup.band.fromFieldId)
+      return `Choose another number of ${table.label} for the price.`;
+    if (
+      lookup.band.measureFieldId !== undefined &&
+      !plainNumber(fieldOf(src.entityId, lookup.band.measureFieldId))
+    )
+      return `Choose a number of ${label} that picks its band.`;
+  } else if (!lookup.match?.length)
+    return `Match ${table.label} on a value of ${label}, or choose where each band starts.`;
   const keyOf = (entityId: string, key: string) => {
     const relation = def.relations.find(
       (r) =>
@@ -1410,11 +1522,11 @@ function bandProblem(
     return undefined;
   };
   const tableKeys = new Set<string>();
-  for (const pair of band.match ?? []) {
+  for (const pair of lookup.match ?? []) {
     if (tableKeys.has(pair.tableKey))
       return `${table.label} is matched on one field twice; name it once.`;
     tableKeys.add(pair.tableKey);
-    const a = keyOf(band.tableEntityId, pair.tableKey);
+    const a = keyOf(lookup.tableEntityId, pair.tableKey);
     const b = keyOf(src.entityId, pair.recordKey);
     if (!a)
       return `Choose a text, number or link of ${table.label} to match on.`;
@@ -1425,8 +1537,23 @@ function bandProblem(
   return null;
 }
 
+/**
+ * RATED-SOURCES-1: the read shape of one lookup: what a press reads from each
+ * row of its table. Rows read once per press are cached under this key, never
+ * under the table alone: two sources on one table may read other columns.
+ */
+export function lookupReadKey(lookup: DocumentGenerationLookup): string {
+  return JSON.stringify([
+    lookup.tableEntityId,
+    lookup.valueFieldId,
+    lookup.band?.fromFieldId ?? null,
+    (lookup.match ?? []).map((m) => m.tableKey),
+  ]);
+}
+
 /** One row of a rate table as a press reads it (exact decimal text). */
 export interface BandRow {
+  /** Where its band starts; absent for a lookup without a band. */
   readonly from: string | null;
   readonly price: string | null;
   /** The row's match keys, in the order of `match`. */
@@ -1503,3 +1630,34 @@ export function selectBand(
   if (best.price === null) return { kind: 'noPrice', from: best.from! };
   return { kind: 'price', price: best.price, from: best.from! };
 }
+
+/**
+ * RATED-SOURCES-1: the one row of a lookup without a band: the row whose
+ * keys all equal the record's. No row, two rows, or the row with no value
+ * are named, never guessed.
+ */
+export function selectRow(
+  rows: readonly BandRow[],
+  recordKeys: readonly (string | null)[],
+  numericKeys: readonly boolean[],
+): BandChoice {
+  const same = (a: string | null, b: string | null, numeric: boolean) =>
+    a !== null &&
+    b !== null &&
+    (numeric ? compareDecimal(a, b) === 0 : a === b);
+  const hits = rows.filter((row) =>
+    recordKeys.every((key, k) =>
+      same(row.keys[k] ?? null, key, numericKeys[k] ?? false),
+    ),
+  );
+  if (!hits.length) return { kind: 'none' };
+  if (hits.length > 1) return { kind: 'twice', from: '' };
+  if (hits[0]!.price === null) return { kind: 'noPrice', from: '' };
+  return { kind: 'price', price: hits[0]!.price, from: '' };
+}
+
+/**
+ * RATED-SOURCES-1: the schema of a calculated price's expression, the one
+ * number-only term of the formula language (Customize parses with it).
+ */
+export { numberTermSchema as collectPriceTermSchema } from './line-totals-schema.js';

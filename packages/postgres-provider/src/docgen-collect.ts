@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -14,9 +14,17 @@ import {
   type DocumentGenerationBillableSource,
   type DocumentGenerationCollectTarget,
   type DocumentGenerationDeclaration,
+  type DocumentGenerationLookup,
+  lookupReadKey,
   selectBand,
+  selectRow,
+  type BandChoice,
   type BandRow,
 } from '../../canonical-model/src/document-generation.js';
+import {
+  derivedOperandIds,
+  evaluateDerivedField,
+} from '../../canonical-model/src/line-totals.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
@@ -93,6 +101,12 @@ function refused(reason: string): never {
 }
 
 const STALE = 'Something changed while you were collecting; try again.';
+/**
+ * RATED-SOURCES-1: the decimal places a calculated price is carried to
+ * before the amount's one half-even rounding to the cent (exact for every
+ * price without a division).
+ */
+const COLLECT_PRICE_SCALE = 12;
 /** Microseconds in an hour: a measured duration is billed in hours. */
 const MICROS_PER_HOUR = 3_600_000_000n;
 
@@ -201,10 +215,31 @@ export async function executeCollect(
       src.quantity.kind === 'field'
         ? `s.${column(entity, src.quantity.fieldId)}`
         : `((extract(epoch FROM s.${column(entity, src.quantity.endFieldId)}) - extract(epoch FROM s.${column(entity, src.quantity.startFieldId)})) * 1000000)::numeric(38,0)`;
-    // RATED-SOURCES-1: a band price is looked up after the read (below);
-    // the record contributes the number that picks the band and its keys.
-    const band = src.price.kind === 'band' ? src.price : undefined;
-    const price = band
+    // RATED-SOURCES-1: a calculated price is evaluated after the read
+    // (below); the record contributes the numbers its formula reads, the
+    // number each band is chosen by, and the keys each lookup matches on.
+    const calc = src.price.kind === 'calculated' ? src.price : undefined;
+    const lookups = (calc?.lookups ?? []).map((decl) => {
+      const table = entityOf(decl.tableEntityId);
+      return {
+        decl,
+        table,
+        readKey: lookupReadKey(decl),
+        numericKeys: (decl.match ?? []).map((m) => {
+          const kind = table.columns.find(
+            (c) => c.canonicalFieldId === m.tableKey,
+          )?.fieldContract.fieldKind;
+          return (
+            kind === 'integerFieldType' || kind === 'exactDecimalFieldType'
+          );
+        }),
+      };
+    });
+    const looked = new Set(lookups.map((l) => l.decl.valueFieldId));
+    const operands = calc
+      ? [...derivedOperandIds(calc.expression)].filter((id) => !looked.has(id))
+      : [];
+    const price = calc
       ? undefined
       : priced
         ? `p.${column(priced.entity, (src.price as { fieldId: string }).fieldId)}`
@@ -214,13 +249,26 @@ export async function executeCollect(
     const cells: (readonly [string, string])[] = [
       ['quantity', `(${quantity})`],
       ...(price === undefined ? [] : [['price', `(${price})`] as const]),
-      ...(band?.measureFieldId
-        ? [['measure', `(s.${column(entity, band.measureFieldId)})`] as const]
-        : []),
-      ...(band?.match ?? []).map(
-        (m, k) =>
-          [`key${String(k)}`, `(s.${column(entity, m.recordKey)})`] as const,
+      ...operands.map(
+        (id) => [`op:${id}`, `(s.${column(entity, id)})`] as const,
       ),
+      ...lookups.flatMap(({ decl }, i) => [
+        ...(decl.band?.measureFieldId
+          ? [
+              [
+                `measure${String(i)}`,
+                `(s.${column(entity, decl.band.measureFieldId)})`,
+              ] as const,
+            ]
+          : []),
+        ...(decl.match ?? []).map(
+          (m, k) =>
+            [
+              `key${String(i)}.${String(k)}`,
+              `(s.${column(entity, m.recordKey)})`,
+            ] as const,
+        ),
+      ]),
       ['earned', `(s.${column(entity, src.earnedFieldId)})`],
       ...(taxFieldId
         ? [['tax', `(s.${column(entity, taxFieldId)})`] as const]
@@ -251,19 +299,7 @@ export async function executeCollect(
       cells,
       name: name === undefined ? undefined : identifier(name),
       digest: collectSourceDigest(src),
-      band: band && {
-        decl: band,
-        table: entityOf(band.tableEntityId),
-        numericKeys: (band.match ?? []).map((m) => {
-          const tableEntity = entityOf(band.tableEntityId);
-          const kind = tableEntity.columns.find(
-            (c) => c.canonicalFieldId === m.tableKey,
-          )?.fieldContract.fieldKind;
-          return (
-            kind === 'integerFieldType' || kind === 'exactDecimalFieldType'
-          );
-        }),
-      },
+      calc: calc && { decl: calc, lookups, operands },
     };
   });
   const scope = [r.context.tenantId, r.context.environmentId] as const;
@@ -388,48 +424,54 @@ export async function executeCollect(
             });
         }
       });
-      // RATED-SOURCES-1: each rate table's live rows, of this company only
-      // when the table is company-owned, read once per press.
-      const bandRows = new Map<string, readonly BandRow[]>();
+      // RATED-SOURCES-1: each lookup's live rows (of this company only when
+      // the table is company-owned), read once per press per read shape:
+      // the cache key is the table AND what is read from each row, so two
+      // sources on one table never read each other's columns.
+      const lookupRows = new Map<string, readonly BandRow[]>();
       await withModuleRuntimeRole(client, async () => {
-        for (const plan of plans) {
-          if (!plan.band || bandRows.has(plan.band.decl.tableEntityId))
-            continue;
-          const { decl, table } = plan.band;
-          const keys = (decl.match ?? []).map(
-            (m, k) =>
-              [`key${String(k)}`, `t.${column(table, m.tableKey)}`] as const,
-          );
-          const read = await client.query<{
-            cells: Record<string, string | null>;
-          }>(
-            `SELECT ${json([
-              ['from', `t.${column(table, decl.fromFieldId)}`],
-              ['price', `t.${column(table, decl.priceFieldId)}`],
-              ...keys,
-            ])} AS cells
-               FROM ${fulfillmentTable(table)} t
-              WHERE t.tenant_id=$1 AND t.environment_id=$2 AND t.archived_at IS NULL${
-                table.legalEntity
-                  ? ` AND t.${identifier(table.legalEntity.column)} = $3`
-                  : ' AND $3::text IS NOT NULL'
-              }
-              LIMIT ${String(BAND_TABLE_ROW_CAP + 1)}`,
-            [...scope, company],
-          );
-          if (read.rows.length > BAND_TABLE_ROW_CAP)
-            refused(
-              `A rate table holds more than ${String(BAND_TABLE_ROW_CAP)} rows; split it before collecting.`,
+        for (const plan of plans)
+          for (const { decl, table, readKey } of plan.calc?.lookups ?? []) {
+            if (lookupRows.has(readKey)) continue;
+            const keys = (decl.match ?? []).map(
+              (m, k) =>
+                [`key${String(k)}`, `t.${column(table, m.tableKey)}`] as const,
             );
-          bandRows.set(
-            decl.tableEntityId,
-            read.rows.map(({ cells }) => ({
-              from: blank(cells.from),
-              price: blank(cells.price),
-              keys: keys.map(([k]) => blank(cells[k])),
-            })),
-          );
-        }
+            const read = await client.query<{
+              cells: Record<string, string | null>;
+            }>(
+              `SELECT ${json([
+                [
+                  'from',
+                  decl.band
+                    ? `t.${column(table, decl.band.fromFieldId)}`
+                    : 'NULL',
+                ],
+                ['price', `t.${column(table, decl.valueFieldId)}`],
+                ...keys,
+              ])} AS cells
+                 FROM ${fulfillmentTable(table)} t
+                WHERE t.tenant_id=$1 AND t.environment_id=$2 AND t.archived_at IS NULL${
+                  table.legalEntity
+                    ? ` AND t.${identifier(table.legalEntity.column)} = $3`
+                    : ' AND $3::text IS NOT NULL'
+                }
+                LIMIT ${String(BAND_TABLE_ROW_CAP + 1)}`,
+              [...scope, company],
+            );
+            if (read.rows.length > BAND_TABLE_ROW_CAP)
+              refused(
+                `A rate table holds more than ${String(BAND_TABLE_ROW_CAP)} rows; split it before collecting.`,
+              );
+            lookupRows.set(
+              readKey,
+              read.rows.map(({ cells }) => ({
+                from: blank(cells.from),
+                price: blank(cells.price),
+                keys: keys.map(([k]) => blank(cells[k])),
+              })),
+            );
+          }
       });
       const byKey = new Map(
         candidates.map((c) => [`${c.entity.entityId}\u0000${c.recordId}`, c]),
@@ -440,6 +482,167 @@ export async function executeCollect(
         )
           .replace(/^custom_/u, '')
           .replace(/_/gu, ' ')})`;
+
+      /**
+       * RATED-SOURCES-1: the price of one candidate: as read, or its formula
+       * evaluated now over its numbers and the rows its lookups pick (named
+       * when a lookup finds no row, two rows or no value). The amount is
+       * quantity x price, rounded once, half-even to the cent. Every
+       * candidate is priced before the review: a line still on this draft
+       * whose amount moved (a changed rate row, a changed linked price) is
+       * withdrawn and drafted again, so a draft follows the current tables
+       * until it is issued.
+       */
+      const lookedUp = (
+        c: Candidate,
+        lookup: {
+          readonly decl: DocumentGenerationLookup;
+          readonly readKey: string;
+          readonly numericKeys: readonly boolean[];
+        },
+        i: number,
+        quantity: string,
+      ): { value: string } | { refusal: string } => {
+        const { decl, numericKeys, readKey } = lookup;
+        const recordKeys = (decl.match ?? []).map((_, k) =>
+          blank(c.cells[`key${String(i)}.${String(k)}`]),
+        );
+        if (recordKeys.some((key) => key === null))
+          return {
+            refusal: `${nameOf(c)} has an empty value its rate is matched on; fill it and collect again.`,
+          };
+        const rows = lookupRows.get(readKey) ?? [];
+        let choice: BandChoice;
+        if (decl.band) {
+          const measured =
+            decl.band.measureFieldId !== undefined
+              ? blank(c.cells[`measure${String(i)}`])
+              : quantity;
+          if (measured === null)
+            return {
+              refusal: `${nameOf(c)} has no value to choose its rate by; fill it and collect again.`,
+            };
+          // A measured duration is in microseconds: the table's starts are
+          // in hours, so each start is scaled to microseconds (exact), never
+          // the measure divided (which may not terminate).
+          const duration =
+            c.src.quantity.kind === 'duration' &&
+            decl.band.measureFieldId === undefined;
+          choice = selectBand(
+            duration
+              ? rows.map((row) =>
+                  row.from === null
+                    ? row
+                    : {
+                        ...row,
+                        from:
+                          scaleDecimal(row.from, MICROS_PER_HOUR) ?? row.from,
+                      },
+                )
+              : rows,
+            recordKeys,
+            numericKeys,
+            measured,
+          );
+        } else choice = selectRow(rows, recordKeys, numericKeys);
+        const matched = recordKeys.length
+          ? ` (matched on ${recordKeys.map((k) => `“${String(k)}”`).join(', ')})`
+          : '';
+        switch (choice.kind) {
+          case 'price':
+            return { value: choice.price };
+          case 'none':
+            return {
+              refusal: `${nameOf(c)} has no rate in the rate table for its value${matched}; add a band that covers it.`,
+            };
+          case 'twice':
+            return {
+              refusal: decl.band
+                ? `Two rates of ${nameOf(c)}'s rate table start at the same value; keep one.`
+                : `Two rows of ${nameOf(c)}'s rate table match it${matched}; keep one.`,
+            };
+          case 'noPrice':
+            return {
+              refusal: `The rate band of ${nameOf(c)} has no price; fill it and collect again.`,
+            };
+          case 'noStart':
+            return {
+              refusal: `A rate of ${nameOf(c)}'s rate table has no starting value; fill it and collect again.`,
+            };
+        }
+      };
+      type Priced = { readonly cents: bigint } | { readonly refusal: string };
+      const priceOf = (c: Candidate): Priced => {
+        const plan = plans.find((p) => p.src === c.src)!;
+        const quantity = blank(c.cells.quantity);
+        if (quantity === null)
+          return {
+            refusal: `${nameOf(c)} has no quantity; fill it and collect again.`,
+          };
+        let price: string | null;
+        if (!plan.calc) price = blank(c.cells.price);
+        else {
+          const values: Record<string, string | null> = {};
+          for (const id of plan.calc.operands)
+            values[id] = blank(c.cells[`op:${id}`]);
+          for (const [i, lookup] of plan.calc.lookups.entries()) {
+            const got = lookedUp(c, lookup, i, quantity);
+            if ('refusal' in got) return got;
+            values[lookup.decl.valueFieldId] = got.value;
+          }
+          let outcome: ReturnType<typeof evaluateDerivedField>;
+          try {
+            outcome = evaluateDerivedField(
+              {
+                expression: plan.calc.decl.expression,
+                precision: 38,
+                scale: COLLECT_PRICE_SCALE,
+              },
+              values,
+            );
+          } catch {
+            return {
+              refusal: `${nameOf(c)} has a quantity or price that is not a number.`,
+            };
+          }
+          if (outcome.kind === 'absent') price = null;
+          else if (
+            outcome.kind === 'value' &&
+            typeof outcome.value === 'string'
+          )
+            price = outcome.value;
+          else
+            return {
+              refusal: `The price of ${nameOf(c)} is too large to bill.`,
+            };
+        }
+        if (price === null)
+          return {
+            refusal: `${nameOf(c)} has no price; fill it and collect again.`,
+          };
+        const amount = billableCents(
+          quantity,
+          price,
+          c.src.quantity.kind === 'duration' ? MICROS_PER_HOUR : 1n,
+        );
+        if (amount === undefined)
+          return {
+            refusal: `${nameOf(c)} has a quantity or price that is not a number.`,
+          };
+        return { cents: amount };
+      };
+      const keyOf = (c: Candidate) => `${c.entity.entityId}\u0000${c.recordId}`;
+      const priced = new Map(candidates.map((c) => [keyOf(c), priceOf(c)]));
+      /** The digest a line is drafted under: its declaration and amount. */
+      const lineDigest = (c: Candidate): string => {
+        const plan = plans.find((p) => p.src === c.src)!;
+        const p = priced.get(keyOf(c))!;
+        return 'cents' in p
+          ? createHash('sha256')
+              .update(`${plan.digest}\n${p.cents.toString()}`)
+              .digest('hex')
+          : 'refused';
+      };
 
       // 3. Review: every live consume-once row of each billable type.
       const supplied: (SuppliedRow & { readonly digest: string })[] = [];
@@ -456,15 +659,15 @@ export async function executeCollect(
           )
         ).rows.filter((row) => !row.released))
           supplied.push({ ...row, digest: plan.digest });
-      const mine = supplied.filter(
-        (row) => row.item_id === invoiceId && !row.issued,
-      );
+      // Every live, not issued row: on this invoice, or on another draft
+      // (whose document or line may have been archived since).
+      const open = supplied.filter((row) => !row.issued);
       const states = await suppliedLineStates(
         client,
         storage,
         issue,
         tenantScope,
-        mine.map((row) => row.line_id),
+        open.map((row) => row.line_id),
       );
       const covered = new Set<string>();
       const withdraw: string[] = [];
@@ -472,9 +675,31 @@ export async function executeCollect(
       for (const row of supplied) {
         const source = row.sources[0];
         const key = `${source?.entityId ?? ''}\u0000${source?.recordId ?? ''}`;
-        if (row.item_id !== invoiceId || row.issued) {
-          // Billed on another invoice (draft or issued): never again here.
+        if (row.issued) {
+          // On an issued invoice: never billed again until it is voided.
           covered.add(key);
+          continue;
+        }
+        if (row.item_id !== invoiceId) {
+          // On another invoice: covered while that invoice is a live draft
+          // and the line is live. A draft archived since (or a line archived
+          // by hand) would strand the record as billed forever: its row is
+          // withdrawn and released, and the record is collected here (as
+          // Bill and Generate do with a stale row).
+          const other = states.get(row.line_id);
+          const strand =
+            !other ||
+            other.archived ||
+            other.documentArchived ||
+            !other.documentDraft;
+          if (strand) {
+            withdraw.push(row.line_id);
+            notes.push(
+              byKey.has(key)
+                ? `Released ${nameOf(byKey.get(key)!)} from an invoice that was archived; it is collected here.`
+                : 'Released a record from an invoice that was archived.',
+            );
+          } else covered.add(key);
           continue;
         }
         const now = states.get(row.line_id);
@@ -482,7 +707,7 @@ export async function executeCollect(
         const stale =
           !candidate ||
           candidate.revision !== String(source?.revision) ||
-          row.declaration_digest !== row.digest ||
+          row.declaration_digest !== lineDigest(candidate) ||
           !now ||
           now.archived ||
           now.revision !== Number(row.line_revision);
@@ -505,97 +730,20 @@ export async function executeCollect(
         refused(
           `${String(pending.length)} records are open for this customer and period; collect at most ${String(DOCGEN_COLLECT_CAP)} at a time by shortening the period.`,
         );
-      /**
-       * RATED-SOURCES-1: the price of one candidate: as read, or the band of
-       * its rate table chosen by its measure (or its quantity), named when
-       * no band, two bands or no price is found.
-       */
-      const ratedPrice = (
-        c: Candidate,
-        quantity: string | null,
-      ):
-        { price: string | null; refusal?: undefined } | { refusal: string } => {
-        const plan = plans.find((p) => p.src === c.src)!;
-        if (!plan.band) return { price: blank(c.cells.price) };
-        const { decl, numericKeys } = plan.band;
-        const duration = c.src.quantity.kind === 'duration';
-        const measured =
-          decl.measureFieldId !== undefined ? blank(c.cells.measure) : quantity;
-        if (measured === null)
-          return {
-            refusal: `${nameOf(c)} has no ${decl.measureFieldId !== undefined ? 'value to choose its rate by' : 'quantity'}; fill it and collect again.`,
-          };
-        const recordKeys = (decl.match ?? []).map((_, k) =>
-          blank(c.cells[`key${String(k)}`]),
-        );
-        if (recordKeys.some((key) => key === null))
-          return {
-            refusal: `${nameOf(c)} has an empty value its rate is matched on; fill it and collect again.`,
-          };
-        // A measured duration is in microseconds: the table's starts are in
-        // hours, so each start is scaled to microseconds (exact), never the
-        // measure divided (which may not terminate).
-        const rows = (bandRows.get(decl.tableEntityId) ?? []).map((row) =>
-          duration && decl.measureFieldId === undefined && row.from !== null
-            ? {
-                ...row,
-                from: scaleDecimal(row.from, MICROS_PER_HOUR) ?? row.from,
-              }
-            : row,
-        );
-        const choice = selectBand(rows, recordKeys, numericKeys, measured);
-        switch (choice.kind) {
-          case 'price':
-            return { price: choice.price };
-          case 'none':
-            return {
-              refusal: `${nameOf(c)} has no rate in the rate table for its value; add a band that covers it.`,
-            };
-          case 'twice':
-            return {
-              refusal: `Two rates of ${nameOf(c)}'s rate table start at the same value; keep one.`,
-            };
-          case 'noPrice':
-            return {
-              refusal: `The rate band of ${nameOf(c)} has no price; fill it and collect again.`,
-            };
-          case 'noStart':
-            return {
-              refusal: `A rate of ${nameOf(c)}'s rate table has no starting value; fill it and collect again.`,
-            };
-        }
-      };
       const refusals: string[] = [];
       const drafts: (SuppliedLine & {
         readonly candidate: Candidate;
         readonly earned: string;
+        readonly digest: string;
       })[] = [];
       let skipped = 0;
       for (const c of pending) {
-        const quantity = blank(c.cells.quantity);
-        const rated = ratedPrice(c, quantity);
-        if (rated.refusal !== undefined) {
-          refusals.push(rated.refusal);
+        const p = priced.get(keyOf(c))!;
+        if ('refusal' in p) {
+          refusals.push(p.refusal);
           continue;
         }
-        const price = rated.price;
-        if (quantity === null || price === null) {
-          refusals.push(
-            `${nameOf(c)} has no ${quantity === null ? 'quantity' : 'price'}; fill it and collect again.`,
-          );
-          continue;
-        }
-        const amount = billableCents(
-          quantity,
-          price,
-          c.src.quantity.kind === 'duration' ? MICROS_PER_HOUR : 1n,
-        );
-        if (amount === undefined) {
-          refusals.push(
-            `${nameOf(c)} has a quantity or price that is not a number.`,
-          );
-          continue;
-        }
+        const amount = p.cents;
         if (amount === 0n) {
           skipped += 1;
           notes.push(`${nameOf(c)} comes to 0.00 and was not billed.`);
@@ -637,6 +785,7 @@ export async function executeCollect(
           }),
           candidate: c,
           earned: c.cells.earned!,
+          digest: lineDigest(c),
         });
       }
       // A refused draft part drafts nothing; the withdrawals commit.
@@ -744,7 +893,7 @@ export async function executeCollect(
               consumeOnce: true,
               headerFence,
               hold,
-              declarationDigest: plan.digest,
+              declarationDigest: line.digest,
             };
           }),
           withdrawn: withdraw,

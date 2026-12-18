@@ -70,6 +70,7 @@ import { billableTypes } from '../helpers/billable-fixture.js';
 import {
   RATED,
   ratedFormulas,
+  ratedLinkedTypes,
   ratedSources,
   ratedTypes,
 } from '../helpers/rated-fixture.js';
@@ -731,7 +732,13 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     kind: 'declareDocumentGeneration',
     status: measured(async () => {
       const targets = targetsOf(
-        appliedOver(appBase, ...billableTypes(), ratedTypes(), ratedFormulas()),
+        appliedOver(
+          appBase,
+          ...billableTypes(),
+          ratedTypes(),
+          ratedLinkedTypes(),
+          ratedFormulas(),
+        ),
       );
       const collect = {
         invoice: RATED.invoice,

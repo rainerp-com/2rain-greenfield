@@ -1,5 +1,8 @@
 import {
   CanonicalIdSchema,
+  CanonicalSignedDecimalStringSchema,
+  COLLECT_LOOKUP_CAP,
+  collectPriceTermSchema,
   TAX_CODE_PATTERN,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
@@ -55,6 +58,23 @@ const lineSource = z.discriminatedUnion('kind', [
  * BILLABLE-SOURCES-1: one record type whose records are billable (see
  * canonical `DocumentGenerationBillableSource`); `states` make it billable.
  */
+/** RATED-SOURCES-1: one lookup in an owner table a calculated price reads. */
+export const collectLookup = z
+  .strictObject({
+    table: id,
+    value: id,
+    from: id.optional(),
+    on: id.optional(),
+    match: z
+      .array(z.strictObject({ table: id, record: id }))
+      .min(1)
+      .max(4)
+      .optional(),
+  })
+  .refine(
+    (lookup) => lookup.on === undefined || lookup.from !== undefined,
+    'A lookup chooses a band by a value only when it names where each band starts.',
+  );
 const billableSource = z.strictObject({
   entity: id,
   counterparty: id,
@@ -71,19 +91,18 @@ const billableSource = z.strictObject({
   price: z.union([
     z.strictObject({ fieldId: id }),
     z.strictObject({ via: id, fieldId: id }),
-    // RATED-SOURCES-1: the band row of an owner rate table: `from` (where a
-    // band starts), `rate` (its price per unit), `on` (the record's number
-    // that picks the band; absent: the quantity) and `match` (equal keys).
+    // RATED-SOURCES-1: a calculation in the formula language (numbers only:
+    // + - x /, min, max, round, if/else) over the record's stored numbers and
+    // the values of owner-table lookups. A lookup reads `value` of the row of
+    // `table` whose `match` keys equal the record's; with `from`, the row
+    // with the largest `from` at or below the record's `on` (absent: the
+    // quantity). The expression reads a lookup by its `value` field.
     z.strictObject({
-      table: id,
-      from: id,
-      rate: id,
-      on: id.optional(),
-      match: z
-        .array(z.strictObject({ table: id, record: id }))
-        .min(1)
-        .max(4)
-        .optional(),
+      expression: collectPriceTermSchema(
+        id,
+        CanonicalSignedDecimalStringSchema,
+      ),
+      lookups: z.array(collectLookup).min(1).max(COLLECT_LOOKUP_CAP).optional(),
     }),
   ]),
   roleId: id.optional(),

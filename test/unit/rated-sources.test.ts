@@ -17,7 +17,9 @@ import {
   DOCGEN_COLLECT_SURFACE_READER,
   DOCGEN_RATED_SURFACE_READER,
   documentGenerationsOf,
+  lookupReadKey,
   selectBand,
+  selectRow,
   type BandRow,
 } from '../../packages/canonical-model/src/document-generation.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
@@ -37,6 +39,7 @@ import {
   collectRated,
   RATED,
   ratedFormulas,
+  ratedLinkedTypes,
   ratedSources,
   ratedTypes,
 } from '../helpers/rated-fixture.js';
@@ -56,7 +59,12 @@ function apply(member: Json, on: Json) {
 let types = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
 ) as Json;
-for (const member of [...billableTypes(), ratedTypes(), ratedFormulas()]) {
+for (const member of [
+  ...billableTypes(),
+  ratedTypes(),
+  ratedLinkedTypes(),
+  ratedFormulas(),
+]) {
   const outcome = apply(member as unknown as Json, types);
   assert.ok(outcome.status === 'applied', JSON.stringify(outcome));
   types = outcome.authored as Json;
@@ -76,8 +84,18 @@ const withSource = (index: number, patch: Json) =>
       sources: sources.map((s, k) => (k === index ? { ...s, ...patch } : s)),
     },
   });
-const withBand = (patch: Json) =>
-  withSource(0, { price: { ...sources[0]!.price, ...patch } });
+/** The shipment's price with its one lookup changed (the formula reads it). */
+const withBand = (patch: Json) => {
+  const price = sources[0]!.price as { lookups: Json[] };
+  const lookup = { ...price.lookups[0]!, ...patch };
+  return withSource(0, {
+    price: {
+      expression: { kind: 'field', fieldId: lookup.value },
+      lookups: [lookup],
+    },
+  });
+};
+const withPrice = (price: Json) => withSource(0, { price });
 
 // ------------------------------------------------------------ the band rule
 
@@ -166,6 +184,63 @@ test('two bands starting at the same value, a band with no start and a band with
   assert.equal(compareDecimal('1e3', '1'), undefined);
 });
 
+test('a lookup without a band takes the one row whose keys equal the record’s; none, two or no value are named', () => {
+  const rows = [
+    row(null, '9', 'acme'),
+    row(null, '7', 'beta'),
+    row(null, null, 'gamma'),
+  ];
+  assert.deepEqual(selectRow(rows, ['acme'], [false]), {
+    kind: 'price',
+    price: '9',
+    from: '',
+  });
+  assert.deepEqual(selectRow(rows, ['delta'], [false]), { kind: 'none' });
+  assert.deepEqual(
+    selectRow([...rows, row(null, '8', 'acme')], ['acme'], [false]),
+    {
+      kind: 'twice',
+      from: '',
+    },
+  );
+  assert.deepEqual(selectRow(rows, ['gamma'], [false]), {
+    kind: 'noPrice',
+    from: '',
+  });
+});
+
+test('two sources on one rate table are read under their own read shape, never the table alone', () => {
+  const [shipment, , , express] = sources.map(
+    (src) => (src.price as { lookups?: Json[] }).lookups?.[0],
+  );
+  const declared = (l: Json) => ({
+    tableEntityId: String(l.table),
+    valueFieldId: String(l.value),
+    band: { fromFieldId: String(l.from) },
+    match: (l.match as Json[]).map((m) => ({
+      tableKey: String(m.table),
+      recordKey: String(m.record),
+    })),
+  });
+  assert.equal(shipment!.table, express!.table, 'one table');
+  assert.notEqual(
+    lookupReadKey(declared(shipment!)),
+    lookupReadKey(declared(express!)),
+    'another price column and other keys are another read',
+  );
+  assert.equal(
+    lookupReadKey(declared(shipment!)),
+    lookupReadKey({
+      ...declared(shipment!),
+      band: {
+        fromFieldId: String(shipment!.from),
+        measureFieldId: f('shipment_weight'),
+      },
+    }),
+    'the record side does not change what is read from a row',
+  );
+});
+
 // ----------------------------------------------------------------- binding
 
 test('a collect button over a rate-table band, a meter delta and two formulas applies and compiles at the rated reader rung', () => {
@@ -176,18 +251,29 @@ test('a collect button over a rate-table band, a meter delta and two formulas ap
   );
   assert.ok(declared?.target.kind === 'collect');
   assert.deepEqual(declared.target.sources[0]!.price, {
-    kind: 'band',
-    tableEntityId: r.freightRate,
-    fromFieldId: f('freight_rate_from_weight'),
-    priceFieldId: f('freight_rate_per_kg'),
-    match: [
-      { tableKey: f('freight_rate_zone'), recordKey: f('shipment_zone') },
-      { tableKey: f('freight_rate_sheet'), recordKey: f('shipment_sheet') },
+    kind: 'calculated',
+    expression: { kind: 'field', fieldId: f('freight_rate_per_kg') },
+    lookups: [
+      {
+        tableEntityId: r.freightRate,
+        valueFieldId: f('freight_rate_per_kg'),
+        band: { fromFieldId: f('freight_rate_from_weight') },
+        match: [
+          { tableKey: f('freight_rate_zone'), recordKey: f('shipment_zone') },
+          {
+            tableKey: f('freight_rate_sheet'),
+            recordKey: f('shipment_sheet'),
+          },
+        ],
+      },
     ],
   });
   assert.equal(
-    (declared.target.sources[1]!.price as { measureFieldId?: string })
-      .measureFieldId,
+    (
+      declared.target.sources[1]!.price as {
+        lookups: { band: { measureFieldId?: string } }[];
+      }
+    ).lookups[0]!.band.measureFieldId,
     f('trip_miles'),
   );
   const compiled = compileOpenItems(
@@ -220,7 +306,7 @@ test('each band refusal is a plain sentence from the shared binder', () => {
       withBand({
         table: r.shipment,
         from: f('shipment_weight'),
-        rate: f('shipment_weight'),
+        value: f('shipment_weight'),
         match: undefined,
       }),
       /Choose a record type you built as the rate table of Shipment\./u,
@@ -230,12 +316,58 @@ test('each band refusal is a plain sentence from the shared binder', () => {
       /Choose a number of Freight rate where each band starts\./u,
     ],
     [
-      withBand({ rate: f('freight_rate_from_weight') }),
+      withBand({ value: f('freight_rate_from_weight') }),
       /Choose another number of Freight rate for the price\./u,
     ],
     [
-      withBand({ rate: f('freight_rate_name') }),
-      /Choose a price of Shipment: a number or an amount\./u,
+      withBand({ value: f('freight_rate_name') }),
+      /Choose a number or amount of Freight rate for the price\./u,
+    ],
+    [
+      withBand({ from: undefined, match: undefined }),
+      /Match Freight rate on a value of Shipment, or choose where each band starts\./u,
+    ],
+    [
+      withPrice({
+        expression: { kind: 'field', fieldId: f('shipment_zone') },
+      }),
+      /The price formula of Shipment reads a value that is not a stored number of Shipment\./u,
+    ],
+    [
+      withPrice({
+        expression: { kind: 'field', fieldId: f('shipment_weight') },
+        lookups: (sources[0]!.price as { lookups: Json[] }).lookups,
+      }),
+      /The price formula of Shipment looks a value up it never reads; read it or remove the lookup\./u,
+    ],
+    [
+      withPrice({
+        expression: {
+          kind: 'arithmetic',
+          operator: 'add',
+          left: { kind: 'field', fieldId: f('freight_rate_per_kg') },
+          right: { kind: 'field', fieldId: f('freight_rate_per_kg') },
+        },
+        lookups: [
+          ...(sources[0]!.price as { lookups: Json[] }).lookups,
+          ...(sources[0]!.price as { lookups: Json[] }).lookups,
+        ],
+      }),
+      /The price formula of Shipment looks the same value up twice; look it up once\./u,
+    ],
+    [
+      withPrice({
+        expression: [1, 2, 3, 4, 5].reduce<Json>(
+          (term) => ({
+            kind: 'arithmetic',
+            operator: 'add',
+            left: term,
+            right: { kind: 'decimalLiteral', value: '1' },
+          }),
+          { kind: 'field', fieldId: f('shipment_weight') },
+        ),
+      }),
+      /The price formula of Shipment nests more than 4 levels; put part of it in a calculated field of Shipment\./u,
     ],
     [
       withBand({ on: f('shipment_zone') }),
@@ -289,7 +421,7 @@ test('the preview names the rate table, its keys, the band rule and that an issu
   }).text;
   assert.match(
     text,
-    /“Weight” × the “Per kg” of the “Freight rate” row whose “Zone” is its “Zone” and “Sheet” is its “Sheet” with the largest “From weight” at or below its quantity/u,
+    /“Weight” × the price \[Per kg of Freight rate\], where \[Per kg of Freight rate\] is the “Per kg” of the “Freight rate” row whose “Zone” is its “Zone” and “Sheet” is its “Sheet” with the largest “From weight” at or below its quantity/u,
   );
   assert.match(text, /with the largest “From miles” at or below its “Miles”/u);
   assert.match(text, /“Billable days” × “Day price”/u);
@@ -297,7 +429,15 @@ test('the preview names the rate table, its keys, the band rule and that an issu
     text,
     /a value on a band's edge takes the band that starts there/u,
   );
-  assert.match(text, /never reprices an issued invoice/u);
+  assert.match(text, /an issued invoice never reprices/u);
+  assert.match(
+    text,
+    /every live row of the table counts, whatever its state, and a plain-number rate is billed in the record's currency/u,
+  );
+  assert.match(
+    text,
+    /“Weight” × the price \[Express per kg of Freight rate\], where \[Express per kg of Freight rate\] is the “Express per kg” of the “Freight rate” row whose “Sheet” is its “Service” and “Zone” is its “Zone”/u,
+  );
 });
 
 // ------------------------------------------- one catalog: form and drafter
@@ -330,7 +470,7 @@ test('the Customize form and the AI drafter draft the same collect member from t
   assert.match(html, /Collect billable records onto Invoice/u);
   assert.match(
     html,
-    /Rate table Freight rate: band starts at From weight, price Per kg/u,
+    /Rate table Freight rate: Per kg \(read as \[Per kg of Freight rate\]\)/u,
   );
   const form: Record<string, string> = {
     collectInvoice: r.invoice,
@@ -347,30 +487,35 @@ test('the Customize form and the AI drafter draft the same collect member from t
     form[`${p}earned`] = src.earned;
     form[`${p}quantity`] = `field|${src.quantity.fieldId}`;
     const price = src.price as Json;
-    if ('table' in price) {
-      form[`${p}price`] =
-        `band|${String(price.table)}|${String(price.from)}|${String(price.rate)}`;
-      if (price.on) form[`${p}on`] = String(price.on);
-      ((price.match ?? []) as Json[]).forEach((m, j) => {
-        form[`${p}match${String(j)} table`] = String(m.table);
-        form[`${p}match${String(j)} record`] = String(m.record);
+    if ('expression' in price) {
+      form[`${p}price`] = 'formula';
+      ((price.lookups ?? []) as Json[]).forEach((l, i) => {
+        const q = `${p}lookup${String(i)} `;
+        form[`${q}value`] = `${String(l.table)}|${String(l.value)}`;
+        if (l.from) form[`${q}from`] = `${String(l.table)}|${String(l.from)}`;
+        if (l.on) form[`${q}on`] = String(l.on);
+        ((l.match ?? []) as Json[]).forEach((m, j) => {
+          form[`${q}match${String(j)} table`] =
+            `${String(l.table)}|${String(m.table)}`;
+          form[`${q}match${String(j)} record`] = String(m.record);
+        });
       });
-    } else form[`${p}price`] = `field|${String(price.fieldId)}`;
+      // The shipment's formula is typed; the others take the one lookup.
+      if (k === 0) form[`${p}formula`] = '[Per kg of Freight rate]';
+    } else if ('via' in price)
+      form[`${p}price`] = `via|${String(price.via)}|${String(price.fieldId)}`;
+    else form[`${p}price`] = `field|${String(price.fieldId)}`;
     form[`${p}role`] = src.roleId;
     form[`${p}copy0 from`] = src.copy[0]!.from;
     form[`${p}copy0 to`] = src.copy[0]!.to;
   });
-  for (const value of Object.values(form))
-    if (
-      !value.startsWith('band|') &&
-      !value.startsWith('field|') &&
-      value !== 'Collect billable'
-    )
+  for (const [key, value] of Object.entries(form))
+    if (!key.endsWith(' formula') && value !== 'Collect billable')
       assert.ok(html.includes(`value="${value}"`), `the form offers ${value}`);
   const fromForm = draftCollect(
     [target],
     'Collect billable',
-    collectSubmission(form),
+    collectSubmission(form, [target]),
     types,
   );
   const expected =
@@ -383,7 +528,7 @@ test('the Customize form and the AI drafter draft the same collect member from t
     {
       kind: 'declareDocumentGeneration',
       label: 'Collect billable',
-      collect: collectSubmission(form),
+      collect: collectSubmission(form, [target]),
     },
   );
   assert.deepEqual(fromDrafter, expected, 'the drafter drafts the same member');
@@ -393,8 +538,13 @@ test('the Customize form and the AI drafter draft the same collect member from t
   assert.throws(
     () =>
       draftCollect([target], 'x', {
-        ...collectSubmission(form),
-        sources: [{ ...collectSubmission(form).sources[0]!, entity: r.client }],
+        ...collectSubmission(form, [target]),
+        sources: [
+          {
+            ...collectSubmission(form, [target]).sources[0]!,
+            entity: r.client,
+          },
+        ],
       }),
     /Choose listed record types to collect onto Invoice/u,
   );
@@ -405,7 +555,7 @@ test('the Customize form and the AI drafter draft the same collect member from t
         {
           kind: 'declareDocumentGeneration',
           label: 'x',
-          collect: collectSubmission(form),
+          collect: collectSubmission(form, [target]),
           billMapping: 'k',
         },
       ),
@@ -416,7 +566,11 @@ test('the Customize form and the AI drafter draft the same collect member from t
 test('the drafter is told about collect and steers new rate billing from bindRatePlan to it; no new exception', () => {
   const generation = customization.DRAFTER_KINDS.declareDocumentGeneration;
   assert.match(generation.guidance, /set only label and collect/u);
-  assert.match(generation.guidance, /a band of a listed rate table/u);
+  assert.match(generation.guidance, /lookups in a listed rate table/u);
+  assert.match(
+    generation.guidance,
+    /A band, a zone, a weight break or a customer rate is a lookup, never a separate kind\./u,
+  );
   assert.match(
     customization.DRAFTER_KINDS.bindRatePlan.guidance,
     /draft declareDocumentGeneration with collect instead/u,

@@ -454,19 +454,26 @@ function collectDeclaration(
                 endFieldId: src.quantity.end,
               },
         price:
-          'table' in src.price
+          'expression' in src.price
             ? {
-                kind: 'band',
-                tableEntityId: src.price.table,
-                fromFieldId: src.price.from,
-                priceFieldId: src.price.rate,
-                ...(src.price.on !== undefined && {
-                  measureFieldId: src.price.on,
-                }),
-                ...(src.price.match && {
-                  match: src.price.match.map((m) => ({
-                    tableKey: m.table,
-                    recordKey: m.record,
+                kind: 'calculated',
+                expression: src.price.expression,
+                ...(src.price.lookups && {
+                  lookups: src.price.lookups.map((l) => ({
+                    tableEntityId: l.table,
+                    valueFieldId: l.value,
+                    ...(l.from !== undefined && {
+                      band: {
+                        fromFieldId: l.from,
+                        ...(l.on !== undefined && { measureFieldId: l.on }),
+                      },
+                    }),
+                    ...(l.match && {
+                      match: l.match.map((m) => ({
+                        tableKey: m.table,
+                        recordKey: m.record,
+                      })),
+                    }),
                   })),
                 }),
               }

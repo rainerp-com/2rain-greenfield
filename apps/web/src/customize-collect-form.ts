@@ -1,10 +1,12 @@
 import {
   COLLECT_COPY_LIMIT,
+  COLLECT_LOOKUP_LIMIT,
   COLLECT_MATCH_LIMIT,
   COLLECT_SOURCE_LIMIT,
   type CollectChoiceInput,
   type CollectTarget,
 } from '../../../packages/customization/src/collect-draft.js';
+import { parseFormula } from '../../../packages/customization/src/formula-text.js';
 import { escapeHtml } from './html.js';
 
 /**
@@ -49,20 +51,6 @@ function sourceSlot(t: CollectTarget, k: number): string {
         ),
     ),
   ].join('');
-  const bands = t.tables
-    .flatMap((table) =>
-      table.numbers.flatMap((from) =>
-        [...table.numbers, ...table.amounts]
-          .filter((rate) => rate.id !== from.id)
-          .map((rate) =>
-            option(
-              `band${SEP}${table.entity}${SEP}${from.id}${SEP}${rate.id}`,
-              `Rate table ${table.label}: band starts at ${from.label}, price ${rate.label}`,
-            ),
-          ),
-      ),
-    )
-    .join('');
   const price = [
     each(
       (r) => [...r.numbers, ...r.amounts],
@@ -73,33 +61,85 @@ function sourceSlot(t: CollectTarget, k: number): string {
       (r, l) =>
         option(`via${SEP}${l.via}${SEP}${l.fieldId}`, named(r, l.label)),
     ),
-    bands,
+    option('formula', 'A price formula (below)'),
   ].join('');
   const tableKeys = t.tables
     .flatMap((table) =>
-      table.keys.map((key) => option(key.id, `${table.label} · ${key.label}`)),
+      table.keys.map((key) =>
+        option(
+          `${table.entity}${SEP}${key.id}`,
+          `${table.label} · ${key.label}`,
+        ),
+      ),
     )
     .join('');
   const recordKeys = each(
     (r) => r.keys,
     (r, key) => option(key.id, named(r, key.label)),
   );
-  const matches = Array.from({ length: COLLECT_MATCH_LIMIT }, (_, j) =>
-    [
+  // RATED-SOURCES-1: up to two lookups in a rate table you keep as records;
+  // the price formula reads each by its value's name.
+  const lookups = Array.from({ length: COLLECT_LOOKUP_LIMIT }, (_, j) => {
+    const q = `${p}lookup${String(j)} `;
+    const matches = Array.from({ length: COLLECT_MATCH_LIMIT }, (_, m) =>
+      [
+        select(
+          `${q}match${String(m)} table`,
+          'Rate row value',
+          tableKeys,
+          'No match',
+        ),
+        select(
+          `${q}match${String(m)} record`,
+          'equals the record’s',
+          recordKeys,
+          'No match',
+        ),
+      ].join(''),
+    ).join('');
+    return `<fieldset><legend>Look up ${String(j + 1)}</legend>${[
       select(
-        `${p}match${String(j)} table`,
-        'Rate row value',
-        tableKeys,
-        'No match',
+        `${q}value`,
+        'Look up',
+        t.tables
+          .flatMap((table) =>
+            [...table.numbers, ...table.amounts].map((value) =>
+              option(
+                `${table.entity}${SEP}${value.id}`,
+                `Rate table ${table.label}: ${value.label} (read as [${value.label} of ${table.label}])`,
+              ),
+            ),
+          )
+          .join(''),
+        'Nothing',
       ),
       select(
-        `${p}match${String(j)} record`,
-        'equals the record’s',
-        recordKeys,
-        'No match',
+        `${q}from`,
+        'in the band that starts at',
+        t.tables
+          .flatMap((table) =>
+            table.numbers.map((from) =>
+              option(
+                `${table.entity}${SEP}${from.id}`,
+                `${table.label} · ${from.label}`,
+              ),
+            ),
+          )
+          .join(''),
+        'No band: exactly one row matches',
       ),
-    ].join(''),
-  ).join('');
+      select(
+        `${q}on`,
+        'the band is chosen by',
+        each(
+          (r) => r.numbers,
+          (r, n) => option(n.id, named(r, n.label)),
+        ),
+        'The quantity',
+      ),
+      matches,
+    ].join('')}</fieldset>`;
+  }).join('');
   const copies = Array.from({ length: COLLECT_COPY_LIMIT }, (_, j) =>
     [
       select(
@@ -173,16 +213,8 @@ function sourceSlot(t: CollectTarget, k: number): string {
       'Choose a quantity',
     ),
     select(`${p}price`, 'Price per unit', price, 'Choose a price'),
-    select(
-      `${p}on`,
-      'A rate table band is chosen by',
-      each(
-        (r) => r.numbers,
-        (r, n) => option(n.id, named(r, n.label)),
-      ),
-      'The quantity',
-    ),
-    matches,
+    `<label>Price formula <input name="${escapeHtml(`${p}formula`)}" maxlength="500" placeholder="[Per kg of Freight rate] * (1 - [Discount] / 100)"></label>`,
+    lookups,
     t.roles
       ? select(
           `${p}role`,
@@ -203,7 +235,7 @@ export function collectForms(targets: readonly CollectTarget[]): string {
     .map((t) => {
       const slots = Math.min(COLLECT_SOURCE_LIMIT, t.records.length);
       const dates = t.dates.map((d) => option(d.id, d.label)).join('');
-      return `<form method="post"><fieldset class="panel"><legend>Collect billable records onto ${escapeHtml(t.invoiceLabel)}</legend><p>Add a button to a draft ${escapeHtml(t.invoiceLabel)}. After a person confirms, it adds one line for every open record of the chosen types for the invoice’s customer, currency and period: quantity × price, rounded once half to even to the cent. The quantity can be any number of the record, also a calculated one; the price can come from the record, from a record it links to, or from a band of a rate table you keep as records. Each record is billed once; voiding the invoice frees it. A later change to a rate never changes an issued invoice.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="collectInvoice" value="${escapeHtml(t.invoice)}">${select('period from', 'Period from', dates, 'Choose a date')}${select('period to', 'Period to', dates, 'Choose a date')}${Array.from(
+      return `<form method="post"><fieldset class="panel"><legend>Collect billable records onto ${escapeHtml(t.invoiceLabel)}</legend><p>Add a button to a draft ${escapeHtml(t.invoiceLabel)}. After a person confirms, it adds one line for every open record of the chosen types for the invoice’s customer, currency and period: quantity × price, rounded once half to even to the cent. The quantity can be any number of the record, also a calculated one; the price can come from the record, from a record it links to, or from a formula over the record’s numbers and values looked up in a rate table you keep as records (a band, a zone, a customer rate). Each record is billed once; voiding the invoice frees it. A draft follows the rate table until it is issued; a later change to a rate never changes an issued invoice.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="collectInvoice" value="${escapeHtml(t.invoice)}">${select('period from', 'Period from', dates, 'Choose a date')}${select('period to', 'Period to', dates, 'Choose a date')}${Array.from(
         { length: slots },
         (_, k) => sourceSlot(t, k),
       ).join(
@@ -213,23 +245,24 @@ export function collectForms(targets: readonly CollectTarget[]): string {
     .join('');
 }
 
-/** The drafter's `collect` choice from one submitted collect form. */
-export function collectSubmission(form: Form): CollectChoiceInput {
+/**
+ * The drafter's `collect` choice from one submitted collect form. A price
+ * formula is parsed with the formula editor's own parser against the chosen
+ * record type's numbers and the values its lookups read.
+ */
+export function collectSubmission(
+  form: Form,
+  targets: readonly CollectTarget[] = [],
+): CollectChoiceInput {
   const value = (key: string) => String(form[key] ?? '').trim();
+  const target = targets.find((t) => t.invoice === value('collectInvoice'));
   const sources: Record<string, unknown>[] = [];
   for (let k = 0; k < COLLECT_SOURCE_LIMIT; k += 1) {
     const p = `src${String(k)} `;
     const entity = value(`${p}entity`);
     if (!entity) continue;
     const [qKind = '', q1 = '', q2 = ''] = value(`${p}quantity`).split(SEP);
-    const [pKind = '', p1 = '', p2 = '', p3 = ''] = value(`${p}price`).split(
-      SEP,
-    );
-    const on = value(`${p}on`);
-    const match = Array.from({ length: COLLECT_MATCH_LIMIT }, (_, j) => ({
-      table: value(`${p}match${String(j)} table`),
-      record: value(`${p}match${String(j)} record`),
-    })).filter((m) => m.table || m.record);
+    const [pKind = '', p1 = '', p2 = ''] = value(`${p}price`).split(SEP);
     const copy = Array.from({ length: COLLECT_COPY_LIMIT }, (_, j) => ({
       from: value(`${p}copy${String(j)} from`),
       to: value(`${p}copy${String(j)} to`),
@@ -241,6 +274,59 @@ export function collectSubmission(form: Form): CollectChoiceInput {
     const currency = value(`${p}currency`);
     const role = value(`${p}role`);
     const tax = value(`${p}tax`);
+    const lookups = Array.from({ length: COLLECT_LOOKUP_LIMIT }, (_, j) => {
+      const q = `${p}lookup${String(j)} `;
+      const [table = '', looked = ''] = value(`${q}value`).split(SEP);
+      if (!table) return undefined;
+      const from = value(`${q}from`).split(SEP)[1] ?? '';
+      const on = value(`${q}on`);
+      const match = Array.from({ length: COLLECT_MATCH_LIMIT }, (_, m) => ({
+        table: value(`${q}match${String(m)} table`).split(SEP)[1] ?? '',
+        record: value(`${q}match${String(m)} record`),
+      })).filter((pair) => pair.table || pair.record);
+      return {
+        table,
+        value: looked,
+        ...(from && { from }),
+        ...(on && { on }),
+        ...(match.length && { match }),
+      };
+    }).filter((l) => l !== undefined);
+    const formula = (): Record<string, unknown> => {
+      const record = target?.records.find((r) => r.entity === entity);
+      const text = value(`${p}formula`);
+      if (!text) {
+        // One lookup and no formula: the price is the looked-up value.
+        if (lookups.length === 1)
+          return {
+            expression: { kind: 'field', fieldId: lookups[0]!.value },
+            lookups,
+          };
+        throw new Error('Type the price formula.');
+      }
+      const fields = [
+        ...[...(record?.numbers ?? []), ...(record?.amounts ?? [])].map(
+          (n) => ({ fieldId: n.id, label: n.label }),
+        ),
+        ...lookups.map((l) => {
+          const table = target?.tables.find((x) => x.entity === l.table);
+          const own = [
+            ...(table?.numbers ?? []),
+            ...(table?.amounts ?? []),
+          ].find((n) => n.id === l.value);
+          return {
+            fieldId: l.value,
+            label: `${own?.label ?? l.value} of ${table?.label ?? l.table}`,
+          };
+        }),
+      ];
+      const parsed = parseFormula(text, fields);
+      if (parsed.status !== 'parsed') throw new Error(parsed.message);
+      return {
+        expression: parsed.term,
+        ...(lookups.length && { lookups }),
+      };
+    };
     sources.push({
       entity,
       counterparty: value(`${p}customer`),
@@ -249,14 +335,8 @@ export function collectSubmission(form: Form): CollectChoiceInput {
       earned: value(`${p}earned`),
       quantity: qKind === 'hours' ? { start: q1, end: q2 } : { fieldId: q1 },
       price:
-        pKind === 'band'
-          ? {
-              table: p1,
-              from: p2,
-              rate: p3,
-              ...(on && { on }),
-              ...(match.length && { match }),
-            }
+        pKind === 'formula'
+          ? formula()
           : pKind === 'via'
             ? { via: p1, fieldId: p2 }
             : { fieldId: p1 },

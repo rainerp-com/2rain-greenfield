@@ -1150,11 +1150,11 @@ export function lowerBaseProjectionPayloads(
         generations.some((g) => g.target.kind === 'collect')
           ? DOCGEN_COLLECT_SURFACE_READER
           : DOCGEN_SURFACE_READER,
-        // RATED-SOURCES-1: a source priced from a rate table needs its reader.
+        // RATED-SOURCES-1: a source priced by a calculation needs its reader.
         generations.some(
           (g) =>
             g.target.kind === 'collect' &&
-            g.target.sources.some((src) => src.price.kind === 'band'),
+            g.target.sources.some((src) => src.price.kind === 'calculated'),
         )
           ? DOCGEN_RATED_SURFACE_READER
           : DOCGEN_SURFACE_READER,

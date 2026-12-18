@@ -34,6 +34,7 @@ import {
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
 import { billableTypes } from '../helpers/billable-fixture.js';
@@ -171,7 +172,7 @@ test(
           };
           const create = async (
             local: string,
-            values: Record<string, unknown>,
+            values: Record<string, ImmutableJsonValue>,
             relations: Record<string, string> = {},
             company: string | null = COMPANY,
           ) =>
@@ -202,7 +203,7 @@ test(
             sheet: string,
             from: string,
             perKg: string,
-            company = COMPANY,
+            company: string = COMPANY,
           ) =>
             create(
               'freight_rate',

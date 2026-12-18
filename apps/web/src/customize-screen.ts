@@ -802,7 +802,10 @@ export async function renderCustomizeScreen(
             const member = draftCollect(
               (await loadTargets()).collect ?? [],
               String(submission.label ?? '').trim(),
-              collectSubmission(submission),
+              collectSubmission(
+                submission,
+                (await loadTargets()).collect ?? [],
+              ),
             );
             return drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
