@@ -3250,11 +3250,16 @@ export class PostgresCustomizationService {
       this.connection.runtimePool,
       context,
       async (client) =>
-        client.query<{ patch: MintedUuid }>(
-          `SELECT coalesce(prep.staff_review_patch_id, a.customization_upgrade_id) AS patch
+        client.query<{ patch: MintedUuid; self_approved: boolean }>(
+          `SELECT coalesce(prep.staff_review_patch_id, a.customization_upgrade_id) AS patch,
+                  (a.approving_human_id = a.initiating_human_id
+                   OR a.approving_human_id::text IS NOT DISTINCT FROM patch.authored_by::text) AS self_approved
              FROM platform.release_approvals a
              JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
-            WHERE tenant_id = $1 AND environment_id = $2
+             LEFT JOIN platform.customization_patches patch
+               ON patch.tenant_id = a.tenant_id AND patch.environment_id = a.environment_id
+              AND patch.patch_id = prep.staff_review_patch_id
+            WHERE a.tenant_id = $1 AND a.environment_id = $2
               AND a.activation_attempt_id = $3::uuid AND a.staff_proof_id IS NOT NULL`,
           [context.tenantId, context.environmentId, activationAttemptId],
         ),
@@ -3265,7 +3270,25 @@ export class PostgresCustomizationService {
         'CUSTOMIZE_NOT_APPROVED',
         'this attempt has no staff-approved change',
       );
+    // OWNER-ACTIVATION-2 (L7): the approver is neither the release's maker nor
+    // the change's author, here as well as in the worker's discovery.
+    if (found.rows[0]!.self_approved !== false)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_NOT_APPROVED',
+        'this change was approved by its own author',
+      );
     return this.#activate(patch, activationAttemptId as MintedUuid);
+  }
+
+  /**
+   * OWNER-ACTIVATION-2: the staff worker's repair pass. Entering the lock runs
+   * the one repair every state change runs first: it proves the live pointer's
+   * activation verified and sets every inventory scope to it, so a go-live cut
+   * after verification but before the scope move is finished without waiting
+   * for the next activation. It changes nothing else.
+   */
+  async reconcileServing(): Promise<void> {
+    await this.#locked(async () => undefined);
   }
 
   async #activate(

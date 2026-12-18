@@ -231,6 +231,7 @@ export const reachabilityProducers = [
     'test/unit/canonical-model/compile-perf-equivalence.test.ts',
     'test/unit/compile-perf-combined.test.ts',
     'test/unit/open-item-line-cost-object.test.ts',
+    'test/unit/staff-services.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
@@ -386,6 +387,7 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-119', 'postgres', 'test:postgres:119'),
   postgresSuiteProducer('postgres-120', 'postgres', 'test:postgres:120'),
   postgresSuiteProducer('postgres-121', 'postgres', 'test:postgres:121'),
+  postgresSuiteProducer('postgres-122', 'postgres', 'test:postgres:122'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

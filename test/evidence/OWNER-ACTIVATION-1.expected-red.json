@@ -112,18 +112,18 @@
     },
     {
       "name": "worker-retries-past-limit",
-      "claim": "An attempt that keeps failing without a terminal outcome is retried at most retryLimit times, then reported GAVE_UP and not retried.",
+      "claim": "An attempt that keeps failing without a terminal outcome is retried at most retryLimit times, then recorded GAVE_UP and not retried.",
       "file": "apps/api/src/staff-decisions.ts",
       "original": "    if (failed && failed.count >= limit) {",
       "replacement": "    if (false) {",
       "test": {
-        "files": ["test/postgres/staff-owner-activation.test.ts"],
-        "namePattern": "independently approved owner design goes live"
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-owner-activation.test.ts",
-          "name": "an independently approved owner design goes live through the activation worker and posts a bill",
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
           "expected": "retried past its limit"
         }
       ]
