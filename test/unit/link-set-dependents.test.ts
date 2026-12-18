@@ -291,6 +291,7 @@ test('each never entry alone keeps its link from being offered (S2 review G5, R3
     'operations[].booking.resourceEligibility.relationId',
     'openItems[].counterpartyRelationId',
     'openItemPostings[].receiptComparison.orderAccountRelationId',
+    'openItemPostings[].counterRole.recognition.creditsRelationId',
     'openItems[].lines.relationId',
     'openItemApplications[].sourceRelationId',
     'openItemApplications[].targetRelationId',
