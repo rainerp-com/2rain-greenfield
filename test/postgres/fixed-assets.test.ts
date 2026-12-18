@@ -677,15 +677,18 @@ test('fixed assets and depreciation', async (t) => {
               residual: '1',
             }),
           );
+          // Each month runs the whole company: preview, then post what is due.
           const amounts = [];
           for (const month of ['01', '02', '03', '04', '05', '06']) {
-            const row = await depreciate(
-              a,
-              asset,
+            const run = await service.runDepreciation(
+              ownerContext,
+              a.id,
               `2026-${month}`,
-              Number(straightLinePeriod(4n, 6, Number(month))),
             );
-            amounts.push(row.amount);
+            assert.deepEqual(run.refused, []);
+            amounts.push(
+              run.posted.find((row) => row.assetId === asset)!.amount,
+            );
           }
           assert.deepEqual(amounts, ['1', '1', '1', '1', '0', '0']);
           const read = (await service.read(ownerContext, a.id)).find(
