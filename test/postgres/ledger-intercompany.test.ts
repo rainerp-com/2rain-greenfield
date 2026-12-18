@@ -1,23 +1,23 @@
-// postgres-suite: postgres-3 (estimate 10 s)
+// postgres-suite: postgres-3 (estimate 60 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg, { type PoolClient } from 'pg';
 
-import {
-  loadMigrations,
-  runMigrations,
-} from '../../packages/postgres-provider/src/migrations.js';
-import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { worldOver } from '../agent/agent-world.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
-// INTERCOMPANY-1 (migration 0184). Three companies share ONE tenant and
-// environment. The three definers are granted to no one (the gateway operation
-// is INTERCOMPANY-2), so they are called as the owner with a trusted principal,
-// as the journal-core test calls the writer; the consolidated read is called as
-// north_star_runtime. Permission comes from live policy memberships, scoped to
-// one company or unscoped.
+// INTERCOMPANY-1 (migration 0184), with INTERCOMPANY-2 (0185). Three companies
+// share ONE tenant and environment: live legal-entity records of the composed
+// application's released master, because the engine now refuses a company
+// that is not live. The three internal definers stay granted to no one (the
+// gateway path through their applies is ledger-intercompany-gateway.test.ts),
+// so they are called as the owner with a trusted principal and a receipt, as
+// the journal-core test calls the writer; the consolidated read is called as
+// north_star_runtime under the pinned release and policy epoch. Permission
+// comes from live policy memberships, scoped to one company or unscoped.
 
 const role = (name: string) => `northstar.ledger:role.${name}`;
 const JOURNAL = 'northstar.ledger:capability.journal';
@@ -25,7 +25,6 @@ const BOOKS = 'northstar.ledger:capability.books';
 const INTERCOMPANY = 'northstar.ledger:permission.intercompany_post';
 const READ = 'northstar.ledger:permission.journal_read';
 const CONFIGURE = 'northstar.ledger:permission.books_configure';
-const RELEASE = randomUUID();
 
 interface Company {
   id: string;
@@ -49,8 +48,14 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
   await withEphemeralPostgres(
     'ledger-intercompany',
     async ({ pool, connection }) => {
-      const tenant = randomUUID(),
-        environment = randomUUID();
+      const databaseUrl = `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`;
+      const slug = 'ledger-intercompany';
+      const app = await startComposedApplication({
+        databaseUrl,
+        port: 0,
+        tenantSlug: slug,
+      });
+      const world = worldOver(app.runtime, slug, databaseUrl, slug);
       const runtime = new pg.Pool({
         ...connection,
         user: 'north_star_runtime',
@@ -59,28 +64,64 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
       const admin = await pool.connect();
       const sessions: PoolClient[] = [admin];
       try {
+        const pin = (
+          await admin.query<{
+            tenant: string;
+            environment: string;
+            release: string;
+            fence: string;
+          }>(
+            `SELECT p.tenant_id AS tenant, p.environment_id AS environment, p.release_id AS release, p.fence::text AS fence
+             FROM platform.active_release_pointers p JOIN platform.tenants tn ON tn.id = p.tenant_id WHERE tn.slug = $1`,
+            [slug],
+          )
+        ).rows[0]!;
+        const { tenant, environment } = pin;
+        const RELEASE = pin.release;
+        const epoch = async () =>
+          (
+            await admin.query<{ v: string }>(
+              `SELECT 'northstar.current-policy/' || coalesce((SELECT policy_version::text
+               FROM platform.current_policy_epochs WHERE (tenant_id, environment_id) = ($1,$2)), '0') AS v`,
+              [tenant, environment],
+            )
+          ).rows[0]!.v;
         await admin.query(
           "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false)",
           [tenant, environment],
         );
-        await runMigrations(admin, await loadMigrations('db/migrations'));
-        await admin.query(
-          "INSERT INTO platform.tenants(id,slug) VALUES ($1,'ic')",
-          [tenant],
-        );
-        await admin.query(
-          "INSERT INTO platform.environments(tenant_id,id,slug) VALUES ($1,$2,'ic')",
-          [tenant, environment],
-        );
-        await seedBusinessCalendar(admin, {
-          tenantId: tenant,
-          timeZone: 'America/Vancouver',
-          boundary: '00:00',
-        });
+        const master = (
+          await admin.query<{ tableName: string }>(
+            `SELECT v->>'physicalTableName' AS "tableName"
+             FROM platform.tenant_release_projection_links projection
+             JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
+             JOIN platform.release_artifact_blobs blob ON blob.content_hash = chunk.chunk_hash AND blob.artifact_kind = 'projectionChunk'
+             CROSS JOIN jsonb_array_elements(convert_from(blob.canonical_bytes, 'UTF8')::jsonb->'entities') v
+             WHERE (projection.tenant_id, projection.environment_id, projection.release_id) = ($1,$2,$3)
+               AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'
+               AND v ? 'legalEntityMaster'`,
+            [tenant, environment, RELEASE],
+          )
+        ).rows[0]!.tableName;
+        let codes = 0;
 
         const company = async (): Promise<Company> => {
+          const id = randomUUID();
+          codes += 1;
+          const made = await world.invoke('legal_entity_create', {
+            recordId: id,
+            relations: {},
+            values: {
+              'northstar.app:field.legal_entity_name': `IC company ${codes}`,
+              'northstar.app:field.legal_entity_code': `IC${codes}`,
+              'northstar.app:field.legal_entity_is_default': false,
+              'northstar.app:field.legal_entity_status':
+                'northstar.app:option.legal_entity_status_active',
+            },
+          });
+          assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
           const c: Company = {
-            id: randomUUID(),
+            id,
             cash: randomUUID(),
             expense: randomUUID(),
             revenue: randomUUID(),
@@ -198,8 +239,8 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
         ) =>
           as(
             who,
-            'SELECT north_star_internal.ledger_intercompany_designate($1,$2,$3,$4)',
-            [x.id, y.id, dueFrom, dueTo],
+            'SELECT north_star_internal.ledger_intercompany_designate($1,$2,$3,$4,$5)',
+            [x.id, y.id, dueFrom, dueTo, randomUUID()],
           );
         const input = (
           from: Company,
@@ -225,8 +266,8 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
             };
           }>(
             who,
-            'SELECT north_star_internal.ledger_intercompany_post($1,$2,$3) AS r',
-            [RELEASE, key, JSON.stringify(body)],
+            'SELECT north_star_internal.ledger_intercompany_post($1,$2,$3,$4) AS r',
+            [RELEASE, key, JSON.stringify(body), randomUUID()],
           ).then((q) => q.rows[0]!.r);
         const reverse = (
           who: string,
@@ -237,8 +278,8 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
             r: { fromEntryId: string; toEntryId: string; replayed: boolean };
           }>(
             who,
-            'SELECT north_star_internal.ledger_intercompany_reverse($1,$2,$3) AS r',
-            [RELEASE, transaction, date],
+            'SELECT north_star_internal.ledger_intercompany_reverse($1,$2,$3,$4) AS r',
+            [RELEASE, transaction, date, randomUUID()],
           ).then((q) => q.rows[0]!.r);
         const entries = async (x: Company) =>
           Number(
@@ -291,8 +332,8 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
             );
             return (
               await client.query<Row>(
-                'SELECT * FROM platform.ledger_read_consolidated_trial_balance($1::uuid[],$2,$3)',
-                [companies, 'CAD', month],
+                'SELECT * FROM platform.ledger_read_consolidated_trial_balance($1::uuid[],$2,$3,$4,$5,$6)',
+                [companies, 'CAD', month, RELEASE, pin.fence, await epoch()],
               )
             ).rows;
           } finally {
@@ -534,7 +575,8 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
                 Number(r.debit),
                 Number(r.credit),
               ]),
-              [[lo.id, hi.id, 700, 0]],
+              // Per direction: company A is owed (its due-from), B owes.
+              [[a.id, b.id, 700, 0]],
               'C2 elimination hid an unmatched intercompany difference',
             );
             const [d2, c2] = totals(unmatched);
@@ -607,6 +649,11 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
               before,
               'C1 one side reversed without the other',
             );
+            assert.match(
+              await settled(reverse(owner, posted.transactionId, '2026-02-09')),
+              /ledger\.reversalBeforeOriginal/u,
+              'a step was reversed on a day before it was posted',
+            );
             const reversed = await reverse(owner, posted.transactionId);
             assert.deepEqual(await lines(reversed.fromEntryId), [
               [hi.id, hi.dueFrom, 'C', 12_345],
@@ -633,8 +680,142 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
           },
         );
 
+        const d = await company();
+        const stray = (
+          x: Company,
+          account: string,
+          side: 'D' | 'C',
+          amount: number,
+        ) =>
+          as(
+            owner,
+            'SELECT north_star_internal.ledger_write_entry($1,$2,$3,$4,$5,$6,$7,NULL)',
+            [
+              RELEASE,
+              x.id,
+              'manual',
+              JSON.stringify({ civil: '2026-02-12' }),
+              'CAD',
+              JSON.stringify([
+                { accountId: account, side, amount },
+                {
+                  accountId: side === 'D' ? x.revenue : x.expense,
+                  side: side === 'D' ? 'C' : 'D',
+                  amount,
+                },
+              ]),
+              JSON.stringify({
+                operationReceiptId: randomUUID(),
+                entryOrdinal: 1,
+              }),
+            ],
+          );
+
         await t.test(
-          'nothing here is callable by the runtime role except the company-checked read',
+          'R4 per direction: opposite mismatches between two companies never net to zero',
+          async () => {
+            await designate(owner, c, d);
+            await designate(owner, d, c);
+            // C says D owes it 150, D says it owes C 100; D says C owes it 20,
+            // C says it owes D 70. The four net to zero across the pair.
+            await stray(c, c.dueFrom, 'D', 15_000);
+            await stray(d, d.dueTo, 'C', 10_000);
+            await stray(d, d.dueFrom, 'D', 2_000);
+            await stray(c, c.dueTo, 'C', 7_000);
+            const rows = await consolidated(owner, [c.id, d.id]);
+            assert.deepEqual(
+              rows
+                .filter((r) => r.row_kind === 'difference')
+                .map((r) => [
+                  r.company_id,
+                  r.counterparty_company_id,
+                  Number(r.debit),
+                  Number(r.credit),
+                ])
+                .sort(),
+              [
+                [c.id, d.id, 5_000, 0],
+                [d.id, c.id, 0, 5_000],
+              ].sort(),
+              'R4 offsetting mismatches netted to zero across the pair',
+            );
+            const [debits, credits] = totals(rows);
+            assert.equal(
+              debits,
+              credits,
+              'the consolidated trial balance does not balance',
+            );
+          },
+        );
+
+        await t.test(
+          'liveness: an archived company, a stale release or a stale policy epoch refuses',
+          async () => {
+            const runtimeRead = async (fence: string, version: string) => {
+              const client = await runtime.connect();
+              try {
+                await client.query(
+                  "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false)",
+                  [tenant, environment, owner],
+                );
+                return await settled(
+                  client.query(
+                    'SELECT * FROM platform.ledger_read_consolidated_trial_balance($1::uuid[],$2,$3,$4,$5,$6)',
+                    [
+                      [c.id, d.id],
+                      'CAD',
+                      '2026-12-01',
+                      RELEASE,
+                      fence,
+                      version,
+                    ],
+                  ),
+                );
+              } finally {
+                client.release();
+              }
+            };
+            assert.equal(
+              await runtimeRead(pin.fence, await epoch()),
+              'admitted',
+            );
+            assert.match(
+              await runtimeRead(String(Number(pin.fence) + 1), await epoch()),
+              /ledger\.readUnavailable/u,
+              'the consolidated read admitted a release that is not the pinned active one',
+            );
+            assert.match(
+              await runtimeRead(pin.fence, 'northstar.current-policy/999999'),
+              /ledger\.readUnavailable/u,
+              'the consolidated read admitted a stale policy epoch',
+            );
+            await admin.query(
+              `UPDATE north_star_module.${JSON.stringify(master)} SET archived_at = clock_timestamp()
+               WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
+              [tenant, environment, d.id],
+            );
+            assert.match(
+              await runtimeRead(pin.fence, await epoch()),
+              /ledger\.readUnavailable/u,
+              'the consolidated read included an archived company',
+            );
+            const before = [await entries(c), await entries(d)];
+            assert.match(
+              await rolledBack(() => post(owner, input(c, d))),
+              /ledger\.unavailable/u,
+              'a step posted into an archived company',
+            );
+            assert.match(
+              await rolledBack(() => post(owner, input(d, c))),
+              /ledger\.unavailable/u,
+              'a step posted from an archived company',
+            );
+            assert.deepEqual([await entries(c), await entries(d)], before);
+          },
+        );
+
+        await t.test(
+          'the runtime role reaches only the applies, the preview and the read; never the internal definers or the tables',
           async () => {
             const { rows } = await admin.query<{
               routine: string;
@@ -647,8 +828,22 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
             assert.deepEqual(
               rows.filter((r) => r.runtime).map((r) => r.routine),
               [
-                'platform.ledger_read_consolidated_trial_balance(uuid[],text,date)',
+                'platform.ledger_apply_intercompany_designate(uuid,uuid,bigint,text,uuid,text,text,jsonb)',
+                'platform.ledger_apply_intercompany_post(uuid,uuid,bigint,text,uuid,text,text,jsonb)',
+                'platform.ledger_apply_intercompany_reverse(uuid,uuid,bigint,text,uuid,text,text,jsonb)',
+                'platform.ledger_intercompany_review(uuid,bigint,text,uuid,jsonb)',
+                'platform.ledger_read_consolidated_trial_balance(uuid[],text,date,uuid,bigint,text)',
               ],
+            );
+            const tables = await admin.query<{ name: string; any: boolean }>(
+              `SELECT c.relname AS name, has_table_privilege('north_star_runtime', c.oid, 'SELECT,INSERT,UPDATE,DELETE') AS any
+               FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+               WHERE n.nspname = 'platform' AND c.relname LIKE 'ledger_intercompany_%'`,
+            );
+            assert.deepEqual(
+              tables.rows.filter((r) => r.any).map((r) => r.name),
+              [],
+              'the runtime role holds a privilege on an intercompany table',
             );
             for (const table of [
               'ledger_intercompany_accounts',
@@ -665,6 +860,7 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
       } finally {
         for (const s of sessions) s.release();
         await runtime.end();
+        await app.close();
       }
     },
   );
