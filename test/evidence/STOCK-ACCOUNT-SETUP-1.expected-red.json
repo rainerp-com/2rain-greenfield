@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/stock-account-setup.test.ts",
           "name": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator",
-          "expected": "a books_configure-only holder set up stock accounting"
+          "expected": "the stock setup wrapper admitted a books_configure-only holder"
         }
       ]
     },

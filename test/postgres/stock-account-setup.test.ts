@@ -159,6 +159,95 @@ async function pricedReceipt(w: World, quantity: string, unitCost = '4') {
   return { id, line };
 }
 
+async function activePointer(pool: Pool) {
+  return (
+    await pool.query<{ release: string; fence: string }>(
+      'SELECT release_id::text AS release, fence::text AS fence FROM platform.active_release_pointers LIMIT 1',
+    )
+  ).rows[0]!;
+}
+
+/**
+ * Writes the approval grant the issuer would attest for `args` on COMPANY,
+ * as the owner connection, and returns the apply's eight parameters.
+ */
+async function attestDirect(
+  w: World,
+  principal: string,
+  args: Record<string, string>,
+) {
+  const { pool } = w;
+  const pointer = await activePointer(pool);
+  const policy = (
+    await pool.query<{ version: string }>(
+      `SELECT 'northstar.current-policy/' || coalesce((SELECT policy_version::text
+         FROM platform.current_policy_epochs WHERE (tenant_id, environment_id) = ($1,$2)), '0') AS version`,
+      [w.scope.t, w.scope.e],
+    )
+  ).rows[0]!.version;
+  const input = {
+    recordId: COMPANY,
+    expectedRevision: await companyRevision(
+      pool,
+      { tenantId: w.scope.t, environmentId: w.scope.e },
+      COMPANY,
+    ),
+    arguments: args,
+  };
+  const grant = randomUUID();
+  const key = randomUUID();
+  await pool.query(
+    `INSERT INTO platform.ledger_approval_grants (tenant_id, environment_id, grant_id, capability_id,
+       principal_id, human_id, release_id, fence, operation_id, request_key, input, channel)
+     VALUES ($1,$2,$3,'northstar.ledger:capability.ledger_stock_setup',$4,$4,$5,$6,$7,$8,$9,'UI')`,
+    [
+      w.scope.t,
+      w.scope.e,
+      grant,
+      principal,
+      pointer.release,
+      pointer.fence,
+      STOCK_SETUP,
+      key,
+      JSON.stringify(input),
+    ],
+  );
+  return [
+    grant,
+    pointer.release,
+    pointer.fence,
+    STOCK_SETUP,
+    key,
+    'UI',
+    policy,
+    JSON.stringify(input),
+  ];
+}
+
+/** `work` as the runtime role for `principal`, always rolled back. */
+async function asRuntime(
+  w: World,
+  principal: string,
+  work: (client: import('pg').PoolClient) => Promise<unknown>,
+) {
+  const client = await w.pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SET LOCAL ROLE north_star_runtime');
+    await client.query(
+      "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+      [w.scope.t, w.scope.e, principal],
+    );
+    await work(client);
+    return 'admitted';
+  } catch (error) {
+    return String((error as Error).message);
+  } finally {
+    await client.query('ROLLBACK').catch(() => undefined);
+    client.release();
+  }
+}
+
 async function activeRelease(pool: Pool) {
   return (
     await pool.query<{ release: string }>(
@@ -203,6 +292,36 @@ test(
             'northstar.ledger:permission.books_configure',
           ),
           'the manager must still hold books_configure',
+        );
+        // The ledger's own gate, without the review read in front of it:
+        // the apply and the authorised read, called as the runtime role.
+        const direct = await asRuntime(w, principal, async (client) => {
+          const grant = await attestDirect(w, principal, chosen);
+          return client.query(
+            'SELECT platform.ledger_apply_stock_setup($1,$2,$3,$4,$5,$6,$7,$8)',
+            grant,
+          );
+        });
+        assert.match(
+          direct,
+          /ledger\.unavailable/u,
+          'the stock setup wrapper admitted a books_configure-only holder: ' +
+            direct,
+        );
+        const pointer = await activePointer(pool);
+        const read = await asRuntime(w, principal, (client) =>
+          client.query('SELECT platform.ledger_stock_setup_read($1,$2,$3,$4)', [
+            pointer.release,
+            pointer.fence,
+            COMPANY,
+            [],
+          ]),
+        );
+        assert.match(
+          read,
+          /ledger\.unavailable/u,
+          'the stock setup read admitted a books_configure-only holder: ' +
+            read,
         );
         const configureOnly = await run(chosen);
         assert.match(
