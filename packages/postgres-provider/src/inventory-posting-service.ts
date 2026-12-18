@@ -4062,7 +4062,7 @@ function validateTrackingNumber(line: {
     value.length === 0 ||
     value.length > 80 ||
     value.trim() !== value ||
-    /[\u0000-\u001f\u007f]/u.test(value) ||
+    /\p{Cc}/u.test(value) ||
     value === STOCK_TRACKING_UNSPECIFIED_MEMBER
   )
     throw postingError(
