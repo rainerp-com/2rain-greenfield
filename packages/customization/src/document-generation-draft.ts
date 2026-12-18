@@ -5,6 +5,7 @@ import {
   documentGenerationCopyProblem,
   documentGenerationCurrencyCopy,
   documentGenerationUnfilled,
+  generationTargetOf,
   normalizeApplicationPackage,
   VersionedNormalizedApplicationPackageSchema,
   type VersionedNormalizedApplicationPackage,
@@ -65,6 +66,12 @@ export interface DocumentGenerationTarget {
   readonly sourceLabel: string;
   readonly entity: string;
   readonly entityLabel: string;
+  /**
+   * DOCUMENT-FROM-SOURCE-1: a built-in document its own module offers to a
+   * button (a purchase or sales order). It has no link back (the press
+   * keeps what was raised from what) and is raised once per record.
+   */
+  readonly builtIn?: true;
   readonly backLinks: readonly GenerationChoice[];
   /** The source's lifecycle states the button may be limited to. */
   readonly states: readonly GenerationChoice[];
@@ -75,6 +82,16 @@ export interface DocumentGenerationTarget {
     readonly to: string;
     readonly toLabel: string;
     readonly copies: readonly GenerationCopy[];
+    /**
+     * DOCUMENT-FROM-SOURCE-1: copy only the lines short of what they need.
+     * Each entry is a field of the new line the difference may go into, with
+     * the stored numbers of the source line that can each be copied into it:
+     * any two of them are what a line needs and what it has. Absent when no
+     * field takes two numbers.
+     */
+    readonly short?: readonly (GenerationChoice & {
+      readonly numbers: readonly GenerationChoice[];
+    })[];
   }[];
 }
 
@@ -95,7 +112,16 @@ export const DocumentGenerationDraft = z.strictObject({
   backLink: z.string().max(200),
   whenStates: z.array(id).min(1).max(12).optional(),
   copy: pairs,
-  copyLines: z.strictObject({ from: id, to: id, copy: pairs }).optional(),
+  copyLines: z
+    .strictObject({
+      from: id,
+      to: id,
+      copy: pairs,
+      // DOCUMENT-FROM-SOURCE-1: only the lines whose needed is more than
+      // their have, the difference copied into `into`.
+      onlyShort: z.strictObject({ needed: id, have: id, into: id }).optional(),
+    })
+    .optional(),
   repeat: z.enum(['once', 'eachPress']).optional(),
 });
 export type DocumentGenerationChoice = z.infer<typeof DocumentGenerationDraft>;
@@ -150,6 +176,16 @@ export function documentGenerationTargets(
         !isLine(String(e.entityId)),
     )
     .map((e) => String(e.entityId));
+  // DOCUMENT-FROM-SOURCE-1: built-in documents their own module admits
+  // (`generationTarget`), with the fields a button may fill.
+  const admitted = new Map(
+    [...entities.values()]
+      .filter((e) => active(e) && !/:entity\.custom_/u.test(String(e.entityId)))
+      .flatMap((e) => {
+        const admission = generationTargetOf(def, String(e.entityId));
+        return admission ? [[String(e.entityId), admission] as const] : [];
+      }),
+  );
   /** Every field and reference link of a holder, as a copy end. */
   const ends = (entityId: string): GenerationChoice[] => [
     ...fields
@@ -171,6 +207,7 @@ export function documentGenerationTargets(
     from: string,
     to: string,
     skip: ReadonlySet<string>,
+    allowed?: ReadonlySet<string>,
   ): GenerationCopy[] | undefined => {
     const holders = [
       { entityId: from, label: label(from) },
@@ -179,7 +216,7 @@ export function documentGenerationTargets(
     const unfilled = documentGenerationUnfilled(def, holders[1], skip);
     const required = new Set([...unfilled.fields, ...unfilled.links]);
     const copies = ends(to)
-      .filter((end) => !skip.has(end.id))
+      .filter((end) => !skip.has(end.id) && (!allowed || allowed.has(end.id)))
       .map((end) => ({
         to: end.id,
         toLabel: end.label,
@@ -193,6 +230,7 @@ export function documentGenerationTargets(
               holders[0],
               holders[1],
               skip,
+              !!allowed,
             ) !== null
           )
             return [];
@@ -211,6 +249,7 @@ export function documentGenerationTargets(
               holders[0],
               holders[1],
               skip,
+              !!allowed,
             ) !== null
           )
             return [];
@@ -232,10 +271,116 @@ export function documentGenerationTargets(
       label: String(s.label ?? s.stateId),
     }));
   };
+  /** The stored numbers of a line, for what it needs and what it has. */
+  const numbersOf = (lineId: string): GenerationChoice[] =>
+    fields
+      .filter(
+        (f) =>
+          targetOf(f.entity) === lineId &&
+          ['exactDecimalFieldType', 'quantityFieldType'].includes(
+            String((f.fieldType as Row | undefined)?.kind),
+          ),
+      )
+      .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));
+  const shortOf = (fromLines: string, copies: readonly GenerationCopy[]) => {
+    const numbers = numbersOf(fromLines);
+    const into = copies.flatMap((c) => {
+      const from = numbers.filter((n) => c.from.some((f) => f.id === n.id));
+      return from.length >= 2
+        ? [{ id: c.to, label: c.toLabel, numbers: from }]
+        : [];
+    });
+    return into.length ? into : undefined;
+  };
+  const lineTablesFor = (
+    sourceId: string,
+    toTables: readonly Row[],
+    allowed?: ReadonlySet<string>,
+  ) =>
+    lineTablesOf(sourceId).flatMap((fromTable) =>
+      toTables.flatMap((toTable) => {
+        const fromLines = String(targetOf(fromTable.sourceEntity));
+        const toLines = String(targetOf(toTable.sourceEntity));
+        const copies = copiesOf(
+          fromLines,
+          toLines,
+          new Set([
+            String(toTable.relationId),
+            docgenLineNumberFieldId(toLines),
+          ]),
+          allowed,
+        );
+        const short = copies?.length ? shortOf(fromLines, copies) : undefined;
+        return copies?.length
+          ? [
+              {
+                from: String(fromTable.relationId),
+                fromLabel: label(fromLines),
+                to: String(toTable.relationId),
+                toLabel: label(toLines),
+                copies,
+                ...(short && { short }),
+              },
+            ]
+          : [];
+      }),
+    );
+  /** DOCUMENT-FROM-SOURCE-1: a built-in document its module admits. */
+  const builtInTarget = (
+    sourceId: string,
+    entityId: string,
+    admission: NonNullable<ReturnType<typeof generationTargetOf>>,
+  ): DocumentGenerationTarget | undefined => {
+    const header = copiesOf(
+      sourceId,
+      entityId,
+      new Set(admission.stamp ?? []),
+      new Set(admission.fields),
+    );
+    if (!header) return undefined;
+    const lineTables = admission.lines
+      ? lineTablesFor(
+          sourceId,
+          lineTablesOf(entityId).filter(
+            (r) => r.relationId === admission.lines!.relation,
+          ),
+          new Set(admission.lines.fields),
+        )
+      : [];
+    const target: DocumentGenerationTarget = {
+      source: sourceId,
+      sourceLabel: label(sourceId),
+      entity: entityId,
+      entityLabel: label(entityId),
+      builtIn: true,
+      backLinks: [],
+      states: machineStates(sourceId),
+      header,
+      lineTables,
+    };
+    // Apply must accept the first choice (the record-level rules).
+    const trial = documentGenerationMember(target, {
+      kind: 'declareDocumentGeneration',
+      label: `Create ${target.entityLabel}`.slice(0, 60),
+      raiseFrom: sourceId,
+      creates: entityId,
+      backLink: '',
+      copy: header
+        .filter((c) => c.required)
+        .map((c) => ({ from: c.from[0]!.id, to: c.to })),
+    });
+    return generationChoiceProblem(def, trial) === null ? target : undefined;
+  };
   const targets: DocumentGenerationTarget[] = [];
   for (const sourceId of headers)
-    for (const entityId of headers) {
+    for (const entityId of [...headers, ...admitted.keys()]) {
       if (sourceId === entityId) continue;
+      const admission = admitted.get(entityId);
+      if (admission) {
+        const target = builtInTarget(sourceId, entityId, admission);
+        if (target) targets.push(target);
+        continue;
+      }
       const backLinks = relations
         .filter(
           (r) =>
@@ -255,31 +400,7 @@ export function documentGenerationTargets(
         new Set(backLinks.map((b) => b.id)),
       );
       if (!header) continue;
-      const lineTables = lineTablesOf(sourceId).flatMap((fromTable) =>
-        lineTablesOf(entityId).flatMap((toTable) => {
-          const fromLines = String(targetOf(fromTable.sourceEntity));
-          const toLines = String(targetOf(toTable.sourceEntity));
-          const copies = copiesOf(
-            fromLines,
-            toLines,
-            new Set([
-              String(toTable.relationId),
-              docgenLineNumberFieldId(toLines),
-            ]),
-          );
-          return copies?.length
-            ? [
-                {
-                  from: String(fromTable.relationId),
-                  fromLabel: label(fromLines),
-                  to: String(toTable.relationId),
-                  toLabel: label(toLines),
-                  copies,
-                },
-              ]
-            : [];
-        }),
-      );
+      const lineTables = lineTablesFor(sourceId, lineTablesOf(entityId));
       const target: DocumentGenerationTarget = {
         source: sourceId,
         sourceLabel: label(sourceId),
@@ -326,13 +447,17 @@ function documentGenerationMember(
     target: {
       kind: 'create',
       entity: target.entity,
-      backLink: choice.backLink,
+      // A built-in document has no link back (`builtIn`).
+      ...(choice.backLink && { backLink: choice.backLink }),
       header: choice.copy,
       ...(choice.copyLines && {
         lines: {
           from: choice.copyLines.from,
           to: choice.copyLines.to,
           map: choice.copyLines.copy,
+          ...(choice.copyLines.onlyShort && {
+            short: choice.copyLines.onlyShort,
+          }),
         },
       }),
       repeat: choice.repeat ?? 'once',
@@ -384,9 +509,18 @@ export function draftDocumentGeneration(
   );
   if (!target)
     throw new Error(
-      'Choose a listed pair of company-owned record types you built, where the new record has a link back.',
+      'Choose a listed pair of company-owned record types: one you built, and one you built with a link back or a listed built-in document.',
     );
-  if (!target.backLinks.some((b) => b.id === choice.backLink))
+  if (target.builtIn) {
+    if (choice.backLink !== '')
+      throw new Error(
+        `A ${target.entityLabel} has no link back; leave the link empty. Pressing again names the ${target.entityLabel} it made.`,
+      );
+    if (choice.repeat === 'eachPress')
+      throw new Error(
+        `A button raises a ${target.entityLabel} once per ${target.sourceLabel}.`,
+      );
+  } else if (!target.backLinks.some((b) => b.id === choice.backLink))
     throw new Error(
       `Choose the link on ${target.entityLabel} that points back to the ${target.sourceLabel}: ${target.backLinks.map((b) => b.label).join(', ')}.`,
     );
@@ -415,9 +549,33 @@ export function draftDocumentGeneration(
       throw new Error(
         `Choose at least one value to copy into the ${lines.toLabel} lines, or choose No lines.`,
       );
+    const only = choice.copyLines.onlyShort;
+    if (only) {
+      const into = lines.short?.find((i) => i.id === only.into);
+      if (!into)
+        throw new Error(
+          lines.short
+            ? `Choose where the difference goes on each ${lines.toLabel}: ${lines.short.map((i) => i.label).join(', ')}.`
+            : `${lines.fromLabel} has no two numbers to compare; copy every line.`,
+        );
+      const number = (x: string) => into.numbers.some((n) => n.id === x);
+      if (
+        !number(only.needed) ||
+        !number(only.have) ||
+        only.needed === only.have
+      )
+        throw new Error(
+          `Choose two different numbers of each ${lines.fromLabel} line, what it needs and what it has, from: ${into.numbers.map((n) => n.label).join(', ')}.`,
+        );
+    }
+    // The difference is a copy of what a line needs into its field, so the
+    // listed-copy, no-field-twice and required rules apply to it as well.
     const problem = copiesProblem(
       lines.copies,
-      choice.copyLines.copy,
+      [
+        ...choice.copyLines.copy,
+        ...(only ? [{ from: only.needed, to: only.into }] : []),
+      ],
       lines.toLabel,
     );
     if (problem) throw new Error(problem);
@@ -446,16 +604,35 @@ export function documentGenerationSentence(
     target.lineTables.find(
       (l) => l.from === t.lines!.from && l.to === t.lines!.to,
     );
+  const short = t.lines?.short;
+  const named = (id: string) =>
+    [
+      ...(lines?.short ?? []),
+      ...(lines?.short ?? []).flatMap((i) => i.numbers),
+    ].find((n) => n.id === id)?.label ?? id;
   const parts = [
     ...copied(target.header, t.header),
     ...(lines
-      ? [`each ${lines.fromLabel} line as a ${lines.toLabel} line`]
+      ? [
+          short
+            ? `each ${lines.fromLabel} line whose ${named(short.needed)} is more than its ${named(short.have)} as a ${lines.toLabel} line with the difference in ${named(short.into)}`
+            : `each ${lines.fromLabel} line as a ${lines.toLabel} line`,
+        ]
       : []),
   ];
-  const states = member.gate?.states.map(
+  if (target.builtIn)
+    return `“${member.label}” on a ${target.sourceLabel} creates a draft ${target.entityLabel}${parts.length ? `, copying ${parts.join(', ')}` : ''}; once per record, and the ${target.entityLabel} then goes through its own review and approval${states(member, target)}.`;
+  return `“${member.label}” on a ${target.sourceLabel} creates a ${target.entityLabel} that links back${target.backLinks.length > 1 ? ` through ${target.backLinks.find((b) => b.id === t.backLink)?.label ?? 'its link'}` : ''}${parts.length ? `, copying ${parts.join(', ')}` : ''}${t.repeat === 'eachPress' ? '; every press creates another' : '; once per record'}${states(member, target)}.`;
+}
+
+function states(
+  member: DeclareDocumentGeneration,
+  target: DocumentGenerationTarget,
+): string {
+  const names = member.gate?.states.map(
     (s) => target.states.find((x) => x.id === s)?.label ?? s,
   );
-  return `“${member.label}” on a ${target.sourceLabel} creates a ${target.entityLabel} that links back${target.backLinks.length > 1 ? ` through ${target.backLinks.find((b) => b.id === t.backLink)?.label ?? 'its link'}` : ''}${parts.length ? `, copying ${parts.join(', ')}` : ''}${t.repeat === 'eachPress' ? '; every press creates another' : '; once per record'}${states ? `; only while ${states.join(' or ')}` : ''}.`;
+  return names ? `; only while ${names.join(' or ')}` : '';
 }
 
 // A confirmed bill button uses the source line's declared currency, never a

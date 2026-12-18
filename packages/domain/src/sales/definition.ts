@@ -658,6 +658,37 @@ export function salesModuleDefinition(
         'sales_order',
         entityIds.salesOrder,
         editableStates(definitionIds),
+      ).map((operation) =>
+        // DOCUMENT-FROM-SOURCE-1: the sales order admits a Customize "Raise"
+        // button as a target of its own create, as the purchase order does
+        // (X5-DOCGEN-3b). The allow-list names what a button may fill; the
+        // number, state, pricing provenance, taxes, fees and ship-to are not
+        // listed, so a mapping into them refuses at apply. The order date is
+        // the press's instant. A raised order lands in Draft through this
+        // create, and its own review, approval and posting apply untouched.
+        operation.operationId === `${namespace}:operation.sales_order_create`
+          ? {
+              ...operation,
+              generationTarget: {
+                fields: [
+                  fieldIds.salesOrder.customerPartyId,
+                  fieldIds.salesOrder.currency,
+                  fieldIds.salesOrder.requestedDate,
+                  fieldIds.salesOrder.notes,
+                ],
+                lines: {
+                  relation: definitionIds.relationIds.salesOrderLineOrder,
+                  fields: [
+                    fieldIds.salesOrderLine.itemId,
+                    fieldIds.salesOrderLine.unitId,
+                    fieldIds.salesOrderLine.orderedQuantity,
+                    fieldIds.salesOrderLine.unitPrice,
+                  ],
+                },
+                stamp: [fieldIds.salesOrder.orderDate],
+              },
+            }
+          : operation,
       ),
       ...operations(
         definitionIds,

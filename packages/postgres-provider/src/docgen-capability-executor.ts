@@ -417,6 +417,15 @@ function docgenExecutor(
                   ? relationColumn(from)
                   : column(sourceLines, from),
               );
+              // DOCUMENT-FROM-SOURCE-1: only the lines needing more than they
+              // have, each copied with the difference (an empty cell is 0).
+              const short = target.lines.shortfall;
+              const needed = short && column(sourceLines, short.neededFieldId);
+              const have = short && column(sourceLines, short.haveFieldId);
+              if (needed && have)
+                lineColumns.push(
+                  `(COALESCE(${needed},0) - COALESCE(${have},0))`,
+                );
               const numberField = docgenLineNumberFieldId(sourceLines.entityId);
               const order = sourceLines.columns.some(
                 (c) => c.canonicalFieldId === numberField,
@@ -430,9 +439,11 @@ function docgenExecutor(
                      FROM ${fulfillmentTable(sourceLines)}
                     WHERE tenant_id=$1 AND environment_id=$2
                       AND ${identifier(lineSource.relationColumn.physicalName)}=$3
+                      AND ${identifier(sourceLines.legalEntity!.column)}=$4
                       AND archived_at IS NULL
+                      ${needed && have ? `AND COALESCE(${needed},0) > COALESCE(${have},0)` : ''}
                     ORDER BY ${order} LIMIT ${String(DOCGEN_LINE_CAP + 1)}`,
-                  [...scope, sourceId],
+                  [...scope, sourceId, company],
                 )
               ).rows.map((x) => x.values);
             }
@@ -531,6 +542,8 @@ function docgenExecutor(
           };
         },
       );
+      if (!read.replay && target.lines?.shortfall && read.lines.length === 0)
+        refused(`${generation.label}: no line of this record is short.`);
       if (!read.replay && read.lines.length > DOCGEN_LINE_CAP)
         refused(
           `This record has more than ${String(DOCGEN_LINE_CAP)} lines; ${generation.label} copies up to ${String(DOCGEN_LINE_CAP)}.`,
@@ -567,7 +580,12 @@ function docgenExecutor(
           ? read.lines.map((cells) => {
               const row: Record<string, ImmutableJsonValue> = {};
               const links: Record<string, string> = {};
-              target.lines!.map.forEach(({ to }, k) => {
+              [
+                ...target.lines!.map,
+                ...(target.lines!.shortfall
+                  ? [{ to: target.lines!.shortfall.toFieldId }]
+                  : []),
+              ].forEach(({ to }, k) => {
                 const raw = cells[k] ?? null;
                 if (raw === null) return;
                 if (isRelation(to)) links[to] = raw;
