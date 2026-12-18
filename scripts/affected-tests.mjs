@@ -27,7 +27,8 @@ import { fileURLToPath } from 'node:url';
 export const TEST_FILE =
   /^(?:test\/(?:architecture|unit|compiler|agent|integration|postgres|performance)\/(?:[\w-]+\/)*[\w.-]+\.test\.ts|apps\/web\/test\/(?:[\w-]+\/)*[\w.-]+\.(?:test|spec)\.ts)$/u;
 const CODE = /\.(?:[cm]?[jt]s|tsx)$/u;
-const TEST_SIDE = /^(?:test|scripts|analysis|\.github)\/|^apps\/[\w-]+\/(?:test|playwright)/u;
+const TEST_SIDE =
+  /^(?:test|scripts|analysis|\.github)\/|^apps\/[\w-]+\/(?:test|playwright)/u;
 // Changing these changes how every file is installed, resolved or run.
 export const GLOBAL_INPUTS =
   /^(?:(?:apps|packages)\/[\w-]+\/)?(?:package\.json|tsconfig[\w.-]*\.json)$|^(?:pnpm-lock\.yaml|pnpm-workspace\.yaml|\.node-version|\.npmrc|eslint\.config\.[cm]?js|\.prettierrc[\w.]*)$|^\.github\//u;
@@ -123,10 +124,7 @@ export function buildGraph(root = process.cwd(), listed = undefined) {
   const literalTarget = (from, token) => {
     const trimmed = token.replace(/^\.\//u, '').replace(/\/$/u, '');
     if (!trimmed || trimmed === '.' || trimmed === '..') return undefined;
-    for (const candidate of [
-      trimmed,
-      posix.join(posix.dirname(from), token),
-    ]) {
+    for (const candidate of [trimmed, posix.join(posix.dirname(from), token)]) {
       const path = posix.normalize(candidate).replace(/\/$/u, '');
       if (path.startsWith('..')) continue;
       if (fileSet.has(path)) return path;
@@ -269,9 +267,8 @@ export function estimateSeconds(root, tests) {
   let seconds = 0;
   for (const test of tests) {
     const first = readFileSync(join(root, test), 'utf8').split('\n', 1)[0];
-    const match = /^\/\/ postgres-suite: [\w-]+(?: \(estimate (\d+) s\))?/u.exec(
-      first,
-    );
+    const match =
+      /^\/\/ postgres-suite: [\w-]+(?: \(estimate (\d+) s\))?/u.exec(first);
     if (match) seconds += Number(match[1] ?? 120);
   }
   return seconds;
