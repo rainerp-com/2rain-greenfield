@@ -283,8 +283,8 @@ const STEPS: readonly Step[] = [
       lifecycle(ent('customer_return'), ['Requested', 'Approved', 'Received', 'Credited', 'Rejected'], [['Approve', 'Requested', 'Approved'], ['Reject', 'Requested', 'Rejected'], ['Receive', 'Approved', 'Received'], ['Credit', 'Received', 'Credited']]),
       { kind: 'requireApproval', entity: ent('customer_return'), action: 'Approve' },
     ] }) },
-  // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareLineStock in the drafter; this variant is not drafted (its catalog lists only record types apply accepts).
-  { id: 'S08 receiving the returned goods puts them back in stock (a stock move from the return)', kind: 'declareLineStock', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_LINE_STOCK_INVALID: Customer return\'s lifecycle is also moved by an approval, so stock cannot be kept in step with it. Remove that, or choose another record type.', keep: false,
+  // Re-recorded (APPROVAL-COMPOSES-1): a return with staff approval, the normal shape, now takes the line-stock change and the drafter lists it. Putting goods back by receipt (not by a slip) is the receive lifecycle, a listed follow-up.
+  { id: 'S08 receiving the returned goods puts them back in stock (a stock move from the return)', kind: 'declareLineStock', drafter: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
     build: () => ({ kind: 'declareLineStock', schemaVersion: 'v6', recordType: ent('customer_return'), lines: rel('customer_return_lines_parent'), noun: 'goods',
       item: rel('customer_return_lines_item'), quantity: fld('customer_return_lines_quantity'), location: { on: 'header', link: rel('customer_return_return_to') },
       take: { when: 'button' }, costing: 'quantityOnly' }) },

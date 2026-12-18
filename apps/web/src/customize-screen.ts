@@ -4308,7 +4308,7 @@ function lineStockHoldChoices(t: LineStockTarget): string {
  * APPROVAL-COMPOSES-1: the steps in which Take works, one box per state.
  * None ticked: Take works at every step, as before.
  */
-function lineStockTakeInChoices(t: LineStockTarget): string {
+export function lineStockTakeInChoices(t: LineStockTarget): string {
   if (!t.states.length) return '';
   const box = (id: string, label: string) =>
     `<label><input type="checkbox" name="take_in:${escapeHtml(id)}" value="1"> ${escapeHtml(label)}</label>`;
@@ -4319,7 +4319,7 @@ function lineStockTakeInChoices(t: LineStockTarget): string {
     .join('')}</fieldset>`;
 }
 
-function lineStockSubmission(form: CustomizeScreenSubmission) {
+export function lineStockSubmission(form: CustomizeScreenSubmission) {
   const [on, link] = unpair(form.location);
   const noun = String(form.noun ?? '').trim();
   const unit = String(form.unit ?? '');
