@@ -1,6 +1,7 @@
 # WORKFLOW-ACTIONS-1 — one generic automation rule: a trigger, then ordered published operations
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Base `3071170a5` (claude/batch-240) · Critical paths touched: none · no migration, no rung, no grant, no new AI exception · stops: none.
 
 ## Inventory (what exists, what is missing, this slice, follow-ups)
