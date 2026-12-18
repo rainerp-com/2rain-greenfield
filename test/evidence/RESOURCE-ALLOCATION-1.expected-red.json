@@ -133,7 +133,7 @@
       "claim": "An allocation that overlaps a day off kept for the resource is refused.",
       "file": "db/migrations/0185_booking_resource_plan.sql",
       "original": "    IF overlapping>0 THEN RAISE EXCEPTION 'booking.resourceTimeOff'; END IF; END IF;",
-      "replacement": "    END IF;",
+      "replacement": "    IF false THEN RAISE EXCEPTION 'booking.resourceTimeOff'; END IF; END IF;",
       "test": {
         "files": ["test/postgres/resource-allocation.test.ts"],
         "namePattern": "working hours"
