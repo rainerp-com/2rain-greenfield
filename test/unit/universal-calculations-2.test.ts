@@ -618,3 +618,27 @@ test('L3: a formula never reads a link that already has a set-later operation (e
     /read through a link that can be changed after the record is created/u,
   );
 });
+
+test('L4: a total named like a value the record already has is refused by name, never reused silently', () => {
+  const picker: readonly FormulaField[] = [
+    ...HEADER_PICKER_2,
+    {
+      label: 'Rental net',
+      fieldId: l('rental_net'),
+      relationId: PARENT,
+      collection: 'Lines',
+    },
+    // An owner's own (perhaps filtered) total of that name.
+    { label: 'Sum of Rental net (Lines)', fieldId: h('x_total'), total: true },
+  ];
+  const parsed = parseFormula('sum([Lines].[Rental net]) * 2', picker);
+  assert.equal(
+    parsed.status,
+    'refused',
+    'a formula reused a total of the same name without checking it',
+  );
+  assert.match(
+    (parsed as { message: string }).message,
+    /already has a value named “Sum of Rental net \(Lines\)”/u,
+  );
+});

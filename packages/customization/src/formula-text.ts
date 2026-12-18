@@ -270,6 +270,21 @@ export function parseFormula(
     const label = hit
       ? `${{ sum: 'Sum', min: 'Lowest', max: 'Highest', count: 'Count' }[operator]} of ${hit.label} (${collection})`
       : `Count of ${collection}`;
+    // UNIVERSAL-CALCULATIONS-2 fix (L4): the total is placed under this
+    // name. A record that already has a value of that name (an earlier
+    // formula's total, or an owner's own, perhaps filtered) is never
+    // silently reused nor collided with: the owner names it instead.
+    if (
+      fields.some(
+        (entry) =>
+          entry.collection === undefined &&
+          entry.relationId === undefined &&
+          entry.label.trim().toLowerCase() === label.toLowerCase(),
+      )
+    )
+      return fail(
+        `This record already has a value named “${label}”: use [${label}] in place of ${text}.`,
+      );
     if (!aggregates.some((entry) => entry.label === label))
       aggregates.push({
         label,
