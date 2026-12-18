@@ -14,6 +14,7 @@ import { normalizeApplicationPackage } from '../../../canonical-model/src/index.
 import { declaresHeaderReads } from '../../../canonical-model/src/header-reads.js';
 import {
   DEFAULT_NESTED_QUOTIENT_SCALE,
+  type DerivedValueCondition,
   type DerivedValueTerm,
 } from '../derived-value.js';
 import type { SingleCustomizationPatch } from '../patch.js';
@@ -115,10 +116,41 @@ export function addDerivedValue(
           from: resolve(term.from),
           amount: resolve(term.amount),
         };
+      // UNIVERSAL-CALCULATIONS-1: placed as is, operands resolved.
+      case 'least':
+      case 'greatest':
+        return {
+          kind: term.kind,
+          left: resolve(term.left),
+          right: resolve(term.right),
+        };
+      case 'round':
+        return { ...term, operand: resolve(term.operand) };
+      case 'dayCount':
+        return { ...term, from: resolve(term.from), to: resolve(term.to) };
+      case 'conditional':
+        return {
+          kind: 'conditional',
+          when: resolveCondition(term.when),
+          then: resolve(term.then),
+          else: resolve(term.else),
+        };
       default:
         return { ...term };
     }
   };
+  const resolveCondition = (condition: DerivedValueCondition): Json =>
+    condition.kind === 'compare'
+      ? {
+          kind: 'compare',
+          operator: condition.operator,
+          left: resolve(condition.left),
+          right: resolve(condition.right),
+        }
+      : {
+          kind: condition.kind,
+          terms: condition.terms.map(resolveCondition),
+        };
   const [, entityLocal = 'record'] = patch.entity.split(':entity.');
   const newId = (text: string) =>
     `${namespace}:field.custom_${entityLocal.replace(/^custom_/u, '')}_${slug(text).slice(0, 45)}`;
@@ -348,9 +380,28 @@ function readsHeader(term: DerivedValueTerm): boolean {
       return readsHeader(term.from) || readsHeader(term.to);
     case 'shift':
       return readsHeader(term.from) || readsHeader(term.amount);
+    case 'least':
+    case 'greatest':
+      return readsHeader(term.left) || readsHeader(term.right);
+    case 'round':
+      return readsHeader(term.operand);
+    case 'dayCount':
+      return readsHeader(term.from) || readsHeader(term.to);
+    case 'conditional':
+      return (
+        conditionReadsHeader(term.when) ||
+        readsHeader(term.then) ||
+        readsHeader(term.else)
+      );
     default:
       return false;
   }
+}
+
+function conditionReadsHeader(condition: DerivedValueCondition): boolean {
+  return condition.kind === 'compare'
+    ? readsHeader(condition.left) || readsHeader(condition.right)
+    : condition.terms.some(conditionReadsHeader);
 }
 
 type Condition = NonNullable<

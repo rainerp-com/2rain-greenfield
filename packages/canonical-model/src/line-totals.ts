@@ -20,6 +20,19 @@ import {
 } from './date-maths.js';
 import { comparesDateTimes } from './formula-validation-bindings.js';
 import {
+  calculationChildren,
+  comparisonRefusal,
+  countDays,
+  DAY_COUNT_TYPE,
+  evaluateCondition,
+  parseCalculationTerm,
+  parseDayCount,
+  roundedType,
+  roundExact,
+  unifiedType,
+} from './derived-calculation.js';
+import type { DerivedCondition } from './line-totals-schema.js';
+import {
   DATE_MATHS_UNITS,
   DURATION_ROUNDINGS,
   MAXIMUM_DURATION_SCALE,
@@ -292,6 +305,15 @@ const isScale = (value: unknown, maximum: number): value is number =>
 
 function parseTerm(value: unknown, depth: number): DerivedTerm | null {
   if (!isRecord(value) || depth > MAXIMUM_DERIVED_DEPTH) return null;
+  // UNIVERSAL-CALCULATIONS-1: least, greatest, round, if/else, day counts.
+  const calculation = parseCalculationTerm<DerivedTerm>(
+    value,
+    depth,
+    parseTerm,
+    MAXIMUM_DERIVED_DEPTH,
+  );
+  if (calculation !== undefined) return calculation;
+  if (value.kind === 'dayCount') return parseDayCount(value, depth, parseTerm);
   // G16-LINKED-READS-S2: one hop to the line's own header.
   if (value.kind === 'path')
     return exactKeys(value, ['kind', 'relationIds', 'fieldId']) &&
@@ -1093,6 +1115,47 @@ export function evaluateDerivedField(
       }
       case 'shift':
         throw new TypeError('a shifted date is not a decimal');
+      // UNIVERSAL-CALCULATIONS-1: exact, absent when an operand is absent.
+      case 'least':
+      case 'greatest': {
+        const left = evaluate(term.left);
+        const right = evaluate(term.right);
+        if (!left || !right) return null;
+        const scale = Math.max(left.scale, right.scale);
+        const a = align(left, scale);
+        const b = align(right, scale);
+        return {
+          coefficient: (term.kind === 'least' ? a <= b : a >= b) ? a : b,
+          scale,
+        };
+      }
+      case 'round': {
+        const operand = evaluate(term.operand);
+        return operand
+          ? {
+              coefficient: roundExact(operand, term.scale, term.rounding),
+              scale: term.scale,
+            }
+          : null;
+      }
+      case 'conditional': {
+        const holds = evaluateCondition(term.when, evaluate);
+        return holds === null
+          ? null
+          : evaluate(holds ? term.then : term.else);
+      }
+      case 'dayCount': {
+        const from = temporal(term.from);
+        const to = temporal(term.to);
+        if (from.kind !== 'date' || to.kind !== 'date') {
+          if (from.kind === 'absent' || to.kind === 'absent') return null;
+          throw new TypeError('a day count reads two dates');
+        }
+        return {
+          coefficient: BigInt(countDays(from.day, to.day, term.days)),
+          scale: 0,
+        };
+      }
       case 'duration': {
         const outcome = durationBetween(
           temporal(term.from),
@@ -1205,11 +1268,10 @@ export function termHasDateMaths(term: DerivedTerm): boolean {
   switch (term.kind) {
     case 'duration':
     case 'shift':
+    case 'dayCount':
       return true;
-    case 'arithmetic':
-      return termHasDateMaths(term.left) || termHasDateMaths(term.right);
     default:
-      return false;
+      return termChildren(term).some(termHasDateMaths);
   }
 }
 
@@ -1543,6 +1605,47 @@ export function quotientType(
   return { precision: Math.max(precision, 1), scale, currency, unit };
 }
 
+/**
+ * UNIVERSAL-CALCULATIONS-1: the type of a least / greatest / round /
+ * conditional term, or the owner-facing reason it has none. `typeOf` types
+ * one operand (null when it already refused).
+ */
+function calculationType(
+  term: Extract<
+    DerivedTerm,
+    { kind: 'least' | 'greatest' | 'round' | 'conditional' }
+  >,
+  typeOf: (term: DerivedTerm) => DisplayDecimalType | null,
+): DisplayDecimalType | string | null {
+  if (term.kind === 'round') {
+    const operand = typeOf(term.operand);
+    return operand && roundedType(operand, term.scale);
+  }
+  if (term.kind === 'conditional') {
+    const check = (condition: DerivedCondition<DerivedTerm>): string | null => {
+      if (condition.kind !== 'compare') {
+        for (const entry of condition.terms) {
+          const found = check(entry);
+          if (found) return found;
+        }
+        return null;
+      }
+      const left = typeOf(condition.left);
+      const right = typeOf(condition.right);
+      if (!left || !right) return '';
+      return comparisonRefusal(left, right);
+    };
+    const condition = check(term.when);
+    if (condition !== null) return condition || null;
+    const then = typeOf(term.then);
+    const otherwise = typeOf(term.else);
+    return then && otherwise && unifiedType(then, otherwise, 'conditional');
+  }
+  const left = typeOf(term.left);
+  const right = typeOf(term.right);
+  return left && right && unifiedType(left, right, term.kind);
+}
+
 function arithmeticRefusal(
   operator: DisplayArithmetic,
   left: DisplayDecimalType,
@@ -1602,9 +1705,26 @@ function termChildren(term: DerivedTerm): readonly DerivedTerm[] {
       return [term.from, term.to];
     case 'shift':
       return [term.from, term.amount];
+    case 'least':
+    case 'greatest':
+    case 'round':
+    case 'conditional':
+    case 'dayCount':
+      return calculationChildren(term);
     default:
       return [];
   }
+}
+
+/**
+ * UNIVERSAL-CALCULATIONS-1: a condition nests one level per `all` / `any`
+ * and one for its comparison, exactly as the pinned parser reads it, so the
+ * binder never admits a term the runtime's parser would refuse.
+ */
+function conditionDepth(condition: DerivedCondition<DerivedTerm>): number {
+  return condition.kind === 'compare'
+    ? 1 + Math.max(termDepth(condition.left), termDepth(condition.right))
+    : 1 + Math.max(...condition.terms.map(conditionDepth));
 }
 
 /**
@@ -1643,6 +1763,15 @@ export function nestedQuotientTooFine(
 }
 
 function termDepth(term: DerivedTerm): number {
+  if (term.kind === 'conditional')
+    return (
+      1 +
+      Math.max(
+        conditionDepth(term.when),
+        termDepth(term.then),
+        termDepth(term.else),
+      )
+    );
   const children = termChildren(term);
   return children.length ? 1 + Math.max(...children.map(termDepth)) : 1;
 }
@@ -2523,6 +2652,31 @@ export function bindLineTotals(
             'An operand is a decimal, money or quantity field of the same record with a declared currency.';
         return type ?? null;
       }
+      // UNIVERSAL-CALCULATIONS-1: a day count reads two dates.
+      if (term.kind === 'dayCount') {
+        const from = temporalOf(term.from);
+        const to = temporalOf(term.to);
+        if (!from || !to) return null;
+        if (from.kind !== 'date' || to.kind !== 'date') {
+          refusal =
+            'Weekdays and weekend days are counted between two dates, not date-times.';
+          return null;
+        }
+        return DAY_COUNT_TYPE;
+      }
+      if (
+        term.kind === 'least' ||
+        term.kind === 'greatest' ||
+        term.kind === 'round' ||
+        term.kind === 'conditional'
+      ) {
+        const result = calculationType(term, typeOf);
+        if (typeof result === 'string') {
+          refusal = result;
+          return null;
+        }
+        return result;
+      }
       const left = typeOf(term.left);
       const right = typeOf(term.right);
       if (!left || !right) return null;
@@ -2618,6 +2772,17 @@ export function bindLineTotals(
     const resultType = typeOf(declaration.expression);
     if (refusal || !resultType)
       return refuse(path, id, refusal ?? 'Invalid derivation.');
+    // UNIVERSAL-CALCULATIONS-1: an explicit rounding finer than the field
+    // would be rounded a second time when stored.
+    const finerRound = (term: DerivedTerm): boolean =>
+      (term.kind === 'round' && term.scale > targetType.scale) ||
+      termChildren(term).some(finerRound);
+    if (finerRound(declaration.expression))
+      return refuse(
+        path,
+        id,
+        `A rounding is applied once: round to no more than the ${String(targetType.scale)} decimal places of the field it fills.`,
+      );
     // X7: a duration is rounded once, to its own scale; a finer duration
     // feeding a coarser field would be rounded twice.
     const finer = (term: DerivedTerm): boolean =>
@@ -3388,8 +3553,31 @@ export function bindLineTotals(
       if (cached) return cached;
       const walk = (term: DerivedTerm): DisplayDecimalType | string => {
         if (term.kind === 'decimalLiteral') return literalType(term.value);
-        if (term.kind === 'duration' || term.kind === 'shift')
+        if (
+          term.kind === 'duration' ||
+          term.kind === 'shift' ||
+          term.kind === 'dayCount'
+        )
           return 'A derived total reads totals and numbers; compute a duration or a moved date as a stored derived value of the record.';
+        // UNIVERSAL-CALCULATIONS-1: the same calculation terms as a value.
+        if (
+          term.kind === 'least' ||
+          term.kind === 'greatest' ||
+          term.kind === 'round' ||
+          term.kind === 'conditional'
+        ) {
+          let failed: string | null = null;
+          const result = calculationType(term, (inner) => {
+            if (failed) return null;
+            const typed = walk(inner);
+            if (typeof typed === 'string') {
+              failed = typed;
+              return null;
+            }
+            return typed;
+          });
+          return failed ?? result ?? 'Invalid derivation.';
+        }
         if (term.kind === 'field') return operandType(term.fieldId, seen);
         if (term.kind === 'path')
           return "A derived total reads its own record; a stored value can only read this record's own header.";

@@ -35,7 +35,54 @@ const decimal = z
   .string()
   .regex(/^(?:0|-?(?:[1-9]\d*(?:\.\d*[1-9])?|0\.\d*[1-9]))$/u);
 
+/**
+ * UNIVERSAL-CALCULATIONS-1: a condition of an if/else, over the same terms
+ * (the canonical `DerivedCondition`).
+ */
+export type DerivedValueCondition =
+  | {
+      readonly kind: 'compare';
+      readonly operator:
+        | 'equal'
+        | 'notEqual'
+        | 'lessThan'
+        | 'lessThanOrEqual'
+        | 'greaterThan'
+        | 'greaterThanOrEqual';
+      readonly left: DerivedValueTerm;
+      readonly right: DerivedValueTerm;
+    }
+  | {
+      readonly kind: 'all' | 'any';
+      readonly terms: readonly DerivedValueCondition[];
+    };
+
 export type DerivedValueTerm =
+  // UNIVERSAL-CALCULATIONS-1: the calculation terms, placed as the canonical
+  // terms (bindLineTotals types, orders and cycle-checks them).
+  | {
+      readonly kind: 'least' | 'greatest';
+      readonly left: DerivedValueTerm;
+      readonly right: DerivedValueTerm;
+    }
+  | {
+      readonly kind: 'round';
+      readonly operand: DerivedValueTerm;
+      readonly scale: number;
+      readonly rounding: 'halfEven' | 'halfAwayFromZero' | 'ceiling' | 'floor';
+    }
+  | {
+      readonly kind: 'conditional';
+      readonly when: DerivedValueCondition;
+      readonly then: DerivedValueTerm;
+      readonly else: DerivedValueTerm;
+    }
+  | {
+      readonly kind: 'dayCount';
+      readonly days: 'weekdays' | 'weekendDays';
+      readonly from: DerivedValueTerm;
+      readonly to: DerivedValueTerm;
+    }
   | { readonly kind: 'field'; readonly fieldId: string }
   | { readonly kind: 'value'; readonly label: string }
   | { readonly kind: 'decimalLiteral'; readonly value: string }
@@ -77,8 +124,54 @@ const unit = z.enum(['days', 'hours', 'minutes']);
 /** FAB-GAPS-2: a division inside a larger expression keeps six places. */
 export const DEFAULT_NESTED_QUOTIENT_SCALE = 6;
 
+export const DerivedValueConditionSchema: z.ZodType<DerivedValueCondition> =
+  z.lazy(() =>
+    z.discriminatedUnion('kind', [
+      z.strictObject({
+        kind: z.literal('compare'),
+        operator: z.enum([
+          'equal',
+          'notEqual',
+          'lessThan',
+          'lessThanOrEqual',
+          'greaterThan',
+          'greaterThanOrEqual',
+        ]),
+        left: DerivedValueTermSchema,
+        right: DerivedValueTermSchema,
+      }),
+      z.strictObject({
+        kind: z.enum(['all', 'any']),
+        terms: z.array(DerivedValueConditionSchema).min(2).max(8),
+      }),
+    ]),
+  );
+
 export const DerivedValueTermSchema: z.ZodType<DerivedValueTerm> = z.lazy(() =>
   z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.enum(['least', 'greatest']),
+      left: DerivedValueTermSchema,
+      right: DerivedValueTermSchema,
+    }),
+    z.strictObject({
+      kind: z.literal('round'),
+      operand: DerivedValueTermSchema,
+      scale: z.int().min(0).max(18),
+      rounding: z.enum(['halfEven', 'halfAwayFromZero', 'ceiling', 'floor']),
+    }),
+    z.strictObject({
+      kind: z.literal('conditional'),
+      when: DerivedValueConditionSchema,
+      then: DerivedValueTermSchema,
+      else: DerivedValueTermSchema,
+    }),
+    z.strictObject({
+      kind: z.literal('dayCount'),
+      days: z.enum(['weekdays', 'weekendDays']),
+      from: DerivedValueTermSchema,
+      to: DerivedValueTermSchema,
+    }),
     z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
     z.strictObject({ kind: z.literal('value'), label }),
     z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),

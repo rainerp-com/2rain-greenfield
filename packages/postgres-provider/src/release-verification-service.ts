@@ -6,6 +6,7 @@ import type {
   CompiledDerivedField,
   CompiledResolvedValue,
 } from '../../canonical-model/src/line-totals.js';
+import { calculationChildren } from '../../canonical-model/src/derived-calculation.js';
 import {
   coupledScenarios,
   hasCoupledOperation,
@@ -4402,6 +4403,14 @@ function durationEnds(
     if (term.kind === 'arithmetic') [term.left, term.right].forEach(visit);
     if (term.kind === 'duration') [term.from, term.to].forEach(visit);
     if (term.kind === 'shift') [term.from, term.amount].forEach(visit);
+    if (
+      term.kind === 'least' ||
+      term.kind === 'greatest' ||
+      term.kind === 'round' ||
+      term.kind === 'conditional' ||
+      term.kind === 'dayCount'
+    )
+      calculationChildren(term).forEach(visit);
   };
   for (const field of derived ?? []) visit(field.expression);
   return ends;
@@ -4447,8 +4456,17 @@ function derivedOperandValues(
     // G16-LINKED-READS-S2: a header operand is the header's own value, not
     // one verification writes on the line, so it bounds nothing.
     if (term.kind === 'path') return Number.POSITIVE_INFINITY;
+    // UNIVERSAL-CALCULATIONS-1: a day count is whole days like a duration;
+    // the other calculation terms are bounded by their largest operand
+    // (a rounding adds at most one unit).
+    if (term.kind === 'dayCount') return 10_000;
+    if (term.kind === 'round') return bound(term.operand) + 1;
+    if (term.kind === 'conditional')
+      return Math.max(bound(term.then), bound(term.else));
     const left = bound(term.left);
     const right = bound(term.right);
+    if (term.kind === 'least' || term.kind === 'greatest')
+      return Math.max(left, right);
     // FAB-GAPS-2: a quotient has no bound from its operands' bounds (a small
     // divisor makes it large), so its operands take the fallback "1".
     if (term.operator === 'divide') return Number.POSITIVE_INFINITY;
@@ -4486,6 +4504,17 @@ function derivedOperandValues(
       temporalOperandsOf(term.to, into);
     } else if (term.kind === 'shift') {
       temporalOperandsOf(term, into);
+    } else if (term.kind === 'dayCount') {
+      temporalOperandsOf(term.from, into);
+      temporalOperandsOf(term.to, into);
+    } else if (term.kind === 'round') {
+      operandsOf(term.operand, into);
+    } else if (term.kind === 'least' || term.kind === 'greatest') {
+      operandsOf(term.left, into);
+      operandsOf(term.right, into);
+    } else if (term.kind === 'conditional') {
+      for (const operand of calculationChildren(term))
+        operandsOf(operand, into);
     }
     return into;
   };
