@@ -1533,6 +1533,18 @@ export async function runBuildCase(
           'The drafted rule does not post the requested roles on the deposit.',
         );
     }
+    // POSTING-RULES-1: the drafted change ends the type's rule.
+    if (expect.outcome === 'postingRuleEnded' && result.activated) {
+      const parsed = parseCustomizationPatch(accepted);
+      result.e2e = result.behaviour =
+        parsed.status === 'parsed' &&
+        parsed.patch.kind === 'endPostingRule' &&
+        parsed.patch.entity === NS + ':entity.' + expect.entity;
+      if (!result.behaviour)
+        result.reasons.push(
+          'The drafted change does not end the deposit rule.',
+        );
+    }
     if (expect.outcome === 'openItemPosting' && result.activated) {
       const issues = (await catalog(world)).flatMap((op) =>
         'openItem' in op &&

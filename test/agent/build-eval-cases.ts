@@ -13,7 +13,10 @@
  */
 // Kept free of the database world so unit tests can read the cases.
 import type { RatePlanPrices } from './rate-plan-pricing.js';
-import { basePatches as postingRuleBase } from '../helpers/posting-rule-fixture.js';
+import {
+  basePatches as postingRuleBase,
+  forfeitMember,
+} from '../helpers/posting-rule-fixture.js';
 const NS = 'northstar.app';
 
 export type FieldType =
@@ -137,6 +140,11 @@ export type Expectation =
       readonly entity: string;
       readonly debit: readonly string[];
       readonly credit: readonly string[];
+    }
+  | {
+      /** POSTING-RULES-1: the type's posting rule is ended. */
+      readonly outcome: 'postingRuleEnded';
+      readonly entity: string;
     }
   | {
       readonly outcome: 'openItemPosting';
@@ -854,13 +862,21 @@ export const BUILD_CASES: readonly BuildCase[] = [
     category: 'follow-up',
     base: postingRuleBase,
     request:
-      'When a deposit is forfeited, book the kept amount out of the client deposit into other income.',
+      'When a deposit is forfeited, book the kept amount out of the deposits we hold (other current liability) into other income; restoring it reverses that.',
     expect: {
       outcome: 'postingRule',
       entity: 'custom_deposit',
-      debit: ['customer_deposits'],
+      debit: ['other_current_liability'],
       credit: ['other_income'],
     },
+  },
+  {
+    id: 'PR02',
+    split: 'test',
+    category: 'follow-up',
+    base: [...postingRuleBase, forfeitMember],
+    request: 'Stop posting forfeited deposits to the books.',
+    expect: { outcome: 'postingRuleEnded', entity: 'custom_deposit' },
   },
   {
     id: 'B01',
@@ -3597,6 +3613,7 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'journalCostObject') return ['declareJournalCostObject'];
   if (e.outcome === 'openItemPosting') return ['declareOpenItemPosting'];
   if (e.outcome === 'postingRule') return ['addPostingRule'];
+  if (e.outcome === 'postingRuleEnded') return ['endPostingRule'];
   if (e.outcome === 'documentTax') return ['declareDocumentTax'];
   if (e.outcome !== 'module') return [];
   const kinds = new Set<string>(e.requiredKinds ?? []);

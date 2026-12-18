@@ -443,7 +443,7 @@ test(
           for (const [index, amount] of ['32.5', '10'].entries())
             await succeeded(
               world.invoke('custom_cost_transfer_lines_create', {
-                recordId: lineIds[index],
+                recordId: lineIds[index]!,
                 legalEntityId: COMPANY,
                 values: {
                   [field('cost_transfer_lines_line_number')]: String(index + 1),

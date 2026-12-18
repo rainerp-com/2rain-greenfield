@@ -390,7 +390,7 @@ export const AddPostingRuleSchema = z.strictObject({
     .literal(true)
     .optional()
     .describe(
-      'Replace the type\'s existing rule (a new version of the same rule).',
+      "Replace the type's existing rule (a new version of the same rule).",
     ),
   legs: z.array(postingRuleLegSchema(canonicalId)).min(2).max(32),
 });
