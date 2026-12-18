@@ -502,7 +502,8 @@ test('a member replaces or ends a rule through the same path; an ended rule stil
   assert.equal(next.version, 2);
   // Review L6: a replacement that drops the reverse step would leave every
   // record the rule posted with no way back.
-  const { reverseStep: _dropped, ...withoutReverse } = forfeitMember;
+  const withoutReverse: Record<string, unknown> = { ...forfeitMember };
+  delete withoutReverse.reverseStep;
   const stranded = customization.applyCustomizationPatches(authored, [
     customization.CustomizationPatchSchema.parse({
       ...withoutReverse,
