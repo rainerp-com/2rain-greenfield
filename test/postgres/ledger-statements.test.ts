@@ -338,7 +338,7 @@ test(
                     '250.00',
                   ],
                 ],
-                'the balance sheet left out earnings not yet closed',
+                'balance sheet figures differ from the ledger',
               );
               assert.deepEqual(
                 cells(bs.tables[1]),

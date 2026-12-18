@@ -477,7 +477,11 @@ test(
               assert.equal(baseline?.status, 'available');
               // Nothing here is an invoice or bill, so the screen must say
               // the margin covers journals only.
-              assert.deepEqual(baseline.sources, ['journal']);
+              assert.deepEqual(
+                baseline.sources,
+                ['journal'],
+                'the record page does not say what its margin counts',
+              );
               const target = (
                 await client.query<{ tbl: string; col: string }>(
                   `SELECT s->>'physicalTableName' AS tbl,s#>>'{archive,archivedAtColumn}' AS col
@@ -528,7 +532,8 @@ test(
                   'SELECT set_id FROM platform.ledger_dimension_sets WHERE company_id=$1 AND members @> $2',
                   [COMPANY, JSON.stringify([member(unit)])],
                 )
-              ).rows[0]!.set_id;
+              ).rows[0]?.set_id;
+              assert.ok(set, 'the record has no stored dimension set');
               const entry = randomUUID();
               await client.query('BEGIN');
               try {

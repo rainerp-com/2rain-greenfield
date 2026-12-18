@@ -21,6 +21,16 @@
           "file": "test/postgres/ledger-record-profitability.test.ts",
           "name": "the scheduled reversal nets the record and keeps both postings",
           "expected": "the reversal did not net the record"
+        },
+        {
+          "file": "test/postgres/ledger-record-profitability.test.ts",
+          "name": "an archived other record does not blank this record's figures",
+          "expected": "the record page does not say what its margin counts"
+        },
+        {
+          "file": "test/postgres/ledger-record-profitability.test.ts",
+          "name": "a line naming the record outside income and expense withholds the figures",
+          "expected": "the record has no stored dimension set"
         }
       ]
     },

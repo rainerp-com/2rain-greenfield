@@ -330,6 +330,7 @@ test(
               await assert.rejects(
                 doc.preview(),
                 /openItemPost\.costObjectRole/u,
+                'a record on a balance-sheet counter was posted without it',
               );
               const result = await doc
                 .issue('5')
@@ -376,6 +377,7 @@ test(
             assert.match(
               JSON.stringify(result) + String(result),
               /costObjectUnavailable/u,
+              'a line naming an archived record was posted',
             );
             assert.deepEqual(await journal(doc.recordId, 'openItem.issue'), []);
           });

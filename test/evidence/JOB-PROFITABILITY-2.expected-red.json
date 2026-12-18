@@ -67,6 +67,16 @@
           "file": "test/postgres/open-item-line-cost-object.test.ts",
           "name": "each revenue line stores its own record, and the void mirrors it",
           "expected": "an invoice line lost its record link"
+        },
+        {
+          "file": "test/postgres/open-item-line-cost-object.test.ts",
+          "name": "a record on a balance-sheet counter is refused, not dropped",
+          "expected": "Missing expected rejection: a record on a balance-sheet counter was posted without it"
+        },
+        {
+          "file": "test/postgres/open-item-line-cost-object.test.ts",
+          "name": "an archived record cannot be posted to",
+          "expected": "a line naming an archived record was posted"
         }
       ]
     },
@@ -84,6 +94,11 @@
           "file": "test/postgres/open-item-line-cost-object.test.ts",
           "name": "each revenue line stores its own record, and the void mirrors it",
           "expected": "an invoice line lost its record link"
+        },
+        {
+          "file": "test/postgres/open-item-line-cost-object.test.ts",
+          "name": "an archived record cannot be posted to",
+          "expected": "a line naming an archived record was posted"
         }
       ]
     },
@@ -101,6 +116,11 @@
           "file": "test/postgres/ledger-statements.test.ts",
           "name": "the income statement compares the period with the one before",
           "expected": "another company's postings reached the statement"
+        },
+        {
+          "file": "test/postgres/ledger-statements.test.ts",
+          "name": "the balance sheet balances and agrees with the trial balance",
+          "expected": "balance sheet figures differ from the ledger"
         }
       ]
     },
@@ -134,7 +154,7 @@
         {
           "file": "test/postgres/ledger-statements.test.ts",
           "name": "the balance sheet balances and agrees with the trial balance",
-          "expected": "the balance sheet left out earnings not yet closed"
+          "expected": "balance sheet figures differ from the ledger"
         }
       ]
     }
