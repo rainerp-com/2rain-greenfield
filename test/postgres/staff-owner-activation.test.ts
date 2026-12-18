@@ -244,10 +244,13 @@ test('an independently approved owner design goes live through the activation wo
         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename='north_star_module_materializer'",
       );
       const waiting = new Map();
+      const notices = new Map<string, number>();
       for (let i = 1; i <= 2; i++) {
         const [refused, ...rest] = await review.activations({
           failures: waiting,
           retryLimit: 1,
+          waits: notices,
+          noticeAfter: 2,
         });
         assert.deepEqual(rest, []);
         assert.equal(refused?.attempt, attempt);
@@ -259,7 +262,57 @@ test('an independently approved owner design goes live through the activation wo
         await untouched('storage not ready: went live');
       }
       assert.equal(waiting.size, 0, 'a retryable refusal was counted');
+      // OWNER-ACTIVATION-3 (D2): a login that keeps being refused is not only
+      // a log line: after two waiting passes the owner sees it on Customize,
+      // in plain words, and the approval stays usable.
+      const notice = await pool.query(
+        'SELECT passes, swapped, reason FROM platform.staff_activation_waits WHERE activation_attempt_id=$1',
+        [attempt],
+      );
+      assert.equal(notice.rowCount, 1, 'waiting login not recorded');
+      assert.equal(notice.rows[0].swapped, false);
+      assert.match(
+        notice.rows[0].reason,
+        /^The staff worker's database login was refused \(28000: wrong password, or the login is not allowed\)/u,
+      );
+      const waitingPage = await visit(builder);
+      assert.equal(waitingPage.status, 200);
+      assert.match(
+        waitingPage.html,
+        /An approved change is waiting to go live<\/h2><p>The staff worker has tried 2 times and keeps trying: The staff worker&#39;s database login was refused/u,
+        'waiting login not shown on Customize',
+      );
       await pool.query('ALTER ROLE north_star_module_materializer LOGIN');
+
+      // OWNER-ACTIVATION-3 (D3): a storage login that could not log in when
+      // the worker opened, and that names another role, is checked before
+      // its first use once it can log in: refused, nothing goes live.
+      await pool.query('CREATE ROLE oa3_storage_impostor NOLOGIN');
+      await pool.query(
+        'GRANT north_star_module_materializer TO oa3_storage_impostor',
+      );
+      const impostor = review.databaseUrl('oa3_storage_impostor');
+      // One worker process: the fixture keeps a worker opened with these
+      // logins for both passes, as `staff worker` keeps its publisher.
+      const [unchecked] = await review.activations({
+        failures: new Map(),
+        logins: { materializer: impostor },
+      });
+      assert.match(
+        JSON.stringify(unchecked),
+        /"status":"WAITING"[^}]*not permitted to log in/u,
+      );
+      await pool.query('ALTER ROLE oa3_storage_impostor LOGIN');
+      const [impersonated] = await review.activations({
+        failures: new Map(),
+        logins: { materializer: impostor },
+      });
+      assert.match(
+        JSON.stringify(impersonated),
+        /"status":"FAILED"/u,
+        'unchecked storage login used: ' + JSON.stringify(impersonated),
+      );
+      await untouched('unchecked storage login: went live');
 
       // A role the design's action restriction names, revoked after approval:
       // publishing refuses at go-live, and so does the worker.

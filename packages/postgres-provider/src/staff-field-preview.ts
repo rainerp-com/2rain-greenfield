@@ -48,6 +48,7 @@ import {
   type ReadSnapshotHandle,
   isStaffRequest,
   withTrustedRequestRead,
+  withTrustedRequestTransaction,
 } from './request-context.js';
 import { servingPointersSql } from './verified-release-generation.js';
 
@@ -153,6 +154,99 @@ export async function activationGiveUps(
     [context.tenantId, context.environmentId, fence],
   );
   return rows.map(({ reason, failures }) => ({ reason, failures }));
+}
+
+/**
+ * OWNER-ACTIVATION-3: approved changes the staff worker keeps retrying for a
+ * reason that does not clear by itself (a refused login, an unreachable
+ * database, a committed switch not yet confirmed), with the plain reason, until
+ * the change verifies or is given up. A committed switch is shown whatever the
+ * fence; any other only while its approval still names the live fence.
+ */
+export async function activationWaits(
+  client: Pick<PoolClient, 'query'>,
+  context: ReturnType<typeof trustedContextForRequestRuntimeView>,
+  fence: number,
+): Promise<
+  readonly { reason: string; failures: number; waiting: { swapped: boolean } }[]
+> {
+  const { rows } = await client.query<{
+    reason: string;
+    passes: number;
+    swapped: boolean;
+  }>(
+    `SELECT wait.reason, wait.passes, wait.swapped
+       FROM platform.staff_activation_waits AS wait
+       JOIN platform.release_approvals AS approval
+         ON approval.tenant_id = wait.tenant_id
+        AND approval.environment_id = wait.environment_id
+        AND approval.activation_attempt_id = wait.activation_attempt_id
+      WHERE wait.tenant_id = $1 AND wait.environment_id = $2
+        AND (wait.swapped OR approval.expected_fence = $3)
+        AND NOT EXISTS (
+          SELECT FROM platform.staff_activation_give_ups AS given
+           WHERE given.tenant_id = wait.tenant_id
+             AND given.environment_id = wait.environment_id
+             AND given.activation_attempt_id = wait.activation_attempt_id)
+        AND NOT EXISTS (
+          SELECT FROM platform.release_activation_verification_receipts AS receipt
+           WHERE receipt.activation_attempt_id = wait.activation_attempt_id
+             AND receipt.status = 'SWAPPED_VERIFIED')
+      ORDER BY wait.last_waiting_at DESC, wait.activation_attempt_id
+      LIMIT 4`,
+    [context.tenantId, context.environmentId, fence],
+  );
+  return rows.map(({ reason, passes, swapped }) => ({
+    reason,
+    failures: passes,
+    waiting: { swapped },
+  }));
+}
+
+/** OWNER-ACTIVATION-3: the owner's go-live setting, as the screen shows it. */
+export type StaffActivationSettings = {
+  readonly upgrades: 'automatic' | 'hold';
+  readonly version: number;
+  /** Whether the signed-in person is a staff owner and may change it. */
+  readonly owner: boolean;
+};
+
+/**
+ * OWNER-ACTIVATION-3: read, and for a staff owner change, whether a staff-
+ * approved upgrade goes live automatically. The setting is stored with the
+ * company's tenant and environment by `staff_activation_settings_set`, which
+ * itself refuses anyone but a staff owner; the staff worker reads it.
+ */
+export function staffActivationSettings(pool: Pool) {
+  return async (
+    view: RequestRuntimeView,
+    change?: 'automatic' | 'hold',
+  ): Promise<StaffActivationSettings | null> => {
+    const context = trustedContextForRequestRuntimeView(view);
+    if (!isStaffRequest(context)) return null;
+    return withTrustedRequestTransaction(pool, context, async (client) => {
+      if (change)
+        await client.query(
+          'SELECT platform.staff_activation_settings_set($1)',
+          [change],
+        );
+      const { rows } = await client.query<{
+        upgrades: 'automatic' | 'hold';
+        version: string;
+        owner: boolean;
+      }>(
+        `SELECT setting.upgrades, setting.version,
+                platform.staff_activation_settings_owner() AS owner
+           FROM platform.staff_activation_settings_effective() AS setting`,
+      );
+      const row = rows[0]!;
+      return {
+        upgrades: row.upgrades,
+        version: Number(row.version),
+        owner: row.owner,
+      };
+    });
+  };
 }
 
 export type PairedTarget = {
@@ -275,7 +369,10 @@ export function staffFieldPreview(
         );
         if (rows.length !== 1) return null;
         return {
-          givenUp: await activationGiveUps(client, context, view.pointer.fence),
+          givenUp: [
+            ...(await activationGiveUps(client, context, view.pointer.fence)),
+            ...(await activationWaits(client, context, view.pointer.fence)),
+          ],
           definition: rows[0]!.desired_state,
           policyEpoch: snapshot.policyVersion,
           saved:

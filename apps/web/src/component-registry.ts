@@ -333,6 +333,8 @@ export type SurfaceDataRenderState =
         readonly activationGiveUps?: readonly {
           readonly reason: string;
           readonly failures: number;
+          /** OWNER-ACTIVATION-3: still being retried, not given up. */
+          readonly waiting?: { readonly swapped: boolean };
         }[];
         /**
          * BUILDER-SUPPLIER-REOPEN-UI-1: the author's saved supplier
@@ -2418,9 +2420,25 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     case 'draftBanner': {
       // OWNER-ACTIVATION-2: an approved change the staff worker stopped trying
       // to make live, with its reason, until something else goes live.
-      const givenUp = activationGiveUps.length
+      // OWNER-ACTIVATION-3: one the worker is still retrying, with why, and
+      // a link to the owner's go-live setting.
+      const stopped = activationGiveUps.filter((entry) => !entry.waiting);
+      const waiting = activationGiveUps.filter((entry) => entry.waiting);
+      const stillWaiting = waiting.length
+        ? '<section class="panel" role="alert" data-activation-waiting><h2>An approved change is waiting to go live</h2>' +
+          waiting
+            .map(
+              (entry) =>
+                `<p>${entry.waiting?.swapped ? 'It was switched on but is not confirmed yet; everyone still sees the previous version. ' : ''}The staff worker has tried ${String(entry.failures)} times and keeps trying: ${escapeHtml(entry.reason)}</p>`,
+            )
+            .join('') +
+          '</section>'
+        : '';
+      const settings =
+        '<p class="panel"><a href="/?customize=activation">Go-live settings</a></p>';
+      const givenUp = stopped.length
         ? '<section class="panel" role="alert" data-activation-given-up><h2>An approved change did not go live</h2>' +
-          activationGiveUps
+          stopped
             .map(
               (entry) =>
                 `<p>It was refused ${String(entry.failures)} times and will not be retried: ${escapeHtml(entry.reason)}</p>`,
@@ -2428,6 +2446,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             .join('') +
           '<p>Fix the cause, then send the change for review again.</p></section>'
         : '';
+      const notices = givenUp + stillWaiting + settings;
       if (outcome) {
         const ref: SurfaceMessageRef =
           outcome === 'saved'
@@ -2435,10 +2454,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             : outcome === 'submitted'
               ? { code: 'FIELD_DRAFT_SUBMITTED' }
               : { code: 'FIELD_DRAFT_REUSED' };
-        return `${givenUp}<section class="panel" role="status" ${messageAttributes(ref)}>${messageBody(ref, '', 'h2')}</section>`;
+        return `${notices}<section class="panel" role="status" ${messageAttributes(ref)}>${messageBody(ref, '', 'h2')}</section>`;
       }
       return (
-        givenUp +
+        notices +
         '<p class="panel" role="status">Preview only. Nothing is saved or published.</p>'
       );
     }

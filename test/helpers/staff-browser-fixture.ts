@@ -151,6 +151,13 @@ export interface BrowserStaffFixture {
           ? S
           : never
         : never;
+      /** OWNER-ACTIVATION-3: a worker opened with these derived logins. */
+      logins?: { materializer?: string };
+      /** OWNER-ACTIVATION-3: waiting passes and the notice threshold. */
+      waits?: ActivationWorker['waits'];
+      noticeAfter?: number;
+      /** `false` is the deployment's STAFF_WORKER_UPGRADES=hold. */
+      upgrades?: boolean;
     }) => ReturnType<typeof runApprovedActivations>;
     /** A connection string for one login of the fixture database. */
     databaseUrl: (user: string) => string;
@@ -423,11 +430,20 @@ export async function withStaffBrowser<T>(
           );
           cleanup.push(() => published.close());
           const failures: ActivationWorker['failures'] = new Map();
+          // OWNER-ACTIVATION-3: a worker opened with other logins lives as long
+          // as the fixture, so consecutive passes share one publisher.
+          const kept = new Map<
+            string,
+            Awaited<ReturnType<typeof openStaffPublisher>>
+          >();
           review = {
             databaseUrl: db,
             activations: async (options) => {
+              const key = options?.logins && JSON.stringify(options.logins);
+              const reused = key && !options?.seams ? kept.get(key) : undefined;
               const cut =
-                options?.seams &&
+                !reused &&
+                (options?.seams || options?.logins) &&
                 (await openStaffPublisher(
                   db('postgres'),
                   r,
@@ -440,22 +456,33 @@ export async function withStaffBrowser<T>(
                       authored.package.packageId,
                     ),
                   },
-                  { seams: options.seams },
+                  {
+                    ...(options.seams && { seams: options.seams }),
+                    ...(options.logins && { logins: options.logins }),
+                  },
                 ));
               try {
                 const worker = {
                   verifier,
-                  publisher: (cut || published).publisher,
+                  publisher: (reused || cut || published).publisher,
                   failures: options?.failures ?? failures,
                   ...(options?.retryLimit
                     ? { retryLimit: options.retryLimit }
                     : {}),
+                  ...(options?.waits && { waits: options.waits }),
+                  ...(options?.noticeAfter && {
+                    noticeAfter: options.noticeAfter,
+                  }),
+                  ...(options?.upgrades === false && { upgrades: false }),
                 };
                 return options?.realm
                   ? await runApprovedActivations(worker, options.realm)
                   : (await runStaffWorkerPass(worker, r)).activations;
               } finally {
-                await cut?.close();
+                if (cut && key && !options?.seams) {
+                  kept.set(key, cut);
+                  cleanup.push(() => cut.close());
+                } else if (cut) await cut.close();
               }
             },
             onClose: (close) => {

@@ -434,6 +434,15 @@ export interface SurfaceRuntimeGateways {
     },
     refund?: StaffRefundChoice,
   ) => Promise<StaffRefundResult | null>;
+  /** OWNER-ACTIVATION-3: the owner's go-live setting (staff hosts only). */
+  readonly activationSettings?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    change?: 'automatic' | 'hold',
+  ) => Promise<{
+    readonly upgrades: 'automatic' | 'hold';
+    readonly version: number;
+    readonly owner: boolean;
+  } | null>;
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
     target?: {
@@ -465,6 +474,8 @@ export interface SurfaceRuntimeGateways {
         activationGiveUps?: readonly {
           readonly reason: string;
           readonly failures: number;
+          /** OWNER-ACTIVATION-3: still being retried, not given up. */
+          readonly waiting?: { readonly swapped: boolean };
         }[];
         /** BUILDER-SUPPLIER-REOPEN-UI-1: plain 'ready' only; prefill only. */
         savedPayable?: StaffPayableChoice & { readonly label: string };
@@ -493,6 +504,8 @@ export interface SurfaceRuntimeGateways {
         activationGiveUps?: readonly {
           readonly reason: string;
           readonly failures: number;
+          /** OWNER-ACTIVATION-3: still being retried, not given up. */
+          readonly waiting?: { readonly swapped: boolean };
         }[];
         fieldType?: StaffLineValueType;
         document?: DocumentLabels;
