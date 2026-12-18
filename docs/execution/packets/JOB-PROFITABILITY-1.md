@@ -1,9 +1,9 @@
 # JOB-PROFITABILITY-1 — A record's own page shows its revenue, cost by account group, margin and postings
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: Built (merged at ed2d866c7); integrated batch-242 verification in progress.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50264877820
 Branch `packet/JOB-PROFITABILITY-1` from `claude/batch-240` at `3071170a5`. Critical paths: one new migration (`db/migrations/0184_ledger_record_profitability.sql`, next free number; read-only function body, no table, grant or permission change).
 Merge: only after owner approves the rulings below
-CI tier: pending full
 
 ## What exists, what is missing, what this slice builds (≤ 20 lines)
 
@@ -64,3 +64,7 @@ In plain terms: in Customize, mark a record type (for example a project) as the 
 
 - Widened the existing record read instead of adding a report or change kind (brief principle: widen, do not add).
 - Account group is the account's kind role; there is no other grouping in the chart today.
+
+## Review
+
+Review: ACCEPT (read-only). Only one of the three brief parts is built: margin covers manual journals only, and there are no comparative statements. Control `jp1-report-ties` tests the record filter, not the reconciliation. Follow-up JOB-PROFITABILITY-2 is in work. Migration 0184.

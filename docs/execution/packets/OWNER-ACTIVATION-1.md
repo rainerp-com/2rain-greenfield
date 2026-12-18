@@ -1,7 +1,7 @@
 # OWNER-ACTIVATION-1 — An approved design goes live without a publishing-service call
 
-Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: Built (merged at 3a68f1910); integrated batch-242 verification in progress.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50264877820
 Base: `357561176` on `claude/batch-239`. Branch `packet/OWNER-ACTIVATION-1`. No migration, no grant, no Critical file edited.
 
 ## Choice (written before building; revised after review)
@@ -64,6 +64,10 @@ Base: `357561176` on `claude/batch-239`. Branch `packet/OWNER-ACTIVATION-1`. No 
 
 - Route through the publishing service over copying its checks; the worker holds the installer-owned publishing login, never an ERP request.
 - Refusal = an error carrying an upper-case code; anything else is `FAILED`.
+
+## Review
+
+Review: ACCEPT on re-review at 3a68f1910. Remaining: no deployed process starts the worker loop; a swap cut before verification is not finished by the worker; transient refusals count toward giving up. Follow-up OWNER-ACTIVATION-2 is in work. Its test runs alone in PostgreSQL shard 115.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"OWNER-ACTIVATION-1","base":"357561176e49d9221cf1c4949e28b3ce22f8dc66","head":"f737c3a3f2b8791851453e6e56fb4a3746912f5d","changedPaths":["apps/api/src/staff-decisions.ts","apps/api/src/staff-main.ts","apps/api/src/staff-publisher.ts","docs/operations/staff-signin.md","packages/postgres-provider/src/customization-service.ts","test/helpers/staff-browser-fixture.ts","test/postgres/staff-owner-activation.test.ts","test/postgres/staff-supplier-settlement.test.ts","test/evidence/OWNER-ACTIVATION-1.expected-red.json","test/architecture/expected-red-live-target.test.ts"],"symbols":[]}

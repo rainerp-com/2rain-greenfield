@@ -1,7 +1,7 @@
 # INTERCOMPANY-1 — One step books both companies; a consolidated trial balance that shows mismatches
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: Built (merged at 01f594db9); integrated batch-242 verification in progress.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50264877820
 Merge: only after owner approves the rulings below
 Branch `packet/INTERCOMPANY-1` from `claude/batch-240` at `3071170a5`. Critical paths: `db/migrations/**` (new migration **0185**; 0184 on its base, renumbered at the batch-242 merge after JOB-PROFITABILITY-1's 0184; unavoidable: the ledger lives in definer SQL). No change to the ledger writer, an existing permission, grant or role.
 
@@ -57,3 +57,7 @@ In plain terms: two companies each mark one "owed to us" and one "we owe" accoun
 - INTERCOMPANY-3: consolidated trial balance on the reports screen with company selection.
 - INTERCOMPANY-4: multi-currency consolidation (needs a ruling on rates and translation differences).
 - INTERCOMPANY-5: changing a designation once used (re-designation with an audit trail).
+
+## Review
+
+Review: ACCEPT. Engine only, granted to no role. Low notes: an unmatched difference nets both directions of a pair; the consolidated read skips the archived-company, release and policy-epoch checks. Follow-up INTERCOMPANY-2 is in work. Migration renumbered to 0185.

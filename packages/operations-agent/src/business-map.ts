@@ -13,8 +13,9 @@
  *   routed gateways), and is never cached: one person's map is never served
  *   to another.
  *
- * Ids are written by their local name (`sales_order_create`); the session
- * accepts a local name wherever a full id is asked for and it is unique.
+ * Ids are written by their local name (the part after `operation.` or
+ * `query.`); the session accepts a local name wherever a full id is asked
+ * for and it is unique.
  */
 import type {
   ImmutableJsonValue,
