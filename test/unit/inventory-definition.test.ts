@@ -324,7 +324,7 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
       // Pin the composed fixture (re-pinned at TRAIN-10: the draft gained its reversal date; at batch-244: the comparative statements and the three company Tasks; at batch-245: STOCK-ACCOUNT-SETUP-1's stock setup task, the recognition and bank Tasks).
       assert.equal(
         result.releaseRoot,
-        '46e939a80fd33df727a47426933ad6533b1d04f54e787c7edb1e27d94c8373aa',
+        'f7133178c3e4d0394cf2cc961477bcd3c94f89640222de26a7a8f244ab5bb1b0',
       );
     }
     const issued = operations.operations.find(

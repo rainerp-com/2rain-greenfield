@@ -57,7 +57,7 @@ test('the three configurations compose into one application, with nothing refuse
     [
       [40, 86],
       [123, 265],
-      [179, 466],
+      [190, 477],
     ],
   );
 });

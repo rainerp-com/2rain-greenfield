@@ -129,13 +129,31 @@ test('the provider offers the AI drafter the customer receipt the Customize form
         writeInvariants: INVENTORY_WRITE_INVARIANTS,
         draftingModel: () => Promise.resolve(model),
       });
+      // Batch 245: with BUILDER-SUPPLIER-SELECTION-1's supplier choice also
+      // offered, the selection is a union of variants; read the customer
+      // receipt variant's targets.
+      type Variant = {
+        properties?: {
+          kind?: { const?: string; enum?: string[] };
+          target?: { enum?: string[] };
+        };
+      };
       const offered = () => {
         const selection = (
           seen[1]?.tools[0]?.inputSchema.properties as
-            | Record<string, { properties?: { target?: { enum?: string[] } } }>
+            | Record<string, Variant & { anyOf?: Variant[]; oneOf?: Variant[] }>
             | undefined
         )?.selection;
-        return selection?.properties?.target?.enum ?? [];
+        const variants =
+          selection?.anyOf ??
+          selection?.oneOf ??
+          (selection ? [selection] : []);
+        const receipt = variants.find(
+          (variant) =>
+            variant.properties?.kind?.const === 'customerReceipt' ||
+            (variant.properties?.kind?.enum ?? []).includes('customerReceipt'),
+        );
+        return receipt?.properties?.target?.enum ?? [];
       };
       try {
         // Without the signed-in guided context: no list, no receipt.

@@ -73,7 +73,10 @@ test('every first-party operation carries a declaration, and the canonical reade
   // join as none/outward (a capability declares nothing yet).
   // INTERCOMPANY-2: Set intercompany accounts, Post and Reverse intercompany
   // step, three capability operations, join as none/outward the same way.
-  assert.equal(declaration.operations.length, 179);
+  // Batch 245: STOCK-ACCOUNT-SETUP-1's stock setup, DEFERRED-REVENUE-1's
+  // recognition run and reverse and BANK-RECONCILIATION-1's eight bank steps,
+  // eleven capability operations, join as none/outward the same way.
+  assert.equal(declaration.operations.length, 190);
   const amendment = declaration.operations.find(
     (entry) =>
       local(entry.operationId) === 'purchase_order_line_apply_amendment',
@@ -90,7 +93,7 @@ test('every first-party operation carries a declaration, and the canonical reade
     'exact/internal': 37,
     'exact/record': 69,
     'none/internal': 3,
-    'none/outward': 36,
+    'none/outward': 47,
     'residue/record': 34,
   });
   // A capability declares nothing yet, so it is the worst case.

@@ -428,7 +428,8 @@ test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those 
   // OWNER-SEAT-1 (owner ruling 1): the Admin role's "all" no longer includes
   // the explicit-only "Set up stock accounting" task, so its guide has one
   // composition-run task fewer (55, 177 before the ruling).
-  // DEFERRED-REVENUE-1: Recognize revenue and Reverse last recognition.
-  // BANK-RECONCILIATION-1: the bank deposit and reconciliation Tasks.
-  assert.deepEqual([unreached.length, guide.document.tasks.length], [57, 179]);
+  // Batch 245: DEFERRED-REVENUE-1's Recognize revenue and Reverse last
+  // recognition (2) and BANK-RECONCILIATION-1's eight bank Tasks (8), all
+  // composition-run on the company page (57, 179 before).
+  assert.deepEqual([unreached.length, guide.document.tasks.length], [67, 189]);
 });

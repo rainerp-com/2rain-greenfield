@@ -480,6 +480,26 @@ function assertCompanyBooksComposition(
             ['arguments.transactionId', 'input'],
             ['arguments.date', 'input'],
           ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_recognition_run'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_recognition_reverse'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+          ],
+        ],
+      ],
       [
         [
           id('operation', 'bookkeeping_bank_deposit'),
@@ -583,10 +603,8 @@ function assertCompanyBooksComposition(
           ],
         ],
       ],
-        ],
-      ],
     ],
-    "the company page's only commands are Books' books start, account put, chart setup, close (period and year), reopen, the three intercompany Tasks and the eight bank deposit and reconciliation Tasks",
+    "the company page's only commands are Books' books start, account put, chart setup, close (period and year), reopen, the three intercompany Tasks, the two recognition Tasks and the eight bank deposit and reconciliation Tasks",
   );
   const original = source.slots as Value[];
   const slotId = `${String(source.surfaceId).replace(':surface.', ':slot.')}`;

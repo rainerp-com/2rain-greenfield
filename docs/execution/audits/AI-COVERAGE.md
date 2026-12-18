@@ -66,6 +66,7 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 | bookkeeping_intercompany_reverse | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_books_start_set | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_chart_setup | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_stock_setup | registeredCapability | o1/humanRequired | yes | yes | yes | yes | explicit-only: a role must name its permission (STOCK-ACCOUNT-SETUP-1); row added at batch 245 |
 | bookkeeping_draft_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_draft_create | createRecord | o0/none | yes | yes | yes | yes |  |
 | bookkeeping_draft_line_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
