@@ -941,6 +941,9 @@ export function drafterToolSchema(
   });
 }
 
+// The manual settlement builder checks length before trimming.
+const settlementName = z.string().max(80).trim().min(1);
+
 /**
  * BUILDER-REFUND-CHOICE-1: a change set may be drafted as one typed
  * selection instead of raw members. The drafter rebuilds the members from
@@ -974,6 +977,39 @@ export const CHANGE_SET_SELECTIONS = {
     guidance:
       'To refund a customer their available credit in cash, draft {kind: "changeSet", selection: {kind: "customerCreditRefund", credit, label, applicationLabel, prefix}} with no patches: credit is a listed refundable customer credit ID, label names the new refund record type, applicationLabel the record type that applies the credit to it, prefix its number prefix. Issuing a refund debits the customer’s receivable and credits cash; nothing is paid by drafting it. Never void a payment to refund it.',
   },
+  supplierSettlement: {
+    choices: (targets: {
+      supplierSettlements?: readonly { target: string }[];
+    }) => (targets.supplierSettlements ?? []).map((choice) => choice.target),
+    input: (suppliers: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('supplierSettlement'),
+        target: z
+          .enum(suppliers)
+          .meta({ description: 'A listed supplier record type ID' }),
+        label: settlementName.meta({
+          description: 'The new supplier bill record type',
+        }),
+        prefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({ description: 'Bill number prefix in capitals, such as SB' }),
+        paymentLabel: settlementName.meta({
+          description: 'The new supplier payment record type',
+        }),
+        paymentPrefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({
+            description: 'Payment number prefix in capitals, unlike the bill',
+          }),
+        applicationLabel: settlementName.meta({
+          description: 'The new record type applying a payment to a bill',
+        }),
+      }),
+    guidance:
+      'To set up supplier bills and payments, draft {kind: "changeSet", selection: {kind: "supplierSettlement", target, label, prefix, paymentLabel, paymentPrefix, applicationLabel}} with no patches: target is a listed supplier record type ID, label and prefix name the bill type and its number prefix, paymentLabel and paymentPrefix the payment type, applicationLabel the type that applies a payment to a bill. A bill credits the payable and a payment debits it; nothing is posted by drafting it, and no order, receipt or stock is inferred.',
+  },
 } as const;
 export type ChangeSetSelectionKind = keyof typeof CHANGE_SET_SELECTIONS;
 export const CHANGE_SET_SELECTION_KINDS = Object.freeze(
@@ -982,6 +1018,7 @@ export const CHANGE_SET_SELECTION_KINDS = Object.freeze(
 /** The selection kinds with at least one listed choice in these targets. */
 export function offeredChangeSetSelections(targets: {
   customerCreditRefunds?: readonly { credit: string }[];
+  supplierSettlements?: readonly { target: string }[];
 }): Readonly<
   Partial<Record<ChangeSetSelectionKind, readonly [string, ...string[]]>>
 > {

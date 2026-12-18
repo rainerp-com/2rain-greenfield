@@ -7,6 +7,8 @@ import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composi
 import { reviewReceiptIssue } from '../../packages/postgres-provider/src/receipt-issue-review.js';
 import { stageReceiptIssue } from '../../packages/postgres-provider/src/receipt-issue-stage.js';
 import { recheckStoredPayable } from '../../packages/postgres-provider/src/stored-charge-preview.js';
+import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
+import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { lowerQueryPredicate } from '../../packages/compiler/src/predicate-lowering.js';
 import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
@@ -216,7 +218,37 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         actor.principalId,
       );
       assert.notEqual(decision.approver, actor.principalId);
-      assert.equal((await review.activate(patchId)).status, 'activated');
+      // Only the signed-in reader observes the pointer between approval,
+      // storage preparation and the separate verifier's activation.
+      const current = async () =>
+        (await readVerifiedServing(review.runtime, actor))?.releaseId;
+      const verify = () =>
+        runDecisionVerifier(review.verifier, f.realm, decision.attempt);
+      assert.equal(await current(), before.release);
+      assert.deepEqual(await verify(), [
+        { attempt: decision.attempt, status: 'STORAGE_NOT_READY' },
+      ]);
+      await assert.rejects(
+        review.materializeAttempt(randomUUID(), terms.preparation),
+        { code: 'ATTEMPT_NOT_AUTHORIZED' },
+      );
+      const { generation, result: preparedStorage } =
+        await review.materializeAttempt(decision.attempt, terms.preparation);
+      assert.notEqual(generation.state, 'READY_TO_SWAP');
+      assert.equal(preparedStorage.disposition, 'READY_TO_SWAP');
+      const receipt = preparedStorage.receipt;
+      assert.ok(receipt?.catalogVerified);
+      assert.equal(receipt.generationId, generation.generation_id);
+      assert.equal(receipt.state, 'READY_TO_SWAP');
+      assert.equal(receipt.tenantId, tenantId);
+      assert.equal(receipt.environmentId, environmentId);
+      assert.equal(receipt.sourceReleaseId, before.release);
+      assert.equal(receipt.targetReleaseId, terms.candidate);
+      assert.equal(await current(), before.release);
+      assert.deepEqual(await verify(), [
+        { attempt: decision.attempt, status: 'SWAPPED_VERIFIED' },
+      ]);
+      assert.equal(await current(), terms.candidate);
       const published = await active();
       assert.equal(published.release, terms.candidate);
       assert.notEqual(published.release, before.release);

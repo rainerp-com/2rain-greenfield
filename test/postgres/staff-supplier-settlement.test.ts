@@ -1,6 +1,7 @@
 // postgres-suite: postgres-84 (estimate 150 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
@@ -86,11 +87,37 @@ test('a signed-in owner publishes an expense bill and payment with separate sett
       );
       assert.equal(pending.rowCount, 1);
       const terms = pending.rows[0].terms;
-      assert.notEqual(
-        (await review.approve(terms.preparation, actor.principalId)).approver,
+      const { approver, attempt } = await review.approve(
+        terms.preparation,
         actor.principalId,
       );
+      assert.notEqual(approver, actor.principalId);
+
+      // The verifier may see an approval before the storage worker runs.
+      // Two early deliveries must leave that same attempt usable.
+      const verify = () =>
+        runDecisionVerifier(review.verifier, f.realm, attempt);
+      const outcomes = async () =>
+        (
+          await pool.query(
+            `SELECT outcome_code FROM platform.release_activation_attempt_outcomes
+              WHERE activation_attempt_id=$1`,
+            [attempt],
+          )
+        ).rows;
+      for (let i = 0; i < 2; i++) {
+        assert.deepEqual(await verify(), [
+          { attempt, status: 'STORAGE_NOT_READY' },
+        ]);
+        assert.deepEqual(await outcomes(), []);
+        assert.equal((await active()).release, before.release);
+      }
+      // The existing approved service prepares storage and swaps the release.
       assert.equal((await review.activate(patch)).status, 'activated');
+      assert.deepEqual(await outcomes(), [{ outcome_code: 'SWAPPED' }]);
+      assert.deepEqual(await verify(), [
+        { attempt, status: 'SWAPPED_VERIFIED' },
+      ]);
       const model = await active();
       assert.equal(model.release, terms.candidate);
       assert.notEqual(model.release, before.release);
@@ -136,7 +163,11 @@ test('a signed-in owner publishes an expense bill and payment with separate sett
         number: 'S-02',
         name: 'Supplier B',
       });
-      await staffSupplierSettlement(f, session, supplier);
+      // The unapply is granted only when the release journey asks for it,
+      // after its refusal without that permission has been checked.
+      await staffSupplierSettlement(f, session, supplier, () =>
+        grant(prefix + 'allocation_archive'),
+      );
       assert.equal(
         (
           await pool.query(

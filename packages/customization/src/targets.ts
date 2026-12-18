@@ -200,6 +200,16 @@ export interface CustomizationTargets {
    * built from the definition alone.
    */
   readonly customerCreditRefunds?: readonly CustomerCreditChoice[];
+  /**
+   * BUILDER-SUPPLIER-SELECTION-1: supplier record types the signed-in author
+   * may link a bill and payment to, recomputed by the drafter from the live
+   * definition and the trusted caller's readable list
+   * (DraftingOptions.supplierReadable); never taken from the caller.
+   */
+  readonly supplierSettlements?: readonly {
+    readonly target: string;
+    readonly label: string;
+  }[];
   /** SIGN-SLOT-CUSTOMIZE S3 (§5.1): record types a new signature slot can be signed on. */
   readonly signatureTargets?: readonly SignatureTarget[];
   /** S3 (§5.2, §5.5): active signature slots, for Change consent wording. */

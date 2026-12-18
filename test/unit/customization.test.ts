@@ -56,6 +56,7 @@ import {
   draftProgressChain,
   staffProgressTargets,
   draftSupplierSettlement,
+  savedSupplierSettlement,
   staffLineReferenceTargets,
   staffReceiptTargets,
   draftLineStock,
@@ -5274,6 +5275,11 @@ test('a supplier expense uses separate bill, cash payment and allocation declara
       false,
       'approval accepted a missing supplier posting pin',
     );
+    assert.equal(
+      savedSupplierSettlement(authored, edited),
+      undefined,
+      'reopened a settlement without both supplier posting pins',
+    );
   }
   const otherParty = {
     ...saved,
@@ -5297,6 +5303,136 @@ test('a supplier expense uses separate bill, cash payment and allocation declara
     { paymentPrefix: '-' },
   ])
     assert.equal(make(invalid), null, 'accepted invalid supplier terms');
+});
+test('a saved supplier settlement reopens only with the terms that rebuild it exactly', () => {
+  const choice = {
+    target: 'northstar.app:entity.party',
+    prefix: 'SB',
+    paymentLabel: 'Supplier payment',
+    paymentPrefix: 'SP',
+    applicationLabel: 'Supplier allocation',
+  };
+  const save = (label: string, terms: typeof choice) => {
+    const change = preparePatchForRecording(
+      patch(draftSupplierSettlement(authored, label, terms)),
+    );
+    const applied = applyCustomizationPatches(
+      authored,
+      [change],
+      undefined,
+      true,
+    );
+    assert.ok(applied.status === 'applied');
+    const saved = pinCompiledPostings(
+      change,
+      normalizeApplicationPackage(applied.authored),
+    );
+    assert.ok(saved?.kind === 'changeSet');
+    return saved;
+  };
+  const saved = save('Supplier bill', choice);
+  assert.deepEqual(savedSupplierSettlement(authored, saved), {
+    label: 'Supplier bill',
+    ...choice,
+  });
+  // The terms come from the saved change, not from fixed values.
+  const other = {
+    target: 'northstar.app:entity.location',
+    prefix: 'EX',
+    paymentLabel: 'Expense payment',
+    paymentPrefix: 'EP',
+    applicationLabel: 'Expense allocation',
+  };
+  assert.deepEqual(
+    savedSupplierSettlement(authored, save('Site expense', other)),
+    { label: 'Site expense', ...other },
+  );
+  const members = saved.patches;
+  const swap = (i: number, j: number) => {
+    const next = [...members];
+    [next[i], next[j]] = [next[j]!, next[i]!];
+    return { ...saved, patches: next };
+  };
+  const edit = (
+    pick: (m: (typeof members)[number]) => boolean,
+    change: Record<string, unknown>,
+  ) => {
+    assert.equal(members.filter(pick).length, 1, 'ambiguous test edit');
+    return {
+      ...saved,
+      patches: members.map((m) => (pick(m) ? { ...m, ...change } : m)),
+    };
+  };
+  const application = members.at(-1)!;
+  assert.ok(application.kind === 'declareOpenItemApplication');
+  const altered: [string, unknown][] = [
+    [
+      'allocation label',
+      edit(
+        (m) => m.kind === 'addRecordType' && m.label === 'Supplier allocation',
+        { label: 'Other allocation' },
+      ),
+    ],
+    [
+      'application endpoints',
+      edit((m) => m.kind === 'declareOpenItemApplication', {
+        source: application.target,
+        target: application.source,
+      }),
+    ],
+    [
+      'application amount',
+      edit((m) => m.kind === 'declareOpenItemApplication', {
+        amountField: 'northstar.app:field.custom_supplier_bill_amount',
+      }),
+    ],
+    ['application moved', swap(members.length - 1, members.length - 2)],
+    ['payment before bill', swap(0, 4)],
+    ['extra member', { ...saved, patches: [...members, members.at(-1)] }],
+    ['missing member', { ...saved, patches: members.slice(0, -1) }],
+    [
+      'bill linked to another target',
+      edit(
+        (m) =>
+          m.kind === 'addLink' &&
+          m.entity === 'northstar.app:entity.custom_supplier_bill',
+        { target: 'northstar.app:entity.location' },
+      ),
+    ],
+  ];
+  for (const [name, change] of altered) {
+    assert.equal(
+      savedSupplierSettlement(authored, change),
+      undefined,
+      'reopened an altered supplier settlement: ' + name,
+    );
+    assert.equal(
+      matchesLinkedDocument(authored, change),
+      false,
+      'replay accepted an altered supplier settlement: ' + name,
+    );
+  }
+  // Other change kinds never reopen as a supplier settlement.
+  const linked = preparePatchForRecording(
+    patch(
+      draftLinkedDocument(
+        authored,
+        'northstar.app:entity.location',
+        'Request',
+        'number',
+        { linesLabel: 'Entries', valueLabel: 'Count' },
+      ),
+    ),
+  );
+  assert.ok(matchesLinkedDocument(authored, linked));
+  for (const change of [
+    linked,
+    members[0],
+    { kind: 'changeSet', patches: [] },
+    null,
+    'Supplier bill',
+  ])
+    assert.equal(savedSupplierSettlement(authored, change), undefined);
 });
 test('a signed progress chain counts only net quantities on the original plan line', async () => {
   const source = preparePatchForRecording(
