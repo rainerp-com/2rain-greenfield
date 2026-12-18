@@ -694,8 +694,12 @@ export function renderReleaseDiff(input: {
       `${prior ? 'Replaces the posting rule of' : 'Posts'} ${type} to the books on “${transitionLabel(rule.postStepId)}”, dated by “${fieldLabel(to, rule.dateFieldId)}”:`,
       ...legs.rows.map((row) => `  ${row.side} ${row.role}: ${row.amount}`),
       rule.reverseStepId
-        ? `“${transitionLabel(rule.reverseStepId)}” posts the exact mirror of what it posted.`
+        ? `“${transitionLabel(rule.reverseStepId)}” posts the exact mirror of what it posted, dated as the original (refused while that period is closed).`
         : 'No step reverses it.',
+      // Orchestrator ruling 2: the approver hears that a posted record is locked.
+      rule.reverseStepId
+        ? `While posted, a ${type} cannot be changed where the rule reads it, archived, or moved by any step but “${transitionLabel(rule.reverseStepId)}”.`
+        : `Once posted, a ${type} cannot be changed where the rule reads it, archived, or moved by any step.`,
       ...(legs.cashNotice ? [legs.cashNotice] : []),
     );
   }

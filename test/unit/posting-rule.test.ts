@@ -25,9 +25,11 @@ import * as customization from '../../packages/customization/src/index.js';
 import { compileOpenItems } from '../helpers/open-item-fixture.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
+  CUSTOMER,
   DEPOSIT,
   DEPOSIT_CLIENT,
   TRANSFER,
+  TRANSFER_LINES,
   deposit,
   forfeitMember,
   postingRuleCustomized,
@@ -542,6 +544,10 @@ test('a member replaces or ends a rule through the same path; an ended rule stil
   assert.match(added, /Credit Other income: Kept/u);
   assert.match(added, /“Restore” posts the exact mirror/u);
   assert.match(
+    added,
+    /While posted, a Deposit cannot be changed where the rule reads it, archived, or moved by any step but “Restore”/u,
+  );
+  assert.match(
     text(authored, ended.authored as Authored),
     /Ends the posting rule of Deposit/u,
   );
@@ -994,4 +1000,37 @@ test('a balance leg takes what the other legs leave, and a negative remainder re
     ),
     'postingRule.negativeAmount:rest',
   );
+});
+
+test('every write to a ruled type or its lines reaches the kernel (orchestrator ruling 2)', async () => {
+  const { postingRuleWriteOf } =
+    await import('../../packages/postgres-provider/src/posting-rule-step.js');
+  const catalog = postingRuleCatalog(
+    normalized(customized([forfeitMember, transferMember]).authored),
+  );
+  const queries = { postingRules: catalog };
+  assert.equal(
+    postingRuleWriteOf(queries, DEPOSIT, step('deposit_forfeit')),
+    'post',
+  );
+  assert.equal(
+    postingRuleWriteOf(queries, DEPOSIT, step('deposit_restore')),
+    'reverse',
+  );
+  assert.equal(
+    postingRuleWriteOf(queries, DEPOSIT, step('deposit_recheck')),
+    'edit',
+    'a step out of the posted state skipped the posted-record guard',
+  );
+  assert.equal(
+    postingRuleWriteOf(queries, DEPOSIT, null),
+    'edit',
+    'an edit skipped the posted-record guard',
+  );
+  assert.equal(
+    postingRuleWriteOf(queries, TRANSFER_LINES, null),
+    'edit',
+    'a line write skipped the posted-record guard',
+  );
+  assert.equal(postingRuleWriteOf(queries, CUSTOMER, null), null);
 });
