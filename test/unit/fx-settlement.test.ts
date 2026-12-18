@@ -262,6 +262,7 @@ test('a missing rate is refused by name and never treated as 1', () => {
   assert.throws(
     () => usdItem('receivable', 10000n, null),
     refusal('fx.rateMissing'),
+    'an issue with no rate must refuse, not convert at 1',
   );
   const item = usdItem('receivable', 10000n);
   assert.throws(
@@ -290,6 +291,7 @@ test('a rate from a later day is refused; the settlement converts at its own dat
   assert.throws(
     () => quoteFor(Q('2026-03-03', '1.40'), 'USD', 'CAD', '2026-03-02'),
     refusal('fx.rateFromLaterDay'),
+    'a 2026-03-03 rate must not convert 2026-03-02',
   );
   assert.throws(
     () => usdItem('receivable', 10000n, Q('2026-02-04', '1.35')),

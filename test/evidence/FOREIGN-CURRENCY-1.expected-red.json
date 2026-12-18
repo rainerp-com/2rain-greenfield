@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "packet": "FOREIGN-CURRENCY-1",
+  "entries": [
+    {
+      "name": "fc1-closed-item-no-base-residue",
+      "claim": "A settlement releases the share of what is still carried (one half-even rounding), so a foreign open item that closes to zero leaves exactly zero base currency on its control account; converting each settlement at the issue rate instead leaves a cent.",
+      "file": "packages/canonical-model/src/fx-settlement.ts",
+      "original": "const releaseMinor = roundHalfEvenRatio(share, open.foreignMinor);",
+      "replacement": "const releaseMinor = toBase(a, fromExp, toExp, item.factor ?? '1');",
+      "test": {
+        "files": ["test/unit/fx-settlement.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fx-settlement.test.ts",
+          "name": "three partial payments close the item with no base residue (issue rate 1.33335)",
+          "expected": "the item is closed but 1 base minor units stay carried"
+        },
+        {
+          "file": "test/unit/fx-settlement.test.ts",
+          "name": "property: 5000 seeded sequences of partial settlements and unapplies close to zero in both currencies",
+          "expected": "fx\\.itemInconsistent"
+        }
+      ]
+    },
+    {
+      "name": "fc1-gain-loss-sign",
+      "claim": "A receivable collected at a higher rate (or a payable paid at a lower rate) is a gain credited to the designated gain/loss account; the opposite is a loss debited to it.",
+      "file": "packages/canonical-model/src/fx-settlement.ts",
+      "original": "? differenceMinor > 0n",
+      "replacement": "? differenceMinor < 0n",
+      "test": {
+        "files": ["test/unit/fx-settlement.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fx-settlement.test.ts",
+          "name": "receivable paid in full at 1.40 realizes a CAD 5.00 gain, credited to the gain/loss account",
+          "expected": "a receivable collected at a higher rate is a gain \\(credit\\)"
+        },
+        {
+          "file": "test/unit/fx-settlement.test.ts",
+          "name": "receivable collected at a lower rate is a loss; payable paid at a lower rate is a gain",
+          "expected": "receivable at a lower rate"
+        },
+        {
+          "file": "test/unit/fx-settlement.test.ts",
+          "name": "property: 5000 seeded sequences of partial settlements and unapplies close to zero in both currencies",
+          "expected": "run \\d+: control base balance equals what is carried"
+        }
+      ]
+    },
+    {
+      "name": "fc1-rate-not-from-later-day",
+      "claim": "A rate dated after the day it converts for is refused (fx.rateFromLaterDay), for the issue and for the settlement.",
+      "file": "packages/canonical-model/src/fx-settlement.ts",
+      "original": "if (quoteDay > onDay) {",
+      "replacement": "if (false) {",
+      "test": {
+        "files": ["test/unit/fx-settlement.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fx-settlement.test.ts",
+          "name": "a rate from a later day is refused; the settlement converts at its own date",
+          "expected": "a 2026-03-03 rate must not convert 2026-03-02"
+        }
+      ]
+    },
+    {
+      "name": "fc1-settlement-uses-its-own-date",
+      "claim": "A settlement converts at the rate for the settlement date, never the document date.",
+      "file": "packages/canonical-model/src/fx-settlement.ts",
+      "original": "const rateDay = input.settlementDate;",
+      "replacement": "const rateDay = item.documentDate;",
+      "test": {
+        "files": ["test/unit/fx-settlement.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fx-settlement.test.ts",
+          "name": "receivable paid in full at 1.40 realizes a CAD 5.00 gain, credited to the gain/loss account",
+          "expected": "fx\\.rateFromLaterDay: the 2026-03-02 rate cannot convert 2026-02-03"
+        },
+        {
+          "file": "test/unit/fx-settlement.test.ts",
+          "name": "a rate from a later day is refused; the settlement converts at its own date",
+          "expected": "fx\\.rateFromLaterDay: the 2026-03-02 rate cannot convert 2026-02-03"
+        }
+      ]
+    },
+    {
+      "name": "fc1-missing-rate-never-one",
+      "claim": "A foreign item or settlement with no rate is refused by name (fx.rateMissing); a missing rate is never treated as 1.",
+      "file": "packages/canonical-model/src/fx-settlement.ts",
+      "original": "if (quote === null || quote === undefined) {",
+      "replacement": "if (quote === null || quote === undefined) { return { factorId: 'implicit', fromUnit: from, toUnit: to, factorDate: day, factor: '1' };",
+      "test": {
+        "files": ["test/unit/fx-settlement.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fx-settlement.test.ts",
+          "name": "a missing rate is refused by name and never treated as 1",
+          "expected": "an issue with no rate must refuse, not convert at 1"
+        }
+      ]
+    },
+    {
+      "name": "fc1-round-half-even",
+      "claim": "Every conversion rounds half to even once at the target currency's minor unit (2.5 cents -> 2, 3.5 -> 4).",
+      "file": "packages/canonical-model/src/fx-settlement.ts",
+      "original": "return q % 2n === 0n ? q : q + 1n;",
+      "replacement": "return q + 1n;",
+      "test": {
+        "files": ["test/unit/fx-settlement.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fx-settlement.test.ts",
+          "name": "conversion rounds half to even once, at the base minor unit",
+          "expected": "2\\.5 cents rounds to 2"
+        }
+      ]
+    }
+  ]
+}
