@@ -6,6 +6,8 @@
 
 **0 of 2 commercial cycles complete from a blank company.** Purchase and sale both reached settlement under test. A provisioned owner can now start with no books date or accounts and use the signed-in company forms. An operator still grants the first role and assigns accounts to stock operations. Activating an approved design still requires the publishing service.
 
+**Two ways to design supplier payments.** In a [development test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50210669938/job/154854172120), a scripted assistant and the manual builder produced identical changes for a bill, payment and how the payment applies to the bill. The test worked with two different record types as the supplier. The live assistant still needs a way to reopen the saved design in Customize and confirm it for independent review.
+
 **Publishing a bill design in two steps.** In the [purchase test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50173169652/job/154726457668), a storage worker prepared a reviewed change to supplier bills. The author still saw the previous version until a separate verifier switched the release. The test coordinated these steps. An owner still needs an operator to publish.
 
 **An early activation request can wait for storage.** In a [development test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50167613735/job/154707046138), the verifier tried twice to activate an approved supplier design before its storage was ready. The previous design stayed live. The publishing service then put the approved design into use without asking for another approval. An operator still needs to run that service.
@@ -152,7 +154,7 @@ The pair took 47 seconds less in these two runs. The unchanged single-field purc
 
 ## What can I customize today?
 
-The [local demo](http://127.0.0.1:36869/?customize) is running the December 13 rehearsal with six published changes. On December 15 the local database container disappeared. I restored the December 13 backup and verified the original repair and parts slip. Changes after that backup may be missing. New branch features do not appear automatically.
+The [local demo](http://localhost:36869/?customize) includes the rental and repair rehearsal. On December 17 the live **Rental asset** form offered a shared equipment type, a unit number unique within the company and a serial number. The photo field appears after saving. Uploads need a file scanner that the demo does not have. The December 15 restore used a December 13 backup, so some later changes may be missing. New branch features do not appear automatically.
 
 | In Customize | An example to try |
 |---|---|
