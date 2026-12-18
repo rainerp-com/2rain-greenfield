@@ -127,10 +127,26 @@ const declareLifecycle = z.strictObject({
       costObject: canonicalId,
       unitCost: canonicalId.optional(),
       currency: canonicalId.optional(),
+      /** INVENTORY-FOR-CUSTOM-APPS-1: the clerk enters quantity, unit and
+       * price per that unit here; quantity, unit and unitCost above become
+       * the stock figures only the conversion writes. */
+      enteredUnits: z
+        .strictObject({
+          quantity: canonicalId,
+          unit: canonicalId,
+          unitCost: canonicalId.optional(),
+        })
+        .optional(),
     })
     .refine(
       (roles) =>
         (roles.unitCost === undefined) === (roles.currency === undefined),
+    )
+    .refine(
+      (roles) =>
+        roles.enteredUnits === undefined ||
+        (roles.enteredUnits.unitCost === undefined) ===
+          (roles.unitCost === undefined),
     )
     .optional(),
   // One counted line table per header, selected by its required source link.

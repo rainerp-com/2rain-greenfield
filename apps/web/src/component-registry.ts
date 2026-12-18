@@ -340,6 +340,7 @@ export type SurfaceDataRenderState =
           readonly progressRateLabel?: string;
           readonly progressBaseUnit?: true;
           readonly stockLimitLabel?: string;
+          readonly enteredUnits?: true;
           readonly invoice?: StaffInvoiceChoice;
           readonly headerReference?: StaffLineReference;
           readonly reference?: StaffLineReference;
@@ -2375,9 +2376,17 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         : '') +
       progressRateTerms
     : '';
+  // INVENTORY-FOR-CUSTOM-APPS-1: enter each line in any unit.
+  const enteredUnits = document?.enteredUnits === true;
+  const unitsOffered =
+    requiredValue && (receiving || stock === true || stock === 'withCost');
+  const enteredUnitsTerms = enteredUnits
+    ? `<p>Each line can instead be entered as Entered quantity in Entered unit${pricedReceipt ? ' at Entered unit cost per that unit' : ''}. On save a Unit conversion (for example a case of 24 of one item) writes ${value} in the item’s own stock unit${pricedReceipt ? ' and the unit cost per stock unit' : ''}. A quantity that does not convert exactly${pricedReceipt ? ' or a cost that would change the line value' : ''} is refused. This adds the shared Unit and Unit conversion record types if they do not exist yet.</p>`
+    : '';
   const stockSummary = stock
     ? `<p><strong>${stockTitle}.</strong> ${stockTerms}</p>` +
       invoiceTerms +
+      enteredUnitsTerms +
       stockLimitTerms +
       progressTerms
     : '';
@@ -2677,6 +2686,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 `<label>Invoice number prefix<input name="previewInvoicePrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${invoicePrefix}"></label>` +
                 '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p></details>'
               : '') +
+            (unitsOffered
+              ? `<label><input type="checkbox" name="previewEnteredUnits" value="yes"${enteredUnits ? ' checked' : ''}> Lines can be entered in any unit (for example buy by the case, stock each)</label>`
+              : '') +
             (combined && requiredValue
               ? `<label>Limit per slip (optional field name)<input name="previewStockLimit" maxlength="80" value="${stockLimitName}"></label><p>Name a field to set a maximum quantity per line on each slip. Leave blank to take the full remaining quantity.</p>`
               : '') +
@@ -2719,6 +2731,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           : '') +
         (stockLimitName
           ? `<input type="hidden" name="previewStockLimit" value="${stockLimitName}">`
+          : '') +
+        (enteredUnits && unitsOffered
+          ? '<input type="hidden" name="previewEnteredUnits" value="yes">'
           : '') +
         (progressName && progressBaseUnit
           ? '<input type="hidden" name="previewProgressBaseUnit" value="yes">'
