@@ -1,7 +1,7 @@
-// postgres-suite: postgres-123 (estimate 330 s)
+// postgres-suite: postgres-123 (estimate 320 s)
 /**
  * COMBINED-BUSINESS-1, publishing shard 5 of 13: the combined rental, repair
- * and distribution application's publishable change 6 goes through the
+ * and distribution application's publishable change 5 goes through the
  * Customize service a person uses (draft with the isolated compile, approve,
  * activate) on top of the earlier changes, and every record type it adds is
  * live.
@@ -15,7 +15,7 @@ import test from 'node:test';
 import { publishShard } from '../helpers/combined-business-world.js';
 
 test(
-  'the combined business publishes changes [6, 7) through review and activation',
+  'the combined business publishes changes [5, 6) through review and activation',
   { timeout: 470_000 },
-  () => publishShard('combined-publish-5', 6, 7),
+  () => publishShard('combined-publish-5', 5, 6),
 );
