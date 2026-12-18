@@ -51,6 +51,14 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 |---|---|---|---|---|---|---|---|
 | advance_period_lock | updateRecord | o0/none | yes | yes | yes | yes |  |
 | bookkeeping_account_put | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_bank_complete | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_bank_deposit | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_bank_deposit_void | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_bank_discard | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_bank_line_post | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_bank_match | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_bank_reopen | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_bank_statement | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_books_close | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_books_reopen | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_intercompany_designate | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |

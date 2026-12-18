@@ -480,10 +480,113 @@ function assertCompanyBooksComposition(
             ['arguments.transactionId', 'input'],
             ['arguments.date', 'input'],
           ],
+      [
+        [
+          id('operation', 'bookkeeping_bank_deposit'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.date', 'input'],
+            ['arguments.bankAccountId', 'input'],
+            ['arguments.receipts', 'input'],
+            ['arguments.expectedTotal', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_bank_deposit_void'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.depositId', 'input'],
+            ['arguments.date', 'input'],
+            ['arguments.reason', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_bank_statement'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.bankAccountId', 'input'],
+            ['arguments.currency', 'input'],
+            ['arguments.periodStart', 'input'],
+            ['arguments.periodEnd', 'input'],
+            ['arguments.openingBalance', 'input'],
+            ['arguments.closingBalance', 'input'],
+            ['arguments.statementCsv', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_bank_match'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.bankAccountId', 'input'],
+            ['arguments.currency', 'input'],
+            ['arguments.pairs', 'input'],
+            ['arguments.unmatch', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_bank_line_post'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.bankAccountId', 'input'],
+            ['arguments.currency', 'input'],
+            ['arguments.statementLine', 'input'],
+            ['arguments.accountId', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_bank_complete'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.bankAccountId', 'input'],
+            ['arguments.currency', 'input'],
+            ['arguments.outstanding', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_bank_reopen'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.bankAccountId', 'input'],
+            ['arguments.currency', 'input'],
+            ['arguments.reason', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_bank_discard'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.bankAccountId', 'input'],
+            ['arguments.currency', 'input'],
+            ['arguments.reason', 'input'],
+          ],
+        ],
+      ],
         ],
       ],
     ],
-    "the company page's only commands are Books' books start, account put, chart setup, close (period and year), reopen and the three intercompany Tasks",
+    "the company page's only commands are Books' books start, account put, chart setup, close (period and year), reopen, the three intercompany Tasks and the eight bank deposit and reconciliation Tasks",
   );
   const original = source.slots as Value[];
   const slotId = `${String(source.surfaceId).replace(':surface.', ':slot.')}`;

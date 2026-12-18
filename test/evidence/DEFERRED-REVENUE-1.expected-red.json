@@ -165,10 +165,10 @@
     },
     {
       "name": "revrec-ai-pin",
-      "claim": "Review defect 4: an AI employee's recognition run (and reversal) is pinned to the issuance that consumed the approval, as Close is (0157). Without the pin another session's issuance is accepted. The kill expects node's missing-rejection text, so this red is told apart from revrec-reachable's on the same test.",
-      "file": "db/migrations/0198_ledger_recognition.sql",
-      "original": "       'northstar.ledger:capability.ledger_recognition_run', 'northstar.ledger:capability.ledger_recognition_reverse')\n",
-      "replacement": "       'northstar.ledger:capability.unused_a', 'northstar.ledger:capability.unused_b')\n",
+      "claim": "Review defect 4: an AI employee's recognition run (and reversal) is pinned to the issuance that consumed the approval, as Close is (0157; the last definition is 0199's, batch 245). Without the pin another session's issuance is accepted. The kill expects node's missing-rejection text, so this red is told apart from revrec-reachable's on the same test.",
+      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "original": "       'northstar.ledger:capability.ledger_recognition_run', 'northstar.ledger:capability.ledger_recognition_reverse',\n       'northstar.ledger:capability.bank_deposit',",
+      "replacement": "       'northstar.ledger:capability.unused_a', 'northstar.ledger:capability.unused_b',\n       'northstar.ledger:capability.bank_deposit',",
       "test": {
         "files": ["test/postgres/ledger-recognition.test.ts"]
       },

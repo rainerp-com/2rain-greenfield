@@ -414,6 +414,8 @@ test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those 
     'bookkeeping_intercompany_designate',
     'bookkeeping_intercompany_post',
     'bookkeeping_intercompany_reverse',
+    'bookkeeping_bank_deposit',
+    'bookkeeping_bank_statement',
   ]) {
     assert.ok(
       unreached.some(
@@ -427,5 +429,6 @@ test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those 
   // the explicit-only "Set up stock accounting" task, so its guide has one
   // composition-run task fewer (55, 177 before the ruling).
   // DEFERRED-REVENUE-1: Recognize revenue and Reverse last recognition.
+  // BANK-RECONCILIATION-1: the bank deposit and reconciliation Tasks.
   assert.deepEqual([unreached.length, guide.document.tasks.length], [57, 179]);
 });

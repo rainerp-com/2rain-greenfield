@@ -109,6 +109,21 @@
       },
       {
         "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_bank_deposit",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_bank_reconcile",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_bank_unreconcile",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
         "permissionId": "northstar.app:permission.bookkeeping_intercompany_designate",
         "resource": "northstar.app:entity.legal_entity"
       },

@@ -211,6 +211,17 @@ export interface CustomizationTargets {
     readonly target: string;
     readonly label: string;
   }[];
+  /**
+   * BANK-RECONCILIATION-1: customer invoice record types the signed-in author
+   * may link a customer receipt to, recomputed by the drafter from the live
+   * definition and the trusted caller's readable list
+   * (DraftingOptions.receiptReadable); never taken from the caller. A
+   * receipt waits in undeposited funds until a bank deposit takes it.
+   */
+  readonly customerReceipts?: readonly {
+    readonly target: string;
+    readonly label: string;
+  }[];
   /** SIGN-SLOT-CUSTOMIZE S3 (§5.1): record types a new signature slot can be signed on. */
   readonly signatureTargets?: readonly SignatureTarget[];
   /** S3 (§5.2, §5.5): active signature slots, for Change consent wording. */

@@ -164,6 +164,7 @@ import {
 } from './request-context.js';
 import {
   ACTIVE_STAFF_DEFINITION_SQL,
+  readableLineReferences,
   readableRefundReferences,
 } from './staff-field-preview.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
@@ -1951,6 +1952,7 @@ export class PostgresCustomizationService {
         ...(refund && {
           refundReadable: refund.readable,
           supplierReadable: refund.suppliers,
+          receiptReadable: refund.receiptReadable,
         }),
         workflowRules: workflowAuthoringRules(),
         // SIGN-SLOT-CUSTOMIZE S3: the next consent revision is the server's.
@@ -2058,7 +2060,14 @@ export class PostgresCustomizationService {
         authored,
         staffLineReferenceTargets(authored),
       );
-      return { readable, suppliers, base };
+      // BANK-RECONCILIATION-1: the customer receipt selection's list, by the
+      // Customize receipt form's rule; saved against `base` too.
+      const receiptReadable = await readableLineReferences(
+        queries,
+        view,
+        authored,
+      );
+      return { readable, suppliers, receiptReadable, base };
     });
   }
 

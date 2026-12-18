@@ -1,6 +1,12 @@
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { randomUUID } from 'node:crypto';
 import { LEDGER_MAP_PUT_CAPABILITY } from '../../canonical-model/src/open-item.js';
+import {
+  BANK_CAPABILITY_IDS,
+  bankArgumentsFromPage,
+  type BankStep,
+} from '../../canonical-model/src/ledger-bank.js';
+import { parseBankStatementCsvText } from '../../canonical-model/src/bank-statement.js';
 
 import {
   SEMANTIC_OPERATION_RESULT_VERSION,
@@ -149,6 +155,30 @@ export const LEDGER_INTERCOMPANY_POST_GRANT = Object.freeze({
   resourceId: 'northstar.ledger:capability.journal',
 } as const satisfies CurrentPolicyPermissionBinding);
 
+/**
+ * Bank deposits and reconciliation (BANK-RECONCILIATION-1), checked by the
+ * ledger on `northstar.ledger:capability.bank`: bank_deposit (deposit and its
+ * void), bank_reconcile (statement, match, fee or interest post, complete,
+ * discard) and bank_unreconcile (reopen).
+ */
+export const LEDGER_BANK_DEPOSIT_GRANT = Object.freeze({
+  action: 'deposit',
+  permissionId: 'northstar.ledger:permission.bank_deposit',
+  resourceId: 'northstar.ledger:capability.bank',
+} as const satisfies CurrentPolicyPermissionBinding);
+
+export const LEDGER_BANK_RECONCILE_GRANT = Object.freeze({
+  action: 'reconcile',
+  permissionId: 'northstar.ledger:permission.bank_reconcile',
+  resourceId: 'northstar.ledger:capability.bank',
+} as const satisfies CurrentPolicyPermissionBinding);
+
+export const LEDGER_BANK_UNRECONCILE_GRANT = Object.freeze({
+  action: 'unreconcile',
+  permissionId: 'northstar.ledger:permission.bank_unreconcile',
+  resourceId: 'northstar.ledger:capability.bank',
+} as const satisfies CurrentPolicyPermissionBinding);
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -171,7 +201,118 @@ interface LedgerAction {
     request: Execution,
     company: string,
   ) => Promise<void>;
+  /** The page's text arguments made into the apply's (bank steps only). */
+  readonly bankStep?: BankStep;
 }
+
+const bankAction = (
+  step: BankStep,
+  apply: string,
+  argumentKeys: readonly string[],
+  grant: CurrentPolicyPermissionBinding,
+): LedgerAction =>
+  Object.freeze({
+    capabilityId: BANK_CAPABILITY_IDS[step],
+    apply,
+    argumentKeys: Object.freeze([...argumentKeys]),
+    engineGrants: Object.freeze([grant]),
+    target: 'company',
+    bankStep: step,
+  });
+
+const BANK_ACTIONS: readonly LedgerAction[] = Object.freeze([
+  bankAction(
+    'deposit',
+    'platform.bank_apply_deposit',
+    ['depositId', 'date', 'bankAccountId', 'receipts', 'expectedTotal'],
+    LEDGER_BANK_DEPOSIT_GRANT,
+  ),
+  bankAction(
+    'depositVoid',
+    'platform.bank_apply_deposit_void',
+    ['depositId', 'date', 'reason'],
+    LEDGER_BANK_DEPOSIT_GRANT,
+  ),
+  bankAction(
+    'statement',
+    'platform.bank_apply_statement',
+    [
+      'reconciliationId',
+      'bankAccountId',
+      'currency',
+      'periodStart',
+      'periodEnd',
+      'openingBalance',
+      'closingBalance',
+      'lines',
+      'statementCsv',
+    ],
+    LEDGER_BANK_RECONCILE_GRANT,
+  ),
+  bankAction(
+    'match',
+    'platform.bank_apply_match',
+    [
+      'reconciliationId',
+      'reconciliationRevision',
+      'bankAccountId',
+      'currency',
+      'match',
+      'unmatch',
+      'pairs',
+    ],
+    LEDGER_BANK_RECONCILE_GRANT,
+  ),
+  bankAction(
+    'linePost',
+    'platform.bank_apply_line_post',
+    [
+      'reconciliationId',
+      'reconciliationRevision',
+      'bankAccountId',
+      'currency',
+      'statementLine',
+      'accountId',
+    ],
+    LEDGER_BANK_RECONCILE_GRANT,
+  ),
+  bankAction(
+    'complete',
+    'platform.bank_apply_complete',
+    [
+      'reconciliationId',
+      'reconciliationRevision',
+      'bankAccountId',
+      'currency',
+      'outstanding',
+    ],
+    LEDGER_BANK_RECONCILE_GRANT,
+  ),
+  bankAction(
+    'reopen',
+    'platform.bank_apply_reopen',
+    [
+      'reconciliationId',
+      'reconciliationRevision',
+      'bankAccountId',
+      'currency',
+      'reason',
+    ],
+    LEDGER_BANK_UNRECONCILE_GRANT,
+  ),
+  bankAction(
+    'discard',
+    'platform.bank_apply_discard',
+    [
+      'reconciliationId',
+      'reconciliationRevision',
+      'bankAccountId',
+      'currency',
+      'reason',
+    ],
+    LEDGER_BANK_RECONCILE_GRANT,
+  ),
+]);
 
 const BOOKS_START: LedgerAction = Object.freeze({
   capabilityId: LEDGER_BOOKS_START_CAPABILITY,
@@ -705,6 +846,21 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         : null);
     if (!this.service.approvalPool || !grant || !human)
       return refused('ledger.approvalRequired');
+    // A bank step's page arguments, made into the apply's; the ledger attests
+    // and consumes exactly this input, and checks every value again.
+    let ledgerInput = request.input;
+    if (this.action.bankStep) {
+      const page = bankArgumentsFromPage(
+        this.action.bankStep,
+        object(request.input.arguments) ? request.input.arguments : {},
+        parseBankStatementCsvText,
+      );
+      if ('refusal' in page) return refused(page.refusal);
+      ledgerInput = {
+        ...request.input,
+        arguments: page.arguments as unknown as typeof ledgerInput,
+      };
+    }
     await this.service.approvalPool.query(
       'SELECT platform.ledger_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
       [
@@ -718,7 +874,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         request.view.pointer.fence,
         request.definition.operationId,
         request.idempotencyKey,
-        JSON.stringify(request.input),
+        JSON.stringify(ledgerInput),
         request.channel,
       ],
     );
@@ -753,7 +909,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
                 request.idempotencyKey,
                 request.channel,
                 request.policyVersion,
-                JSON.stringify(request.input),
+                JSON.stringify(ledgerInput),
               ],
             )
           ).rows[0]?.result,
@@ -918,6 +1074,7 @@ export const LEDGER_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOp
     ledgerFactory(STOCK_SETUP),
     ledgerFactory(RECOGNITION_RUN),
     ledgerFactory(RECOGNITION_REVERSE),
+    ...BANK_ACTIONS.map(ledgerFactory),
     ledgerFactory(DOCUMENT_POST),
     ledgerFactory(INTERCOMPANY_DESIGNATE),
     ledgerFactory(INTERCOMPANY_POST),

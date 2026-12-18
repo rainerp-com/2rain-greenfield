@@ -11,10 +11,12 @@ import {
   LEDGER_INTERCOMPANY_REVERSE_CAPABILITY_ID,
   bookkeepingIntercompanyIds,
 } from './intercompany.js';
+import {
   LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID,
   LEDGER_RECOGNITION_RUN_CAPABILITY_ID,
   bookkeepingRecognitionIds,
 } from './recognition.js';
+import { BANK_CAPABILITY_IDS, bookkeepingBankIds } from './bank.js';
 
 const version = 'v6' as const;
 const normalizationProfileVersion = 'northstar.normalization/v6' as const;
@@ -121,6 +123,7 @@ export function bookkeepingModuleDefinition(
   const closeIds = bookkeepingCloseIds(namespace);
   const intercompanyIds = bookkeepingIntercompanyIds(namespace);
   const recognitionIds = bookkeepingRecognitionIds(namespace);
+  const bankIds = bookkeepingBankIds(namespace);
   // DOCUMENT-POSTING slice 1: the staged manual journal and its post.
   const draft = bookkeepingDraftDeclarations(
     namespace,
@@ -174,6 +177,7 @@ export function bookkeepingModuleDefinition(
         LEDGER_INTERCOMPANY_REVERSE_CAPABILITY_ID,
         LEDGER_RECOGNITION_RUN_CAPABILITY_ID,
         LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID,
+        ...Object.values(BANK_CAPABILITY_IDS),
         draft.capabilityId,
       ].map(ledgerCapability),
       report.capability,
@@ -272,6 +276,15 @@ export function bookkeepingModuleDefinition(
         LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID,
         recognitionIds.permissionId,
       ),
+      // BANK-RECONCILIATION-1: deposits and reconciliation, three permissions.
+      ...bankIds.operations.map((op) =>
+        ledgerOperation(
+          op.operationId,
+          op.label,
+          op.capabilityId,
+          op.permissionId,
+        ),
+      ),
       ...draft.operations,
     ],
     package: {
@@ -308,6 +321,9 @@ export function bookkeepingModuleDefinition(
         'Reverse intercompany step',
       ),
       ledgerPermission(recognitionIds.permissionId, 'Recognize revenue'),
+      ...bankIds.permissions.map((p) =>
+        ledgerPermission(p.permissionId, p.label),
+      ),
       ...draft.permissions,
       report.permission,
     ],

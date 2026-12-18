@@ -81,6 +81,16 @@ const reads: Record<string, readonly ChildRead[]> = {
   // Recognition runs and their reversal act on the company record alone.
   bookkeeping_recognition_run: [],
   bookkeeping_recognition_reverse: [],
+  // Bank deposits and reconciliation act on the company record alone; the
+  // ledger reads every line it needs (BANK-RECONCILIATION-1).
+  bookkeeping_bank_deposit: [],
+  bookkeeping_bank_deposit_void: [],
+  bookkeeping_bank_statement: [],
+  bookkeeping_bank_match: [],
+  bookkeeping_bank_line_post: [],
+  bookkeeping_bank_complete: [],
+  bookkeeping_bank_reopen: [],
+  bookkeeping_bank_discard: [],
   // Posting a staged journal reads its lines (DOCUMENT-POSTING slice 1).
   bookkeeping_draft_post: [journalLines],
   bookkeeping_draft_ready: [journalLines],

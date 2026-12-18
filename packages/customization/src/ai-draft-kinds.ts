@@ -1003,6 +1003,36 @@ export const CHANGE_SET_SELECTIONS = {
     guidance:
       'To set up supplier bills and payments, draft {kind: "changeSet", selection: {kind: "supplierSettlement", target, label, prefix, paymentLabel, paymentPrefix, applicationLabel}} with no patches: target is a listed supplier record type ID, label and prefix name the bill type and its number prefix, paymentLabel and paymentPrefix the payment type, applicationLabel the type that applies a payment to a bill. A bill credits the payable and a payment debits it; nothing is posted by drafting it, and no order, receipt or stock is inferred.',
   },
+  /**
+   * BANK-RECONCILIATION-1: the customer receipt the Customize form builds
+   * (draftCustomerReceipt): received money is debited to undeposited funds,
+   * where a bank deposit (the company page's Deposit receipts) takes it.
+   */
+  customerReceipt: {
+    choices: (targets: { customerReceipts?: readonly { target: string }[] }) =>
+      (targets.customerReceipts ?? []).map((choice) => choice.target),
+    input: (invoices: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('customerReceipt'),
+        target: z
+          .enum(invoices)
+          .meta({ description: 'A listed customer invoice record type ID' }),
+        label: settlementName.meta({
+          description: 'The new customer receipt record type',
+        }),
+        prefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({
+            description: 'Receipt number prefix in capitals, such as RC',
+          }),
+        applicationLabel: settlementName.meta({
+          description: 'The new record type applying a receipt to an invoice',
+        }),
+      }),
+    guidance:
+      'To record customer payments that are later deposited to the bank, draft {kind: "changeSet", selection: {kind: "customerReceipt", target, label, prefix, applicationLabel}} with no patches: target is a listed customer invoice record type ID, label and prefix name the receipt type and its number prefix, applicationLabel the type that applies a receipt to an invoice. A receipt credits the receivable and debits undeposited funds; the money reaches the bank account only when a person deposits it (Deposit receipts on the company page), and is then reconciled against the bank statement. Nothing is posted or deposited by drafting it.',
+  },
 } as const;
 export type ChangeSetSelectionKind = keyof typeof CHANGE_SET_SELECTIONS;
 export const CHANGE_SET_SELECTION_KINDS = Object.freeze(
@@ -1012,6 +1042,7 @@ export const CHANGE_SET_SELECTION_KINDS = Object.freeze(
 export function offeredChangeSetSelections(targets: {
   customerCreditRefunds?: readonly { credit: string }[];
   supplierSettlements?: readonly { target: string }[];
+  customerReceipts?: readonly { target: string }[];
 }): Readonly<
   Partial<Record<ChangeSetSelectionKind, readonly [string, ...string[]]>>
 > {

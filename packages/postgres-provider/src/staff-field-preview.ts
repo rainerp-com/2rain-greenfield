@@ -916,6 +916,29 @@ export async function staffRefundPreview(
   return customerCreditRefundPreview(authored, readable, request);
 }
 
+/**
+ * BANK-RECONCILIATION-1 (review R2): the record types a staff author may link
+ * a receipt to, by the rule the Customize form's choices above use: every
+ * reference target of the authored release whose read queries the author is
+ * eligible for. The AI drafter's customer receipt selection reads it
+ * (DraftingOptions.receiptReadable).
+ */
+export async function readableLineReferences(
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  view: RequestRuntimeView,
+  authored: unknown,
+) {
+  const readable: StaffLineReference[] = [];
+  for (const choice of staffLineReferenceTargets(authored)) {
+    const verdicts: string[] = [];
+    for (const query of choice.queries)
+      verdicts.push(await queries.previewEligibility(view, query, null));
+    if (verdicts.every((verdict) => verdict === 'eligible'))
+      readable.push({ target: choice.target, label: choice.label });
+  }
+  return readable;
+}
+
 export async function readableRefundReferences(
   queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
   view: RequestRuntimeView,

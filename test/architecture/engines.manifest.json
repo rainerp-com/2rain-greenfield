@@ -147,7 +147,15 @@
         "ledger_intercompany_reverse",
         "ledger_stock_setup",
         "ledger_recognition_run",
-        "ledger_recognition_reverse"
+        "ledger_recognition_reverse",
+        "bank_complete",
+        "bank_deposit",
+        "bank_deposit_void",
+        "bank_discard",
+        "bank_line_post",
+        "bank_match",
+        "bank_reopen",
+        "bank_statement"
       ],
       "nameScope": "engines-only",
       "businesses": [
