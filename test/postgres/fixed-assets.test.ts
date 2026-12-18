@@ -36,6 +36,9 @@ interface Company {
   expense: string;
   disposal: string;
   revenue: string;
+  equipment2: string;
+  clearing: string;
+  payable: string;
 }
 
 test('fixed assets and depreciation', async (t) => {
@@ -101,6 +104,9 @@ test('fixed assets and depreciation', async (t) => {
           expense: randomUUID(),
           disposal: randomUUID(),
           revenue: randomUUID(),
+          equipment2: randomUUID(),
+          clearing: randomUUID(),
+          payable: randomUUID(),
         };
         await admin.query(
           'SELECT north_star_internal.ledger_provision_company($1)',
@@ -113,7 +119,10 @@ test('fixed assets and depreciation', async (t) => {
         for (const [account, code, kind] of [
           [c.cash, '1000', 'cash'],
           [c.equipment, '1500', 'fixed_asset'],
-          [c.accumulated, '1590', 'fixed_asset'],
+          [c.accumulated, '1590', 'accumulated_depreciation'],
+          [c.equipment2, '1510', 'fixed_asset'],
+          [c.clearing, '1050', 'undeposited_funds'],
+          [c.payable, '2000', 'payable'],
           [c.revenue, '4000', 'revenue'],
           [c.expense, '6100', 'expense'],
           [c.disposal, '6900', 'other_expense'],
@@ -384,7 +393,7 @@ test('fixed assets and depreciation', async (t) => {
           // The same cost line never becomes a second asset.
           await assert.rejects(
             register(a, randomUUID(), terms(a, costA)),
-            /fixed_assets_tenant_id_environment_id_source_entry_id_source_line_key|duplicate key/u,
+            /fixedAsset.costLineRegistered/u,
           );
           assert.equal(
             await entryCount(a),
@@ -758,6 +767,393 @@ test('fixed assets and depreciation', async (t) => {
               'depreciate',
             ]),
             /fixedAsset.permissionDenied/u,
+          );
+        },
+      );
+
+      // One journal entry in its own transaction, as the owner.
+      const writeEntry = async (
+        c: Company,
+        kind: string,
+        dateBasis: object,
+        lines: object[] | null,
+        provenance: object,
+        original: string | null = null,
+      ) => {
+        await admin.query('BEGIN');
+        try {
+          const id = (
+            await admin.query<{ id: string }>(
+              "SELECT north_star_internal.ledger_write_entry($1,$2,$3,$4,'CAD',$5,$6,$7) AS id",
+              [
+                releaseId,
+                c.id,
+                kind,
+                JSON.stringify(dateBasis),
+                lines === null ? null : JSON.stringify(lines),
+                JSON.stringify(provenance),
+                original,
+              ],
+            )
+          ).rows[0]!.id;
+          await admin.query('COMMIT');
+          return id;
+        } catch (error) {
+          await admin.query('ROLLBACK');
+          throw error;
+        }
+      };
+      // A supplier bill as the open-item engine posts it, and its void (the
+      // writer's exact mirror on the same source record).
+      const BILL = 'example.office:entity.bill';
+      const bill = (c: Company, record: string, day: string, amount: number) =>
+        writeEntry(
+          c,
+          'posting',
+          { civil: day },
+          [
+            {
+              accountId: c.equipment,
+              roleId: role('fixed_asset'),
+              side: 'D',
+              amount,
+            },
+            {
+              accountId: c.payable,
+              roleId: role('payable'),
+              side: 'C',
+              amount,
+            },
+          ],
+          {
+            sourceTypeId: BILL,
+            recordId: record,
+            sourceHeaderRevision: 1,
+            sourceLineSetVersion: 0,
+            ruleId: 'example.office:rule.bill',
+            ruleVersion: 1,
+            reasonCode: 'openItem.issue',
+          },
+        );
+      const voidBill = (
+        c: Company,
+        record: string,
+        day: string,
+        issue: string,
+      ) =>
+        writeEntry(
+          c,
+          'posting',
+          { civil: day },
+          null,
+          {
+            sourceTypeId: BILL,
+            recordId: record,
+            sourceHeaderRevision: 2,
+            sourceLineSetVersion: 0,
+            ruleId: 'example.office:rule.bill',
+            ruleVersion: 1,
+            reasonCode: 'openItem.void',
+          },
+          issue,
+        );
+
+      await t.test(
+        'a voided bill line is not a cost and cannot be registered',
+        async () => {
+          const record = randomUUID();
+          const issue = await bill(a, record, '2026-04-02', 100_000);
+          await voidBill(a, record, '2026-04-03', issue);
+          await assert.rejects(
+            register(
+              a,
+              randomUUID(),
+              terms(a, issue, { inService: '2026-04-05' }),
+            ),
+            /fixedAsset.costLineRefused/u,
+          );
+        },
+      );
+
+      await t.test(
+        'a manual purchase reversed by a scheduled reversal cannot be registered',
+        async () => {
+          const cost = await newPurchase(a, '2026-04-06', 50_000);
+          await admin.query(
+            `INSERT INTO platform.ledger_scheduled_reversals (tenant_id, environment_id, company_id, original_entry_id,
+               currency_code, reverse_on, state) VALUES ($1,$2,$3,$4,'CAD','2026-04-07','due')`,
+            [tenant, environment, a.id, cost],
+          );
+          await writeEntry(
+            a,
+            'reversal',
+            { civil: '2026-04-07' },
+            null,
+            { reversesEntryId: cost },
+            cost,
+          );
+          await assert.rejects(
+            register(
+              a,
+              randomUUID(),
+              terms(a, cost, { inService: '2026-04-08' }),
+            ),
+            /fixedAsset.costLineRefused/u,
+          );
+        },
+      );
+
+      await t.test(
+        'the bill of an asset not yet disposed cannot be voided',
+        async () => {
+          const record = randomUUID();
+          const issue = await bill(a, record, '2026-04-02', 60_000);
+          const asset = randomUUID();
+          await register(
+            a,
+            asset,
+            terms(a, issue, { inService: '2026-04-02', lifeMonths: 6 }),
+          );
+          const before = await entryCount(a);
+          await assert.rejects(
+            voidBill(a, record, '2026-04-03', issue),
+            /fixedAsset.sourceCapitalized/u,
+          );
+          assert.equal(await entryCount(a), before, 'the void was written');
+          // Once the asset is disposed, the bill may be voided.
+          await dispose(a, asset, {
+            date: '2026-04-03',
+            proceeds: '0',
+            expectedGain: '-60000',
+          });
+          await voidBill(a, record, '2026-04-04', issue);
+        },
+      );
+
+      await t.test(
+        'an accumulated-depreciation line is never a cost',
+        async () => {
+          // A manual journal that debits accumulated depreciation (no
+          // fixed-asset rule): only the account kind refuses it.
+          const entry = await writeEntry(
+            a,
+            'manual',
+            { civil: '2026-04-09' },
+            [
+              { accountId: a.accumulated, side: 'D', amount: 33_334 },
+              { accountId: a.cash, side: 'C', amount: 33_334 },
+            ],
+            { operationReceiptId: randomUUID(), entryOrdinal: 1 },
+          );
+          await assert.rejects(
+            register(
+              a,
+              randomUUID(),
+              terms(a, entry, { inService: '2026-04-09' }),
+            ),
+            /fixedAsset.accountRefused/u,
+          );
+          // The Dr-accumulated line of a depreciation reversal of this block.
+          const reversal = (
+            await admin.query<{ reversal_entry_id: string }>(
+              'SELECT reversal_entry_id FROM platform.fixed_asset_depreciations WHERE asset_id=$1 AND reversal_entry_id IS NOT NULL',
+              [assetA],
+            )
+          ).rows[0]!.reversal_entry_id;
+          await assert.rejects(
+            register(
+              a,
+              randomUUID(),
+              terms(a, reversal, {
+                sourceLineNumber: 2,
+                inService: '2026-05-31',
+              }),
+            ),
+            /fixedAsset.costLineRefused/u,
+          );
+          // An accumulated account must be of the accumulated-depreciation kind.
+          const cost = await newPurchase(a, '2026-04-10', 10_000);
+          await assert.rejects(
+            register(
+              a,
+              randomUUID(),
+              terms(a, cost, {
+                inService: '2026-04-10',
+                accumulatedAccountId: a.equipment2,
+              }),
+            ),
+            /fixedAsset.accountRefused/u,
+          );
+        },
+      );
+
+      await t.test(
+        'disposal proceeds never land on an asset account',
+        async () => {
+          const cost = await newPurchase(a, '2026-01-12', 120_000);
+          const asset = randomUUID();
+          await register(
+            a,
+            asset,
+            terms(a, cost, { inService: '2026-01-12', lifeMonths: 12 }),
+          );
+          await depreciate(a, asset, '2026-01', 10_000);
+          await depreciate(a, asset, '2026-02', 10_000);
+          const sale = {
+            date: '2026-03-20',
+            proceeds: '90000',
+            expectedGain: '-10000',
+          };
+          const before = await entryCount(a);
+          // Its own cost account, its own accumulated account, and another
+          // fixed-asset account (a trade-in) are all refused.
+          for (const account of [a.equipment, a.accumulated, a.equipment2])
+            await assert.rejects(
+              dispose(a, asset, { ...sale, proceedsAccountId: account }),
+              /fixedAsset.accountRefused/u,
+            );
+          assert.equal(await entryCount(a), before, 'a disposal was written');
+          // A clearing account is accepted; a retry with other terms is refused.
+          const done = await dispose(a, asset, {
+            ...sale,
+            proceedsAccountId: a.clearing,
+          });
+          assert.equal(done.replayed, false);
+          assert.equal(await balance(a, a.equipment2), 0);
+          await assert.rejects(
+            dispose(a, asset, { ...sale, proceedsAccountId: a.cash }),
+            /fixedAsset.disposed/u,
+          );
+          await assert.rejects(
+            dispose(a, asset, {
+              ...sale,
+              proceedsAccountId: a.clearing,
+              expectedGain: '-9999',
+            }),
+            /fixedAsset.disposed/u,
+          );
+          const replay = await dispose(a, asset, {
+            ...sale,
+            proceedsAccountId: a.clearing,
+          });
+          assert.equal(replay.replayed, true);
+          // A disposed asset has no book value left.
+          const read = (await service.read(ownerContext, a.id)).find(
+            (r) => r.assetId === asset,
+          )!;
+          assert.equal(read.netBookValue, '0');
+          assert.equal(read.disposedOn, '2026-03-20');
+        },
+      );
+
+      await t.test(
+        'terms and dates outside the books are refused with a name',
+        async () => {
+          const cost = await newPurchase(a, '2026-04-15', 12_000);
+          // In service before the cost was booked.
+          await assert.rejects(
+            register(
+              a,
+              randomUUID(),
+              terms(a, cost, { inService: '2026-04-14' }),
+            ),
+            /fixedAsset.inServiceBeforeCost/u,
+          );
+          const body = terms(a, cost, {
+            inService: '2026-04-15',
+            lifeMonths: 120,
+          });
+          const asset = randomUUID();
+          await register(a, asset, body);
+          // The same record a second time.
+          const other = await newPurchase(a, '2026-04-15', 12_000);
+          await assert.rejects(
+            register(a, randomUUID(), {
+              ...terms(a, other, { inService: '2026-04-15' }),
+              recordId: body.recordId,
+            }),
+            /fixedAsset.recordRegistered/u,
+          );
+          // A month after the current business month.
+          const now = new Date();
+          const ahead = new Date(
+            Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 1),
+          );
+          const month = `${ahead.getUTCFullYear()}-${String(ahead.getUTCMonth() + 1).padStart(2, '0')}`;
+          await assert.rejects(
+            depreciate(a, asset, month, 100),
+            /fixedAsset.futurePeriod/u,
+          );
+          await depreciate(a, asset, '2026-04', 100);
+          // A disposal dated after today.
+          await assert.rejects(
+            dispose(a, asset, {
+              date: `${ahead.getUTCFullYear()}-${String(ahead.getUTCMonth() + 1).padStart(2, '0')}-02`,
+              proceeds: '0',
+              expectedGain: '0',
+            }),
+            /fixedAsset.invalidDisposal/u,
+          );
+        },
+      );
+
+      await t.test(
+        'a zero period in a closed month is refused like any posting',
+        async () => {
+          // 0.02 over six months: the second month rounds to zero.
+          const cost = await newPurchase(a, '2026-01-03', 2);
+          const asset = randomUUID();
+          await register(
+            a,
+            asset,
+            terms(a, cost, { inService: '2026-01-03', lifeMonths: 6 }),
+          );
+          await depreciate(a, asset, '2026-01', 0);
+          await setClosedThroughAsOwner(
+            admin,
+            "UPDATE platform.ledger_companies SET closed_through='2026-02-28' WHERE company_id=$1",
+            [a.id],
+          );
+          try {
+            await assert.rejects(
+              depreciate(a, asset, '2026-02', 0),
+              /ledger.closedBooks/u,
+            );
+          } finally {
+            await setClosedThroughAsOwner(
+              admin,
+              'UPDATE platform.ledger_companies SET closed_through=NULL WHERE company_id=$1',
+              [a.id],
+            );
+          }
+        },
+      );
+
+      await t.test(
+        'the schema refuses a cost line of another company whatever writes it',
+        async () => {
+          const cost = await newPurchase(b, '2026-03-02', 30_000);
+          await assert.rejects(
+            admin.query(
+              `INSERT INTO platform.fixed_assets (tenant_id, environment_id, company_id, asset_id, entity_id, record_id,
+                 currency_code, cost, residual, in_service, life_months, method, asset_account_id, accumulated_account_id,
+                 expense_account_id, disposal_account_id, source_entry_id, source_line_number, registered_by, registered_at)
+               VALUES ($1,$2,$3,gen_random_uuid(),$4,gen_random_uuid(),'CAD',30000,0,'2026-03-02',3,'straightLine',
+                 $5,$6,$7,$8,$9,1,$10,now())`,
+              [
+                tenant,
+                environment,
+                a.id,
+                ENTITY,
+                a.equipment,
+                a.accumulated,
+                a.expense,
+                a.disposal,
+                cost,
+                owner,
+              ],
+            ),
+            /foreign key/u,
           );
         },
       );

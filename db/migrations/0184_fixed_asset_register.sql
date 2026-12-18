@@ -33,7 +33,27 @@
 -- the writer's own order (company closed-through row, accounts ascending,
 -- balances, counter). No writer takes these in the other order.
 --
--- Pre-tenant (ADR-0066): new tables only; nothing existing is altered.
+-- Accumulated depreciation is its own core role (orchestrator ruling 1,
+-- owner delegated): a contra-asset account of class asset with a credit
+-- balance, never the fixed_asset role of a cost. So a depreciation, reversal
+-- or disposal line (on the accumulated account) is never a fixed-asset cost
+-- line, and an accumulated account is never a cost account.
+--
+-- A capitalized cost must still stand (ruling 3): registration refuses a source
+-- entry that is itself a mirror, a fixed-asset posting or a stock posting, or
+-- that has been mirrored (north_star_internal.fixed_asset_entry_stands), and a
+-- mirror of the source of an undisposed asset is refused at the journal
+-- (trigger fixed_asset_source_guard on platform.ledger_entries): void the bill
+-- only after the asset is disposed. The journal has no general "this entry was
+-- mirrored" column; the mirror producers are enumerated there (see the
+-- function), and test/architecture/fixed-asset-mirror-producers.test.ts fails
+-- when a migration introduces a new mirror reason code.
+--
+-- Pre-tenant (ADR-0066): new tables, one new core role and one new trigger on
+-- the journal header; no existing row or function body is altered.
+
+INSERT INTO platform.ledger_core_roles (role_id, role_class, normal_balance, control_subledger_id) VALUES
+  ('northstar.ledger:role.accumulated_depreciation','asset','C',NULL);
 
 CREATE TABLE platform.fixed_assets (
   tenant_id uuid NOT NULL,
@@ -59,6 +79,8 @@ CREATE TABLE platform.fixed_assets (
   disposed_on date,
   disposal_entry_id uuid,
   disposal_proceeds bigint CHECK (disposal_proceeds >= 0),
+  disposal_proceeds_account_id uuid,
+  disposal_gain bigint,
   disposed_by uuid,
   PRIMARY KEY (tenant_id, environment_id, company_id, asset_id),
   UNIQUE (tenant_id, environment_id, company_id, entity_id, record_id),
@@ -68,7 +90,9 @@ CREATE TABLE platform.fixed_assets (
     AND expense_account_id <> accumulated_account_id AND disposal_account_id <> asset_account_id
     AND disposal_account_id <> accumulated_account_id),
   CHECK ((disposed_on IS NULL) = (disposal_entry_id IS NULL)
-    AND (disposed_on IS NULL) = (disposal_proceeds IS NULL) AND (disposed_on IS NULL) = (disposed_by IS NULL)),
+    AND (disposed_on IS NULL) = (disposal_proceeds IS NULL) AND (disposed_on IS NULL) = (disposed_by IS NULL)
+    AND (disposed_on IS NULL) = (disposal_gain IS NULL)
+    AND (disposal_proceeds_account_id IS NULL) = (coalesce(disposal_proceeds, 0) = 0)),
   -- The cost line itself is checked by the register (a foreign key onto the
   -- append-only lines would change how their TRUNCATE refusal reads).
   FOREIGN KEY (tenant_id, environment_id, source_entry_id, company_id, currency_code)
@@ -78,7 +102,8 @@ CREATE TABLE platform.fixed_assets (
   FOREIGN KEY (tenant_id, environment_id, company_id, asset_account_id) REFERENCES platform.ledger_accounts,
   FOREIGN KEY (tenant_id, environment_id, company_id, accumulated_account_id) REFERENCES platform.ledger_accounts,
   FOREIGN KEY (tenant_id, environment_id, company_id, expense_account_id) REFERENCES platform.ledger_accounts,
-  FOREIGN KEY (tenant_id, environment_id, company_id, disposal_account_id) REFERENCES platform.ledger_accounts
+  FOREIGN KEY (tenant_id, environment_id, company_id, disposal_account_id) REFERENCES platform.ledger_accounts,
+  FOREIGN KEY (tenant_id, environment_id, company_id, disposal_proceeds_account_id) REFERENCES platform.ledger_accounts
 );
 
 CREATE TABLE platform.fixed_asset_depreciations (
@@ -126,8 +151,8 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF TG_OP <> 'UPDATE' THEN RAISE EXCEPTION 'fixedAsset.immutable'; END IF;
   IF TG_TABLE_NAME = 'fixed_assets' THEN
     IF OLD.disposed_on IS NOT NULL OR NEW.disposed_on IS NULL
-       OR (to_jsonb(NEW) - ARRAY['disposed_on','disposal_entry_id','disposal_proceeds','disposed_by'])
-          <> (to_jsonb(OLD) - ARRAY['disposed_on','disposal_entry_id','disposal_proceeds','disposed_by']) THEN
+       OR (to_jsonb(NEW) - ARRAY['disposed_on','disposal_entry_id','disposal_proceeds','disposal_proceeds_account_id','disposal_gain','disposed_by'])
+          <> (to_jsonb(OLD) - ARRAY['disposed_on','disposal_entry_id','disposal_proceeds','disposal_proceeds_account_id','disposal_gain','disposed_by']) THEN
       RAISE EXCEPTION 'fixedAsset.immutable'; END IF;
   ELSIF OLD.reversed_at IS NOT NULL OR NEW.reversed_at IS NULL
      OR (to_jsonb(NEW) - ARRAY['reversed_at','reversal_entry_id','reversed_by'])
@@ -231,6 +256,64 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     RAISE EXCEPTION 'fixedAsset.accountRefused'; END IF;
   RETURN a.kind_role_id; END $$;
 
+-- One lock per capitalized source entry, taken by the register before it reads
+-- the source and by the journal guard before it reads the register, so a
+-- registration and a mirror of its source never both commit.
+CREATE FUNCTION north_star_internal.fixed_asset_source_lock(entry uuid) RETURNS void
+LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT pg_advisory_xact_lock(hashtextextended('northstar.fixedAsset.source:' || entry::text, 0)) $$;
+
+-- Whether a posted entry is a cost that still stands. The journal records a
+-- mirror in three ways, enumerated here (no general link exists):
+--   1. a scheduled reversal of a manual entry: reverses_entry_id (0154/0155);
+--   2. an open-item void or pre-seal carry-in void: an entry with reason
+--      openItem.void / openItem.carryInVoid on the same source record as the
+--      openItem.issue / openItem.carryIn entry it mirrors (0155 open_item_post);
+--   3. a stock mirror (stock.receiptMirror / stock.shipmentMirror), which only
+--      touches stock-owned accounts.
+-- Refused: an entry that is itself a mirror (1-3), any stock posting, any
+-- posting of this block (its three rules), and an entry that has been mirrored.
+CREATE FUNCTION north_star_internal.fixed_asset_entry_stands(company uuid, entry uuid) RETURNS boolean
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  x platform.ledger_entries; BEGIN
+  SELECT * INTO x FROM platform.ledger_entries l WHERE (l.tenant_id, l.environment_id, l.company_id, l.entry_id) = (t, e, company, entry);
+  IF NOT FOUND OR x.entry_kind = 'reversal' OR x.reverses_entry_id IS NOT NULL
+     OR coalesce(x.reason_code, '') IN ('openItem.void','openItem.carryInVoid')
+     OR coalesce(x.reason_code, '') LIKE 'stock.%'
+     OR coalesce(x.rule_id, '') IN ('northstar.ledger:rule.fixed_asset_depreciation',
+       'northstar.ledger:rule.fixed_asset_depreciation_reversal','northstar.ledger:rule.fixed_asset_disposal') THEN
+    RETURN false; END IF;
+  IF EXISTS (SELECT FROM platform.ledger_entries m WHERE (m.tenant_id, m.environment_id, m.company_id, m.reverses_entry_id) = (t, e, company, entry)) THEN
+    RETURN false; END IF;
+  IF coalesce(x.reason_code, '') IN ('openItem.issue','openItem.carryIn') AND EXISTS (SELECT FROM platform.ledger_entries m
+      WHERE (m.tenant_id, m.environment_id, m.company_id, m.source_type_id, m.record_id) = (t, e, company, x.source_type_id, x.record_id)
+        AND m.reason_code IN ('openItem.void','openItem.carryInVoid')) THEN
+    RETURN false; END IF;
+  RETURN true; END $$;
+
+-- The journal guard: a mirror (kinds 1 and 2 above) of an entry that is the
+-- cost of an asset not yet disposed is refused. Dispose of the asset first.
+CREATE FUNCTION north_star_internal.fixed_asset_source_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE original uuid; BEGIN
+  IF NEW.reverses_entry_id IS NULL AND coalesce(NEW.reason_code, '') NOT IN ('openItem.void','openItem.carryInVoid') THEN
+    RETURN NEW; END IF;
+  FOR original IN SELECT x.entry_id FROM platform.ledger_entries x
+      WHERE (x.tenant_id, x.environment_id, x.company_id) = (NEW.tenant_id, NEW.environment_id, NEW.company_id)
+        AND (x.entry_id = NEW.reverses_entry_id OR (NEW.reason_code IN ('openItem.void','openItem.carryInVoid')
+          AND x.reason_code IN ('openItem.issue','openItem.carryIn')
+          AND (x.source_type_id, x.record_id) = (NEW.source_type_id, NEW.record_id)))
+      ORDER BY x.entry_id LOOP
+    PERFORM north_star_internal.fixed_asset_source_lock(original);
+    IF EXISTS (SELECT FROM platform.fixed_assets a
+        WHERE (a.tenant_id, a.environment_id, a.company_id, a.source_entry_id) = (NEW.tenant_id, NEW.environment_id, NEW.company_id, original)
+          AND a.disposed_on IS NULL) THEN
+      RAISE EXCEPTION 'fixedAsset.sourceCapitalized'; END IF; END LOOP;
+  RETURN NEW; END $$;
+CREATE TRIGGER ledger_entries_fixed_asset_source BEFORE INSERT ON platform.ledger_entries
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.fixed_asset_source_guard();
+
 -- Register an owner-built record as a depreciable asset. The cost is the
 -- amount of an already posted debit line on the designated asset account in
 -- the same company: registration posts nothing.
@@ -263,17 +346,26 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         (terms->>'expenseAccountId')::uuid, (terms->>'disposalAccountId')::uuid) THEN
       RAISE EXCEPTION 'fixedAsset.alreadyRegistered'; END IF;
     RETURN jsonb_build_object('assetId', asset, 'cost', prior.cost::text, 'replayed', true); END IF;
-  -- The cost line: posted, in this company, a debit on an active fixed-asset account.
-  SELECT l.account_id, l.amount, l.side, l.currency_code INTO src
-    FROM platform.ledger_lines l
+  IF EXISTS (SELECT FROM platform.fixed_assets x WHERE (x.tenant_id, x.environment_id, x.company_id, x.entity_id, x.record_id)
+      = (t, e, company, terms->>'entityId', (terms->>'recordId')::uuid)) THEN
+    RAISE EXCEPTION 'fixedAsset.recordRegistered'; END IF;
+  -- The cost line: posted, in this company, a debit on an active fixed-asset
+  -- account, in an entry that still stands (never mirrored, never a mirror).
+  PERFORM north_star_internal.fixed_asset_source_lock((terms->>'sourceEntryId')::uuid);
+  SELECT l.account_id, l.amount, l.side, l.currency_code, x.accounting_date INTO src
+    FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id, environment_id, company_id, entry_id)
     WHERE (l.tenant_id, l.environment_id, l.company_id, l.entry_id, l.line_number)
       = (t, e, company, (terms->>'sourceEntryId')::uuid, (terms->>'sourceLineNumber')::integer);
-  IF NOT FOUND OR src.side <> 'D' OR EXISTS (SELECT FROM platform.ledger_entries x
-      WHERE (x.tenant_id, x.environment_id, x.company_id, x.reverses_entry_id) = (t, e, company, (terms->>'sourceEntryId')::uuid)) THEN
+  IF NOT FOUND OR src.side <> 'D' OR NOT north_star_internal.fixed_asset_entry_stands(company, (terms->>'sourceEntryId')::uuid) THEN
     RAISE EXCEPTION 'fixedAsset.costLineRefused'; END IF;
+  IF EXISTS (SELECT FROM platform.fixed_assets x WHERE (x.tenant_id, x.environment_id, x.source_entry_id, x.source_line_number)
+      = (t, e, (terms->>'sourceEntryId')::uuid, (terms->>'sourceLineNumber')::integer)) THEN
+    RAISE EXCEPTION 'fixedAsset.costLineRegistered'; END IF;
+  -- Depreciation never starts before the cost is in the books.
+  IF in_service < src.accounting_date THEN RAISE EXCEPTION 'fixedAsset.inServiceBeforeCost'; END IF;
   PERFORM north_star_internal.fixed_asset_account(company, src.account_id, ARRAY['northstar.ledger:role.fixed_asset'], NULL);
   PERFORM north_star_internal.fixed_asset_account(company, (terms->>'accumulatedAccountId')::uuid,
-    ARRAY['northstar.ledger:role.fixed_asset'], NULL);
+    ARRAY['northstar.ledger:role.accumulated_depreciation'], NULL);
   PERFORM north_star_internal.fixed_asset_account(company, (terms->>'expenseAccountId')::uuid, NULL, ARRAY['expense']);
   PERFORM north_star_internal.fixed_asset_account(company, (terms->>'disposalAccountId')::uuid, NULL, ARRAY['income','expense']);
   IF residual >= src.amount THEN RAISE EXCEPTION 'fixedAsset.invalidTerms'; END IF;
@@ -313,7 +405,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     ELSE
       status := CASE WHEN a.disposed_on IS NOT NULL THEN 'disposed' WHEN k < 1 THEN 'notInService'
         WHEN k > a.life_months THEN 'complete' WHEN coalesce(live_k, false) THEN 'posted'
-        WHEN posted_before < k - 1 THEN 'behind' ELSE 'due' END;
+        WHEN posted_before < k - 1 THEN 'behind'
+        WHEN first_day > north_star_internal.ledger_business_day(company, clock_timestamp()) THEN 'future' ELSE 'due' END;
       IF k BETWEEN 1 AND a.life_months THEN
         amount := north_star_internal.fixed_asset_straight_line(a.cost - a.residual, a.life_months, k); END IF; END IF;
     rows := rows || jsonb_build_array(jsonb_build_object('assetId', a.asset_id, 'entityId', a.entity_id,
@@ -343,6 +436,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     RETURN jsonb_build_object('assetId', asset, 'periodIndex', k, 'amount', live.amount::text,
       'entryId', live.entry_id, 'replayed', true); END IF;
   IF a.disposed_on IS NOT NULL THEN RAISE EXCEPTION 'fixedAsset.disposed'; END IF;
+  -- No month after the current business month (its entry is dated month end).
+  IF first_day > north_star_internal.ledger_business_day(company, clock_timestamp()) THEN
+    RAISE EXCEPTION 'fixedAsset.futurePeriod'; END IF;
   IF k < 1 THEN RAISE EXCEPTION 'fixedAsset.notInService'; END IF;
   IF k > a.life_months THEN RAISE EXCEPTION 'fixedAsset.fullyDepreciated'; END IF;
   SELECT count(*), coalesce(sum(d.amount), 0) INTO earlier, accumulated FROM platform.fixed_asset_depreciations d
@@ -355,10 +451,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF k = a.life_months AND accumulated + amount <> a.cost - a.residual THEN RAISE EXCEPTION 'fixedAsset.totalMismatch'; END IF;
   SELECT coalesce(max(d.generation), 0) + 1 INTO gen FROM platform.fixed_asset_depreciations d
     WHERE (d.tenant_id, d.environment_id, d.company_id, d.asset_id, d.period_index) = (t, e, company, asset, k);
+  -- A zero period writes no entry, so the writer's closed-books refusal is
+  -- applied here: a closed month takes no new row either.
+  IF amount = 0 AND EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company)
+      AND (c.closed_through >= period_end OR c.books_start IS NULL OR period_end < c.books_start)) THEN
+    RAISE EXCEPTION 'ledger.closedBooks'; END IF;
   IF amount > 0 THEN
     expense_role := north_star_internal.fixed_asset_account(company, a.expense_account_id, NULL, ARRAY['expense']);
     accumulated_role := north_star_internal.fixed_asset_account(company, a.accumulated_account_id,
-      ARRAY['northstar.ledger:role.fixed_asset'], NULL);
+      ARRAY['northstar.ledger:role.accumulated_depreciation'], NULL);
     entry := north_star_internal.ledger_write_entry(north_star_internal.fixed_asset_release(), company, 'posting',
       jsonb_build_object('instant', north_star_internal.fixed_asset_day_instant(company, period_end)), a.currency_code,
       jsonb_build_array(
@@ -431,10 +532,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     WHERE (tenant_id, environment_id, company_id, asset_id) = (t, e, company, asset) FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'fixedAsset.unavailable'; END IF;
   IF a.disposed_on IS NOT NULL THEN
-    IF a.disposed_on = day AND a.disposal_proceeds = proceeds THEN
+    IF (a.disposed_on, a.disposal_proceeds, a.disposal_gain) = (day, proceeds, (disposal->>'expectedGain')::bigint)
+       AND a.disposal_proceeds_account_id IS NOT DISTINCT FROM proceeds_account THEN
       RETURN jsonb_build_object('assetId', asset, 'entryId', a.disposal_entry_id, 'replayed', true); END IF;
     RAISE EXCEPTION 'fixedAsset.disposed'; END IF;
-  IF day < a.in_service THEN RAISE EXCEPTION 'fixedAsset.invalidDisposal'; END IF;
+  IF day < a.in_service OR day > north_star_internal.ledger_business_day(company, clock_timestamp()) THEN
+    RAISE EXCEPTION 'fixedAsset.invalidDisposal'; END IF;
   k := north_star_internal.fixed_asset_period_index(a.in_service, day);
   SELECT count(*) FILTER (WHERE d.period_index < k), count(*) FILTER (WHERE d.period_index >= k), coalesce(sum(d.amount), 0)
     INTO live_count, later, accumulated FROM platform.fixed_asset_depreciations d
@@ -448,28 +551,35 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'side', 'C', 'amount', a.cost));
   IF accumulated > 0 THEN
     lines := lines || jsonb_build_array(jsonb_build_object('accountId', a.accumulated_account_id, 'roleId',
-      north_star_internal.fixed_asset_account(company, a.accumulated_account_id, ARRAY['northstar.ledger:role.fixed_asset'], NULL),
+      north_star_internal.fixed_asset_account(company, a.accumulated_account_id, ARRAY['northstar.ledger:role.accumulated_depreciation'], NULL),
       'side', 'D', 'amount', accumulated)); END IF;
   IF proceeds > 0 THEN
     lines := lines || jsonb_build_array(jsonb_build_object('accountId', proceeds_account, 'roleId',
-      north_star_internal.fixed_asset_account(company, proceeds_account, NULL, ARRAY['asset']),
+      north_star_internal.fixed_asset_account(company, proceeds_account, ARRAY['northstar.ledger:role.cash',
+        'northstar.ledger:role.undeposited_funds','northstar.ledger:role.currency_clearing'], NULL),
       'side', 'D', 'amount', proceeds)); END IF;
   IF gain <> 0 THEN
     lines := lines || jsonb_build_array(jsonb_build_object('accountId', a.disposal_account_id, 'roleId',
       north_star_internal.fixed_asset_account(company, a.disposal_account_id, NULL, ARRAY['income','expense']),
       'side', CASE WHEN gain > 0 THEN 'C' ELSE 'D' END, 'amount', abs(gain))); END IF;
+  -- Ruling 2: never two lines on one account (a backstop: the four accounts are
+  -- of disjoint kinds, so the kind checks above already keep them apart).
+  IF (SELECT count(DISTINCT l->>'accountId') <> count(*) FROM jsonb_array_elements(lines) l) THEN
+    RAISE EXCEPTION 'fixedAsset.accountRefused'; END IF;
   entry := north_star_internal.ledger_write_entry(north_star_internal.fixed_asset_release(), company, 'posting',
     jsonb_build_object('instant', north_star_internal.fixed_asset_day_instant(company, day)), a.currency_code, lines,
     jsonb_build_object('sourceTypeId', a.entity_id, 'recordId', a.record_id, 'sourceHeaderRevision', 1,
       'sourceLineSetVersion', 1, 'ruleId', 'northstar.ledger:rule.fixed_asset_disposal', 'ruleVersion', 1,
       'reasonCode', 'fixedAsset.disposal'), NULL);
-  UPDATE platform.fixed_assets SET disposed_on = day, disposal_entry_id = entry, disposal_proceeds = proceeds, disposed_by = who
+  UPDATE platform.fixed_assets SET disposed_on = day, disposal_entry_id = entry, disposal_proceeds = proceeds,
+      disposal_proceeds_account_id = CASE WHEN proceeds > 0 THEN proceeds_account END, disposal_gain = gain, disposed_by = who
     WHERE (tenant_id, environment_id, company_id, asset_id) = (t, e, company, asset) AND disposed_on IS NULL;
   RETURN jsonb_build_object('assetId', asset, 'entryId', entry, 'accumulated', accumulated::text, 'gain', gain::text,
     'replayed', false); END $$;
 
 -- The register and its live depreciation, for a person allowed to depreciate
--- or configure. Net book value = cost - live accumulated depreciation.
+-- or configure. Net book value = cost - live accumulated depreciation, and 0
+-- once the asset is disposed (nothing of it is left on the books).
 CREATE FUNCTION platform.fixed_asset_read(company uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
@@ -480,7 +590,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('assetId', a.asset_id, 'entityId', a.entity_id, 'recordId', a.record_id,
       'currency', a.currency_code, 'cost', a.cost::text, 'residual', a.residual::text, 'inService', a.in_service,
       'lifeMonths', a.life_months, 'method', a.method, 'accumulated', acc.total::text, 'periodsPosted', acc.periods,
-      'netBookValue', (a.cost - acc.total)::text, 'disposedOn', a.disposed_on) ORDER BY a.entity_id, a.record_id, a.asset_id)
+      'netBookValue', CASE WHEN a.disposed_on IS NULL THEN (a.cost - acc.total)::text ELSE '0' END, 'disposedOn', a.disposed_on) ORDER BY a.entity_id, a.record_id, a.asset_id)
     FROM platform.fixed_assets a
     CROSS JOIN LATERAL (SELECT coalesce(sum(d.amount), 0) AS total, count(*) AS periods FROM platform.fixed_asset_depreciations d
       WHERE (d.tenant_id, d.environment_id, d.company_id, d.asset_id) = (a.tenant_id, a.environment_id, a.company_id, a.asset_id)
@@ -497,6 +607,9 @@ REVOKE ALL ON FUNCTION north_star_internal.fixed_asset_guard(),
   north_star_internal.fixed_asset_require(uuid,text),
   north_star_internal.fixed_asset_release(),
   north_star_internal.fixed_asset_account(uuid,uuid,text[],text[]),
+  north_star_internal.fixed_asset_source_lock(uuid),
+  north_star_internal.fixed_asset_entry_stands(uuid,uuid),
+  north_star_internal.fixed_asset_source_guard(),
   platform.fixed_asset_register(uuid,uuid,jsonb),
   platform.fixed_asset_preview(uuid,text,text),
   platform.fixed_asset_depreciate(uuid,uuid,text,bigint),

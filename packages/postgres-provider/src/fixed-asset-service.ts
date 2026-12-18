@@ -32,6 +32,7 @@ export interface FixedAssetPreviewRow {
     | 'due'
     | 'posted'
     | 'behind'
+    | 'future'
     | 'notInService'
     | 'complete'
     | 'disposed'
