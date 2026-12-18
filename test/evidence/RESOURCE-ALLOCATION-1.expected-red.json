@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "RESOURCE-ALLOCATION-1",
+  "entries": [
+    {
+      "name": "allocation-overlap-capacity-one",
+      "claim": "An owner-built capacity-1 resource (asset, technician, vehicle) that is confirmed for a time range refuses a second, overlapping allocation through the same block: the unit exclusion covers confirmed claims against a new hold.",
+      "file": "db/migrations/0088_booking_class_reservation.sql",
+      "original": "state IN ('hold','confirmed','inUse') AND binding->>'operation' IS DISTINCT FROM 'recordOutage'",
+      "replacement": "state IN ('inUse') AND binding->>'operation' IS DISTINCT FROM 'recordOutage'",
+      "test": {
+        "files": ["test/postgres/resource-allocation.test.ts"],
+        "namePattern": "one block allocates"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation.test.ts",
+          "name": "one block allocates an asset, a technician and a vehicle; a second confirmed allocation of a capacity-1 resource is refused",
+          "expected": "an overlapping allocation of a capacity-1"
+        }
+      ]
+    },
+    {
+      "name": "allocation-other-company-resource",
+      "claim": "A work order of one company cannot allocate a technician that belongs to another company: the booking writer compares the resource's company with the owner's.",
+      "file": "db/migrations/0141_booking_state_limit.sql",
+      "original": "OR target_company IS DISTINCT FROM diary.company_id OR (target_company IS NOT NULL AND target_company IS DISTINCT FROM owner_company)",
+      "replacement": "OR target_company IS DISTINCT FROM diary.company_id",
+      "test": {
+        "files": ["test/postgres/resource-allocation.test.ts"],
+        "namePattern": "matched by skill"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation.test.ts",
+          "name": "a technician is matched by skill, and another company's technician is never allocated",
+          "expected": "another company's technician was allocated"
+        }
+      ]
+    },
+    {
+      "name": "allocation-released-before-cancel",
+      "claim": "A work order whose technician role is limited to Open with release cannot move to Cancelled while the technician is still allocated: the move is refused in its own transaction and nothing changes.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  const first = due.rows[0]?.due[0];",
+      "replacement": "  const first = due.rows[0]?.due[1];",
+      "test": {
+        "files": ["test/postgres/resource-allocation.test.ts"],
+        "namePattern": "cannot be cancelled while it holds"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation.test.ts",
+          "name": "a work order cannot be cancelled while it holds a technician; once given back it cancels",
+          "expected": "a work order was cancelled while keeping its technician"
+        }
+      ]
+    }
+  ]
+}
