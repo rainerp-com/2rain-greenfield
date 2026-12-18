@@ -7,6 +7,11 @@ import type { AnyChangeKindDescriptor } from './descriptor.js';
  * with the kind's drafter schema and converts it with the kind's own
  * `toMembers`, exactly as the drafter's convertMember does, so the builder
  * can only propose what the AI could and the reverse.
+ *
+ * The declarative Customize form (`customize-screen.ts`) passes no
+ * `definitionAfter`, so a kind whose `toMembers` drafts against the catalog
+ * after earlier members (as the calendar, resource-row and board kinds do)
+ * cannot use the declarative form; it keeps a bespoke form.
  */
 export function changeKindMembers(
   descriptor: AnyChangeKindDescriptor,

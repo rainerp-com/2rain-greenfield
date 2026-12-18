@@ -149,6 +149,51 @@ export function defineChangeKind<
   return Object.freeze(descriptor);
 }
 
+/**
+ * CHANGE-KIND-SCAFFOLD-1 fix: the apply stub `scripts/new-change-kind.mjs`
+ * writes accepts a member and changes nothing. The scaffold wraps it here so
+ * the descriptor gate (`unfinishedChangeKind`, run over every CHANGE_KINDS
+ * entry by change-kind-descriptors.test.ts) stays red until a person writes
+ * the real apply and removes the wrapper: an unfinished kind cannot merge.
+ */
+const UNFINISHED_APPLIES = new WeakSet<object>();
+/** The scaffold's placeholder word, spelled so this file does not carry it. */
+const TO_DO = /\bTO(?:DO)\b/u;
+export function unfinishedApply<F extends (...args: never[]) => unknown>(
+  apply: F,
+): F {
+  UNFINISHED_APPLIES.add(apply);
+  return apply;
+}
+
+/**
+ * Why a descriptor is not finished: an apply still wrapped by
+ * `unfinishedApply`, or a to-do marker (the scaffold's placeholder text) in
+ * what reaches the AI drafter's prompt
+ * (its guidance, its authoring rules, its hidden keys or examples) or the
+ * review line. Empty when the kind is finished.
+ */
+export function unfinishedChangeKind(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  descriptor: ChangeKindDescriptor<any>,
+): string[] {
+  const reasons: string[] = [];
+  if (UNFINISHED_APPLIES.has(descriptor.apply))
+    reasons.push('apply is the scaffolded stub that changes nothing');
+  const texts: [string, string][] = [
+    ['drafter guidance', descriptor.drafter.guidance],
+    ...descriptor.refusal.rules.map(
+      (rule, at) => [`authoring rule ${at + 1}`, rule] as [string, string],
+    ),
+    ['drafter hidden keys', JSON.stringify(descriptor.drafter.hidden ?? [])],
+    ['drafter examples', JSON.stringify(descriptor.drafter.examples ?? [])],
+    ['review label', descriptor.builder.reviewLabel('')],
+  ];
+  for (const [where, text] of texts)
+    if (TO_DO.test(text)) reasons.push(`${where} contains a to-do marker`);
+  return reasons;
+}
+
 /** Any descriptor, whatever its kind (the helpers read, never apply, it). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyChangeKindDescriptor = ChangeKindDescriptor<any>;

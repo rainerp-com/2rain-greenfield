@@ -15,9 +15,18 @@
  * inserts the lines that stay hand-written because they are the type
  * authority or a coverage record: the change-set member schema (patch.ts),
  * the refusal code (apply/shared.ts), the target key (targets.ts), the
- * registry entry (change-kinds/index.ts), the repairable expectation (AI
- * draft gates test), the eval-case record (build-eval-cases.ts; scored
- * offline by the scaffolded scripted test) and the AI-COVERAGE row.
+ * registry entry (change-kinds/index.ts), the upgrade replay case and the
+ * AI-COVERAGE row.
+ *
+ * It decides nothing a gate checks. It writes NO eval-case exception (gate
+ * (a) of customization-ai-draft-gates.test.ts stays red until a person adds a
+ * scored case or a dated, named exception), scaffolds `repairable: false`
+ * and writes NO EXPECTED_REPAIRABLE line (that table stays the hand-kept,
+ * independent answer, and its Record type fails the typecheck until a person
+ * adds the line). The scaffold's own unit test starts green; the merge gate
+ * does not: the apply stub is wrapped in `unfinishedApply` and the guidance
+ * and rule carry TODO, so change-kind-descriptors.test.ts is red until a
+ * person writes the real apply and the drafter text.
  *
  * --dry-run prints the plan and checks every insertion anchor without
  * writing; the unit test `new-change-kind.test.ts` runs it so an anchor
@@ -59,7 +68,7 @@ export function names(kind, title) {
 }
 
 /** Each insertion: a file, a unique anchor, and the text placed after it. */
-export function insertions(n, packet, today) {
+export function insertions(n, packet) {
   return [
     {
       file: 'packages/customization/src/change-kinds/index.ts',
@@ -105,17 +114,6 @@ export function insertions(n, packet, today) {
       text: `import type { ${n.pascal}Offer } from './change-kinds/${n.slug}.js';\n`,
     },
     {
-      file: 'test/unit/customization-ai-draft-gates.test.ts',
-      anchor: '  CUSTOMIZE_GUARD_MOVE_INVALID: true,\n',
-      text: `  // ${packet}: the drafter emits ${n.kind} from its schema.\n  ${n.code}: true,\n`,
-    },
-    {
-      file: 'test/agent/build-eval-cases.ts',
-      anchor:
-        'export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =\n  Object.freeze({\n',
-      text: `    ${n.kind}: {\n      since: '${today}',\n      owner: '${packet}',\n      reason:\n        'Scored offline with a scripted model in test/unit/${n.slug}-customize.test.ts; a BUILD_CASES entry needs a capped live run.',\n    },\n`,
-    },
-    {
       file: 'test/unit/customization-upgrade.test.ts',
       anchor:
         '} satisfies Record<customization.CustomizationPatchKind, ReplayCase>;',
@@ -125,7 +123,7 @@ export function insertions(n, packet, today) {
     {
       file: 'docs/execution/audits/AI-COVERAGE.md',
       anchor: '| addTimelineViewRevision | yes (schema) | yes | - |\n',
-      text: `| ${n.kind} | yes (schema) | no | - |\n`,
+      text: `| ${n.kind} | yes (schema) | yes | - |\n`,
     },
   ];
 }
@@ -134,7 +132,7 @@ export function descriptorFile(n) {
   return `import { z } from 'zod';
 import { apply${n.pascal} } from '../apply/${n.slug}.js';
 import { isTenantId } from '../apply/shared.js';
-import { defineChangeKind } from './descriptor.js';
+import { defineChangeKind, unfinishedApply } from './descriptor.js';
 import { draftId, draftName } from './draft-ids.js';
 
 /** A record type the owner built, which ${n.kind} can be declared on. */
@@ -166,20 +164,26 @@ export function ${n.camel}Offers(
     .sort((left, right) => left.label.localeCompare(right.label));
 }
 
-/** Scaffolded by scripts/new-change-kind.mjs: fill in each TODO. */
+/**
+ * Scaffolded by scripts/new-change-kind.mjs. Unfinished on purpose: the
+ * descriptor gate (change-kind-descriptors.test.ts) is red until each TODO is
+ * replaced and apply is the real apply, no longer wrapped in unfinishedApply.
+ * Decide \`repairable\` yourself (may the AI drafter retry after this
+ * refusal?) and add the same answer to EXPECTED_REPAIRABLE by hand.
+ */
 export const ${n.descriptor} = defineChangeKind({
   kind: '${n.kind}',
   upgrade: true,
   refusal: {
     code: '${n.code}',
-    repairable: true,
+    repairable: false,
     rules: [
       'A ${n.title.toLowerCase()} names a record type you built. TODO: state every refusal apply produces.',
     ],
   },
   replayEntity: (patch) => patch.entity,
   targets: { key: '${n.targetKey}', offers: ${n.camel}Offers },
-  apply: (authored, patch) => apply${n.pascal}(authored, patch),
+  apply: unfinishedApply((authored, patch) => apply${n.pascal}(authored, patch)),
   drafter: {
     input: ${n.pascal}Patch,
     guidance:
@@ -219,7 +223,8 @@ import { type Json, type Outcome, isTenantId, list, refusal } from './shared.js'
  * type the owner did not build, so it can never write onto a first-party
  * record. TODO: write the declaration onto the authored package through an
  * existing engine (inventory, posting, booking, permission); until then the
- * change is accepted and changes nothing.
+ * change is accepted and changes nothing, and the descriptor wraps this
+ * apply in unfinishedApply so the merge gate stays red.
  */
 export function apply${n.pascal}(
   authored: Json,
@@ -237,7 +242,7 @@ export function apply${n.pascal}(
       '${n.code}',
       'Choose a record type you built (' + patch.entity + ').',
     );
-  return null;
+  return null; // TODO: the real apply; then drop unfinishedApply.
 }
 `;
 }
@@ -384,6 +389,20 @@ export function manifestFile(n, packet) {
   );
 }
 
+/** What a person must decide; each item keeps a gate red until done. */
+export function nextSteps(n) {
+  return (
+    `next (each keeps a gate red until a person does it):\n` +
+    `  1. Write the real apply in packages/customization/src/apply/${n.slug}.ts and drop unfinishedApply from the descriptor;\n` +
+    `     replace every TODO in its guidance and rules (change-kind-descriptors.test.ts).\n` +
+    `  2. Decide refusal.repairable and add "${n.code}: <true|false>," to EXPECTED_REPAIRABLE in\n` +
+    `     test/unit/customization-ai-draft-gates.test.ts (typecheck and gate (d)).\n` +
+    `  3. Add a scored case for ${n.kind} to BUILD_CASES, or write a dated, named EVAL_CASE_EXCEPTIONS entry\n` +
+    `     yourself in test/agent/build-eval-cases.ts (gate (a)).\n` +
+    `then run: node --import tsx --test test/unit/${n.slug}-customize.test.ts test/unit/change-kind-descriptors.test.ts test/unit/customization-ai-draft-gates.test.ts\n`
+  );
+}
+
 function main(argv) {
   const args = [...argv];
   const flag = (name) => {
@@ -411,7 +430,6 @@ function main(argv) {
   }
   const n = names(kind, title);
   const packet = packetOption ?? `${n.slug.toUpperCase()}-1`;
-  const today = new Date().toISOString().slice(0, 10);
   const created = {
     [`packages/customization/src/change-kinds/${n.slug}.ts`]: descriptorFile(n),
     [`packages/customization/src/apply/${n.slug}.ts`]: applyFile(n),
@@ -422,7 +440,7 @@ function main(argv) {
   for (const path of Object.keys(created))
     if (existsSync(resolve(ROOT, path))) problems.push(`${path} exists`);
   const edits = new Map();
-  for (const step of insertions(n, packet, today)) {
+  for (const step of insertions(n, packet)) {
     const text =
       edits.get(step.file) ?? readFileSync(resolve(ROOT, step.file), 'utf8');
     const count = text.split(step.anchor).length - 1;
@@ -466,9 +484,7 @@ function main(argv) {
       cwd: ROOT,
       stdio: 'inherit',
     });
-  process.stdout.write(
-    `next: fill in each TODO in the descriptor and apply stub, then run\n  node --import tsx --test test/unit/${n.slug}-customize.test.ts test/unit/change-kind-descriptors.test.ts\n`,
-  );
+  process.stdout.write(nextSteps(n));
   return 0;
 }
 

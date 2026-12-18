@@ -5,9 +5,14 @@
  * derived registry holds exactly the descriptor's entry, apply dispatches to
  * the descriptor's own apply, and the builder's declarative form proposes
  * the same patch the AI drafter does through draftPatchFromRequest (scripted
- * model: no key, no spend).
+ * model: no key, no spend). The fix round adds the merge gate for a
+ * scaffolded kind: a descriptor whose apply is still the scaffold's
+ * do-nothing stub, or whose drafter text still says TODO, fails here, and
+ * each kind's AI-COVERAGE row must state what the registries say.
  */
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import test from 'node:test';
 import { applicationBeforeStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
@@ -16,6 +21,8 @@ import {
   CHANGE_KINDS,
   boardView,
   changeKindDescriptor,
+  unfinishedApply,
+  unfinishedChangeKind,
   type ChangeKindDescriptor,
 } from '../../packages/customization/src/change-kinds/index.js';
 import {
@@ -44,6 +51,14 @@ const targets = customization.customizationTargets(
   definition as unknown as Parameters<
     typeof customization.customizationTargets
   >[0],
+);
+
+const AUDIT_ROWS = new Map(
+  readFileSync(resolve('docs/execution/audits/AI-COVERAGE.md'), 'utf8')
+    .split('\n')
+    .map((line) => line.split('|').map((cell) => cell.trim()))
+    .filter((cells) => cells.length === 6 && cells[1])
+    .map((cells) => [cells[1]!, cells.slice(2, 5)]),
 );
 
 const outcome = (run: () => unknown) => {
@@ -85,6 +100,20 @@ for (const descriptor of CHANGE_KINDS as readonly ChangeKindDescriptor[]) {
       'the AI drafter repairs exactly what the descriptor allows',
     );
     assert.equal(UPGRADE_PATCH_KINDS.has(kind), descriptor.upgrade);
+  });
+
+  test(`${kind}: the descriptor is finished (no scaffold stub apply, no TODO in the drafter's text)`, () => {
+    assert.deepEqual(unfinishedChangeKind(descriptor), []);
+  });
+
+  test(`${kind}: its AI-COVERAGE row states what the registries say`, () => {
+    assert.deepEqual(AUDIT_ROWS.get(kind), [
+      (DRAFTER_KIND_NAMES as readonly string[]).includes(kind)
+        ? `yes (${descriptor.drafter.selection ? 'choice' : 'schema'})`
+        : 'no',
+      CUSTOMIZATION_MEMBER_SCHEMAS[kind] ? 'yes' : 'no',
+      '-',
+    ]);
   });
 
   test(`${kind}: the builder offers are the descriptor's offers`, () => {
@@ -304,5 +333,50 @@ test('a declarative builder form proposes the member the AI drafter proposes', a
   assert.throws(
     () => changeKindSubmission(formBoard, targets, { ...form, source: 'x' }),
     /The record type changed/u,
+  );
+});
+
+test('an unfinished descriptor fails the gate: the scaffold stub apply, or TODO in what the drafter reads', () => {
+  const board = boardView as unknown as ChangeKindDescriptor;
+  assert.deepEqual(unfinishedChangeKind(board), []);
+  assert.deepEqual(
+    unfinishedChangeKind({
+      ...board,
+      apply: unfinishedApply((...args: Parameters<typeof board.apply>) =>
+        board.apply(...args),
+      ),
+    }),
+    ['apply is the scaffolded stub that changes nothing'],
+  );
+  assert.deepEqual(
+    unfinishedChangeKind({
+      ...board,
+      drafter: { ...board.drafter, guidance: 'TODO: when to use it.' },
+    }),
+    ['drafter guidance contains a to-do marker'],
+  );
+  assert.deepEqual(
+    unfinishedChangeKind({
+      ...board,
+      refusal: { ...board.refusal, rules: ['A rule. TODO: every refusal.'] },
+    }),
+    ['authoring rule 1 contains a to-do marker'],
+  );
+});
+
+test('no change-kind descriptor or apply source carries a TODO', () => {
+  const root = resolve('packages/customization/src');
+  const sources = ['change-kinds', 'apply'].flatMap((dir) =>
+    readdirSync(resolve(root, dir))
+      .filter((file) => file.endsWith('.ts'))
+      .map((file) => `${dir}/${file}`),
+  );
+  assert.ok(sources.length > 10, 'the change-kind and apply sources are read');
+  assert.deepEqual(
+    sources.filter((file) =>
+      /\bTODO\b/u.test(readFileSync(resolve(root, file), 'utf8')),
+    ),
+    [],
+    'finish the scaffolded kind before it merges',
   );
 });
