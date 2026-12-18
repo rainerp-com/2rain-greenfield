@@ -8,14 +8,14 @@
  * on create, on an edit and on a move with arguments, so the stored Charge is
  * never the one computed from the rate before the block. A calculation that
  * reads a value calculated from a calculation's own result is refused when
- * drafted, and again at approval for a draft recorded without that check. A
+ * drafted (approval's re-check is held by the architecture test). A
  * move without arguments runs no calculation (none can read the state), and
  * a record stored before the block keeps its values until it is next written.
  * Each assertion names the check whose removal reds it
  * (test/evidence/SANDBOXED-LOGIC-2.expected-red.json).
  */
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
@@ -43,7 +43,7 @@ const RENTAL_TYPE = {
   label: 'Rental',
   fields: [
     { label: 'Customer', type: 'text', required: true },
-    { label: 'Days', type: 'number' },
+    { label: 'Days', type: 'decimal', scale: 0 },
     { label: 'Day rate', type: 'money', currency: cad },
     { label: 'Charge', type: 'money', currency: cad },
     { label: 'Notes', type: 'text' },
@@ -262,55 +262,6 @@ test(
           assert.match(
             await refusal(tiered({ fieldId: STATE })),
             /^CUSTOMIZE_TARGET_NOT_FOUND: /u,
-          );
-
-          // A draft recorded without the drafting check (an earlier build):
-          // approval re-checks the candidate it would make live.
-          const recorded = await draft(tiered({ fieldId: f('days') }));
-          assert.equal(recorded.status, 'drafted', JSON.stringify(recorded));
-          const row = (
-            await pool.query<{ payload: Buffer }>(
-              'SELECT payload FROM platform.customization_patches WHERE patch_id = $1',
-              [recorded.patchId],
-            )
-          ).rows[0];
-          assert.ok(row);
-          const payload = JSON.parse(row.payload.toString('utf8')) as {
-            block: { uses: { inputs: Record<string, unknown>[] }[] };
-          };
-          payload.block.uses[0]!.inputs = [
-            { port: 'days', fieldId: f('charge'), decimals: 2 },
-          ];
-          const bytes = Buffer.from(JSON.stringify(payload), 'utf8');
-          const rules = (
-            await pool.query<{ rulename: string }>(
-              "SELECT rulename FROM pg_rules WHERE schemaname = 'platform' AND tablename = 'customization_patches'",
-            )
-          ).rows.map(({ rulename }) => rulename);
-          for (const rule of rules)
-            await pool.query(
-              `ALTER TABLE platform.customization_patches DISABLE RULE "${rule}"`,
-            );
-          await pool.query(
-            'UPDATE platform.customization_patches SET payload = $2, payload_digest = $3 WHERE patch_id = $1',
-            [
-              recorded.patchId,
-              bytes,
-              createHash('sha256').update(bytes).digest('hex'),
-            ],
-          );
-          for (const rule of rules)
-            await pool.query(
-              `ALTER TABLE platform.customization_patches ENABLE RULE "${rule}"`,
-            );
-          await assert.rejects(
-            () => service.approve(recorded.patchId!),
-            (error: { code?: string; message?: string }) =>
-              error.code === 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED' &&
-              /reads “Charge”, which the platform calculates from “Day rate”/u.test(
-                String(error.message),
-              ),
-            'approval did not re-check a calculation use it would make live',
           );
 
           await save(tiered({ fieldId: f('days') }));

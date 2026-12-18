@@ -210,3 +210,85 @@ test('the code that runs a logic block reaches nothing that reads, writes, posts
     'logic block code imports a package beyond the pure engine',
   );
 });
+
+/**
+ * SANDBOXED-LOGIC-2 second review (controls): approval re-checks every
+ * calculation use against the candidate it would make live, and refuses
+ * before the release is admitted or approved. In-process, a single draft's
+ * approval reproduces exactly the candidate the drafting check passed (a
+ * tampered draft fails lineage reproduction first), so the re-check guards
+ * drafts recorded by an earlier build and upgrade replays; its presence and
+ * order are read here from source.
+ */
+test('approval refuses a calculation use the candidate cannot meet before it admits or approves the release', () => {
+  const file = 'packages/postgres-provider/src/customization-service.ts';
+  const source = ts.createSourceFile(
+    file,
+    readFileSync(join(ROOT, file), 'utf8'),
+    ts.ScriptTarget.ES2022,
+    true,
+  );
+  let approve: ts.MethodDeclaration | undefined;
+  const findApprove = (node: ts.Node) => {
+    if (
+      ts.isMethodDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === 'approve' &&
+      node.body
+    )
+      approve = node;
+    ts.forEachChild(node, findApprove);
+  };
+  findApprove(source);
+  assert.ok(approve?.body, 'no approve method');
+  let check: number | undefined;
+  let refusal: number | undefined;
+  let firstAdmission: number | undefined;
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === 'useIssues' &&
+      node.initializer &&
+      ts.isCallExpression(node.initializer) &&
+      node.initializer.expression.getText(source) === 'logicBlockUseIssues' &&
+      node.initializer.arguments.every((argument) =>
+        /\bcandidate\b/u.test(argument.getText(source)),
+      )
+    )
+      check = node.getStart(source);
+    if (
+      ts.isIfStatement(node) &&
+      node.expression.getText(source) === 'useIssues.length' &&
+      ts.isThrowStatement(node.thenStatement) &&
+      ts.isNewExpression(node.thenStatement.expression) &&
+      node.thenStatement.expression.expression.getText(source) ===
+        'CustomizationServiceRefusal' &&
+      node.thenStatement.expression.arguments?.[0]?.getText(source) ===
+        "'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED'"
+    )
+      refusal = node.getStart(source);
+    if (
+      ts.isCallExpression(node) &&
+      [
+        'admit',
+        'approveReleaseWithoutStorageTransition',
+        'approveModuleRelease',
+      ].includes(node.expression.getText(source))
+    )
+      firstAdmission = Math.min(
+        firstAdmission ?? Number.POSITIVE_INFINITY,
+        node.getStart(source),
+      );
+    ts.forEachChild(node, visit);
+  };
+  visit(approve.body);
+  assert.ok(
+    check !== undefined && refusal !== undefined && check < refusal,
+    'approval did not re-check a calculation use it would make live',
+  );
+  assert.ok(
+    firstAdmission !== undefined && refusal < firstAdmission,
+    'approval admits or approves the release before re-checking its calculation uses',
+  );
+});

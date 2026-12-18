@@ -571,16 +571,17 @@
     {
       "name": "logic-block-approval-use-check",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "claim": "Review controls (missing): approval re-checks every calculation use against the candidate it would make live, so a draft recorded without the drafting check (an earlier build) is refused at approval.",
+      "claim": "Review controls (missing): approval re-checks every calculation use against the candidate it would make live, before admitting or approving the release. In-process a single draft's approval reproduces exactly the candidate the drafting check passed, so the re-check guards drafts recorded by an earlier build and upgrade replays; the control removes it and the architecture test that holds its presence and order reds.",
       "original": "      if (useIssues.length)\n        throw new CustomizationServiceRefusal(\n",
       "replacement": "      if (false)\n        throw new CustomizationServiceRefusal(\n",
       "test": {
-        "files": ["test/postgres/logic-block-formula.test.ts"]
+        "files": ["test/architecture/logic-block-authority.test.ts"],
+        "namePattern": "approval refuses a calculation use"
       },
       "kills": [
         {
-          "file": "test/postgres/logic-block-formula.test.ts",
-          "name": "the platform re-derives its formulas after a calculation sets a field they read (create, edit, move with arguments), and refuses a calculation that reads its own result",
+          "file": "test/architecture/logic-block-authority.test.ts",
+          "name": "approval refuses a calculation use the candidate cannot meet before it admits or approves the release",
           "expected": "approval did not re-check a calculation use it would make live"
         }
       ]
