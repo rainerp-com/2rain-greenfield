@@ -16,7 +16,52 @@
         {
           "file": "test/postgres/ledger-home-amounts.test.ts",
           "name": "a USD entry converts at the recorded rate of its date, frozen with its row",
-          "expected": "ledger.homeAmountMismatch"
+          "expected": "homeAmountMismatch"
+        },
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "every line of fixture-rate entries equals the oracle, rounding line included",
+          "expected": "homeAmountMismatch"
+        },
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "conversion rounds half to even, never half up",
+          "expected": "homeAmountMismatch"
+        },
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "the rounding residue goes on one line to the mapped rounding account",
+          "expected": "homeAmountMismatch"
+        },
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "the rounding account joins the ascending account lock",
+          "expected": "homeAmountMismatch"
+        },
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "the conversion is exact at non-zero exponents (test currencies of 0 and 3 decimals)",
+          "expected": "homeAmountMismatch"
+        },
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "a rate correction after posting changes nothing posted",
+          "expected": "homeAmountMismatch"
+        },
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "an open-item void mirrors the original's rate, home amounts and rounding line",
+          "expected": "homeAmountMismatch"
+        },
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "a scheduled reversal mirrors the original's rate, home amounts and rounding line",
+          "expected": "homeAmountMismatch"
+        },
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "the in-transaction projection check covers the home totals",
+          "expected": "homeAmountMismatch"
         }
       ]
     },
