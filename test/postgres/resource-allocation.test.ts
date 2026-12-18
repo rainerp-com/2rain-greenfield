@@ -1,4 +1,4 @@
-// postgres-suite: postgres-84 (estimate 240 s)
+// postgres-suite: postgres-135 (estimate 240 s)
 /**
  * RESOURCE-ALLOCATION-1 (docs/execution/packets/RESOURCE-ALLOCATION-1.md): one
  * allocation block for every owner-built resource. Three unrelated record
