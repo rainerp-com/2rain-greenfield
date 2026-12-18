@@ -1,3 +1,5 @@
+import { pinnedSubterms } from './derived-calculation.js';
+
 /**
  * FAB-GAPS-2: a derived value that divides (percent complete = earned hours /
  * planned hours). A quotient is exact decimal division rounded once, half
@@ -17,11 +19,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 function divides(term: unknown, depth = 0): boolean {
-  if (!isRecord(term) || depth > 8) return false;
+  if (!isRecord(term) || depth > 16) return false;
   if (term.kind === 'arithmetic' && term.operator === 'divide') return true;
-  return ['left', 'right', 'from', 'to', 'amount'].some((key) =>
-    divides(term[key], depth + 1),
-  );
+  return pinnedSubterms(term).some((sub) => divides(sub, depth + 1));
 }
 
 /** The package declares a derived value or derived total that divides. */

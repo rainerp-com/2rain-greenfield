@@ -227,6 +227,7 @@ export const reachabilityProducers = [
     'test/unit/combined-business-compose.test.ts',
     'test/unit/change-kind-descriptors.test.ts',
     'test/unit/new-change-kind.test.ts',
+    'test/unit/universal-calculations.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
