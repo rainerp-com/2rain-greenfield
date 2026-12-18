@@ -87,6 +87,11 @@
       "kills": [
         {
           "file": "test/unit/language-coverage-recursion.test.ts",
+          "name": "a recursive language owes each term kind once per position, and every position is decided",
+          "expected": "shapes\\[\\]\\.\\$operandOf\\(box\\)\\.inner"
+        },
+        {
+          "file": "test/unit/language-coverage-recursion.test.ts",
           "name": "a union whose member holds a sibling member is not recursion: walked as before",
           "expected": "Expected values to be strictly deep-equal"
         }
