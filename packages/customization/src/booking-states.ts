@@ -24,7 +24,12 @@ import type { SingleCustomizationPatch } from './patch.js';
  * `booking_apply_kit` read the precondition from the pinned catalog); the
  * record page hides the Tasks outside those states (T5). A booking made in an
  * allowed state is kept when the record later moves to another state: it can
- * still be cancelled, and its Confirm or Change hours wait for an allowed state.
+ * still be cancelled, and its Confirm or Change hours wait for an allowed state
+ * -- unless the limit carries `release` (RESOURCE-ALLOCATION-1): then no writer
+ * of the record's state (a person's move, stock, posting, settlement,
+ * fulfilment, purchasing) moves it out of those states, and it is not
+ * archived, while a booking in the role is live (record-state-move.ts,
+ * migration 0184).
  */
 const id: z.ZodType<string, string> = CanonicalIdSchema;
 export const MAX_BOOKING_STATES = 20;
@@ -475,7 +480,7 @@ export function bookingStatesChangeSentences(from: unknown, to: unknown) {
     lines.push(
       `${role} can be ${verbs} only while a ${owner} is ${listed}. Cancel is always allowed.`,
       release
-        ? `A ${owner} cannot move to another state while its ${role} booking is held, confirmed or in use: cancel or return it first.`
+        ? `A ${owner} cannot move to another state while its ${role} booking is held, confirmed or in use, whatever moves it (a person, stock, posting, settlement or delivery), and cannot be archived then: cancel or return it first. A ${owner} already outside ${listed} with such a booking keeps it until it is cancelled or returned, and until then can move only back into ${listed}.`
         : `${role} already booked stays booked if the ${owner} moves to another state: it can still be cancelled, and it can be confirmed or moved only while the ${owner} is ${listed}.`,
     );
   }
@@ -493,7 +498,7 @@ export function bookingStatesSentence(t: BookingStatesTarget): string {
   return (
     `${t.roleLabel} can be ${verbs} only while a ${t.ownerLabel} is ${either(names)}. Cancel is always allowed.` +
     (t.releases
-      ? ` The ${t.ownerLabel} cannot leave ${either(names)} while the booking is held, confirmed or in use.`
+      ? ` The ${t.ownerLabel} cannot leave ${either(names)} while the booking is held, confirmed or in use. It cannot be archived then either; one already outside them keeps its booking until it is cancelled or returned.`
       : '')
   );
 }

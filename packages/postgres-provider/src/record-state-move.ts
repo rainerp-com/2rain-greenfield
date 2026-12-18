@@ -15,6 +15,11 @@
  * - a capability move on an edge its operation did not declare, when the
  *   operation declares any move or the record type carries an approval.
  *
+ * - RESOURCE-ALLOCATION-1: a move out of the states a released booking role
+ *   may be held in while that role still holds a live booking (any writer
+ *   kind). Archive is refused for every live booking already
+ *   (`require_record_archivable`, migration 0088).
+ *
  * `assertGatedWrite` is the same rule for a field a change approval gates
  * (X18): while the header is in one of the approval's states, a capability
  * writes the field only as it declared, within its bound.
@@ -25,6 +30,7 @@ import {
   CAPABILITY_WRITE_UNBOUND,
 } from '../../canonical-model/src/capability-moves.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
+import { bookingReleaseGuards } from '../../canonical-model/src/booking.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -143,6 +149,54 @@ export async function assertRecordStateMove(
         writer.operationId,
       );
   }
+  // RESOURCE-ALLOCATION-1: whoever writes the move (a person's move, stock,
+  // posting, settlement, fulfilment, purchasing), a released role keeps no
+  // live booking once its record is outside the role's states.
+  await requireBookingsReleased(client, view, move);
+}
+
+/**
+ * RESOURCE-ALLOCATION-1: refuse a move that puts the record outside the
+ * states a released booking role may be held in while that role still holds
+ * a live booking. Asked in the writer's transaction, under the owner row
+ * lock, READ COMMITTED only (migration 0184 refuses otherwise). Every role
+ * due is named in the refusal's details.
+ */
+async function requireBookingsReleased(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  move: RecordStateMove,
+): Promise<void> {
+  const guards = bookingReleaseGuards(
+    view.projections.operation.payload,
+    move.entityId,
+  ).filter(
+    (guard) =>
+      guard.stateFieldId === move.stateFieldId &&
+      !guard.states.includes(move.toStateId),
+  );
+  if (!guards.length) return;
+  const due = await client.query<{
+    due: { slotId: string; holdOperationId: string }[];
+  }>('SELECT north_star_internal.booking_release_due($1,$2,$3,$4,$5) AS due', [
+    view.release.releaseId,
+    move.entityId,
+    move.recordId,
+    move.stateFieldId,
+    move.toStateId,
+  ]);
+  const roles = due.rows[0]?.due ?? [];
+  if (roles.length)
+    throw new ModuleRuntimeInterpreterError(
+      'MODULE_OPERATION_PRECONDITION_REFUSED',
+      'Cancel or return the booking on this record before it moves to this state.',
+      roles[0]!.slotId,
+      Object.freeze({
+        reason: 'bookingReleaseRequired',
+        slotId: roles[0]!.slotId,
+        slotIds: roles.map((role) => role.slotId).join(','),
+      }),
+    );
 }
 
 /** One gated field a capability is about to write, under the row's lock. */

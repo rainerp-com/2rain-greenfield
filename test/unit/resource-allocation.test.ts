@@ -198,3 +198,49 @@ test('a releasing limit compiles through the sandbox', async () => {
     JSON.stringify(result).slice(0, 1500),
   );
 });
+
+test('the form and the drafter change only the release box on an existing limit (open and limit in one change)', () => {
+  // The screen form passes no history; the opening is drafted from the
+  // current limit's choices, so ticking or clearing the box alone applies.
+  for (const [from, chain, release] of [
+    [limited, [...f.chain, f.limit], true],
+    [released, [...f.chain, releaseLimit!], false],
+  ] as const) {
+    const members = draftBookingStates(bookingStatesTargets(from), {
+      kind: 'limitBookingStates',
+      bookingStates: {
+        action: 'limit',
+        slotId: SLOT,
+        states: ['Contract'],
+        release,
+      },
+    });
+    assert.equal(members.length, 2);
+    assert.equal(members[0]!.choices, null);
+    const after = applied(base, [...chain, ...members]);
+    assert.equal(
+      (op(after, 'hold').booking as Row).releaseOutsideStates,
+      release ? true : undefined,
+    );
+    const t = bookingStatesTargets(after).find((x) => x.slotId === SLOT)!;
+    assert.equal(t.releases, release);
+    assert.deepEqual(t.current, [STATE('contract')]);
+  }
+});
+
+test('the approver is told every writer is covered, archive is refused, and rows already outside keep their booking', () => {
+  const lines = bookingStatesChangeSentences(f.typed, released).join('\n');
+  assert.match(
+    lines,
+    /whatever moves it \(a person, stock, posting, settlement or delivery\), and cannot be archived then/u,
+  );
+  assert.match(
+    lines,
+    /A Visit already outside Contract with such a booking keeps it until it is cancelled or returned, and until then can move only back into Contract\./u,
+  );
+  const t = bookingStatesTargets(released).find((x) => x.slotId === SLOT)!;
+  assert.match(
+    bookingStatesSentence(t),
+    /It cannot be archived then either; one already outside them keeps its booking until it is cancelled or returned\./u,
+  );
+});

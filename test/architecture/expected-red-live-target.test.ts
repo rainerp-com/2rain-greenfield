@@ -808,7 +808,7 @@ export function repositoryClassified(): number {
 }
 
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 1230;
+const CLASSIFIED = 1231;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -817,6 +817,10 @@ const CLASSIFIED = 1230;
  * EXCLUDE, an unnamed UNIQUE).
  */
 const PINNED_UNCLASSIFIED = [
+  // RESOURCE-ALLOCATION-1 (reviewed by hand): the same 0088 exclusion as
+  // booking-class-outage-overlap; no later migration drops or replaces
+  // booking_commitments_resource_key_occupied_interval_excl.
+  'allocation-overlap-capacity-one', // unnamed ADD EXCLUDE (0088 booking_commitments)
   'booking-class-outage-overlap', // unnamed ADD EXCLUDE (0088 booking_commitments)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
