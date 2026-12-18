@@ -1,56 +1,60 @@
 # ROLE-PUBLISH-SIGNED-1 — the signed-in owner composes a staff role as an ordinary reviewed Customize change
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Tier: Critical (permissions). Branch `packet/ROLE-PUBLISH-SIGNED-1` from `claude/batch-239` 357561176. Critical paths: migration **0184** (next free number; unavoidable, see D2). Not touched: release-activation.ts, release-verification-service.ts, trust/**. No permission or grant added or widened. Stops: none.
+Tier: Critical (permissions). Branch `packet/ROLE-PUBLISH-SIGNED-1` from `claude/batch-239` 357561176; fix round on review REVISE 395a9e9. Critical paths: migration **0184** (next free on batch-240; renumber at integration if taken). Not touched: release-activation.ts, release-verification-service.ts, trust/**. No platform permission or grant added or widened. Stops: none.
 
 ## Claims
-1. One generic patch kind `saveStaffRole` {roleKey, label, applicationPermissions} adds a role, or replaces the selection of an existing role made of selected permissions. Same draft, lineage, staff review, passkey approval and activation as every Customize change; AI drafter offers the same kind.
-2. A role may contain only active permissions the definition declares (never `all`, staff management or `northstar.runtime:*`), enforced when the change is applied (both channels) and in the Builder.
-3. An author may only include permissions they hold now: offered choices, preview, draft (twice, incl. under the release lock) and submission each check the author's own live grants (`CUSTOMIZE_ROLE_NOT_DELEGABLE`).
-4. Composing or approving grants nothing: owner and reviewer grant sets are identical before and after activation; nobody holds the role until an owner assigns it.
-5. The composer cannot approve their own role, even with approver eligibility (existing separate-approver rule, now proven for roles).
-6. The reviewer sees each permission by label and exact ID ("Adds the staff role ... Nobody holds it until an owner assigns it."), not "No change a person would see".
-7. Widening a live role is a new reviewed change; publishing it creates a new role version and does not widen anyone who holds the old one.
-8. After assignment the employee can create and read inventory transactions and is refused update; refused everywhere in a second company; after revocation refused at all.
+1. One generic patch kind `saveStaffRole` {roleKey, label, applicationPermissions}: same draft, lineage, staff review, passkey approval and activation as every Customize change, from the Builder or the AI drafter.
+2. A role holds only active declared application permissions (never `all`, staff management or `northstar.runtime:*`), checked when applied (both channels) and in the Builder.
+3. Delegation (D3): the author must hold each permission in every company the role can be assigned in, i.e. through an environment-wide membership; checked at the offer, at draft (once, under the release lock), at submission (both channels) and by the database while the role awaits review/approval.
+4. Composing, approving or activating a role gives its author and approver nothing; nobody holds a new role until an owner assigns it.
+5. The composer cannot approve their own role (existing separate-approver rule), proven with the exact refusal.
+6. Widening is a new reviewed change and widens nobody. Narrowing (ruling) narrows current holders at go-live, one audit row each (`north_star_internal.staff_role_narrowings`); the preview says how many people lose what.
+7. The database admits the no-storage staff review only for `saveStaffRole`; every other patch kind still needs a PREPARED storage generation.
+8. Employee: create and read, refused update, nothing in a second company; after narrowing, refused read; after revocation, refused at all.
 
-## Decisions
-- D1 New patch kind: none existed for roles; `saveStaffRole` is generic (any declared permissions), not industry-specific.
-- D2 Migration 0184: the staff review terms required a prepared storage generation, and a role-only release has no storage transition. 0184 admits a single-patch staff review on the existing no-storage preparation (no plan digest, no generation, within 23 h). Everything else in 0163 unchanged; snapshot regenerated locally, only that function's hunk kept.
-- D3 "Allowed to delegate" = the author holds the permission now through an active membership, role and grant of their own (read under their own context). Narrowest rule the codebase already supports; no new grant concept.
-- D4 Role key = hyphenated name; a name matching an existing selectable role revises it (shown as added/removed). Admin (all + staff management) is never rewritten.
-- D5 The journey joins `staff-published-assignment.test.ts` (shard 107, alone, estimate 430→770 s under the 1100 s single-file ceiling) because a new shard needs a CI workflow edit.
-- D6 `saveStaffRole` gets an eval-case exception (dated, owner this packet), not an AI authoring exception; DRAFTER_EXCEPTIONS unchanged.
+## Review items -> what changed
+- S1 -> fix (i): 0184's no-storage branch now requires `x.terms->0->'change'->>'kind'='saveStaffRole'` (the ruling: limited by the database to the kind that genuinely has no storage); TypeScript gate kept. Controls `staff-review-without-storage-any-kind` (SQL, killed by a rolled-back reshaping of a storage-bearing field's preparation) and `storage-change-prepared-without-storage` (TS; the mutated path fails closed at submission). Snapshot hunk regenerated.
+- C1(a) -> journey saves "Archive clerk", revokes the permission, submits: `CUSTOMIZE_ROLE_NOT_DELEGABLE`, no preparation row. Control `role-submitted-after-author-lost-permission`.
+- C1(b) -> no hook reaches between the two draft checks, so the pre-lock check is deleted; the in-lock check is the single draft-time enforcement (refusal mapped in `draft()` and `draftStaffPreview`). Control `role-draft-delegation-check-removed`.
+- D3 (ruling) -> `undelegablePermission`, the composer's held set and the 0184 re-check count only environment-wide memberships. Journey: an employee holding create in one company, given an author grant, is refused. Control `role-delegable-from-another-company`.
+- D6 (ruling) -> eval-case exception removed; scored case SR01 (`staffRole` expectation, scored in build-eval.ts on the accepted patch). No new AI authoring exception.
+- Narrowing (ruling) -> 0184 trigger `staff_narrow_role_holders` (AFTER INSERT SWAPPED_VERIFIED, SECURITY DEFINER like `card_install_guards`): holders of a wider version move to the version keeping what both allow (exactly the new version for a pure narrowing), audit row each. Builder preview counts losses (`staffRoleHolderLosses`, admin pool, counts only); reviewer text says holders lose what is removed. Journey proves a mixed change (drop read, add update): the holder keeps only create, on a version not in the catalog. A pure widening moves nobody; a trigger bug that moved holders onto a wider version would also abort go-live on the audit's non-empty `removed` check (observed). Controls `role-holders-not-narrowed`, `role-narrowing-gives-added-permission`, `role-activation-grants-author`.
+- AI draft (ruling, L5) -> `prepareStaffReview` admits an own `conversationalAi` `saveStaffRole` through the fresh-confirmation rule plus the delegation check; the Builder reopens the newest saved role; submit confirms. Journey: AI-drafted "Count review" reopened, sent, approved, live.
+- L1 -> journey first publishes field "Count note" (release with module storage), then composes, approves, publishes, assigns, widens and narrows roles on it: `#prepareStorage` with an unchanged plan works; no blocker.
+- L2 -> fixed: 0184 re-checks delegation while a role awaits review or approval (journey; control `role-reviewable-after-author-lost-permission`). Go-live itself is not re-checked; assignment stays ceiling-checked (0118).
+- L3 -> superseded by D3 (company now matters, see above).
+- L4 -> Builder says "This changes the existing role X." before the permission list (journey asserts it).
+- L6 -> stated: `draft()` without an actor (customize-cli, local demo) checks delegation against the service identity; `checkStaffAuthor` is a no-op outside staff; operator/local paths, not a signed-in owner.
+- Announce: no reader-rung claims; Customize authoring is runtime-only, never composable. `expected-red-live-target` CLASSIFIED regenerated (1231 -> current) and run. 0184: `SET search_path` everywhere; one SECURITY DEFINER trigger function, no GRANT. Shard estimate 840 s. Activation is still `f.review.activate` (gap c).
+- Controls -> self-approval now `/separate approver/u`; revoke control expects its own message; missing controls added (delegation x3, no-storage x2, grants-nothing, narrowing x2).
 
 ## Disclosed test-only setup (owned elsewhere)
-First grants in a blank company are OUT OF SCOPE and come from existing fixtures: the owner's Customize author grant (`grantPreview`), the reviewer's decision membership and approver eligibility (`inviteReviewer`), the owner's approver eligibility (needed to grant, as in BUILDER-STAFF-PUBLISHED-GRANT-1). Activation after approval is the existing service call (gap c). The test shifts the identity rate window once before enrollment and once before revocation: three browsers share one address and the 30-per-15-min limit; the limit is unchanged.
+First grants come from fixtures: owner author grant (`grantPreview`), reviewer membership and eligibility (`inviteReviewer`), owner approver eligibility, the employee's author grant (D3 case). Activation is the service call (gap c). The identity rate window is shifted twice (shared address); the limit is unchanged.
 
-## Controls (test/evidence/ROLE-PUBLISH-SIGNED-1.expected-red.json; each run red locally, restored)
-- role-undeclared-permission-accepted -> 2; role-self-approval-accepted -> 5 (0092 check removed);
-  role-access-kept-after-revoke -> 8 (0118 revoke no-op); role-usable-in-another-company -> 8 (company memberships read as global).
+## Controls (test/evidence/ROLE-PUBLISH-SIGNED-1.expected-red.json, 13; run red locally, restored)
+4 original + 9 above. All 13 reproduced red and restored at 521534460 (12 in one run, the 13th alone after a runner timeout).
 
 ## Gates (lane, local)
-- typecheck green; eslint + prettier clean on touched files; `regen-shared --check` current; expected-red validate OK and run 4/4 red.
-- PostgreSQL `staff-published-assignment.test.ts`: 3/3 (two existing tests + the new journey; 168 s for the journey alone). Unit: staff-role-selection 10/10, customization-upgrade 106/106, ai-draft family 180/180, ai-coverage + gates 15/15, learn-guide + surface-runtime-contract green; customization 78/78 (after unshallowing the clone). check-records: no finding for this record.
-- Architecture: hygiene suite-tag and reachability shard/budget checks green; Docker-cleanup and lock-wait tests need real Docker / non-root. NOT verified: full CI, Playwright suites.
+- typecheck green; eslint + prettier clean on touched files; `regen-shared --check` current; expected-red validate OK (3886 entries).
+- PostgreSQL `staff-published-assignment.test.ts`: 3/3 (675 s, journey about 360 s; journey re-run green at the final head). Unit: whole `test/unit` 2452 tests, 23 reds all shallow-clone/unfrozen-tree artefacts, green after unshallowing and committing; `learn-tour` button inventory fixed (pre-existing red from the role buttons). `expected-red-live-target` green.
+- NOT verified: full CI, Playwright suites, live SR01 model run, `check:schema` (local PG reorders one overload; only 0184 hunks kept).
 
 ## Test it yourself
-1. Sign in as the owner, open a record, choose Customize. Under "Staff role", name it "Stock count desk" and tick two permissions (e.g. create and read on inventory transactions). Preview: the page lists exactly those two.
-2. Save draft, then Send for review. Nothing goes live; the role is not offered for assignment yet.
-3. A second person signs in, opens Decisions, finds the customize change, reads "Adds the staff role ... with exactly these permissions" and confirms with their passkey. The owner trying to review it is refused.
-4. After activation, the owner assigns the role on Decisions (Find company staff roles) to an employee with a passkey.
-5. The employee can create and read, not update; nothing in another company. Revoke on Decisions: the employee can do nothing.
-6. Tick a permission you do not hold (or edit the form to an undeclared ID): the preview is refused and nothing is saved.
-
-## Filed
-- Activation after approval is still a service call (gap c); first grants still operator steps (gap a).
+1. Owner: open a record, Customize, publish a field. Under "Staff role" name "Stock count desk", tick create and read on inventory transactions, Preview, Save draft, Send for review.
+2. A second person approves on Decisions with a passkey; the owner trying is refused. After it goes live, assign it on Decisions to an employee.
+3. Employee: create and read work, update does not, nothing in another company.
+4. Re-open the role with create and update ticked (read unticked): the preview says "1 person who holds this role loses" read. After review and go-live the employee can no longer read, and still cannot update.
+5. Ask the assistant for a role; open Customize: it reopens under "Saved staff role" and can be sent for review.
+6. Revoke on Decisions: the employee can do nothing.
 ```record-claim
 {
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "ROLE-PUBLISH-SIGNED-1",
   "base": "357561176e49d9221cf1c4949e28b3ce22f8dc66",
-  "head": "3986bde356b8da9b93a1a4f3d74168cdd30c4e4b",
-  "changedPaths": ["apps/api/src/pilot-composition-root.ts", "apps/web/src/app-server.ts", "apps/web/src/component-registry.ts", "apps/web/src/staff-role-screen.ts", "apps/web/src/surface-runtime.ts", "db/migrations/0184_staff_review_without_storage.sql", "db/schema.snapshot.json", "docs/execution/audits/AI-COVERAGE.md", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/apply.ts", "packages/customization/src/apply/staff-role.ts", "packages/customization/src/index.ts", "packages/customization/src/patch.ts", "packages/customization/src/render.ts", "packages/customization/src/staff-role-selection.ts", "packages/customization/src/upgrade-diagnostics.ts", "packages/customization/src/upgrade-replay.ts", "packages/postgres-provider/src/composed-application-runtime.ts", "packages/postgres-provider/src/customization-service.ts", "packages/postgres-provider/src/staff-role-draft.ts", "test/agent/build-eval-cases.ts", "test/evidence/ROLE-PUBLISH-SIGNED-1.expected-red.json", "test/helpers/staff-planning-session.ts", "test/postgres/staff-published-assignment.test.ts", "test/unit/customization-upgrade.test.ts", "test/unit/staff-role-selection.test.ts"],
-  "symbols": [{"path": "packages/customization/src/apply/staff-role.ts", "name": "saveStaffRole"}, {"path": "packages/customization/src/apply/staff-role.ts", "name": "undeclaredStaffRolePermission"}, {"path": "packages/customization/src/staff-role-selection.ts", "name": "composeStaffRole"}, {"path": "packages/customization/src/staff-role-selection.ts", "name": "staffRoleChoices"}, {"path": "packages/customization/src/render.ts", "name": "staffRoleLines"}, {"path": "packages/postgres-provider/src/staff-role-draft.ts", "name": "staffRoleDraft"}, {"path": "packages/postgres-provider/src/customization-service.ts", "name": "undelegablePermission"}, {"path": "packages/postgres-provider/src/composed-application-runtime.ts", "name": "insertReleasePreparationWithoutStorageTransition"}, {"path": "apps/web/src/app-server.ts", "name": "previewRole"}, {"path": "apps/web/src/component-registry.ts", "name": "renderRoleSlot"}, {"path": "test/helpers/staff-planning-session.ts", "name": "planningSessionFor"}]
+  "head": "5215344602771e4ad21f77af0cf6f20f6c0f805d",
+  "changedPaths": ["apps/api/src/pilot-composition-root.ts", "apps/web/src/app-server.ts", "apps/web/src/component-registry.ts", "apps/web/src/staff-role-screen.ts", "apps/web/src/surface-runtime.ts", "db/migrations/0184_staff_review_without_storage.sql", "db/schema.snapshot.json", "docs/execution/audits/AI-COVERAGE.md", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/apply.ts", "packages/customization/src/apply/staff-role.ts", "packages/customization/src/index.ts", "packages/customization/src/patch.ts", "packages/customization/src/render.ts", "packages/customization/src/staff-role-selection.ts", "packages/customization/src/upgrade-diagnostics.ts", "packages/customization/src/upgrade-replay.ts", "packages/postgres-provider/src/composed-application-runtime.ts", "packages/postgres-provider/src/customization-service.ts", "packages/postgres-provider/src/staff-refund-draft.ts", "packages/postgres-provider/src/staff-role-draft.ts", "test/agent/build-eval-cases.ts", "test/agent/build-eval.ts", "test/architecture/expected-red-live-target.test.ts", "test/evidence/BUILDER-AI-REVIEW-1.expected-red.json", "test/evidence/BUILDER-REFUND-SCREEN-1.expected-red.json", "test/evidence/BUILDER-REFUND-SUBMIT-1.expected-red.json", "test/evidence/BUILDER-REVIEW-1.expected-red.json", "test/evidence/ROLE-PUBLISH-SIGNED-1.expected-red.json", "test/helpers/staff-browser-fixture.ts", "test/helpers/staff-planning-session.ts", "test/postgres/staff-published-assignment.test.ts", "test/unit/customization-upgrade.test.ts", "test/unit/learn-tour.test.ts", "test/unit/staff-role-selection.test.ts"],
+  "symbols": [{"path": "packages/customization/src/apply/staff-role.ts", "name": "saveStaffRole"}, {"path": "packages/customization/src/apply/staff-role.ts", "name": "undeclaredStaffRolePermission"}, {"path": "packages/customization/src/staff-role-selection.ts", "name": "composeStaffRole"}, {"path": "packages/customization/src/staff-role-selection.ts", "name": "staffRoleChoices"}, {"path": "packages/customization/src/render.ts", "name": "staffRoleLines"}, {"path": "packages/postgres-provider/src/staff-role-draft.ts", "name": "staffRoleDraft"}, {"path": "packages/postgres-provider/src/customization-service.ts", "name": "undelegablePermission"}, {"path": "packages/postgres-provider/src/composed-application-runtime.ts", "name": "insertReleasePreparationWithoutStorageTransition"}, {"path": "apps/web/src/app-server.ts", "name": "previewRole"}, {"path": "apps/web/src/component-registry.ts", "name": "renderRoleSlot"}, {"path": "test/helpers/staff-planning-session.ts", "name": "planningSessionFor"}, {"path": "packages/postgres-provider/src/customization-service.ts", "name": "staffRoleHolderLosses"}, {"path": "packages/postgres-provider/src/staff-refund-draft.ts", "name": "submitConfirmedStaffChange"}, {"path": "test/agent/build-eval-cases.ts", "name": "StaffRoleExpectation"}]
 }
 ```
