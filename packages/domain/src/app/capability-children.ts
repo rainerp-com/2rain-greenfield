@@ -72,6 +72,16 @@ const reads: Record<string, readonly ChildRead[]> = {
   // Closing and reopening the books act on the company record alone (CLOSE-1).
   bookkeeping_books_close: [],
   bookkeeping_books_reopen: [],
+  // Bank deposits and reconciliation act on the company record alone; the
+  // ledger reads every line it needs (BANK-RECONCILIATION-1).
+  bookkeeping_bank_deposit: [],
+  bookkeeping_bank_deposit_void: [],
+  bookkeeping_bank_statement: [],
+  bookkeeping_bank_match: [],
+  bookkeeping_bank_line_post: [],
+  bookkeeping_bank_complete: [],
+  bookkeeping_bank_reopen: [],
+  bookkeeping_bank_discard: [],
   // Posting a staged journal reads its lines (DOCUMENT-POSTING slice 1).
   bookkeeping_draft_post: [journalLines],
   bookkeeping_draft_ready: [journalLines],

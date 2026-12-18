@@ -141,7 +141,15 @@
         "ledger_chart_setup",
         "ledger_report_read",
         "ledger_books_close",
-        "ledger_books_reopen"
+        "ledger_books_reopen",
+        "bank_complete",
+        "bank_deposit",
+        "bank_deposit_void",
+        "bank_discard",
+        "bank_line_post",
+        "bank_match",
+        "bank_reopen",
+        "bank_statement"
       ],
       "nameScope": "engines-only",
       "businesses": [

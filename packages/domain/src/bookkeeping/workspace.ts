@@ -1,4 +1,5 @@
 import { bookkeepingCloseActions } from './close.js';
+import { bookkeepingBankActions } from './bank.js';
 
 /** One fact of the company record the page shows, declared by its owner. */
 export interface BookkeepingCompanyColumn {
@@ -109,6 +110,7 @@ export function bookkeepingCompanyWorkspace(
       accountPutAction(id),
       chartSetupAction(id),
       ...bookkeepingCloseActions(id),
+      ...bookkeepingBankActions(id),
     ],
   };
 }

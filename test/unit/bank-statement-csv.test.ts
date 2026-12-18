@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { parseBankStatementCsv } from '../../packages/domain/src/bookkeeping/bank-statement.js';
+import {
+  parseBankStatementCsv,
+  parseBankStatementCsvText,
+} from '../../packages/domain/src/bookkeeping/bank-statement.js';
 
 test('a CSV statement becomes signed minor-unit lines in file order', () => {
   assert.deepEqual(
@@ -36,5 +39,29 @@ test('a CSV statement refuses what it would have to guess', () => {
   refuse(
     'date,amount,description\n' + '2026-03-01,1,x\n'.repeat(2001),
     /at most 2000 lines/u,
+  );
+});
+
+test('the page reads a CSV statement as decimal text; a header-only file is an empty statement', () => {
+  assert.deepEqual(
+    parseBankStatementCsvText(
+      'Date,Amount,Description\n2026-03-06,+35.00,Deposit\n2026-03-21,-0.25,"Fee, March"\n',
+    ),
+    [
+      { date: '2026-03-06', amount: '35.00', description: 'Deposit' },
+      { date: '2026-03-21', amount: '-0.25', description: 'Fee, March' },
+    ],
+  );
+  assert.deepEqual(parseBankStatementCsvText('Date,Amount,Description\n'), []);
+  assert.throws(
+    () =>
+      parseBankStatementCsvText(
+        'Date,Amount,Description\n2026-03-06,1.23456,x\n',
+      ),
+    /bank\.statementCsv: row 2/u,
+  );
+  assert.throws(
+    () => parseBankStatementCsvText('Date,Amount\n'),
+    /bank\.statementCsv: row 1/u,
   );
 });
