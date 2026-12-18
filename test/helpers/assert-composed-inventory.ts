@@ -429,8 +429,47 @@ function assertCompanyBooksComposition(
           ],
         ],
       ],
+      [
+        [
+          id('operation', 'bookkeeping_intercompany_designate'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.counterpartyCode', 'input'],
+            ['arguments.dueFromCode', 'input'],
+            ['arguments.dueToCode', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_intercompany_post'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.counterpartyCode', 'input'],
+            ['arguments.currency', 'input'],
+            ['arguments.amount', 'input'],
+            ['arguments.date', 'input'],
+            ['arguments.fromAccountCode', 'input'],
+            ['arguments.toAccountCode', 'input'],
+            ['arguments.previewDigest', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_intercompany_reverse'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.transactionId', 'input'],
+            ['arguments.date', 'input'],
+          ],
+        ],
+      ],
     ],
-    "the company page's only commands are Books' books start, account put, chart setup, close (period and year) and reopen",
+    "the company page's only commands are Books' books start, account put, chart setup, close (period and year), reopen and the three intercompany Tasks",
   );
   const original = source.slots as Value[];
   const slotId = `${String(source.surfaceId).replace(':surface.', ':slot.')}`;

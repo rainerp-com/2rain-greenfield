@@ -389,7 +389,13 @@ test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those 
   const unreached = guide.document.tasks.filter((candidate) =>
     viaAction.has(candidate.operationId),
   );
-  for (const name of ['bookkeeping_books_close', 'bookkeeping_books_reopen']) {
+  for (const name of [
+    'bookkeeping_books_close',
+    'bookkeeping_books_reopen',
+    'bookkeeping_intercompany_designate',
+    'bookkeeping_intercompany_post',
+    'bookkeeping_intercompany_reverse',
+  ]) {
     assert.ok(
       unreached.some(
         (candidate) =>
@@ -398,5 +404,5 @@ test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those 
       name,
     );
   }
-  assert.deepEqual([unreached.length, guide.document.tasks.length], [54, 176]);
+  assert.deepEqual([unreached.length, guide.document.tasks.length], [57, 179]);
 });
