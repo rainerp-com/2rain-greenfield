@@ -38,6 +38,11 @@
           "file": "test/postgres/ledger-intercompany.test.ts",
           "name": "C2: consolidation eliminates matched balances and shows an unmatched difference",
           "expected": "C2 elimination hid an unmatched intercompany difference"
+        },
+        {
+          "file": "test/postgres/ledger-intercompany.test.ts",
+          "name": "R4 per direction: opposite mismatches between two companies never net to zero",
+          "expected": "R4 offsetting mismatches netted to zero across the pair"
         }
       ]
     },
@@ -72,6 +77,11 @@
           "file": "test/postgres/ledger-intercompany.test.ts",
           "name": "C4: consolidation refuses a company the reader cannot read",
           "expected": "C4 consolidation included a company the reader cannot read"
+        },
+        {
+          "file": "test/postgres/ledger-intercompany.test.ts",
+          "name": "liveness: an archived company, a stale release or a stale policy epoch refuses",
+          "expected": "the consolidated read admitted a release that is not the pinned active one"
         }
       ]
     }

@@ -99,7 +99,7 @@
       "kills": [
         {
           "file": "test/postgres/ledger-intercompany-gateway.test.ts",
-          "name": "preview, then confirm with the preview code: both companies post once, with the audit row as receipt",
+          "name": "a confirmation of anything but the previewed lines refuses and writes nothing",
           "expected": "a step posted with an amount other than the one previewed"
         }
       ]

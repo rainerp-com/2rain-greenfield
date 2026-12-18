@@ -267,6 +267,7 @@ test(
           );
 
           let stepId = '';
+          const stepKey = randomUUID();
           await t.test(
             'preview, then confirm with the preview code: both companies post once, with the audit row as receipt',
             async () => {
@@ -281,32 +282,7 @@ test(
                 ],
               );
               const before = [await entries(a), await entries(b)];
-              // The full role (not the owner) is not granted the permission.
-              assert.notEqual(
-                await task(
-                  'bookkeeping_intercompany_post',
-                  a,
-                  { ...step, previewDigest: shown.previewDigest },
-                  { actor: 'buyer' },
-                ),
-                'succeeded',
-                'the local demo full role posted an intercompany step',
-              );
-              assert.match(
-                await task('bookkeeping_intercompany_post', a, {
-                  ...step,
-                  amount: '123.46',
-                  previewDigest: shown.previewDigest,
-                }),
-                /ledger\.previewChanged/u,
-                'a step posted with an amount other than the one previewed',
-              );
-              assert.deepEqual(
-                [await entries(a), await entries(b)],
-                before,
-                'a refused step wrote an entry',
-              );
-              const key = randomUUID();
+              const key = stepKey;
               assert.equal(
                 await task(
                   'bookkeeping_intercompany_post',
@@ -339,7 +315,12 @@ test(
                 ].sort(),
                 'the entries do not carry the audited invocation as their receipt',
               );
-              stepId = row.invocation;
+              const stored = await pool.query<{ step: string }>(
+                `SELECT transaction_id::text AS step FROM platform.ledger_intercompany_transactions
+                 WHERE (tenant_id, environment_id, request_key) = ($1,$2,$3)`,
+                [tenant, environment, key],
+              );
+              assert.equal(stored.rows[0]?.step, row.invocation);
               // A retry of the same confirmed request posts nothing more.
               await task(
                 'bookkeeping_intercompany_post',
@@ -353,6 +334,28 @@ test(
                 'a retried confirmation posted twice',
               );
               assert.equal((await audited(POST)).length, 1);
+            },
+          );
+
+          await t.test(
+            'a confirmation of anything but the previewed lines refuses and writes nothing',
+            async () => {
+              const shown = await preview(step);
+              const before = [await entries(a), await entries(b)];
+              assert.match(
+                await task('bookkeeping_intercompany_post', a, {
+                  ...step,
+                  amount: '123.46',
+                  previewDigest: shown.previewDigest,
+                }),
+                /ledger\.previewChanged/u,
+                'a step posted with an amount other than the one previewed',
+              );
+              assert.deepEqual(
+                [await entries(a), await entries(b)],
+                before,
+                'a refused step wrote an entry',
+              );
             },
           );
 
@@ -388,22 +391,19 @@ test(
           await t.test(
             'reverse through the confirmed Task on the partner company, once, with its audit row',
             async () => {
+              stepId = (
+                await pool.query<{ step: string }>(
+                  `SELECT transaction_id::text AS step FROM platform.ledger_intercompany_transactions
+                   WHERE (tenant_id, environment_id, request_key) = ($1,$2,$3)`,
+                  [tenant, environment, stepKey],
+                )
+              ).rows[0]!.step;
               assert.match(
                 await task('bookkeeping_intercompany_reverse', b, {
                   transactionId: stepId,
                   date: '2026-02-09',
                 }),
                 /ledger\.reversalBeforeOriginal/u,
-              );
-              assert.notEqual(
-                await task(
-                  'bookkeeping_intercompany_reverse',
-                  b,
-                  { transactionId: stepId, date: '2026-03-01' },
-                  { actor: 'buyer' },
-                ),
-                'succeeded',
-                'the local demo full role reversed an intercompany step',
               );
               const before = [await entries(a), await entries(b)];
               assert.equal(
@@ -454,6 +454,29 @@ test(
                 holders.rows.map((r) => r.role),
                 ['local-demo-manager'],
                 'a role other than the owner holds the intercompany permission',
+              );
+              const shown = await preview(step);
+              // The full role (not the owner) is not granted the permission.
+              const buyerPost = await task(
+                'bookkeeping_intercompany_post',
+                a,
+                { ...step, previewDigest: shown.previewDigest },
+                { actor: 'buyer' },
+              );
+              assert.match(
+                buyerPost,
+                /current policy denied operation/u,
+                'the local demo full role posted an intercompany step',
+              );
+              assert.match(
+                await task(
+                  'bookkeeping_intercompany_reverse',
+                  b,
+                  { transactionId: stepId, date: '2026-03-01' },
+                  { actor: 'buyer' },
+                ),
+                /current policy denied operation/u,
+                'the local demo full role reversed an intercompany step',
               );
             },
           );

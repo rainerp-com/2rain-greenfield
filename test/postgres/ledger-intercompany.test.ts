@@ -545,18 +545,21 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
             );
             // An entry on a designated account outside an intercompany step: the
             // two sides no longer match and the remainder is its own line.
+            // On the lower company, so the line's direction (lo owed, hi
+            // owing) is also the pair's sorted order: the per-direction
+            // claim has its own test below.
             await as(
               owner,
               'SELECT north_star_internal.ledger_write_entry($1,$2,$3,$4,$5,$6,$7,NULL)',
               [
                 RELEASE,
-                a.id,
+                lo.id,
                 'manual',
                 JSON.stringify({ civil: '2026-02-12' }),
                 'CAD',
                 JSON.stringify([
-                  { accountId: a.dueFrom, side: 'D', amount: 700 },
-                  { accountId: a.revenue, side: 'C', amount: 700 },
+                  { accountId: lo.dueFrom, side: 'D', amount: 700 },
+                  { accountId: lo.revenue, side: 'C', amount: 700 },
                 ]),
                 JSON.stringify({
                   operationReceiptId: randomUUID(),
@@ -575,8 +578,8 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
                 Number(r.debit),
                 Number(r.credit),
               ]),
-              // Per direction: company A is owed (its due-from), B owes.
-              [[a.id, b.id, 700, 0]],
+              // Per direction: the lower company is owed (its due-from).
+              [[lo.id, hi.id, 700, 0]],
               'C2 elimination hid an unmatched intercompany difference',
             );
             const [d2, c2] = totals(unmatched);
