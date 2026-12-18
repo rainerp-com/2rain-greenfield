@@ -21,6 +21,10 @@
  *                                          half_up | up | down
  *   shift([Sold], 365, days)               a date moved by a whole number
  *   divide([Cost], [Quantity], 4)          a division kept to given places
+ *   sum([Lines].[Amount])  count([Lines])  lowest(..)  highest(..)
+ *                                          a total of a collection's records;
+ *                                          the formula is then a new derived
+ *                                          total of the record
  *   weekdays([Start], [End])  weekend_days([Start], [End])
  *
  * `previewFormula` evaluates the expression Customize places for a parsed
@@ -47,11 +51,43 @@ export interface FormulaField {
    * by the link's label (`[Customer].[Discount %]`), with `relationId`.
    */
   readonly link?: string | undefined;
+  /**
+   * UNIVERSAL-CALCULATIONS-2 (b): a number of the records a collection holds
+   * (a line table, or the records linking to this one through `relationId`),
+   * named by the collection's label: `sum([Lines].[Amount])`.
+   */
+  readonly collection?: string | undefined;
+  /** UNIVERSAL-CALCULATIONS-2 (b): a total of the record, named `[Label]`. */
+  readonly total?: boolean | undefined;
+}
+
+/**
+ * UNIVERSAL-CALCULATIONS-2 (b): a total a formula computes inline, placed
+ * as a `total` value of the record (`label`) the formula reads by label.
+ */
+export interface FormulaAggregate {
+  readonly label: string;
+  readonly text: string;
+  readonly relationId: string;
+  readonly operator: 'sum' | 'count' | 'min' | 'max';
+  readonly aggregandFieldId?: string | undefined;
 }
 
 export type FormulaParse =
-  | { readonly status: 'parsed'; readonly term: DerivedValueTerm }
+  | {
+      readonly status: 'parsed';
+      readonly term: DerivedValueTerm;
+      /** Totals the formula computes inline; it is then a derived total. */
+      readonly aggregates?: readonly FormulaAggregate[];
+    }
   | { readonly status: 'refused'; readonly message: string };
+
+const AGGREGATE_WORDS = {
+  sum: 'sum',
+  count: 'count',
+  lowest: 'min',
+  highest: 'max',
+} as const;
 
 const ROUNDING_WORDS = {
   half_even: 'halfEven',
@@ -157,7 +193,90 @@ export function parseFormula(
     position += 1;
   };
   const kindOf = (field: FormulaField) =>
-    field.link !== undefined ? 'link' : field.relationId ? 'header' : 'own';
+    field.collection !== undefined
+      ? 'collection'
+      : field.link !== undefined
+        ? 'link'
+        : field.relationId
+          ? 'header'
+          : 'own';
+  const aggregates: FormulaAggregate[] = [];
+  // UNIVERSAL-CALCULATIONS-2 (b): sum / count / lowest / highest over a
+  // collection, read by the label of the total it places.
+  const aggregate = (word: keyof typeof AGGREGATE_WORDS): DerivedValueTerm => {
+    expect('(');
+    const named = peek();
+    if (named?.kind !== 'field')
+      fail(
+        `${word}() reads a [Collection]${word === 'count' ? '' : '.[Field]'}${where(named)}.`,
+      );
+    position += 1;
+    const collectionKey = named!.text.trim().toLowerCase();
+    const members = fields.filter(
+      (field) =>
+        kindOf(field) === 'collection' &&
+        field.collection!.trim().toLowerCase() === collectionKey,
+    );
+    if (!members.length) {
+      const offered = [
+        ...new Set(
+          fields
+            .filter((f) => kindOf(f) === 'collection')
+            .map((f) => `[${f.collection!}]`),
+        ),
+      ].join(', ');
+      return fail(
+        `There is no collection named “${named!.text}”.${offered ? ` You can total ${offered}.` : ''}`,
+      );
+    }
+    const relationIds = new Set(members.map((member) => member.relationId));
+    if (relationIds.size > 1)
+      return fail(
+        `“${named!.text}” names more than one collection: rename one so each name is distinct.`,
+      );
+    const operator = AGGREGATE_WORDS[word];
+    let hit: FormulaField | undefined;
+    if (word !== 'count') {
+      const dot = peek();
+      if (dot?.kind !== 'symbol' || dot.text !== '.')
+        fail(`${word}() reads [${named!.text}].[Field]${where(dot)}.`);
+      position += 1;
+      const inner = peek();
+      if (inner?.kind !== 'field')
+        fail(`${word}() reads [${named!.text}].[Field]${where(inner)}.`);
+      position += 1;
+      const key = inner!.text.trim().toLowerCase();
+      const hits = members.filter(
+        (member) => member.label.trim().toLowerCase() === key,
+      );
+      if (hits.length > 1)
+        return fail(
+          `[${named!.text}].[${inner!.text}] could be more than one field: rename one so each name is distinct.`,
+        );
+      hit = hits[0];
+      if (!hit)
+        return fail(
+          `[${named!.text}] has no number named “${inner!.text}”. You can use ${members.map((m) => `[${m.collection!}].[${m.label}]`).join(', ')}.`,
+        );
+    }
+    expect(')');
+    const collection = members[0]!.collection!;
+    const text = hit
+      ? `${word}([${collection}].[${hit.label}])`
+      : `count([${collection}])`;
+    const label = hit
+      ? `${{ sum: 'Sum', min: 'Lowest', max: 'Highest', count: 'Count' }[operator]} of ${hit.label} (${collection})`
+      : `Count of ${collection}`;
+    if (!aggregates.some((entry) => entry.label === label))
+      aggregates.push({
+        label,
+        text,
+        relationId: members[0]!.relationId!,
+        operator,
+        ...(hit ? { aggregandFieldId: hit.fieldId } : {}),
+      });
+    return { kind: 'value', label };
+  };
   // UNIVERSAL-CALCULATIONS-2 (a): `[Link].[Field]`, a number of the record
   // the link points to.
   const linkedNamed = (linkText: string, label: string): DerivedValueTerm => {
@@ -202,7 +321,9 @@ export function parseFormula(
     const hits = fields.filter(
       (field) =>
         field.label.trim().toLowerCase() === key &&
-        kindOf(field) === (header ? 'header' : 'own'),
+        (header
+          ? kindOf(field) === 'header'
+          : kindOf(field) === 'own' || field.total === true),
     );
     if (hits.length > 1)
       return fail(
@@ -218,6 +339,7 @@ export function parseFormula(
         `${header ? 'The header has no number' : 'There is no field'} named “${label}”.${offered ? ` You can use ${offered}.` : ''}`,
       );
     }
+    if (hit.total) return { kind: 'value', label: hit.label };
     return hit.relationId
       ? { kind: 'path', relationIds: [hit.relationId], fieldId: hit.fieldId }
       : { kind: 'field', fieldId: hit.fieldId };
@@ -429,6 +551,11 @@ export function parseFormula(
           to: terms[1]!,
         };
       }
+      case 'sum':
+      case 'count':
+      case 'lowest':
+      case 'highest':
+        return aggregate(name.text as keyof typeof AGGREGATE_WORDS);
       case 'header': {
         const field = peek();
         if (field?.kind !== 'field')
@@ -438,7 +565,7 @@ export function parseFormula(
       }
       default:
         return fail(
-          `“${name.text}” is not a function. Use min, max, round, if, days, weekdays, weekend_days, duration, shift, divide or header[...].`,
+          `“${name.text}” is not a function. Use min, max, round, if, days, weekdays, weekend_days, duration, shift, divide, sum, count, lowest, highest or header[...].`,
         );
     }
   };
@@ -526,7 +653,9 @@ export function parseFormula(
     const term = expression();
     if (position < tokens.length)
       fail(`Unexpected “${tokens[position]!.text}”${where(tokens[position])}.`);
-    return { status: 'parsed', term };
+    return aggregates.length
+      ? { status: 'parsed', term, aggregates }
+      : { status: 'parsed', term };
   } catch (error) {
     if (error instanceof FormulaError)
       return { status: 'refused', message: error.message };
@@ -550,6 +679,7 @@ const COMPARISON_TEXT = Object.fromEntries(
 export function formulaText(
   term: DerivedValueTerm,
   fields: readonly FormulaField[],
+  aggregates: readonly FormulaAggregate[] = [],
 ): string {
   const label = (fieldId: string) =>
     fields.find((field) => field.fieldId === fieldId)?.label ?? fieldId;
@@ -572,7 +702,10 @@ export function formulaText(
           : `header[${label(term.fieldId)}]`;
       }
       case 'value':
-        return `[${term.label}]`;
+        return (
+          aggregates.find((entry) => entry.label === term.label)?.text ??
+          `[${term.label}]`
+        );
       case 'decimalLiteral':
         return term.value;
       case 'least':
@@ -610,6 +743,9 @@ export function formulaText(
   return print(term);
 }
 
+/** UNIVERSAL-CALCULATIONS-2 (b): the sample key of a total, by its label. */
+export const formulaSampleId = (label: string): string => `total:${label}`;
+
 export type FormulaPreview =
   | { readonly status: 'value'; readonly value: string }
   | { readonly status: 'empty' }
@@ -627,7 +763,8 @@ export function previewFormula(
   try {
     const outcome = evaluateDerivedField(
       {
-        expression: placeDerivedTerm(term, target.scale)
+        // UNIVERSAL-CALCULATIONS-2 (b): a total is sampled by its label.
+        expression: placeDerivedTerm(term, target.scale, formulaSampleId)
           .expression as unknown as DerivedTerm,
         precision: target.precision,
         scale: target.scale,

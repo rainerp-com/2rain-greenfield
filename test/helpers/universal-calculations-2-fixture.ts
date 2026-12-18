@@ -114,6 +114,65 @@ export function linkFormulaMember([entity, target, text]: Formula) {
   };
 }
 
+/**
+ * UNIVERSAL-CALCULATIONS-2 (b): a formula over a total of the lines, drafted
+ * as the editor drafts it: one total per inline aggregate, then the derived
+ * total that reads them by label.
+ */
+export function totalFormulaMembers(
+  entity: string,
+  label: string,
+  scale: number,
+  text: string,
+  picker: readonly customization.FormulaField[],
+) {
+  const parsed = customization.parseFormula(text, picker);
+  assert.equal(parsed.status, 'parsed', `${label}: ${JSON.stringify(parsed)}`);
+  const { term, aggregates = [] } = parsed as {
+    term: unknown;
+    aggregates?: readonly customization.FormulaAggregate[];
+  };
+  return [
+    ...aggregates.map((entry) => ({
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity,
+      value: {
+        kind: 'total',
+        label: entry.label,
+        relationId: entry.relationId,
+        operator: entry.operator,
+        ...(entry.aggregandFieldId
+          ? { aggregandFieldId: entry.aggregandFieldId }
+          : {}),
+      },
+    })),
+    {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity,
+      value: { kind: 'derivedTotal', label, scale, expression: term },
+    },
+  ];
+}
+
+/** The contract's line collection, as the editor lists it. */
+export const CONTRACT_COLLECTION: readonly customization.FormulaField[] = [
+  {
+    label: 'Rental net',
+    fieldId: l('rental_net'),
+    relationId: PARENT,
+    collection: 'Lines',
+  },
+];
+export const NET_OF_COMMISSION = totalFormulaMembers.bind(
+  null,
+  CONTRACT,
+  'Net of commission',
+  2,
+  'round(sum([Lines].[Rental net]) * (1 - [Commission rate]), 2, half_even)',
+);
+
 let cached: Authored | undefined;
 /** The packet-1 base with the Client type and the contract's Client link. */
 export function linkedPatched(): Authored {
@@ -140,6 +199,7 @@ export function linkedAuthored(): Authored {
         formula[1] === 'Discount share' ? LINKED_SHARE : formula,
       ),
     ),
+    ...NET_OF_COMMISSION([...HEADER_PICKER_2, ...CONTRACT_COLLECTION]),
   ]);
   assert.ok(result.status === 'applied', JSON.stringify(result));
   return result.authored as Authored;

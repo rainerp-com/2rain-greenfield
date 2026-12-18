@@ -58,6 +58,17 @@ export interface LiteralValidationTarget {
     readonly label: string;
   }[];
   /**
+   * UNIVERSAL-CALCULATIONS-2 (b): the numbers of the records a collection of
+   * this record holds (its line tables, the records linking to it), totalled
+   * in a formula; `collection` is the collection's label.
+   */
+  readonly collections?: readonly {
+    readonly relationId: string;
+    readonly collection: string;
+    readonly fieldId: string;
+    readonly label: string;
+  }[];
+  /**
    * FAB-GAPS-2: what a division can read: the record's numbers, amounts
    * (also money whose currency is a stored field) and totals, including
    * derived totals, each typed the way the binder types an operand.

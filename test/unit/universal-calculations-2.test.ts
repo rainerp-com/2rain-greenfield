@@ -30,16 +30,25 @@ import {
   parseFormula,
   renderReleaseDiff,
   type DerivedValueTerm,
+  type FormulaAggregate,
 } from '../../packages/customization/src/index.js';
-import { formulaFields } from '../../apps/web/src/customize-formula.js';
+import {
+  formulaFields,
+  formulaSubmission,
+  NEW_VALUE,
+} from '../../apps/web/src/customize-formula.js';
 import type { Authored } from '../helpers/line-totals-fixture.js';
 import {
   CURRENCY_CREATE_ONLY,
+  FORMULAS,
   HEADER_LIFECYCLE,
+  l,
+  PARENT,
 } from '../helpers/universal-calculations-fixture.js';
 import {
   applyLinked,
   c,
+  CLIENT,
   CLIENT_LINK,
   CONTRACT,
   h,
@@ -185,5 +194,130 @@ test('(a) Customize offers the linked numbers to the editor and the AI drafter, 
   assert.match(
     text,
     /the “Discount percent” of the linked Client \(read when this record is saved\)/u,
+  );
+});
+
+// ------------------------------------------- (b) totals inside a formula
+
+const contractTarget = () =>
+  customizationTargets(
+    normalizeApplicationPackage(linkedPatched()) as never,
+  ).validationTargets!.find((target) => target.entityId === CONTRACT)!;
+const clientTarget = () =>
+  customizationTargets(
+    normalizeApplicationPackage(linkedPatched()) as never,
+  ).validationTargets!.find((target) => target.entityId === CLIENT)!;
+
+/** Draft a formula through the editor's own submission, then apply it. */
+const draftFormula = (
+  target: ReturnType<typeof contractTarget>,
+  fields: Record<string, string>,
+) => {
+  const result = formulaSubmission(target, { step: 'draft', ...fields });
+  assert.equal(result.status, 'draft', JSON.stringify(result).slice(0, 600));
+  return (result as { member: unknown }).member;
+};
+
+test('(b) the editor totals a collection inside a formula: one changeSet of a total and a derived total, sampled by the total', () => {
+  const target = contractTarget();
+  assert.ok(
+    target.collections?.some(
+      (entry) => entry.collection === 'Lines' && entry.label === 'Rental net',
+    ),
+  );
+  const formula =
+    'round(sum([Lines].[Rental net]) * (1 - [Commission rate]), 2, half_even)';
+  const check = formulaSubmission(target, {
+    step: 'check',
+    fieldId: NEW_VALUE,
+    newLabel: 'Net of commission',
+    newScale: '2',
+    formula,
+    'sample:total:Sum of Rental net (Lines)': '300.05',
+    [`sample:${h('commission_rate')}`]: '0.1',
+  });
+  assert.equal(check.status, 'form');
+  // 300.05 x 0.9 = 270.045 -> half even 270.04
+  assert.match(
+    (check as { html: string }).html,
+    /data-formula-sample="270\.04"/u,
+  );
+  const member = draftFormula(target, {
+    fieldId: NEW_VALUE,
+    newLabel: 'Net of commission',
+    newScale: '2',
+    formula,
+  }) as { kind: string; patches: { value: Json }[] };
+  assert.equal(member.kind, 'changeSet');
+  assert.deepEqual(member.patches[0]!.value, {
+    kind: 'total',
+    label: 'Sum of Rental net (Lines)',
+    relationId: PARENT,
+    operator: 'sum',
+    aggregandFieldId: l('rental_net'),
+  });
+  assert.equal(member.patches[1]!.value.kind, 'derivedTotal');
+  const applied = applyLinked([
+    HEADER_LIFECYCLE,
+    CURRENCY_CREATE_ONLY,
+    ...FORMULAS.map(linkFormulaMember),
+    member,
+  ]);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  const result = bind((applied as { authored: Authored }).authored);
+  assert.equal(result.status, 'bound', JSON.stringify(result));
+  // A stored field cannot hold a formula over totals: the owner is told why.
+  const stored = formulaSubmission(target, {
+    step: 'draft',
+    fieldId: h('hours'),
+    formula: 'sum([Lines].[Rental net])',
+  });
+  assert.match(
+    (stored as { html: string }).html,
+    /A formula over totals is a new value of the record/u,
+  );
+});
+
+test('(b) a total over the records linking to this one: count and sum on the client', () => {
+  const target = clientTarget();
+  const member = draftFormula(target, {
+    fieldId: NEW_VALUE,
+    newLabel: 'Hours per contract',
+    newScale: '2',
+    formula:
+      'if(count([Rental contract]) > 0, divide(sum([Rental contract].[Regular hours]), count([Rental contract]), 2), 0)',
+  }) as { kind: string; patches: { value: Json }[] };
+  assert.deepEqual(
+    member.patches.map(
+      ({ value }) => `${String(value.kind)}:${String(value.label)}`,
+    ),
+    [
+      'total:Count of Rental contract',
+      'total:Sum of Regular hours (Rental contract)',
+      'derivedTotal:Hours per contract',
+    ],
+  );
+  const applied = applyLinked([
+    HEADER_LIFECYCLE,
+    CURRENCY_CREATE_ONLY,
+    ...FORMULAS.map(linkFormulaMember),
+    member,
+  ]);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  const result = bind((applied as { authored: Authored }).authored);
+  assert.equal(result.status, 'bound', JSON.stringify(result));
+  const text = formulaText(
+    (member.patches[2]!.value as { expression: DerivedValueTerm }).expression,
+    [],
+    (
+      parseFormula(
+        'if(count([Rental contract]) > 0, divide(sum([Rental contract].[Regular hours]), count([Rental contract]), 2), 0)',
+        formulaFields(target).picker,
+      ) as unknown as { aggregates: FormulaAggregate[] }
+    ).aggregates,
+  );
+  assert.equal(
+    text,
+    'if(count([Rental contract]) > 0, divide(sum([Rental contract].[Regular hours]), count([Rental contract]), 2), 0)',
   );
 });

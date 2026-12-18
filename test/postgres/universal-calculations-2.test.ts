@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import * as customization from '../../packages/customization/src/index.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { startRuntime } from '../helpers/customization-fixture.js';
 import { NS, rentalApplication } from '../helpers/line-totals-fixture.js';
@@ -140,6 +141,69 @@ test(
               );
               assert.equal(values[l('discount_share')], '0.1');
               assert.equal(values[l('rental_net')], '153.94');
+            },
+          );
+
+          await t.test(
+            '(b) a formula over the total of the lines is computed on read, exact and half even',
+            async () => {
+              const head = await contract(
+                { [h('revenue')]: '10', [h('commission_rate')]: '0.1' },
+                acme,
+              );
+              assert.equal(head.outcome, 'succeeded', JSON.stringify(head));
+              const id = head.readBack!.recordId;
+              for (const number of ['1', '2']) {
+                const line = await world.invoke(
+                  'custom_rental_contract_lines_create',
+                  {
+                    recordId: randomUUID(),
+                    legalEntityId: COMPANY,
+                    values: {
+                      [l('line_number')]: number,
+                      [l('item')]: 'Lift',
+                      [l('start')]: '2026-12-18',
+                      [l('end')]: '2026-12-21',
+                      [l('minimum_days')]: '5',
+                      [l('weekday_rate')]: '40.35',
+                      [l('weekend_rate')]: '25',
+                    },
+                    relations: { [PARENT]: id },
+                  },
+                );
+                assert.equal(line.outcome, 'succeeded', JSON.stringify(line));
+              }
+              // A derived total is computed when read: the record's get.
+              const values = await world.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                async (view) => {
+                  const result = await world.runtime.queryGateway.invoke(view, {
+                    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                    queryId: `${NS}:query.custom_rental_contract_get`,
+                    arguments: {
+                      recordId: id,
+                      [`${NS}:parameter.custom_rental_contract_get_legal_entity_scope`]:
+                        COMPANY,
+                    },
+                  });
+                  assert.equal(
+                    result.records.length,
+                    1,
+                    JSON.stringify(result),
+                  );
+                  return Object.fromEntries(
+                    Object.entries(result.records[0]!.values).map(
+                      ([key, value]) => [key, canonical(value)],
+                    ),
+                  );
+                },
+              );
+              // 2 x 153.94 = 307.88; x 0.9 = 277.092 -> 277.09
+              assert.equal(
+                values[h('net_of_commission')],
+                '277.09',
+                'the formula over the lines total is not the exact amount',
+              );
             },
           );
 
