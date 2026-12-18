@@ -378,9 +378,7 @@ import {
   type LinkedStepRun,
 } from './linked-step-runner.js';
 import { isReviewedLinkedMove } from '../../canonical-model/src/linked-step.js';
-import type {
-  LinkedMoveTarget,
-} from '../../runtime/src/semantic-operation-gateway.js';
+import type { LinkedMoveTarget } from '../../runtime/src/semantic-operation-gateway.js';
 
 const artifactMediaType = 'application/vnd.northstar.canonical+json';
 const identifierPattern = /^[a-z][a-z0-9_]{0,62}$/;

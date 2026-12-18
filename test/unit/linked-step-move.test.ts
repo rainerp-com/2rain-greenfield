@@ -29,6 +29,10 @@ import {
   serializeRelease,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import {
+  draftLinkedStep,
+  linkedStepTargets,
+} from '../../packages/customization/src/linked-step.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   LinkedStepRefusalError,
@@ -102,6 +106,52 @@ test('addLinkedStep naming a move writes a move step (operationKind, .move id) a
     .join('\n');
   assert.match(text, /"operationKind":"move"/u);
   assert.match(text, /"kind":"linkedStepWitness"/u);
+});
+
+test('LINKED-MOVE-REDO-1: the Customize form and the assistant list the move and draft the same member', () => {
+  const base = linkedStepBase();
+  const { before, step } = linkedMoveChain(base);
+  const ready = applyCustomizationPatches(base, before);
+  assert.equal(ready.status, 'applied', JSON.stringify(ready).slice(0, 400));
+  const targets = linkedStepTargets(ready.authored);
+  const delivery = targets.find((t) => t.entityId === deliveryId);
+  assert.ok(delivery, JSON.stringify(targets));
+  const offered = delivery.steps.filter((s) => s.link === deliveryVisit);
+  // Both Visit moves a person confirms are listed, beside any booking step.
+  assert.ok(offered.some((s) => s.operation === sendOutOp));
+  assert.ok(offered.some((s) => s.operation === returnOrderOp));
+  // The screen form and the drafter turn the listed choice into the same
+  // member the patch names, and it applies to the same definition.
+  const member = draftLinkedStep(targets, {
+    kind: 'addLinkedStep',
+    entity: deliveryId,
+    action: 'Complete',
+    link: deliveryVisit,
+    operation: sendOutOp,
+  });
+  assert.deepEqual(member, step);
+  const applied = applyCustomizationPatches(base, [
+    ...before,
+    member as CustomizationPatch,
+  ]);
+  assert.equal(applied.status, 'applied');
+  assert.equal(compiledLinkedSteps(applied.authored as never).problem, null);
+  // A Visit move that needs an approval is not offered (M2).
+  const approved = applyCustomizationPatches(base, [
+    ...before,
+    {
+      kind: 'requireApproval',
+      entity: visitId,
+      action: 'Send out',
+    } as CustomizationPatch,
+  ]);
+  assert.equal(approved.status, 'applied');
+  assert.ok(
+    !linkedStepTargets(approved.authored)
+      .flatMap((t) => t.steps)
+      .some((s) => s.operation === sendOutOp),
+    'a move that needs an approval was offered as a step',
+  );
 });
 
 test('the reviewed token carries ids, a revision and an outcome only; kinds do not mix', () => {

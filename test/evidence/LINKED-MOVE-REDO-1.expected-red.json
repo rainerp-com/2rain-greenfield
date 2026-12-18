@@ -9,9 +9,7 @@
       "original": "  if (decision === 'deny') throw refuse('permission');\n",
       "replacement": "  if (decision === 'deny')\n    return { stepId: step.stepId, targetRecordId: a.target, outcome: 'moved', command: null };\n",
       "test": {
-        "files": [
-          "test/postgres/linked-step-move.test.ts"
-        ],
+        "files": ["test/postgres/linked-step-move.test.ts"],
         "namePattern": "^(?:M\\-T7:\\ Send\\ out\\ permission\\ is\\ required\\ \\-\\-\\ revoked\\ after\\ the\\ review,\\ the\\ confirm\\ is\\ refused;\\ the\\ review\\ says\\ so\\ up\\ front)$"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "    if (permission.decision !== 'ALLOW') return 'deny';\n",
       "replacement": "    if (permission.decision !== 'ALLOW' && Date.now() < 0) return 'deny';\n",
       "test": {
-        "files": [
-          "test/postgres/linked-step-move.test.ts"
-        ],
+        "files": ["test/postgres/linked-step-move.test.ts"],
         "namePattern": "^(?:M\\-T7:\\ Send\\ out\\ permission\\ is\\ required\\ \\-\\-\\ revoked\\ after\\ the\\ review,\\ the\\ confirm\\ is\\ refused;\\ the\\ review\\ says\\ so\\ up\\ front)$"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "      if (existing) {\n",
       "replacement": "      if (existing && Date.now() < 0) {\n",
       "test": {
-        "files": [
-          "test/postgres/linked-step-move.test.ts"
-        ],
+        "files": ["test/postgres/linked-step-move.test.ts"],
         "namePattern": "^(?:M\\-T9:\\ a\\ replay\\ with\\ the\\ same\\ key\\ returns\\ the\\ receipt;\\ the\\ visit\\ moves\\ once)$"
       },
       "kills": [
