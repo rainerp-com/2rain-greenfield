@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+import type ts from 'typescript';
+
 import {
   deriveLanguageCoverageLedger,
   languageCoverageRootTypes,
@@ -12,7 +14,10 @@ import {
 } from '../helpers/language-conformance-ledger.js';
 import { readReviewedCoverageDecisions } from '../helpers/language-coverage-decisions.js';
 import { languageCoverageObligationKinds } from '../helpers/language-coverage-regenerate.js';
-import { referenceClosedAxes } from '../helpers/language-coverage-reference-walk.js';
+import {
+  referenceClosedAxes,
+  someMemberReachesItself,
+} from '../helpers/language-coverage-reference-walk.js';
 import {
   stableStringify,
   walkClosedAxes,
@@ -63,19 +68,35 @@ function outsideRecursion(root: string) {
   const { checker, roots } = languageCoverageRootTypes(resolve(root));
   return SPECIFICATIONS.map((specification) => {
     const walked = walkClosedAxes(checker, roots[specification], specification);
-    const recursive = underAny([
+    const targets = [
       ...new Set(walked.recursion.map((position) => position.targetAxis)),
-    ]);
+    ];
+    const recursive = underAny(targets);
+    // The types the reference walk finds where it is pruned, by axis.
+    const prunedTypes = new Map<string, ts.Type[]>();
+    const reference = referenceClosedAxes(
+      checker,
+      roots[specification],
+      specification,
+      recursive,
+      (axis, type) => {
+        prunedTypes.set(axis, [...(prunedTypes.get(axis) ?? []), type]);
+      },
+    ).filter((axis) => !recursive(axis.axis));
     return {
-      reference: obligationIds(
-        specification,
-        referenceClosedAxes(
-          checker,
-          roots[specification],
-          specification,
-          recursive,
-        ).filter((axis) => !recursive(axis.axis)),
+      // Each region pruned from the comparison (an outermost recursive
+      // definition) must be a real cycle by a test that shares nothing with
+      // the new walk's re-entry rule.
+      falselyRecursive: targets.filter(
+        (target) =>
+          !targets.some(
+            (outer) => outer !== target && underAny([outer])(target),
+          ) &&
+          !(prunedTypes.get(target) ?? []).some((type) =>
+            someMemberReachesItself(checker, type),
+          ),
       ),
+      reference: obligationIds(specification, reference),
       specification,
       walked: obligationIds(
         specification,
@@ -93,8 +114,18 @@ test('outside every recursive definition the walk derives exactly the reference 
   // where the reference walk still finishes unpruned: 3,651 authored and 269
   // lowered obligations, identical sets (see the packet record). Here the
   // same comparison runs on the current language every time.
-  for (const { reference, specification, walked } of outsideRecursion('.')) {
+  for (const {
+    falselyRecursive,
+    reference,
+    specification,
+    walked,
+  } of outsideRecursion('.')) {
     assert.ok(walked.length > 0, `${specification}: nothing outside recursion`);
+    assert.deepEqual(
+      falselyRecursive,
+      [],
+      `${specification}: credited as recursive without a cycle`,
+    );
     assert.equal(
       digest(walked),
       digest(reference),
@@ -148,9 +179,13 @@ test('a recursive language owes each term kind once per position, and every posi
 });
 
 test('a union whose member holds a sibling member is not recursion: walked as before', () => {
-  for (const { reference, specification, walked } of outsideRecursion(
-    FIXTURE_ROOT,
-  )) {
+  for (const {
+    falselyRecursive,
+    reference,
+    specification,
+    walked,
+  } of outsideRecursion(FIXTURE_ROOT)) {
+    assert.deepEqual(falselyRecursive, [], specification);
     assert.deepEqual(walked, reference, specification);
   }
   const ledger = fixtureLedger();

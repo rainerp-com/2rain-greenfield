@@ -77,7 +77,7 @@
     },
     {
       "name": "sibling-member-not-recursion",
-      "claim": "A union member whose slot holds a sibling member of the same union is walked as before, not credited as recursion, so a non-recursive member's obligations never shrink.",
+      "claim": "A union member whose slot holds a sibling member of the same union is walked as before, not credited as recursion, so a non-recursive member's obligations never shrink; a region credited as recursive without a real cycle is refused by an independent reachability test.",
       "file": "test/helpers/language-coverage-walk.ts",
       "original": "      if ([...ancestor.members].every((entry) => slotMembers.has(entry))) {\n",
       "replacement": "      if ([...ancestor.members].some((entry) => slotMembers.has(entry))) {\n",
@@ -87,13 +87,23 @@
       "kills": [
         {
           "file": "test/unit/language-coverage-recursion.test.ts",
+          "name": "outside every recursive definition the walk derives exactly the reference walk",
+          "expected": "credited as recursive without a cycle"
+        },
+        {
+          "file": "test/unit/language-coverage-recursion.test.ts",
           "name": "a recursive language owes each term kind once per position, and every position is decided",
           "expected": "shapes\\[\\]\\.\\$operandOf\\(box\\)\\.inner"
         },
         {
           "file": "test/unit/language-coverage-recursion.test.ts",
           "name": "a union whose member holds a sibling member is not recursion: walked as before",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "authoredLanguage"
+        },
+        {
+          "file": "test/unit/language-coverage-recursion.test.ts",
+          "name": "every obligation kind the language derives is named by a reviewed decision",
+          "expected": "obligation kinds no decision names"
         }
       ]
     }
