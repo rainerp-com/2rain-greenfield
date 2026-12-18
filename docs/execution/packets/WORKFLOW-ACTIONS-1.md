@@ -35,6 +35,7 @@ Base `3071170a5` (claude/batch-240) · Critical paths touched: none · no migrat
 - typecheck (NODE_OPTIONS=--max-old-space-size=5120): 0 errors. eslint and prettier on the 4 touched source and test files: clean.
 - `test/unit/automation-rules.test.ts`: 11/11 pass. expected-red: 4/4 reproduced and restored (6 kills); `expected-red.mjs validate`: OK (3882 entries, 336 manifests).
 - `node scripts/regen-shared.mjs --check`: current. `repository-hygiene` + `expected-red-live-target`: 25/26; the one red (`matrix lock and legacy-process waits fail busy at their bounded deadline`) also fails on the base commit in this sandbox.
+- Architecture: canonical-contracts-purity 5/5, compiler-hermeticity 2/2, customization-sandbox-boundary 1/1, record-state-writers 10/10, record-creation-writers 2/2. In dependency-boundaries, the repository boundary check (test 1) and tests 2-10 pass. Tests 11-12, the Docker leak harness, fail with no Docker in this sandbox.
 - No PostgreSQL test added or touched. Full CI not run (rides the orchestrator batch).
 
 ## Test it yourself
