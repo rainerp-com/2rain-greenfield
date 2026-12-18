@@ -1,9 +1,9 @@
 # OWNER-SEAT-1 — The install step seats the owner; the owner names a reviewer by passkey
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Tier: Critical (identity and grants: `db/migrations/0184_staff_owner_seat.sql`, RLS/grant SQL). Stops taken: none.
+CI tier: pending full
 Merge only after the owner approves the ruling: the ADR-0081 amendment (2026-12-18) is drafted as "proposed, owner approval pending".
-Branch `packet/OWNER-SEAT-1` from `origin/claude/batch-239` at `357561176`. Migration 0184 is provisional (next free number; renumbered at merge).
+Branch `packet/OWNER-SEAT-1` from `origin/claude/batch-239` at `357561176`. Migration 0184 is provisional (next free number; renumbered at merge). Tier: Critical (identity and grants: `db/migrations/0184_staff_owner_seat.sql`, RLS/grant SQL). Stops taken: none.
 
 ## Claims
 
