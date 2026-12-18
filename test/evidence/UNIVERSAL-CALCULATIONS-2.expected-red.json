@@ -85,6 +85,11 @@
           "file": "test/postgres/universal-calculations-2-posted.test.ts",
           "name": "a line write racing an issue waits for it under the header lock, then is refused",
           "expected": "a line write read the document as draft while its issue committed"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "once issued, a new line created under it is refused by the platform; nothing is added",
+          "expected": "a line was created, with its stored amount computed, under an issued document"
         }
       ]
     },
