@@ -60,6 +60,7 @@ const suiteDefinitions = [
       'test/unit/cca-pool.test.ts',
       'test/unit/clearing-relief.test.ts',
       'test/unit/close-fixture-app.test.ts',
+      'test/unit/combined-business-compose.test.ts',
       'test/unit/commercial-amounts.test.ts',
       'test/unit/connector-secrets.test.ts',
       'test/unit/connector-transport.test.ts',
