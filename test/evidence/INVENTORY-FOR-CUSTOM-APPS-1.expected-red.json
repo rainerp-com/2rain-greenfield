@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "INVENTORY-FOR-CUSTOM-APPS-1",
+  "entries": [
+    {
+      "name": "entered-quantity-posts-unconverted",
+      "file": "packages/postgres-provider/src/quantity-mutation.ts",
+      "claim": "A receipt line entered in cases stores the stock quantity in each, which is the column the stock posting reads.",
+      "original": "    patch[b.fieldId] = result.base;\n",
+      "replacement": "    patch[b.fieldId] = input;\n",
+      "test": {
+        "files": ["test/postgres/entered-units-receipt.test.ts"],
+        "namePattern": "a receipt line entered in cases stores each"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/entered-units-receipt.test.ts",
+          "name": "a receipt line entered in cases stores each, the item unit and the cost per each",
+          "expected": "the stock posting would read the entered figures"
+        }
+      ]
+    },
+    {
+      "name": "case-price-posts-as-stock-cost",
+      "file": "packages/postgres-provider/src/exact-unit-quantity.ts",
+      "claim": "The cost per stock unit divides the price per entered unit by the conversion: a case of 24 at 24 is 1 each.",
+      "original": "    10n ** BigInt(price.scale) * BigInt(numerator),",
+      "replacement": "    10n ** BigInt(price.scale) * BigInt(denominator),",
+      "test": {
+        "files": ["test/unit/entered-units.test.ts"],
+        "namePattern": "a price per entered unit converts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/entered-units.test.ts",
+          "name": "a price per entered unit converts to the cost of one stock unit exactly",
+          "expected": "baseCost"
+        }
+      ]
+    },
+    {
+      "name": "rounded-stock-cost-loses-value",
+      "file": "packages/postgres-provider/src/exact-unit-quantity.ts",
+      "claim": "A rounded cost per stock unit is kept only while stock quantity times that cost still equals the entered line value.",
+      "original": "  if (kept !== owed) return { refusal: 'UNIT_COST_NOT_EXACT' };",
+      "replacement": "  if (false) return { refusal: 'UNIT_COST_NOT_EXACT' };",
+      "test": {
+        "files": ["test/unit/entered-units.test.ts"],
+        "namePattern": "a price per entered unit converts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/entered-units.test.ts",
+          "name": "a price per entered unit converts to the cost of one stock unit exactly",
+          "expected": "UNIT_COST_NOT_EXACT"
+        }
+      ]
+    },
+    {
+      "name": "older-runtime-admits-price-basis",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "claim": "A release whose receipt converts a price basis is refused by any runtime below the reader rung that performs the conversion.",
+      "original": "    declared.push(QUANTITY_PRICE_OPERATION_READER);",
+      "replacement": "    void QUANTITY_PRICE_OPERATION_READER;",
+      "test": {
+        "files": ["test/unit/entered-units.test.ts"],
+        "namePattern": "Customize declares an entered unit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/entered-units.test.ts",
+          "name": "Customize declares an entered unit on a priced receipt that the existing checks accept",
+          "expected": "an older runtime would post the entered price as the stock cost"
+        }
+      ]
+    }
+  ]
+}
