@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 Branch `packet/CUSTOM-RESERVATION-SOURCE-1` from `claude/batch-240` at `3071170a5`. Critical paths touched: none of the §4 pathspecs (`inventory-posting-service.ts`, the materializer, migrations and the name baseline are unchanged). No migration, permission or grant.
-
+CI tier: pending full
 ## Before (what existed, what was missing, the slice)
 - Exists: "Lines take stock" (`declareLineStock` → `lineStock/v1`, `packages/canonical-model/src/line-stock.ts`) makes any company-owned record with Item/quantity/Location lines take stock through slips; reservations exist only as supplied rows whose `reservation_order_line` was required to a sales order line (`packages/domain/src/sales/definition.ts`), reserved by `fulfillment-lifecycle.ts reserve()`. The earlier lane's `reservation-source.ts` only reads eligibility; its boundary note (`claude/builder-reserve-source-1-971wbj`) found no way to write a hold.
 - Missing: a hold step, a write path onto the same rows, release on cancel, relief when taken, and a Customize/AI choice.
