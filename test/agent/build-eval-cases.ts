@@ -3629,9 +3629,9 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
     // same member the Customize form saves (test/unit/logic-block.test.ts).
     saveLogicBlock: {
       since: '2026-12-18',
-      owner: 'SANDBOXED-LOGIC-2 consumer binding',
+      owner: 'orchestrator: live-scored eval wave',
       reason:
-        'Scored offline by a scripted model (form and drafter give the same member, a failing example is repaired through the draft check in test/postgres/logic-block-customize.test.ts); a BUILD_CASES case needs a record whose fields feed the block, which comes with the binding that lets a calculated field, price or proposed lines use its outputs.',
+        'Scored offline by a scripted model (form and drafter give the same member, a failing example is repaired through the draft check in test/postgres/logic-block-customize.test.ts; SANDBOXED-LOGIC-2 drafts a block with its uses on a record type and computes a real record in test/postgres/logic-block-record.test.ts); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
     arrangeLayout: noCase('No request orders, hides or relabels list columns.'),
     saveListView: noCase('No request saves a filtered or sorted list view.'),
