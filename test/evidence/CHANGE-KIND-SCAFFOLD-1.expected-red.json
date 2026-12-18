@@ -163,6 +163,11 @@
           "file": "test/unit/change-kind-descriptors.test.ts",
           "name": "no change-kind descriptor or apply source carries a TODO",
           "expected": "change-kinds/board-view\\.ts"
+        },
+        {
+          "file": "test/unit/change-kind-descriptors.test.ts",
+          "name": "an unfinished descriptor fails the gate: the scaffold stub apply, or TODO in what the drafter reads",
+          "expected": "drafter guidance contains a to-do marker"
         }
       ]
     },
