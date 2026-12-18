@@ -278,11 +278,20 @@ export function staffFieldPreview(
       // Complete the joined SQL read before invoking the query gateway.
       // It joins this same page snapshot separately for each live grant.
       // A new type is environment-wide; a company-only grant is insufficient.
-      const referenceChoices = await readableStaffReferences(
-        queries,
-        view,
-        authored,
-      );
+      const referenceChoices: StaffLineReference[] = [];
+      for (const choice of staffLineReferenceTargets(authored)) {
+        let eligible = true;
+        for (const id of choice.queries) {
+          if (
+            (await queries.previewEligibility(view, id, null)) !== 'eligible'
+          ) {
+            eligible = false;
+            break;
+          }
+        }
+        if (eligible)
+          referenceChoices.push({ target: choice.target, label: choice.label });
+      }
       const receiptChoices = staffSettlementTargets(
         definition,
         referenceChoices,
@@ -775,38 +784,19 @@ export async function staffRefundPreview(
   return customerCreditRefundPreview(authored, readable, request);
 }
 
-/**
- * The record types this actor may pick as a line or supplier reference now:
- * every list and get query of the picker is eligible. The Builder's
- * reference choices and the guided drafter's supplier choices
- * (BUILDER-SUPPLIER-CONFIRM-1) use this one rule.
- */
-export async function readableStaffReferences(
-  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
-  view: RequestRuntimeView,
-  authored: unknown,
-) {
-  const readable: StaffLineReference[] = [];
-  for (const choice of staffLineReferenceTargets(authored)) {
-    let eligible = true;
-    for (const id of choice.queries) {
-      if ((await queries.previewEligibility(view, id, null)) !== 'eligible') {
-        eligible = false;
-        break;
-      }
-    }
-    if (eligible) readable.push({ target: choice.target, label: choice.label });
-  }
-  return readable;
-}
-
 export async function readableRefundReferences(
   queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
   view: RequestRuntimeView,
   authored: unknown,
+  /** BUILDER-SUPPLIER-CONFIRM-1: other reference targets, by the same rule. */
+  targets: readonly {
+    readonly target: string;
+    readonly label: string;
+    readonly queries: readonly string[];
+  }[] = refundReferenceTargets(authored),
 ) {
   const readable: StaffLineReference[] = [];
-  for (const choice of refundReferenceTargets(authored)) {
+  for (const choice of targets) {
     let eligible = choice.queries.length > 0;
     for (const id of choice.queries)
       if ((await queries.previewEligibility(view, id, null)) !== 'eligible') {

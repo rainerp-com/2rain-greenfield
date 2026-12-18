@@ -79,6 +79,7 @@ import {
   resolveSignatureSlot,
   type ConsentRevisionPlan,
   type GuideAudience,
+  staffLineReferenceTargets,
 } from '@north-star/customization';
 import {
   PROJECTION_FAMILY_IDS,
@@ -161,7 +162,6 @@ import {
 import {
   ACTIVE_STAFF_DEFINITION_SQL,
   readableRefundReferences,
-  readableStaffReferences,
 } from './staff-field-preview.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import {
@@ -1979,11 +1979,20 @@ export class PostgresCustomizationService {
         !matchesStaffPreview(await this.#active(actor), base)
       )
         return undefined;
+      const readable = await readableRefundReferences(
+        queries,
+        view,
+        canonicalAuthoredProjection(released),
+      );
+      // BUILDER-SUPPLIER-CONFIRM-1: the reference types the Builder offers
+      // as suppliers, kept only when every picker query is readable now.
       const authored = canonicalAuthoredProjection(released);
-      const readable = await readableRefundReferences(queries, view, authored);
-      // BUILDER-SUPPLIER-CONFIRM-1: the supplier choices the Builder offers
-      // this actor, by the same live read rule.
-      const suppliers = await readableStaffReferences(queries, view, authored);
+      const suppliers = await readableRefundReferences(
+        queries,
+        view,
+        authored,
+        staffLineReferenceTargets(authored),
+      );
       return { readable, suppliers, base };
     });
   }
