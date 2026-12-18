@@ -50,6 +50,11 @@
           "file": "test/unit/universal-calculations-2.test.ts",
           "name": "(b) the editor totals a collection inside a formula: one changeSet of a total and a derived total, sampled by the total",
           "expected": "Expected values to be deeply equal"
+        },
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "(b) a total over the records linking to this one: count and sum on the client",
+          "expected": "A total sums a derived value or a required stored decimal of its lines."
         }
       ]
     }
