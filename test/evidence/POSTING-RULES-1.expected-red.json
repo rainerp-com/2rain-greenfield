@@ -351,19 +351,19 @@
     },
     {
       "name": "posting-rule-edit-not-guarded",
-      "claim": "The press calls the kernel's posted-record guard on every edit of a ruled type, not only on its named steps.",
+      "claim": "The press routes every edit of a ruled type to the kernel's posted-record guard, not only its named steps (beneath the shared preparation's lock, which refuses an active rule's posted record first; routing proven here, the lock by posting-rule-lock-not-enforced).",
       "file": "packages/postgres-provider/src/posting-rule-step.ts",
       "original": "  return header || rules.some((rule) => rule.lines?.entityId === entityId)",
       "replacement": "  return rules.some((rule) => rule.lines?.entityId === entityId)",
       "test": {
-        "files": ["test/postgres/posting-rule-step.test.ts"],
-        "namePattern": "named step"
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
       },
       "kills": [
         {
-          "file": "test/postgres/posting-rule-step.test.ts",
-          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
-          "expected": "an edit changed a posted record"
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "every write to a ruled type or its lines reaches the kernel (orchestrator ruling 2)",
+          "expected": "an edit skipped the posted-record guard"
         }
       ]
     },
@@ -387,7 +387,7 @@
     },
     {
       "name": "posting-rule-line-write-unrouted",
-      "claim": "Every write to a ruled type's lines reaches the kernel's guard.",
+      "claim": "Every write to a ruled type's lines is routed to the kernel's guard (routing only; the press-level line create, line edit, line archive and progress-source cases are in the 'every writer' PostgreSQL test, killed by posting-rule-lock-not-enforced).",
       "file": "packages/postgres-provider/src/posting-rule-step.ts",
       "original": "  return header || rules.some((rule) => rule.lines?.entityId === entityId)",
       "replacement": "  return header",
@@ -472,6 +472,96 @@
           "file": "test/unit/posting-rule.test.ts",
           "name": "a step a capability moves never carries a rule (review L4)",
           "expected": "a capability may move a posted record out of its posted state"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-lock-not-enforced",
+      "claim": "Orchestrator rulings (third round): every field write of a record passes the posted-record lock in the shared mutation preparation, on the row as it will be written; a record that took its post step with nothing posted is locked too.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (!verifying && entity.legalEntity) {",
+      "replacement": "  if (false && !verifying && entity.legalEntity) {",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "every writer"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: every writer of a posted record meets the lock in the shared mutation preparation",
+          "expected": "a record posted with nothing was edited to post something"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-fill-posted-state-admitted",
+      "claim": "A line fill on a ruled type whose lines the rule reads may not name the rule's posted state (compile, beside the other posting kinds' frozen-state line).",
+      "file": "packages/canonical-model/src/line-fill.ts",
+      "original": "    postingRulesOf(pkg).some(",
+      "replacement": "    false &&\n    postingRulesOf(pkg).some(",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a line fill on a ruled type may not name the posted state (third review R1 (b))",
+          "expected": "a fill could append lines to a posted record"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-reverse-from-unchecked",
+      "claim": "Third review L1: a rule's reverse step starts in its post step's to-state.",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "      )?.fromState.targetId !== posted",
+      "replacement": "      )?.fromState.targetId === 'never'",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "the compiler refuses a rule a posted record could not leave or a fill could change (third review)",
+          "expected": "a rule whose posted records can never be reversed was admitted"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-posted-initial-admitted",
+      "claim": "The posted state is never the initial state, so no record is created standing posted (the lock starts at the post step).",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "    if (posted === machineOf(pkg, type)?.initialState.targetId)",
+      "replacement": "    if (false)",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "the compiler refuses a rule a posted record could not leave or a fill could change (third review)",
+          "expected": "a rule posting into the initial state was admitted"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-lines-ruled-admitted",
+      "claim": "Third review L4: a type is never both a ruled document and another rule's line table (its line-side guard would be skipped).",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "      if (rules.some((other) => other.sourceTypeId === lineEntityId))",
+      "replacement": "      if (false)",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "the compiler refuses a rule a posted record could not leave or a fill could change (third review)",
+          "expected": "a line table carrying its own rule was admitted"
         }
       ]
     }

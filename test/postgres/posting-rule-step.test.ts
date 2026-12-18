@@ -50,6 +50,7 @@ import {
   progressPatches,
   postingRuleCustomized,
   role as ledgerRole,
+  state as stateId,
   step as stepId,
   TRANSFER_LINES,
   TRANSFER_LINES_PARENT,
@@ -342,10 +343,19 @@ async function setUp(
   const depositStorage = await inKernel(
     async (db) =>
       (
-        await db.query<{ table: string; kept: string; day: string }>(
+        await db.query<{
+          table: string;
+          kept: string;
+          day: string;
+          state: string;
+        }>(
           `SELECT h->>'physicalTableName' AS table,
               north_star_internal.ledger_bound_column(h, $2) AS kept,
-              north_star_internal.ledger_bound_column(h, $3) AS day
+              north_star_internal.ledger_bound_column(h, $3) AS day,
+              north_star_internal.ledger_bound_column(h, (SELECT r->>'stateFieldId'
+                FROM jsonb_array_elements(north_star_internal.ledger_release_projection($1,
+                  'northstar.compiler:projection-family.query-catalog')#>'{postingRules,rules}') r
+               WHERE r->>'sourceTypeId' = $4)) AS state
          FROM jsonb_array_elements(north_star_internal.ledger_release_projection($1,
            'northstar.compiler:projection-family.storage-target')->'entities') h
         WHERE h->>'entityId' = $4`,
@@ -525,6 +535,27 @@ test(
             await kernelStep(db, forfeit, kept),
             /^postingRule\.dateChanged/u,
             'a changed date left the entry in the old period',
+          );
+        });
+        // The kernel's own guard, beneath the press's lock (which refuses
+        // these first): a write that changes what the rule posts, and a step
+        // out of the posted state other than the reverse step, refuse.
+        await inKernel(async (db) => {
+          await touch(db, kept, { [depositStorage.kept]: '160' });
+          assert.match(
+            await kernelStep(db, null, kept),
+            /^postingRule\.recordPosted/u,
+            'an edit changed a posted record',
+          );
+        });
+        await inKernel(async (db) => {
+          await touch(db, kept, {
+            [depositStorage.state]: stateId('deposit_held'),
+          });
+          assert.match(
+            await kernelStep(db, stepId('deposit_recheck'), kept),
+            /^postingRule\.leftPosted/u,
+            'left the posted state without its reverse step',
           );
         });
         await inKernel(async (db) => {
