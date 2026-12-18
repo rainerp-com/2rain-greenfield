@@ -172,7 +172,7 @@
       "kills": [
         {
           "file": "test/postgres/bank-reconciliation.test.ts",
-          "name": "a voided deposit's entries are not matched \\(the match shares the deposit's lock\\)",
+          "name": "a voided deposit's entries are not matched (the match shares the deposit's lock)",
           "expected": "a voided deposit's entry was matched: admitted"
         }
       ]
