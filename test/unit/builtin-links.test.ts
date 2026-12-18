@@ -140,6 +140,7 @@ test('the shared catalog lists the built-in sales and purchase orders as link so
   assert.deepEqual(
     targets.builtInLinkSources?.map((s) => s.entityId),
     [LINKS.purchaseOrder, LINKS.salesOrder],
+    'only company-scoped documents are link sources',
   );
 });
 
@@ -185,13 +186,23 @@ test('a required link, a link to a built-in record, and a link on another built-
       /Choose a tenant record type with its own list and record page\./u,
     ],
     [
+      // A shared built-in (read in every company) never links to one
+      // company's record.
+      { ...salesOrderAgreementLink(), entity: 'northstar.app:entity.item' },
+      /Choose a tenant record type with its own list and record page\./u,
+    ],
+    [
       { ...salesOrderAgreementLink(), entity: 'northstar.app:entity.party' },
       /Choose a tenant record type with its own list and record page\./u,
     ],
   ];
   for (const [member, message] of cases) {
     const outcome = apply(types, member);
-    assert.notEqual(outcome.status, 'applied', bytes(member));
+    assert.notEqual(
+      outcome.status,
+      'applied',
+      `this link stays refused: ${bytes(member)}`,
+    );
     assert.match((outcome as { message: string }).message, message);
   }
 });
@@ -316,7 +327,11 @@ test('a visit raising a visit without a gate, or from the state a new one starts
     const member = { ...bookReturnVisit(), gate };
     if (!gate) delete (member as Row).gate;
     const outcome = apply(linked, member);
-    assert.equal(outcome.status, 'refused', bytes(outcome));
+    assert.equal(
+      outcome.status,
+      'refused',
+      `a self-raise not limited to later states is refused: ${bytes(outcome)}`,
+    );
     assert.equal(
       `${(outcome as { code: string }).code}: ${(outcome as { message: string }).message}`,
       `CUSTOMIZE_DOCUMENT_GENERATION_INVALID: ${sentence}`,

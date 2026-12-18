@@ -290,6 +290,7 @@ test(
               await assert.rejects(
                 press(),
                 /Release order: this record already raised one/u,
+                'a second press raises no second sales order',
               );
               assert.equal(await countOf(L.salesOrder), orders);
             },
@@ -360,6 +361,7 @@ test(
               await assert.rejects(
                 press(visit),
                 /Book return visit: this record already raised one/u,
+                'a second press raises no second visit',
               );
               assert.equal(await countOf(L.visit), visits + 1);
             },
