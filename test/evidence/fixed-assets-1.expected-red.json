@@ -102,18 +102,103 @@
     },
     {
       "name": "fa-cost-line-company",
-      "claim": "A cost line is taken only from the asset's own company.",
+      "claim": "The register never links an asset to a cost entry of another company, whatever writes the row (composite foreign key onto the entry's company).",
       "file": "db/migrations/0184_fixed_asset_register.sql",
-      "original": "= (t, e, company, (terms->>'sourceEntryId')::uuid, (terms->>'sourceLineNumber')::integer);",
-      "replacement": "= (t, e, l.company_id, (terms->>'sourceEntryId')::uuid, (terms->>'sourceLineNumber')::integer);",
+      "original": "FOREIGN KEY (tenant_id, environment_id, source_entry_id, company_id, currency_code)\n    REFERENCES platform.ledger_entries (tenant_id, environment_id, entry_id, company_id, currency_code),",
+      "replacement": "FOREIGN KEY (tenant_id, environment_id, source_entry_id)\n    REFERENCES platform.ledger_entries (tenant_id, environment_id, entry_id),",
       "test": {
         "files": ["test/postgres/fixed-assets.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/fixed-assets.test.ts",
-          "name": "a company-scoped grant does not reach another company",
-          "expected": "fixedAsset.accountRefused"
+          "name": "the schema refuses a cost line of another company whatever writes it",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "fa-proceeds-kind",
+      "claim": "Disposal proceeds go only to a cash, undeposited-funds or currency-clearing account, never to a fixed-asset account (S1, ruling 2).",
+      "file": "db/migrations/0184_fixed_asset_register.sql",
+      "original": "ARRAY['northstar.ledger:role.cash',\n        'northstar.ledger:role.undeposited_funds','northstar.ledger:role.currency_clearing'], NULL),",
+      "replacement": "NULL, ARRAY['asset']),",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "disposal proceeds never land on an asset account",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "fa-voided-source",
+      "claim": "A bill line whose bill was voided is not a standing cost and cannot be registered (S2a).",
+      "file": "db/migrations/0184_fixed_asset_register.sql",
+      "original": "IF coalesce(x.reason_code, '') IN ('openItem.issue','openItem.carryIn') AND EXISTS",
+      "replacement": "IF false AND EXISTS",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "a voided bill line is not a cost and cannot be registered",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "fa-reversed-source",
+      "claim": "A manual entry reversed by a scheduled reversal is not a standing cost and cannot be registered (S2a).",
+      "file": "db/migrations/0184_fixed_asset_register.sql",
+      "original": "IF EXISTS (SELECT FROM platform.ledger_entries m WHERE (m.tenant_id, m.environment_id, m.company_id, m.reverses_entry_id)",
+      "replacement": "IF false AND EXISTS (SELECT FROM platform.ledger_entries m WHERE (m.tenant_id, m.environment_id, m.company_id, m.reverses_entry_id)",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "a manual purchase reversed by a scheduled reversal cannot be registered",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "fa-source-void-guard",
+      "claim": "The source entry of an asset not yet disposed cannot be voided, so a registered cost keeps standing (S2c, ruling 3).",
+      "file": "db/migrations/0184_fixed_asset_register.sql",
+      "original": "RAISE EXCEPTION 'fixedAsset.sourceCapitalized'; END IF; END LOOP;",
+      "replacement": "NULL; END IF; END LOOP;",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "the bill of an asset not yet disposed cannot be voided",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "fa-accumulated-not-cost",
+      "claim": "A debit on an accumulated-depreciation account is never registered as an asset's cost (S2b, ruling 1).",
+      "file": "db/migrations/0184_fixed_asset_register.sql",
+      "original": "PERFORM north_star_internal.fixed_asset_account(company, src.account_id, ARRAY['northstar.ledger:role.fixed_asset'], NULL);",
+      "replacement": "PERFORM north_star_internal.fixed_asset_account(company, src.account_id, ARRAY['northstar.ledger:role.fixed_asset','northstar.ledger:role.accumulated_depreciation'], NULL);",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "an accumulated-depreciation line is never a cost",
+          "expected": "Missing expected rejection"
         }
       ]
     },
