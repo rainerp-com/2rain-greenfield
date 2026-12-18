@@ -49,7 +49,7 @@
         {
           "file": "test/unit/universal-calculations-2.test.ts",
           "name": "(b) the editor totals a collection inside a formula: one changeSet of a total and a derived total, sampled by the total",
-          "expected": "Expected values to be deeply equal"
+          "expected": "the formula totals another column than the one named"
         },
         {
           "file": "test/unit/universal-calculations-2.test.ts",

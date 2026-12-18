@@ -249,13 +249,17 @@ test('(b) the editor totals a collection inside a formula: one changeSet of a to
     formula,
   }) as { kind: string; patches: { value: Json }[] };
   assert.equal(member.kind, 'changeSet');
-  assert.deepEqual(member.patches[0]!.value, {
-    kind: 'total',
-    label: 'Sum of Rental net (Lines)',
-    relationId: PARENT,
-    operator: 'sum',
-    aggregandFieldId: l('rental_net'),
-  });
+  assert.deepEqual(
+    member.patches[0]!.value,
+    {
+      kind: 'total',
+      label: 'Sum of Rental net (Lines)',
+      relationId: PARENT,
+      operator: 'sum',
+      aggregandFieldId: l('rental_net'),
+    },
+    'the formula totals another column than the one named',
+  );
   assert.equal(member.patches[1]!.value.kind, 'derivedTotal');
   const applied = applyLinked([
     HEADER_LIFECYCLE,
