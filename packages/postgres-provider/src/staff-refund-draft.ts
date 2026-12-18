@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
 import {
   canonicalAuthoredProjection,
@@ -19,6 +19,7 @@ import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
 import {
   ACTIVE_STAFF_DEFINITION_SQL,
   pairedBuilderEntity,
+  savedStaffChanges,
   staffRefundDisplay,
   staffRefundPreview,
   type PairedTarget,
@@ -102,35 +103,14 @@ export function staffRefundDraft(
           ],
         );
         if (rows.length !== 1) return null;
-        // BUILDER-SHARED-REOPEN-1: a plain Builder visit reopens this
-        // author's own saved change sets on the active parent, from AI
-        // or Customize, newest first. Only the payload is read here;
-        // it is trusted for nothing but a prefill rebuilt below.
         const saved =
           refund === undefined
-            ? (
-                await client.query<{ payload: Buffer; payload_digest: string }>(
-                  `SELECT saved.payload, saved.payload_digest
-                     FROM platform.customization_patches AS saved
-                     JOIN platform.tenant_releases AS parent
-                       ON parent.tenant_id = saved.tenant_id
-                      AND parent.environment_id = saved.environment_id
-                      AND parent.release_id = $3
-                      AND parent.app_package_revision_id = saved.parent_revision_id
-                    WHERE saved.tenant_id = $1 AND saved.environment_id = $2
-                      AND saved.authored_by = $4 AND saved.patch_kind = 'changeSet'
-                      AND saved.channel IN ('visualBuilder','conversationalAi')
-                      AND saved.resulting_release_id <> $3
-                    ORDER BY saved.created_at DESC, saved.patch_id
-                    LIMIT 8`,
-                  [
-                    context.tenantId,
-                    context.environmentId,
-                    view.release.releaseId,
-                    context.principalId,
-                  ],
-                )
-              ).rows
+            ? await savedStaffChanges(
+                client,
+                snapshot,
+                context,
+                view.release.releaseId,
+              )
             : [];
         return {
           definition: rows[0]!.desired_state,
@@ -158,18 +138,7 @@ export function staffRefundDraft(
       // and review then repeat every check, and the save reuses the saved
       // patch only when its change is the same byte for byte.
       const authored = canonicalAuthoredProjection(definition);
-      for (const row of source.saved) {
-        if (
-          createHash('sha256').update(row.payload).digest('hex') !==
-          row.payload_digest
-        )
-          continue;
-        let patch: unknown;
-        try {
-          patch = JSON.parse(row.payload.toString('utf8'));
-        } catch {
-          continue;
-        }
+      for (const patch of source.saved) {
         const verified = savedCustomerCreditRefund(authored, patch);
         if (!verified) continue;
         // Only these editable fields cross the provider boundary.

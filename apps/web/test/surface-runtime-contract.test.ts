@@ -92,6 +92,7 @@ import {
   offeredSurfaceOperations,
   renderRecordApprovals,
   renderSurfaceRuntime,
+  savedPayablePrefill,
   taskRecoveryNotice,
 } from '../src/surface-runtime.js';
 import {
@@ -7082,6 +7083,155 @@ test('the Builder preserves supplier bill and payment choices through both decis
       assert.doesNotMatch(
         render('publishDiff', data),
         /Proposed change|debits expense|supplier record/iu,
+      );
+    }
+  });
+});
+
+test('a plain Builder open fills only the supplier form from a saved supplier settlement', async () => {
+  const target = 'northstar.app:entity.party';
+  const payableChoices = [
+    { target: 'northstar.app:entity.custom_other', label: 'Other' },
+    { target, label: 'Supplier & <company>' },
+  ];
+  const saved = {
+    target,
+    label: 'Bill & <cost>',
+    prefix: 'SB1',
+    paymentLabel: 'Payment "sent"',
+    paymentPrefix: 'SP3',
+    applicationLabel: 'Apply & <link>',
+  };
+  // The runtime passes only a 'ready' result's six string terms, and only
+  // for a supplier type the Builder offers exactly once.
+  const ready = { status: 'ready', payableChoices, savedPayable: saved };
+  assert.deepEqual(savedPayablePrefill(ready), saved);
+  assert.deepEqual(
+    savedPayablePrefill({
+      ...ready,
+      savedPayable: { ...saved, token: 'b'.repeat(64), patchId: 'x' },
+    }),
+    saved,
+    'the prefill carried more than the editable terms',
+  );
+  for (const refused of [
+    { ...ready, status: 'invalid' },
+    { ...ready, status: 'preview' },
+    { ...ready, savedPayable: undefined },
+    { ...ready, savedPayable: { ...saved, paymentPrefix: undefined } },
+    { ...ready, savedPayable: { ...saved, prefix: 7 } },
+    { ...ready, savedPayable: { ...saved, label: '' } },
+    { ...ready, payableChoices: payableChoices.slice(0, 1) },
+    { ...ready, payableChoices: [...payableChoices, ...payableChoices] },
+    { status: 'ready', savedPayable: saved },
+  ])
+    assert.equal(savedPayablePrefill(refused), undefined);
+
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const base = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+    };
+    const forms = (html: string) =>
+      html.match(/<form method="post">.*?<\/form>/gu)!;
+    const plain = {
+      ...base,
+      payableChoices,
+      receiptChoices: [
+        {
+          target: 'northstar.app:entity.custom_invoice',
+          label: 'Charges',
+          customerLabel: 'Client',
+        },
+      ],
+    };
+    const blank = render('properties', plain);
+    const html = render('properties', { ...plain, savedPayable: saved });
+    assert.match(
+      html,
+      /<details class="draft-more" open><summary>Saved supplier bills and payments<\/summary><form method="post">/u,
+    );
+    assert.doesNotMatch(html, /New supplier bills and payments/u);
+    const all = forms(html);
+    const before = forms(blank);
+    assert.equal(all.length, before.length);
+    const supplier = all[2]!;
+    assert.match(supplier, /name="previewPayableTarget" required/u);
+    assert.match(
+      supplier,
+      /<option value="northstar.app:entity.party" selected>Supplier &amp; &lt;company&gt;<\/option>/u,
+    );
+    assert.equal(supplier.match(/ selected/gu)?.length, 1);
+    for (const [key, value] of Object.entries({
+      previewLabel: 'Bill &amp; &lt;cost&gt;',
+      previewBillPrefix: 'SB1',
+      previewPayment: 'Payment &quot;sent&quot;',
+      previewPaymentPrefix: 'SP3',
+      previewAllocation: 'Apply &amp; &lt;link&gt;',
+    }))
+      assert.match(
+        supplier,
+        new RegExp(`name="${key}"[^>]*value="${value}"`, 'u'),
+        key,
+      );
+    assert.doesNotMatch(html, /<cost>|<company>|<link>|"sent"/u);
+    // Editable prefill only: no token, draft, preview terms or decision.
+    assert.doesNotMatch(
+      html,
+      /previewSave|previewReview|type="hidden" name="previewPayableTarget"|debits expense|Proposed change/u,
+    );
+    // No other form changes.
+    for (const index of [0, 1, 3])
+      assert.equal(all[index], before[index], 'prefill reached another form');
+
+    // A submitted choice is never replaced by the saved one.
+    const submitted = {
+      ...base,
+      payableChoices,
+      label: 'Typed bill',
+      payable: {
+        target: 'northstar.app:entity.custom_other',
+        prefix: 'TB',
+        paymentLabel: 'Typed payment',
+        paymentPrefix: 'TP',
+        applicationLabel: 'Typed application',
+      },
+      savedPayable: saved,
+    };
+    const typed = render('properties', submitted);
+    assert.match(typed, /name="previewLabel"[^>]*value="Typed bill"/u);
+    assert.match(typed, /value="northstar.app:entity.custom_other" selected/u);
+    assert.doesNotMatch(
+      typed,
+      /Bill &amp; &lt;cost&gt;|SB1|SP3|Saved supplier/u,
+    );
+    for (const other of [
+      { label: 'Typed field' },
+      { invalid: true, label: 'Typed field' },
+      {
+        receipt: {
+          target: 'northstar.app:entity.custom_invoice',
+          applicationLabel: 'Typed allocation',
+          prefix: 'RC',
+        },
+        label: 'Typed receipt',
+      },
+      // An unoffered or repeated supplier type shows the blank form.
+      { payableChoices: payableChoices.slice(0, 1) },
+      { payableChoices: [...payableChoices, ...payableChoices] },
+    ]) {
+      const shown = render('properties', {
+        ...plain,
+        savedPayable: saved,
+        ...other,
+      });
+      assert.doesNotMatch(
+        shown,
+        /Bill &amp; &lt;cost&gt;|SB1|SP3|Saved supplier/u,
+        JSON.stringify(other),
       );
     }
   });
