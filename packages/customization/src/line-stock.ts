@@ -78,48 +78,57 @@ export const RecordedLineStockIdsSchema = z.strictObject({
 });
 export type RecordedLineStockIds = z.infer<typeof RecordedLineStockIdsSchema>;
 
-export const DeclareLineStockSchema = z.strictObject({
-  kind: z.literal('declareLineStock'),
-  schemaVersion: z.literal('v6'),
-  /** A tenant, company-owned record type (not itself a line table). */
-  recordType: id,
-  /** Its line table's parent relation (parentScopedChild of recordType). */
-  lines: id,
-  /** What the lines hold, in the business's own word. Default: the line table's label. */
-  noun: z.string().min(1).max(40).optional(),
-  /** Line link to an Item. Lines without an item move nothing. */
-  item: id,
-  /** Line number field: the quantity, in the item's base unit. */
-  quantity: id,
-  /** Maximum to prepare from each individual line on one slip. */
-  limitPerSlip: id.optional(),
-  /** Optional line field naming the unit; a unit that is not the item's base unit refuses. */
-  unit: id.optional(),
-  /** INVENTORY-FOR-CUSTOM-APPS-1: the clerk enters quantity and unit here;
-   * quantity and unit above become the stock figures the conversion writes. */
-  enteredUnits: z.strictObject({ quantity: id, unit: id }).optional(),
-  /** Where stock comes from: a link to a Location on the line or on the record. */
-  location: z.discriminatedUnion('on', [
-    z.strictObject({ on: z.literal('line'), link: id }),
-    z.strictObject({ on: z.literal('header'), link: id }),
-  ]),
-  /** When stock leaves. Each business chooses. */
-  take: z.discriminatedUnion('when', [
-    z.strictObject({ when: z.literal('move'), moves: z.array(id).min(1) }),
-    z.strictObject({ when: z.literal('line') }),
-    z.strictObject({ when: z.literal('button') }),
-  ]),
-  /** Show full return preparation and history on the issue slip. */
-  returnPanel: z.literal(true).optional(),
-  /** Moves that need every line settled first (slice 2). */
-  settledOn: z.array(id).optional(),
-  /** Moves that need everything back first (slice 4). */
-  putBackOn: z.array(id).default([]),
-  /** withCost = movingAverage (slice 3); quantityOnly = no money. */
-  costing: z.enum(['withCost', 'quantityOnly']),
-  /** Recorded once before the change is saved; never authored. */
-  ids: RecordedLineStockIdsSchema.optional(),
-});
+export const DeclareLineStockSchema = z
+  .strictObject({
+    kind: z.literal('declareLineStock'),
+    schemaVersion: z.literal('v6'),
+    /** A tenant, company-owned record type (not itself a line table). */
+    recordType: id,
+    /** Its line table's parent relation (parentScopedChild of recordType). */
+    lines: id,
+    /** What the lines hold, in the business's own word. Default: the line table's label. */
+    noun: z.string().min(1).max(40).optional(),
+    /** Line link to an Item. Lines without an item move nothing. */
+    item: id,
+    /** Line number field: the quantity, in the item's base unit. */
+    quantity: id,
+    /** Maximum to prepare from each individual line on one slip. */
+    limitPerSlip: id.optional(),
+    /** Optional line field naming the unit; a unit that is not the item's base unit refuses. */
+    unit: id.optional(),
+    /**
+     * STOCK-DIMENSIONS-1: the person enters how many in any unit (a case) and
+     * the shared conversion writes `quantity` in the item's own stock unit into
+     * `unit`, exactly or not at all. Both are optional line fields only the
+     * person types; `quantity` and `unit` above become what only the
+     * conversion writes. Needs `unit`.
+     */
+    enteredUnits: z.strictObject({ quantity: id, unit: id }).optional(),
+    /** Where stock comes from: a link to a Location on the line or on the record. */
+    location: z.discriminatedUnion('on', [
+      z.strictObject({ on: z.literal('line'), link: id }),
+      z.strictObject({ on: z.literal('header'), link: id }),
+    ]),
+    /** When stock leaves. Each business chooses. */
+    take: z.discriminatedUnion('when', [
+      z.strictObject({ when: z.literal('move'), moves: z.array(id).min(1) }),
+      z.strictObject({ when: z.literal('line') }),
+      z.strictObject({ when: z.literal('button') }),
+    ]),
+    /** Show full return preparation and history on the issue slip. */
+    returnPanel: z.literal(true).optional(),
+    /** Moves that need every line settled first (slice 2). */
+    settledOn: z.array(id).optional(),
+    /** Moves that need everything back first (slice 4). */
+    putBackOn: z.array(id).default([]),
+    /** withCost = movingAverage (slice 3); quantityOnly = no money. */
+    costing: z.enum(['withCost', 'quantityOnly']),
+    /** Recorded once before the change is saved; never authored. */
+    ids: RecordedLineStockIdsSchema.optional(),
+  })
+  .refine((member) => !member.enteredUnits || member.unit !== undefined, {
+    message: 'Entered units need the unit field the conversion writes.',
+  });
 export type DeclareLineStock = z.infer<typeof DeclareLineStockSchema>;
 
 /** The IDs are the server's, assigned when the change is saved (design §7.1). */

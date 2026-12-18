@@ -74,6 +74,35 @@ function stockConsumer(
     JSON.stringify(roles).split(JSON.stringify(entry.baseCodeId)).length === 2
   );
 }
+/**
+ * STOCK-DIMENSIONS-1: the one way a measured line may feed "Lines take
+ * stock". The draft step copies the host line's quantity and unit onto the
+ * slip, so it may read only the converted stock quantity and the base code
+ * its item owns; never what the person entered.
+ */
+function lineStockConsumer(
+  entry: QuantityEntry,
+  operation: Revision['operations'][number],
+  group: ReadonlySet<string>,
+): boolean {
+  const binding = (operation as { lineStock?: unknown }).lineStock;
+  if (typeof binding !== 'object' || binding === null) return false;
+  const host = (binding as { host?: Record<string, unknown> }).host ?? {};
+  const allowed = new Set([entry.fieldId, entry.baseCodeId]);
+  return (
+    operation.lifecycle === 'active' &&
+    host.lineEntity === entry.entityId &&
+    host.quantity === entry.fieldId &&
+    host.unit === entry.baseCodeId &&
+    entry.owner !== undefined &&
+    host.item === entry.owner.relationId &&
+    [...group].every(
+      (id) =>
+        allowed.has(id) ||
+        !JSON.stringify(binding).includes(JSON.stringify(id)),
+    )
+  );
+}
 export function quantityEntries(
   revision: VersionedNormalizedApplicationPackage,
 ): readonly QuantityEntry[] {
@@ -389,6 +418,11 @@ export function invalidQuantityEntry(
         (op) =>
           namesGroup(op.documentPosting) &&
           !stockConsumer(revision, b, op, new Set([...group, ...quantities])),
+      ) ||
+      revision.operations.some(
+        (op) =>
+          namesGroup((op as { lineStock?: unknown }).lineStock) &&
+          !lineStockConsumer(b, op, new Set([...group, ...quantities])),
       ) ||
       revision.entities.some((e) => namesGroup(e.reportSource?.amounts))
     )

@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "STOCK-DIMENSIONS-1",
+  "entries": [
+    {
+      "name": "entered-quantity-taken-as-stock",
+      "file": "packages/canonical-model/src/quantity-entry.ts",
+      "claim": "Lines that take stock in a unit the person enters copy only the converted stock quantity and the item's own unit onto the slip; a take-stock binding that read the entered quantity (two cases leaving stock as two each) or the entered unit is refused at compile.",
+      "original": "          namesGroup((op as { lineStock?: unknown }).lineStock) &&\n",
+      "replacement": "          false &&\n",
+      "test": {
+        "files": ["test/unit/stock-dimensions.test.ts"],
+        "namePattern": "a take-stock binding that reads the entered quantity"
+      },
+      "kills": [
+        {
+          "file": "test/unit/stock-dimensions.test.ts",
+          "name": "a take-stock binding that reads the entered quantity or unit instead of the converted ones is refused",
+          "expected": "two cases would leave stock as two each"
+        }
+      ]
+    }
+  ]
+}

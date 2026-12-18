@@ -93,6 +93,8 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
   movesLater:
     'Moves that wait for stock are coming soon; leave them out for now.',
   catalog: 'The recorded stock IDs do not match this record type.',
+  enteredUnits:
+    'To enter another unit, the lines need a required decimal for the stock quantity, an optional text field for the stock unit, and their own optional decimal and text fields for what the person enters.',
   tooManyActions: (record: string) =>
     `The ${record} page already shows the most actions it can; taking stock needs one more.`,
 });
@@ -264,13 +266,12 @@ export function declareLineStock(
     return refusal('CUSTOMIZE_DUPLICATE_LABEL', `${collision} already exists.`);
 
   const work = structuredClone(authored);
-  // INVENTORY-FOR-CUSTOM-APPS-1: a line entered in any unit stores the stock
-  // quantity in the item's own base unit, which is all a slip copies.
+  // STOCK-DIMENSIONS-1: the person's quantity in any unit; the existing
+  // exact conversion writes the stock quantity and the item's own unit,
+  // which are what the draft step copies onto the slip.
   if (patch.enteredUnits) {
     if (patch.unit === undefined)
-      return invalid(
-        'Choose an optional unit field on these lines for the stock unit the conversion writes.',
-      );
+      return invalid(LINE_STOCK_SENTENCES.enteredUnits);
     const entered = declareEnteredUnits(
       work,
       namespace,
