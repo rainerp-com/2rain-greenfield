@@ -222,7 +222,9 @@ test(
             );
             const lines = [];
             for (const [index, entry] of LINES.entries()) {
-              const { amount: _amount, ...values } = entry;
+              const values = Object.fromEntries(
+                Object.entries(entry).filter(([name]) => name !== 'amount'),
+              );
               lines.push(
                 await world.create(
                   `custom_${kind}_lines`,
