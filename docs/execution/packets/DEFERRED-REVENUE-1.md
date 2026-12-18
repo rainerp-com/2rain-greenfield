@@ -32,7 +32,7 @@ Merge: only after owner approves the rulings below
 - Migration 0184 (next free number) is unavoidable: three append-only tables and wrappers. The writer is not edited; a recognition entry is dated by noon of its day in the company calendar, checked to fall on that day.
 - Reader rung 127 (`RECOGNITION_OPERATION_READER`) guards releases that declare recognition.
 - Outside topic, minimal: `platform.open_item_post` is wrapped (renamed, not edited); the issue review summary in `open-item-capability-executor.ts` lists each deferred line's months.
-- Engine names `ledger_recognition_run`/`_reverse` added to the engines manifest; a line may span at most 120 months.
+- Engine names `ledger_recognition_run`/`_reverse` added to the engines manifest; three tables classified tenant-scoped; a line may span at most 120 months; kernel note gains one row.
 - The PostgreSQL test disables only the gateway's trust-receipt trigger, because no released operation reaches the run yet (REVREC-SURFACE-1).
 
 ## Controls
@@ -40,7 +40,7 @@ Merge: only after owner approves the rulings below
 revrec-recognized-twice -> claim 3; revrec-total-differs -> claim 2; revrec-after-void -> claim 4; revrec-closed-period -> claim 5.
 
 ## Gates
-Lane counts are in the final lane message. Typecheck, eslint and prettier on touched files, unit tests touched, `test/postgres/ledger-recognition.test.ts`, `regen-shared --check`, the four expected-red controls.
+Lane, local PostgreSQL 16: typecheck clean; eslint and prettier clean on touched files; `test/unit/recognition.test.ts` 6/6; 21 related unit files 332 pass, 10 fail only on a shallow-clone `git show` of an old commit; `test/postgres/ledger-recognition.test.ts` 8/8; regression `open-item-posting` 9/9 and `open-item-issue-apply` 36/36; expected-red 4/4 killed and restored; `regen-shared --check` current; `db/schema.snapshot.json` regenerated locally (collation reorder of two unrelated overloads reverted). Architecture files touched pass; `preflight` #8 and the docker-guard tests fail identically on the base.
 
 ## Test it yourself
 With PostgreSQL (`scripts/dev/fake-docker.sh` on PATH as `docker`):
