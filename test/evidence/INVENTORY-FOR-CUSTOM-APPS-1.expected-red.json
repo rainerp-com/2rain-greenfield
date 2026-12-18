@@ -5,7 +5,7 @@
     {
       "name": "entered-quantity-posts-unconverted",
       "file": "packages/postgres-provider/src/quantity-mutation.ts",
-      "claim": "A receipt line entered in cases stores the stock quantity in each, which is the column the stock posting reads.",
+      "claim": "A receipt line entered in cases stores the stock quantity in each, which is the column the stock posting reads; a runtime that stored the entered quantity is refused at release verification.",
       "original": "    patch[b.fieldId] = result.base;\n",
       "replacement": "    patch[b.fieldId] = input;\n",
       "test": {
@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/entered-units-receipt.test.ts",
           "name": "a receipt line entered in cases stores each, the item unit and the cost per each",
-          "expected": "the stock posting would read the entered figures"
+          "expected": "The stored result disagrees with the coupled witness"
         }
       ]
     },
