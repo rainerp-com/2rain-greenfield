@@ -119,6 +119,8 @@ function unitCatalogue(
     // A code is case-insensitive in the whole environment and fixed once
     // saved, so a stored conversion always means the unit it named.
     code.businessKey = 'tenantEnvironmentCaseInsensitiveUnique';
+    // No longer than the item's own base unit, which names one of these.
+    (code.fieldType as Json).maximumLength = 32;
     ((work.createOnlyFields ??= []) as Json[]).push({
       schemaVersion: version,
       entityId: unit.entityId,

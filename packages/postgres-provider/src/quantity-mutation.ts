@@ -268,15 +268,9 @@ export async function prepareQuantities(
     const amount = has(b.enteredFieldId),
       code = has(b.enteredCodeId),
       base = has(b.fieldId);
-    // A price basis travels with the entered quantity, and the stock cost
-    // is only ever the server's conversion of it.
-    const priced = b.price !== undefined && has(b.price.enteredFieldId);
-    const clearing = amount && patch[b.enteredFieldId] === null;
-    if (
-      b.price &&
-      (has(b.price.fieldId) ||
-        (!clearing && (amount !== priced || (priced && base))))
-    )
+    // The stock cost is only ever the server's conversion of the price per
+    // entered unit, under the factor the stored quantity used.
+    if (b.price && has(b.price.fieldId))
       throw ctx.refuse(
         'UNIT_ENTRY_GROUP_INVALID',
         'Supply the complete measured quantity',
@@ -290,6 +284,25 @@ export async function prepareQuantities(
           'UNIT_ENTRY_GROUP_INVALID',
           'Supply the complete measured quantity',
         );
+      if (b.price && has(b.price.enteredFieldId)) {
+        // A new price alone: the stored quantity and its recorded factor.
+        const prior = ctx.prior ?? {};
+        const stored = prior[b.fieldId];
+        const converted = prior[b.enteredCodeId] != null;
+        patch[b.price.fieldId] =
+          stored == null
+            ? null
+            : unitCost(
+                ctx,
+                b.price,
+                bounds,
+                patch[b.price.enteredFieldId],
+                String(converted ? prior[b.enteredFieldId] : stored),
+                String(stored),
+                converted ? String(prior[b.evidence.numerator]) : '1',
+                converted ? String(prior[b.evidence.denominator]) : '1',
+              );
+      }
       continue;
     }
     const clear =
@@ -332,17 +345,13 @@ export async function prepareQuantities(
     const limit = bounds(b.fieldId);
     if (!limit || limit.precision === null || limit.scale === null)
       unavailable(ctx);
-    const result = exactUnitQuantity(
-      patch[paired ? b.enteredFieldId : b.fieldId],
-      n,
-      d,
-      {
-        precision: limit.precision,
-        scale: limit.scale,
-        enteredPlaces: Number(row.entered_places),
-        basePlaces: Number(row.base_places),
-      },
-    );
+    const input = patch[paired ? b.enteredFieldId : b.fieldId];
+    const result = exactUnitQuantity(input, n, d, {
+      precision: limit.precision,
+      scale: limit.scale,
+      enteredPlaces: Number(row.entered_places),
+      basePlaces: Number(row.base_places),
+    });
     if ('refusal' in result)
       throw ctx.refuse(
         result.refusal,
@@ -352,41 +361,19 @@ export async function prepareQuantities(
       );
     patch[b.fieldId] = result.base;
     patch[b.baseCodeId] = row.base;
-    if (b.price && paired) {
-      const entered = patch[b.price.enteredFieldId];
-      if (entered === null || entered === undefined)
-        patch[b.price.fieldId] = null;
-      else {
-        const stored = bounds(b.price.fieldId),
-          basis = bounds(b.price.enteredFieldId);
-        if (
-          !stored ||
-          !basis ||
-          stored.precision === null ||
-          stored.scale === null ||
-          basis.scale === null
-        )
-          unavailable(ctx);
-        const cost = exactUnitCost(
-          entered,
-          String(patch[b.enteredFieldId]),
-          result.base,
-          n!,
-          d!,
-          {
-            enteredScale: basis.scale,
-            precision: stored.precision,
-            scale: stored.scale,
-          },
-        );
-        if ('refusal' in cost)
-          throw ctx.refuse(
-            cost.refusal,
-            'The cost per stock unit cannot be stored exactly',
-          );
-        patch[b.price.fieldId] = cost.baseCost;
-      }
-    }
+    if (b.price)
+      patch[b.price.fieldId] = unitCost(
+        ctx,
+        b.price,
+        bounds,
+        has(b.price.enteredFieldId)
+          ? patch[b.price.enteredFieldId]
+          : (ctx.prior?.[b.price.enteredFieldId] ?? null),
+        String(input),
+        result.base,
+        n!,
+        d!,
+      );
     if (paired)
       Object.assign(patch, {
         [b.evidence.numerator]: n,
@@ -405,4 +392,46 @@ export async function prepareQuantities(
       });
   }
   return patch;
+}
+
+/** The cost per stock unit from the price per entered unit, or null while
+ * the line has no price. */
+function unitCost(
+  ctx: Context,
+  price: NonNullable<QuantityEntry['price']>,
+  bounds: (
+    id: string,
+  ) => { precision: number | null; scale: number | null } | undefined,
+  entered: ImmutableJsonValue | undefined,
+  enteredQuantity: string,
+  baseQuantity: string,
+  n: string,
+  d: string,
+): string | null {
+  if (entered === null || entered === undefined) return null;
+  // Only the conversion writes the stored cost, so the operation's input
+  // contract never lists it: its own column states its bounds.
+  const stored = ctx.entity.columns.find(
+      (c) => c.canonicalFieldId === price.fieldId,
+    )?.fieldContract.bounds,
+    basis = bounds(price.enteredFieldId);
+  if (
+    !stored ||
+    !basis ||
+    stored.precision === null ||
+    stored.scale === null ||
+    basis.scale === null
+  )
+    unavailable(ctx);
+  const cost = exactUnitCost(entered, enteredQuantity, baseQuantity, n, d, {
+    enteredScale: basis.scale,
+    precision: stored.precision,
+    scale: stored.scale,
+  });
+  if ('refusal' in cost)
+    throw ctx.refuse(
+      cost.refusal,
+      'The cost per stock unit cannot be stored exactly',
+    );
+  return cost.baseCost;
 }

@@ -121,3 +121,20 @@ export function enteredUnitsReceipt(
   };
   return patch(changed);
 }
+
+/** The plan and the entered-unit receipt applied in one chain, with the
+ * permission bindings a compiled release needs. */
+export function enteredUnitsApplication() {
+  const { authored, source, receipt } = pricedReceiptFixture();
+  const applied = applyCustomizationPatches(
+    authored,
+    [source, enteredUnitsReceipt(receipt)],
+    undefined,
+    true,
+  );
+  assert.ok(applied.status === 'applied', JSON.stringify(applied));
+  return {
+    authored: applied.authored as Json,
+    bindings: applied.permissionBindings,
+  };
+}
