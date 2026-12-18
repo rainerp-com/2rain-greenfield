@@ -407,10 +407,12 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
               assert.match(
                 await settled(post(owner, input(lo, hi))),
                 /ledger\.closedBooks/u,
+                'C1 the step was not refused whole by the closed company',
               );
               assert.match(
                 await settled(post(owner, input(hi, lo))),
                 /ledger\.closedBooks/u,
+                'C1 the step was not refused whole by the closed company',
               );
             } finally {
               await setClosedThroughAsOwner(
@@ -591,6 +593,7 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
               assert.match(
                 await settled(reverse(owner, posted.transactionId)),
                 /ledger\.closedBooks/u,
+                'C1 the reversal was not refused whole by the closed company',
               );
             } finally {
               await setClosedThroughAsOwner(

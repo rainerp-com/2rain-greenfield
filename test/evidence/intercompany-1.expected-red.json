@@ -15,7 +15,12 @@
         {
           "file": "test/postgres/ledger-intercompany.test.ts",
           "name": "C1: a refusal in either company leaves neither side posted",
-          "expected": "TBD"
+          "expected": "C1 the step was not refused whole by the closed company"
+        },
+        {
+          "file": "test/postgres/ledger-intercompany.test.ts",
+          "name": "C1: a reversal mirrors both sides together or not at all, once",
+          "expected": "C1 the reversal was not refused whole by the closed company"
         }
       ]
     },
