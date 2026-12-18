@@ -4,18 +4,18 @@
   "entries": [
     {
       "name": "dev-speed-1-restore-drops-a-grant",
-      "claim": "A restored installed-database snapshot carries every role membership the captured install had; a restore that loses a grant is refused by the equivalence proof.",
+      "claim": "A restored snapshot carries every role membership the captured database had; a restore that loses a grant is refused by the equivalence proof.",
       "file": "test/helpers/postgres-snapshot.ts",
       "original": ".filter((line) => !/^(?:CREATE|ALTER) ROLE postgres[ ;]/u.test(line))",
       "replacement": ".filter((line) => !/^(?:CREATE|ALTER) ROLE postgres[ ;]|^GRANT /u.test(line))",
       "test": {
         "files": ["test/postgres/postgres-snapshot.test.ts"],
-        "namePattern": "a restored installed database equals the captured install"
+        "namePattern": "a restored snapshot equals the captured database"
       },
       "kills": [
         {
           "file": "test/postgres/postgres-snapshot.test.ts",
-          "name": "a restored installed database equals the captured install and reopens without installing",
+          "name": "a restored snapshot equals the captured database and re-migrating it changes nothing",
           "expected": "GRANT"
         }
       ]
@@ -35,6 +35,96 @@
           "file": "test/postgres/postgres-snapshot.test.ts",
           "name": "the snapshot key changes with every caller input and never collides across labels",
           "expected": "Expected \"actual\" to be strictly unequal to"
+        }
+      ]
+    },
+    {
+      "name": "dev-speed-1-capture-with-transaction-ids",
+      "claim": "An install that holds any transaction ID (any xid/xid8-carrying column, enumerated from the catalog) is never snapshotted, so no restored database carries another cluster's transaction IDs into a posting guard.",
+      "file": "test/helpers/postgres-snapshot.ts",
+      "original": "      if (held.length) {\n        await logSnapshotEvent({ event: 'refuse', label, key, held });",
+      "replacement": "      if (held.length < 0) {\n        await logSnapshotEvent({ event: 'refuse', label, key, held });",
+      "test": {
+        "files": ["test/postgres/postgres-snapshot.test.ts"],
+        "namePattern": "an install holding a transaction ID"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/postgres-snapshot.test.ts",
+          "name": "an install holding a transaction ID is never captured, and a snapshot holding one is never restored",
+          "expected": "is not captured"
+        }
+      ]
+    },
+    {
+      "name": "dev-speed-1-restore-with-transaction-ids",
+      "claim": "A snapshot that holds a transaction ID (made by an older helper or by hand) is refused when restored, never handed to a test.",
+      "file": "test/helpers/postgres-snapshot.ts",
+      "original": "    if (held.length)\n      throw new Error(",
+      "replacement": "    if (held.length < 0)\n      throw new Error(",
+      "test": {
+        "files": ["test/postgres/postgres-snapshot.test.ts"],
+        "namePattern": "an install holding a transaction ID"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/postgres-snapshot.test.ts",
+          "name": "an install holding a transaction ID is never captured, and a snapshot holding one is never restored",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "dev-speed-1-input-digest-drops-a-root",
+      "claim": "The snapshot key hashes every non-test file outside docs/ (product source, scripts, apps/web/src, root manifests), so a product change never restores a stale install.",
+      "file": "test/helpers/postgres-snapshot.ts",
+      "original": "  ':(exclude)docs/',",
+      "replacement": "  ':(exclude)docs/',\n  ':(exclude)apps/',",
+      "test": {
+        "files": ["test/postgres/postgres-snapshot.test.ts"],
+        "namePattern": "the product-input digest covers"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/postgres-snapshot.test.ts",
+          "name": "the product-input digest covers every non-test file outside docs, and the environment the sources read",
+          "expected": "apps/web/src/page.ts is a product input"
+        }
+      ]
+    },
+    {
+      "name": "dev-speed-1-key-without-date",
+      "claim": "The snapshot key includes the UTC date, so an install whose rows derive from 'today' is never restored on another day.",
+      "file": "test/helpers/postgres-snapshot.ts",
+      "original": "    .update(now.toISOString().slice(0, 10))",
+      "replacement": "    .update('')",
+      "test": {
+        "files": ["test/postgres/postgres-snapshot.test.ts"],
+        "namePattern": "the key changes with the UTC date"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/postgres-snapshot.test.ts",
+          "name": "the key changes with the UTC date, and snapshots are off unless a fixture is listed or opted in",
+          "expected": "Expected \"actual\" to be strictly unequal to"
+        }
+      ]
+    },
+    {
+      "name": "dev-speed-1-selector-drops-architecture",
+      "claim": "Every narrowed affected-test answer carries every architecture test, so a ratchet that scans source as text is never left out.",
+      "file": "scripts/affected-tests.mjs",
+      "original": "    if (ARCHITECTURE_TEST.test(file) && TEST_FILE.test(file)) tests.add(file);",
+      "replacement": "    if (ARCHITECTURE_TEST.test(file) && !TEST_FILE.test(file)) tests.add(file);",
+      "test": {
+        "files": ["test/unit/affected-tests.test.ts"],
+        "namePattern": "every narrowed answer carries every architecture test"
+      },
+      "kills": [
+        {
+          "file": "test/unit/affected-tests.test.ts",
+          "name": "every narrowed answer carries every architecture test, even one no edge reaches",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     }

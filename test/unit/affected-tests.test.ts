@@ -69,9 +69,11 @@ function tests(selection: Selection): readonly string[] {
 test('a source change selects exactly the tests that import it, through re-exports and package exports', () => {
   withTree((root) => {
     assert.deepEqual(tests(select(root, 'packages/lib/src/core.ts')), [
+      'test/architecture/scan.test.ts',
       'test/unit/core.test.ts',
     ]);
     assert.deepEqual(tests(select(root, 'packages/lib/src/extra.ts')), [
+      'test/architecture/scan.test.ts',
       'test/unit/extra.test.ts',
     ]);
   });
@@ -80,9 +82,11 @@ test('a source change selects exactly the tests that import it, through re-expor
 test('declared data dependencies select their readers: a migration, a spawned worker, a scanned folder', () => {
   withTree((root) => {
     assert.deepEqual(tests(select(root, 'db/migrations/0001_a.sql')), [
+      'test/architecture/scan.test.ts',
       'test/postgres/db.test.ts',
     ]);
     assert.deepEqual(tests(select(root, 'test/helpers/guard.mjs')), [
+      'test/architecture/scan.test.ts',
       'test/postgres/db.test.ts',
     ]);
     assert.deepEqual(tests(select(root, 'apps/web/src/page.ts')), [
@@ -94,6 +98,7 @@ test('declared data dependencies select their readers: a migration, a spawned wo
 test('a folder named by product code makes its data observable but not its code', () => {
   withTree((root) => {
     assert.deepEqual(tests(select(root, 'apps/web/release/app.json')), [
+      'test/architecture/scan.test.ts',
       'test/unit/names.test.ts',
     ]);
     assert.ok(
@@ -104,7 +109,7 @@ test('a folder named by product code makes its data observable but not its code'
   });
 });
 
-test('anything it cannot prove narrow selects all, and an unread Markdown file selects nothing', () => {
+test('anything it cannot prove narrow selects all, and an unread Markdown file selects only the architecture tests', () => {
   withTree((root) => {
     const graph = buildGraph(root, Object.keys(TREE));
     for (const [change, reason] of [
@@ -127,7 +132,9 @@ test('anything it cannot prove narrow selects all, and an unread Markdown file s
       ],
     ] as const)
       assert.deepEqual(selectAffected(graph, [change]), { all: true, reason });
-    assert.deepEqual(tests(select(root, 'docs/notes.md')), []);
+    assert.deepEqual(tests(select(root, 'docs/notes.md')), [
+      'test/architecture/scan.test.ts',
+    ]);
   });
 });
 
@@ -139,4 +146,22 @@ test('on this repository a helper change selects its own suites and leaves unrel
   assert.ok(selected.includes('test/postgres/staff-fresh-inflow.test.ts'));
   assert.ok(selected.includes('test/postgres/staff-booked-inflow.test.ts'));
   assert.ok(!selected.includes('test/unit/commercial-amounts.test.ts'));
+});
+
+test('every narrowed answer carries every architecture test, even one no edge reaches', () => {
+  withTree((root) => {
+    const listed = [...Object.keys(TREE), 'test/architecture/blind.test.ts'];
+    writeFileSync(
+      join(root, 'test/architecture/blind.test.ts'),
+      "const dir = ['pack', 'ages'].join('');\nvoid dir;\n",
+    );
+    const selection = selectAffected(buildGraph(root, listed), [
+      { path: 'packages/lib/src/core.ts', status: 'M' },
+    ]);
+    assert.deepEqual(tests(selection), [
+      'test/architecture/blind.test.ts',
+      'test/architecture/scan.test.ts',
+      'test/unit/core.test.ts',
+    ]);
+  });
 });

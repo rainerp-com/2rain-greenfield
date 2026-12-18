@@ -14,7 +14,7 @@ import {
   startComposedApplication,
   COMPOSED_APPLICATION_INVENTORY_SCOPE,
 } from '../../apps/api/src/composition-root.js';
-import { installedSnapshot, snapshotsEnabled } from './postgres-snapshot.js';
+import { installedSnapshot } from './postgres-snapshot.js';
 import type { ComposedApplicationSeedProfile } from '../../packages/domain/src/app/seed.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -68,11 +68,14 @@ export async function withOrderEntryFixture(
       // verification, activation) is the same for every test with the same
       // compiled application. Restore it when captured; otherwise install it
       // here exactly as startComposedApplication would, capture, and let
-      // startComposedApplication reopen it and seed as before.
+      // startComposedApplication reopen it and seed as before. Off (the
+      // default) leaves startComposedApplication to install, as before.
+      // postgresOptions are not in the key: the restore lands in this
+      // test's own, already configured cluster.
       const snapshot = await installedSnapshot(database, 'order-entry', {
         compiledApplication: compiledApplication ?? null,
       });
-      if (!snapshot.restored && snapshotsEnabled()) {
+      if (snapshot.enabled && !snapshot.restored) {
         const installed = await openComposedApplicationRuntime({
           ...(compiledApplication === undefined ? {} : { compiledApplication }),
           databaseUrl,

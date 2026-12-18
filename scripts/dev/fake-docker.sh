@@ -30,6 +30,8 @@ case "$cmd" in
     [[ ${1:-} == -i ]] && shift
     name=$1; tool=${2:-}; shift 2 || true
     port=$(cat "$ROOT/$name/port")
+    case "$tool" in pg_isready|psql|pg_dump|pg_dumpall|pg_restore) ;;
+      *) echo "fake-docker: exec of $tool is not supported" >&2; exit 2 ;; esac
     if [[ $tool == pg_isready ]]; then "$BIN/pg_isready" -h 127.0.0.1 -p "$port" -U postgres
     else PGHOST=127.0.0.1 PGPORT=$port "$BIN/$tool" "$@"; fi ;;
   rm)

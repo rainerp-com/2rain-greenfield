@@ -11,6 +11,9 @@
 //   - a deleted, renamed or unknown-status path (the tip cannot show its readers);
 //   - a root manifest, lockfile, tsconfig, runtime pin or CI workflow;
 //   - a changed non-Markdown file no test reaches (an edge it cannot see).
+// A narrowed answer can still miss a reader whose path it cannot see; every
+// narrowed answer therefore carries every test/architecture/ file (the
+// ratchet and hygiene tests that scan source as text).
 //
 // Usage:
 //   node scripts/affected-tests.mjs [--base <rev>] [--json] [--postgres]
@@ -27,6 +30,7 @@ import { performance } from 'node:perf_hooks';
 
 export const TEST_FILE =
   /^(?:test\/(?:architecture|unit|compiler|agent|integration|postgres|performance)\/(?:[\w-]+\/)*[\w.-]+\.test\.ts|apps\/web\/test\/(?:[\w-]+\/)*[\w.-]+\.(?:test|spec)\.ts)$/u;
+const ARCHITECTURE_TEST = /^test\/architecture\//u;
 const CODE = /\.(?:[cm]?[jt]s|tsx)$/u;
 const TEST_SIDE =
   /^(?:test|scripts|analysis|\.github)\/|^apps\/[\w-]+\/(?:test|playwright)/u;
@@ -227,6 +231,11 @@ export function selectAffected(graph, changes) {
       return { all: true, reason: `no test reaches ${path}` };
     for (const test of observed) tests.add(test);
   }
+  // Architecture tests scan source as text through paths no edge can see
+  // ('packages', join(root, 'apps', 'web', 'src')): every narrowed answer
+  // carries all of them.
+  for (const file of graph.files)
+    if (ARCHITECTURE_TEST.test(file) && TEST_FILE.test(file)) tests.add(file);
   return {
     all: false,
     tests: [...tests].sort(),
