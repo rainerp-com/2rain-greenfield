@@ -2701,6 +2701,38 @@ function documentGenerationSentence(
     ? ` (when it is ${stateNames(generation.gateStateIds)})`
     : '';
   const target = generation.target;
+  // BILLABLE-SOURCES-1: the collect button, one sentence per record type.
+  if (target.kind === 'collect') {
+    const document = entity(generation.sourceEntityId);
+    const kinds = target.sources.map((src) => {
+      const quantity =
+        src.quantity.kind === 'field'
+          ? named(src.quantity.fieldId)
+          : `the hours from ${named(src.quantity.startFieldId)} to ${named(src.quantity.endFieldId)}`;
+      const price =
+        src.price.kind === 'field'
+          ? named(src.price.fieldId)
+          : `${named(src.price.fieldId)} of its ${named(src.price.relationId)}`;
+      const role = src.role
+        ? `, posting to ${postingRoleLabel(src.role.roleId)}`
+        : '';
+      const tax = !src.taxCode
+        ? ''
+        : 'code' in src.taxCode
+          ? `, tax ${src.taxCode.code}`
+          : `, tax code from ${named(src.taxCode.fieldId)}`;
+      const copied = src.copy?.length
+        ? `, copying ${and(src.copy.map((m) => `${named(m.from)} into ${named(m.to)}`))}`
+        : '';
+      return `each ${entity(src.entityId)} that is ${stateNames(src.billableStateIds)}, for the invoice's customer through ${named(src.counterpartyRelationId)}, in ${'code' in src.currency ? src.currency.code : `its ${named(src.currency.fieldId)}`}, earned on its ${named(src.earnedFieldId)} inside the period, becomes one line of ${quantity} × ${price}, rounded half to even to the cent${role}${tax}${copied}`;
+    });
+    return (
+      `“${generation.label}” on a draft ${document}${gate}: ${and(kinds)}. ` +
+      `The period runs from the invoice's ${named(target.periodFromFieldId)} to its ${named(target.periodToFieldId)}, both days included. ` +
+      'A record is billed once across every invoice; voiding its invoice frees it to be collected again. A record that changes after it was collected keeps the invoice from issuing until the next press replaces its line. A zero amount is skipped and named; a negative amount is refused. ' +
+      'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice. A person confirms each press, also when the assistant proposes it.'
+    );
+  }
   if (target.kind === 'bill') {
     const lines = target.lines;
     const role = lines.role;

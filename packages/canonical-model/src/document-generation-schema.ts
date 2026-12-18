@@ -25,7 +25,63 @@ export interface DocumentGenerationDeclaration {
   /** The source states a press is allowed in; absent: every state. */
   readonly gateStateIds?: readonly string[] | undefined;
   readonly target:
-    DocumentGenerationCreateTarget | DocumentGenerationBillTarget;
+    | DocumentGenerationCreateTarget
+    | DocumentGenerationBillTarget
+    | DocumentGenerationCollectTarget;
+}
+
+/**
+ * BILLABLE-SOURCES-1: one record type whose records are billable, each record
+ * one invoice line: quantity (a number, or the hours between two instants)
+ * times a price (a number of the record, or of a record it links to),
+ * rounded half-even to the cent. A record is collectable while it is in one
+ * of `billableStateIds`, links to the invoice's customer, is in the invoice's
+ * currency and was earned (`earnedFieldId`) inside the invoice's period.
+ */
+export interface DocumentGenerationBillableSource {
+  /** A tenant-built, company-owned record type (not a line table). */
+  readonly entityId: string;
+  /** A link of the record to the invoice's customer type. */
+  readonly counterpartyRelationId: string;
+  readonly currency: { readonly fieldId: string } | { readonly code: string };
+  /** The record states that make it billable (approved, delivered). */
+  readonly billableStateIds: readonly string[];
+  /** A date of the record: the day it was earned (inside the period). */
+  readonly earnedFieldId: string;
+  readonly quantity:
+    | { readonly kind: 'field'; readonly fieldId: string }
+    | {
+        readonly kind: 'duration';
+        readonly startFieldId: string;
+        readonly endFieldId: string;
+      };
+  readonly price:
+    | { readonly kind: 'field'; readonly fieldId: string }
+    | {
+        readonly kind: 'linked';
+        readonly relationId: string;
+        readonly fieldId: string;
+      };
+  readonly role?: { readonly roleId: string } | undefined;
+  readonly taxCode?:
+    { readonly code: string } | { readonly fieldId: string } | undefined;
+  /** Plain record cells copied onto the invoice line. */
+  readonly copy?: readonly DocumentGenerationMapping[] | undefined;
+}
+
+/**
+ * BILLABLE-SOURCES-1: pressed on a draft invoice (the declaration's source),
+ * collects every open billable record of the declared types for the
+ * invoice's customer, currency and company, earned inside the invoice's
+ * period, one line per record, each record billed once until its invoice is
+ * voided (the open-item core's consume-once rows).
+ */
+export interface DocumentGenerationCollectTarget {
+  readonly kind: 'collect';
+  /** Date fields of the invoice: the period collected, both days included. */
+  readonly periodFromFieldId: string;
+  readonly periodToFieldId: string;
+  readonly sources: readonly DocumentGenerationBillableSource[];
 }
 
 /** X5-DOCGEN slice 2 (A1-A4, A11, A12, N3-N6): lines billed onto an invoice. */
@@ -175,6 +231,56 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
         ]),
         fenceFieldIds: z.array(canonicalId).min(1).max(4).optional(),
         holdStateIds: z.array(canonicalId).min(1).max(12).optional(),
+      }),
+      z.strictObject({
+        kind: z.literal('collect'),
+        periodFromFieldId: canonicalId,
+        periodToFieldId: canonicalId,
+        sources: z
+          .array(
+            z.strictObject({
+              entityId: canonicalId,
+              counterpartyRelationId: canonicalId,
+              currency: z.union([
+                z.strictObject({ fieldId: canonicalId }),
+                z.strictObject({ code: z.string().regex(/^[A-Z]{3}$/u) }),
+              ]),
+              billableStateIds: z.array(canonicalId).min(1).max(12),
+              earnedFieldId: canonicalId,
+              quantity: z.discriminatedUnion('kind', [
+                z.strictObject({
+                  kind: z.literal('field'),
+                  fieldId: canonicalId,
+                }),
+                z.strictObject({
+                  kind: z.literal('duration'),
+                  startFieldId: canonicalId,
+                  endFieldId: canonicalId,
+                }),
+              ]),
+              price: z.discriminatedUnion('kind', [
+                z.strictObject({
+                  kind: z.literal('field'),
+                  fieldId: canonicalId,
+                }),
+                z.strictObject({
+                  kind: z.literal('linked'),
+                  relationId: canonicalId,
+                  fieldId: canonicalId,
+                }),
+              ]),
+              role: z.strictObject({ roleId: canonicalId }).optional(),
+              taxCode: z
+                .union([
+                  z.strictObject({ code: z.string().min(1).max(64) }),
+                  z.strictObject({ fieldId: canonicalId }),
+                ])
+                .optional(),
+              copy: map.min(1).optional(),
+            }),
+          )
+          .min(1)
+          .max(8),
       }),
     ]),
   });

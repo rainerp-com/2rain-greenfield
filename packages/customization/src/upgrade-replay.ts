@@ -596,9 +596,11 @@ function applyRefusal(
       );
     const to =
       patch.target.kind === 'create'
-        ? patch.target.entity
-        : patch.target.document;
-    const retired = [patch.source, to].find((entityId) => !live(entityId));
+        ? [patch.target.entity]
+        : patch.target.kind === 'bill'
+          ? [patch.target.document]
+          : patch.target.sources.map((src) => src.entity);
+    const retired = [patch.source, ...to].find((entityId) => !live(entityId));
     if (retired)
       return {
         code: 'RETIRED_TARGET',
