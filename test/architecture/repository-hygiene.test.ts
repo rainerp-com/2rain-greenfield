@@ -58,6 +58,7 @@ const suiteDefinitions = [
       'test/unit/catalog-extras.test.ts',
       'test/unit/catalog-planning-fields.test.ts',
       'test/unit/cca-pool.test.ts',
+      'test/unit/change-kind-descriptors.test.ts',
       'test/unit/clearing-relief.test.ts',
       'test/unit/close-fixture-app.test.ts',
       'test/unit/commercial-amounts.test.ts',

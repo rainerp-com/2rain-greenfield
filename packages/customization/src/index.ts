@@ -24,6 +24,9 @@ export * from './timeline-view-revision.js';
 export {
   CHANGE_KINDS,
   changeKindDescriptor,
+  changeKindFormInput,
+  changeKindMembers,
+  changeKindOffers,
   repairableRefusalCodes,
   type ChangeKindBuilderField,
   type ChangeKindDescriptor,

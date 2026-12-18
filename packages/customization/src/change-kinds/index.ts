@@ -12,6 +12,7 @@ import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
 
 export * from './descriptor.js';
+export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
 
 /**

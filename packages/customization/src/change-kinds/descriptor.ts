@@ -129,6 +129,10 @@ export interface ChangeKindDescriptor<
      * kind with a bespoke form in the Customize screen leaves this out.
      */
     readonly fields?: readonly ChangeKindBuilderField[];
+    /** With `fields`: the drafter input naming the offer the form is on. */
+    readonly offerInput?: (offer: unknown) => Record<string, unknown>;
+    /** With `fields`: the offer's name in the form's heading and choice. */
+    readonly offerLabel?: (offer: unknown) => string;
   };
 }
 

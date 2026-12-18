@@ -98,7 +98,12 @@ import {
   recordTypeEntityId,
   CONSENT_LOCALES,
   changeKindDescriptor,
+  changeKindMembers,
 } from '@north-star/customization';
+import {
+  changeKindSubmission,
+  renderChangeKindForm,
+} from './change-kind-form.js';
 import {
   canReviseTemplateInForm,
   DEFAULT_TEMPLATE_DATE_STYLE,
@@ -615,10 +620,45 @@ export async function renderCustomizeScreen(
           'Divide one value by another',
           ratioForm(await loadTargets(), ratio),
         );
+      // CHANGE-KIND-SCAFFOLD-1: a descriptor kind's declarative form.
+      const declared = changeKindDescriptor(url.searchParams.get('changeKind'));
+      if (declared?.builder.fields)
+        return page(
+          declared.builder.reviewLabel(''),
+          renderChangeKindForm(
+            declared,
+            (await loadTargets()) as ServiceTargets,
+            Number(url.searchParams.get('offer') ?? 0),
+          ),
+        );
       return page('Customize', await overview(service, loadTargets, actor));
     }
     switch (submission.action) {
       case 'draft':
+        {
+          // CHANGE-KIND-SCAFFOLD-1: a declarative form submits the drafter
+          // input; the kind's own conversion (the AI drafter's) makes the patch.
+          const declared = changeKindDescriptor(submission.kind);
+          if (declared?.builder.fields) {
+            const targets = (await loadTargets()) as ServiceTargets;
+            const members = changeKindMembers(
+              declared,
+              changeKindSubmission(declared, targets, submission),
+              targets,
+            );
+            return drafted(
+              await service.draft(
+                (members.length === 1
+                  ? members[0]
+                  : {
+                      kind: 'changeSet',
+                      patches: members,
+                    }) as CustomizationPatch,
+                'visualBuilder',
+              ),
+            );
+          }
+        }
         // TIME-CLOCK §5.4: the time block, drafted with the recommended
         // rules when the release has none (added at draft, A3).
         if (submission.kind === 'addTimeEntries') {
