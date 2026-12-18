@@ -1,7 +1,7 @@
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import {
   PostingRuleRefusal,
-  postingRuleNamesStep,
+  postingRuleWriteOf,
   postRuleStep,
 } from './posting-rule-step.js';
 import { requireNotInvoiced } from './docgen-invoiced-guard.js';
@@ -2664,23 +2664,31 @@ export class PostgresModuleRuntimeInterpreter
           await raised?.afterCreates?.(client);
           // POSTING-RULES-1: after the module-role scope has closed, in the
           // same transaction: a step an approved posting rule names posts
-          // through the kernel (release verification arranges records only).
-          if (
-            request.definition.effect.kind === 'transitionStateEffect' &&
+          // through the kernel, and every other write to a type a rule posts
+          // (or to its lines) meets the kernel's posted-record guard
+          // (orchestrator ruling 2). Release verification arranges records
+          // only.
+          const ruleStep =
+            request.definition.effect.kind === 'transitionStateEffect'
+              ? request.definition.effect.transition.targetId
+              : null;
+          const ruleWrite =
             currentEntity.legalEntity &&
-            this.#documentNumbers !== 'verificationSentinel' &&
-            postingRuleNamesStep(
-              request.view.projections.query.payload,
-              currentEntity.entityId,
-              request.definition.effect.transition.targetId,
-            )
-          )
+            this.#documentNumbers !== 'verificationSentinel'
+              ? postingRuleWriteOf(
+                  request.view.projections.query.payload,
+                  currentEntity.entityId,
+                  ruleStep,
+                )
+              : null;
+          if (ruleWrite)
             await postRuleStep(
               client,
               request.view.release.releaseId,
               currentEntity.entityId,
-              request.definition.effect.transition.targetId,
+              ruleStep,
               parsedInput.recordId,
+              ruleWrite,
             ).catch((error: unknown) => {
               throw error instanceof PostingRuleRefusal
                 ? failure(

@@ -292,6 +292,70 @@ test('the compiler refuses steps, amounts and dimension links a rule may not use
   assert.equal(owned?.reason, 'postingRule.source');
 });
 
+test('a step a capability moves never carries a rule (review L4)', () => {
+  // A capability's state writer moves records without the posting kernel: a
+  // rule on such an edge would leave the books behind the document.
+  const { authored } = customized([forfeitMember]);
+  assert.equal(postingRuleProblem(normalized(authored), permissive), undefined);
+  for (const moved of [step('deposit_forfeit'), step('deposit_restore')]) {
+    const definition = structuredClone(normalized(authored));
+    (definition.operations as unknown as Authored[]).push({
+      operationId: 'northstar.app:operation.custom_deposit_capability_move',
+      lifecycle: 'active',
+      effect: {
+        kind: 'registeredCapabilityEffect',
+        transitions: [{ targetId: moved }],
+      },
+    });
+    assert.equal(
+      postingRuleProblem(definition, permissive)?.reason,
+      moved === step('deposit_forfeit')
+        ? 'postingRule.step'
+        : 'postingRule.reverseStep',
+      'a rule was admitted on a step a capability moves',
+    );
+  }
+});
+
+test('admission refuses a release whose posting rule catalog differs from the definition', async () => {
+  const { authored, bindings } = customized([forfeitMember]);
+  const compiled = compileOpenItems(authored, bindings);
+  assert.ok(compiled.status === 'compiled', 'the rule compiles');
+  const { documentPostingReleaseProblem } =
+    await import('../../packages/compiler/src/document-posting-admission.js');
+  const { projectionPayload } = await import('../compiler/helpers.js');
+  const { PROJECTION_FAMILY_IDS } =
+    await import('../../packages/compiler/src/protocol.js');
+  const operations = projectionPayload(
+    compiled,
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  const queries = projectionPayload<Authored>(
+    compiled,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  const storage = projectionPayload(
+    compiled,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  );
+  const definition = normalized(authored);
+  assert.equal(
+    documentPostingReleaseProblem(definition, operations, queries, storage),
+    undefined,
+  );
+  // The kernel posts what the query catalog says: a catalog whose leg moved
+  // to the other side is refused, never posted.
+  const tampered = structuredClone(queries);
+  const leg = tampered.postingRules.rules[0].legs[0];
+  leg.side = leg.side === 'D' ? 'C' : 'D';
+  assert.equal(
+    documentPostingReleaseProblem(definition, operations, tampered, storage)
+      ?.reason,
+    'postingRuleCatalog',
+    'a tampered posting rule catalog was admitted',
+  );
+});
+
 test('a dimension link must keep the company on both ends (review D3)', () => {
   // A company-owned cost object reached through the line's link: admitted
   // only when the relation's key carries the company on both ends.
@@ -410,6 +474,20 @@ test('a member replaces or ends a rule through the same path; an ended rule stil
   assert.ok(replaced.status === 'applied', JSON.stringify(replaced));
   const next = ruleOf(replaced.authored as Authored, DEPOSIT);
   assert.equal(next.version, 2);
+  // Review L6: a replacement that drops the reverse step would leave every
+  // record the rule posted with no way back.
+  const { reverseStep: _dropped, ...withoutReverse } = forfeitMember;
+  const stranded = customization.applyCustomizationPatches(authored, [
+    customization.CustomizationPatchSchema.parse({
+      ...withoutReverse,
+      replace: true,
+    }),
+  ]);
+  assert.equal(
+    stranded.status,
+    'refused',
+    'a replacement dropped the reverse step of posted records',
+  );
   assert.equal(next.ruleId, ruleOf(authored, DEPOSIT).ruleId);
   const ended = customization.applyCustomizationPatches(authored, [
     customization.CustomizationPatchSchema.parse({
@@ -661,7 +739,7 @@ test('the request key changes with the lines and the date, never only with the h
   );
 });
 
-test('the reverse step plans the exact mirror of what is held, dated by owner ruling 2', () => {
+test('the reverse step plans the exact mirror of what is held, dated as the original (owner ruling 2, corrected)', () => {
   const rule = ruleOf(customized([forfeitMember]).authored, DEPOSIT);
   const posted = planPostingRuleEntry(
     rule,
@@ -690,19 +768,30 @@ test('the reverse step plans the exact mirror of what is held, dated by owner ru
   assert.equal(restored.request.date, '2026-12-10');
   assert.equal(restored.request.reasonCode, 'postingRule.reverse');
   assert.notEqual(restored.request.requestKey, posted.request.requestKey);
-  // The original period closed since: the reversal is dated today.
+  // Owner ruling 2 (corrected by the orchestrator): the original period
+  // closed since, so the reversal is refused, never moved to another day;
+  // a reopen lets the same step post on the original day.
+  const heldInNovember = holdPosted(NOTHING_HELD, {
+    ...posted.request,
+    date: '2026-11-20',
+  });
   const closed = planPostingRuleEntry(
     rule,
     depositDoc(),
     { ...depositBooks, closedThrough: '2026-11-30' },
-    holdPosted(NOTHING_HELD, {
-      ...posted.request,
-      date: '2026-11-20',
-    }),
+    heldInNovember,
     'reverse',
   );
-  assert.ok(closed.status === 'post');
-  assert.equal(closed.request.date, '2026-12-18');
+  assert.equal(refusedAs(closed), 'postingRule.closedPeriod');
+  const reopened = planPostingRuleEntry(
+    rule,
+    depositDoc(),
+    depositBooks,
+    heldInNovember,
+    'reverse',
+  );
+  assert.ok(reopened.status === 'post');
+  assert.equal(reopened.request.date, '2026-11-20');
 });
 
 test('a rule never resolves another company’s account', () => {

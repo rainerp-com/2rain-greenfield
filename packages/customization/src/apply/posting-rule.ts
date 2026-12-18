@@ -65,6 +65,11 @@ export function addPostingRule(
     );
   if (!existing && patch.replace === true)
     return reject('This type has no posting rule to replace.');
+  // Review L6: records the rule posted keep their way back.
+  if (existing?.reverseStepId !== undefined && patch.reverseStep === undefined)
+    return reject(
+      'The rule being replaced has a reverse step: a replacement keeps one, so every record it posted can still be reversed.',
+    );
   if (
     list(authored, 'operations').some(
       (op) =>

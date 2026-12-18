@@ -208,7 +208,29 @@ function genericStep(
       (item.issue.transitionId === stepId ||
         item.void?.transitionId === stepId),
   );
-  return performed && !core ? step : undefined;
+  // Review L4: a capability operation's state writer moves records without
+  // the posting kernel, so a step whose edge a capability declares it moves
+  // never carries a rule.
+  const moved = pkg.operations.some(
+    (op) =>
+      op.lifecycle !== 'retired' &&
+      op.effect.kind === 'registeredCapabilityEffect' &&
+      (
+        (op.effect as { transitions?: readonly { targetId?: string }[] })
+          .transitions ?? []
+      ).some((declared) => {
+        const edge = machine?.transitions.find(
+          (t) => t.transitionId === declared.targetId,
+        );
+        return (
+          declared.targetId === stepId ||
+          (edge !== undefined &&
+            edge.fromState.targetId === step.fromState.targetId &&
+            edge.toState.targetId === step.toState.targetId)
+        );
+      }),
+  );
+  return performed && !core && !moved ? step : undefined;
 }
 
 /**
@@ -716,7 +738,9 @@ class Refusal extends Error {}
 
 /**
  * Plans the entry the named step needs now under `rule`. See the module
- * comment; owner rulings 2 (reversal date) and 3 (negative amounts).
+ * comment; owner rulings 2 (a reversal is dated as the original and refused
+ * while that period is closed) and 3 (negative amounts). A test twin of the
+ * kernel's `platform.posting_rule_step`: nothing in the product calls it.
  */
 export function planPostingRuleEntry(
   rule: PostingRuleDeclaration,
@@ -888,13 +912,10 @@ function plan(
     if (date > books.today) refuse('forwardDate');
   } else {
     if (!held.posted) return { status: 'nothing' };
-    // Owner ruling 2: the original day while its period is open, otherwise
-    // the reversal day in the current open period; never a closed period.
+    // Owner ruling 2 (corrected by the orchestrator): the mirror is dated as
+    // the original; refused while that period is closed; never moved.
     currency = held.posted.currency;
-    date =
-      books.closedThrough === null || held.posted.date > books.closedThrough
-        ? held.posted.date
-        : books.today;
+    date = held.posted.date;
     lines = held.posted.lines.map((line) => ({
       ...line,
       side: line.side === 'D' ? ('C' as const) : ('D' as const),

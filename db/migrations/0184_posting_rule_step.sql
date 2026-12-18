@@ -11,8 +11,14 @@
 --    is only one (the writer derives the exact mirror of the original lines,
 --    dimension sets by line number, as for every mirror).
 -- 2. platform.posting_rule_step: new; the only caller that writes those two
---    reasons. The generic transition press calls it after the step's UPDATE,
---    in the step's transaction, once the module role scope has closed.
+--    reasons. The generic press calls it after every write to a record of a
+--    type a rule posts (or to one of its lines), in that write's transaction,
+--    once the module role scope has closed: on the rule's post or reverse
+--    step it posts; on any other write it is the posted record's guard
+--    (orchestrator ruling 2, review L1): while the rule holds an un-mirrored
+--    entry for the record, a write that changes what the rule posts, an
+--    archive, or a step out of the posted state by any step but the reverse
+--    step is refused. Only the active release posts or guards (review L3).
 -- 3. A unique index: one entry per (document, rule, entry ordinal). The
 --    ordinal advances with every entry the rule writes for the document, so
 --    a changed posting is never taken for a replay of an earlier one, and a
@@ -20,10 +26,10 @@
 --
 -- Owner rulings (taken by the orchestrator, 2026-12-18): (1) no
 -- system-controlled role (the writer still refuses control accounts for
--- these reasons); (2) a reversal is dated on the original day while that
--- period is open, otherwise on today's business day, never in a closed
--- period; (3) a negative amount refuses, never flips; (4) posting is per
--- named step.
+-- these reasons); (2, corrected by the orchestrator) a reversal is dated as
+-- the original; refused while that period is closed (the writer's
+-- closed-books line); never moved; a reopen lets the same step post;
+-- (3) a negative amount refuses, never flips; (4) posting is per named step.
 --
 -- Lock order: the step's UPDATE already holds the document header FOR NO KEY
 -- UPDATE (a line writer takes it FOR SHARE, so the line set is fixed until
@@ -288,10 +294,11 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- The sole runtime entry point for posting rules. Everything it posts comes
--- from the release the step was decided under and from the stored document:
--- the caller names only the release, the type, the step and the record, and
+-- from the active release the step was decided under and from the stored
+-- document: the caller names only the release, the type, the step (NULL for
+-- a write that is not a step) and the record, and on a post or reverse step
 -- the record must have taken exactly that step in this transaction.
--- Returns NULL when no rule of the release names the step.
+-- Returns NULL when no rule of the release posts the type or its lines.
 CREATE FUNCTION platform.posting_rule_step(released uuid, entity text, transition text, record uuid)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -300,16 +307,47 @@ DECLARE
   held platform.ledger_entries; ordinal bigint; period platform.ledger_companies; today date; day date;
   minor smallint; leg jsonb; row_data jsonb; rows_data jsonb; amount numeric; units bigint; net bigint := 0;
   total bigint; planned jsonb := '[]'; texts text[] := '{}'; accounts jsonb := '{}'; account uuid;
-  member jsonb; member_sql text; where_text text; lines_text text; request_key text; entry uuid; BEGIN
+  member jsonb; member_sql text; where_text text; lines_text text; request_key text; entry uuid;
+  shapes text[] := '{}'; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
+  -- Review L3: a request decided under an ended or replaced release never posts.
+  IF NOT EXISTS (SELECT FROM platform.active_release_pointers p
+      WHERE (p.tenant_id, p.environment_id, p.release_id) = (t, e, released)) THEN
+    RAISE EXCEPTION 'ledger.staleRelease'; END IF;
   SELECT r INTO rule FROM jsonb_array_elements(coalesce(north_star_internal.ledger_release_projection(released,
       'northstar.compiler:projection-family.query-catalog')#>'{postingRules,rules}', '[]')) r
-    WHERE r->>'sourceTypeId' = entity AND (r#>>'{post,transitionId}' = transition OR r#>>'{reverse,transitionId}' = transition);
+    WHERE r->>'sourceTypeId' = entity OR r#>>'{lines,entityId}' = entity
+    ORDER BY r->>'sourceTypeId' = entity DESC LIMIT 1;
   IF rule IS NULL THEN RETURN NULL; END IF;
-  step := CASE WHEN rule#>>'{post,transitionId}' = transition THEN 'post' ELSE 'reverse' END;
+  step := CASE WHEN rule->>'sourceTypeId' IS DISTINCT FROM entity THEN 'edit'
+    WHEN rule#>>'{post,transitionId}' = transition THEN 'post'
+    WHEN rule#>>'{reverse,transitionId}' = transition THEN 'reverse' ELSE 'edit' END;
   storage := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
+  IF rule->>'sourceTypeId' IS DISTINCT FROM entity THEN
+    -- A line of a ruled document: the guard runs for its parent.
+    SELECT r INTO rel FROM jsonb_array_elements(storage->'relations') r
+      WHERE r->>'relationId' = rule#>>'{lines,relationId}' AND r->>'ownership' = 'parentScopedChild'
+        AND r->>'targetEntityId' = rule->>'sourceTypeId' AND r->>'sourceEntityId' = entity;
+    SELECT c INTO child FROM jsonb_array_elements(storage->'entities') c WHERE c->>'entityId' = entity AND c ? 'legalEntity';
+    IF rel IS NULL OR child IS NULL THEN RAISE EXCEPTION 'postingRule.bindingUnavailable'; END IF;
+    EXECUTE format('SELECT l.%I FROM north_star_module.%I l WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.record_id=$3',
+      rel#>>'{relationColumn,physicalName}', child->>'physicalTableName') INTO record USING t, e, record;
+    IF record IS NULL THEN RETURN jsonb_build_object('status', 'open'); END IF;
+    entity := rule->>'sourceTypeId'; END IF;
   SELECT h INTO header FROM jsonb_array_elements(storage->'entities') h WHERE h->>'entityId' = entity AND h ? 'legalEntity';
   IF header IS NULL THEN RAISE EXCEPTION 'postingRule.bindingUnavailable'; END IF;
+  IF step = 'edit' THEN
+    -- The guard reads the stored document under a share lock (a line writer's
+    -- lock; the document's own writer already holds the row).
+    EXECUTE format('SELECT legal_entity_id AS company, revision, h.%I::text AS state, h.%I AS day, h.%I::text AS currency,'
+      ' archived_at IS NOT NULL AS archived FROM north_star_module.%I h'
+      ' WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR SHARE',
+      north_star_internal.ledger_bound_column(header, rule->>'stateFieldId'),
+      north_star_internal.ledger_bound_column(header, rule->>'dateFieldId'),
+      north_star_internal.ledger_bound_column(header, rule->>'currencyFieldId'),
+      header->>'physicalTableName') INTO doc USING t, e, record;
+    IF doc.company IS NULL THEN RETURN jsonb_build_object('status', 'open'); END IF;
+  ELSE
   -- The record took this step in this transaction (it wrote the row, so it holds its lock).
   EXECUTE format('SELECT legal_entity_id AS company, revision, h.%I::text AS state, h.%I AS day, h.%I::text AS currency'
     ' FROM north_star_module.%I h WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL'
@@ -319,7 +357,7 @@ DECLARE
     north_star_internal.ledger_bound_column(header, rule->>'currencyFieldId'),
     header->>'physicalTableName') INTO doc USING t, e, record;
   IF doc.company IS NULL OR doc.state IS DISTINCT FROM rule#>>ARRAY[step,'toStateId'] THEN
-    RAISE EXCEPTION 'postingRule.recordChanged'; END IF;
+    RAISE EXCEPTION 'postingRule.recordChanged'; END IF; END IF;
   -- What the rule holds for the document: its last entry, by ordinal.
   SELECT * INTO held FROM platform.ledger_entries x
     WHERE (x.tenant_id, x.environment_id, x.company_id, x.source_type_id, x.record_id, x.rule_id) =
@@ -327,6 +365,14 @@ DECLARE
       AND x.entry_kind = 'posting' AND x.reason_code IN ('postingRule.post','postingRule.reverse')
     ORDER BY x.source_line_set_version DESC LIMIT 1;
   ordinal := coalesce(held.source_line_set_version, 0) + 1;
+  IF step = 'edit' THEN
+    -- Orchestrator ruling 2: nothing to guard unless the rule holds an
+    -- un-mirrored entry for the record; then only its reverse step takes it
+    -- out of the posted state, and no archive does.
+    IF held.entry_id IS NULL OR held.reason_code <> 'postingRule.post' THEN
+      RETURN jsonb_build_object('status', 'open'); END IF;
+    IF doc.archived OR (transition IS NOT NULL AND doc.state IS DISTINCT FROM rule#>>'{post,toStateId}') THEN
+      RAISE EXCEPTION 'postingRule.leftPosted'; END IF; END IF;
   PERFORM north_star_internal.ledger_provision_company(doc.company);
   SELECT * INTO STRICT period FROM platform.ledger_companies p
     WHERE (p.tenant_id, p.environment_id, p.company_id) = (t, e, doc.company) FOR SHARE;
@@ -334,9 +380,9 @@ DECLARE
   IF step = 'reverse' THEN
     IF held.entry_id IS NULL OR held.reason_code <> 'postingRule.post' THEN
       RETURN jsonb_build_object('status', 'nothing'); END IF;
-    -- Owner ruling 2: the original day while its period is open, else today.
-    day := CASE WHEN period.closed_through IS NULL OR held.accounting_date > period.closed_through
-      THEN held.accounting_date ELSE today END;
+    -- Owner ruling 2 (corrected): dated as the original; the writer refuses it
+    -- while that period is closed; never moved.
+    day := held.accounting_date;
     lines_text := north_star_internal.posting_rule_entry_text(held.entry_id, true);
     request_key := north_star_internal.posting_rule_key(ARRAY[doc.company::text, entity, record::text, rule->>'ruleId',
       rule->>'version', step, ordinal::text, to_char(day, 'YYYY-MM-DD'), held.currency_code], lines_text);
@@ -349,7 +395,9 @@ DECLARE
     RETURN jsonb_build_object('status', 'posted', 'entryId', entry, 'requestKey', request_key, 'ordinal', ordinal,
       'date', to_char(day, 'YYYY-MM-DD')); END IF;
   -- An ended rule's post step no longer posts (its reverse step still mirrors).
-  IF (rule->>'retired')::boolean THEN RETURN jsonb_build_object('status', 'ended'); END IF;
+  IF step = 'post' AND (rule->>'retired')::boolean THEN RETURN jsonb_build_object('status', 'ended'); END IF;
+  -- The guard plans as the post step does; anything it cannot plan is a change.
+  <<plan>> BEGIN
   IF doc.day IS NULL THEN RAISE EXCEPTION 'postingRule.dateMissing'; END IF;
   SELECT c.minor_unit INTO minor FROM platform.ledger_currencies c WHERE c.currency_code = doc.currency;
   IF NOT FOUND THEN RAISE EXCEPTION 'ledger.unknownCurrency'; END IF;
@@ -410,6 +458,11 @@ DECLARE
         units := (amount * (10::numeric ^ minor))::bigint; END IF;
       net := net + CASE leg->>'side' WHEN 'D' THEN units ELSE -units END;
       CONTINUE WHEN units = 0;
+      member := CASE WHEN row_data->>'member' IS NULL THEN NULL ELSE jsonb_build_object('dimensionId',
+        leg#>>'{dimension,dimensionId}', 'entityId', leg#>>'{dimension,entityId}', 'recordId', row_data->>'member') END;
+      shapes := shapes || concat_ws('|', leg->>'roleId', leg->>'side', units::text,
+        coalesce(concat_ws(':', member->>'dimensionId', member->>'entityId', member->>'recordId'), ''));
+      CONTINUE WHEN step = 'edit';
       -- Only the company's explicit designation, the currency's first; never a default account.
       IF NOT accounts ? (leg->>'roleId') THEN
         account := NULL;
@@ -420,8 +473,6 @@ DECLARE
         IF account IS NULL THEN RAISE EXCEPTION 'postingRule.roleUnmapped: %', leg->>'roleId'; END IF;
         accounts := accounts || jsonb_build_object(leg->>'roleId', account); END IF;
       account := (accounts->>(leg->>'roleId'))::uuid;
-      member := CASE WHEN row_data->>'member' IS NULL THEN NULL ELSE jsonb_build_object('dimensionId',
-        leg#>>'{dimension,dimensionId}', 'entityId', leg#>>'{dimension,entityId}', 'recordId', row_data->>'member') END;
       planned := planned || jsonb_build_array(jsonb_build_object('accountId', account, 'roleId', leg->>'roleId',
           'side', leg->>'side', 'amount', units, 'expectedRoleId', leg->>'roleId')
         || CASE WHEN member IS NULL THEN '{}'::jsonb WHEN member->>'dimensionId' = 'costObject'
@@ -429,6 +480,22 @@ DECLARE
       texts := texts || concat_ws('|', leg->>'roleId', account::text, leg->>'side', units::text,
         coalesce(concat_ws(':', member->>'dimensionId', member->>'entityId', member->>'recordId'), '')); END LOOP; END LOOP;
   IF net <> 0 THEN RAISE EXCEPTION 'postingRule.unbalanced'; END IF;
+  EXCEPTION WHEN OTHERS THEN
+    IF step = 'edit' THEN RAISE EXCEPTION 'postingRule.recordPosted'; END IF;
+    RAISE; END plan;
+  IF step = 'edit' THEN
+    -- Orchestrator ruling 2 (review L1, D2/D4 on the first press): a write
+    -- that changes what the rule posts (date, currency, any amount, line or
+    -- member it reads) is refused until the reverse step runs.
+    IF held.currency_code IS DISTINCT FROM doc.currency OR held.accounting_date IS DISTINCT FROM doc.day
+        OR array_to_string(shapes, E'\n') IS DISTINCT FROM (SELECT coalesce(string_agg(concat_ws('|', l.role_id, l.side,
+          l.amount::text, coalesce((SELECT string_agg(concat_ws(':', m->>'dimensionId', m->>'entityId', m->>'recordId'), ','
+            ORDER BY i) FROM jsonb_array_elements(s.members) WITH ORDINALITY x(m, i)), '')), E'\n' ORDER BY l.line_number), '')
+          FROM platform.ledger_lines l LEFT JOIN platform.ledger_dimension_sets s ON (s.tenant_id, s.environment_id,
+            s.company_id, s.set_id) = (l.tenant_id, l.environment_id, l.company_id, l.dimension_set_id)
+          WHERE (l.tenant_id, l.environment_id, l.entry_id) = (t, e, held.entry_id)) THEN
+      RAISE EXCEPTION 'postingRule.recordPosted'; END IF;
+    RETURN jsonb_build_object('status', 'unchanged', 'entryId', held.entry_id); END IF;
   lines_text := array_to_string(texts, E'\n');
   IF held.entry_id IS NOT NULL AND held.reason_code = 'postingRule.post' THEN
     -- Posted and not yet mirrored: the same content again is a replay; any

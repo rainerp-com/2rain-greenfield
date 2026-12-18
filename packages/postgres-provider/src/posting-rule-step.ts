@@ -1,40 +1,50 @@
 import type { PoolClient } from 'pg';
 
 /**
- * POSTING-RULES-1: the generic transition press's one call into the posting
- * kernel. After a company-owned record's step has written its row, in the
- * same transaction and outside the module role, a step that an approved
- * posting rule of the release names posts through
- * `platform.posting_rule_step` (migration 0184), which reads the rule from
- * that release and the amounts from the stored document; the journal writer
- * stays the only writer of journal rows. Any refusal rolls the step back and
- * is told to the person in a plain sentence.
+ * POSTING-RULES-1: the generic press's one call into the posting kernel.
+ * After a company-owned record of a type an approved posting rule posts (or
+ * one of its lines) has been written, in the same transaction and outside the
+ * module role, `platform.posting_rule_step` (migration 0184) runs: on the
+ * rule's post or reverse step it posts (the rule from that release, the
+ * amounts from the stored document; the journal writer stays the only writer
+ * of journal rows); on any other write it guards a posted record (an edit
+ * that changes what the rule posted, an archive, or a step out of the posted
+ * state other than the reverse step is refused). Any refusal rolls the write
+ * back and is told to the person in a plain sentence.
  */
 
 interface CatalogRule {
   readonly sourceTypeId?: unknown;
+  readonly lines?: { readonly entityId?: unknown } | null;
   readonly post?: { readonly transitionId?: unknown };
   readonly reverse?: { readonly transitionId?: unknown } | null;
 }
 
-/** Does a rule of this query catalog name the step? */
-export function postingRuleNamesStep(
+/** What a write to this record type is to a rule of the query catalog. */
+export type PostingRuleWrite = 'post' | 'reverse' | 'edit';
+
+/**
+ * `post` or `reverse` when the write is the rule's named step; `edit` for any
+ * other write to the type a rule posts or to its lines (the kernel's guard);
+ * null when no rule reads the type.
+ */
+export function postingRuleWriteOf(
   queryCatalog: unknown,
   entityId: string,
-  transitionId: string,
-): boolean {
+  transitionId: string | null,
+): PostingRuleWrite | null {
   const rules = (
     queryCatalog as { postingRules?: { rules?: readonly CatalogRule[] } } | null
   )?.postingRules?.rules;
-  return (
-    Array.isArray(rules) &&
-    rules.some(
-      (rule) =>
-        rule.sourceTypeId === entityId &&
-        (rule.post?.transitionId === transitionId ||
-          rule.reverse?.transitionId === transitionId),
-    )
-  );
+  if (!Array.isArray(rules)) return null;
+  const header = rules.find((rule) => rule.sourceTypeId === entityId);
+  if (header && transitionId !== null) {
+    if (header.post?.transitionId === transitionId) return 'post';
+    if (header.reverse?.transitionId === transitionId) return 'reverse';
+  }
+  return header || rules.some((rule) => rule.lines?.entityId === entityId)
+    ? 'edit'
+    : null;
 }
 
 export class PostingRuleRefusal extends Error {
@@ -50,13 +60,28 @@ const roleName = (id: string) =>
   (id.split('.').at(-1) ?? id).replaceAll('_', ' ');
 
 /** The plain sentence for a kernel refusal (never a code alone). */
-export function postingRuleRefusalMessage(raw: string): string {
+export function postingRuleRefusalMessage(
+  raw: string,
+  write: PostingRuleWrite = 'post',
+): string {
   const colon = raw.indexOf(':');
   const reason = colon < 0 ? raw : raw.slice(0, colon);
   const detail = colon < 0 ? '' : raw.slice(colon + 1).trim();
   switch (reason) {
     case 'ledger.closedBooks':
-      return `The books are closed through ${detail}. Reopen that period or change the date before taking this step.`;
+      // Owner ruling 2 (corrected): a reversal is dated as the original and
+      // never moved, so changing the date is no answer for the reverse step.
+      return write === 'reverse'
+        ? `This record was posted on a day in a period that is closed through ${detail}. Reopen that period before reversing it.`
+        : `The books are closed through ${detail}. Reopen that period or change the date before taking this step.`;
+    case 'postingRule.recordPosted':
+      return 'This record is posted. Take its reverse step before changing it.';
+    case 'postingRule.leftPosted':
+      return 'This record is posted. Only its reverse step takes it out of its posted state; take that step first.';
+    case 'postingRule.recordChanged':
+      return 'This record changed while the step was taken. Read it again and retry.';
+    case 'ledger.staleRelease':
+      return 'The application changed while this step was taken. Read the record again and retry.';
     case 'postingRule.negativeAmount':
       return `An amount this step posts is negative (${detail}). Correct it: a posting rule never moves a negative amount to the other side.`;
     case 'postingRule.roleUnmapped':
@@ -98,13 +123,14 @@ export function postingRuleRefusalMessage(raw: string): string {
   }
 }
 
-/** Posts the step's entry (or nothing) through the kernel. */
+/** Posts the step's entry (or nothing), or guards a posted record, through the kernel. */
 export async function postRuleStep(
   client: PoolClient,
   releaseId: string,
   entityId: string,
-  transitionId: string,
+  transitionId: string | null,
   recordId: string,
+  write: PostingRuleWrite = 'post',
 ): Promise<void> {
   try {
     await client.query('SELECT platform.posting_rule_step($1,$2,$3,$4)', [
@@ -118,7 +144,7 @@ export async function postRuleStep(
     if (/^(postingRule|ledger)\.[A-Za-z]+/u.test(message))
       throw new PostingRuleRefusal(
         message.split(':')[0]!,
-        postingRuleRefusalMessage(message),
+        postingRuleRefusalMessage(message, write),
       );
     throw error;
   }
