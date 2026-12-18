@@ -196,7 +196,7 @@ const quote = (identifier: string) => `"${identifier.replaceAll('"', '""')}"`;
 
 /**
  * POSTING-RULES-1, orchestrator rulings (third round): the posted-record
- * lock, enforced in the ONE place every field write of a record passes
+ * lock, enforced in the one place every press write of a record passes
  * through -- the generic press's shared mutation preparation (create,
  * update, move, set link, archive and restore; line fill, template and
  * raised lines, progress source lines, and the lines a header edit
@@ -278,6 +278,10 @@ export async function requirePostingRuleUnlocked(
       .filter((id: unknown) => id !== undefined),
   );
   if (!header) readRelations.add(rule.lines?.relationId);
+  // Fourth review F6: by tenant, environment and record id, without the
+  // company. It reads only the written record's own row and state (and, for a
+  // line, its document by the stored parent link); the press has already
+  // scoped the write to the authorized company.
   const scope =
     'tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()';
   let documentId: string | null = write.recordId;
