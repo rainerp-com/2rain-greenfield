@@ -40,7 +40,7 @@ Base: `357561176` on `claude/batch-239`. Branch `packet/OWNER-ACTIVATION-1`. No 
 
 - `tsc --noEmit` (NODE_OPTIONS=--max-old-space-size=5120): 0 errors. ESLint and Prettier on the 8 touched files: clean.
 - PostgreSQL: `staff-owner-activation.test.ts` 1/1 pass (113 s); `staff-supplier-settlement.test.ts` 1/1 pass (123 s).
-- `test/architecture/test-reachability.test.ts` 23/23. `node scripts/regen-shared.mjs --check`: current. Expected-red: 3/3 reproduced (11 min).
+- `test/architecture/test-reachability.test.ts` 23/23. `node scripts/regen-shared.mjs --check`: current (after regenerating the expected-red classification). Expected-red: 3/3 reproduced (11 min).
 - Full CI not run here; it rides the orchestrator batch.
 
 ## Test it yourself
@@ -64,5 +64,5 @@ Base: `357561176` on `claude/batch-239`. Branch `packet/OWNER-ACTIVATION-1`. No 
 - A failure for one attempt is reported as `refused` and the tick continues with the next.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"OWNER-ACTIVATION-1","base":"357561176e49d9221cf1c4949e28b3ce22f8dc66","head":"68d194ebced53e7fc0da4c215e87a1f02fc9971d","changedPaths":["apps/api/src/staff-decisions.ts","apps/api/src/staff-main.ts","docs/operations/staff-signin.md","test/helpers/staff-browser-fixture.ts","test/postgres/staff-owner-activation.test.ts","test/postgres/staff-supplier-settlement.test.ts","test/evidence/OWNER-ACTIVATION-1.expected-red.json"],"symbols":["runApprovedActivations"]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"OWNER-ACTIVATION-1","base":"357561176e49d9221cf1c4949e28b3ce22f8dc66","head":"bdbc9297f3d88237c42ae798a323527fbfcd502d","changedPaths":["apps/api/src/staff-decisions.ts","apps/api/src/staff-main.ts","docs/operations/staff-signin.md","test/helpers/staff-browser-fixture.ts","test/postgres/staff-owner-activation.test.ts","test/postgres/staff-supplier-settlement.test.ts","test/evidence/OWNER-ACTIVATION-1.expected-red.json","test/architecture/expected-red-live-target.test.ts"],"symbols":[]}
 ```
