@@ -2817,16 +2817,24 @@ class SemanticVerificationExecutor {
     return { values, relations };
   }
 
-  /** A probe record's current revision, read through its get. */
+  /**
+   * A probe record's current revision, read through its get. A type with
+   * no by-id get keeps the probe's earlier assumption, revision 1 (fix
+   * round 3); were it moved, the archive answers a revision conflict, not
+   * the restriction the witness demands, so the release fails loudly.
+   */
   async #currentRevision(record: VerificationRecord): Promise<number> {
     const get = this.#findQueryForEntity(
       record.entityId,
       'get',
       returnsAnyLiveRecordById,
     );
-    const current = get
-      ? await this.#invokeQuery(get, { recordId: record.recordId }, record)
-      : null;
+    if (!get) return 1;
+    const current = await this.#invokeQuery(
+      get,
+      { recordId: record.recordId },
+      record,
+    );
     const row =
       isRecord(current) &&
       current.outcome === 'exact' &&

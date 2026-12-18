@@ -116,7 +116,7 @@
         {
           "file": "test/unit/universal-calculations-2.test.ts",
           "name": "S1: a record's link to its own type reads the linked record, never the record's own field",
-          "expected": "a self-link read the record\u2019s own field"
+          "expected": "a self-link read the record’s own field"
         },
         {
           "file": "test/unit/universal-calculations-2.test.ts",
@@ -440,6 +440,176 @@
           "file": "test/unit/universal-calculations-2.test.ts",
           "name": "ruling 3: a line never reads, through its header, a value computed from its own lines",
           "expected": "a line read a header value computed from its own lines"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-refreshed-by-header-rederive",
+      "claim": "Fix round 3 (1a): a header write that re-derives its lines re-reads its own stored totals over them in the same transaction; the stored total is never left at the lines' earlier values.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "                const ownTotalChanges = lineChanges.length\n",
+      "replacement": "                const ownTotalChanges = false\n",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1a): a header save that re-derives its lines refreshes its stored total over them in the same write",
+          "expected": "a header save that re-derived its lines left its stored total over them stale"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-line-read-in-company",
+      "claim": "Fix round 3 (2a): the line a refresh starts from is read in the write's own company; a colliding record id of another company's line never redirects the refresh (which would leave the writer's own header stale).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            AND ${quoted(line.recordIdentity.column)} = $1\n            ${editCompanyClause(line, values, input.editCompany)}`,",
+      "replacement": "            AND ${quoted(line.recordIdentity.column)} = $1`,",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
+          "expected": "a line edit refreshed another company's header through a colliding record id"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-not-over-progress-source",
+      "claim": "Fix round 3 (1b): a stored total over a progress measure's source lines (edited and archived after the receipt, so after any refresh) is refused at bind.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "        (measure) => measure.sourceLineType === lineEntityId,",
+      "replacement": "        (measure) => measure.sourceLineType === 'never',",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1b): a stored total over the source lines of a progress measure is refused by name",
+          "expected": "a stored total over progress source lines (written after the refresh) was admitted"
+        }
+      ]
+    },
+    {
+      "name": "line-never-reads-header-chained-from-total",
+      "claim": "Fix round 3 (1c): a line never reads a header value derived, through the header's own chain, from a stored total of its lines (the refresh rewrites it without re-deriving the other lines).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "  for (let grew = fromTotals.size > 0; grew;) {",
+      "replacement": "  for (let grew = false; grew;) {",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1c): a line never reads a header value derived, through any chain, from a total of its lines",
+          "expected": "a line read a header value derived from a total of its own lines"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-not-over-nested-total",
+      "claim": "Fix round 3 (1d): a stored total over a line value computed from a total of the line's own lines is refused (the line's refresh never refreshes its header in turn).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      fromLineTotal(total.aggregandFieldId, new Set())",
+      "replacement": "      fromLineTotal(total.aggregandFieldId, new Set()) && false",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1d): a stored total over a line value computed from a total of the line's own lines is refused",
+          "expected": "a stored total over a line value computed from the line's own lines was admitted (the line's refresh never refreshes its header)"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-needs-edit-action",
+      "claim": "Fix round 3 (2b): a record whose stored value reads a total of its lines must have an edit action (the refresh runs through it); without one the value would stay at its create-time 0.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      return 'A record whose stored value reads a total of its lines needs an edit action, so a line write can refresh it.';",
+      "replacement": "      return null as unknown as string;",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2b): a stored total on a record with no edit action is refused by name",
+          "expected": "a stored total that no line write can refresh was admitted"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-refuses-server-lines",
+      "claim": "Section 3 (re-review): a stored total over lines the server writes is refused (deny by default): that insert path never refreshes the header.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "written.has(lineEntityId) ||\n      namesDocumentEntity(v6, entityId) ||",
+      "replacement": "namesDocumentEntity(v6, entityId) ||",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (section 3): a stored total over lines the server writes is refused (deny by default)",
+          "expected": "a stored total over lines the server writes (never refreshed) was admitted"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-refuses-line-fill-lines",
+      "claim": "Section 3 (re-review): a stored total over lines a line fill writes is refused (deny by default): that insert path never refreshes the header.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      fills?.some((fill) => fill.targetLines === total.relationId) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (section 3): a stored total over lines a line fill writes is refused (deny by default)",
+          "expected": "a stored total over lines a line fill writes (never refreshed) was admitted"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-refuses-generation-lines",
+      "claim": "Section 3 (re-review): a stored total over lines a generation writes is refused (deny by default): that insert path never refreshes the header.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      generations.some(\n        (generation) =>\n          (generation.target.kind === 'bill' &&",
+      "replacement": "      false && generations.some(\n        (generation) =>\n          (generation.target.kind === 'bill' &&",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (section 3): a stored total over lines a generation writes is refused (deny by default)",
+          "expected": "a stored total over lines a generation writes (never refreshed) was admitted"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-refuses-record-template-lines",
+      "claim": "Section 3 (re-review): a stored total over lines a record template writes is refused (deny by default): that insert path never refreshes the header.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      v6.surfaces.some(\n        (surface) =>\n          'recordTemplateBinding' in surface &&",
+      "replacement": "      false && v6.surfaces.some(\n        (surface) =>\n          'recordTemplateBinding' in surface &&",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (section 3): a stored total over lines a record template writes is refused (deny by default)",
+          "expected": "a stored total over lines a record template writes (never refreshed) was admitted"
         }
       ]
     }
