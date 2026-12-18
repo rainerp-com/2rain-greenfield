@@ -108,6 +108,121 @@
           "expected": "a released record's line was recalculated"
         }
       ]
+    },
+    {
+      "name": "quotient-rounded-once-by-the-owner-mode",
+      "claim": "Review S1: a division under round is computed straight to the round's places by the owner's mode, never first rounded half away from zero: 1.00 / 8 half even stores 0.12 and 2.00 / 3 down stores 0.66, and the editor's sample check shows the same.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      (term.scale ?? 0) >= scale",
+      "replacement": "      (term.scale ?? 0) >= scale + 99",
+      "test": {
+        "files": [
+          "test/unit/universal-calculations.test.ts",
+          "test/postgres/universal-calculations.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations.test.ts",
+          "name": "S1: a quotient under round is rounded once, by the owner mode: 1.00 / 8 half even is 0.12; 2.00 / 3 down is 0.66",
+          "expected": "double rounding: the quotient was rounded half up before half even"
+        },
+        {
+          "file": "test/unit/universal-calculations.test.ts",
+          "name": "S1: the editor sample check shows the single-rounded quotient the system stores",
+          "expected": "0.12"
+        },
+        {
+          "file": "test/postgres/universal-calculations.test.ts",
+          "name": "a quotient under round stores the owner mode, rounded once (1.00 / 8 half even 0.12; 2.00 / 3 down 0.66)",
+          "expected": "double rounding: the stored quotient is not half even"
+        }
+      ]
+    },
+    {
+      "name": "quotient-inside-a-rounded-calculation-refused",
+      "claim": "Review S1: a division under +, -, x or another division inside a round would be rounded twice (half up at its own places, then the owner's mode does nothing); the compile refuses it with an owner sentence.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      if (term.operator === 'divide' && inRound && !rounded) return true;",
+      "replacement": "      if (false) return true;",
+      "test": {
+        "files": ["test/unit/universal-calculations.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations.test.ts",
+          "name": "S1: a quotient inside a larger calculation under a round is refused, never rounded twice",
+          "expected": "a quotient rounded twice under a round was accepted"
+        }
+      ]
+    },
+    {
+      "name": "derived-total-finer-round-refused",
+      "claim": "Review L1: a derived total is stored at its own places, so a finer explicit rounding (rounded again half away from zero when stored) is refused at compile.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "        (term) => term.kind === 'round' && term.scale > declaration.scale,",
+      "replacement": "        (term) => term.kind === 'round' && term.scale > 99,",
+      "test": {
+        "files": ["test/unit/universal-calculations.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations.test.ts",
+          "name": "L1: a derived total refuses a rounding finer than its own places",
+          "expected": "a derived total rounded finer than its places was accepted"
+        }
+      ]
+    },
+    {
+      "name": "ambiguous-field-name-refused",
+      "claim": "Review L2: a formula name two fields share up to case or spaces is refused naming both, never resolved silently to the first field.",
+      "file": "packages/customization/src/formula-text.ts",
+      "original": "    if (hits.length > 1)",
+      "replacement": "    if (false)",
+      "test": {
+        "files": ["test/unit/universal-calculations.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations.test.ts",
+          "name": "L2: a name two fields share up to case or spaces is refused with both labels",
+          "expected": "an ambiguous field name resolved silently to the first field"
+        }
+      ]
+    },
+    {
+      "name": "printed-formula-keeps-its-unit",
+      "claim": "Review L3: a printed duration keeps its unit, places and rounding (an hours duration re-read from the editor stays hours, never days).",
+      "file": "packages/customization/src/formula-text.ts",
+      "original": "        return term.unit === 'days' &&",
+      "replacement": "        return true ||",
+      "test": {
+        "files": ["test/unit/universal-calculations.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations.test.ts",
+          "name": "L3: every term prints to text that re-reads to the same term (hours stay hours)",
+          "expected": "printing changed the term"
+        }
+      ]
+    },
+    {
+      "name": "condition-operand-is-a-dependency",
+      "claim": "Review (missing control): a field read only inside an if condition is a dependency of the formula: it is evaluated first (never a stale amount) and a cycle through it is refused.",
+      "file": "packages/canonical-model/src/derived-calculation.ts",
+      "original": "      return [...conditionOperands(term.when), term.then, term.else];",
+      "replacement": "      return [term.then, term.else];",
+      "test": {
+        "files": ["test/unit/universal-calculations.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations.test.ts",
+          "name": "a field read only inside an if condition is a dependency: ordered before, and a cycle through it refused",
+          "expected": "stale amount: a field compared in a condition was not a dependency"
+        }
+      ]
     }
   ]
 }
