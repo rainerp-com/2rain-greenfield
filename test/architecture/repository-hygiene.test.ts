@@ -37,6 +37,8 @@ const suiteDefinitions = [
       'test/unit/logistics-discovery.test.ts',
       'test/unit/combined-business-compose.test.ts',
       'test/unit/compile-perf-combined.test.ts',
+      'test/unit/resource-allocation.test.ts',
+      'test/unit/language-coverage-recursion.test.ts',
     ],
     expectedFiles: [
       'test/unit/acct-doc-baseline.test.ts',
@@ -138,7 +140,6 @@ const suiteDefinitions = [
       'test/unit/item-flow-customize.test.ts',
       'test/unit/language-conformance-ledger.test.ts',
       'test/unit/language-coverage-credit.test.ts',
-      'test/unit/language-coverage-recursion.test.ts',
       'test/unit/learn-guide.test.ts',
       'test/unit/learn-tour.test.ts',
       'test/unit/ledger-dimensions.test.ts',
@@ -210,7 +211,6 @@ const suiteDefinitions = [
       'test/unit/reservation-place-figures.test.ts',
       'test/unit/reservation-source.test.ts',
       'test/unit/resolved-values.test.ts',
-      'test/unit/resource-allocation.test.ts',
       'test/unit/reverse-on-surface.test.ts',
       'test/unit/rollups-nested.test.ts',
       'test/unit/sales-definition.test.ts',
@@ -255,15 +255,17 @@ const suiteDefinitions = [
   },
   {
     discoveryPattern:
-      'test/unit/{{fab-project,rental-customize,dist,handyman,logistics}-discovery,combined-business-compose,compile-perf-combined}.test.ts',
+      'test/unit/{{fab-project,rental-customize,dist,handyman,logistics}-discovery,combined-business-compose,compile-perf-combined,resource-allocation,language-coverage-recursion}.test.ts',
     expectedFiles: [
       'test/unit/combined-business-compose.test.ts',
       'test/unit/compile-perf-combined.test.ts',
       'test/unit/dist-discovery.test.ts',
       'test/unit/fab-project-discovery.test.ts',
       'test/unit/handyman-discovery.test.ts',
+      'test/unit/language-coverage-recursion.test.ts',
       'test/unit/logistics-discovery.test.ts',
       'test/unit/rental-customize-discovery.test.ts',
+      'test/unit/resource-allocation.test.ts',
     ],
     script: 'test:unit:walkthroughs',
   },
