@@ -1,6 +1,7 @@
 # ROLE-PUBLISH-SIGNED-1 — the signed-in owner composes a staff role as an ordinary reviewed Customize change
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Tier: Critical (permissions). Branch `packet/ROLE-PUBLISH-SIGNED-1` from `claude/batch-239` 357561176. Critical paths: migration **0184** (next free number; unavoidable, see D2). Not touched: release-activation.ts, release-verification-service.ts, trust/**. No permission or grant added or widened. Stops: none.
 
 ## Claims
@@ -30,7 +31,7 @@ First grants in a blank company are OUT OF SCOPE and come from existing fixtures
 
 ## Gates (lane, local)
 - typecheck green; eslint + prettier clean on touched files; `regen-shared --check` current; expected-red validate OK and run 4/4 red.
-- PostgreSQL `staff-published-assignment.test.ts`: 3/3 (two existing tests + the new journey; 168 s for the journey alone). Unit: staff-role-selection 10/10, customization-upgrade 106/106, ai-draft family 180/180, ai-coverage + gates 15/15, learn-guide + surface-runtime-contract green; customization.test.ts 10 environmental failures (shallow clone lacks a commit for `git show`), not from this change.
+- PostgreSQL `staff-published-assignment.test.ts`: 3/3 (two existing tests + the new journey; 168 s for the journey alone). Unit: staff-role-selection 10/10, customization-upgrade 106/106, ai-draft family 180/180, ai-coverage + gates 15/15, learn-guide + surface-runtime-contract green; customization 78/78 (after unshallowing the clone). check-records: no finding for this record.
 - Architecture: hygiene suite-tag and reachability shard/budget checks green; Docker-cleanup and lock-wait tests need real Docker / non-root. NOT verified: full CI, Playwright suites.
 
 ## Test it yourself
