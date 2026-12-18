@@ -89,7 +89,7 @@
     },
     {
       "name": "bank-completed-locked",
-      "claim": "Silent change of reconciled facts: a completed reconciliation refuses every match change; without the state check an unmatch on a completed reconciliation is admitted; the same check keeps a discarded reconciliation's matches unchanged.",
+      "claim": "Silent change of reconciled facts: a completed reconciliation refuses every match change; without the state check an unmatch on a completed reconciliation is admitted.",
       "file": "db/migrations/0184_bank_reconciliation.sql",
       "original": "  r := north_star_internal.bank_open_reconciliation(head.company, args);\n  IF r.state <> 'open' THEN RAISE EXCEPTION 'bank.reconciliationLocked'; END IF;\n  FOR n IN",
       "replacement": "  r := north_star_internal.bank_open_reconciliation(head.company, args);\n  FOR n IN",
@@ -101,11 +101,6 @@
           "file": "test/postgres/bank-reconciliation.test.ts",
           "name": "the review proposes exact-amount lines in the date window; confirmed matches complete at zero",
           "expected": "a completed reconciliation's match changed: admitted"
-        },
-        {
-          "file": "test/postgres/bank-reconciliation.test.ts",
-          "name": "an unfinished reconciliation is discarded with a reason; its matches are released",
-          "expected": "a discarded reconciliation's match changed: admitted"
         }
       ]
     },

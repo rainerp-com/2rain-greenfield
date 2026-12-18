@@ -1243,9 +1243,11 @@ test(
                 const after = await match(client, id, 3, [
                   { statementLine: 1, entryId: depositEntry, lineNumber: 1 },
                 ]);
+                // Refused by the state check, and behind it by the row guard
+                // (a discarded reconciliation's revision never moves).
                 assert.match(
                   after.outcome,
-                  /bank\.reconciliationLocked/u,
+                  /bank\.(reconciliationLocked|appendOnly)/u,
                   `a discarded reconciliation's match changed: ${after.outcome}`,
                 );
                 const next = await statement(client);
