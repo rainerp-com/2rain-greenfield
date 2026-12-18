@@ -191,6 +191,16 @@
           "file": "test/postgres/universal-calculations-2.test.ts",
           "name": "ruling 3: a stored formula over the lines total is current after every line write, exact and half even",
           "expected": "a line write left its header's stored total formula stale"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1a): a header save that re-derives its lines refreshes its stored total over them in the same write",
+          "expected": "the lines did not read the linked client's discount through their header"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
+          "expected": "the line did not read its own company's header"
         }
       ]
     },

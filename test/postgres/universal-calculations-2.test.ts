@@ -398,6 +398,7 @@ test(
               assert.equal(
                 (await stored('custom_rental_contract', id))[h('lines_eighth')],
                 '41.74',
+                "the lines did not read the linked client's discount through their header",
               );
               const current = await world.read('custom_client', beta);
               const raised = await world.invoke('custom_client_update', {
@@ -521,6 +522,7 @@ test(
                   h('lines_eighth')
                 ],
                 '19.24',
+                "the line did not read its own company's header",
               );
               const edited = await world.invoke(
                 'custom_rental_contract_lines_update',
