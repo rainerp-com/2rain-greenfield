@@ -175,6 +175,12 @@ import {
   workflowDraftOperationIds,
 } from './workflow-sdk.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
+import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
+import { LogicBlockDefinitionSchema } from '@north-star/canonical-model';
+import {
+  changedLogicBlockIssues,
+  verifyLogicBlockInSandbox,
+} from './logic-block-verification.js';
 import {
   readWorkflowBundle,
   storeWorkflowBundle,
@@ -229,7 +235,9 @@ export type CustomizationRefusalCode =
   // S3 (C10): the stored consent maximum could not be read; nothing drafted.
   | 'CUSTOMIZE_CONSENT_REVISION_UNREAD'
   // BOM-3a fix round: lines stored before the structure was declared loop.
-  | 'CUSTOMIZE_STRUCTURE_CYCLE_STORED';
+  | 'CUSTOMIZE_STRUCTURE_CYCLE_STORED'
+  // SANDBOXED-LOGIC-1: a calculation's example failed again at approval.
+  | 'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED';
 
 /**
  * BOM-3a fix round (finding 4): a structure declared, or changed, over lines
@@ -2242,6 +2250,29 @@ export class PostgresCustomizationService {
     return this.#draft(input, channel, signal, actor);
   }
 
+  /**
+   * SANDBOXED-LOGIC-1: compile a calculation and run its examples in the
+   * sandbox for the Customize form's "Run examples". Nothing is recorded;
+   * drafting and approval run the same check again.
+   */
+  async checkLogicBlock(
+    input: unknown,
+    actor?: TrustedRequestContext,
+  ): Promise<LogicBlockCheck> {
+    await this.#context(actor);
+    const parsed = LogicBlockDefinitionSchema.safeParse(input);
+    if (!parsed.success)
+      return {
+        status: 'refused',
+        code: 'LOGIC_BLOCK_COMPILE_REFUSED',
+        message: parsed.error.issues
+          .slice(0, 3)
+          .map((issue) => `${issue.path.join(' ')}: ${issue.message}`)
+          .join(' '),
+      };
+    return verifyLogicBlockInSandbox(parsed.data, this.options.sandbox);
+  }
+
   /** The host supplies the generation from the reviewed, signed-in view.
    * This is a staleness check, never an authorization credential. */
   async draftStaffPreview(
@@ -2382,6 +2413,19 @@ export class PostgresCustomizationService {
           issues: [error instanceof Error ? error.message : String(error)],
         };
       }
+    }
+    // SANDBOXED-LOGIC-1: a calculation is saved only when its code compiles
+    // and every example returns exactly its expected output, twice.
+    if (change.kind === 'saveLogicBlock') {
+      const issues = logicBlockCheckIssues(
+        await verifyLogicBlockInSandbox(change.block, this.options.sandbox),
+      );
+      if (issues.length)
+        return {
+          status: 'invalid',
+          message: 'The calculation did not pass its examples.',
+          issues,
+        };
     }
     if (
       change.kind === 'narrowPermission' ||
@@ -3079,6 +3123,20 @@ export class PostgresCustomizationService {
           this.options.writeInvariants,
           this.options.capabilityOperationExecutorFactories ?? [],
           this.connection.adminPool,
+        );
+      // SANDBOXED-LOGIC-1: each added or changed calculation passes every
+      // example again at approval, or nothing is approved.
+      const logicIssues = await changedLogicBlockIssues(
+        parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes),
+        parseNormalizedApplicationPackageJson(
+          candidate.normalizedDefinitionBytes,
+        ),
+        this.options.sandbox,
+      );
+      if (logicIssues.length)
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',
+          `A calculation did not pass its examples: ${logicIssues.join(' ')}`,
         );
       let binding = releaseDiffBinding(parent, candidate);
       if ('kind' in record && record.kind === 'saveWorkflow') {

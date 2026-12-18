@@ -19,3 +19,19 @@ export function saveWorkflow(
   ];
   return null;
 }
+
+/** SANDBOXED-LOGIC-1: a new block, or the next version of one with its ID. */
+export function saveLogicBlock(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'saveLogicBlock' }>,
+): Outcome | null {
+  const blocks =
+    authored.logicBlocks === undefined ? [] : list(authored, 'logicBlocks');
+  authored.logicBlocks = [
+    ...blocks.filter(
+      ({ logicBlockId }) => logicBlockId !== patch.block.logicBlockId,
+    ),
+    patch.block,
+  ];
+  return null;
+}

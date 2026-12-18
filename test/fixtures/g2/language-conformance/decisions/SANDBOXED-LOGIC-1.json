@@ -1,0 +1,13 @@
+{
+  "packet": "SANDBOXED-LOGIC-1",
+  "rationale": {
+    "unobserved": "Logic blocks are an opt-in tenant member saved through Customize (saveLogicBlock); the first-party release declares none. test/unit/logic-block.test.ts covers every port type (integer, text, boolean, date, rows with columns) through compile, isolate evaluation and examples; test/unit/customization-upgrade.test.ts replays the member; test/postgres/logic-block-customize.test.ts drafts, approves and activates one in an installed release."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.logicBlocks.$presence",
+    "authoredLanguage:$.logicBlocks[].inputs[].columns[].type",
+    "authoredLanguage:$.logicBlocks[].inputs[].type",
+    "authoredLanguage:$.logicBlocks[].outputs[].columns[].type",
+    "authoredLanguage:$.logicBlocks[].outputs[].type"
+  ]
+}

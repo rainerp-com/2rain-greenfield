@@ -1,4 +1,5 @@
 export * from './board.js';
+export * from './logic-block.js';
 export * from './capability-inserts.js';
 export * from './capability-moves.js';
 export * from './time-totals.js';

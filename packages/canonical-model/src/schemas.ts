@@ -45,6 +45,7 @@ import {
   ContactTaskSchema,
 } from './document-template-schema.js';
 import { WORKFLOW_PAYLOAD_VERSION } from './workflows.js';
+import { LogicBlocksSchema } from './logic-block.js';
 
 import {
   CANONICALIZATION_PROFILE_VERSION,
@@ -3915,6 +3916,8 @@ const v6NormalizedShape = {
   documentTemplatePointers,
   customerLinks,
   workflows,
+  // SANDBOXED-LOGIC-1: owner-authored pure calculations (logic-block.ts).
+  logicBlocks: LogicBlocksSchema,
   formulaRules,
   calculatedDisplayFields,
   lineFills: z
@@ -4100,6 +4103,8 @@ const v6AuthoredShape = {
   documentTemplatePointers,
   customerLinks,
   workflows,
+  // SANDBOXED-LOGIC-1: owner-authored pure calculations (logic-block.ts).
+  logicBlocks: LogicBlocksSchema,
   formulaRules,
   calculatedDisplayFields,
   lineFills: z

@@ -562,6 +562,12 @@ export const DRAFTER_KINDS = {
     guidance:
       'An automation that runs when its trigger fires (a posted goods receipt, a record of a listed type being created, moving into a listed state, reaching a date, or a condition on its own fields turning true), written as a TypeScript function body with fixtures. Only when workflow declarations are given below.',
   },
+  // SANDBOXED-LOGIC-1: the same member the Customize form saves.
+  saveLogicBlock: {
+    input: member('saveLogicBlock'),
+    guidance:
+      'A calculation the platform has no setting for (special rates, minimum durations, customer discounts, a condition, proposed lines): declared inputs and outputs (integer, text, boolean, date, or rows of those columns; money is an integer in minor units, never a fraction), a plain-language description, a TypeScript body that is ONLY the statements inside `function compute(input: Input): Output { ... }` and returns the outputs, and one to sixteen examples (input -> expected output) that must pass. The body cannot use Date, Math.random, globalThis, Function, eval, Promise or any I/O; it can only return values. Saving the same logicBlockId again is its next version.',
+  },
   changeSet: {
     input: z.strictObject({
       kind: z.literal('changeSet'),

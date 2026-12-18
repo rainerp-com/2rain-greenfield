@@ -223,6 +223,7 @@ export const reachabilityProducers = [
     'test/unit/document-from-source.test.ts',
     'test/unit/record-profitability-web.test.ts',
     'test/unit/compile-chain-work.test.ts',
+    'test/unit/logic-block.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
