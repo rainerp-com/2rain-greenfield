@@ -365,6 +365,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
               currency: string;
               digest: string;
               earlierOpen: string | null;
+              closedThrough: string | null;
               rows: readonly { kind: string }[];
               legs: readonly Leg[];
               latestRun: {
@@ -394,6 +395,12 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
     if (this.action === RECOGNITION_REVERSE) {
       const run = review.latestRun;
       if (!run) return refused('recognition.runUnavailable');
+      // A reversal is dated the run's own day; a closed day is refused before
+      // anyone confirms (the engine refuses it again by the same name).
+      if (review.closedThrough !== null && run.date <= review.closedThrough)
+        return refused(
+          `recognition.reversalPeriodClosed: ${review.closedThrough}; reopen the books to reverse this run`,
+        );
       return {
         input: {
           recordId: request.recordId,

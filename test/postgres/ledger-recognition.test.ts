@@ -156,6 +156,10 @@ test(
           };
           const accountant = await principalWith([RECOGNIZE]);
           const stranger = await principalWith([]);
+          /** Holds Close (another ledger permission), not recognition_run. */
+          const closer = await principalWith([
+            ['northstar.ledger:permission.books_close', RECOGNIZE[1]],
+          ]);
           const manager = await app.entry.run(MANAGER, async (view) =>
             String(view.principalId),
           );
@@ -217,6 +221,14 @@ test(
             world.invoke('custom_account_create', {
               recordId: party,
               values: { [`${NS}field.custom_account_name`]: 'Customer' },
+              relations: {},
+            }),
+          );
+          const otherParty = randomUUID();
+          await ok(
+            world.invoke('custom_account_create', {
+              recordId: otherParty,
+              values: { [`${NS}field.custom_account_name`]: 'Other customer' },
               relations: {},
             }),
           );
@@ -353,7 +365,7 @@ test(
           }
           const review = async (owner: string, day: string, who = manager) => {
             const current = await pointer();
-            return as(
+            const reviewed = await as(
               who,
               async (client) =>
                 (
@@ -363,6 +375,19 @@ test(
                   )
                 ).rows[0]!.review,
             );
+            const foreign = (
+              await pool.query<{ count: number }>(
+                `SELECT count(*)::integer AS count FROM platform.ledger_recognition_schedule
+                 WHERE (tenant_id,environment_id)=($1,$2) AND schedule_id = ANY($3::uuid[]) AND company_id <> $4`,
+                [...scope, reviewed.rows.map((r) => r.scheduleId), owner],
+              )
+            ).rows[0]!.count;
+            assert.equal(
+              foreign,
+              0,
+              'a review of one company read another company’s periods',
+            );
+            return reviewed;
           };
           const latestRun = async (owner: string) =>
             (
@@ -378,7 +403,9 @@ test(
            */
           const operate = async (
             local:
-              'bookkeeping_recognition_run' | 'bookkeeping_recognition_reverse',
+              | 'bookkeeping_recognition_run'
+              | 'bookkeeping_recognition_reverse'
+              | 'bookkeeping_books_reopen',
             owner: string,
             args: Record<string, string | null>,
             actor: 'manager' | 'buyer' = 'manager',
@@ -453,6 +480,22 @@ test(
                 )
               ).rows.map((r) => [r.month, r.net]),
             ) as Record<string, string>;
+          /** What a refused operation must leave unchanged for a company. */
+          const footprint = async (owner: string) =>
+            (
+              await pool.query<{
+                lines: number;
+                runs: number;
+                postings: number;
+                reductions: number;
+              }>(
+                `SELECT (SELECT count(*)::integer FROM platform.ledger_lines WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)) AS lines,
+                   (SELECT count(*)::integer FROM platform.ledger_recognition_runs WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)) AS runs,
+                   (SELECT count(*)::integer FROM platform.ledger_recognition_postings WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)) AS postings,
+                   (SELECT count(*)::integer FROM platform.ledger_recognition_reductions WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)) AS reductions`,
+                [...scope, owner],
+              )
+            ).rows[0]!;
           const schedule = async (recordId: string) =>
             (
               await pool.query<{
@@ -509,6 +552,7 @@ test(
             day: string,
             invoiceId: string,
             amount: string,
+            customer = party,
           ) => {
             const recordId = randomUUID();
             await ok(
@@ -521,7 +565,7 @@ test(
                   [creditField('document_date')]: day,
                 },
                 relations: {
-                  [`${NS}relation.custom_credit_note_account`]: party,
+                  [`${NS}relation.custom_credit_note_account`]: customer,
                   [`${NS}relation.custom_credit_note_credits_invoice`]:
                     invoiceId,
                 },
@@ -738,7 +782,11 @@ test(
                   digest: january.reviewed.digest,
                 },
               );
-              assert.equal(again, 'recognition.previewChanged');
+              assert.equal(
+                again,
+                'recognition.previewChanged',
+                'a stale confirmation was not refused by its digest',
+              );
               const fresh = await run(owner, '2026-01-31');
               assert.deepEqual(fresh.reviewed.rows, []);
               assert.equal(fresh.outcome, 'recognition.nothingDue');
@@ -914,7 +962,7 @@ test(
           );
 
           await t.test(
-            'recognition into closed books is refused, Close waits for recognition, and the month is caught up later',
+            'Close waits for recognition, and a run in closed books is reversed only after a reopen, on its own day',
             async () => {
               const owner = await company();
               const doc = await invoice(owner, '2026-01-15', [
@@ -926,6 +974,12 @@ test(
                 },
               ]);
               await ok(doc.issue('80'));
+              const [jan, feb] = expectedShares(
+                8000n,
+                '2026-01-01',
+                '2026-02-28',
+                '2026-01-15',
+              );
               assert.match(
                 await closeThrough(owner, '2026-01-31'),
                 /ledger\.closeRecognitionDue: 1 /u,
@@ -934,17 +988,138 @@ test(
               const january = await run(owner, '2026-01-31');
               assert.equal(january.outcome, 'admitted');
               assert.equal(await closeThrough(owner, '2026-01-31'), 'admitted');
-              // January is closed: the reversal is dated the business day.
+              // January is closed: the reversal is refused by name and
+              // writes nothing; it is never moved to another day.
+              const before = await footprint(owner);
+              const refused = await reverse(owner, january.run);
+              assert.match(
+                refused.outcome,
+                /recognition\.reversalPeriodClosed: 2026-01-31; reopen the books to reverse this run/u,
+                'a reversal of a closed month was admitted in another month',
+              );
+              assert.deepEqual(
+                await footprint(owner),
+                before,
+                'a refused reversal wrote to the ledger or the recognition tables',
+              );
+              assert.deepEqual(
+                await revenueByMonth(owner),
+                { '2026-01': jan },
+                'a refused reversal moved closed January revenue',
+              );
+              // The reversal's own writer call, below the refusal: the writer
+              // refuses it too, so the reversal has no path around it.
+              const current = await pointer();
+              const entryOf = (
+                await pool.query<{ entry: string }>(
+                  `SELECT entry_id::text AS entry FROM platform.ledger_recognition_runs
+                   WHERE (tenant_id,environment_id,run_id)=($1,$2,$3)`,
+                  [...scope, january.run],
+                )
+              ).rows[0]!.entry;
+              const written = await trusted(async (client) => {
+                await client.query('BEGIN');
+                return client
+                  .query(
+                    `SELECT north_star_internal.ledger_write_entry($1, $2, 'posting',
+                       jsonb_build_object('instant', north_star_internal.ledger_recognition_instant($2, '2026-01-31')),
+                       'CAD', NULL, jsonb_build_object('sourceTypeId', 'northstar.ledger:source.recognition_run',
+                         'recordId', gen_random_uuid(), 'sourceHeaderRevision', 1, 'sourceLineSetVersion', 0,
+                         'ruleId', 'northstar.ledger:rule.recognition_by_days', 'ruleVersion', 1,
+                         'reasonCode', 'recognition.reverse'), $3)`,
+                    [current.release, owner, entryOf],
+                  )
+                  .then(
+                    () => 'admitted',
+                    (error: unknown) => (error as Error).message,
+                  );
+              });
+              assert.match(
+                written,
+                /ledger\.closedBooks: 2026-01-31/u,
+                'a reversal posted into closed books',
+              );
+              // The owner reopens January through the period lock's reopen.
+              assert.equal(
+                await operate('bookkeeping_books_reopen', owner, {
+                  date: '2025-12-31',
+                  expectedPrior: '2026-01-31',
+                  reason: 'Reverse the January recognition run',
+                }),
+                'admitted',
+              );
               const reversed = await reverse(owner, january.run);
               assert.equal(reversed.outcome, 'admitted');
               const reversalDay = (
                 await pool.query<{ day: string }>(
-                  `SELECT to_char(run_date,'YYYY-MM-DD') AS day FROM platform.ledger_recognition_runs
-                   WHERE (tenant_id,environment_id,run_id)=($1,$2,$3)`,
+                  `SELECT to_char(r.run_date,'YYYY-MM-DD') AS day FROM platform.ledger_recognition_runs r
+                   WHERE (r.tenant_id,r.environment_id,r.run_id)=($1,$2,$3)`,
                   [...scope, reversed.run],
                 )
               ).rows[0]!.day;
-              assert.equal(reversalDay, await today(owner));
+              assert.equal(
+                reversalDay,
+                '2026-01-31',
+                'the reversal was not dated the run’s own day',
+              );
+              assert.deepEqual(
+                await revenueByMonth(owner),
+                {},
+                'the reversal of January landed in another month',
+              );
+              assert.equal(
+                (await run(owner, '2026-01-31')).outcome,
+                'admitted',
+              );
+              assert.equal(
+                (await run(owner, '2026-02-28')).outcome,
+                'admitted',
+              );
+              assert.deepEqual(
+                await revenueByMonth(owner),
+                { '2026-01': jan, '2026-02': feb },
+                'a reversed and re-run closed month did not restore exactly',
+              );
+            },
+          );
+
+          await t.test(
+            'a share left in a closed month is caught up by the next run, never posted into closed books',
+            async () => {
+              // No product path leaves one (Close refuses while recognition
+              // is due, a reversal of a closed day is refused): this sets
+              // the Close guard aside at storage level to reach the
+              // catch-up branch kept as a safety net (ruling 3).
+              const owner = await company();
+              const doc = await invoice(owner, '2026-01-15', [
+                {
+                  amount: '80',
+                  role: REVENUE,
+                  from: '2026-01-01',
+                  until: '2026-02-28',
+                },
+              ]);
+              await ok(doc.issue('80'));
+              await trusted(async (client) => {
+                await client.query('BEGIN');
+                await client.query(
+                  'ALTER TABLE platform.ledger_companies DISABLE TRIGGER ledger_recognition_close_guard',
+                );
+                await client.query(
+                  `INSERT INTO platform.boundary_lock_events (tenant_id,environment_id,owner_engine,boundary,scope_id,
+                     event_number,action,span,prior_through,new_through,snapshot_counter,exception_count,principal_id,invocation_id)
+                   VALUES ($1,$2,'northstar.ledger','closedThrough',$3,1,'close','period',NULL,'2026-01-31',0,0,gen_random_uuid(),gen_random_uuid())`,
+                  [...scope, owner],
+                );
+                await client.query(
+                  'SELECT north_star_internal.ledger_set_closed_through($1,$2)',
+                  [owner, '2026-01-31'],
+                );
+                await client.query(
+                  'ALTER TABLE platform.ledger_companies ENABLE TRIGGER ledger_recognition_close_guard',
+                );
+                await client.query('COMMIT');
+              });
               const closed = await run(owner, '2026-01-31');
               assert.equal(closed.reviewed.closedThrough, '2026-01-31');
               assert.match(
@@ -953,12 +1128,17 @@ test(
                 'a run posted into closed books',
               );
               const caught = await run(owner, '2026-02-28');
+              assert.equal(caught.reviewed.earlierOpen, null);
               assert.equal(caught.outcome, 'admitted');
               assert.deepEqual(
                 caught.reviewed.rows.map((r) => r.period).sort(),
                 [1, 2],
               );
-              assert.deepEqual((await balances(owner))[REVENUE], '8000');
+              assert.deepEqual(
+                await revenueByMonth(owner),
+                { '2026-02': '8000' },
+                'a closed month’s share was not caught up in the run’s own month',
+              );
             },
           );
 
@@ -1029,6 +1209,11 @@ test(
                 review(owner, '2026-01-31', stranger),
                 /ledger\.unavailable/u,
               );
+              await assert.rejects(
+                review(owner, '2026-01-31', closer),
+                /ledger\.unavailable/u,
+                'a person without recognition_run reviewed revenue recognition',
+              );
               assert.ok((await review(owner, '2026-01-31', accountant)).digest);
               const reviewed = await review(owner, '2026-01-31');
               assert.equal(
@@ -1050,6 +1235,19 @@ test(
               assert.equal((await balances(owner))[REVENUE], undefined);
               const january = await run(owner, '2026-01-31');
               assert.equal(january.outcome, 'admitted');
+              assert.equal(
+                await withoutBuyerGrant(() =>
+                  operate(
+                    'bookkeeping_recognition_reverse',
+                    owner,
+                    { runId: january.run },
+                    'buyer',
+                  ),
+                ),
+                'ledger.unavailable',
+                'a person without recognition_run reversed revenue recognition',
+              );
+              assert.equal((await balances(owner))[REVENUE], jan);
               const reversed = await reverse(owner, january.run);
               assert.equal(reversed.outcome, 'admitted');
               const mirror = (
@@ -1073,6 +1271,7 @@ test(
                   [DEFERRED, 'C', jan, '2026-01-31'],
                   [REVENUE, 'D', jan, '2026-01-31'],
                 ],
+                'the reversal is not the exact mirror on the run’s own day',
               );
               assert.equal((await balances(owner))[REVENUE], '0');
               assert.equal(
@@ -1154,9 +1353,11 @@ test(
               const undone = await page(REVERSE);
               assert.equal(undone.outcome, 'succeeded');
               assert.match(undone.reviewed.summary, /run of 2026-02-28/u);
-              assert.deepEqual(await revenueByMonth(owner), {
-                '2026-01': jan,
-              });
+              assert.deepEqual(
+                await revenueByMonth(owner),
+                { '2026-01': jan },
+                'the page’s reversal landed in another month',
+              );
               const trust = (
                 await pool.query<{ count: number }>(
                   `SELECT count(*)::integer AS count FROM platform.trust_action_invocations i
@@ -1200,6 +1401,7 @@ test(
               assert.match(
                 tooMuch.issued,
                 /recognition\.creditExceedsInvoice/u,
+                'a credit note larger than the invoice was recorded against it',
               );
               const credit = await creditNote(
                 owner,
@@ -1226,6 +1428,7 @@ test(
                   (error: unknown) => (error as Error).message,
                 ),
                 'recognition.creditStands: void the credit note first',
+                'a deferred invoice was voided while a credit note naming it stands',
               );
               // March is recognized while the credit stands: its reduced
               // share. A void afterwards leaves nothing to restore there.
@@ -1354,6 +1557,295 @@ test(
                 ['0', '6500'],
                 'the credit note was not spread exactly',
               );
+            },
+          );
+
+          await t.test(
+            'a credit note is for the same company and customer as the invoice it names',
+            async () => {
+              const owner = await company();
+              const doc = await invoice(owner, '2026-01-15', [
+                {
+                  amount: '90',
+                  role: REVENUE,
+                  from: '2026-01-01',
+                  until: '2026-03-31',
+                },
+              ]);
+              await ok(doc.issue('90'));
+              const before = await balances(owner);
+              const alien = await creditNote(
+                owner,
+                '2026-02-10',
+                doc.recordId,
+                '30',
+                otherParty,
+              );
+              assert.match(
+                alien.issued,
+                /recognition\.creditOtherCustomer/u,
+                'a credit note of another customer reduced this invoice',
+              );
+              assert.deepEqual(
+                await balances(owner),
+                before,
+                'a refused credit note of another customer left an entry',
+              );
+              // A credit note in another company naming this invoice.
+              const elsewhere = await company();
+              const foreign = await creditNote(
+                elsewhere,
+                '2026-02-10',
+                doc.recordId,
+                '30',
+              ).then(
+                (note) => note.issued,
+                (error: unknown) => (error as Error).message,
+              );
+              assert.notEqual(
+                foreign,
+                'succeeded',
+                'a credit note of another company reduced this invoice',
+              );
+              assert.deepEqual(await balances(elsewhere), {});
+              // An issued invoice with no deferred line: the credit is
+              // admitted and nothing is recorded for recognition.
+              const plain = await invoice(owner, '2026-01-15', [
+                { amount: '20', role: OTHER },
+              ]);
+              await ok(plain.issue('20'));
+              const ordinary = await creditNote(
+                owner,
+                '2026-02-10',
+                plain.recordId,
+                '5',
+              );
+              assert.equal(ordinary.issued, 'succeeded');
+              // An invoice not yet issued might still defer: refused.
+              const draft = await invoice(owner, '2026-01-15', [
+                {
+                  amount: '20',
+                  role: REVENUE,
+                  from: '2026-01-01',
+                  until: '2026-01-31',
+                },
+              ]);
+              assert.match(
+                (await creditNote(owner, '2026-02-10', draft.recordId, '5'))
+                  .issued,
+                /recognition\.creditInvoiceNotIssued/u,
+              );
+              const recorded = (
+                await pool.query<{ invoice: string }>(
+                  `SELECT invoice_record_id::text AS invoice FROM platform.ledger_recognition_credits
+                   WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)`,
+                  [...scope, owner],
+                )
+              ).rows;
+              assert.deepEqual(recorded, []);
+              // The invoice's own customer: admitted and booked.
+              const own = await creditNote(
+                owner,
+                '2026-02-10',
+                doc.recordId,
+                '30',
+              );
+              assert.equal(own.issued, 'succeeded');
+              assert.equal(
+                (await run(owner, '2026-01-31')).outcome,
+                'admitted',
+              );
+              const february = await run(owner, '2026-02-28');
+              assert.equal(february.outcome, 'admitted');
+              assert.ok(
+                february.reviewed.rows.some((r) => r.kind === 'reduce'),
+              );
+            },
+          );
+
+          await t.test(
+            'a confirmation runs exactly the reviewed moves, or is refused',
+            async () => {
+              const owner = await company();
+              const doc = await invoice(owner, '2026-01-15', [
+                {
+                  amount: '90',
+                  role: REVENUE,
+                  from: '2026-01-01',
+                  until: '2026-03-31',
+                },
+              ]);
+              await ok(doc.issue('90'));
+              assert.equal(
+                (await run(owner, '2026-01-31')).outcome,
+                'admitted',
+              );
+              const reviewed = await review(owner, '2026-02-28');
+              assert.deepEqual(
+                reviewed.rows.map((r) => r.kind),
+                ['recognize'],
+              );
+              // A credit note arrives between the review and the confirmation.
+              const credit = await creditNote(
+                owner,
+                '2026-02-10',
+                doc.recordId,
+                '30',
+              );
+              assert.equal(credit.issued, 'succeeded');
+              const before = await footprint(owner);
+              assert.equal(
+                await operate('bookkeeping_recognition_run', owner, {
+                  date: '2026-02-28',
+                  currency: 'CAD',
+                  digest: reviewed.digest,
+                }),
+                'recognition.previewChanged',
+                'a run posted moves the person did not review',
+              );
+              assert.deepEqual(await footprint(owner), before);
+              const fresh = await run(owner, '2026-02-28');
+              assert.equal(fresh.outcome, 'admitted');
+              assert.deepEqual(
+                fresh.reviewed.rows.map((r) => r.kind),
+                ['reduce', 'reduce', 'recognize'],
+              );
+            },
+          );
+
+          await t.test(
+            'a recognition run whose entry is not its postings is refused at commit',
+            async () => {
+              const owner = await company();
+              const doc = await invoice(owner, '2026-01-15', [
+                {
+                  amount: '30',
+                  role: REVENUE,
+                  from: '2026-01-01',
+                  until: '2026-01-31',
+                },
+              ]);
+              await ok(doc.issue('30'));
+              // A faulty run writer: a run row on an entry (the issue's)
+              // whose lines are not the run's postings, committed.
+              const outcome = await trusted(async (client) => {
+                await client.query('BEGIN');
+                try {
+                  await client.query(
+                    `INSERT INTO platform.ledger_recognition_runs (tenant_id,environment_id,company_id,run_id,currency_code,action,
+                       run_date,entry_id,confirmed_digest,invocation_id)
+                     SELECT s.tenant_id,s.environment_id,s.company_id,gen_random_uuid(),s.currency_code,'run','2026-01-31',
+                       s.issue_entry_id,repeat('0',64),gen_random_uuid()
+                     FROM platform.ledger_recognition_schedule s
+                     WHERE (s.tenant_id,s.environment_id,s.record_id)=($1,$2,$3) LIMIT 1`,
+                    [...scope, doc.recordId],
+                  );
+                  await client.query('COMMIT');
+                  return 'admitted';
+                } catch (error) {
+                  await client.query('ROLLBACK');
+                  return (error as Error).message;
+                }
+              });
+              assert.match(
+                outcome,
+                /recognition\.entryMismatch/u,
+                'a recognition run was stored whose entry is not its postings: admitted',
+              );
+            },
+          );
+
+          await t.test(
+            'a schedule row is never reduced below zero in storage',
+            async () => {
+              const owner = await company();
+              const doc = await invoice(owner, '2026-01-15', [
+                {
+                  amount: '90',
+                  role: REVENUE,
+                  from: '2026-01-01',
+                  until: '2026-03-31',
+                },
+              ]);
+              await ok(doc.issue('90'));
+              const first = await creditNote(
+                owner,
+                '2026-01-20',
+                doc.recordId,
+                '30',
+              );
+              assert.equal(first.issued, 'succeeded');
+              const booked = await run(owner, '2026-01-31');
+              assert.equal(booked.outcome, 'admitted');
+              const second = await creditNote(
+                owner,
+                '2026-01-25',
+                doc.recordId,
+                '10',
+              );
+              assert.equal(second.issued, 'succeeded');
+              // A second credit's reduction of a row already reduced by the
+              // first, for the row's whole share, written below the run.
+              const outcome = await trusted(async (client) => {
+                await client.query('BEGIN');
+                return client
+                  .query(
+                    `INSERT INTO platform.ledger_recognition_reductions (tenant_id,environment_id,company_id,schedule_id,
+                       credit_record_id,sequence,run_id,amount_minor,revenue_account_id)
+                     SELECT q.tenant_id,q.environment_id,q.company_id,q.schedule_id,$4,1,q.run_id,s.amount_minor,q.revenue_account_id
+                     FROM platform.ledger_recognition_reductions q
+                     JOIN platform.ledger_recognition_schedule s USING (tenant_id,environment_id,company_id,schedule_id)
+                     WHERE (q.tenant_id,q.environment_id,q.run_id)=($1,$2,$3) AND q.amount_minor > 0
+                     ORDER BY q.schedule_id LIMIT 1`,
+                    [...scope, booked.run, second.recordId],
+                  )
+                  .then(
+                    (r) => (r.rowCount === 1 ? 'admitted' : 'nothing written'),
+                    (error: unknown) => (error as Error).message,
+                  );
+              });
+              assert.match(
+                outcome,
+                /recognition\.overReduced/u,
+                'a schedule row was reduced below zero: admitted',
+              );
+            },
+          );
+
+          await t.test(
+            'a credit note of one company is never booked by another company’s run',
+            async () => {
+              const first = await company();
+              const second = await company();
+              const docs: string[] = [];
+              for (const owner of [first, second]) {
+                const doc = await invoice(owner, '2026-01-15', [
+                  {
+                    amount: '90',
+                    role: REVENUE,
+                    from: '2026-01-01',
+                    until: '2026-03-31',
+                  },
+                ]);
+                await ok(doc.issue('90'));
+                docs.push(doc.recordId);
+              }
+              const credit = await creditNote(
+                first,
+                '2026-01-20',
+                docs[0]!,
+                '30',
+              );
+              assert.equal(credit.issued, 'succeeded');
+              const other = await run(second, '2026-01-31');
+              assert.deepEqual(
+                [other.outcome, other.reviewed.rows.map((r) => r.kind)],
+                ['admitted', ['recognize']],
+                'a run of one company booked another company’s credit note',
+              );
+              const own = await run(first, '2026-01-31');
+              assert.equal(own.outcome, 'admitted');
+              assert.ok(own.reviewed.rows.some((r) => r.kind === 'reduce'));
             },
           );
 
@@ -1590,13 +2082,23 @@ test(
                 [7n, '2026-12-31', '2036-12-01', '2026-12-31'],
                 [250n, '2026-03-15', '2026-07-15', '2026-03-15'],
               ];
+              // 40 generated cases from a fixed seed (mulberry32), so a red run
+              // repeats exactly; the seed is printed with any difference.
+              const SEED = 20261218;
+              let state = SEED;
+              const random = () => {
+                state = (state + 0x6d2b79f5) | 0;
+                let x = Math.imul(state ^ (state >>> 15), 1 | state);
+                x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+                return ((x ^ (x >>> 14)) >>> 0) / 4_294_967_296;
+              };
               for (let i = 0; i < 40; i += 1) {
-                const start = `202${String(Math.floor(Math.random() * 6))}-0${String(1 + Math.floor(Math.random() * 9))}-1${String(Math.floor(Math.random() * 9))}`;
+                const start = `202${String(Math.floor(random() * 6))}-0${String(1 + Math.floor(random() * 9))}-1${String(Math.floor(random() * 9))}`;
                 cases.push([
-                  BigInt(Math.floor(Math.random() * 1_000_000)),
+                  BigInt(Math.floor(random() * 1_000_000)),
                   start,
                   recognitionEnd(start, {
-                    periods: 1 + Math.floor(Math.random() * 36),
+                    periods: 1 + Math.floor(random() * 36),
                   }),
                   '2026-06-30',
                 ]);
@@ -1623,7 +2125,7 @@ test(
                     date: p.date,
                     amount: String(p.amount),
                   })),
-                  `schedule differs for ${String(amount)} from ${start} to ${end}`,
+                  `schedule differs for ${String(amount)} from ${start} to ${end} (seed ${String(SEED)})`,
                 );
                 assert.equal(
                   sql.reduce((sum, row) => sum + BigInt(row.amount), 0n),
@@ -1705,6 +2207,7 @@ test(
                 [role('cash'), [role('cash')]],
                 [role('receivable'), [role('receivable')]],
                 [role('tax_payable'), [role('tax_payable')]],
+                [role('discounts_given'), [role('discounts_given')]],
                 [OTHER, [REVENUE]],
               ] as const)
                 assert.match(

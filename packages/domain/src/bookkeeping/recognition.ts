@@ -76,7 +76,7 @@ export function bookkeepingRecognitionActions(
     task(
       'reverse',
       'Reverse last recognition',
-      'Undoes the latest recognition run with its exact mirror, on its own day while that day is open, so the months can be run again.',
+      "Undoes the latest recognition run with its exact mirror on the run's own day, so the months can be run again. A run in closed books is refused until the books are reopened.",
       80,
     ),
   ];

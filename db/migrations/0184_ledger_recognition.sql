@@ -28,8 +28,10 @@
 --    void undoes what was recognized. A voided credit note's reduction of
 --    unrecognized periods is restored the same way.
 -- 6. A run is reversed by platform.ledger_apply_recognition_reverse: the exact
---    mirror, dated the run's own day while that day is open (else the business
---    day), after every later run that touched its rows has been reversed.
+--    mirror, always dated the run's own day, after every later run that touched
+--    its rows has been reversed. When that day is in closed books the reversal
+--    is refused by name (recognition.reversalPeriodClosed) until the owner
+--    reopens the period; it never moves to another date.
 -- 7. Close refuses while recognition is due through its date.
 -- The writer (0155) is not edited: closed books, books start, accounts and
 -- balance all refuse there. Pre-tenant (ADR-0066): new tables only.
@@ -66,20 +68,28 @@ LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog, pg_temp AS $$
   FROM (SELECT extract(year FROM start)::integer * 12 + extract(month FROM start)::integer - 1 + periods AS n) i $$;
 
 -- 1. Facts: each line's recognition dates (an invoice), or the deferred
--- invoice a credit note names (a credit), only for a rule that declares them.
+-- invoice a credit note names (a credit), only for a rule that declares them;
+-- with either, the item's own counterparty (`party`), read through its own
+-- binding's counterparty relation, so a credit is matched to its invoice's
+-- customer.
 ALTER FUNCTION north_star_internal.open_item_post_facts(jsonb,jsonb,uuid,uuid) RENAME TO open_item_post_claim_facts;
 CREATE FUNCTION north_star_internal.open_item_post_facts(binding jsonb, storage jsonb, item_id uuid, company uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   facts jsonb := north_star_internal.open_item_post_claim_facts(binding, storage, item_id, company);
   declared jsonb := binding#>'{item,posting,counterRole,recognition}'; rel jsonb; child jsonb; header jsonb;
-  fields jsonb; dated jsonb; credited text; BEGIN
+  fields jsonb; dated jsonb; credited text; party text; BEGIN
   IF declared IS NULL OR NOT (binding->'item') ? 'lines' THEN RETURN facts; END IF;
+  SELECT h INTO STRICT header FROM jsonb_array_elements(storage->'entities') h
+    WHERE h->>'entityId' = binding#>>'{item,entityId}' AND h ? 'legalEntity';
+  SELECT r INTO STRICT rel FROM jsonb_array_elements(storage->'relations') r
+    WHERE r->>'relationId' = binding#>>'{item,counterpartyRelationId}' AND r->>'sourceEntityId' = binding#>>'{item,entityId}';
+  EXECUTE format('SELECT %I::text FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id,legal_entity_id)=($1,$2,$3,$4)',
+    rel#>>'{relationColumn,physicalName}', header->>'physicalTableName') INTO party USING t, e, item_id, company;
+  facts := facts || jsonb_build_object('party', party);
   IF declared ? 'creditsRelationId' THEN
     SELECT r INTO STRICT rel FROM jsonb_array_elements(storage->'relations') r
       WHERE r->>'relationId' = declared->>'creditsRelationId' AND r->>'sourceEntityId' = binding#>>'{item,entityId}';
-    SELECT h INTO STRICT header FROM jsonb_array_elements(storage->'entities') h
-      WHERE h->>'entityId' = binding#>>'{item,entityId}' AND h ? 'legalEntity';
     EXECUTE format('SELECT %I::text FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id,legal_entity_id)=($1,$2,$3,$4)',
       rel#>>'{relationColumn,physicalName}', header->>'physicalTableName') INTO credited USING t, e, item_id, company;
     RETURN facts || jsonb_build_object('credits', jsonb_build_object('entityId', rel->>'targetEntityId', 'recordId', credited)); END IF;
@@ -131,10 +141,11 @@ DECLARE minor smallint; day date := north_star_internal.ledger_civil_date(facts-
     SELECT x INTO l FROM jsonb_array_elements(facts->'lines') x WHERE x->>'lineId' = d->>'lineId';
     IF l IS NULL OR l->>'base' IS NULL THEN RAISE EXCEPTION 'recognition.lineIncomplete: %', d->>'lineId'; END IF;
     IF (l->>'base')::numeric < 0 THEN RAISE EXCEPTION 'recognition.lineNegative: %', d->>'lineId'; END IF;
-    -- The line's own role: allowed by the rule, an income role, never a
-    -- control (subledger) or tax role. The run credits whatever it maps to.
+    -- The line's own role: allowed by the rule, a credit-normal income role
+    -- (never a debit-normal contra such as discounts given), never a control
+    -- (subledger) or tax role. The run credits whatever it maps to.
     IF NOT (coalesce(allowed, '[]') ? coalesce(l->>'role', '')) OR NOT EXISTS (SELECT FROM platform.ledger_core_roles r
-        WHERE r.role_id = l->>'role' AND r.role_class = 'income' AND r.control_subledger_id IS NULL
+        WHERE r.role_id = l->>'role' AND r.role_class = 'income' AND r.normal_balance = 'C' AND r.control_subledger_id IS NULL
           AND r.role_id NOT IN ('northstar.ledger:role.tax_payable','northstar.ledger:role.tax_recoverable')) THEN
       RAISE EXCEPTION 'recognition.lineRoleNotIncome: %', d->>'lineId'; END IF;
     -- A zero line defers nothing and has no schedule.
@@ -164,7 +175,7 @@ REVOKE ALL ON FUNCTION north_star_internal.ledger_recognition_net(jsonb)
 ALTER FUNCTION north_star_internal.open_item_post_plan(jsonb,uuid,uuid,jsonb,jsonb) RENAME TO open_item_post_claim_plan;
 CREATE FUNCTION north_star_internal.open_item_post_plan(binding jsonb, company uuid, item_id uuid, facts jsonb, components jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE deferred constant text := 'northstar.ledger:role.deferred_revenue'; saved jsonb := facts - 'recognition' - 'credits';
+DECLARE deferred constant text := 'northstar.ledger:role.deferred_revenue'; saved jsonb := facts - 'recognition' - 'credits' - 'party';
   schedule jsonb; plan jsonb; leg jsonb; BEGIN
   schedule := north_star_internal.ledger_recognition_lines(binding, facts);
   IF schedule IS NULL THEN
@@ -220,6 +231,8 @@ CREATE TABLE platform.ledger_recognition_schedule (
   line_total_minor bigint NOT NULL CHECK (line_total_minor > 0),
   -- The invoice's whole net at issue: a credit note is spread over its lines by it.
   invoice_net_minor bigint NOT NULL CHECK (invoice_net_minor >= line_total_minor),
+  -- The invoice's counterparty at issue: a credit note must name the same one.
+  counterparty_id uuid NOT NULL,
   PRIMARY KEY (tenant_id, environment_id, schedule_id),
   UNIQUE (tenant_id, environment_id, company_id, schedule_id),
   UNIQUE (tenant_id, environment_id, company_id, entity_id, record_id, line_id, period_index),
@@ -446,6 +459,9 @@ DECLARE g platform.open_item_approval_grants; binding jsonb; readable boolean :=
     storage := north_star_internal.ledger_release_projection(g.release_id, 'northstar.compiler:projection-family.storage-target');
     facts := north_star_internal.open_item_post_facts(binding, storage, NEW.record_id, NEW.company_id);
     IF facts#>>'{credits,recordId}' IS NOT NULL AND north_star_internal.ledger_recognition_net(facts) > 0
+       AND EXISTS (SELECT FROM platform.ledger_recognition_schedule s
+         WHERE (s.tenant_id, s.environment_id, s.entity_id, s.record_id)
+           = (NEW.tenant_id, NEW.environment_id, facts#>>'{credits,entityId}', (facts#>>'{credits,recordId}')::uuid))
        AND NOT EXISTS (SELECT FROM platform.ledger_recognition_credits c
          WHERE (c.tenant_id, c.environment_id, c.credit_entity_id, c.credit_record_id, c.credit_entry_id)
            = (NEW.tenant_id, NEW.environment_id, NEW.entity_id, NEW.record_id, NEW.entry_id)) THEN
@@ -471,9 +487,14 @@ CREATE CONSTRAINT TRIGGER ledger_recognition_issue_complete AFTER INSERT ON plat
   EXECUTE FUNCTION north_star_internal.ledger_recognition_issue_complete();
 
 -- At commit, a void of a deferred invoice that a standing (unvoided) credit
--- note names is refused: void the credit note first.
+-- note names is refused: void the credit note first. The void takes the same
+-- schedule-row lock a credit's record takes, so a credit and a void of one
+-- invoice never both commit: whichever locks second sees the other.
 CREATE FUNCTION north_star_internal.ledger_recognition_void_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  PERFORM FROM platform.ledger_recognition_schedule s
+    WHERE (s.tenant_id, s.environment_id, s.entity_id, s.record_id) = (NEW.tenant_id, NEW.environment_id, NEW.entity_id, NEW.record_id)
+    ORDER BY s.schedule_id FOR UPDATE;
   IF EXISTS (SELECT FROM platform.ledger_recognition_credits c
       WHERE (c.tenant_id, c.environment_id, c.invoice_entity_id, c.invoice_record_id) = (NEW.tenant_id, NEW.environment_id, NEW.entity_id, NEW.record_id)
         AND NOT EXISTS (SELECT FROM platform.open_item_post_dispositions v
@@ -497,20 +518,38 @@ REVOKE ALL ON FUNCTION north_star_internal.open_item_post_scheduled(uuid,uuid,te
   FROM PUBLIC, north_star_runtime, north_star_module_runtime;
 
 -- Record a credit note naming a deferred invoice (after its entry is written).
+-- The credit is for the invoice's own company and customer, or refused. An
+-- issued invoice with no deferred line needs nothing here (the credit is not
+-- recorded); an invoice not yet issued is refused (it might defer later).
 CREATE FUNCTION north_star_internal.ledger_recognition_record_credit(item jsonb, item_id uuid, facts jsonb,
   d platform.open_item_post_dispositions) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   invoice uuid := (facts#>>'{credits,recordId}')::uuid; net bigint := north_star_internal.ledger_recognition_net(facts);
-  invoice_net bigint; currency text; credited bigint; day date; BEGIN
+  invoice_net bigint; currency text; credited bigint; day date; issued_in uuid; BEGIN
   IF invoice IS NULL OR net = 0 OR d.entry_id IS NULL THEN RETURN; END IF;
-  -- The invoice's rows, locked so no run reads them half-credited.
+  -- The invoice's rows, locked so no run reads them half-credited and no void
+  -- of the invoice commits between the checks below and the record.
   PERFORM FROM platform.ledger_recognition_schedule s
     WHERE (s.tenant_id, s.environment_id, s.entity_id, s.record_id) = (t, e, facts#>>'{credits,entityId}', invoice)
     ORDER BY s.schedule_id FOR UPDATE;
+  IF EXISTS (SELECT FROM platform.ledger_recognition_schedule s
+      WHERE (s.tenant_id, s.environment_id, s.entity_id, s.record_id) = (t, e, facts#>>'{credits,entityId}', invoice)
+        AND s.company_id <> d.company_id) THEN
+    RAISE EXCEPTION 'recognition.creditOtherCompany: the credit note and the invoice it names belong to different companies'; END IF;
   SELECT min(s.invoice_net_minor), min(s.currency_code) INTO invoice_net, currency FROM platform.ledger_recognition_schedule s
     WHERE (s.tenant_id, s.environment_id, s.company_id, s.entity_id, s.record_id) = (t, e, d.company_id, facts#>>'{credits,entityId}', invoice);
-  IF invoice_net IS NULL THEN RAISE EXCEPTION 'recognition.creditInvoiceNotDeferred'; END IF;
+  IF invoice_net IS NULL THEN
+    SELECT min(v.company_id::text)::uuid INTO issued_in FROM platform.open_item_post_dispositions v
+      WHERE (v.tenant_id, v.environment_id, v.entity_id, v.record_id, v.reason_code) = (t, e, facts#>>'{credits,entityId}', invoice, 'openItem.issue');
+    IF issued_in IS NULL THEN RAISE EXCEPTION 'recognition.creditInvoiceNotIssued'; END IF;
+    IF issued_in <> d.company_id THEN
+      RAISE EXCEPTION 'recognition.creditOtherCompany: the credit note and the invoice it names belong to different companies'; END IF;
+    RETURN; END IF;
+  IF EXISTS (SELECT FROM platform.ledger_recognition_schedule s
+      WHERE (s.tenant_id, s.environment_id, s.company_id, s.entity_id, s.record_id) = (t, e, d.company_id, facts#>>'{credits,entityId}', invoice)
+        AND s.counterparty_id IS DISTINCT FROM (facts->>'party')::uuid) THEN
+    RAISE EXCEPTION 'recognition.creditOtherCustomer: the credit note names an invoice of another customer'; END IF;
   IF currency IS DISTINCT FROM d.currency_code THEN RAISE EXCEPTION 'recognition.creditCurrency'; END IF;
   IF EXISTS (SELECT FROM platform.open_item_post_dispositions v WHERE (v.tenant_id, v.environment_id, v.entity_id, v.record_id, v.reason_code)
       = (t, e, facts#>>'{credits,entityId}', invoice, 'openItem.void')) THEN RAISE EXCEPTION 'recognition.creditInvoiceVoided'; END IF;
@@ -566,11 +605,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       AND l.role_id = 'northstar.ledger:role.deferred_revenue' AND l.side = 'C';
   INSERT INTO platform.ledger_recognition_schedule (tenant_id, environment_id, company_id, entity_id, record_id, line_id,
       role_id, currency_code, issue_entry_id, deferred_account_id, period_index, period_count, period_month,
-      accounting_date, amount_minor, line_total_minor, invoice_net_minor)
+      accounting_date, amount_minor, line_total_minor, invoice_net_minor, counterparty_id)
     SELECT t, e, d.company_id, item->>'entityId', item_id, (s->>'lineId')::uuid, s->>'roleId', d.currency_code, d.entry_id,
       account, (p->>'index')::integer, jsonb_array_length(s->'periods'), north_star_internal.ledger_civil_date(p->>'month'),
       north_star_internal.ledger_civil_date(p->>'date'), (p->>'amount')::bigint, (s->>'amount')::bigint,
-      north_star_internal.ledger_recognition_net(facts)
+      north_star_internal.ledger_recognition_net(facts), (facts->>'party')::uuid
     FROM jsonb_array_elements(schedule) s CROSS JOIN LATERAL jsonb_array_elements(s->'periods') p
     ORDER BY s->>'lineId', (p->>'index')::integer; END $$;
 REVOKE ALL ON FUNCTION platform.open_item_post(uuid,uuid,text,uuid) FROM PUBLIC, north_star_module_runtime;
@@ -582,9 +621,10 @@ CREATE FUNCTION north_star_internal.ledger_recognition_account(company uuid, rol
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   account uuid; candidates uuid[]; BEGIN
-  -- Second line of defence: a schedule role is an income role, never control or tax.
+  -- Second line of defence: a schedule role is a credit-normal income role,
+  -- never contra, control or tax.
   IF NOT EXISTS (SELECT FROM platform.ledger_core_roles r WHERE r.role_id = role AND r.role_class = 'income'
-      AND r.control_subledger_id IS NULL) THEN RAISE EXCEPTION 'recognition.roleNotIncome: %', role; END IF;
+      AND r.normal_balance = 'C' AND r.control_subledger_id IS NULL) THEN RAISE EXCEPTION 'recognition.roleNotIncome: %', role; END IF;
   SELECT b.account_id INTO account FROM platform.ledger_account_bindings b
     WHERE (b.tenant_id,b.environment_id,b.company_id,b.role_id)=(t,e,company,role) AND b.qualifier IS NULL
       AND (b.currency_code=currency OR b.currency_code IS NULL)
@@ -922,17 +962,19 @@ REVOKE ALL ON FUNCTION platform.ledger_apply_recognition_run(uuid,uuid,bigint,te
 GRANT EXECUTE ON FUNCTION platform.ledger_apply_recognition_run(uuid,uuid,bigint,text,uuid,text,text,jsonb) TO north_star_runtime;
 
 -- 6. Reverse one run: input {recordId: company, expectedRevision, arguments:
--- {runId}}. The writer's mirror of the run's entry, dated the run's own day
--- when that day is still open (so a re-run restores exactly the original
--- months), else the business day (the re-run then catches the rows up on
--- its own day). One opposite posting and reduction per row of the run. A
--- reversal is not reversed (run again instead), a run is reversed once, and
--- only after every later standing run that touched any of its rows.
+-- {runId}}. The writer's mirror of the run's entry, always dated the run's own
+-- day, so a re-run restores exactly the original months. A run whose day is in
+-- closed books is refused by name before the writer is called (the writer's
+-- own ledger.closedBooks stands behind it); the owner reopens the period
+-- through the period-lock reopen operation. One opposite posting and reduction
+-- per row of the run. A reversal is not reversed (run again instead), a run is
+-- reversed once, and only after every later standing run that touched any of
+-- its rows.
 CREATE FUNCTION platform.ledger_apply_recognition_reverse(grant_key uuid, released uuid, expected_fence bigint,
   operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  args jsonb := input->'arguments'; company uuid; invocation uuid; locked text; stored bigint; closed date; day date;
+  args jsonb := input->'arguments'; company uuid; invocation uuid; locked text; stored bigint; closed date;
   original platform.ledger_recognition_runs; run uuid := gen_random_uuid(); entry uuid; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
   IF jsonb_typeof(input) IS DISTINCT FROM 'object' OR input - 'recordId' - 'expectedRevision' - 'arguments' <> '{}'
@@ -975,10 +1017,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
               WHERE (q.tenant_id, q.environment_id, q.run_id) = (t, e, original.run_id)))) THEN
     RAISE EXCEPTION 'recognition.reverseLaterRunFirst'; END IF;
   SELECT c.closed_through INTO closed FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company);
-  day := CASE WHEN closed IS NULL OR original.run_date > closed THEN original.run_date
-    ELSE north_star_internal.ledger_business_day(company, clock_timestamp()) END;
+  IF closed IS NOT NULL AND original.run_date <= closed THEN
+    RAISE EXCEPTION 'recognition.reversalPeriodClosed: %; reopen the books to reverse this run', closed; END IF;
   entry := north_star_internal.ledger_write_entry(released, company, 'posting',
-    jsonb_build_object('instant', north_star_internal.ledger_recognition_instant(company, day)),
+    jsonb_build_object('instant', north_star_internal.ledger_recognition_instant(company, original.run_date)),
     original.currency_code, NULL,
     jsonb_build_object('sourceTypeId', 'northstar.ledger:source.recognition_run', 'recordId', run,
       'sourceHeaderRevision', 1, 'sourceLineSetVersion', 0, 'ruleId', 'northstar.ledger:rule.recognition_by_days',
