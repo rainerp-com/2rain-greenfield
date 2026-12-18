@@ -434,7 +434,11 @@ test(
                 const orders = await countOf(L.salesOrder);
                 const written = await outcomeText(salesOrder(mine.recordId));
                 assert.doesNotMatch(written, /"outcome":"succeeded"/u);
-                console.log(`without the read grant: ${written.slice(0, 300)}`);
+                assert.match(
+                  written,
+                  /MODULE_VALIDATION_OPERAND_UNREADABLE/u,
+                  'the rule cannot read the agreement, so the write is refused',
+                );
                 assert.doesNotMatch(
                   written,
                   /AGR-13|Lethbridge/u,
