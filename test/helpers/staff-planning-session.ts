@@ -136,8 +136,9 @@ export function planGrant(
   const grant = async (id: string) => {
     const permission = bindings.find((p) => p.permissionId === id);
     assert.ok(permission, 'missing plan grant ' + id);
-    // The seat re-sync normally already holds it; only a missing row is an
-    // operator grant, and the journey's debt ledger records it as one.
+    // The seat re-sync normally already holds it. A seat row a test revoked
+    // (`unseatOwner`, disclosed fixture state) is only restored; only a row
+    // the seat never wrote is an operator grant, recorded as that debt.
     if (!(await ownerSeated(pool, { tenantId, environmentId }, permission)))
       f.debts?.record('operatorGrantsPublishedPermission');
     await ownerHolds(pool, { tenantId, environmentId }, permission);
@@ -160,7 +161,7 @@ async function ownerSeated(
     `SELECT FROM platform.current_policy_permission_grants g
        JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
       WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner' AND r.revoked_at IS NULL
-        AND (g.permission_id,g.resource_id)=($3,$4) AND g.revoked_at IS NULL`,
+        AND (g.permission_id,g.resource_id)=($3,$4)`,
     [
       realm.tenantId,
       realm.environmentId,

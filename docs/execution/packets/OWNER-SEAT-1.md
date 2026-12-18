@@ -1,64 +1,48 @@
-# OWNER-SEAT-1 — The install step seats the owner; the owner names a reviewer by passkey
+# OWNER-SEAT-1 — The install step seats the owner; stock setup is the owner's (with STOCK-ACCOUNT-SETUP-1)
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Merge only after the owner approves the ruling: the ADR-0081 amendment (2026-12-18) is drafted as "proposed, owner approval pending".
-Branch `packet/OWNER-SEAT-1` from `origin/claude/batch-239` at `357561176`. Migration 0184 is provisional (next free number; renumbered at merge). Tier: Critical (identity and grants: `db/migrations/0184_staff_owner_seat.sql`, RLS/grant SQL). Stops taken: none.
+Ruling APPROVED by the owner 2026-12-18: the ADR-0081 amendment is written as accepted. This branch also carries STOCK-ACCOUNT-SETUP-1 (merged at `66bd4f966`, its record keeps its own claims) and FROM-BLANK-JOURNEYS-1 (merged at `da6663b`).
+Branch `packet/OWNER-SEAT-1` from `claude/batch-239` at `357561176`. Migrations 0184 (this) and 0185 (stock setup, renumbered from its colliding 0184) are provisional. Tier: Critical (identity, grants, money). Stops taken: none.
 
 ## Claims
 
-1. `bootstrapStaff` seats the new owner inside the attended install transaction (`platform.staff_seat_owner`): release approver eligibility once, and every active permission of the verified published design plus the three runtime boundaries and the engine grants those permissions need.
-2. A newer verified design re-syncs every staff-owner seat of its own tenant and environment only (trigger on `SWAPPED_VERIFIED` receipts). Add-only: a revoked seat row is never revived.
-3. The owner names (or removes) a reviewer with a fresh passkey decision of the new kind `reviewer`; its consume step writes the subject's eligibility. The owner can never name themself, an automation principal or an AI employee.
-4. Published roles carry their engine grants: `staff_role_catalog` adds them per selected permission; the role guide's TypeScript mirror does the same.
-5. Unchanged and still refused: assigning a role to oneself (0118:70), approving one's own design (0092 maker check, 0055:142, release-approval-service maker-checker), a second bootstrap (also raced), an invited member holding or granting anything, any cross-tenant row.
+1. `bootstrapStaff` seats the owner inside the install transaction: release approver eligibility once, then every active permission of the verified design NAMED one by one (so explicit-only ones too), the three runtime boundaries, their engine grants, the Customize author grant and books configuration. Re-synced add-only on each `SWAPPED_VERIFIED` receipt, in its own tenant and environment only.
+2. Explicit-only (owner ruling 1): `platform.capability_engine_grants.explicit_only`, mirrored in `CAPABILITY_ENGINE_GRANTS` and `staffRoleGrants`. A role's "all" (published Admin, both local-demo roles) skips the app permission of any operation whose effect is an explicit-only capability, and so its engine grant. Today: `ledger_stock_setup` (row added in 0185 with the exclusion).
+3. The owner names a design reviewer by passkey (kind `reviewer`); the eligibility event's id is the proof's, which marks it design review only (ruling 4): such a reviewer passes `customize` decisions and is refused `release` and `retry` decisions, any release approval of a preparation without customization patches (trigger on `release_approvals`) and `workflow_apply_remedy`. The decision terms say what the flag unlocks.
+4. Unchanged and still refused: self-assign (0118:70), naming oneself reviewer, approving one's own design, a second (raced) bootstrap, an invited member holding or granting anything, any cross-tenant row.
 
-## Decisions
+## Review items -> what changed (OWNER-SEAT-1 review, f756cda)
 
-- Engine grants in SQL: a seeded registry `platform.capability_engine_grants` keyed by capability (and read-model binding), with a data mirror `CAPABILITY_ENGINE_GRANTS` in canonical-model; one test pins table = mirror = executor factories.
-- The seat lives on the existing `staff-owner` role's grants (no new role); fixtures and tests that need an owner WITHOUT a permission revoke that seat row (`unseatOwner`, disclosed at each use).
-- Seat sync is add-only (never revokes): a retired permission is unreachable through the release that retired it; a revoked row stays revoked.
-- Eligibility written by the install step records `changed_by` = the system execution principal (installation), not the owner.
-- `reviewer` kind has no choices reader: naming a reviewer is not pending work for anyone.
-- Ten existing absence checks assumed "publishing grants the owner nothing" (now false by this ruling). Each keeps its check by unseating that one permission first (`unseatOwner`): books-start, refund-settlement, charge-design, progress-chain, reservation-live-read, fresh-inflow (source reads, post), guided-refund-review, supplier-settlement, receipt-payable. staff-published-assignment's first test now proves the install licence and the self-assignment refusal instead of the old refusal. X42-S2's two catalog controls now point at 0184 (the live definition).
-- `withStaffBrowser({ blank: true })` skips the installer's location-create role; the seated owner creates the location in the journey.
-- Read correction: the Builder's `customize_author` grant (`grantPreview`, test/helpers/staff-builder-preview.ts:26-47) is a sixth owner fixture grant the design read did not list. It is not a permission of the published design, so this packet does not seat it (that would widen beyond the brief). The journey still uses it; it needs an owner ruling.
-- The read's citations otherwise matched the code at the base.
+- BLOCKING 1: the negative is restored in `staff-published-assignment` ("a signed-in owner seated at install…"): an owner whose latest eligibility is `false` (disclosed fixture event) is refused `/company-roles` and `/review` grant with the original messages; both BUILDER-STAFF-ASSIGN-1 entries re-pointed to the renamed test; both run red.
+- Also do: control `owner-seat-trigger-resync` (drops the trigger's PERFORM; journey dies on "the re-synced seat"). ADR amendment, 0184:1 and line 5 say accepted.
+- Missing controls added: `owner-self-reviewer-refusal` (naming control: target reader and consume refuse again), `owner-reviewer-consume-subject` (consume called directly with a self-targeted proof; without the check it records the decider's own eligibility).
+- Rulings: (1) split as ruled: reviewer = design review only (claim 3); workflow approval steps still read eligibility but also need the operation's permission, which a bare reviewer lacks; `staff_can_manage` uses it only as a ceiling. (2) Open, filed: I found no migration that records an AI-drafted design's maker as the issuance's person (0156 `ai_requester_is_the_person` maps only record-move requests). If an AI principal is recorded as the patch author, the owner who asked could approve it under "maker is not approver". Not tested here; needs a ruling or a follow-up packet. (3) Add-only, as the ADR says. (4) Pre-tenant: owners installed before 0184 do not exist; no backfill. (5) `customize_author` is now on the seat (ruling 3); the journey title is true. (6) Price-list override permissions stay on the seat (ruling 5: the owner holds every installed permission). (7) Published roles carry engine grants, except explicit-only ones (claim 2).
+- LOW: the owner can remove the reviewer flag from a deactivated person (tested); eligibility is per tenant, so the owner of a second environment of one tenant is a tenant-wide approver (recorded); engine grants via any non-retired operation (parity with `capabilityEngineGrants`, noted); seat writes bump the policy epoch, so an activation under an AI principal would fail loudly (no activation path runs as an AI: activation is the publishing service or the verifier); `staff_seat_owner` comment says it must stay ungranted.
+- Announce-themselves: 0184/0184 collision resolved (stock is 0185); `CLASSIFIED` regenerated (1241 -> see test); the installer role behind `STAFF_INSTALLER_DATABASE_URL` must own `platform.staff_seat_owner` (schema owner) or be superuser — not verifiable here; parity test passes with `ledger_stock_setup`; X42-S2 field-approval control re-pointed to the new selection line; `staff_role_catalog` callers are all definer functions; also found and fixed: `platform.capability_engine_grants` was missing from the governed tenant-independent list (tenant-completeness red on the original tip).
 
-## Slices
+## Orchestrator rulings -> what changed
 
-- Migration 0184 + bootstrap change — boundaries test.
-- Fixtures stop granting the owner (staff-browser-fixture owner loop, `provisionStaffBookkeeper` in five journeys, the owner's eligibility in staff-published-assignment); `planGrant` becomes seat-aware (`ownerHolds`).
-- Blank-company journey test.
+1 explicit-only in `staff_selected_grants` + control `stock-setup-explicit-only` ("an all-permissions role set up stock accounting without naming it"); 2 the seat names every permission, so the owner sets up stock with no operator step (journey asserts both stock permissions on the seat, none on Admin); 3 seat adds `customize_author` and `books_configure`; `beginPlanning` asserts the seat instead of `grantPreview`; 4 claim 3 + control `reviewer-design-review-only`; 5 overrides stay. Deleted negative restored (above). Three message-only stock controls replaced (see the STOCK record).
+
+## From-blank debts
+
+Retired from both journeys and from `FROM_BLANK_DEBTS` (kept as `RETIRED_FROM_BLANK_DEBTS`): operatorGrantsOwnerInstalledPermissions, operatorGrantsCustomizeAuthor, operatorGrantsTemporaryBookkeeper, operatorDesignatesStockAccounts, operatorDesignatesCostOfSales, operatorEnablesStockBooksRoute; also operatorGrantsPublishedPermission is no longer used (the re-synced seat holds each published permission; `planGrant` records it only if a row is missing). The stock operator steps live on as plain fixtures (`stock-operator-fixture.ts`) for older journeys. Remaining: operatorInstallsTenantWithCompany, fixtureSeedsFirstLocation, operatorInvitesFirstOwner (install and first location are the attended step and gap a), operatorMakesReviewerEligible and serviceAppliesReviewerDecision (the journeys' reviewer helper still uses the operator path; the `reviewer` decision exists and the owner-seat journey uses it), serviceActivatesApprovedRelease and serviceMaterializesApprovedStorage (gap c), serviceSendsOwnerCommand (gap d). FROM-BLANK-JOURNEYS-1's two hidden-debt controls re-pointed to remaining debts (reviewer eligibility, first location).
 
 ## Controls
 
-`test/evidence/OWNER-SEAT-1.expected-red.json`:
-- `owner-self-assign-refusal` (0118:70 removed) -> boundaries test fails "the owner may assign a role to themself".
-- `owner-seat-tenant-predicate` (sync without the tenant predicate) -> journey fails "the other tenant seat".
-- `owner-seat-sync-at-install` (seat sync skipped) -> journey fails "the install step did not seat the owner".
+`OWNER-SEAT-1.expected-red.json` 7: self-assign, tenant predicate, sync at install ("it works"), trigger re-sync ("it works"), self-reviewer (naming), consume subject, design-review-only. STOCK 11 and the re-pointed BUILDER-STAFF-ASSIGN-1 (2), X42-S2 (2 on 0184), from-blank-journeys-1 (2): see Gates.
 
 ## Gates
 
-Lane gates at `e9664ece7`, local sandbox PostgreSQL 16 and Chromium (full CI rides the orchestrator batch):
-- typecheck (tsc, 5120 MB) clean; eslint and prettier clean on every touched file; `regen-shared --check` current.
-- New: journey 1/1 (120 s); boundaries 2/2. Expected-red: OWNER-SEAT-1 3/3 red and restored; X42-S2's two controls re-pointed to 0184 (2/2 red and restored).
-- Touched or seat-affected PostgreSQL files, all green on the final helpers: books-start 2/2, published-assignment 2/2, refund-settlement 1, stock-planning 2/2, deposit-settlement 1, receipt-payable 1, return-refund 1, refund-publication 1, supplier-settlement 1, field-preview 5/5, stored-charge 2/2, reservation-live-read 1, guided-refund-review 2/2, refund-credit 1, refund-draft 2/2, booked-inflow 1, stock-cycle 1, fresh-inflow 3/3, refund-preview 1, decision-registry 11/11, staff-signin 10/10, learn-guide 1, staff-company-memberships 18/18, release-approval 19/19.
-- Unit: learn-guide, learn-tour, staff-role-selection 25/25. Architecture: expected-red-live-target 13/13; dependency-boundaries tests 1-10 pass, 11-14 need a real Docker daemon (not in the sandbox); repository-hygiene 12/13, test 9 needs Docker.
-- Schema snapshot regenerated in the sandbox; it differs from a local capture only by the pre-existing locale order of two `attest_booking_approval` overloads, kept in the committed (CI) order. The fresh-tenant replay snapshot is unchanged.
-- Not verified here: the full CI matrix, the Docker-only architecture tests, the browser suites outside this list.
+GATES_PLACEHOLDER
 
 ## Test it yourself
 
-With PostgreSQL and Chromium installed (see the brief's sandbox steps):
-
-1. `node --import tsx --test test/postgres/staff-owner-seat-journey.test.ts` (about 2 minutes). Read it as the story: the install step creates the owner already holding the design's permissions; the owner creates a location and starts the books with no added grant; invites a reviewer; tries to name themself reviewer (refused); names the reviewer with a passkey; the reviewer approves the owner's design; after activation the owner holds the new design's permissions; the owner assigns the Admin role to the reviewer (assigning it to themself is refused).
-2. `node --import tsx --test test/postgres/staff-owner-seat-boundaries.test.ts` (seconds): two raced installs make one owner; no self-assignment, no self-review; an invited member holds nothing; tenant A's owner has nothing in tenant B.
-
-## Filed
-
-- Activation after approval is still the publishing service the tests call (gap c, another lane); `customize_author` for the Builder is still a fixture grant (above).
+1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/staff-owner-seat-journey.test.ts` (about 2 min): the install step creates the owner already holding the design's permissions, stock setup included and absent from the Admin role; the owner starts the books, names a reviewer by passkey (naming themself is refused); the reviewer may review a design but not a release or a workflow retry; after approval the seat follows the new design; the owner assigns Admin to the reviewer.
+2. `… test/postgres/stock-account-setup.test.ts`: Admin ("all") and a bookkeeping role are refused stock setup; a role naming it is admitted.
+3. `… test/postgres/from-blank-purchase.test.ts` and `from-blank-sale.test.ts`: the scoreboard lists only the remaining debts above.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"OWNER-SEAT-1","base":"357561176e49d9221cf1c4949e28b3ce22f8dc66","head":"e9664ece762df799d3d39d2004b72949c1d6dd67","changedPaths":["apps/api/src/staff-identity.ts","db/migrations/0184_staff_owner_seat.sql","db/schema.snapshot.json","docs/decisions/ADR-0081-staff-sign-in-and-decision-authority.md","packages/canonical-model/src/capability-engine-grants.ts","packages/customization/src/learn-guide.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/OWNER-SEAT-1.expected-red.json","test/evidence/X42-S2.expected-red.json","test/helpers/staff-books-start.ts","test/helpers/staff-browser-fixture.ts","test/helpers/staff-charge-design.ts","test/helpers/staff-fresh-inflow.ts","test/helpers/staff-passkey-review.ts","test/helpers/staff-planning-session.ts","test/helpers/staff-progress-chain.ts","test/helpers/staff-receipt-payment.ts","test/helpers/staff-refund-settlement.ts","test/helpers/staff-stock-choices.ts","test/helpers/staff-target-choice.ts","test/postgres/reservation-live-read.test.ts","test/postgres/staff-books-start.test.ts","test/postgres/staff-decision-registry.test.ts","test/postgres/staff-field-preview.test.ts","test/postgres/staff-guided-refund-review.test.ts","test/postgres/staff-owner-seat-boundaries.test.ts","test/postgres/staff-owner-seat-journey.test.ts","test/postgres/staff-published-assignment.test.ts","test/postgres/staff-receipt-payable.test.ts","test/postgres/staff-supplier-settlement.test.ts"],"symbols":[]}
+CLAIM_PLACEHOLDER
 ```
