@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "packet": "BILLING-RULES-REDO-1",
+  "entries": [
+    {
+      "name": "line-pricing-discounted-amount-posts",
+      "claim": "A priced line stores and posts its discounted amount, never the gross (discounted amount posts un-discounted).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      outcome = evaluateDerivedField(field, values);",
+      "replacement": "      outcome = evaluateDerivedField({ ...field, pricing: undefined }, values);",
+      "test": {
+        "files": ["test/postgres/line-pricing-posting.test.ts"],
+        "namePattern": "^priced lines post their discounted, half-even amounts on a purchase and a sale, and an issued document never changes$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-pricing-posting.test.ts",
+          "name": "priced lines post their discounted, half-even amounts on a purchase and a sale, and an issued document never changes",
+          "expected": "priced_bill: stored line amounts"
+        }
+      ]
+    },
+    {
+      "name": "line-pricing-half-even-no-drift",
+      "claim": "A priced line is rounded once, half to even, at the currency's minor unit, so the stored lines, the total and the journal agree to the cent (rounding drift of one minor unit accepted).",
+      "file": "packages/canonical-model/src/line-pricing.ts",
+      "original": "  if (twice > divisor || (twice === divisor && quotient % 2n === 1n))",
+      "replacement": "  if (twice >= divisor)",
+      "test": {
+        "files": [
+          "test/unit/line-pricing.test.ts",
+          "test/postgres/line-pricing-posting.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-pricing.test.ts",
+          "name": "half to even, once, at the target scale",
+          "expected": "0.125"
+        },
+        {
+          "file": "test/unit/line-pricing.test.ts",
+          "name": "the rules: no charge first, then percent, then amount off, from the exact gross",
+          "expected": "half to even"
+        },
+        {
+          "file": "test/unit/line-pricing.test.ts",
+          "name": "the member places a priced line that binds, pins and floors exactly",
+          "expected": "5.13"
+        },
+        {
+          "file": "test/postgres/line-pricing-posting.test.ts",
+          "name": "priced lines post their discounted, half-even amounts on a purchase and a sale, and an issued document never changes",
+          "expected": "priced_bill: stored line amounts"
+        }
+      ]
+    },
+    {
+      "name": "line-pricing-rule-never-edits-posted",
+      "claim": "A changed pricing rule is refused while its line type holds records, so it can never re-price an issued document (rule edits a posted document).",
+      "file": "packages/postgres-provider/src/derived-value-admission.ts",
+      "original": "      if (old && next && JSON.stringify(old) === JSON.stringify(next)) continue;",
+      "replacement": "      if (old && next && JSON.stringify(old.expression) === JSON.stringify(next.expression)) continue;",
+      "test": {
+        "files": ["test/postgres/line-pricing-posting.test.ts"],
+        "namePattern": "^priced lines post their discounted, half-even amounts on a purchase and a sale, and an issued document never changes$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-pricing-posting.test.ts",
+          "name": "priced lines post their discounted, half-even amounts on a purchase and a sale, and an issued document never changes",
+          "expected": "a changed pricing rule is a changed stored computation"
+        }
+      ]
+    }
+  ]
+}

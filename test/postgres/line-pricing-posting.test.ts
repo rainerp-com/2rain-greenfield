@@ -399,6 +399,7 @@ test(
           assert.deepEqual(
             [...new Set(governed.map(({ entityId }) => entityId))],
             [ns + 'entity.custom_priced_invoice_lines'],
+            'a changed pricing rule is a changed stored computation',
           );
           await assert.rejects(
             () =>
