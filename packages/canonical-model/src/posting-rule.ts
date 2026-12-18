@@ -902,7 +902,8 @@ function plan(
   }
   if (lines.reduce((sum, line) => sum + signed(line), 0n) !== 0n)
     refuse('unbalanced');
-  if (lines.length < 2 || lines.length > 200) refuse('lineCount');
+  // No upper bound: a document with many lines posts every one (the kernel has none).
+  if (lines.length < 2) refuse('lineCount');
   if (books.booksStart === null) refuse('booksNotStarted');
   if (date < books.booksStart!) refuse('beforeBooksStart');
   if (books.closedThrough !== null && date <= books.closedThrough)

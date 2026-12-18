@@ -2941,6 +2941,8 @@ export function registeredSemanticQueryFromPinnedView(
       ...(Object.hasOwn(payload, 'ledgerDimensions')
         ? ['ledgerDimensions']
         : []),
+      // POSTING-RULES-1: read by the posting kernel only (migration 0184).
+      ...(Object.hasOwn(payload, 'postingRules') ? ['postingRules'] : []),
       ...(Object.hasOwn(payload, 'addressBindings') ? ['addressBindings'] : []),
       ...(Object.hasOwn(payload, 'dateTimeBindings')
         ? ['dateTimeBindings']

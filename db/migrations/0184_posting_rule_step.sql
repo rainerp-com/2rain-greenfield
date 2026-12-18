@@ -347,8 +347,7 @@ DECLARE
         'reasonCode', 'postingRule.reverse', 'requestKey', request_key, 'stepId', transition,
         'originalEntryId', held.entry_id), held.entry_id);
     RETURN jsonb_build_object('status', 'posted', 'entryId', entry, 'requestKey', request_key, 'ordinal', ordinal,
-      'date', to_char(day, 'YYYY-MM-DD'));
-  END IF;
+      'date', to_char(day, 'YYYY-MM-DD')); END IF;
   -- An ended rule's post step no longer posts (its reverse step still mirrors).
   IF (rule->>'retired')::boolean THEN RETURN jsonb_build_object('status', 'ended'); END IF;
   IF doc.day IS NULL THEN RAISE EXCEPTION 'postingRule.dateMissing'; END IF;
@@ -428,8 +427,7 @@ DECLARE
         || CASE WHEN member IS NULL THEN '{}'::jsonb WHEN member->>'dimensionId' = 'costObject'
              THEN jsonb_build_object('costObject', member) ELSE jsonb_build_object('dimensions', jsonb_build_array(member)) END);
       texts := texts || concat_ws('|', leg->>'roleId', account::text, leg->>'side', units::text,
-        coalesce(concat_ws(':', member->>'dimensionId', member->>'entityId', member->>'recordId'), ''));
-    END LOOP; END LOOP;
+        coalesce(concat_ws(':', member->>'dimensionId', member->>'entityId', member->>'recordId'), '')); END LOOP; END LOOP;
   IF net <> 0 THEN RAISE EXCEPTION 'postingRule.unbalanced'; END IF;
   lines_text := array_to_string(texts, E'\n');
   IF held.entry_id IS NOT NULL AND held.reason_code = 'postingRule.post' THEN
@@ -451,8 +449,7 @@ DECLARE
       'sourceLineSetVersion', ordinal, 'ruleId', rule->>'ruleId', 'ruleVersion', (rule->>'version')::integer,
       'reasonCode', 'postingRule.post', 'requestKey', request_key, 'stepId', transition), NULL);
   RETURN jsonb_build_object('status', 'posted', 'entryId', entry, 'requestKey', request_key, 'ordinal', ordinal,
-    'date', to_char(day, 'YYYY-MM-DD'));
-END $$;
+    'date', to_char(day, 'YYYY-MM-DD')); END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.ledger_write_entry(uuid,uuid,text,jsonb,text,jsonb,jsonb,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.posting_rule_entry_text(uuid,boolean) FROM PUBLIC;

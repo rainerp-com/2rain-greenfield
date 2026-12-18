@@ -51,7 +51,9 @@ const roleName = (id: string) =>
 
 /** The plain sentence for a kernel refusal (never a code alone). */
 export function postingRuleRefusalMessage(raw: string): string {
-  const [reason = raw, detail = ''] = raw.split(/:\s*/u, 2);
+  const colon = raw.indexOf(':');
+  const reason = colon < 0 ? raw : raw.slice(0, colon);
+  const detail = colon < 0 ? '' : raw.slice(colon + 1).trim();
   switch (reason) {
     case 'ledger.closedBooks':
       return `The books are closed through ${detail}. Reopen that period or change the date before taking this step.`;
