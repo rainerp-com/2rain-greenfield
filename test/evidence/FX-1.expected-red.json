@@ -457,7 +457,7 @@
         {
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "an untouched form on a USD company moves books start and leaves USD with its source unchanged",
-          "expected": "an untouched form changed the stored home currency or its source"
+          "expected": "an untouched form changed the stored home currency"
         },
         {
           "file": "test/postgres/ledger-books-by-hand.test.ts",
