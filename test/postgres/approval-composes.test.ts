@@ -13,6 +13,10 @@
  * expected-red.json): an unapproved record cannot take stock; a replayed
  * approved move holds once; a revoked approver's decision moves and holds
  * nothing; the record cannot leave the take steps while a slip waits.
+ * Review fixes: a rejected record (a move out of the take steps that does
+ * not hold) releases its hold in the move's own transaction; Put back waits
+ * for the take steps too. The owner allowed one hold before the approval,
+ * by name (Submit), so the rejected record has something to release.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -38,6 +42,7 @@ const RESERVATION = `${NS}:entity.reservation`;
 const rf = (name: string) => `${NS}:field.reservation_${name}`;
 const DECIDER = `${NS}:permission.custom_repair_order_approve_parts_used`;
 const PARTS_USED = op('repair_order_action_parts_used');
+const SUBMIT = op('repair_order_action_submit');
 const REQUIRED = 'MODULE_MOVE_APPROVAL_REQUIRED';
 
 const outcome = async (run: () => Promise<unknown>) => {
@@ -69,17 +74,30 @@ test(
           {
             before: [
               {
+                kind: 'extendLifecycle',
+                entity: ent('repair_order'),
+                states: [
+                  { label: 'Requested', role: 'inProgress' },
+                  { label: 'Rejected', role: 'blocked' },
+                ],
+                transitions: [
+                  { label: 'Submit', from: 'Open', to: 'Requested' },
+                  { label: 'Reject', from: 'Requested', to: 'Rejected' },
+                ],
+              },
+              {
                 kind: 'requireApproval',
                 entity: ent('repair_order'),
                 action: 'Parts used',
               },
             ],
-            hold: { on: [PARTS_USED] },
+            hold: { on: [PARTS_USED, SUBMIT] },
             member: {
               take: {
                 when: 'button',
                 inStates: [state('parts_used'), state('done')],
               },
+              beforeApproval: { hold: [SUBMIT] },
             },
           },
         );
@@ -103,8 +121,7 @@ test(
               principalId,
             })).enter({});
           /** A principal holding the decider grant in this company. */
-          const decider = async () => {
-            const principalId = randomUUID();
+          const decider = async (principalId: string = randomUUID()) => {
             const roleId = randomUUID();
             await pool.query(
               `INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
@@ -143,13 +160,14 @@ test(
             principalId: string,
             recordId: string,
             approvalId: string,
+            decision: 'APPROVED' | 'DECLINED' = 'APPROVED',
           ) =>
             view(async (v) =>
               approvals.decide(v, await contextFor(principalId), {
                 operationId: PARTS_USED,
                 recordId,
                 approvalId,
-                decision: 'APPROVED',
+                decision,
               }),
             );
           const move = (
@@ -244,6 +262,17 @@ test(
               w.succeeded(await w.post(await w.review(slip.id)));
               assert.equal(await w.onHand(), 4);
               assert.equal(await move(job.recordId, 'invoice', 3), 'succeeded');
+              // Put back returns stock, so it waits for the take steps too.
+              assert.match(
+                await outcome(() =>
+                  w.world.invoke(
+                    'custom_repair_order_lines_stock_draft_put_back',
+                    { recordId: slip.id },
+                  ),
+                ),
+                /LINE_STOCK_DRAFT_REFUSED: Parts can be put back only at a step where they can be taken\./u,
+              );
+              assert.equal(await w.onHand(), 4);
             },
           );
 
@@ -272,6 +301,83 @@ test(
               assert.deepEqual(await holds(second.recordId), []);
               assert.match(
                 await outcome(() => w.take(second.recordId)),
+                /LINE_STOCK_DRAFT_REFUSED/u,
+              );
+              assert.equal(await w.onHand(), before);
+            },
+          );
+
+          await t.test(
+            'a rejected record releases its hold in the Reject move itself',
+            async () => {
+              const rejected = await w.order('JOB-R', [
+                { description: 'Belt', qty: '3', item: w.item },
+              ]);
+              const before = await w.onHand();
+              // Submit holds before the approval: the owner allowed it by name.
+              assert.equal(
+                await move(rejected.recordId, 'submit', 1),
+                'succeeded',
+              );
+              assert.deepEqual(await holds(rejected.recordId), ['3']);
+              // Requested is not a take step: the hold cannot be used up here.
+              assert.match(
+                await outcome(() => w.take(rejected.recordId)),
+                /LINE_STOCK_DRAFT_REFUSED: Parts can be taken from stock only at a later step/u,
+              );
+              assert.equal(
+                await move(rejected.recordId, 'reject', 2),
+                'succeeded',
+              );
+              assert.deepEqual(await holds(rejected.recordId), []);
+              const released = await pool.query<{ reason: string }>(
+                `SELECT ${w.column(RESERVATION, rf('reason'))} AS reason
+                   FROM ${w.table(RESERVATION)}
+                  WHERE ${w.column(RESERVATION, rf('held_for_record'))} = $1
+                    AND ${w.column(RESERVATION, rf('state'))} = $2`,
+                [rejected.recordId, `${NS}:option.reservation_state_released`],
+              );
+              assert.deepEqual(
+                released.rows.map((r) => r.reason),
+                ['Released when the record moved'],
+              );
+              assert.equal(await revision(rejected.recordId), 3);
+              assert.equal(await w.onHand(), before);
+            },
+          );
+
+          await t.test(
+            'the requester cannot decide their own request, and a declined decision moves and holds nothing',
+            async () => {
+              const own = await w.order('JOB-S', [
+                { description: 'Fuse', qty: '2', item: w.item },
+              ]);
+              const before = await w.onHand();
+              // The requester also holds the decider grant: the SQL authority
+              // still refuses (0119 move_approval_decide, 'selfRefused').
+              await decider(managerId);
+              const approval = await request(own.recordId, 1);
+              assert.equal(
+                await decide(managerId, own.recordId, approval),
+                'selfRefused',
+              );
+              const other = await decider();
+              assert.equal(
+                await decide(
+                  other.principalId,
+                  own.recordId,
+                  approval,
+                  'DECLINED',
+                ),
+                'decided',
+              );
+              assert.match(
+                await move(own.recordId, 'parts_used', 1),
+                new RegExp(`^${REQUIRED}`, 'u'),
+              );
+              assert.deepEqual(await holds(own.recordId), []);
+              assert.match(
+                await outcome(() => w.take(own.recordId)),
                 /LINE_STOCK_DRAFT_REFUSED/u,
               );
               assert.equal(await w.onHand(), before);

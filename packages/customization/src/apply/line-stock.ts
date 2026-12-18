@@ -14,7 +14,10 @@
  */
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
-import { lineStockLeaveMoves } from '../../../canonical-model/src/line-stock.js';
+import {
+  lineStockApprovalGate,
+  lineStockLeaveMoves,
+} from '../../../canonical-model/src/line-stock.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
   deriveLineStockIds,
@@ -95,6 +98,17 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
   catalog: 'The recorded stock IDs do not match this record type.',
   takeIn: (record: string) =>
     `Choose states of ${record}'s lifecycle in which the button prepares a slip.`,
+  // APPROVAL-COMPOSES-1 (review fix): with an approval, stock waits for it.
+  approvalSteps: (record: string) =>
+    `${record}'s lifecycle has an approval. Choose the steps in which Take works; a step reached only through the approval takes nothing before it.`,
+  takeBeforeApproval: (step: string, how: string | null) =>
+    `Take at ${step} could run before the approval: ${how === null ? 'every new record starts there' : `the move ${how} reaches it without one`}. Choose other steps, or allow Take before the approval at ${step}.`,
+  holdBeforeApproval: (move: string) =>
+    `The hold on ${move} would run before the approval. Choose another move, or allow the hold before the approval on ${move}.`,
+  notBeforeApproval: (what: string) =>
+    `${what} is reached only through the approval; leave it out of "before the approval".`,
+  noApproval: (record: string) =>
+    `${record}'s lifecycle has no approval; leave out "before the approval".`,
   holdLifecycle:
     'Give this record type a lifecycle first; stock is held when the record moves.',
   holdMoves:
@@ -268,6 +282,9 @@ export function declareLineStock(
     )
       return invalid(LINE_STOCK_SENTENCES.holdMoves);
   }
+  // ---- APPROVAL-COMPOSES-1 (review fix): an approval gates the stock
+  const early = approvalGateProblem(authored, machine, patch, recordLabel);
+  if (early) return invalid(early);
   // ---- recorded IDs
   const ids = patch.ids ?? deriveLineStockIds(lineEntityId);
   const noun = (patch.noun ?? String(lineEntity.label)).trim().toLowerCase();
@@ -307,6 +324,66 @@ export function declareLineStock(
   });
   if (outcome) return outcome;
   for (const key of Object.keys(work)) authored[key] = work[key];
+  return null;
+}
+
+/**
+ * APPROVAL-COMPOSES-1 (review fix): when the record's lifecycle has an
+ * approval, every take step and hold move runs after it unless the owner
+ * named it in `beforeApproval`, and every name there really runs before it.
+ * The sentence, or null.
+ */
+function approvalGateProblem(
+  authored: Readonly<Json>,
+  machine: Json | undefined,
+  patch: DeclareLineStock,
+  recordLabel: string,
+): string | null {
+  const operations = list(authored, 'operations');
+  const inStates = patch.take.when === 'button' ? patch.take.inStates : [];
+  const gate = lineStockApprovalGate(
+    operations,
+    machine,
+    inStates,
+    patch.hold?.on ?? [],
+  );
+  const named = patch.beforeApproval;
+  if (!gate.approval)
+    return named?.take?.length || named?.hold?.length
+      ? LINE_STOCK_SENTENCES.noApproval(recordLabel)
+      : null;
+  if (!inStates?.length) return LINE_STOCK_SENTENCES.approvalSteps(recordLabel);
+  const stateLabel = (stateId: string) =>
+    String(
+      ((machine!.states as Json[]).find((st) => st.stateId === stateId) ?? {})
+        .label ?? stateId,
+    );
+  const moveLabel = (operationId: string) =>
+    String(
+      operations.find((o) => o.operationId === operationId)?.label ??
+        operationId,
+    );
+  const take: readonly string[] = named?.take ?? [];
+  const hold: readonly string[] = named?.hold ?? [];
+  const missingTake = gate.takeStates.find((st) => !take.includes(st));
+  if (missingTake)
+    return LINE_STOCK_SENTENCES.takeBeforeApproval(
+      stateLabel(missingTake),
+      gate.reach.get(missingTake) ?? null,
+    );
+  const missingHold = gate.holdMoves.find((m) => !hold.includes(m));
+  if (missingHold)
+    return LINE_STOCK_SENTENCES.holdBeforeApproval(moveLabel(missingHold));
+  const extraTake = take.find((st) => !gate.takeStates.includes(st));
+  if (extraTake)
+    return LINE_STOCK_SENTENCES.notBeforeApproval(
+      `Take at ${stateLabel(extraTake)}`,
+    );
+  const extraHold = hold.find((m) => !gate.holdMoves.includes(m));
+  if (extraHold)
+    return LINE_STOCK_SENTENCES.notBeforeApproval(
+      `The hold on ${moveLabel(extraHold)}`,
+    );
   return null;
 }
 
@@ -751,6 +828,7 @@ function mint(
             releaseMoves: [...(patch.hold.releaseOn ?? [])],
           },
         }),
+        ...beforeApprovalBinding(work, patch),
       },
       slip: {
         issueOperation: ids.issueOperationId,
@@ -964,6 +1042,31 @@ function takeInBinding(work: Json, patch: DeclareLineStock) {
       ),
     },
   };
+}
+
+/**
+ * APPROVAL-COMPOSES-1 (review fix): with an approval on the lifecycle, the
+ * take steps and hold moves that run before it, exactly (apply has checked
+ * they are the ones the owner named).
+ */
+function beforeApprovalBinding(work: Json, patch: DeclareLineStock) {
+  const machine = list(work, 'stateMachines').find(
+    (m) => targetOf(m.entity) === patch.recordType && m.lifecycle !== 'retired',
+  );
+  const gate = lineStockApprovalGate(
+    list(work, 'operations'),
+    machine,
+    patch.take.when === 'button' ? patch.take.inStates : undefined,
+    patch.hold?.on ?? [],
+  );
+  return gate.approval
+    ? {
+        beforeApproval: {
+          takeStates: gate.takeStates,
+          holdMoves: gate.holdMoves,
+        },
+      }
+    : {};
 }
 
 /** Every active move into the record's initial state (the reopen moves). */

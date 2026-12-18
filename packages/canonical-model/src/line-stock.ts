@@ -102,6 +102,22 @@ export const LineStockBinding = z.strictObject({
         leaveMoves: z.array(id).max(64),
       })
       .optional(),
+    /**
+     * APPROVAL-COMPOSES-1 (review fix): when the record's lifecycle has an
+     * approval, every take step and every hold move runs only after it,
+     * except the ones its owner named: `takeStates` are the take steps a
+     * record can reach without the approval, `holdMoves` the hold moves that
+     * run before it. Both are recomputed from the lifecycle at compile and
+     * must match exactly (`lineStockApprovalGate`), so the sentence the
+     * owner was shown ("nothing is taken before the approval", or "stock can
+     * be taken before approval on step X") cannot become false later.
+     */
+    beforeApproval: z
+      .strictObject({
+        takeStates: z.array(id).max(64),
+        holdMoves: z.array(id).max(64),
+      })
+      .optional(),
   }),
   slip: z.strictObject({
     issueOperation: id,
@@ -212,6 +228,77 @@ export function lineStockLeaveMoves(
     })
     .map((o) => String(o.operationId))
     .sort();
+}
+
+/**
+ * APPROVAL-COMPOSES-1 (review fix): the one fact about a record's approval
+ * that Take, Put back and the hold depend on. A state is "after approval"
+ * when every way from the record's starting state into it crosses a move
+ * that needs an approval (the starting state never is). With no approval
+ * on the lifecycle nothing is gated and both lists are empty.
+ *
+ * - `takeStates`: the take steps (`states`, or every state when Take has no
+ *   steps) that a record can be in without an approval, sorted.
+ * - `holdMoves`: the hold moves that neither need an approval nor start
+ *   from a state after approval, sorted.
+ * - `reach`: for each state not after approval, the move that reaches it
+ *   without one (`null` for the starting state), for the plain sentence.
+ */
+export function lineStockApprovalGate(
+  operations: readonly Row[],
+  machine: Row | undefined,
+  states: readonly string[] | undefined,
+  placeMoves: readonly string[],
+): {
+  readonly approval: boolean;
+  readonly after: readonly string[];
+  readonly takeStates: string[];
+  readonly holdMoves: string[];
+  readonly reach: ReadonlyMap<string, string | null>;
+} {
+  const transitions = rows(machine, 'transitions');
+  const approval = transitions.some((t) => t.approval !== undefined);
+  const all = rows(machine, 'states').map((st) => String(st.stateId));
+  const initial = target(machine?.initialState);
+  // Every transition counts, whether or not an operation runs it today:
+  // over-counting the ways in only shrinks the gated set.
+  const reach = new Map<string, string | null>();
+  if (initial !== undefined) reach.set(initial, null);
+  const queue = initial === undefined ? [] : [initial];
+  while (queue.length) {
+    const from = queue.shift()!;
+    for (const t of transitions) {
+      const to = target(t.toState);
+      if (
+        t.approval !== undefined ||
+        target(t.fromState) !== from ||
+        to === undefined ||
+        reach.has(to)
+      )
+        continue;
+      reach.set(to, String(t.label ?? t.transitionId));
+      queue.push(to);
+    }
+  }
+  const after = all.filter((st) => !reach.has(st));
+  if (!approval)
+    return { approval, after: [], takeStates: [], holdMoves: [], reach };
+  const takeStates = (states ?? all).filter((st) => reach.has(st)).sort();
+  const holdMoves = placeMoves
+    .filter((m) => {
+      const o = operations.find((x) => x.operationId === m);
+      const e = o && record(o.effect) ? o.effect : {};
+      const t = transitions.find(
+        (x) => x.transitionId === target(e.transition),
+      );
+      return !(
+        t !== undefined &&
+        (t.approval !== undefined ||
+          after.includes(String(target(t.fromState))))
+      );
+    })
+    .sort();
+  return { approval, after, takeStates, holdMoves, reach };
 }
 
 export function hasLineStockLimit(value: unknown): boolean {
@@ -552,6 +639,31 @@ export function lineStockDeclarationProblem(
           )
       )
         return fail('lineStock.takeIn');
+    }
+    // APPROVAL-COMPOSES-1 (review fix): with an approval on the lifecycle,
+    // the take steps and hold moves that run before it are exactly the ones
+    // the owner named. A later move into a take step without an approval,
+    // an approval taken off, or line stock without take steps declared
+    // before the approval (Take then works in the starting state) fails here.
+    {
+      const gate = lineStockApprovalGate(
+        operations,
+        machine,
+        b.host.takeIn?.states,
+        b.host.hold?.placeMoves ?? [],
+      );
+      const stored = b.host.beforeApproval ?? { takeStates: [], holdMoves: [] };
+      if (
+        (gate.approval && b.host.takeIn === undefined) ||
+        // Declared beside an approval that is no longer there: the owner
+        // was told the approval gates the stock.
+        (b.host.beforeApproval !== undefined && !gate.approval) ||
+        JSON.stringify([...stored.takeStates].sort()) !==
+          JSON.stringify(gate.takeStates) ||
+        JSON.stringify([...stored.holdMoves].sort()) !==
+          JSON.stringify(gate.holdMoves)
+      )
+        return fail('lineStock.approval');
     }
   }
   return null;

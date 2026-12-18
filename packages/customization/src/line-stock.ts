@@ -126,6 +126,19 @@ export const DeclareLineStockSchema = z.strictObject({
       releaseOn: z.array(id).max(64).optional(),
     })
     .optional(),
+  /**
+   * APPROVAL-COMPOSES-1 (review fix): when the record's lifecycle has an
+   * approval, Take, Put back and the hold run only after it by default. The
+   * owner names here, explicitly, the take steps (`take`, state IDs) and the
+   * hold moves (`hold`, move IDs) that may run before the approval; each
+   * must be one that really can, and the preview says so in plain words.
+   */
+  beforeApproval: z
+    .strictObject({
+      take: z.array(id).max(12).optional(),
+      hold: z.array(id).max(64).optional(),
+    })
+    .optional(),
   /** Show full return preparation and history on the issue slip. */
   returnPanel: z.literal(true).optional(),
   /** Moves that need every line settled first (slice 2). */

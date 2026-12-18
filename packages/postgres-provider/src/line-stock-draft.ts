@@ -637,13 +637,21 @@ async function draftPutBack(
   const host = storage.entity(binding.host.entity);
   const slip = storage.entity(machines.slip.entityId);
   const back = storage.entity(machines.back.entityId);
-  const held = await client.query(
-    `SELECT 1 FROM ${storage.table(host)}
+  // APPROVAL-COMPOSES-1 (review fix): Put back returns stock, so it waits
+  // for the same steps as Take; the state is read under the same lock.
+  const takeIn = binding.host.takeIn;
+  const held = await client.query<{ state: string | null }>(
+    `SELECT ${takeIn ? `${storage.column(host, takeIn.field)}::text` : 'NULL::text'} AS state
+       FROM ${storage.table(host)}
      WHERE ${storage.id(host)}=$1 AND ${storage.company(host)}=$2::uuid
        AND ${storage.archived(host)} IS NULL FOR UPDATE`,
     [hostId, company],
   );
   if (held.rowCount !== 1) return refuse('Unavailable');
+  if (takeIn && !takeIn.states.includes(String(held.rows[0]!.state)))
+    return refuse(
+      `${sentence(binding.noun)} can be put back only at a step where they can be taken.`,
+    );
   const source = await client.query<{ name: string }>(
     `SELECT ${storage.column(slip, machines.slip.nameFieldId)}::text AS name
        FROM ${storage.table(slip)}

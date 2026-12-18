@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { lineStockApprovalGate } from '../../canonical-model/src/line-stock.js';
 import { declareLineStock } from './apply/line-stock.js';
 import { isLineEntity } from './apply/editor.js';
 import { isTenantId, namespaceOf } from './apply/shared.js';
@@ -56,11 +57,18 @@ export interface LineStockTarget {
    * CUSTOM-RESERVATION-SOURCE-1: the record's moves, for "Hold stock when".
    * A move back to the start (`toStart`) always releases and cannot hold.
    */
-  readonly moves: readonly (LineStockChoice & { readonly toStart: boolean })[];
+  readonly moves: readonly (LineStockChoice & {
+    readonly toStart: boolean;
+    /** APPROVAL-COMPOSES-1: the move runs only after the approval. */
+    readonly approved: boolean;
+  })[];
+  /** APPROVAL-COMPOSES-1: the record's lifecycle has an approval. */
+  readonly approval: boolean;
   /**
    * APPROVAL-COMPOSES-1: the record's lifecycle states, for "Take only
-   * while the record is". `approved` names a state entered only through a
-   * move that needs an approval.
+   * while the record is". `approved` names a state that every way in from
+   * the starting state reaches through a move that needs an approval
+   * (`lineStockApprovalGate`, the same fact compile re-checks).
    */
   readonly states: readonly (LineStockChoice & {
     readonly approved: boolean;
@@ -88,6 +96,16 @@ export const LineStockDraft = z.strictObject({
     .optional(),
   /** Take only while the record is in one of these listed states. */
   takeIn: z.array(id).min(1).max(12).optional(),
+  /**
+   * With an approval on the lifecycle: the listed take steps (`take`) and
+   * hold moves (`hold`) the owner explicitly lets run before the approval.
+   */
+  beforeApproval: z
+    .strictObject({
+      take: z.array(id).max(12).optional(),
+      hold: z.array(id).max(64).optional(),
+    })
+    .optional(),
 });
 
 export function lineStockTargets(source: unknown): LineStockTarget[] {
@@ -183,18 +201,17 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
             ]
           : [];
       });
-    const transitions = rows(machine, 'transitions');
-    const states = rows(machine, 'states').map((st) => {
-      const into = transitions.filter(
-        (t) => targetOf(t.toState) === st.stateId,
-      );
-      return {
-        id: String(st.stateId),
-        label: String(st.label ?? st.stateId),
-        approved:
-          into.length > 0 && into.every((t) => t.approval !== undefined),
-      };
-    });
+    const gate = lineStockApprovalGate(
+      rows(source, 'operations'),
+      machine,
+      undefined,
+      moves.map((m) => m.id),
+    );
+    const states = rows(machine, 'states').map((st) => ({
+      id: String(st.stateId),
+      label: String(st.label ?? st.stateId),
+      approved: gate.after.includes(String(st.stateId)),
+    }));
     const target: LineStockTarget = {
       recordType,
       label: label(recordType),
@@ -204,7 +221,11 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
       quantities,
       units,
       locations,
-      moves,
+      moves: moves.map((m) => ({
+        ...m,
+        approved: gate.approval && !gate.holdMoves.includes(m.id),
+      })),
+      approval: gate.approval,
       states,
     };
     // The record-level rules: apply must accept the first choice.
@@ -214,6 +235,14 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
       item: items[0]!.id,
       quantity: quantities[0]!.id,
       location: { on: locations[0]!.on, link: locations[0]!.id },
+      // With an approval, Take needs steps: every step, those reachable
+      // before the approval named as such (apply accepts exactly that).
+      ...(gate.approval && {
+        takeIn: states.map((st) => st.id),
+        beforeApproval: {
+          take: states.filter((st) => !st.approved).map((st) => st.id),
+        },
+      }),
     });
     if (
       declareLineStock(
@@ -256,6 +285,16 @@ function lineStockMember(
       when: 'button',
       ...(choice.takeIn !== undefined && { inStates: [...choice.takeIn] }),
     },
+    ...(choice.beforeApproval !== undefined && {
+      beforeApproval: {
+        ...(choice.beforeApproval.take !== undefined && {
+          take: [...choice.beforeApproval.take],
+        }),
+        ...(choice.beforeApproval.hold !== undefined && {
+          hold: [...choice.beforeApproval.hold],
+        }),
+      },
+    }),
     costing: 'quantityOnly',
   } as DeclareLineStock;
 }
@@ -323,17 +362,52 @@ export function draftLineStock(
         ? `Choose when the button can take stock: ${target.states.map((c) => c.label).join(', ')}.`
         : `${target.label} has no lifecycle to choose a step from.`,
     );
+  if (target.approval && choice.takeIn === undefined)
+    throw new Error(
+      `${target.label}'s lifecycle has an approval. Choose when the button can take stock: ${target.states.map((c) => c.label).join(', ')}.`,
+    );
+  const early = choice.beforeApproval;
+  if (
+    early !== undefined &&
+    !(early.take ?? []).every((st) => (choice.takeIn ?? []).includes(st))
+  )
+    throw new Error(
+      'Allow Take before the approval only at steps where Take works.',
+    );
+  if (
+    early !== undefined &&
+    !(early.hold ?? []).every((m) => (choice.hold?.on ?? []).includes(m))
+  )
+    throw new Error(
+      'Allow a hold before the approval only on moves that hold stock.',
+    );
   return lineStockMember(target, choice);
 }
 
-/** The sentence for chosen take states (APPROVAL-COMPOSES-1). */
+/**
+ * The sentence for chosen take states (APPROVAL-COMPOSES-1). With an
+ * approval on the lifecycle it says, from the same fact compile re-checks,
+ * either that nothing is taken or held before the approval, or in plain
+ * words at which step stock can be taken (or on which move held) before it.
+ */
 export function lineStockTakeInSentence(
   target: LineStockTarget,
   takeIn: readonly string[],
+  holdOn: readonly string[] = [],
 ): string {
   const chosen = target.states.filter((st) => takeIn.includes(st.id));
-  const approved = chosen.some((st) => st.approved);
-  return `Take works only while the ${target.label} is ${chosen.map((st) => st.label).join(' or ')}, and the record cannot leave ${chosen.length === 1 ? 'that step' : 'those steps'} while a slip waits.${approved ? ' Reaching it needs an approval, so nothing is taken before the approval.' : ''}`;
+  const steps = chosen.length === 1 ? 'that step' : 'those steps';
+  const base = `Take and Put back work only while the ${target.label} is ${chosen.map((st) => st.label).join(' or ')}, and the record cannot leave ${steps} while a slip waits.${holdOn.length ? ' A move out of those steps that does not hold releases the hold.' : ''}`;
+  if (!target.approval) return base;
+  const earlyTake = chosen.filter((st) => !st.approved);
+  const earlyHold = target.moves.filter(
+    (m) => holdOn.includes(m.id) && !m.approved,
+  );
+  const covers =
+    ' The approval covers the record as it was when approved: its lines can still change after it, and Take takes the lines as they are then.';
+  if (!earlyTake.length && !earlyHold.length)
+    return `${base} Each of ${steps} is reached only through the approval, so nothing is taken${holdOn.length ? ' or held' : ''} before the approval.${covers}`;
+  return `${base}${earlyTake.map((st) => ` Stock can be taken before approval on step ${st.label}.`).join('')}${earlyHold.map((m) => ` Stock can be held before approval on move ${m.label}.`).join('')}${covers}`;
 }
 
 /** The sentence the form shows for a target. */

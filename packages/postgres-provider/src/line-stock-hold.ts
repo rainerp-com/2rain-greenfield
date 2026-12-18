@@ -142,9 +142,13 @@ function roleOf(binding: LineStockBinding, write: HoldWrite): Role {
   if (write.entityId === binding.host.entity) {
     if (write.effectKind === 'transitionStateEffect') {
       if (hold.placeMoves.includes(write.operationId)) return 'place';
+      // APPROVAL-COMPOSES-1 (review fix): with take steps, a move out of
+      // them that does not hold releases too (Take cannot use the hold up
+      // there), so a Reject or Cancel frees the stock in its own transaction.
       if (
         hold.releaseMoves.includes(write.operationId) ||
-        binding.host.reopenMoves.includes(write.operationId)
+        binding.host.reopenMoves.includes(write.operationId) ||
+        (binding.host.takeIn?.leaveMoves.includes(write.operationId) ?? false)
       )
         return 'release';
       return null;

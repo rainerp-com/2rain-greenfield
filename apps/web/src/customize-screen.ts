@@ -789,6 +789,7 @@ export async function renderCustomizeScreen(
                     lineStockTakeInSentence(
                       targets.find((t) => t.lines === member.lines)!,
                       member.take.inStates,
+                      member.hold?.on,
                     ),
                   )}</p>`
                 : ''
@@ -4306,17 +4307,47 @@ function lineStockHoldChoices(t: LineStockTarget): string {
 
 /**
  * APPROVAL-COMPOSES-1: the steps in which Take works, one box per state.
- * None ticked: Take works at every step, as before.
+ * None ticked: Take works at every step, as before. With an approval on the
+ * lifecycle the steps are required, a step is marked "(after approval)" only
+ * when every way into it crosses the approval, and the owner may allow, by
+ * name, a step or hold move to run before it (review fix).
  */
 export function lineStockTakeInChoices(t: LineStockTarget): string {
   if (!t.states.length) return '';
-  const box = (id: string, label: string) =>
-    `<label><input type="checkbox" name="take_in:${escapeHtml(id)}" value="1"> ${escapeHtml(label)}</label>`;
-  return `<fieldset><legend>Take only while the record is (optional)</legend><p>While a slip waits, the record cannot leave these steps. A step reached through an approval takes nothing before the approval.</p>${t.states
+  const box = (name: string, id: string, label: string) =>
+    `<label><input type="checkbox" name="${name}:${escapeHtml(id)}" value="1"> ${escapeHtml(label)}</label>`;
+  const steps = t.states
     .map((st) =>
-      box(st.id, st.approved ? `${st.label} (after approval)` : st.label),
+      box(
+        'take_in',
+        st.id,
+        st.approved ? `${st.label} (after approval)` : st.label,
+      ),
     )
-    .join('')}</fieldset>`;
+    .join('');
+  if (!t.approval)
+    return `<fieldset><legend>Take only while the record is (optional)</legend><p>Take and Put back work only at these steps. While a slip waits, the record cannot leave them.</p>${steps}</fieldset>`;
+  const early = [
+    ...t.states
+      .filter((st) => !st.approved)
+      .map((st) =>
+        box(
+          'take_early',
+          st.id,
+          `Allow Take before the approval at ${st.label}`,
+        ),
+      ),
+    ...t.moves
+      .filter((m) => !m.toStart && !m.approved)
+      .map((m) =>
+        box(
+          'hold_early',
+          m.id,
+          `Allow the hold before the approval on ${m.label}`,
+        ),
+      ),
+  ].join('');
+  return `<fieldset><legend>Take only while the record is (required: this lifecycle has an approval)</legend><p>Take and Put back work only at these steps. While a slip waits, the record cannot leave them. Stock is taken and held only after the approval, unless you allow a step or move below by name. The approval covers the record as it was when approved; its lines can still change after it.</p>${steps}${early}</fieldset>`;
 }
 
 export function lineStockSubmission(form: CustomizeScreenSubmission) {
@@ -4331,6 +4362,8 @@ export function lineStockSubmission(form: CustomizeScreenSubmission) {
   const holdOn = ticked('hold_on');
   const releaseOn = ticked('hold_release');
   const takeIn = ticked('take_in');
+  const takeEarly = ticked('take_early');
+  const holdEarly = ticked('hold_early');
   return {
     kind: 'declareLineStock',
     lineTable: String(form.lines ?? ''),
@@ -4343,6 +4376,12 @@ export function lineStockSubmission(form: CustomizeScreenSubmission) {
       hold: { on: holdOn, ...(releaseOn.length && { releaseOn }) },
     }),
     ...(takeIn.length && { takeIn }),
+    ...((takeEarly.length || holdEarly.length) && {
+      beforeApproval: {
+        ...(takeEarly.length && { take: takeEarly }),
+        ...(holdEarly.length && { hold: holdEarly }),
+      },
+    }),
   };
 }
 

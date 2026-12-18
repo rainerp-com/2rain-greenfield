@@ -283,11 +283,11 @@ const STEPS: readonly Step[] = [
       lifecycle(ent('customer_return'), ['Requested', 'Approved', 'Received', 'Credited', 'Rejected'], [['Approve', 'Requested', 'Approved'], ['Reject', 'Requested', 'Rejected'], ['Receive', 'Approved', 'Received'], ['Credit', 'Received', 'Credited']]),
       { kind: 'requireApproval', entity: ent('customer_return'), action: 'Approve' },
     ] }) },
-  // Re-recorded (APPROVAL-COMPOSES-1): a return with staff approval, the normal shape, now takes the line-stock change and the drafter lists it. Putting goods back by receipt (not by a slip) is the receive lifecycle, a listed follow-up.
+  // Re-recorded (APPROVAL-COMPOSES-1 review fix): a return with staff approval takes the line-stock change only with take steps reached through the approval (Approved, Received), so nothing moves before the approval; without steps apply refuses. This row is NOT met: Take takes goods OUT; putting returned goods back IN by receipt is the receive side, still open (a listed follow-up).
   { id: 'S08 receiving the returned goods puts them back in stock (a stock move from the return)', kind: 'declareLineStock', drafter: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
     build: () => ({ kind: 'declareLineStock', schemaVersion: 'v6', recordType: ent('customer_return'), lines: rel('customer_return_lines_parent'), noun: 'goods',
       item: rel('customer_return_lines_item'), quantity: fld('customer_return_lines_quantity'), location: { on: 'header', link: rel('customer_return_return_to') },
-      take: { when: 'button' }, costing: 'quantityOnly' }) },
+      take: { when: 'button', inStates: [`${NS}:state.custom_customer_return_approved`, `${NS}:state.custom_customer_return_received`] }, costing: 'quantityOnly' }) },
   // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareDocumentGeneration in the drafter; this variant is not drafted (the drafter creates only a listed company-owned record type).
   { id: 'S09 the return raises a customer credit (a credit note from the return)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to create.', keep: false,
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise credit', source: ent('customer_return'),

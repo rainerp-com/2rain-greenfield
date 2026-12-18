@@ -101,6 +101,50 @@
           "expected": "\\+ undefined\\n- 'lineStock\\.takeIn'"
         }
       ]
+    },
+    {
+      "name": "approval-composes-gate-compile",
+      "claim": "Review fix (defects 1 and 2): with an approval on the record's lifecycle, the take steps and hold moves that run before it are recomputed at compile, activation and load and must equal exactly what the owner was shown; line stock without take steps beside an approval, a later move into a take step without the approval, or the approval taken off fails loudly. The mutant drops the check; each of those releases compiles.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "        return fail('lineStock.approval');\n",
+      "replacement": "        void 'lineStock.approval';\n",
+      "test": {
+        "files": ["test/unit/approval-composes.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "approval-composes-gate-apply",
+      "claim": "Review fix (defect 1): apply refuses a take step a record can reach without the approval unless the owner allowed it by name, so the change card's 'nothing is taken before the approval' is never shown when untrue. The mutant skips the check; a take step reachable by an unapproved move is accepted as gated.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "  if (missingTake)\n",
+      "replacement": "  if (missingTake && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/unit/approval-composes.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "approval-composes-reject-releases",
+      "claim": "Review fix (defect 3, ruling 2): with take steps and a hold, a move out of the take steps that does not hold (Reject, Cancel, Invoice) releases the record's live holds in that move's transaction. The mutant drops that clause; a rejected record keeps 3 held.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "        (binding.host.takeIn?.leaveMoves.includes(write.operationId) ?? false)\n",
+      "replacement": "        ((binding.host.takeIn?.leaveMoves.includes(write.operationId) ?? false) && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/postgres/approval-composes.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "approval-composes-put-back-waits",
+      "claim": "Review fix (ruling 1): Put back returns stock, so it prepares a return only while the record is in a take step, read under the record's row lock. The mutant skips the check; an invoiced record gets a return slip.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "  if (takeIn && !takeIn.states.includes(String(held.rows[0]!.state)))\n",
+      "replacement": "  if (takeIn && !takeIn.states.includes(String(held.rows[0]!.state)) && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/postgres/approval-composes.test.ts"]
+      },
+      "kills": []
     }
   ]
 }

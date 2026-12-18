@@ -199,6 +199,13 @@ test('two owner-built records with a staff approval take stock and compile, in e
     // (Reopen already refuses while a slip waits).
     leaveMoves: [move('cancel'), move('invoice')].sort(),
   });
+  // Both take steps are reached only through the approval, and the hold is
+  // on the approved move: nothing runs before the approval.
+  assert.deepEqual(takeOf(a).lineStock.host.beforeApproval, {
+    takeStates: [],
+    holdMoves: [],
+  });
+
   assert.equal(
     lineStockDeclarationProblem(a, guardableMachineIds(a as never)),
     null,
@@ -209,7 +216,9 @@ test('two owner-built records with a staff approval take stock and compile, in e
     ),
   );
   assert.equal(compiled(first), 'compiled');
-  // Stock first, then the approval: the same composition.
+  // Stock first (with take steps the approval will gate), then the
+  // approval: the same composition compiles, because the recomputed fact
+  // (nothing before the approval) matches the empty list stored.
   assert.equal(
     compiled([
       hostChange(),
@@ -220,17 +229,244 @@ test('two owner-built records with a staff approval take stock and compile, in e
   );
   // The customer return: a second, unrelated owner-built record.
   assert.equal(compiled([customerReturn, returnStock]), 'compiled');
-  // Without take states the binding carries none and asks for no new rung.
-  const plain = applied([
-    hostChange(),
-    APPROVE,
-    lineStockMember({ noun: 'parts' }),
-  ]);
+  // Without an approval and without take states the binding carries
+  // neither and asks for no new rung.
+  const plain = applied([hostChange(), lineStockMember({ noun: 'parts' })]);
   assert.equal(takeOf(plain).lineStock.host.takeIn, undefined);
+  assert.equal(takeOf(plain).lineStock.host.beforeApproval, undefined);
   assert.ok(
     !postingOperationReaderFloors(plain).includes(
       LINE_STOCK_TAKE_IN_OPERATION_READER,
     ),
+  );
+});
+
+// ---- review fixes: the approval gates every take step and hold move
+
+const code = 'CUSTOMIZE_LINE_STOCK_INVALID: ';
+/** Open -> Done without an approval ("Close without parts"). */
+const CLOSE = {
+  kind: 'extendLifecycle',
+  entity: ent('repair_order'),
+  states: [],
+  transitions: [{ label: 'Close without parts', from: 'Open', to: 'Done' }],
+};
+
+test('defect 2: approval plus stock with no take steps is refused, in either order', () => {
+  // Approval first: apply asks for the steps.
+  assert.equal(
+    refusal([hostChange(), APPROVE, lineStockMember({ noun: 'parts' })]),
+    code + LINE_STOCK_SENTENCES.approvalSteps('Repair order'),
+  );
+  // Stock first, approval later: compile refuses (Take would work in Open).
+  assert.match(
+    compiled([hostChange(), lineStockMember({ noun: 'parts' }), APPROVE]),
+    /lineStock\.approval/u,
+  );
+  // An owner who wants Take at every step says so, step by step.
+  const everywhere = [
+    hostChange(),
+    APPROVE,
+    lineStockMember(
+      { noun: 'parts' },
+      {
+        take: {
+          when: 'button',
+          inStates: [state('open'), PARTS_USED, DONE],
+        },
+        beforeApproval: { take: [state('open')] },
+      },
+    ),
+  ];
+  assert.deepEqual(takeOf(applied(everywhere)).lineStock.host.beforeApproval, {
+    takeStates: [state('open')],
+    holdMoves: [],
+  });
+  assert.equal(compiled(everywhere), 'compiled');
+});
+
+test('defect 1 scenario A: a second way into a take step without the approval is named, not hidden', () => {
+  const chain = [hostChange(), CLOSE, APPROVE];
+  // Done is now reachable from Open without the approval.
+  assert.equal(
+    refusal([...chain, lineStockMember({ noun: 'parts' }, TAKE_IN)]),
+    code +
+      LINE_STOCK_SENTENCES.takeBeforeApproval('Done', 'Close without parts'),
+  );
+  const host = applied(chain);
+  const [target] = lineStockTargets(host);
+  assert.ok(target);
+  const marked = Object.fromEntries(
+    target.states.map((st) => [st.id, st.approved]),
+  );
+  assert.equal(marked[PARTS_USED], true);
+  assert.equal(marked[DONE], false, 'Done is not marked "(after approval)"');
+  assert.doesNotMatch(
+    lineStockTakeInChoices(target),
+    /Done \(after approval\)/u,
+  );
+  // The owner allows it by name: accepted, and the sentence says so.
+  const allowed = lineStockMember(
+    { noun: 'parts' },
+    { ...TAKE_IN, beforeApproval: { take: [DONE] } },
+  );
+  assert.deepEqual(
+    takeOf(applied([...chain, allowed])).lineStock.host.beforeApproval,
+    { takeStates: [DONE], holdMoves: [] },
+  );
+  const sentence = lineStockTakeInSentence(target, [PARTS_USED, DONE]);
+  assert.match(sentence, /Stock can be taken before approval on step Done\./u);
+  assert.doesNotMatch(sentence, /nothing is taken/u);
+});
+
+test('defect 1 scenario B: the starting state is never "after approval", even when its only way in needs one', () => {
+  const chain = [
+    hostChange(),
+    APPROVE,
+    { kind: 'requireApproval', entity: ent('repair_order'), action: 'Reopen' },
+  ];
+  const host = applied(chain);
+  const [target] = lineStockTargets(host);
+  assert.ok(target);
+  const open = target.states.find((st) => st.id === state('open'))!;
+  assert.equal(open.approved, false);
+  assert.equal(
+    refusal([
+      ...chain,
+      lineStockMember(
+        { noun: 'parts' },
+        { take: { when: 'button', inStates: [state('open'), PARTS_USED] } },
+      ),
+    ]),
+    code + LINE_STOCK_SENTENCES.takeBeforeApproval('Open', null),
+  );
+});
+
+test('defect 1 scenario C: a later change that opens a way around the approval, or takes it off, fails compile', () => {
+  const declared = [
+    hostChange(),
+    APPROVE,
+    lineStockMember({ noun: 'parts' }, TAKE_IN),
+  ];
+  assert.equal(compiled(declared), 'compiled');
+  // A later move from Open into Done, with no approval.
+  assert.match(compiled([...declared, CLOSE]), /lineStock\.approval/u);
+  // The approval taken off later.
+  assert.match(
+    compiled([...declared, { ...APPROVE, required: false }]),
+    /lineStock\.approval/u,
+  );
+  // The declaration check alone, on the applied candidate.
+  const a = applied([...declared, CLOSE]);
+  assert.equal(
+    lineStockDeclarationProblem(a, guardableMachineIds(a as never))?.reason,
+    'lineStock.approval',
+  );
+});
+
+test('hold moves run after the approval unless allowed by name', () => {
+  const submit = {
+    kind: 'extendLifecycle',
+    entity: ent('repair_order'),
+    states: [{ label: 'Requested', role: 'inProgress' }],
+    transitions: [{ label: 'Submit', from: 'Open', to: 'Requested' }],
+  };
+  const chain = [hostChange(), submit, APPROVE];
+  const holdOnSubmit = { ...TAKE_IN, hold: { on: [move('submit')] } };
+  assert.equal(
+    refusal([...chain, lineStockMember({ noun: 'parts' }, holdOnSubmit)]),
+    code + LINE_STOCK_SENTENCES.holdBeforeApproval('Submit'),
+  );
+  // Naming a gated move as "before the approval" is refused too: the
+  // sentence would be false.
+  assert.equal(
+    refusal([
+      ...chain,
+      lineStockMember(
+        { noun: 'parts' },
+        {
+          ...TAKE_IN,
+          hold: { on: [move('parts_used')] },
+          beforeApproval: { hold: [move('parts_used')] },
+        },
+      ),
+    ]),
+    code + LINE_STOCK_SENTENCES.notBeforeApproval('The hold on Parts used'),
+  );
+  const allowed = [
+    ...chain,
+    lineStockMember(
+      { noun: 'parts' },
+      { ...holdOnSubmit, beforeApproval: { hold: [move('submit')] } },
+    ),
+  ];
+  const host = takeOf(applied(allowed)).lineStock.host;
+  assert.deepEqual(host.beforeApproval, {
+    takeStates: [],
+    holdMoves: [move('submit')],
+  });
+  assert.equal(compiled(allowed), 'compiled');
+  // No approval on the lifecycle: "before the approval" is refused.
+  assert.equal(
+    refusal([
+      hostChange(),
+      lineStockMember(
+        { noun: 'parts' },
+        { ...TAKE_IN, beforeApproval: { take: [DONE] } },
+      ),
+    ]),
+    code + LINE_STOCK_SENTENCES.noApproval('Repair order'),
+  );
+});
+
+test('defect 3: with a hold and take steps, every move out of them that does not hold releases it', () => {
+  const extend = {
+    kind: 'extendLifecycle',
+    entity: ent('repair_order'),
+    states: [
+      { label: 'Requested', role: 'inProgress' },
+      { label: 'Rejected', role: 'blocked' },
+    ],
+    transitions: [
+      { label: 'Submit', from: 'Open', to: 'Requested' },
+      { label: 'Reject', from: 'Requested', to: 'Rejected' },
+    ],
+  };
+  const a = applied([
+    hostChange(),
+    extend,
+    APPROVE,
+    lineStockMember(
+      { noun: 'parts' },
+      {
+        ...TAKE_IN,
+        hold: { on: [move('submit')] },
+        beforeApproval: { hold: [move('submit')] },
+      },
+    ),
+  ]);
+  const host = takeOf(a).lineStock.host;
+  // Submit holds and ends outside the take steps; Reject, Cancel and
+  // Invoice are leave moves that do not hold, so the runtime releases on
+  // them in their own transaction (line-stock-hold.ts roleOf; proven on
+  // PostgreSQL in approval-composes, "a rejected record releases").
+  assert.deepEqual(host.hold, {
+    placeMoves: [move('submit')],
+    releaseMoves: [],
+  });
+  assert.deepEqual(
+    (host.takeIn as Row).leaveMoves,
+    [move('cancel'), move('invoice'), move('reject'), move('submit')].sort(),
+  );
+  assert.equal(
+    lineStockDeclarationProblem(a, guardableMachineIds(a as never)),
+    null,
+  );
+  // The sentence tells the owner.
+  const [target] = lineStockTargets(applied([hostChange(), extend, APPROVE]));
+  assert.match(
+    lineStockTakeInSentence(target!, [PARTS_USED, DONE], [move('submit')]),
+    /A move out of those steps that does not hold releases the hold\. Stock can be held before approval on move Submit\./u,
   );
 });
 
@@ -310,7 +546,9 @@ test('the AI drafter and the visual builder propose the same take states from on
     target.states.map((s) => [s.id, s.approved]),
   );
   assert.equal(approved[PARTS_USED], true);
-  assert.equal(approved[DONE], false);
+  // Done is reached only from Parts used, so only through the approval.
+  assert.equal(approved[DONE], true);
+  assert.equal(approved[state('open')], false);
   const choice = {
     kind: 'declareLineStock',
     lineTable: rel('repair_order_lines_parent'),
@@ -324,7 +562,7 @@ test('the AI drafter and the visual builder propose the same take states from on
   assert.deepEqual(drafted, lineStockMember({ noun: 'parts' }, TAKE_IN));
   assert.match(
     lineStockTakeInSentence(target, choice.takeIn),
-    /only while the Repair order is Parts used or Done.*needs an approval/u,
+    /only while the Repair order is Parts used or Done.*reached only through the approval, so nothing is taken before the approval\..*lines can still change after it/u,
   );
   assert.throws(
     () =>
