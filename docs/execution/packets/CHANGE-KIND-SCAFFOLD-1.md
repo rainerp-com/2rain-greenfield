@@ -44,6 +44,7 @@ Typecheck 0 errors; eslint and prettier clean on touched files; `regen-shared --
 - The generic form is opt-in (`builder.fields`); the scaffold's apply refuses record types the owner did not build and retired ones.
 - Stub detection uses a runtime marker (`unfinishedApply`) plus a TODO scan, not a behaviour probe; a person must deliberately delete the wrapper.
 - Edits outside topic: one import and one spread in `customization-service.ts`, one branch and one route in `customize-screen.ts`.
+- Batch-243: the declarative form (`renderChangeKindForm`, `changeKindSubmission`) moved from `apps/web/src/change-kind-form.ts` into `customize-screen.ts`, the one Customize file the surface seam (SURF001) admits markup in; behaviour unchanged.
 
 ## Test it yourself (under 10 minutes)
 

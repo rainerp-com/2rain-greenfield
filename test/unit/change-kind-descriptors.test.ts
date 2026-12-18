@@ -41,7 +41,7 @@ import { REPAIRABLE_REFUSAL_CODES } from '../../packages/postgres-provider/src/c
 import {
   changeKindSubmission,
   renderChangeKindForm,
-} from '../../apps/web/src/change-kind-form.js';
+} from '../../apps/web/src/customize-screen.js';
 
 type Json = Record<string, unknown>;
 type Request = Parameters<customization.DraftingModel['next']>[0];
