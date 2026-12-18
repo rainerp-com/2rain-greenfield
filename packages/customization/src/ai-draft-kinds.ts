@@ -1,4 +1,4 @@
-import { CustomerLinkChoice } from './customer-link.js';
+import { CustomerLinkDrafterInput } from './customer-link.js';
 import { CalendarChoicesSchema } from './calendar-revision.js';
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
@@ -21,7 +21,7 @@ import { BookingSetDraft } from './booking-set.js';
 import { LinkedStepDraft } from './linked-step.js';
 import { LineStockDraft } from './line-stock-draft.js';
 import { BindRatePlanDraft } from './billing-binding-draft.js';
-import { DocumentGenerationDraft } from './document-generation-draft.js';
+import { DocumentGenerationDrafterInput } from './document-generation-draft.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
@@ -291,9 +291,9 @@ export const DRAFTER_KINDS = {
       "Say when a listed booking role may be booked: the owner record's states (by their listed labels), for example a rental books its unit only once the rental order is Reserved, never at quote. action limit lists the states in which Hold, Confirm and Change hours are allowed; action open allows booking in every state again. Cancel is always allowed. A booking made earlier is kept when the record moves to another state. Only listed roles and states.",
   },
   declareDocumentGeneration: {
-    input: DocumentGenerationDraft,
+    input: DocumentGenerationDrafterInput,
     guidance:
-      'Add a button on a listed record type (raiseFrom) that creates a record of another listed type (creates): a project phase raising a work order. backLink is a listed link on the new record that points back. copy lists {from, to} pairs from the listed header copies (every required one must be filled); copyLines optionally copies one listed line table into another with its listed copies. whenStates optionally limits the button to listed states. repeat once (the default) creates one record per source record; eachPress creates another on every press. label is the button name. A person presses it; it never names an amount or an ID that was not listed. Billing lines onto an invoice is not available yet.',
+      "Add a button on a listed record type (raiseFrom) that creates a record of another listed type (creates): a project phase raising a work order. backLink is a listed link on the new record that points back. copy lists {from, to} pairs from the listed header copies (every required one must be filled); copyLines optionally copies one listed line table into another with its listed copies. whenStates optionally limits the button to listed states. repeat once (the default) creates one record per source record; eachPress creates another on every press. label is the button name. A person presses it; it never names an amount or an ID that was not listed. To bill a record's lines onto a separate invoice draft instead, set only label and billMapping, a listed billing key copied exactly.",
   },
   addBookingSlotTasks: {
     input: BookingSlotTasksDraft,
@@ -372,9 +372,9 @@ export const DRAFTER_KINDS = {
       'Set the counter role for one listed issuing type. Use only its offered roles. With line choice off, list only the default. With line choice on, choose at least two roles. Amounts, sides and taxes are calculated at issue. Refuse a second posting, extra amounts or additional legs.',
   },
   declareCustomerLink: {
-    input: CustomerLinkChoice,
+    input: CustomerLinkDrafterInput,
     guidance:
-      'Allow one named contact to read one published update, or to approve or decline it. Choose a listed publication revision and stored recipient relation, a label and a lifetime of at most 24 hours. Only when the owner asks for the customer to approve or decline, also set approveOperationId and declineOperationId to two different moves listed for that publication; otherwise omit both.',
+      'Allow one named contact to read one published update, or to approve or decline it. Choose a listed publication revision and stored recipient relation, a label and a lifetime of at most 24 hours. Only when the owner asks for the customer to approve or decline, also set approveOperationId and declineOperationId to two different moves listed for that publication; otherwise omit both. To ask the contact to upload files instead, omit revisionId and the moves and set fieldId to a listed files field and categoryIds to 1 to 4 of its listed customer categories, with a recipient relation listed for it.',
   },
   declareDocumentMatch: {
     input: member('declareDocumentMatch'),

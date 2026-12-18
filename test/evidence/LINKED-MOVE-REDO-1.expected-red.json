@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "LINKED-MOVE-REDO-1",
+  "entries": [
+    {
+      "name": "linked-move-atomic",
+      "claim": "The step and the linked move commit together or not at all: a refusal of B's move raises inside A's transaction, so A never completes while B stays where it was. The mutant returns instead when B's move is refused for permission; M-T7 sees the confirm succeed with the delivery moved and the visit not.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  if (decision === 'deny') throw refuse('permission');\n",
+      "replacement": "  if (decision === 'deny')\n    return { stepId: step.stepId, targetRecordId: a.target, outcome: 'moved', command: null };\n",
+      "test": {
+        "files": ["test/postgres/linked-step-move.test.ts"],
+        "namePattern": "^(?:M\\-T7:\\ Send\\ out\\ permission\\ is\\ required\\ \\-\\-\\ revoked\\ after\\ the\\ review,\\ the\\ confirm\\ is\\ refused;\\ the\\ review\\ says\\ so\\ up\\ front)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-move.test.ts",
+          "name": "M-T7: Send out permission is required -- revoked after the review, the confirm is refused; the review says so up front",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "linked-move-permission",
+      "claim": "The move on the linked record is authorized inside A's transaction exactly as pressing it by hand: with Send out revoked after the review, the confirm is refused. The mutant ignores the DENY in authorizeLinkedMove; M-T7 sees the visit sent out by a person without the permission.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "    if (permission.decision !== 'ALLOW') return 'deny';\n",
+      "replacement": "    if (permission.decision !== 'ALLOW' && Date.now() < 0) return 'deny';\n",
+      "test": {
+        "files": ["test/postgres/linked-step-move.test.ts"],
+        "namePattern": "^(?:M\\-T7:\\ Send\\ out\\ permission\\ is\\ required\\ \\-\\-\\ revoked\\ after\\ the\\ review,\\ the\\ confirm\\ is\\ refused;\\ the\\ review\\ says\\ so\\ up\\ front)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-move.test.ts",
+          "name": "M-T7: Send out permission is required -- revoked after the review, the confirm is refused; the review says so up front",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "linked-move-replay",
+      "claim": "A replay of the confirmed step is answered from A's stored receipt and never runs the step or the linked move again. The mutant treats a stored receipt as a miss; M-T9's replay with the same key is then re-executed and refused by A's own revision check instead of returning the first invocation. (A second move of B is also blocked by B's reviewed revision and B's own from-state, so no single mutation shows one; this control pins the first layer.)",
+      "file": "packages/postgres-provider/src/trust/postgres-trust-service.ts",
+      "original": "      if (existing) {\n",
+      "replacement": "      if (existing && Date.now() < 0) {\n",
+      "test": {
+        "files": ["test/postgres/linked-step-move.test.ts"],
+        "namePattern": "^(?:M\\-T9:\\ a\\ replay\\ with\\ the\\ same\\ key\\ returns\\ the\\ receipt;\\ the\\ visit\\ moves\\ once)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-move.test.ts",
+          "name": "M-T9: a replay with the same key returns the receipt; the visit moves once",
+          "expected": "module record revision does not match expectedRevision"
+        }
+      ]
+    }
+  ]
+}

@@ -53,7 +53,13 @@ import {
   HEADER_READ_OPERATION_READER,
 } from './header-reads.js';
 import {
+  declaresLinePricing,
+  LINE_PRICING_OPERATION_READER,
+} from './line-pricing.js';
+import {
+  declaresLinkedMove,
   declaresLinkedSteps,
+  LINKED_STEP_MOVE_OPERATION_READER,
   LINKED_STEP_OPERATION_READER,
   LINKED_STEP_RETURN_OPERATION_READER,
   declaresLinkedReturn,
@@ -173,6 +179,10 @@ export function postingOperationReaderFloors(
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
   if (declaresLinkedSteps(revision))
     declared.push(LINKED_STEP_OPERATION_READER);
+  // LINKED-STEP-MOVE: a runtime below rung 127 would read a move step as a
+  // hand-over.
+  if (declaresLinkedMove(revision))
+    declared.push(LINKED_STEP_MOVE_OPERATION_READER);
   // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.
   if (declaresSetRelation(revision))
     declared.push(SET_RELATION_OPERATION_READER);
@@ -182,6 +192,10 @@ export function postingOperationReaderFloors(
   // without re-deriving the lines that read it.
   if (declaresHeaderReads(revision))
     declared.push(HEADER_READ_OPERATION_READER);
+  // BILLING-RULES-REDO-1: a runtime below rung 128 cannot read a priced
+  // line's rules or its half-even rounding.
+  if (declaresLinePricing(revision))
+    declared.push(LINE_PRICING_OPERATION_READER);
   // LINKED-STEP S2: a runtime below rung 108 would refuse a Return step.
   if (declaresLinkedReturn(revision))
     declared.push(LINKED_STEP_RETURN_OPERATION_READER);

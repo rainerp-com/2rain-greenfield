@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "AI-BUILDER-PARITY-1",
+  "entries": [
+    {
+      "name": "parity-matrix-dropped-variation",
+      "file": "test/unit/ai-builder-parity.test.ts",
+      "claim": "A variation the builder can produce cannot silently leave the parity matrix: the matrix is checked against the builder's own option sets.",
+      "original": "  'screen declareCustomerLink · sign': {\n    kind: 'declareCustomerLink',\n    status: { via: 'draftCustomerLinkFromInput' },\n  },\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/ai-builder-parity.test.ts"],
+        "namePattern": "the matrix lists exactly the variations"
+      },
+      "kills": [
+        {
+          "file": "test/unit/ai-builder-parity.test.ts",
+          "name": "the matrix lists exactly the variations the builder can produce (none dropped, none invented)",
+          "expected": "variation dropped from the matrix"
+        }
+      ]
+    },
+    {
+      "name": "drafter-billing-button-uses-builder",
+      "file": "packages/customization/src/document-generation-draft.ts",
+      "claim": "The drafter drafts the billing button through the screen's own builder (draftLineBilling), so its bytes are the screen's.",
+      "original": "    (input as { billMapping?: unknown }).billMapping === undefined\n",
+      "replacement": "    true\n",
+      "test": {
+        "files": ["test/unit/ai-builder-parity.test.ts"],
+        "namePattern": "declareDocumentGeneration · bill"
+      },
+      "kills": [
+        {
+          "file": "test/unit/ai-builder-parity.test.ts",
+          "name": "measured: screen declareDocumentGeneration · bill — the builder and the drafter produce the same bytes",
+          "expected": "the drafter did not produce declareDocumentGeneration"
+        }
+      ]
+    },
+    {
+      "name": "drafter-request-files-link-uses-builder",
+      "file": "packages/customization/src/customer-link.ts",
+      "claim": "The drafter drafts a Request files customer link through the screen's own builder (draftCustomerUploadLink), so its bytes are the screen's.",
+      "original": "  return fieldId !== undefined && fieldId !== ''\n",
+      "replacement": "  return false\n",
+      "test": {
+        "files": ["test/unit/ai-builder-parity.test.ts"],
+        "namePattern": "declareCustomerLink · submitFiles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/ai-builder-parity.test.ts",
+          "name": "measured: screen declareCustomerLink · submitFiles — the builder and the drafter produce the same bytes",
+          "expected": "the drafter did not produce declareCustomerLink"
+        }
+      ]
+    }
+  ]
+}

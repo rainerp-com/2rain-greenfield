@@ -11,6 +11,7 @@ import {
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { PostgresCustomizationService } from './customization-service.js';
+import { submitConfirmed } from './staff-refund-draft.js';
 import type { Pool, PoolClient } from 'pg';
 import {
   canonicalAuthoredProjection,
@@ -725,7 +726,20 @@ export function staffFieldPreview(
               )
                 return 'stale' as const;
               try {
-                await submit(patchId, context, generation);
+                // BUILDER-SUPPLIER-CONFIRM-1: only a supplier settlement,
+                // and only now that this request's review token verified
+                // for this patch, confirms the change it rebuilt; the
+                // service proves it is the saved patch byte for byte. A
+                // field, charge, chain, receipt or document never does.
+                if (target.payable)
+                  await submitConfirmed(
+                    submit,
+                    patchId,
+                    context,
+                    generation,
+                    parsed.patch,
+                  );
+                else await submit(patchId, context, generation);
                 return 'submitted' as const;
               } catch (error) {
                 if (
@@ -774,9 +788,15 @@ export async function readableRefundReferences(
   queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
   view: RequestRuntimeView,
   authored: unknown,
+  /** BUILDER-SUPPLIER-CONFIRM-1: other reference targets, by the same rule. */
+  targets: readonly {
+    readonly target: string;
+    readonly label: string;
+    readonly queries: readonly string[];
+  }[] = refundReferenceTargets(authored),
 ) {
   const readable: StaffLineReference[] = [];
-  for (const choice of refundReferenceTargets(authored)) {
+  for (const choice of targets) {
     let eligible = choice.queries.length > 0;
     for (const id of choice.queries)
       if ((await queries.previewEligibility(view, id, null)) !== 'eligible') {

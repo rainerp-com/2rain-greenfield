@@ -471,7 +471,11 @@ test('T19h: a cancelled booking never hides a hand return, whether it starts aft
       'alreadyReturned',
       'a cancelled booking hid the return',
     );
-    assert.equal(prepared.review.linkedSteps?.[0]?.bookingId, bookingId);
+    assert.equal(
+      (prepared.review.linkedSteps?.[0] as { bookingId?: string } | undefined)
+        ?.bookingId,
+      bookingId,
+    );
     assert.ok(prepared.grant);
     const result = await s.confirm(prepared);
     assert.equal(result.outcome, 'succeeded');

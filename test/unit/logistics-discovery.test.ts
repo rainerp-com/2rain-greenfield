@@ -536,7 +536,8 @@ const STEPS: readonly Step[] = [
   { id: 'L45 a stop cannot be Completed without proof of delivery (a rule on the Complete move; typed in full, not offered by the screen)', kind: 'addValidation (on the Complete move)', drafter: false, registered: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => guard('stop_pod_guard', 'stop', ['custom_stop_action_complete'], [fld('stop_pod')], 'Add proof of delivery before completing the stop.', required(fld('stop_pod'))) },
   // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers addLinkedStep; this variant is not offered (registered only).
-  { id: 'L46 completing the last stop also marks the shipment Delivered (a linked move)', kind: 'addLinkedStep (lifecycle move)', drafter: false, registered: true, expect: 'accepted', text: '', keep: false, compile: 'A linked step does Hand over or Return on a unit or pool booking of the linked record type.',
+  // LINKED-MOVE-REDO-1: a lifecycle move of the linked type is now a linked step; the gap closed and it compiles.
+  { id: 'L46 completing the last stop also marks the shipment Delivered (a linked move)', kind: 'addLinkedStep (lifecycle move)', drafter: false, registered: true, expect: 'accepted', text: '', keep: false, compile: 'compiled',
     build: () => ({ kind: 'addLinkedStep', entity: ent('stop'), action: 'Complete', link: rel('stop_shipment'), operation: `${NS}:operation.custom_shipment_action_deliver` }) },
   { id: 'L47 customer is told at each status change, per message type (e-mail / text)', kind: 'none exists', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "declareCustomerMessage".',

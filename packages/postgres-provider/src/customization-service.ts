@@ -79,6 +79,7 @@ import {
   resolveSignatureSlot,
   type ConsentRevisionPlan,
   type GuideAudience,
+  staffLineReferenceTargets,
 } from '@north-star/customization';
 import {
   PROJECTION_FAMILY_IDS,
@@ -1882,7 +1883,10 @@ export class PostgresCustomizationService {
       {
         check,
         definition,
-        ...(refund && { refundReadable: refund.readable }),
+        ...(refund && {
+          refundReadable: refund.readable,
+          supplierReadable: refund.suppliers,
+        }),
         workflowRules: workflowAuthoringRules(),
         // SIGN-SLOT-CUSTOMIZE S3: the next consent revision is the server's.
         consentRevisionFloor: async (consentId: string) => {
@@ -1980,7 +1984,16 @@ export class PostgresCustomizationService {
         view,
         canonicalAuthoredProjection(released),
       );
-      return { readable, base };
+      // BUILDER-SUPPLIER-CONFIRM-1: the reference types the Builder offers
+      // as suppliers, kept only when every picker query is readable now.
+      const authored = canonicalAuthoredProjection(released);
+      const suppliers = await readableRefundReferences(
+        queries,
+        view,
+        authored,
+        staffLineReferenceTargets(authored),
+      );
+      return { readable, suppliers, base };
     });
   }
 

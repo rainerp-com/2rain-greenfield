@@ -20,6 +20,15 @@ import {
 } from './date-maths.js';
 import { comparesDateTimes } from './formula-validation-bindings.js';
 import {
+  bindingMinorUnit,
+  LINE_PRICING_ROUNDING,
+  MAXIMUM_PERCENT_SCALE,
+  parseLinePricing,
+  priceLine,
+  pricingFieldIds,
+  type LinePricing,
+} from './line-pricing.js';
+import {
   DATE_MATHS_UNITS,
   DURATION_ROUNDINGS,
   MAXIMUM_DURATION_SCALE,
@@ -153,9 +162,17 @@ export interface CompiledDerivedField {
   readonly fieldId: string;
   readonly precision: number;
   readonly scale: number;
-  readonly rounding: 'halfAwayFromZero';
+  /** BILLING-RULES-REDO-1: `halfEven` exactly when `pricing` is pinned. */
+  readonly rounding: 'halfAwayFromZero' | 'halfEven';
   readonly expression: DerivedTerm;
   readonly absentAs?: Readonly<Record<string, string>>;
+  /**
+   * BILLING-RULES-REDO-1: the line's pricing rules, applied to the
+   * expression's exact value and rounded once, half to even, to `scale`
+   * (line-pricing.ts). Absent for every other value, so earlier bytes are
+   * unchanged.
+   */
+  readonly pricing?: LinePricing;
   /**
    * X7: a derived DATE or DATE-TIME target (a shift or a copy of a date
    * value). It has no decimal digits: its precision and scale are pinned as
@@ -413,7 +430,7 @@ export function parseCompiledDerivedFields(
           'rounding',
           'scale',
         ],
-        ['absentAs', 'valueType'],
+        ['absentAs', 'pricing', 'valueType'],
       ) ||
       (entry.valueType !== undefined &&
         ((entry.valueType !== 'date' && entry.valueType !== 'dateTime') ||
@@ -427,13 +444,20 @@ export function parseCompiledDerivedFields(
       Number(entry.precision) < 1 ||
       Number(entry.precision) > MAXIMUM_ROLLUP_PRECISION ||
       !isScale(entry.scale, Number(entry.precision)) ||
-      entry.rounding !== 'halfAwayFromZero'
+      entry.rounding !==
+        (entry.pricing === undefined ? 'halfAwayFromZero' : 'halfEven') ||
+      (entry.pricing !== undefined && entry.valueType !== undefined)
     )
       return null;
     const expression = parseTerm(entry.expression, 1);
     if (!expression) return null;
     const absentAs = parseAbsentAs(entry.absentAs);
     if (absentAs === null) return null;
+    const pricing =
+      entry.pricing === undefined
+        ? undefined
+        : parseLinePricing(entry.pricing, isId);
+    if (pricing === null) return null;
     seen.add(entry.fieldId);
     out.push(
       Object.freeze({
@@ -441,9 +465,10 @@ export function parseCompiledDerivedFields(
         fieldId: entry.fieldId,
         precision: Number(entry.precision),
         scale: Number(entry.scale),
-        rounding: 'halfAwayFromZero',
+        rounding: pricing ? 'halfEven' : 'halfAwayFromZero',
         expression,
         ...(absentAs ? { absentAs: Object.freeze(absentAs) } : {}),
+        ...(pricing ? { pricing } : {}),
         ...(entry.valueType
           ? { valueType: entry.valueType as 'date' | 'dateTime' }
           : {}),
@@ -478,12 +503,16 @@ function inEvaluationOrder(
   entries: readonly {
     readonly fieldId: string;
     readonly expression: DerivedTerm;
+    readonly pricing?: LinePricing;
   }[],
 ): boolean {
   const ids = new Set(entries.map(({ fieldId }) => fieldId));
   const evaluated = new Set<string>();
   for (const entry of entries) {
-    for (const operand of termFields(entry.expression))
+    for (const operand of [
+      ...termFields(entry.expression),
+      ...(entry.pricing ? pricingFieldIds(entry.pricing) : []),
+    ])
       if (ids.has(operand) && !evaluated.has(operand)) return false;
     evaluated.add(entry.fieldId);
   }
@@ -1034,7 +1063,8 @@ export function evaluateDerivedField(
   field: Pick<
     CompiledDerivedField,
     'expression' | 'precision' | 'scale' | 'absentAs' | 'valueType'
-  >,
+  > &
+    Partial<Pick<CompiledDerivedField, 'pricing'>>,
   values: Readonly<Record<string, unknown>>,
 ): DerivedOutcome {
   let overflow = false;
@@ -1144,8 +1174,34 @@ export function evaluateDerivedField(
   const exact = evaluate(field.expression);
   if (zoneMismatch) return { kind: 'zoneMismatch' };
   if (overflow) return { kind: 'overflow' };
-  if (!exact) return { kind: 'absent' };
-  const coefficient = roundHalfAwayFromZero(exact, field.scale);
+  let coefficient: bigint;
+  if (field.pricing) {
+    // BILLING-RULES-REDO-1: the rules read the exact gross and round once,
+    // half to even (line-pricing.ts); a blank input counts as no rule.
+    const priced = priceLine(
+      exact,
+      field.pricing,
+      (fieldId) => {
+        const value = read(fieldId);
+        if (value === undefined)
+          throw new TypeError(`pricing operand ${fieldId} is not a decimal`);
+        return value;
+      },
+      (fieldId) => {
+        const value = values[fieldId];
+        if (value === null || value === undefined || value === false)
+          return false;
+        if (value === true) return true;
+        throw new TypeError(`pricing operand ${fieldId} is not yes or no`);
+      },
+      field.scale,
+    );
+    if (priced.kind === 'absent') return { kind: 'absent' };
+    coefficient = priced.coefficient;
+  } else {
+    if (!exact) return { kind: 'absent' };
+    coefficient = roundHalfAwayFromZero(exact, field.scale);
+  }
   const magnitude = coefficient < 0n ? -coefficient : coefficient;
   if (magnitude >= 10n ** BigInt(field.precision)) return { kind: 'overflow' };
   return {
@@ -1192,10 +1248,14 @@ export function sameStoredOperand(left: unknown, right: unknown): boolean {
  * kept, so a tz database upgrade never moves a deadline on an unrelated edit.
  */
 export function derivedOperandsChanged(
-  field: Pick<CompiledDerivedField, 'expression' | 'absentAs'>,
+  field: Pick<CompiledDerivedField, 'expression' | 'absentAs'> &
+    Partial<Pick<CompiledDerivedField, 'pricing'>>,
   changed: ReadonlySet<string>,
 ): boolean {
   for (const id of termFields(field.expression))
+    if (changed.has(id)) return true;
+  // BILLING-RULES-REDO-1: a changed pricing input re-prices the line.
+  for (const id of field.pricing ? pricingFieldIds(field.pricing) : [])
     if (changed.has(id)) return true;
   return Object.keys(field.absentAs ?? {}).some((id) => changed.has(id));
 }
@@ -1224,7 +1284,10 @@ export function evaluateDerivedChain(
   fields: readonly (Pick<
     CompiledDerivedField,
     'expression' | 'precision' | 'scale' | 'absentAs' | 'valueType'
-  > & { readonly fieldId: string })[],
+  > &
+    Partial<Pick<CompiledDerivedField, 'pricing'>> & {
+      readonly fieldId: string;
+    })[],
   values: Readonly<Record<string, unknown>>,
 ): {
   readonly values: Readonly<Record<string, TemporalValue | null>>;
@@ -2348,6 +2411,64 @@ export function bindLineTotals(
     return null;
   };
 
+  // BILLING-RULES-REDO-1: a priced line's rules (line-pricing.ts). The
+  // value is money rounded to its currency's minor unit; each rule reads a
+  // plain stored field of the same line that nothing derives, totals or the
+  // core writes, so a rule input is always a person's entry.
+  const pricingRefusal = (
+    entityId: string,
+    targetId: string,
+    targetType: Typed,
+    pricing: NonNullable<DerivedDecimalDeclaration['pricing']>,
+  ): string | null => {
+    const minor = bindingMinorUnit(targetType.currency);
+    if (minor === null || targetType.unit !== null)
+      return 'A priced line amount is a money field with a declared currency.';
+    if (targetType.scale !== minor)
+      return `A priced line amount keeps its currency's ${String(minor)} decimal places, so it is rounded once to the minor unit.`;
+    const ids = pricingFieldIds(pricing);
+    if (!ids.length)
+      return 'Choose at least one pricing rule: no charge, percent off or amount off.';
+    if (new Set([...ids, targetId]).size !== ids.length + 1)
+      return 'Each pricing rule reads its own field, other than the amount it prices.';
+    for (const fieldId of ids) {
+      const field = fieldOf(entityId, fieldId);
+      if (!field)
+        return 'A pricing rule reads an active field of the same line.';
+      if (
+        derivedTargets.has(fieldId) ||
+        rollupFields.has(fieldId) ||
+        derivedTotalIds.has(fieldId) ||
+        coreWritten.has(fieldId)
+      )
+        return 'A pricing rule reads a value a person enters on the line, not a computed one.';
+    }
+    if (pricing.noChargeFieldId !== undefined) {
+      const field = fieldOf(entityId, pricing.noChargeFieldId)!;
+      if (field.fieldType.kind !== 'booleanFieldType')
+        return 'No charge reads a yes/no field of the line.';
+    }
+    if (pricing.percentOffFieldId !== undefined) {
+      const type = decimalTypeOf(
+        v6,
+        fieldOf(entityId, pricing.percentOffFieldId)!,
+      );
+      if (!type || type.currency !== null || type.unit !== null)
+        return 'Percent off reads a plain number field of the line (no currency or unit).';
+      if (type.scale > MAXIMUM_PERCENT_SCALE)
+        return `Percent off keeps at most ${String(MAXIMUM_PERCENT_SCALE)} decimal places.`;
+    }
+    if (pricing.amountOffFieldId !== undefined) {
+      const type = decimalTypeOf(
+        v6,
+        fieldOf(entityId, pricing.amountOffFieldId)!,
+      );
+      if (!type || type.currency !== targetType.currency)
+        return 'Amount off reads a money field of the line in the same currency as the amount it prices.';
+    }
+    return null;
+  };
+
   // Derived decimals.
   let derived = new Map<string, CompiledDerivedField[]>();
   const derivedTypes = new Map<string, Typed>();
@@ -2382,6 +2503,21 @@ export function bindLineTotals(
       );
     if (termDepth(declaration.expression) > MAXIMUM_DERIVED_DEPTH)
       return refuse(path, id, 'Nest a derivation at most four levels deep.');
+    // BILLING-RULES-REDO-1: half to even is the priced line's rounding, and
+    // only a priced line's (line-pricing.ts).
+    if (
+      (declaration.rounding === LINE_PRICING_ROUNDING) !==
+      (declaration.pricing !== undefined)
+    )
+      return refuse(
+        path,
+        id,
+        declaration.pricing
+          ? 'A priced line is rounded half to even.'
+          : 'Only a priced line is rounded half to even.',
+      );
+    if (targetTemporal && declaration.pricing)
+      return refuse(path, id, 'A priced line is a money amount, not a date.');
     const operands = termFields(declaration.expression);
     // X12: a stored derived value reads stored inputs and other derived
     // values of its row (in evaluation order), never a total: a total changes
@@ -2663,6 +2799,15 @@ export function bindLineTotals(
         id,
         'The derivation and its target have the same unit.',
       );
+    if (declaration.pricing) {
+      const message = pricingRefusal(
+        declaration.entityId,
+        id,
+        targetType,
+        declaration.pricing,
+      );
+      if (message) return refuse(path, id, message);
+    }
     const frozen = requireFrozenCurrency(path, id, targetType.binding, true);
     if (frozen) return frozen;
     let absentAs: Record<string, string> | undefined;
@@ -2686,9 +2831,14 @@ export function bindLineTotals(
         fieldId: id,
         precision: targetType.precision,
         scale: targetType.scale,
-        rounding: 'halfAwayFromZero',
+        rounding: declaration.pricing
+          ? LINE_PRICING_ROUNDING
+          : 'halfAwayFromZero',
         expression: declaration.expression,
         ...(absentAs ? { absentAs: Object.freeze(absentAs) } : {}),
+        ...(declaration.pricing
+          ? { pricing: parseLinePricing(declaration.pricing, () => true)! }
+          : {}),
       }),
     );
     derived.set(declaration.entityId, list);
@@ -2701,8 +2851,13 @@ export function bindLineTotals(
   {
     const ordered = new Map<string, CompiledDerivedField[]>();
     for (const [entityId, list] of derived) {
-      const order = evaluationOrder(list, (entry) =>
-        termFields(entry.expression),
+      const order = evaluationOrder(
+        list,
+        (entry) =>
+          new Set([
+            ...termFields(entry.expression),
+            ...(entry.pricing ? pricingFieldIds(entry.pricing) : []),
+          ]),
       );
       if (order.status === 'cycle')
         return refuse(

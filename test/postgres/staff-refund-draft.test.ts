@@ -617,12 +617,25 @@ test('a signed-in author drafts a listed customer refund in plain English, and a
             },
           },
         });
-        const offered = (turn: Turn) =>
-          (
+        // BUILDER-SUPPLIER-CONFIRM-1: the guided turn may also list supplier
+        // choices, so read the refund variant of the selection schema.
+        type Variant = {
+          properties: {
+            kind?: { const?: string };
+            credit?: { enum: string[] };
+          };
+        };
+        const offered = (turn: Turn) => {
+          const selection = (
             turn.tools[0]!.inputSchema.properties as {
-              selection?: { properties: { credit: { enum: string[] } } };
+              selection?: Variant & { oneOf?: Variant[]; anyOf?: Variant[] };
             }
-          ).selection?.properties.credit.enum;
+          ).selection;
+          if (!selection) return undefined;
+          return (selection.oneOf ?? selection.anyOf ?? [selection]).find(
+            (v) => v.properties.kind?.const === 'customerCreditRefund',
+          )?.properties.credit?.enum;
+        };
         // One signed-in request each. The service holds its own read
         // snapshot for the release and epoch; the model turn runs outside it.
         const ask = (guided: boolean) =>
