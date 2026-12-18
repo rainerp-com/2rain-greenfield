@@ -614,3 +614,56 @@ export function draftLineBilling(
     description: target.description,
   };
 }
+
+/**
+ * AI-BUILDER-PARITY-1: what the AI drafter accepts for a button, the union of
+ * the two Customize forms' choices: a create-from button (DocumentGenerationDraft)
+ * or the billing button (a listed line billing key, `lineBillingKey`, and the
+ * button name). The drafter reads this only as its tool description;
+ * draftDocumentGenerationFromInput hands the choice to the very builder the
+ * screen calls, by the screen's own rule (a billing key named means billing).
+ */
+export const DocumentGenerationDrafterInput = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().trim().min(1).max(60),
+  raiseFrom: id.optional(),
+  creates: id.optional(),
+  backLink: z.string().max(200).optional(),
+  whenStates: z.array(id).min(1).max(12).optional(),
+  copy: pairs.optional(),
+  copyLines: z.strictObject({ from: id, to: id, copy: pairs }).optional(),
+  repeat: z.enum(['once', 'eachPress']).optional(),
+  billMapping: z.string().min(1).max(2000).optional(),
+});
+
+// The label is passed as the screen passes it to draftLineBilling (untrimmed).
+const BillingDraft = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().min(1).max(60),
+  billMapping: z.string().min(1).max(2000),
+});
+
+export function draftDocumentGenerationFromInput(
+  targets: {
+    readonly documentGenerations?: readonly DocumentGenerationTarget[];
+    readonly lineBilling?: readonly LineBillingTarget[];
+  },
+  input: unknown,
+): DeclareDocumentGeneration {
+  if (
+    !input ||
+    typeof input !== 'object' ||
+    (input as { billMapping?: unknown }).billMapping === undefined
+  )
+    return draftDocumentGeneration(targets.documentGenerations ?? [], input);
+  const parsed = BillingDraft.safeParse(input);
+  if (!parsed.success)
+    throw new Error(
+      'A billing button has only kind, label and billMapping (a listed billing key, copied exactly).',
+    );
+  return draftLineBilling(
+    targets.lineBilling ?? [],
+    parsed.data.billMapping,
+    parsed.data.label,
+  ).member;
+}
