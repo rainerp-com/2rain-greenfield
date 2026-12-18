@@ -83,3 +83,11 @@ Expected saving: one full matrix per single-PR queue entry with an unmoved base
 One expected-red entry: mutate the tree comparison in the reuse script to
 compare SHAs' first parents instead of trees, and require the unit test "a
 queue commit whose tree differs from the reused run runs full" to fail.
+
+## Required before enabling (DEV-SPEED-1 review)
+
+- Compare the tree of the reused run's actual `head_sha`, read from the Actions
+  API, never its title or a dispatch's `merge_sha` input.
+- The reused run must belong to this repository and a trusted event (push,
+  merge_group or this repository's own workflow_dispatch), not a fork PR.
+- The age limit above is mandatory, not optional.
