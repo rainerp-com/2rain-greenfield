@@ -192,6 +192,16 @@ DO $guards$ DECLARE name text; BEGIN
     EXECUTE format('ALTER TABLE platform.%I ENABLE ROW LEVEL SECURITY', name);
     EXECUTE format('ALTER TABLE platform.%I FORCE ROW LEVEL SECURITY', name); END LOOP; END $guards$;
 
+-- The apply's result in the ledger executor's evidence shape: each change's
+-- old and new value is text (here the canonical JSON of the fact) or null.
+CREATE FUNCTION north_star_internal.bank_textual(result jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT jsonb_set($1, '{changes}', (SELECT jsonb_agg(jsonb_build_object('fact', c->'fact',
+      'old', CASE WHEN jsonb_typeof(c->'old') IN ('object','array') THEN to_jsonb((c->'old')::text) ELSE c->'old' END,
+      'new', CASE WHEN jsonb_typeof(c->'new') IN ('object','array') THEN to_jsonb((c->'new')::text) ELSE c->'new' END)
+      ORDER BY n) FROM jsonb_array_elements($1->'changes') WITH ORDINALITY AS x(c, n)))
+$$;
+
 -- The common head of every bank apply: the input shape (recordId is the
 -- company, expectedRevision its record revision, arguments the operation's own
 -- keys), the grant, the ledger access under the operation's own permission on
@@ -443,10 +453,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   INSERT INTO platform.bank_deposit_items (tenant_id, environment_id, company_id, deposit_id, entry_id, line_number, amount)
     SELECT t, e, head.company, deposit, (p->>'entryId')::uuid, (p->>'lineNumber')::integer, (p->>'amount')::bigint
       FROM jsonb_array_elements(picked) p;
-  RETURN jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
+  RETURN north_star_internal.bank_textual(jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
     'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact', 'deposit',
       'old', NULL, 'new', jsonb_build_object('depositId', deposit, 'entryId', entry, 'total', total,
-        'currency', currency, 'receipts', jsonb_array_length(picked))))); END $$;
+        'currency', currency, 'receipts', jsonb_array_length(picked)))))); END $$;
 
 -- Void a deposit: the exact mirror of its entry, dated `date` (any open day on
 -- or after the deposit), with a typed reason; its receipt lines are released
@@ -497,10 +507,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     WHERE (x.tenant_id, x.environment_id, x.deposit_id) = (t, e, d.deposit_id);
   UPDATE platform.bank_deposit_items i SET live = false
     WHERE (i.tenant_id, i.environment_id, i.deposit_id) = (t, e, d.deposit_id) AND i.live;
-  RETURN jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
+  RETURN north_star_internal.bank_textual(jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
     'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact', 'deposit',
       'old', jsonb_build_object('depositId', d.deposit_id, 'state', 'posted'),
-      'new', jsonb_build_object('depositId', d.deposit_id, 'state', 'voided', 'entryId', entry)))); END $$;
+      'new', jsonb_build_object('depositId', d.deposit_id, 'state', 'voided', 'entryId', entry))))); END $$;
 
 CREATE FUNCTION north_star_internal.bank_event(company uuid, reconciliation uuid, action text, reason text,
   detail jsonb, invocation uuid) RETURNS void
@@ -584,10 +594,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FROM jsonb_array_elements(lines) WITH ORDINALITY AS x(l, n);
   PERFORM north_star_internal.bank_event(head.company, reconciliation, 'statement', NULL,
     jsonb_build_object('lines', jsonb_array_length(lines), 'digest', digest), head.invocation);
-  RETURN jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
+  RETURN north_star_internal.bank_textual(jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
     'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact',
       'reconciliation', 'old', NULL, 'new', jsonb_build_object('reconciliationId', reconciliation, 'state', 'open',
-        'lines', jsonb_array_length(lines), 'revision', 1)))); END $$;
+        'lines', jsonb_array_length(lines), 'revision', 1))))); END $$;
 
 -- The open reconciliation, locked, at the revision the person saw.
 CREATE FUNCTION north_star_internal.bank_open_reconciliation(company uuid, args jsonb)
@@ -674,10 +684,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     WHERE (x.tenant_id, x.environment_id, x.reconciliation_id) = (t, e, r.reconciliation_id);
   PERFORM north_star_internal.bank_event(r.company_id, r.reconciliation_id, 'match', NULL,
     jsonb_build_object('match', coalesce(args->'match', '[]'), 'unmatch', coalesce(args->'unmatch', '[]')), head.invocation);
-  RETURN jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
+  RETURN north_star_internal.bank_textual(jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
     'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact',
       'reconciliation', 'old', jsonb_build_object('revision', r.revision), 'new', jsonb_build_object(
-        'revision', r.revision + 1, 'matched', matched, 'unmatched', unmatched)))); END $$;
+        'revision', r.revision + 1, 'matched', matched, 'unmatched', unmatched))))); END $$;
 
 -- The figures of a reconciliation. cleared: the sum of its live matched journal
 -- lines (signed, debit +). book: the balance of the bank account in the
@@ -737,10 +747,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   UPDATE platform.bank_reconciliations x SET state = 'completed', completed_at = clock_timestamp(), revision = x.revision + 1
     WHERE (x.tenant_id, x.environment_id, x.reconciliation_id) = (t, e, r.reconciliation_id);
   PERFORM north_star_internal.bank_event(r.company_id, r.reconciliation_id, 'complete', NULL, figures, head.invocation);
-  RETURN jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
+  RETURN north_star_internal.bank_textual(jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
     'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact',
       'reconciliation', 'old', jsonb_build_object('state', 'open', 'revision', r.revision),
-      'new', jsonb_build_object('state', 'completed', 'revision', r.revision + 1)))); END $$;
+      'new', jsonb_build_object('state', 'completed', 'revision', r.revision + 1))))); END $$;
 
 -- Reopen (un-reconcile) the latest completed reconciliation of its account and
 -- currency, with a typed reason, under its own permission.
@@ -768,10 +778,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   UPDATE platform.bank_reconciliations x SET state = 'open', completed_at = NULL, revision = x.revision + 1
     WHERE (x.tenant_id, x.environment_id, x.reconciliation_id) = (t, e, r.reconciliation_id);
   PERFORM north_star_internal.bank_event(r.company_id, r.reconciliation_id, 'reopen', reason, '{}', head.invocation);
-  RETURN jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
+  RETURN north_star_internal.bank_textual(jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
     'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact',
       'reconciliation', 'old', jsonb_build_object('state', 'completed', 'revision', r.revision),
-      'new', jsonb_build_object('state', 'open', 'revision', r.revision + 1)))); END $$;
+      'new', jsonb_build_object('state', 'open', 'revision', r.revision + 1))))); END $$;
 
 -- Post a bank fee or interest from an unmatched statement line, through the one
 -- writer, and match it to that line in the same step (owner-visible: a journal
@@ -831,10 +841,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   PERFORM north_star_internal.bank_event(r.company_id, r.reconciliation_id, 'post', NULL,
     jsonb_build_object('statementLine', s.line_number, 'entryId', entry, 'accountId', counter, 'reasonCode', reason),
     head.invocation);
-  RETURN jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
+  RETURN north_star_internal.bank_textual(jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
     'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact',
       'reconciliation', 'old', jsonb_build_object('revision', r.revision), 'new', jsonb_build_object(
-        'revision', r.revision + 1, 'entryId', entry, 'statementLine', s.line_number, 'reasonCode', reason)))); END $$;
+        'revision', r.revision + 1, 'entryId', entry, 'statementLine', s.line_number, 'reasonCode', reason))))); END $$;
 
 -- Discard an unfinished (open) reconciliation, with a typed reason: its matches
 -- are released, its statement and events stay as history, and the account's
@@ -862,10 +872,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     WHERE (x.tenant_id, x.environment_id, x.reconciliation_id) = (t, e, r.reconciliation_id);
   PERFORM north_star_internal.bank_event(r.company_id, r.reconciliation_id, 'discard', reason,
     jsonb_build_object('releasedMatches', released_matches), head.invocation);
-  RETURN jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
+  RETURN north_star_internal.bank_textual(jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
     'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact',
       'reconciliation', 'old', jsonb_build_object('state', 'open', 'revision', r.revision),
-      'new', jsonb_build_object('state', 'discarded', 'revision', r.revision + 1, 'releasedMatches', released_matches)))); END $$;
+      'new', jsonb_build_object('state', 'discarded', 'revision', r.revision + 1, 'releasedMatches', released_matches))))); END $$;
 
 -- MIGRATION 0157's rule, extended: an AI employee's approval of a bank step is
 -- pinned to the consuming issuance like Close and Reopen (the approved record is
@@ -972,6 +982,7 @@ DO $access$ DECLARE routine text; BEGIN
       'north_star_internal.bank_apply_head(uuid,text,text,uuid,bigint,text,uuid,text,text,jsonb,text[])',
       'north_star_internal.bank_uuid(jsonb)',
       'north_star_internal.bank_minor(jsonb)',
+      'north_star_internal.bank_textual(jsonb)',
       'north_star_internal.bank_amount(jsonb,text)',
       'north_star_internal.bank_resolve(uuid,jsonb,text)',
       'north_star_internal.bank_account(uuid,uuid)',

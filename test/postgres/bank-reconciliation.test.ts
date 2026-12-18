@@ -378,6 +378,12 @@ test(
                 ? 'RELEASE SAVEPOINT step'
                 : 'ROLLBACK TO SAVEPOINT step',
             );
+            // Each change's value is the canonical JSON text of the fact.
+            const applied = outcome.result as
+              { changes: { new: unknown }[] } | undefined;
+            for (const change of applied?.changes ?? [])
+              if (typeof change.new === 'string')
+                change.new = JSON.parse(change.new) as unknown;
             return outcome as { outcome: string; result: Applied };
           };
           /** A flow in one rolled-back transaction of the owner pool (reads see its rows). */
@@ -814,7 +820,10 @@ test(
                 assert.equal(started.outcome, 'admitted', started.outcome);
                 const id = started.result.changes[0].new.reconciliationId;
                 const depositEntry = made.result.changes[0].new.entryId;
-                assert.equal((await review(client, id)).figures.difference, 100);
+                assert.equal(
+                  (await review(client, id)).figures.difference,
+                  100,
+                );
                 const matched = await match(client, id, 1, [
                   { statementLine: 1, entryId: depositEntry, lineNumber: 1 },
                   { statementLine: 2, entryId: fee, lineNumber: 2 },
