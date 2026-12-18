@@ -9,15 +9,28 @@
       "original": "      if (free < need)",
       "replacement": "      if (free < need && false)",
       "test": {
-        "files": [
-          "test/postgres/line-stock-hold.test.ts"
-        ]
+        "files": ["test/postgres/line-stock-hold.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/line-stock-hold.test.ts",
           "name": "a customer order is not held at Quote, and cannot hold more than is free after the job",
-          "expected": "Only 4"
+          "expected": "'succeeded: '"
+        },
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "cancelling the order releases its hold once, and only its own",
+          "expected": "MODULE_REVISION_CONFLICT"
+        },
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "the slip takes what the hold kept, and the kernel confirms it",
+          "expected": "FULFILLMENT_RESERVATION_SHORTAGE"
+        },
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "another company's order cannot hold this company's stock at the same place",
+          "expected": "'succeeded: '"
         }
       ]
     },
@@ -28,15 +41,18 @@
       "original": "        hold.releaseMoves.includes(write.operationId) ||",
       "replacement": "        false ||",
       "test": {
-        "files": [
-          "test/postgres/line-stock-hold.test.ts"
-        ]
+        "files": ["test/postgres/line-stock-hold.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/line-stock-hold.test.ts",
           "name": "cancelling the order releases its hold once, and only its own",
-          "expected": "released"
+          "expected": "reservation_state_active"
+        },
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "another company's order cannot hold this company's stock at the same place",
+          "expected": "Only 0 of OFF-100 is free at this location; line 1 needs 4"
         }
       ]
     },
@@ -44,18 +60,21 @@
       "name": "hold-release-own-record-once",
       "claim": "A release frees only its own record's holds, so stock is never freed twice.",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
-      "original": "        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL",
-      "replacement": "        AND (true OR ${cols.record} = $4) AND ${cols.orderLine} IS NULL",
+      "original": "            AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL",
+      "replacement": "            AND (true OR ${cols.record} = $4) AND ${cols.orderLine} IS NULL",
       "test": {
-        "files": [
-          "test/postgres/line-stock-hold.test.ts"
-        ]
+        "files": ["test/postgres/line-stock-hold.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/line-stock-hold.test.ts",
           "name": "cancelling the order releases its hold once, and only its own",
           "expected": "deepStrictEqual"
+        },
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "lines cannot change while held; reopening releases, the step again holds the same quantity, not twice",
+          "expected": "'succeeded: '"
         }
       ]
     },
@@ -66,15 +85,13 @@
       "original": "        AND ${qf(balance.legalEntity!.column)} = $3",
       "replacement": "        AND (true OR ${qf(balance.legalEntity!.column)} = $3)",
       "test": {
-        "files": [
-          "test/postgres/line-stock-hold.test.ts"
-        ]
+        "files": ["test/postgres/line-stock-hold.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/line-stock-hold.test.ts",
           "name": "another company's order cannot hold this company's stock at the same place",
-          "expected": "Only 0"
+          "expected": "'succeeded: '"
         }
       ]
     }
