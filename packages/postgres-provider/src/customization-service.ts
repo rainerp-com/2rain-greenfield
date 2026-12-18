@@ -161,6 +161,7 @@ import {
 import {
   ACTIVE_STAFF_DEFINITION_SQL,
   readableRefundReferences,
+  readableStaffReferences,
 } from './staff-field-preview.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import {
@@ -1882,7 +1883,10 @@ export class PostgresCustomizationService {
       {
         check,
         definition,
-        ...(refund && { refundReadable: refund.readable }),
+        ...(refund && {
+          refundReadable: refund.readable,
+          supplierReadable: refund.suppliers,
+        }),
         workflowRules: workflowAuthoringRules(),
         // SIGN-SLOT-CUSTOMIZE S3: the next consent revision is the server's.
         consentRevisionFloor: async (consentId: string) => {
@@ -1975,12 +1979,12 @@ export class PostgresCustomizationService {
         !matchesStaffPreview(await this.#active(actor), base)
       )
         return undefined;
-      const readable = await readableRefundReferences(
-        queries,
-        view,
-        canonicalAuthoredProjection(released),
-      );
-      return { readable, base };
+      const authored = canonicalAuthoredProjection(released);
+      const readable = await readableRefundReferences(queries, view, authored);
+      // BUILDER-SUPPLIER-CONFIRM-1: the supplier choices the Builder offers
+      // this actor, by the same live read rule.
+      const suppliers = await readableStaffReferences(queries, view, authored);
+      return { readable, suppliers, base };
     });
   }
 

@@ -8,9 +8,13 @@ import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabiliti
 import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
 import { canonicalAuthoredProjection } from '../../packages/canonical-model/src/index.js';
 import {
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+  DRAFT_CUSTOMIZATION_TOOL,
   draftSupplierSettlement,
   savedSupplierSettlement,
+  type DraftingModel,
 } from '../../packages/customization/src/index.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { openCustomizationService } from '../../packages/postgres-provider/src/customization-service.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
@@ -34,7 +38,7 @@ const KEYS = [
   'previewAllocation',
 ] as const;
 
-async function openWriter(f: { pool: unknown }) {
+async function openWriter(f: { pool: unknown }, model?: DraftingModel) {
   const authoredPath = 'apps/web/release/app.authored.json';
   const authored = JSON.parse(await readFile(authoredPath, 'utf8')) as {
     package: { packageId: string };
@@ -55,6 +59,7 @@ async function openWriter(f: { pool: unknown }) {
     capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
     providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
     writeInvariants: INVENTORY_WRITE_INVARIANTS,
+    ...(model && { draftingModel: () => Promise.resolve(model) }),
   });
 }
 
@@ -63,7 +68,7 @@ async function openWriter(f: { pool: unknown }) {
 // (reusing the AI patch) and submitted with the Builder's own single-use
 // confirmation. Before this packet the submit was refused
 // (CUSTOMIZE_CHANGE_NOT_FOUND): the supplier screen sent no confirmation.
-test('a saved AI-channel supplier settlement reopened in the Builder reuses its patch, submits with a fresh confirmation and is approved by another reviewer', async () => {
+async function aiSupplierJourney(seed: 'service' | 'scriptedModel') {
   await withStaffBrowser(
     async (f) => {
       const session = await planningSession(f);
@@ -107,26 +112,76 @@ test('a saved AI-channel supplier settlement reopened in the Builder reuses its 
           /<summary>Saved supplier bills and payments<\/summary>([\s\S]*?)<\/details>/u,
         )?.[1];
 
-      // 1. Seed: the author's AI-channel save of the exact supplier change.
-      const opened = await openWriter(f);
+      // 1. Seed: the author's AI-channel save of the exact supplier change,
+      // either through the service's draft call or a scripted model turn.
       let aiPatch: string;
-      try {
-        const patch = draftSupplierSettlement(
-          canonicalAuthoredProjection(before.definition),
-          label,
-          choice,
-        );
-        assert.ok(patch, 'no supplier settlement draft');
-        const drafted = await opened.service.draft(
-          patch,
-          'conversationalAi',
-          undefined,
-          actor,
-        );
-        assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
-        aiPatch = drafted.patchId;
-      } finally {
-        await opened.close();
+      if (seed === 'service') {
+        const opened = await openWriter(f);
+        try {
+          const patch = draftSupplierSettlement(
+            canonicalAuthoredProjection(before.definition),
+            label,
+            choice,
+          );
+          assert.ok(patch, 'no supplier settlement draft');
+          const drafted = await opened.service.draft(
+            patch,
+            'conversationalAi',
+            undefined,
+            actor,
+          );
+          assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+          aiPatch = drafted.patchId;
+        } finally {
+          await opened.close();
+        }
+      } else {
+        // The scripted model picks only a supplier type it was offered.
+        const { entry, queryGateway } = await staffDocumentGateway(f, handle);
+        const seen: unknown[] = [];
+        const answers = [
+          {
+            name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+            input: { kinds: ['declareOpenItem', 'declareOpenItemApplication'] },
+          },
+          {
+            name: DRAFT_CUSTOMIZATION_TOOL,
+            input: {
+              kind: 'changeSet',
+              selection: { kind: 'supplierSettlement', label, ...choice },
+            },
+          },
+        ];
+        const model: DraftingModel = {
+          modelId: 'scripted-supplier-settlement',
+          next(request) {
+            seen.push(request);
+            const answer = answers[seen.length - 1];
+            assert.ok(answer, 'the drafter asked the model once too often');
+            return Promise.resolve({
+              text: '',
+              toolCalls: [{ id: `m${String(seen.length)}`, ...answer }],
+            });
+          },
+        };
+        const opened = await openWriter(f, model);
+        try {
+          const drafted = await entry.run({}, (view) =>
+            opened.service.draftFromRequest(
+              'Set up supplier bills and payments',
+              undefined,
+              trustedContextForRequestRuntimeView(view),
+              { view, queries: queryGateway },
+            ),
+          );
+          assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+          aiPatch = drafted.patchId;
+        } finally {
+          await opened.close();
+        }
+        const offered = JSON.stringify(seen[1]);
+        assert.match(offered, /supplierSettlement/u, 'no supplier offered');
+        assert.ok(offered.includes(choice.target), 'party not offered');
       }
       assert.deepEqual(await stored(aiPatch), {
         channel: 'conversationalAi',
@@ -212,7 +267,15 @@ test('a saved AI-channel supplier settlement reopened in the Builder reuses its 
     },
     { drafts: true },
   );
-});
+}
+
+test('a saved AI-channel supplier settlement reopened in the Builder reuses its patch, submits with a fresh confirmation and is approved by another reviewer', () =>
+  aiSupplierJourney('service'));
+
+// Step 5: the scripted (never live) provider is offered the same supplier
+// choices the Builder offers; its save takes the same reviewed path.
+test('a scripted AI supplier settlement is reopened by hand, reused and independently reviewed', () =>
+  aiSupplierJourney('scriptedModel'));
 
 // BUILDER-SUPPLIER-CONFIRM-1 negatives. Another author's AI-channel patch is
 // neither filled in nor submittable, even when the Builder save reuses it; a
