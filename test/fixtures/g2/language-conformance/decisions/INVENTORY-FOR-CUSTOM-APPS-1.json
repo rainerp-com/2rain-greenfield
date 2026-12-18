@@ -1,0 +1,9 @@
+{
+  "packet": "INVENTORY-FOR-CUSTOM-APPS-1",
+  "rationale": {
+    "unobserved": "INVENTORY-FOR-CUSTOM-APPS-1 (recorded by COVERAGE-RECURSION-1, whose gate first reached it): a quantity entry's price per entered unit is unobserved in the coverage samples; test/unit/entered-units.test.ts and test/postgres/entered-units-receipt.test.ts declare and store it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.quantityEntries[].price.$presence"
+  ]
+}
