@@ -69,12 +69,12 @@
         {
           "file": "test/postgres/line-stock-hold.test.ts",
           "name": "cancelling the order releases its hold once, and only its own",
-          "expected": "deepStrictEqual"
+          "expected": "strictly deep-equal"
         },
         {
           "file": "test/postgres/line-stock-hold.test.ts",
           "name": "lines cannot change while held; reopening releases, the step again holds the same quantity, not twice",
-          "expected": "'succeeded: '"
+          "expected": "MODULE_OPERATION_PRECONDITION_REFUSED"
         }
       ]
     },
