@@ -272,7 +272,7 @@
         {
           "file": "test/unit/approval-composes.test.ts",
           "name": "review round 3 item 1: a Resubmit that holds again for a never-approved record goes through the approval gate",
-          "expected": "\\+ 'CUSTOMIZE_LINE_STOCK_INVALID: Choose moves of this record type for holding and releasing stock\\."
+          "expected": "\\+ 'applied'"
         }
       ]
     },
