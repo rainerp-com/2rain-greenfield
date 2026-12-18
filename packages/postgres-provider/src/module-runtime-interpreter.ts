@@ -2383,7 +2383,12 @@ export class PostgresModuleRuntimeInterpreter
                   verifier,
                   this.#boundWriteInvariants(currentStorage),
                 );
-                const allLineChanges = [...lineChanges, ...totalChanges];
+                const withTotals = totalChanges.length
+                  ? {
+                      ...preparation,
+                      changes: [...preparation.changes, ...totalChanges],
+                    }
+                  : preparation;
 
                 const memberRows: Record<string, string> = {};
                 // X5-DOCGEN N1: the one line-insert path a create's lines take,
@@ -2605,12 +2610,12 @@ export class PostgresModuleRuntimeInterpreter
                   outboxId: ids.outboxId,
                   command: acceptedCommand(
                     { ...request, policyVersion },
-                    allLineChanges.length
+                    lineChanges.length
                       ? {
-                          ...preparation,
-                          changes: [...preparation.changes, ...allLineChanges],
+                          ...withTotals,
+                          changes: [...withTotals.changes, ...lineChanges],
                         }
-                      : preparation,
+                      : withTotals,
                     ids,
                     // ADR-0073 A1: a write a workflow run commits names the run
                     // as its causation, taken from the run row, never the script.
