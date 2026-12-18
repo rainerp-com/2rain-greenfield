@@ -461,6 +461,8 @@ export interface SurfaceRuntimeGateways {
         chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
+        /** OWNER-ACTIVATION-2: approved changes the worker gave up on. */
+        activationGiveUps?: readonly { readonly reason: string; readonly failures: number }[];
         /** BUILDER-SUPPLIER-REOPEN-UI-1: plain 'ready' only; prefill only. */
         savedPayable?: StaffPayableChoice & { readonly label: string };
       }
@@ -485,6 +487,7 @@ export interface SurfaceRuntimeGateways {
         chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
+        activationGiveUps?: readonly { readonly reason: string; readonly failures: number }[];
         fieldType?: StaffLineValueType;
         document?: DocumentLabels;
         charge?: StaffChargeChoice;
@@ -2249,6 +2252,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                 label: reads.preview.label,
               }),
               ...(savedPayable && { savedPayable }),
+              ...(result.activationGiveUps && {
+                activationGiveUps: result.activationGiveUps,
+              }),
               ...(result.receiptChoices && {
                 receiptChoices: result.receiptChoices,
               }),
