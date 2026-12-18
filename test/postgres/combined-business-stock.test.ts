@@ -323,9 +323,11 @@ test(
             assert.equal(chart.outcome, 'succeeded', JSON.stringify(chart));
             observed.add('G06-books-setup');
 
-            const day = new Date(Date.now() - 86_400_000)
-              .toISOString()
-              .slice(0, 10);
+            // The lines were earned on the press day, the company's civil
+            // day (America/Edmonton); the invoice is dated that day.
+            const day = new Intl.DateTimeFormat('en-CA', {
+              timeZone: 'America/Edmonton',
+            }).format(new Date());
             const invoiceRecord = await world.read('custom_invoice', draft);
             const dated = await world.invoke('custom_invoice_update', {
               recordId: draft,
