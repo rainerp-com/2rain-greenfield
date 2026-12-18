@@ -200,7 +200,7 @@ export function postingOperationReaderFloors(
   // line's rules or its half-even rounding.
   if (declaresLinePricing(revision))
     declared.push(LINE_PRICING_OPERATION_READER);
-  // UNIVERSAL-CALCULATIONS-1: a runtime below rung 127 cannot read a least,
+  // UNIVERSAL-CALCULATIONS-1: a runtime below rung 129 cannot read a least,
   // greatest, round, if/else or day-count term.
   if (declaresCalculation(revision))
     declared.push(CALCULATION_OPERATION_READER);
