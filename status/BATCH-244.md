@@ -1,9 +1,16 @@
 # BATCH-244 cloud integration status
 
-Updated: 2026-12-18 ~17:10 UTC
+## RESULT: DONE: batch 244 is green on full CI. Seven lanes kept, nothing reverted. RATED-SOURCES-1 not merged (orchestrator correction).
+- Batch head: `claude/batch-244` = **4754e641923548b43cd7eea59203de34778d4ba2** (contains verified batch 243 at 91f9c241b).
+- Full CI #3: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50340332397 — **SUCCESS** (160 jobs success, 2 skipped as expected, reachability + CI gate green; unit step 23:04 of the 25 min cap: tight, but batch 243's own baseline is 21:46).
+- Hosted preflight on 4754e6419: success (see Runs).
+- Owed / for the orchestrator: (a) **Critical read**: OWNER-ACTIVATION-2's 0190 direct grants (verifier INSERT+SELECT, runtime SELECT on platform.staff_activation_give_ups) are now in application-grants.tsv (fix 8). (b) **Product note**: under INTERCOMPANY-2 ruling 5, the default local-demo person can no longer open Admin's guide or tour until intercompany post/reverse is granted (fixes 9, 10 adapt the tests and keep the ruling). (c) UPGRADE-1's replay control was stale on main since 5df9c9c8d (fix 3); main still carries the stale kill name. (d) Leftover branch claude/batch-244-merge-wip (= 3f4993c00) can be deleted; this session got 403. (e) A failed-jobs re-run cannot green a full run: the reachability gate needs every suite's evidence from one attempt.
+- Not done (by brief): packet records, PR, enqueue.
+
+Updated: 2026-12-18 17:05 UTC (final)
 
 ## Branches
-- claude/batch-244 (origin): **4754e641923548b43cd7eea59203de34778d4ba2** = 3f4993c00 (verified batch 243 91f9c241b merged) + 4 fix commits from full CI #1 (fixes 7-10 below).
+- claude/batch-244 (origin): **4754e641923548b43cd7eea59203de34778d4ba2** = 3f4993c00 (verified batch 243 91f9c241b merged, shard 132) + fixes 7-10.
 - claude/batch-243: 91f9c241b, FIX-243 DONE: full CI #3 https://github.com/rainerp-com/2rain-greenfield/actions/runs/50320099019 success. Merged.
 - the merge (shard 132 wired; compile-perf-combined -> walkthroughs; regen --after-merge: nothing to renumber; regen --check current; typecheck 0; eslint clean; wiring tests 102/103 with 1 needing Docker). Leftover backup branch claude/batch-244-merge-wip (= 3f4993c00); the session's delete was refused (403). Safe to delete.
 
@@ -37,10 +44,10 @@ Environment note: the sandbox Node is 22.23.5; the repo pins 22.22.2. Three bill
 - Schema snapshots on e03337a4a: success, both snapshots IDENTICAL to committed (job notice)
 - Hosted preflight 3f4993c00: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50326319287 — success
 - Full CI #1 @ 3f4993c00: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50326323898 — failure: shards 3, 85, 102 and PostgreSQL commercial workflows (fixes 7-10), reachability + CI gate as consequences; everything else green (unit, walkthroughs, architecture, node suites, the other PG shards incl. 132)
-- Hosted preflight 4754e6419: dispatched
+- Hosted preflight 4754e6419: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50332445040 — success
 - Full CI #2 @ 4754e6419: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50332449609 attempt 1 — failure: ONLY shard 114 (from-blank-sale: 'the owner could not submit the document', 403 at 374 s), plus reachability + CI gate as consequences. All other jobs green, incl. shards 3, 85, 102, commercial workflows (fixes 7-10 confirmed). from-blank-sale passed in run #1 on equivalent code and passes locally (464 s, Node 22.22.2); no batch change since run #1 touches it -> treated as flake.
 - Full CI #2 attempt 2 (rerun-failed-jobs only): shard 114 **passed**; reachability then failed 'Missing reachability evidence for unit' because the gate wants every suite's evidence from the same attempt. A failed-jobs re-run cannot turn this run green; lesson recorded for future lanes.
-- **Full CI #3 (last allowed dispatch) @ 4754e6419, no code change: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50340332397 — IN PROGRESS**
+- **Full CI #3 (last allowed dispatch) @ 4754e6419, no code change: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50340332397 — SUCCESS** (shard 114 green: the run-#2 red was a flake)
 
 ## Verified locally (cloud sandbox, 4 cores / 15 GB)
 - typecheck (5120 MB heap) exit 0; regen-shared --check current; prettier + eslint on all changed files clean
@@ -56,6 +63,7 @@ Environment note: the sandbox Node is 22.23.5; the repo pins 22.22.2. Three bill
 - Unit-core headroom: CI unit step 22:17 on run #1 vs batch 243's own green 21:46; batch 244 adds ~75 s of test time (32 new tests). The tight margin is batch 243's baseline; nothing further moved.
 
 ## Not verified
+- Nothing owed for CI. Locally unreproducible only: Docker-daemon tests (sandbox), which CI ran green.
 - Full CI; anything with real Docker
 
 ## Plan once batch 243 is verified
