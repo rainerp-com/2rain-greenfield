@@ -127,6 +127,9 @@ function save(
   values: Record<string, unknown>,
   options: {
     create?: boolean;
+    prior?: Record<string, unknown> | null;
+    submitted?: Record<string, unknown>;
+    targetProblem?: () => string | null;
     evaluate?: (
       block: LogicBlockDefinition,
       readable: Readonly<Record<string, unknown>>,
@@ -139,9 +142,11 @@ function save(
       ENTITY,
     ),
     create: options.create ?? true,
-    values,
-    submitted: values,
+    values: { ...(options.prior ?? {}), ...values },
+    submitted: options.submitted ?? values,
+    prior: options.prior ?? null,
     hasColumn: () => true,
+    targetProblem: options.targetProblem ?? (() => null),
     evaluate:
       options.evaluate ??
       ((block, readable) => evaluateApprovedLogicBlock(block, readable)),

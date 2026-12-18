@@ -98,7 +98,8 @@ try {
         if (depth > 8) throw rejectOutput;
         if (value === null || typeof value === 'boolean') return stringify(value);
         if (typeof value === 'string') return quote(value);
-        if (typeof value === 'number' && isInteger(value) && !is(value, -0)) return stringify(value);
+        // SANDBOXED-LOGIC-2 (review S4): -0 (Math.round(-0.4), 0 * -1) is 0.
+        if (typeof value === 'number' && isInteger(value)) return is(value, -0) ? '0' : stringify(value);
         if (typeof value !== 'object') throw rejectOutput;
         const own = keys(value);
         if (array(value)) {

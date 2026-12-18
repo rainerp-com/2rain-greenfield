@@ -374,7 +374,12 @@ import {
   type LogicBlockFieldShape,
 } from './logic-block-binding.js';
 import { evaluateApprovedLogicBlock } from './logic-block-runtime.js';
-import type { LogicBlockDefinition } from '@north-star/canonical-model';
+import {
+  logicBlockSetClassification,
+  logicBlockTargetProblem,
+  type LogicBlockCatalogOperation,
+  type LogicBlockDefinition,
+} from '@north-star/canonical-model';
 import {
   prepareLinkedSteps,
   previewLinkedSteps,
@@ -2241,38 +2246,31 @@ export class PostgresModuleRuntimeInterpreter
                 // update's one locked prior-row read is taken here, before the
                 // header lock, keeping the line-then-header order.
                 // SANDBOXED-LOGIC-2: approved logic blocks used on this
-                // record add their re-validated values to the change after
-                // the derived values and before it is prepared, so every
-                // validation and write invariant sees them.
-                const derived = await applyLogicBlocksToSave(
+                // record add their re-validated values inside
+                // `prepareMutation` (applyLogicBlocksToWrite), the site every
+                // writer shares, before any validation or invariant runs.
+                const derived = await deriveStoredDecimals(
                   client,
                   currentStorage,
                   currentEntity,
                   request.definition,
-                  this.#documentNumbers === 'verificationSentinel',
-                  await deriveStoredDecimals(
+                  await resolveStoredValues(
                     client,
                     currentStorage,
                     currentEntity,
                     request.definition,
-                    await resolveStoredValues(
+                    await freezeSelectionHeader(
                       client,
                       currentStorage,
                       currentEntity,
-                      request.definition,
-                      await freezeSelectionHeader(
-                        client,
-                        currentStorage,
-                        currentEntity,
-                        dated,
-                        entered,
-                        request.definition.effect.kind,
-                        surfacePayload,
-                      ),
-                      request.context.principalId,
+                      dated,
+                      entered,
+                      request.definition.effect.kind,
                       surfacePayload,
-                      authorizeOverride,
                     ),
+                    request.context.principalId,
+                    surfacePayload,
+                    authorizeOverride,
                   ),
                 );
                 await lockTotalledParents(
@@ -2349,7 +2347,7 @@ export class PostgresModuleRuntimeInterpreter
                   writeSource &&
                   progressEditTouchesHeaderRead(
                     request.definition.inputContract?.headerDependents,
-                    input.patch,
+                    preparation.input.patch,
                   )
                 )
                   throw failure(
@@ -2367,7 +2365,9 @@ export class PostgresModuleRuntimeInterpreter
                         prepareMutation,
                         currentEntity,
                         input.recordId,
-                        input.patch,
+                        // SANDBOXED-LOGIC-2: a header field a block set is
+                        // re-read by the lines like a typed one.
+                        preparation.input.patch,
                         verifier,
                         this.#boundWriteInvariants(currentStorage),
                       )
@@ -4594,73 +4594,135 @@ async function deriveStoredDecimals(
 
 /**
  * SANDBOXED-LOGIC-2: the values the approved blocks used on this record type
- * give for this save, re-validated against their fields, joined to the
- * change. A block never writes: nothing is stored unless the whole save
- * (validations, invariants, the write) succeeds.
+ * give for this write, re-validated against their fields, joined to the
+ * change. Review S1: this is the ONE site, inside `prepareMutationOnClient`,
+ * that every writer of a record's fields passes through before its checks
+ * run -- create, edit, a move with or without arguments, line fill, template
+ * and raised lines, and the header-driven re-derivation of a line -- so no
+ * writer stores a field a block calculates, or skips a block's guard. A block
+ * never writes: nothing is stored unless the whole write (validations,
+ * invariants, the write itself) succeeds.
  */
-async function applyLogicBlocksToSave<
-  T extends { readonly input: MutationInput },
->(
+async function applyLogicBlocksToWrite(
   client: PoolClient,
-  storage: PinnedStorageTarget,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
   entity: StorageEntity,
-  definition:
-    | RegisteredRecordOperationDefinition
-    | RegisteredTransitionOperationDefinition,
+  input: MutationInput,
   /**
    * Release verification writes synthetic values to prove storage; a block
-   * is the tenant's own rule for real records and is not run on them.
+   * is the tenant's own rule for real records and is not run on them
+   * (release verification runs every block against its own examples).
    */
-  verification: boolean,
-  derived: T,
-): Promise<T> {
-  if (verification) return derived;
-  const bound = logicBlocksUsedOn(
-    storage.logicBlockDefinition,
-    definition.effect.entity.targetId,
-  );
-  if (!bound.length) return derived;
-  const create = definition.effect.kind === 'createRecordEffect';
-  if (!create && definition.effect.kind !== 'updateRecordEffect')
-    return derived;
-  const { input } = derived;
+  verifying: boolean,
+  lockedPrior: RawRecord | null,
+): Promise<{
+  readonly input: MutationInput;
+  readonly prior: RawRecord | null;
+  readonly classifications: ReadonlyMap<string, 'PUBLIC' | 'INTERNAL'>;
+}> {
+  const none = { input, prior: lockedPrior, classifications: new Map() };
+  const { effect } = request.definition;
+  if (verifying) return none;
+  if (
+    effect.kind !== 'createRecordEffect' &&
+    effect.kind !== 'updateRecordEffect' &&
+    effect.kind !== 'transitionStateEffect'
+  )
+    return none;
+  const definition = (storage as Partial<PinnedStorageTarget>)
+    .logicBlockDefinition;
+  // Every storage target a write runs against is the pinned one, which
+  // carries the blocks; one without them is refused, never skipped.
+  if (!definition)
+    throw failure(
+      'MODULE_STORAGE_TARGET_MALFORMED',
+      'the write has no pinned calculation definition',
+      entity.entityId,
+    );
+  const bound = logicBlocksUsedOn(definition, entity.entityId);
+  if (!bound.length) return none;
+  const create = effect.kind === 'createRecordEffect';
+  const stateFieldId =
+    effect.kind === 'transitionStateEffect'
+      ? (effect as { stateFieldId?: string }).stateFieldId
+      : undefined;
+  // A move without arguments changes only the state: it runs the blocks
+  // only when one reads that state.
+  if (
+    effect.kind === 'transitionStateEffect' &&
+    !Object.keys(input.patch).length &&
+    !bound.some(({ use }) =>
+      use.inputs.some(({ fieldId }) => fieldId === stateFieldId),
+    )
+  )
+    return none;
+  // The row is read once, locked, and reused by the rest of the
+  // preparation, so the block reads exactly the row the write replaces.
   const prior = create
     ? null
-    : await loadRawRecord(
+    : (lockedPrior ??
+      (await loadRawRecord(
         client,
         entity,
         input.recordId,
-        false,
+        true,
         [],
         true,
         input.editCompany,
-      );
-  // A missing row is refused by name when the change is prepared.
-  if (!create && !prior) return derived;
+      )));
+  // A missing row is refused by name further down the preparation.
+  if (!create && !prior) return none;
+  const operations = parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  ) as unknown as readonly LogicBlockCatalogOperation[];
+  const fieldOf = (fieldId: string) =>
+    definition.fields?.find((field) => field.fieldId === fieldId);
   let added: Record<string, string | boolean>;
   try {
     added = await applyLogicBlockUses({
       bound,
       create,
-      values: { ...(prior?.values ?? {}), ...input.patch },
+      values: {
+        ...(prior?.values ?? {}),
+        ...input.patch,
+        ...(stateFieldId
+          ? {
+              [stateFieldId]: (effect as { toStateId?: string }).toStateId,
+            }
+          : {}),
+      },
       submitted: input.patch,
+      prior: prior?.values ?? null,
       hasColumn: (fieldId) =>
         entity.columns.some((c) => c.canonicalFieldId === fieldId),
+      targetProblem: (set) =>
+        logicBlockTargetProblem(operations, entity.entityId, set),
       evaluate: (block, readable) =>
-        evaluateApprovedLogicBlock(block, readable),
+        evaluateApprovedLogicBlock(block, readable, {
+          tenant: request.context.tenantId,
+        }),
     });
   } catch (error) {
     if (error instanceof LogicBlockUseRefusal)
       throw failure(error.code, error.message, error.fieldId);
     throw error;
   }
-  if (!Object.keys(added).length) return derived;
+  if (!Object.keys(added).length) return { ...none, prior };
   return {
-    ...derived,
     input: Object.freeze({
       ...input,
       patch: Object.freeze({ ...input.patch, ...added }),
     }),
+    prior,
+    // The audit classifies a value a block set as the actions that write
+    // its field do, even when this action's own field list omits it.
+    classifications: new Map(
+      Object.keys(added).map((fieldId) => [
+        fieldId,
+        logicBlockSetClassification(operations, fieldOf(fieldId), fieldId),
+      ]),
+    ),
   };
 }
 
@@ -5387,6 +5449,19 @@ async function prepareMutationOnClient(
     quantityOverflow = derived.overflow;
     quantityZoneMismatch = derived.zoneMismatch;
   }
+  // SANDBOXED-LOGIC-2 (review S1): approved logic blocks, here and only
+  // here, so every writer runs them and every check below sees their values.
+  const logic = await applyLogicBlocksToWrite(
+    client,
+    request,
+    storage,
+    entity,
+    input,
+    verifying,
+    lockedPrior,
+  );
+  input = logic.input;
+  lockedPrior = logic.prior;
   const formula = request.view.projections.formulaRule;
   const bindings = validationBindingsFor(request, input);
   const guards =
@@ -5424,7 +5499,11 @@ async function prepareMutationOnClient(
       );
     refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
     return {
-      changes: createChanges(request.definition.inputContract, input),
+      changes: createChanges(
+        request.definition.inputContract,
+        input,
+        logic.classifications,
+      ),
       expectedRevision: null,
       input,
       projectedRevision: 1,
@@ -5607,7 +5686,12 @@ async function prepareMutationOnClient(
   refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
   const changes =
     kind === 'updateRecordEffect'
-      ? updateChanges(request.definition.inputContract, prior, input.patch)
+      ? updateChanges(
+          request.definition.inputContract,
+          prior,
+          input.patch,
+          logic.classifications,
+        )
       : // A transition's change document records the state move, not an
         // archive flip. The old and new states are both compiled, so the
         // document cannot disagree with what the UPDATE pinned.
@@ -5619,6 +5703,7 @@ async function prepareMutationOnClient(
                   request.definition.inputContract,
                   prior,
                   input.patch,
+                  logic.classifications,
                 )
               : []),
             Object.freeze({
@@ -15786,6 +15871,7 @@ function legalEntityReadScopeJoinConjunction(
 function createChanges(
   contract: RegisteredOperationInputContract | undefined,
   input: MutationInput,
+  logicFields: ReadonlyMap<string, 'PUBLIC' | 'INTERNAL'> = new Map(),
 ): readonly BusinessFieldChangeInput[] {
   const changes: BusinessFieldChangeInput[] = [
     Object.freeze({
@@ -15810,7 +15896,7 @@ function createChanges(
   )) {
     changes.push(
       Object.freeze({
-        classification: fieldClassification(contract, fieldId),
+        classification: fieldClassification(contract, fieldId, logicFields),
         fieldId: auditFieldId(fieldId),
         newState: valueState(value),
         oldState: Object.freeze({ state: 'ABSENT' }),
@@ -15836,6 +15922,7 @@ function updateChanges(
   contract: RegisteredOperationInputContract | undefined,
   prior: RawRecord,
   patch: Readonly<Record<string, ImmutableJsonValue>>,
+  logicFields: ReadonlyMap<string, 'PUBLIC' | 'INTERNAL'> = new Map(),
 ): readonly BusinessFieldChangeInput[] {
   if (Object.keys(patch).length === 0) {
     throw failure('MODULE_PATCH_EMPTY', 'update patch must not be empty');
@@ -15845,7 +15932,7 @@ function updateChanges(
       .sort(compareEntry)
       .map(([fieldId, value]) =>
         Object.freeze({
-          classification: fieldClassification(contract, fieldId),
+          classification: fieldClassification(contract, fieldId, logicFields),
           fieldId: auditFieldId(fieldId),
           newState: valueState(value),
           oldState: valueState(prior.values[fieldId] ?? null),
@@ -15857,6 +15944,8 @@ function updateChanges(
 function fieldClassification(
   contract: RegisteredOperationInputContract | undefined,
   fieldId: string,
+  /** SANDBOXED-LOGIC-2 (review S2): fields a logic block set on this write. */
+  logicFields: ReadonlyMap<string, 'PUBLIC' | 'INTERNAL'> = new Map(),
 ): 'INTERNAL' | 'PUBLIC' {
   const field =
     contract?.fields.find((candidate) => candidate.fieldId === fieldId) ??
@@ -15869,6 +15958,7 @@ function fieldClassification(
     contract?.quantityEntries?.some((b) => quantityOutputs(b).includes(fieldId))
   )
     return 'INTERNAL';
+  if (!field && logicFields.has(fieldId)) return logicFields.get(fieldId)!;
   if (!field) {
     throw failure(
       'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',

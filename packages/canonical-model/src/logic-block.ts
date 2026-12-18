@@ -50,6 +50,14 @@ const scalarPort = z.strictObject({
   key: portKey,
   label: portLabel,
   type: z.enum(LOGIC_BLOCK_SCALAR_TYPES),
+  /**
+   * SANDBOXED-LOGIC-2 (owner ruling 1): an optional input receives `null`
+   * when the field it reads is empty, instead of refusing the save. Only a
+   * top-level input may be optional, and the block must carry an example
+   * with that input `null`, so the reviewer sees what it gives for an empty
+   * field.
+   */
+  optional: z.literal(true).optional(),
 });
 const rowsPort = z.strictObject({
   key: portKey,
@@ -179,6 +187,34 @@ export const LogicBlockDefinitionSchema = z
       .optional(),
   })
   .superRefine((block, context) => {
+    for (const [side, declared] of [
+      ['inputs', block.inputs],
+      ['outputs', block.outputs],
+    ] as const)
+      declared.forEach((port, index) => {
+        const optionalColumn =
+          port.type === 'rows' && port.columns.some((column) => column.optional);
+        if (
+          (side === 'outputs' && port.type !== 'rows' && port.optional) ||
+          optionalColumn
+        )
+          context.addIssue({
+            code: 'custom',
+            path: [side, index],
+            message: 'Only an input read from a field can be optional',
+          });
+      });
+    for (const port of block.inputs)
+      if (
+        port.type !== 'rows' &&
+        port.optional &&
+        !block.examples.some((example) => example.input[port.key] === null)
+      )
+        context.addIssue({
+          code: 'custom',
+          path: ['examples'],
+          message: `${port.key} is optional, so an example must show what the calculation gives when it is empty (null)`,
+        });
     (block.uses ?? []).forEach((use, index) => {
       const problem = logicBlockUseProblem(block, use);
       if (problem)
@@ -288,6 +324,8 @@ export function logicBlockValuesProblem(
     if (!Object.hasOwn(value, port.key)) return `${port.key} is missing`;
     const entry = value[port.key];
     if (port.type !== 'rows') {
+      // SANDBOXED-LOGIC-2: an optional input is null when its field is empty.
+      if (port.optional && entry === null) continue;
       const problem = scalarProblem(port.type, entry);
       if (problem) return `${port.key} ${problem}`;
       continue;

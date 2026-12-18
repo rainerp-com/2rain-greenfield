@@ -21,13 +21,18 @@ import {
  * frozen values. The platform alone decides what a value is used for.
  */
 /**
- * Guest interrupt ticks a block may use (QuickJS calls the interrupt handler
- * once per fixed count of guest operations). The rental example uses none;
- * an endless loop spends the budget in about 25 ms of an idle host's time,
- * inside the 50 ms wall-clock deadline this replaced, and the count does not
- * change with host load.
+ * Guest interrupt ticks a block may use. QuickJS calls the interrupt handler
+ * about once per ten thousand guest operations, so 128 ticks is roughly 1.3
+ * million operations: far more than a pricing calculation over a record's
+ * fields uses (the rental example uses none). Measured on an idle 4-core
+ * lane host, an endless loop spends it in about 10 ms of guest time (1024
+ * ticks took about 170 ms, and a reviewer's host at load 7 took over 1 s,
+ * which the watchdog reached first). At 128 the budget, not the clock, stops
+ * a loop on a host ten times slower than idle; the 1 s watchdog stays the
+ * backstop for the one thing the count does not meter: a single long native
+ * call inside the budget (an `indexOf` over a large string, a big sort).
  */
-export const LOGIC_BLOCK_INSTRUCTION_BUDGET = 1024;
+export const LOGIC_BLOCK_INSTRUCTION_BUDGET = 128;
 export const LOGIC_BLOCK_MAXIMUM_OUTPUT_BYTES = 64 * 1024;
 const MAXIMUM_INPUT_BYTES = 128 * 1024;
 
@@ -132,6 +137,7 @@ export async function runLogicBlockIsolate(
 }
 
 export type LogicBlockRefusalCode =
+  | 'LOGIC_BLOCK_BUSY'
   | 'LOGIC_BLOCK_COMPILE_REFUSED'
   | 'LOGIC_BLOCK_INPUT_INVALID'
   | 'LOGIC_BLOCK_EXECUTION_FAILED'
@@ -229,26 +235,181 @@ export async function evaluateCompiledLogicBlock(
 }
 
 /**
+ * SANDBOXED-LOGIC-2 (review, exhaustion): evaluations on records are capped
+ * per tenant and per process. Each evaluation is two fresh workers (32 MB
+ * heap, 16 MB WASM memory each, one after the other) and runs inside the
+ * record's write, holding its connection and row lock, so the cap bounds both
+ * memory (at most `process` x 48 MB of isolates) and how many writes one
+ * tenant's calculations can hold open. A save waits at most `waitMs` for a
+ * slot, behind at most `waiting` others of its tenant; past either it is
+ * refused, never queued without bound. The bound is per serving process.
+ */
+export const LOGIC_BLOCK_EVALUATION_LIMITS = Object.freeze({
+  perTenant: 2,
+  process: 8,
+  waiting: 16,
+  waitMs: 5_000,
+});
+
+interface SlotWaiter {
+  readonly tenant: string;
+  readonly grant: () => void;
+}
+
+export class LogicBlockEvaluationSlots {
+  readonly #active = new Map<string, number>();
+  readonly #waiters: SlotWaiter[] = [];
+  #total = 0;
+
+  constructor(
+    readonly limits: typeof LOGIC_BLOCK_EVALUATION_LIMITS = LOGIC_BLOCK_EVALUATION_LIMITS,
+  ) {}
+
+  /** Evaluations of `tenant` running now (test seam and diagnostics). */
+  active(tenant: string): number {
+    return this.#active.get(tenant) ?? 0;
+  }
+
+  #free(tenant: string): boolean {
+    return (
+      this.#total < this.limits.process &&
+      this.active(tenant) < this.limits.perTenant
+    );
+  }
+
+  #take(tenant: string): () => void {
+    this.#total += 1;
+    this.#active.set(tenant, this.active(tenant) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.#total -= 1;
+      const left = this.active(tenant) - 1;
+      if (left) this.#active.set(tenant, left);
+      else this.#active.delete(tenant);
+      const next = this.#waiters.findIndex((w) => this.#free(w.tenant));
+      if (next >= 0) this.#waiters.splice(next, 1)[0]!.grant();
+    };
+  }
+
+  /** A release function, or null when no slot came free in time. */
+  acquire(tenant: string): Promise<(() => void) | null> {
+    // Another tenant's waiter blocked only by its own cap does not hold this
+    // one back; one of the same tenant goes first.
+    if (this.#free(tenant) && !this.#waiters.some((w) => w.tenant === tenant))
+      return Promise.resolve(this.#take(tenant));
+    if (
+      this.#waiters.filter((w) => w.tenant === tenant).length >=
+      this.limits.waiting
+    )
+      return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const waiter: SlotWaiter = {
+        tenant,
+        grant: () => {
+          clearTimeout(timer);
+          resolve(this.#take(tenant));
+        },
+      };
+      const timer = setTimeout(() => {
+        const at = this.#waiters.indexOf(waiter);
+        if (at >= 0) this.#waiters.splice(at, 1);
+        resolve(null);
+      }, this.limits.waitMs);
+      this.#waiters.push(waiter);
+    });
+  }
+}
+
+/** The serving process's one set of slots. */
+export const LOGIC_BLOCK_EVALUATION_SLOTS = new LogicBlockEvaluationSlots();
+
+/**
  * Evaluate an approved block in the serving process: only the executable the
  * platform compiled at drafting (and re-checked at approval) runs; a block
- * without one is refused, never compiled here.
+ * without one is refused, never compiled here. With `tenant`, the evaluation
+ * takes one of that tenant's slots first.
  */
-export function evaluateApprovedLogicBlock(
+export async function evaluateApprovedLogicBlock(
   block: Pick<LogicBlockDefinition, 'inputs' | 'outputs' | 'compiled'>,
   readable: Readonly<Record<string, unknown>>,
-  options: LogicBlockOptions = {},
+  options: LogicBlockOptions & {
+    readonly tenant?: string;
+    readonly slots?: LogicBlockEvaluationSlots;
+  } = {},
 ): Promise<LogicBlockEvaluation> {
   if (!block.compiled)
-    return Promise.resolve(
-      refusedLogicBlock(
-        'LOGIC_BLOCK_COMPILE_REFUSED',
-        'The calculation has no approved program.',
-      ),
+    return refusedLogicBlock(
+      'LOGIC_BLOCK_COMPILE_REFUSED',
+      'The calculation has no approved program.',
     );
-  return evaluateCompiledLogicBlock(
-    block,
-    block.compiled.executable,
-    readable,
-    options,
-  );
+  const release =
+    options.tenant === undefined
+      ? () => undefined
+      : await (options.slots ?? LOGIC_BLOCK_EVALUATION_SLOTS).acquire(
+          options.tenant,
+        );
+  if (!release)
+    return refusedLogicBlock(
+      'LOGIC_BLOCK_BUSY',
+      'Too many calculations are running for this workspace right now. Try again.',
+    );
+  try {
+    return await evaluateCompiledLogicBlock(
+      block,
+      block.compiled.executable,
+      readable,
+      options,
+    );
+  } finally {
+    release();
+  }
+}
+
+/**
+ * SANDBOXED-LOGIC-2 (owner ruling 3): release verification runs every logic
+ * block of a release against each of its own examples, through the stored
+ * program the serving process will run (never the compiler). The issues are
+ * empty when every example returns exactly its declared output; a release
+ * with any issue is not admitted, so a block that fails its own examples can
+ * never go live, however it got there.
+ */
+export async function releaseLogicBlockIssues(
+  definition: object,
+  options: LogicBlockOptions = {},
+): Promise<string[]> {
+  const blocks =
+    ('logicBlocks' in definition
+      ? (definition.logicBlocks as readonly LogicBlockDefinition[] | undefined)
+      : undefined) ?? [];
+  const issues: string[] = [];
+  for (const block of blocks)
+    for (const example of block.examples) {
+      const evaluation = await evaluateApprovedLogicBlock(
+        block,
+        example.input,
+        options,
+      );
+      if (evaluation.status !== 'evaluated')
+        issues.push(
+          `“${block.label}”, example “${example.label}”: ${evaluation.message}`,
+        );
+      else if (canonicalize(evaluation.values) !== canonicalize(example.output))
+        issues.push(
+          `“${block.label}”, example “${example.label}”: gave ${canonicalize(evaluation.values)}, expected ${canonicalize(example.output)}.`,
+        );
+    }
+  return issues;
+}
+
+/** A release whose logic blocks do not pass their own examples. */
+export class LogicBlockReleaseRefusal extends Error {
+  readonly code = 'RELEASE_LOGIC_BLOCK_EXAMPLE_FAILED';
+  constructor(readonly issues: readonly string[]) {
+    super(
+      `A calculation in this release did not pass its own examples: ${issues.join(' ')}`,
+    );
+    this.name = 'LogicBlockReleaseRefusal';
+  }
 }

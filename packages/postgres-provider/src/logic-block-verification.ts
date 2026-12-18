@@ -2,9 +2,14 @@ import { z } from 'zod';
 
 import {
   canonicalize,
+  logicBlockTargetProblems,
+  logicBlockUseFieldProblem,
   logicBlockValuesProblem,
+  type LogicBlockCatalogOperation,
   type LogicBlockDefinition,
+  type LogicBlockUseField,
 } from '@north-star/canonical-model';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   runSandboxRequest,
   type SandboxRunnerOptions,
@@ -145,6 +150,43 @@ export async function changedLogicBlockIssues(
       issues.push(
         `“${block.label}”: its stored program is not what its code compiles to.`,
       );
+  }
+  return issues;
+}
+
+/**
+ * SANDBOXED-LOGIC-2 (review S2, S5; owner ruling 2): every use of every
+ * block in a compiled candidate, checked against the candidate itself: each
+ * port meets its field and no block targets a field the platform computes,
+ * numbers, moves or writes. Drafting and approval refuse a candidate with
+ * any issue; the write hook runs the same target check on the pinned release.
+ */
+export function logicBlockUseIssues(
+  normalized: object,
+  operationCatalogPayload: unknown,
+): string[] {
+  const definition = normalized as {
+    readonly logicBlocks?: readonly LogicBlockDefinition[];
+    readonly fields?: readonly LogicBlockUseField[];
+  };
+  const blocks = (definition.logicBlocks ?? []).filter(
+    (block) => block.uses?.length,
+  );
+  if (!blocks.length) return [];
+  const operations = parsePinnedOperationCatalog(
+    operationCatalogPayload,
+  ) as unknown as readonly LogicBlockCatalogOperation[];
+  const fieldOf = (fieldId: string) =>
+    definition.fields?.find(
+      (field) => field.fieldId === fieldId && field.lifecycle !== 'retired',
+    );
+  const issues: string[] = [];
+  for (const block of blocks) {
+    for (const use of block.uses ?? []) {
+      const problem = logicBlockUseFieldProblem(block, use, fieldOf);
+      if (problem) issues.push(`“${block.label}”: ${problem}.`);
+    }
+    issues.push(...logicBlockTargetProblems(operations, block, fieldOf));
   }
   return issues;
 }

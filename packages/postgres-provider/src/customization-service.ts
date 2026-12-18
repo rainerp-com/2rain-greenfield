@@ -179,6 +179,7 @@ import type { LogicBlockDefinition } from '@north-star/canonical-model';
 import { LogicBlockDefinitionSchema } from '@north-star/canonical-model';
 import {
   changedLogicBlockIssues,
+  logicBlockUseIssues,
   verifyLogicBlockInSandbox,
   withCompiledLogicBlock,
 } from './logic-block-verification.js';
@@ -238,7 +239,8 @@ export type CustomizationRefusalCode =
   // BOM-3a fix round: lines stored before the structure was declared loop.
   | 'CUSTOMIZE_STRUCTURE_CYCLE_STORED'
   // SANDBOXED-LOGIC-1: a calculation's example failed again at approval.
-  | 'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED';
+  | 'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED'
+  | 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED';
 
 /**
  * BOM-3a fix round (finding 4): a structure declared, or changed, over lines
@@ -2519,6 +2521,22 @@ export class PostgresCustomizationService {
     const normalized = parseNormalizedApplicationPackageJson(
       candidate.normalizedDefinitionBytes,
     );
+    // SANDBOXED-LOGIC-2 (review S2, S5; owner ruling 2): a calculation use
+    // that cannot meet its fields, or targets a field the platform writes,
+    // is refused while it is drafted, with the field's label.
+    const useIssues = logicBlockUseIssues(
+      normalized,
+      projectionBinding(
+        candidate.compiled,
+        PROJECTION_FAMILY_IDS.operationCatalog,
+      ).payload,
+    );
+    if (useIssues.length)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+        message: useIssues.join(' '),
+      };
     const patch = pinCompiledPostings(provisional, normalized);
     if (!patch)
       return {
@@ -3178,6 +3196,22 @@ export class PostgresCustomizationService {
         throw new CustomizationServiceRefusal(
           'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',
           `A calculation did not pass its examples: ${logicIssues.join(' ')}`,
+        );
+      // SANDBOXED-LOGIC-2 (owner ruling 2): approval re-checks every use
+      // against the candidate it would make live.
+      const useIssues = logicBlockUseIssues(
+        parseNormalizedApplicationPackageJson(
+          candidate.normalizedDefinitionBytes,
+        ),
+        projectionBinding(
+          candidate.compiled,
+          PROJECTION_FAMILY_IDS.operationCatalog,
+        ).payload,
+      );
+      if (useIssues.length)
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+          useIssues.join(' '),
         );
       let binding = releaseDiffBinding(parent, candidate);
       if ('kind' in record && record.kind === 'saveWorkflow') {
@@ -4726,6 +4760,9 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_LINE_FILL_INVALID',
   // BOM-3a: a structure naming a link or field the record type lacks.
   'CUSTOMIZE_STRUCTURE_INVALID',
+  // SANDBOXED-LOGIC-2: a calculation use whose port does not meet its field,
+  // or that targets a field the platform writes.
+  'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
 ] satisfies readonly PatchRefusalCode[]);
 
 export function classifyDraftOutcome(

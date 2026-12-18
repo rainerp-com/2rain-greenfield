@@ -17,6 +17,9 @@ import type { LogicBlockEvaluation } from './logic-block-runtime.js';
  */
 export interface LogicBlockFieldShape {
   readonly fieldId: string;
+  readonly label?: string;
+  readonly presence?: string;
+  readonly classification?: string;
   readonly entity: { readonly targetId: string };
   readonly lifecycle?: string;
   readonly fieldType: {
@@ -91,8 +94,12 @@ function readPort(
   places: number,
 ): { value: unknown } | string {
   const kind = field.fieldType.kind;
+  // SANDBOXED-LOGIC-2 (owner ruling 1): an empty field gives an optional
+  // input null; a required input still refuses the save while it is empty.
   if (value === null || value === undefined || value === '')
-    return 'needs a value';
+    return port.type !== 'rows' && port.optional
+      ? { value: null }
+      : 'needs a value';
   switch (port.type) {
     case 'integer': {
       if (typeof value !== 'string') return 'is not a number';
@@ -209,6 +216,26 @@ export function logicBlockStoredValue(
   }
 }
 
+/**
+ * SANDBOXED-LOGIC-2 (review S3): whether `next` is what the field already
+ * stores. A stored decimal carries its column's trailing zeros (400.00), so
+ * decimals compare as their canonical text.
+ */
+function storesSame(
+  field: LogicBlockFieldShape,
+  stored: unknown,
+  next: string | boolean,
+): boolean {
+  if (typeof next === 'boolean' || typeof stored !== 'string')
+    return stored === next;
+  if (!DECIMAL_KINDS.has(field.fieldType.kind)) return stored === next;
+  const match = STORED_DECIMAL.exec(stored);
+  if (!match) return false;
+  const fraction = (match[3] ?? '').replace(/0+$/u, '');
+  const text = `${match[1]!}${match[2]!}${fraction ? `.${fraction}` : ''}`;
+  return (text === '-0' ? '0' : text) === next;
+}
+
 function empty(value: unknown): boolean {
   return value === undefined || value === null || value === '';
 }
@@ -225,7 +252,16 @@ export async function applyLogicBlockUses(input: {
   readonly create: boolean;
   readonly values: Readonly<Record<string, unknown>>;
   readonly submitted: Readonly<Record<string, unknown>>;
+  /** The stored row an edit, move or re-derivation starts from; null on create. */
+  readonly prior: Readonly<Record<string, unknown>> | null;
   readonly hasColumn: (fieldId: string) => boolean;
+  /**
+   * Owner ruling 2: why the platform will not let a block fill this field
+   * (it computes, numbers, moves or writes it itself); null when it may.
+   */
+  readonly targetProblem: (
+    set: LogicBlockUse['sets'][number],
+  ) => string | null;
   readonly evaluate: (
     block: LogicBlockDefinition,
     readable: Readonly<Record<string, unknown>>,
@@ -285,6 +321,13 @@ export async function applyLogicBlockUses(input: {
     for (const set of sets) {
       const port = block.outputs.find(({ key }) => key === set.port)!;
       const target = field(set.fieldId);
+      const owned = input.targetProblem(set);
+      if (owned)
+        throw new LogicBlockUseRefusal(
+          'MODULE_LOGIC_BLOCK_REFUSED',
+          `The calculation “${block.label}” cannot set ${target.label ? `“${target.label}”` : set.fieldId}: it ${owned}.`,
+          set.fieldId,
+        );
       const stored = logicBlockStoredValue(
         set,
         port,
@@ -297,8 +340,16 @@ export async function applyLogicBlockUses(input: {
           `The calculation “${block.label}” gave ${port.label} a value that ${stored}.`,
           set.fieldId,
         );
-      added[set.fieldId] = stored.value;
       values[set.fieldId] = stored.value;
+      // Review S3: a value the field already stores is not part of the
+      // change (no audit row, and no edit of a field a state locks).
+      if (
+        input.prior &&
+        !Object.hasOwn(input.submitted, set.fieldId) &&
+        storesSame(target, input.prior[set.fieldId], stored.value)
+      )
+        continue;
+      added[set.fieldId] = stored.value;
     }
   }
   return added;

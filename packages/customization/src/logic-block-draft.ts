@@ -10,7 +10,7 @@ import { canonicalize } from '../../canonical-model/src/canonicalize.js';
  * SANDBOXED-LOGIC-1: the Customize form for a calculation, as plain text the
  * owner can read and edit, converted to and from the one `saveLogicBlock`
  * member the AI drafter also emits. Ports are one per line,
- * `key | type | Label`, with a list's columns indented under it; examples are
+ * `key | type | Label` (`type?` for an optional input, null when empty), with a list's columns indented under it; examples are
  * one per line, `Label | {inputs} | {expected outputs}`.
  */
 export interface LogicBlockForm {
@@ -32,7 +32,7 @@ export interface LogicBlockForm {
 
 function portLines(ports: readonly LogicBlockPort[], indent = ''): string[] {
   return ports.flatMap((port) => [
-    `${indent}${port.key} | ${port.type} | ${port.label}`,
+    `${indent}${port.key} | ${port.type}${port.type !== 'rows' && port.optional ? '?' : ''} | ${port.label}`,
     ...(port.type === 'rows' ? portLines(port.columns, '  ') : []),
   ]);
 }
@@ -60,7 +60,11 @@ function parsePorts(text: string, side: string): LogicBlockPort[] {
   for (const [index, raw] of text.split(/\r?\n/u).entries()) {
     if (!raw.trim()) continue;
     const parts = raw.split('|').map((part) => part.trim());
-    const [key, type, label] = parts;
+    const [key, written, label] = parts;
+    // SANDBOXED-LOGIC-2 (owner ruling 1): `integer?` is an optional input,
+    // null when its field is empty.
+    const optional = written?.endsWith('?') ?? false;
+    const type = optional ? written!.slice(0, -1) : written;
     if (parts.length !== 3 || !key || !type || !label)
       throw new Error(
         `${side} line ${String(index + 1)}: write key | type | Label.`,
@@ -76,11 +80,17 @@ function parsePorts(text: string, side: string): LogicBlockPort[] {
         key,
         label,
         type: type as never,
+        ...(optional ? { optional: true as const } : {}),
       });
     } else if (type === 'rows') {
       ports.push({ key, label, type: 'rows', columns: [] });
     } else if ((LOGIC_BLOCK_SCALAR_TYPES as readonly string[]).includes(type)) {
-      ports.push({ key, label, type: type as never });
+      ports.push({
+        key,
+        label,
+        type: type as never,
+        ...(optional ? { optional: true as const } : {}),
+      });
     } else {
       throw new Error(
         `${side} line ${String(index + 1)}: the type is one of ${LOGIC_BLOCK_SCALAR_TYPES.join(', ')} or rows.`,

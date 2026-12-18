@@ -97,6 +97,10 @@ import type {
   SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  LogicBlockReleaseRefusal,
+  releaseLogicBlockIssues,
+} from './logic-block-runtime.js';
 import type {
   QueryPolicyNarrowingGateway,
   SemanticQueryGateway,
@@ -2038,6 +2042,14 @@ export async function ensureReleaseAdmitted(
 ): Promise<void> {
   const repository = new PostgresImmutableReleaseRepository(pool);
   if (await repository.getTenantRelease(context, identity.releaseId)) return;
+  // SANDBOXED-LOGIC-2 (owner ruling 3): every logic block passes its own
+  // examples through its stored program, or the release is not admitted.
+  const logicIssues = await releaseLogicBlockIssues(
+    JSON.parse(
+      Buffer.from(release.normalizedDefinitionBytes).toString('utf8'),
+    ) as object,
+  );
+  if (logicIssues.length) throw new LogicBlockReleaseRefusal(logicIssues);
   await new PostgresReleaseVerificationService(
     pool,
     providerErrorMappings,

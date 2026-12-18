@@ -20,7 +20,11 @@ const TYPE_WORDS = Object.freeze({
 function port(entry: LogicBlockPort): string {
   const columns =
     entry.type === 'rows' ? ` of ${entry.columns.map(port).join(', ')}` : '';
-  return `${visible(entry.label)} (${entry.key}, ${TYPE_WORDS[entry.type]}${columns})`;
+  // SANDBOXED-LOGIC-2 (owner ruling 1): an optional input is null when its
+  // field is empty; its null example below shows what the block gives then.
+  const optional =
+    entry.type !== 'rows' && entry.optional ? ', optional: empty is null' : '';
+  return `${visible(entry.label)} (${entry.key}, ${TYPE_WORDS[entry.type]}${columns}${optional})`;
 }
 
 /**
@@ -42,21 +46,35 @@ function values(record: Readonly<Record<string, unknown>>): string {
     .join(', ');
 }
 
-export function logicBlockSummary(block: LogicBlockDefinition): string[] {
+/**
+ * SANDBOXED-LOGIC-2 (review S2): the reviewer reads a field or record type by
+ * its label, with its ID after it, never by the raw ID alone.
+ */
+export type LogicBlockLabels = (id: string) => string | undefined;
+
+function named(id: string, labels: LogicBlockLabels): string {
+  const label = labels(id);
+  return label ? `${visible(label)} (${id})` : id;
+}
+
+export function logicBlockSummary(
+  block: LogicBlockDefinition,
+  labels: LogicBlockLabels = () => undefined,
+): string[] {
   return [
     'Described by its author as:',
     ...block.description.split('\n').map((line) => `  > ${visible(line)}`),
     `Reads only: ${block.inputs.map(port).join('; ')}.`,
     `Returns: ${block.outputs.map(port).join('; ')}.`,
     ...(block.uses ?? []).flatMap((use) => [
-      `Used when a ${use.entityId} record is saved:`,
+      `Used whenever a ${named(use.entityId, labels)} record is written (created, edited, moved with values, or given lines):`,
       ...use.inputs.map(
         (input) =>
-          `  reads ${input.port} from ${input.fieldId}${input.decimals ? ` (${String(input.decimals)} decimal places)` : ''};`,
+          `  reads ${input.port} from ${named(input.fieldId, labels)}${input.decimals ? ` (${String(input.decimals)} decimal places)` : ''};`,
       ),
       ...use.sets.map(
         (set) =>
-          `  sets ${set.fieldId} from ${set.port} ${set.when === 'always' ? 'on every save' : 'when it is left empty on create'}${set.decimals ? ` (${String(set.decimals)} decimal places)` : ''}${set.minimum !== undefined ? `, at least ${String(set.minimum)}` : ''}${set.maximum !== undefined ? `, at most ${String(set.maximum)}` : ''};`,
+          `  sets ${named(set.fieldId, labels)} from ${set.port} ${set.when === 'always' ? 'on every save' : 'when it is left empty on create'}${set.decimals ? ` (${String(set.decimals)} decimal places)` : ''}${set.minimum !== undefined ? `, at least ${String(set.minimum)}` : ''}${set.maximum !== undefined ? `, at most ${String(set.maximum)}` : ''};`,
       ),
       ...use.guards.map(
         (guard) =>
@@ -77,6 +95,7 @@ export function logicBlockSummary(block: LogicBlockDefinition): string[] {
 export function logicBlockReviewLines(
   from: readonly LogicBlockDefinition[] | undefined,
   to: readonly LogicBlockDefinition[] | undefined,
+  labels: LogicBlockLabels = () => undefined,
 ): string[] {
   const lines: string[] = [];
   for (const block of to ?? []) {
@@ -86,7 +105,7 @@ export function logicBlockReviewLines(
     if (previous && canonicalize(previous) === canonicalize(block)) continue;
     lines.push(
       `${previous ? 'Updates' : 'Adds'} calculation “${visible(block.label)}” (${block.logicBlockId}).`,
-      ...logicBlockSummary(block),
+      ...logicBlockSummary(block, labels),
     );
   }
   for (const block of from ?? [])
