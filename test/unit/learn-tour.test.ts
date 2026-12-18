@@ -398,5 +398,8 @@ test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those 
       name,
     );
   }
-  assert.deepEqual([unreached.length, guide.document.tasks.length], [55, 177]);
+  // OWNER-SEAT-1 (owner ruling 1): the Admin role's "all" no longer includes
+  // the explicit-only "Set up stock accounting" task, so its guide has one
+  // composition-run task fewer (55, 177 before the ruling).
+  assert.deepEqual([unreached.length, guide.document.tasks.length], [54, 176]);
 });

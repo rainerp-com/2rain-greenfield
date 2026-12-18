@@ -256,12 +256,7 @@ function chartSetupAction(id: (kind: string, name: string) => string) {
  */
 function stockSetupAction(id: (kind: string, name: string) => string) {
   const inputs = [
-    [
-      'operation',
-      'operationId',
-      'Stock action to enable',
-      true,
-    ],
+    ['operation', 'operationId', 'Stock action to enable', true],
     ['inventory', 'inventoryAccount', 'Inventory account code', true],
     [
       'clearing',

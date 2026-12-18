@@ -2614,6 +2614,13 @@ interface TaskSession {
   identity: string;
   inputs: Record<string, string>;
   /**
+   * What the confirmed steps send: the reviewed inputs, which may bind what
+   * a review step resolved (an account token) in place of what was typed.
+   * `inputs` keeps the typed values, so "Edit inputs" after a refused
+   * confirmation shows what the person entered.
+   */
+  boundInputs?: Record<string, string>;
+  /**
    * A multi-row Task's rows, frozen with the context when the Task started,
    * in the dataset's order, and what was entered on each (per-row inputs).
    */
@@ -3818,7 +3825,7 @@ export async function submitCompositionAction(
     (approvalOperation && submission.taskStage === 'requestApproval') ||
     (submission.taskStage === 'retry' && current.confirmed)
   ) {
-    current.inputs = current.prepared!.inputs;
+    current.boundInputs = { ...current.prepared!.inputs };
     if (!current.plan) {
       // Fixed once, at the first confirmation: each per-row step runs once for
       // every included row, in order, and every run keeps its own request key,
@@ -3863,10 +3870,11 @@ export async function submitCompositionAction(
           const context = row
             ? withRow(current.data, taskRowsDeclared!.datasetId, row.record)
             : current.data;
+          const bound = current.boundInputs ?? current.inputs;
           const values =
             run.row === null
-              ? current.inputs
-              : { ...current.inputs, ...current.rowInputs[run.row] };
+              ? bound
+              : { ...bound, ...current.rowInputs[run.row] };
           const object: Record<string, ImmutableJsonValue> = {};
           for (const binding of step.bindings) {
             let target = object;

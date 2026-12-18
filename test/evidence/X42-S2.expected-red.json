@@ -74,7 +74,7 @@
       "name": "x42-s2-field-approval",
       "claim": "The field role receives only the declared application permissions.",
       "file": "db/migrations/0184_staff_owner_seat.sql",
-      "original": "AND (selection='\"all\"'::jsonb OR selection ? (permission->>'permissionId'))",
+      "original": "AND (selection ? (permission->>'permissionId') OR (selection='\"all\"'::jsonb\n         AND permission->>'permissionId' NOT IN (SELECT permission FROM explicit)))",
       "replacement": "AND true",
       "test": {
         "files": ["test/postgres/staff-company-memberships.test.ts"]
