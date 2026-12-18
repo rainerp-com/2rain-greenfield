@@ -329,7 +329,7 @@ test(
               const back = w.succeeded(putBack);
               assert.equal(
                 putBack.capabilityResult?.holdNotice,
-                `When ${slip.name} is put back, the parts that come back are held for this record again.`,
+                `When ${slip.name} is put back, the parts that come back are held for this record again while it still needs them.`,
               );
               assert.deepEqual(await holds(job.recordId), []);
               w.succeeded(

@@ -747,7 +747,7 @@ async function draftPutBack(
     company,
     hostId,
   ))
-    ? `When ${slipName} is put back, the ${binding.noun} that come back are held for this record again.`
+    ? `When ${slipName} is put back, the ${binding.noun} that come back are held for this record again while it still needs them.`
     : undefined;
   return {
     slipId,

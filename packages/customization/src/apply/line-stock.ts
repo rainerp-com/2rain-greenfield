@@ -20,6 +20,8 @@ import {
   lineStockHoldingStates,
   lineStockLeaveMoves,
   lineStockReholdMoves,
+  lineStockGateMoves,
+  lineStockWaitingStates,
 } from '../../../canonical-model/src/line-stock.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
@@ -352,7 +354,7 @@ function approvalGateProblem(
     operations,
     machine,
     inStates,
-    patch.hold?.on ?? [],
+    gateMoves(authored, machine, patch),
   );
   const named = patch.beforeApproval;
   if (!gate.approval)
@@ -1052,14 +1054,36 @@ function holdBinding(
     hold.on,
     releaseMoves,
   );
+  const waitingStates = lineStockWaitingStates(machine, operations, hold.on);
   return {
     hold: {
       placeMoves: [...hold.on],
       releaseMoves,
       ...(reholdMoves.length && { reholdMoves }),
       holdingStates: lineStockHoldingStates(machine, operations, hold.on),
+      ...(waitingStates.length && { waitingStates }),
     },
   };
+}
+
+/**
+ * APPROVAL-COMPOSES-1 (review round 3, ruling 1): the moves the approval
+ * gate checks -- the hold moves and every derived move that holds again,
+ * with the same release moves `holdBinding` derives.
+ */
+function gateMoves(
+  work: Readonly<Json>,
+  machine: Json | undefined,
+  patch: DeclareLineStock,
+): string[] {
+  if (!patch.hold) return [];
+  const operations = list(work, 'operations');
+  return lineStockGateMoves(machine, operations, patch.hold.on, [
+    ...new Set([
+      ...(patch.hold.releaseOn ?? []),
+      ...lineStockEndingMoves(machine, operations),
+    ]),
+  ]);
 }
 
 /** APPROVAL-COMPOSES-1: the take states and every move out of them. */
@@ -1096,7 +1120,7 @@ function beforeApprovalBinding(work: Json, patch: DeclareLineStock) {
     list(work, 'operations'),
     machine,
     patch.take.when === 'button' ? patch.take.inStates : undefined,
-    patch.hold?.on ?? [],
+    gateMoves(work, machine, patch),
   );
   return gate.approval
     ? {

@@ -383,7 +383,8 @@ export function draftLineStock(
     );
   if (
     early !== undefined &&
-    !(early.hold ?? []).every((m) => (choice.hold?.on ?? []).includes(m))
+    (choice.hold === undefined ||
+      !(early.hold ?? []).every((m) => target.moves.some((c) => c.id === m)))
   )
     throw new Error(
       'Allow a hold before the approval only on moves that hold stock.',
@@ -401,6 +402,12 @@ export function lineStockTakeInSentence(
   target: LineStockTarget,
   takeIn: readonly string[],
   holdOn: readonly string[] = [],
+  /**
+   * The moves the owner let hold before the approval (`beforeApproval.hold`;
+   * apply accepts exactly the ones that do, a Resubmit that holds again
+   * included).
+   */
+  holdBefore: readonly string[] = [],
 ): string {
   const chosen = target.states.filter((st) => takeIn.includes(st.id));
   const steps = chosen.length === 1 ? 'that step' : 'those steps';
@@ -408,7 +415,7 @@ export function lineStockTakeInSentence(
   if (!target.approval) return base;
   const earlyTake = chosen.filter((st) => !st.approved);
   const earlyHold = target.moves.filter(
-    (m) => holdOn.includes(m.id) && !m.approved,
+    (m) => (holdOn.includes(m.id) || holdBefore.includes(m.id)) && !m.approved,
   );
   const covers =
     ' The approval covers the record as it was when approved: its lines can still change after it, and Take takes the lines as they are then.';
@@ -438,5 +445,5 @@ export function lineStockHoldSentence(
       ...target.moves.filter((m) => m.ends).map((m) => m.id),
     ]),
   ].map(label);
-  return `Stock for the open lines is held at ${hold.on.map(label).join(', ')}, and nobody else can use it. It is released on ${[...release, 'a move back to the start'].join(', ')}, and a confirmed slip takes what it holds; until then the stock stays held. A move out of a released step back into a holding one (a Reopen) holds again, and is refused in plain words when the stock is now short. What is put back while the record still holds is held for it again.${target.approval ? ' A declined approval releases a hold placed before it.' : ''}`;
+  return `Stock for the open lines is held at ${hold.on.map(label).join(', ')}, and nobody else can use it. It is released on ${[...release, 'a move back to the start'].join(', ')}, and a confirmed slip takes what it holds; until then the stock stays held. Every step the record can only go back from releases, a pause too. A move out of a released step back into a holding one (a Reopen, a Resume) holds again, and is refused in plain words when the stock is now short. What is put back while the record still holds is held for it again while it still needs it.${target.approval ? ' A declined approval releases a hold placed before it; when the record is approved later, the approved move holds again and is refused in plain words when the stock is short.' : ''}`;
 }

@@ -1208,11 +1208,14 @@ async function applyPutBackHold(
 }
 
 /**
- * APPROVAL-COMPOSES-1 (ruling c): a declined approval releases the hold
- * the record placed before it (a Submit-time hold), in the decision's own
- * transaction, unless the record is at a step where Take can still use it.
- * The caller holds the record's row lock. Returns how many were released.
- * The release writes no transition row (see below).
+ * APPROVAL-COMPOSES-1 (ruling c; ruling 3 of review round 3): a declined
+ * approval releases the hold of a record that waits for an approval (it is
+ * at one of `hold.waitingStates`, so the hold was placed before the
+ * approval), in the decision's own transaction, unless the record is at a
+ * step where Take can still use it. A record past its approval keeps its
+ * hold when a later approval is declined. The caller holds the record's
+ * row lock. Returns how many were released. The release writes no
+ * transition row (see below).
  */
 export async function releaseLineStockHoldsOnDecline(
   client: PoolClient,
@@ -1228,16 +1231,19 @@ export async function releaseLineStockHoldsOnDecline(
   for (const { binding } of holdingBindings(catalog)) {
     if (binding.host.entity !== entityId) continue;
     const host = storage.entity(binding.host.entity);
-    const takeIn = binding.host.takeIn;
+    const field = stateFieldOf(catalog, binding);
+    if (field === undefined) continue;
     const state = await client.query<{ state: string | null }>(
-      `SELECT ${takeIn ? `${storage.column(host, takeIn.field)}::text` : 'NULL::text'} AS state
+      `SELECT ${storage.column(host, field)}::text AS state
          FROM ${storage.table(host)}
         WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid
         FOR UPDATE`,
       [hostId, company],
     );
     if (state.rowCount !== 1) continue;
-    if (takeIn?.states.includes(String(state.rows[0]!.state))) continue;
+    const at = String(state.rows[0]!.state);
+    if (!(binding.host.hold.waitingStates ?? []).includes(at)) continue;
+    if (binding.host.takeIn?.states.includes(at)) continue;
     released += await releaseLineStockHoldsOf(
       client,
       target,

@@ -96,6 +96,13 @@ export const LineStockBinding = z.strictObject({
          */
         reholdMoves: z.array(id).max(64).optional(),
         holdingStates: z.array(id).max(64).optional(),
+        /**
+         * APPROVAL-COMPOSES-1 (ruling 3), derived and re-derived the same
+         * way: the holding states a record can be in before its approval
+         * (`lineStockWaitingStates`). A declined approval releases only the
+         * hold of a record at one of them. Absent reads as none.
+         */
+        waitingStates: z.array(id).max(64).optional(),
       })
       .optional(),
     /**
@@ -160,6 +167,8 @@ interface LifecycleMove {
   readonly id: string;
   readonly from: string | undefined;
   readonly to: string | undefined;
+  /** The move needs a staff approval. */
+  readonly approval: boolean;
 }
 
 /** Every active move of `machine`'s record, with its two states. */
@@ -181,6 +190,7 @@ function lifecycleMoves(
             id: String(o.operationId),
             from: target(t.fromState),
             to: target(t.toState),
+            approval: t.approval !== undefined,
           },
         ]
       : [];
@@ -190,14 +200,19 @@ function lifecycleMoves(
 /**
  * CUSTOM-RESERVATION-SOURCE-1 / APPROVAL-COMPOSES-1 (orchestrator rulings,
  * 2026-12-18): the states in which a hold can do nothing but be released --
- * a cancellation, a rejection, a close. A state other than the starting one
- * is such a state when no active move out of it leads on: a move leads on
- * when it reaches a state farther from the start (counted in moves, every
- * transition counting) or a state from which the record can never come
- * back to this one. So nothing leaves a release state except moves that go
- * back (a Reopen, a Resubmit): a Cancelled state is one whether or not it
- * has a Reopen, and a move between two steps that both lead on (Requested
- * -> Under review) is not a move into one.
+ * a cancellation, a rejection, a close, a pause. A state other than the
+ * starting one is such a state when no active move out of it leads on. A
+ * move leads on when the record can never come back from its target to
+ * this state, or when every way from the start to its target passes
+ * through this state (the move goes deeper into a branch only this state
+ * opens). The rule depends on each move and its target, never on where
+ * else a Cancel can be pressed from: a Cancelled state whose Reopen lands
+ * on a step the record also reaches without it is one, whatever step the
+ * Reopen lands on; a move between two steps that both lead on (Requested
+ * -> Under review) is not a move into one. Every transition counts for the
+ * ways in and the ways back (over-counting them only adds release states,
+ * so a hold is never kept by a move nobody can run); the moves out are the
+ * active ones.
  */
 export function lineStockReleaseStates(
   machine: unknown,
@@ -224,17 +239,22 @@ export function lineStockReleaseStates(
     }
     return seen;
   };
-  const depth = new Map<string, number>([[initial, 0]]);
-  const queue = [initial];
-  while (queue.length) {
-    const from = queue.shift()!;
-    for (const t of transitions) {
-      if (t.from !== from || depth.has(t.to)) continue;
-      depth.set(t.to, depth.get(from)! + 1);
-      queue.push(t.to);
+  // `st` dominates `to` when `to` cannot be reached from the start once
+  // `st` is taken away.
+  const dominates = (st: string, to: string) => {
+    if (to === st) return false;
+    const seen = new Set<string>([initial]);
+    const queue = [initial];
+    while (queue.length) {
+      const from = queue.shift()!;
+      for (const t of transitions)
+        if (t.from === from && t.to !== st && !seen.has(t.to)) {
+          seen.add(t.to);
+          queue.push(t.to);
+        }
     }
-  }
-  const far = (st: string) => depth.get(st) ?? Infinity;
+    return !seen.has(to);
+  };
   const moves = lifecycleMoves(machine, operations);
   return rows(machine, 'states')
     .map((st) => String(st.stateId))
@@ -245,7 +265,7 @@ export function lineStockReleaseStates(
           (m) =>
             m.from === st &&
             m.to !== undefined &&
-            (far(m.to) > far(st) || !reachable(m.to).has(st)),
+            (dominates(st, m.to) || !reachable(m.to).has(st)),
         ),
     )
     .sort();
@@ -301,10 +321,16 @@ export function lineStockHoldingStates(
 }
 
 /**
- * Ruling (a): a move out of a release state back into a holding state (a
- * Reopen that does not go back to the start) holds the open lines again,
- * as a hold move does, and refuses in plain words when the stock is now
- * short. A move the owner named as a release is never one.
+ * The moves that hold the open lines again, as a hold move does, and refuse
+ * in plain words when the stock is now short:
+ * - ruling (a): a move out of a release state back into a holding state (a
+ *   Reopen that does not go back to the start, a Resubmit);
+ * - ruling (3): a move that needs an approval, from a holding state into a
+ *   holding state, so a record whose hold a declined approval released is
+ *   held again when it is approved later (a record still holding tops up
+ *   nothing).
+ * A move the owner named as a release is never one. Each runs through the
+ * approval gate exactly as a hold move does (`lineStockGateMoves`).
  */
 export function lineStockReholdMoves(
   machine: unknown,
@@ -322,7 +348,7 @@ export function lineStockReholdMoves(
         .filter(
           (m) =>
             m.from !== undefined &&
-            release.has(m.from) &&
+            (release.has(m.from) || (m.approval && holding.has(m.from))) &&
             m.to !== undefined &&
             holding.has(m.to) &&
             !placeMoves.includes(m.id) &&
@@ -331,6 +357,49 @@ export function lineStockReholdMoves(
         .map((m) => m.id),
     ),
   ].sort();
+}
+
+/**
+ * APPROVAL-COMPOSES-1 (review round 3, ruling 1): every move that places a
+ * hold -- the owner's hold moves and the derived moves that hold again --
+ * for the approval gate. Nothing is held for a record before its approval
+ * unless the owner named the move.
+ */
+export function lineStockGateMoves(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+  placeMoves: readonly string[],
+  releaseMoves: readonly string[],
+): string[] {
+  return [
+    ...new Set([
+      ...placeMoves,
+      ...lineStockReholdMoves(machine, operations, placeMoves, releaseMoves),
+    ]),
+  ];
+}
+
+/**
+ * APPROVAL-COMPOSES-1 (ruling 3): the holding states a record can be in
+ * without an approval -- where a hold waits for one. A declined approval
+ * releases only the hold of a record at one of them; a record past its
+ * approval keeps its hold when a later approval is declined.
+ */
+export function lineStockWaitingStates(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+  placeMoves: readonly string[],
+): string[] {
+  const gate = lineStockApprovalGate(
+    operations as Row[],
+    record(machine) ? machine : undefined,
+    undefined,
+    [],
+  );
+  if (!gate.approval) return [];
+  return lineStockHoldingStates(machine, operations, placeMoves).filter(
+    (st) => !gate.after.includes(st),
+  );
 }
 
 /** Every operation of a definition or catalog that carries the binding. */
@@ -809,6 +878,10 @@ export function lineStockDeclarationProblem(
           b.host.hold.holdingStates,
           lineStockHoldingStates(machine, operations, placeMoves),
         ) ||
+        !same(
+          b.host.hold.waitingStates,
+          lineStockWaitingStates(machine, operations, placeMoves),
+        ) ||
         placeMoves.some(
           (m) =>
             b.host.reopenMoves.includes(m) ||
@@ -852,7 +925,14 @@ export function lineStockDeclarationProblem(
         operations,
         machine,
         b.host.takeIn?.states,
-        b.host.hold?.placeMoves ?? [],
+        b.host.hold
+          ? lineStockGateMoves(
+              machine,
+              operations,
+              b.host.hold.placeMoves,
+              b.host.hold.releaseMoves,
+            )
+          : [],
       );
       const stored = b.host.beforeApproval ?? { takeStates: [], holdMoves: [] };
       if (

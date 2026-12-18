@@ -790,6 +790,7 @@ export async function renderCustomizeScreen(
                       targets.find((t) => t.lines === member.lines)!,
                       member.take.inStates,
                       member.hold?.on,
+                      member.beforeApproval?.hold,
                     ),
                   )}</p>`
                 : ''
