@@ -3250,9 +3250,82 @@ function renderCostObjectProfitAndLoss(
               )
               .join('') +
             '</tbody></table>'
-          : '<p>No attributed journal lines.</p>');
+          : '<p>No attributed journal lines.</p>') +
+        renderRecordProfitability(report);
   return (
     '<section class="panel"><h2>Profit and loss</h2>' + body + '</section>'
+  );
+}
+
+type AvailableProfitAndLoss = Extract<
+  NonNullable<SemanticRecordDto['costObjectProfitAndLoss']>,
+  { status: 'available' }
+>;
+
+/** `northstar.ledger:role.cost_of_sales` reads as "Cost of sales". */
+function accountGroupLabel(roleId: string): string {
+  const words = (roleId.split('.').at(-1) ?? roleId).replaceAll('_', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function htmlTable(caption: string, head: string[], rows: string[][]) {
+  return (
+    '<table><caption>' +
+    escapeHtml(caption) +
+    '</caption><thead><tr>' +
+    head.map((h) => '<th>' + escapeHtml(h) + '</th>').join('') +
+    '</tr></thead><tbody>' +
+    rows
+      .map(
+        (r) =>
+          '<tr>' +
+          r.map((c) => '<td>' + escapeHtml(c) + '</td>').join('') +
+          '</tr>',
+      )
+      .join('') +
+    '</tbody></table>'
+  );
+}
+
+// JOB-PROFITABILITY-1: revenue and cost by account group, the margin, and the
+// posted lines behind them. The server withholds all of it unless it ties.
+export function renderRecordProfitability(report: AvailableProfitAndLoss): string {
+  const { totals, accounts, postings } = report;
+  if (!totals?.length || !accounts || !postings) return '';
+  return (
+    htmlTable(
+      'Margin',
+      ['Currency', 'Revenue', 'Cost', 'Margin'],
+      totals.map((t) => [t.currency, t.revenue, t.cost, t.margin]),
+    ) +
+    htmlTable(
+      'Revenue and cost by account',
+      ['Type', 'Account group', 'Account', 'Currency', 'Amount'],
+      accounts.map((a) => [
+        a.class === 'income' ? 'Revenue' : 'Cost',
+        accountGroupLabel(a.group),
+        a.accountCode + ' ' + a.accountLabel,
+        a.currency,
+        a.amount,
+      ]),
+    ) +
+    htmlTable(
+      'Postings',
+      ['Entry', 'Date', 'Account', 'Currency', 'Debit', 'Credit'],
+      postings.map((p) => [
+        p.entryNumber + ' line ' + String(p.line),
+        p.day,
+        p.accountCode,
+        p.currency,
+        p.side === 'debit' ? p.amount : '',
+        p.side === 'credit' ? p.amount : '',
+      ]),
+    ) +
+    (report.postingsTruncated
+      ? '<p>Showing the first ' +
+        String(postings.length) +
+        ' postings. The totals include every posting.</p>'
+      : '')
   );
 }
 

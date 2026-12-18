@@ -166,6 +166,33 @@ export interface SemanticRecordDto {
           readonly income: string;
           readonly expense: string;
         }[];
+        /** JOB-PROFITABILITY-1: absent before migration 0184. */
+        readonly accounts?: readonly {
+          readonly currency: string;
+          readonly class: 'income' | 'expense';
+          readonly group: string;
+          readonly accountCode: string;
+          readonly accountLabel: string;
+          readonly amount: string;
+        }[];
+        readonly totals?: readonly {
+          readonly currency: string;
+          readonly revenue: string;
+          readonly cost: string;
+          readonly margin: string;
+        }[];
+        readonly postings?: readonly {
+          readonly entryId: string;
+          readonly entryNumber: string;
+          readonly line: number;
+          readonly day: string;
+          readonly kind: string;
+          readonly accountCode: string;
+          readonly currency: string;
+          readonly side: 'debit' | 'credit';
+          readonly amount: string;
+        }[];
+        readonly postingsTruncated?: boolean;
       };
   readonly postingFacts?: readonly ImmutableJsonValue[];
   readonly archived: boolean;
