@@ -129,7 +129,13 @@ function scripted(kind: string, input: unknown): DraftingModel {
       return Promise.resolve({
         text: answer ? '' : 'no tool',
         toolCalls: answer
-          ? [{ id: `c${String(index)}`, input: answer.input, name: answer.tool }]
+          ? [
+              {
+                id: `c${String(index)}`,
+                input: answer.input,
+                name: answer.tool,
+              },
+            ]
           : [],
       });
     },
@@ -282,7 +288,10 @@ test('the party rule: the catalog offers the agreement customer through the link
     'the linked customer is offered',
   );
   const drafted: unknown[] = [];
-  const response = await screen(targets, drafted)({
+  const response = await screen(
+    targets,
+    drafted,
+  )({
     kind: 'addValidation',
     entity: LINKS.salesOrder,
     check: 'compareFields',
@@ -352,4 +361,31 @@ test('an equality with a linked field on an owner record compiles bound to updat
   });
   assert.equal(rule.rule.boundOperationIds.length, 2);
   compiles(applied(on, rule));
+});
+
+test('the payment link: a record type you built links to the built-in customer payment (optional), and the payment itself stays closed to links', () => {
+  const payment = 'northstar.app:entity.customer_payment';
+  const targets = catalog(types);
+  assert.ok(
+    targets.linkTargets?.some((t) => t.entityId === payment),
+    'the payment is a listed link target',
+  );
+  const outcome = applied(types, {
+    kind: 'addLink',
+    entity: LINKS.agreement,
+    label: 'Deposit',
+    target: payment,
+    required: false,
+  });
+  compiles(outcome);
+  // A link ON the payment (K04's direction) would add a column to a record
+  // the receivables capability writes as a whole (plan §10.6): refused.
+  const on = apply(types, {
+    kind: 'addLink',
+    entity: payment,
+    label: 'Agreement',
+    target: LINKS.agreement,
+    required: false,
+  });
+  assert.notEqual(on.status, 'applied');
 });

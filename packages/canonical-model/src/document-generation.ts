@@ -520,7 +520,9 @@ export function builtInGenerationSource(
   if (def.languageVersion !== 'v6') return false;
   if (/:entity\.custom_/u.test(entityId)) return false;
   const v6 = def as Def;
-  const local = entityId.slice(entityId.indexOf(':entity.') + ':entity.'.length);
+  const local = entityId.slice(
+    entityId.indexOf(':entity.') + ':entity.'.length,
+  );
   if (
     !entityId.includes(':entity.') ||
     !(CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS as readonly string[]).includes(
@@ -578,7 +580,11 @@ export function documentGenerationProblem(
   // BUILTIN-LINKS-2: a built-in company document may be the source (a sales
   // order raising a purchase order); it raises, it never bills.
   const builtInSource = builtInGenerationSource(def, decl.sourceEntityId);
-  const source = header(decl.sourceEntityId, 'record to raise from', builtInSource);
+  const source = header(
+    decl.sourceEntityId,
+    'record to raise from',
+    builtInSource,
+  );
   if (typeof source === 'string') return source;
   if (builtInSource && decl.target.kind === 'bill')
     return `${source.label} cannot bill onto an invoice from a button; choose a record to create.`;
