@@ -47,6 +47,9 @@ const START = op('repair_order_action_start');
 const PUT_BACK = 'custom_repair_order_lines_stock_draft_put_back';
 const RETURN = op('repair_order_lines_stock_return_put_back');
 const SUBMIT = op('repair_order_action_submit');
+const RESUBMIT = op('repair_order_action_resubmit');
+const FINISH = op('repair_order_action_finish');
+const FINISH_DECIDER = `${NS}:permission.custom_repair_order_approve_finish`;
 const REQUIRED = 'MODULE_MOVE_APPROVAL_REQUIRED';
 
 const outcome = async (run: () => Promise<unknown>) => {
@@ -83,11 +86,20 @@ test(
                 states: [
                   { label: 'Requested', role: 'inProgress' },
                   { label: 'Rejected', role: 'blocked' },
+                  { label: 'Checked', role: 'inProgress' },
                 ],
                 transitions: [
                   { label: 'Submit', from: 'Open', to: 'Requested' },
                   { label: 'Reject', from: 'Requested', to: 'Rejected' },
                   { label: 'Start', from: 'Requested', to: 'Parts used' },
+                  // Review round 3: Resubmit would hold for a record nobody
+                  // approved; the owner releases on it instead (the way
+                  // out of the approval gate's refusal).
+                  { label: 'Resubmit', from: 'Rejected', to: 'Requested' },
+                  // Ruling 3: a step past the approval that is not a take
+                  // step, left by a move that needs a second approval.
+                  { label: 'Check', from: 'Parts used', to: 'Checked' },
+                  { label: 'Finish', from: 'Checked', to: 'Done' },
                 ],
               },
               {
@@ -100,8 +112,13 @@ test(
                 entity: ent('repair_order'),
                 action: 'Start',
               },
+              {
+                kind: 'requireApproval',
+                entity: ent('repair_order'),
+                action: 'Finish',
+              },
             ],
-            hold: { on: [PARTS_USED, SUBMIT] },
+            hold: { on: [PARTS_USED, SUBMIT], releaseOn: [RESUBMIT] },
             member: {
               take: {
                 when: 'button',
@@ -419,6 +436,14 @@ test(
                 },
               ]);
               assert.equal(await revision(rejected.recordId), 3);
+              // Review round 3 item 1: the record was never approved, so
+              // Resubmit holds nothing (the owner released on it rather
+              // than let it hold before the approval).
+              assert.equal(
+                await move(rejected.recordId, 'resubmit', 3),
+                'succeeded',
+              );
+              assert.deepEqual(await holds(rejected.recordId), []);
               assert.equal(await w.onHand(), before);
             },
           );
@@ -464,6 +489,23 @@ test(
                 await move(declined.recordId, 'start', 2),
                 new RegExp(`^${REQUIRED}`, 'u'),
               );
+              // Ruling 3: approved later, the approved move holds again.
+              const again = await request(declined.recordId, 2, START);
+              assert.equal(
+                await decide(
+                  other.principalId,
+                  declined.recordId,
+                  again,
+                  'APPROVED',
+                  START,
+                ),
+                'decided',
+              );
+              assert.equal(
+                await move(declined.recordId, 'start', 2),
+                'succeeded',
+              );
+              assert.deepEqual(await holds(declined.recordId), ['2']);
               assert.equal(await w.onHand(), before);
             },
           );
@@ -502,6 +544,47 @@ test(
                 await outcome(() => w.take(own.recordId)),
                 /LINE_STOCK_DRAFT_REFUSED/u,
               );
+              assert.equal(await w.onHand(), before);
+            },
+          );
+
+          await t.test(
+            'ruling 3: a declined approval past the first approval keeps the hold',
+            async () => {
+              const past = await w.order('JOB-P', [
+                { description: 'Clip', qty: '1', item: w.item },
+              ]);
+              const before = await w.onHand();
+              const first = await decider();
+              const approval = await request(past.recordId, 1);
+              assert.equal(
+                await decide(first.principalId, past.recordId, approval),
+                'decided',
+              );
+              assert.equal(
+                await move(past.recordId, 'parts_used', 1),
+                'succeeded',
+              );
+              assert.deepEqual(await holds(past.recordId), ['1']);
+              // Checked is past the approval and not a take step; the move
+              // between two steps that lead on keeps the hold (ruling d).
+              assert.equal(await move(past.recordId, 'check', 2), 'succeeded');
+              assert.deepEqual(await holds(past.recordId), ['1']);
+              const finish = await request(past.recordId, 3, FINISH);
+              const other = await decider(undefined, FINISH_DECIDER);
+              assert.equal(
+                await decide(
+                  other.principalId,
+                  past.recordId,
+                  finish,
+                  'DECLINED',
+                  FINISH,
+                ),
+                'decided',
+              );
+              // The declined Finish is not the approval the hold waited for.
+              assert.deepEqual(await holds(past.recordId), ['1']);
+              assert.deepEqual(await released(past.recordId), []);
               assert.equal(await w.onHand(), before);
             },
           );
