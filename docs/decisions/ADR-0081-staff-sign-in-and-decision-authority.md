@@ -409,16 +409,26 @@ tenant owner") also seats them, in the same transaction. "No operator" begins af
 - **The licence to assign roles** (release approver eligibility, which a staff owner needs to
   grant a company role) is recorded by the same install step, once. A second bootstrap, raced
   or not, is still refused. The owner therefore also passes the eligibility half of platform
-  release approval, design approval, workflow retry and cancel, and workflow approval steps
-  (the owner holds every installed permission, price-list override permissions included).
+  release approval, design approval, workflow retry and cancel, and (outside pilot mode) workflow
+  approval steps (the owner holds every installed permission, price-list override permissions included).
 - **The owner names a design reviewer** with a fresh passkey decision of kind `reviewer`
   (`appoint` or `remove`). The consume step writes the subject's eligibility, marked by the
   decision's proof as **design review only**: such a reviewer may approve a customization another
-  person drafted, and is refused platform release approval (`release` decisions and any release
-  approval of a preparation without customization patches) and workflow retry and cancel
-  (`retry` decisions and `workflow_apply_remedy`). The decision's terms say so in plain words.
-  The owner can never name themself, an automation principal or an AI employee. Approving one's
-  own design stays impossible (0092 maker check, release approval maker-checker).
+  person drafted, and is refused: any platform release (`release` decisions and any release
+  approval of a preparation without customization patches); any upgrade to a new platform
+  release, of any company, customized or not (a `customize` decision or release approval of a
+  preparation that has a `customization_upgrades` row, patches or not; the owner, a full approver,
+  approves it: the runtime prepares it, so the owner is not its maker); and workflow retry and
+  cancel (`retry` decisions and `workflow_apply_remedy`). The decision's terms say so in plain
+  words. The owner can never name themself, an automation principal or an AI employee. Approving
+  one's own design stays impossible (0092 maker check, release approval maker-checker). The maker
+  of an AI-drafted design is the person who asked for the draft; there is no AI exception, so
+  that person is never its independent approver (orchestrator ruling 2026-12-18).
+- **Workflow approval steps.** No staff decision kind decides a workflow approval step today, and
+  pilot mode revokes `platform.workflow_decide_approval` from the runtime role (0055), so nobody,
+  design reviewer included, decides one through the pilot. Any future decision kind for workflow
+  approval steps must apply the design-review-only bar: `workflow_approval_worklist` (0070) reads
+  raw eligibility.
 - **Published roles carry their engine grants.** The staff role catalog adds, for each selected
   permission, the registered capability's engine grants (the SQL mirror of
   `capabilityEngineGrants`), so an assigned bookkeeping role can start the books.

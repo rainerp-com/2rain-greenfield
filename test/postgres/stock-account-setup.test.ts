@@ -550,7 +550,6 @@ test(
           'the full role received the stock setup permission without including it',
         );
         const buyerRun = await stockSetupCommands(w, BUYER).run(chosen);
-        console.log('BUYERRUN', buyerRun.text);
         // The buyer both prepares and sends: the gateway refuses it for its
         // own missing app permission, by name.
         assert.match(

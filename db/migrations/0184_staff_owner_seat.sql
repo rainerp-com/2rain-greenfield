@@ -184,7 +184,7 @@ DECLARE staff_name text; current_eligible boolean; BEGIN
     WHERE tenant_id=t AND principal_id=target ORDER BY policy_version DESC LIMIT 1),false);
   IF current_eligible = (outcome='appoint') THEN RETURN NULL; END IF;
   RETURN jsonb_build_object('staff',target,'name',staff_name,'reviewer',outcome='appoint',
-    'unlocks','approve a customization (design) another person drafted; never a platform release, workflow retry or cancel'); END $$;
+    'unlocks','approve a customization (design) another person drafted; never a platform release, never an upgrade to a new platform release, never a workflow retry or cancel'); END $$;
 
 CREATE FUNCTION north_star_internal.staff_consume_reviewer(proof platform.staff_decision_proofs,facts jsonb)
 RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
@@ -201,10 +201,13 @@ DECLARE subject uuid:=proof.target_ids[1]; BEGIN
 -- Owner ruling 2026-12-18 (4): the reviewer flag means design review only.
 -- It is still a release approver eligibility event (a design approval records
 -- a release approval, which the activation kernel binds to that event), but
--- an eligibility whose latest event a `reviewer` decision wrote does not pass
--- platform release approval ('release' decisions, and any release approval of
--- a preparation without customization patches) or workflow retry and cancel
--- ('retry' decisions and workflow_apply_remedy).
+-- an eligibility whose latest event a `reviewer` decision wrote never passes
+-- a platform release ('release' decisions, and any release approval of a
+-- preparation without customization patches), never an upgrade to a new
+-- platform release (a `customize` decision or release approval of a
+-- preparation with a customization_upgrades row, patches or not; orchestrator
+-- ruling 2026-12-18), and never workflow retry or cancel ('retry' decisions
+-- and workflow_apply_remedy).
 CREATE FUNCTION north_star_internal.staff_design_review_only(t uuid,p uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT coalesce((SELECT EXISTS (SELECT FROM platform.staff_decision_proofs proof
@@ -220,16 +223,35 @@ RETURNS boolean LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
 UPDATE platform.staff_decision_kinds SET authority_function='staff_platform_approver_authority'
  WHERE kind IN ('release','retry');
 
+-- A preparation is an upgrade when it replays the company's patches onto a
+-- new platform base release (0032): a customization_upgrades row for its
+-- expected -> target release pair.
+CREATE FUNCTION north_star_internal.staff_upgrade_preparation(prep platform.release_activation_preparations)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.customization_upgrades u
+    WHERE (u.tenant_id,u.environment_id,u.source_release_id,u.candidate_release_id)
+         =(prep.tenant_id,prep.environment_id,prep.expected_release_id,prep.target_release_id))
+$$;
+-- `customize` decisions: a design-review-only approver is refused any upgrade
+-- preparation before it is offered (the trigger below stays the last line).
+CREATE FUNCTION north_star_internal.staff_customize_approver_authority(t uuid,e uuid,p uuid,company uuid,kind text,answer text,ids uuid[])
+RETURNS boolean LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  PERFORM north_star_internal.staff_require_decision_authority(t,e,p,company);
+  RETURN NOT (north_star_internal.staff_design_review_only(t,p) AND EXISTS (
+    SELECT FROM platform.release_activation_preparations prep
+     WHERE (prep.tenant_id,prep.environment_id)=(t,e) AND prep.preparation_id=ANY(ids)
+       AND north_star_internal.staff_upgrade_preparation(prep))); END $$;
+UPDATE platform.staff_decision_kinds SET authority_function='staff_customize_approver_authority'
+ WHERE kind='customize';
+
 CREATE FUNCTION north_star_internal.staff_design_reviewer_scope() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   IF north_star_internal.staff_design_review_only(NEW.tenant_id,NEW.approving_human_id) AND NOT EXISTS (
     SELECT FROM platform.release_activation_preparations prep
      WHERE (prep.tenant_id,prep.environment_id,prep.preparation_id)=(NEW.tenant_id,NEW.environment_id,NEW.preparation_id)
-       AND (EXISTS (SELECT FROM platform.customization_patches k
+       AND EXISTS (SELECT FROM platform.customization_patches k
               WHERE (k.tenant_id,k.environment_id,k.resulting_release_id)=(prep.tenant_id,prep.environment_id,prep.target_release_id))
-         OR EXISTS (SELECT FROM platform.customization_upgrades u
-              WHERE (u.tenant_id,u.environment_id,u.source_release_id,u.candidate_release_id)
-                   =(prep.tenant_id,prep.environment_id,prep.expected_release_id,prep.target_release_id))))
+       AND NOT north_star_internal.staff_upgrade_preparation(prep))
     THEN RAISE EXCEPTION 'decision authority refused'; END IF;
   RETURN NEW; END $$;
 CREATE TRIGGER staff_design_reviewer_scope BEFORE INSERT ON platform.release_approvals
@@ -319,6 +341,8 @@ REVOKE ALL ON FUNCTION north_star_internal.staff_verified_app(uuid,uuid),
   north_star_internal.staff_consume_reviewer(platform.staff_decision_proofs,jsonb),
   north_star_internal.staff_design_review_only(uuid,uuid),
   north_star_internal.staff_platform_approver_authority(uuid,uuid,uuid,uuid,text,text,uuid[]),
+  north_star_internal.staff_upgrade_preparation(platform.release_activation_preparations),
+  north_star_internal.staff_customize_approver_authority(uuid,uuid,uuid,uuid,text,text,uuid[]),
   north_star_internal.staff_design_reviewer_scope(),
   platform.staff_seat_owner(uuid,uuid,uuid) FROM PUBLIC;
 

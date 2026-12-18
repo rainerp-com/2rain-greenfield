@@ -182,27 +182,56 @@ test('the install step seats one owner per tenant; self-assignment, self-review,
 
     // The consume step is the last line: a reviewer proof whose target is
     // its own principal records nothing (called directly, as no path can).
+    // The proof removes the decider's own flag, which would change their
+    // eligibility, so only the subject check stands between it and a stored
+    // event; it runs in a rolled-back transaction and the stored events are
+    // counted.
     const selfProof = {
       tenant_id: a.tenantId,
       environment_id: a.environmentId,
       proof_id: randomUUID(),
       principal_id: ownerA,
       decision_kind: 'reviewer',
-      outcome: 'appoint',
+      outcome: 'remove',
       target_ids: [ownerA],
     };
-    await assert.rejects(
-      pool.query(
-        `SELECT north_star_internal.staff_consume_reviewer(
-           jsonb_populate_record(NULL::platform.staff_decision_proofs,$1::jsonb),$2::jsonb)`,
-        [
-          JSON.stringify(selfProof),
-          JSON.stringify({ targets: [{ staff: ownerA, reviewer: true }] }),
-        ],
-      ),
-      /decision target unavailable/u,
-      'a reviewer decision recorded its own decider',
-    );
+    const events = async (client: pg.PoolClient) =>
+      (
+        await client.query<{ n: number }>(
+          'SELECT count(*)::int AS n FROM platform.release_approver_eligibility_events WHERE tenant_id=$1 AND principal_id=$2',
+          [a.tenantId, ownerA],
+        )
+      ).rows[0]!.n;
+    const consumer = await pool.connect();
+    try {
+      await consumer.query('BEGIN');
+      const before = await events(consumer);
+      const consumed = await consumer
+        .query(
+          `SELECT north_star_internal.staff_consume_reviewer(
+             jsonb_populate_record(NULL::platform.staff_decision_proofs,$1::jsonb),$2::jsonb)`,
+          [
+            JSON.stringify(selfProof),
+            JSON.stringify({ targets: [{ staff: ownerA, reviewer: false }] }),
+          ],
+        )
+        .then(
+          () => 'consumed',
+          (error: Error) => error.message,
+        );
+      if (consumed !== 'consumed')
+        assert.equal(consumed, 'decision target unavailable');
+      else
+        assert.equal(
+          await events(consumer),
+          before,
+          'a reviewer decision recorded its own decider',
+        );
+      assert.equal(consumed, 'decision target unavailable');
+    } finally {
+      await consumer.query('ROLLBACK');
+      consumer.release();
+    }
 
     // An invited member holds nothing and can neither assign nor name.
     assert.deepEqual(await footprint(pool, a.tenantId, member), {

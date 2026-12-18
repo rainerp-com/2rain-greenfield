@@ -91,7 +91,7 @@
     },
     {
       "name": "owner-reviewer-consume-subject",
-      "claim": "A reviewer decision never records its own decider as reviewer: the consume step is the last line, and without its subject check a proof whose target is its principal writes that principal's eligibility.",
+      "claim": "A reviewer decision never changes its own decider's eligibility: the consume step is the last line. A self-targeted 'remove' proof would change the decider's eligibility, so without the subject check the rolled-back call stores a new eligibility event for the decider.",
       "file": "db/migrations/0184_staff_owner_seat.sql",
       "original": "  IF proof.outcome NOT IN ('appoint','remove') OR subject=proof.principal_id\n",
       "replacement": "  IF proof.outcome NOT IN ('appoint','remove')\n",
@@ -121,6 +121,74 @@
           "file": "test/postgres/staff-owner-seat-journey.test.ts",
           "name": "a blank company is run by its seated owner: books, a named reviewer, an approved design and an assigned role, with no fixture grant",
           "expected": "a design reviewer passed release authority"
+        }
+      ]
+    },
+    {
+      "name": "reviewer-upgrade-insert",
+      "claim": "Orchestrator ruling 2026-12-18 (1): a design reviewer can never approve an upgrade to a new platform release of any company, customized or not (release activated that should be refused). Without the upgrade-wins rule the trigger stores the reviewer's approval of an upgrade preparation.",
+      "file": "db/migrations/0184_staff_owner_seat.sql",
+      "original": "              WHERE (k.tenant_id,k.environment_id,k.resulting_release_id)=(prep.tenant_id,prep.environment_id,prep.target_release_id))\n       AND NOT north_star_internal.staff_upgrade_preparation(prep))\n",
+      "replacement": "              WHERE (k.tenant_id,k.environment_id,k.resulting_release_id)=(prep.tenant_id,prep.environment_id,prep.target_release_id))\n       OR north_star_internal.staff_upgrade_preparation(prep))\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-seat-journey.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-seat-journey.test.ts",
+          "name": "a blank company is run by its seated owner: books, a named reviewer, an approved design and an assigned role, with no fixture grant",
+          "expected": "a design reviewer approved a platform upgrade"
+        }
+      ]
+    },
+    {
+      "name": "reviewer-upgrade-decision",
+      "claim": "A design reviewer is refused a customize decision on an upgrade preparation before it is offered (wider grant); without the bar the decision authority passes it.",
+      "file": "db/migrations/0184_staff_owner_seat.sql",
+      "original": "  RETURN NOT (north_star_internal.staff_design_review_only(t,p) AND EXISTS (\n",
+      "replacement": "  RETURN NOT (false AND EXISTS (\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-seat-journey.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-seat-journey.test.ts",
+          "name": "a blank company is run by its seated owner: books, a named reviewer, an approved design and an assigned role, with no fixture grant",
+          "expected": "a design reviewer was offered a platform upgrade decision"
+        }
+      ]
+    },
+    {
+      "name": "reviewer-release-approval-trigger",
+      "claim": "A design reviewer's release approval of a preparation without customization patches is never stored (release activated that should be refused); without the trigger's refusal the row is stored.",
+      "file": "db/migrations/0184_staff_owner_seat.sql",
+      "original": "    THEN RAISE EXCEPTION 'decision authority refused'; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER staff_design_reviewer_scope",
+      "replacement": "    THEN NULL; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER staff_design_reviewer_scope",
+      "test": {
+        "files": ["test/postgres/staff-owner-seat-journey.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-seat-journey.test.ts",
+          "name": "a blank company is run by its seated owner: books, a named reviewer, an approved design and an assigned role, with no fixture grant",
+          "expected": "a design reviewer approved a platform release"
+        }
+      ]
+    },
+    {
+      "name": "reviewer-remedy-bar",
+      "claim": "A design reviewer can never retry or cancel a suspended workflow run through workflow_apply_remedy (wider grant); without the bar the reviewer's call cancels the run.",
+      "file": "db/migrations/0184_staff_owner_seat.sql",
+      "original": "  ), false) OR north_star_internal.staff_design_review_only(tenant, principal) OR EXISTS (\n",
+      "replacement": "  ), false) OR EXISTS (\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-seat-journey.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-seat-journey.test.ts",
+          "name": "a blank company is run by its seated owner: books, a named reviewer, an approved design and an assigned role, with no fixture grant",
+          "expected": "a design reviewer cancelled a suspended workflow run"
         }
       ]
     }

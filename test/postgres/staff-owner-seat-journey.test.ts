@@ -457,6 +457,234 @@ test('a blank company is run by its seated owner: books, a named reviewer, an ap
           assert.deepEqual(await seatOf(r), designed, 'the re-synced seat');
           assert.deepEqual(await seatOf(other), [], 'the other tenant seat');
 
+          // 6b. The design-review-only bar at its last lines, in one
+          // rolled-back transaction. Fixture rows are written with
+          // session_replication_role=replica (no triggers, rules or foreign
+          // keys), and only the reviewer trigger is set to fire ALWAYS on
+          // release_approvals, so each refusal below is that trigger's alone
+          // and a missing bar stores a row. Approval rows are the reviewer's
+          // own verified approval of the design, re-keyed.
+          const bar = await pool.connect();
+          try {
+            await bar.query('BEGIN');
+            await bar.query('SET LOCAL session_replication_role = replica');
+            await bar.query(
+              'ALTER TABLE platform.release_approvals ENABLE ALWAYS TRIGGER staff_design_reviewer_scope',
+            );
+            const reviewed = (
+              await bar.query<{
+                approval: string;
+                expected: string;
+                target: string;
+                revision: string;
+              }>(
+                `SELECT a.approval_id::text AS approval, p.expected_release_id::text AS expected,
+                        p.target_release_id::text AS target, r.app_package_revision_id::text AS revision
+                   FROM platform.release_approvals a
+                   JOIN platform.release_activation_preparations p USING (tenant_id,environment_id,preparation_id)
+                   JOIN platform.tenant_releases r ON (r.tenant_id,r.environment_id,r.release_id)=(p.tenant_id,p.environment_id,p.target_release_id)
+                  WHERE (a.tenant_id,a.environment_id,a.preparation_id,a.approving_human_id)=($1,$2,$3,$4)`,
+                [tenantId, environmentId, preparation, reviewer],
+              )
+            ).rows;
+            assert.equal(reviewed.length, 1, 'the reviewer approval');
+            const design = reviewed[0]!;
+            const approveAs = async (approver: string, prep: string) => {
+              await bar.query('SAVEPOINT approve');
+              return bar
+                .query(
+                  `INSERT INTO platform.release_approvals
+                   SELECT (jsonb_populate_record(NULL::platform.release_approvals, to_jsonb(a) || $2::jsonb)).*
+                     FROM platform.release_approvals a WHERE a.approval_id=$1`,
+                  [
+                    design.approval,
+                    JSON.stringify({
+                      approval_id: randomUUID(),
+                      activation_attempt_id: randomUUID(),
+                      approving_human_id: approver,
+                      preparation_id: prep,
+                      staff_proof_id: null,
+                      staff_review_target: null,
+                    }),
+                  ],
+                )
+                .then(
+                  async ({ rowCount }) => {
+                    await bar.query('RELEASE SAVEPOINT approve');
+                    return rowCount === 1 ? 'stored' : 'nothing stored';
+                  },
+                  async (error: Error) => {
+                    await bar.query('ROLLBACK TO SAVEPOINT approve');
+                    return error.message;
+                  },
+                );
+            };
+            // A patch-only preparation: the reviewer approves it.
+            assert.equal(
+              await approveAs(reviewer, preparation),
+              'stored',
+              'the reviewer cannot approve a patch-only design',
+            );
+            // A preparation without customization patches (a platform
+            // release: the design preparation re-targeted at the install
+            // release, which no patch produced): refused.
+            const release = randomUUID();
+            await bar.query(
+              `INSERT INTO platform.release_activation_preparations
+               SELECT (jsonb_populate_record(NULL::platform.release_activation_preparations, to_jsonb(p) || $2::jsonb)).*
+                 FROM platform.release_activation_preparations p
+                WHERE (p.tenant_id,p.environment_id,p.preparation_id)=($3,$4,$1)`,
+              [
+                preparation,
+                JSON.stringify({
+                  preparation_id: release,
+                  target_release_id: design.expected,
+                  staff_review_patch_id: null,
+                }),
+                tenantId,
+                environmentId,
+              ],
+            );
+            assert.equal(
+              (
+                await bar.query(
+                  `SELECT FROM platform.customization_patches
+                    WHERE (tenant_id,environment_id,resulting_release_id)=($1,$2,$3)`,
+                  [tenantId, environmentId, design.expected],
+                )
+              ).rowCount,
+              0,
+            );
+            assert.equal(
+              await approveAs(reviewer, release),
+              'decision authority refused',
+              'a design reviewer approved a platform release',
+            );
+            assert.equal(
+              await approveAs(owner, release),
+              'stored',
+              'the seated owner cannot approve a platform release',
+            );
+            // An upgrade to a new platform release of a customized company:
+            // the same design preparation, now with an upgrade row for its
+            // expected -> target pair (patches and an upgrade: the upgrade
+            // wins). Refused at the decision and at the insert; the owner
+            // (not the maker: the runtime prepares upgrades) approves it.
+            const payload = Buffer.from(
+              JSON.stringify({
+                version: 'northstar.customization-upgrade/v1',
+                sourceReleaseId: design.expected,
+                baseReleaseId: design.expected,
+                candidateReleaseId: design.target,
+                candidateRevisionId: design.revision,
+                patchIds: [patch],
+              }),
+            );
+            await bar.query(
+              `INSERT INTO platform.customization_upgrades
+                 (tenant_id,environment_id,upgrade_id,source_release_id,base_release_id,
+                  candidate_release_id,candidate_revision_id,payload,payload_digest,authored_by)
+               VALUES ($1,$2,gen_random_uuid(),$3,$4,$5,$6,$7,encode(sha256($7),'hex'),gen_random_uuid())`,
+              [
+                tenantId,
+                environmentId,
+                design.expected,
+                design.expected,
+                design.target,
+                design.revision,
+                payload,
+              ],
+            );
+            const customizeAuthority = async (principal: string) => {
+              await bar.query('SAVEPOINT decide');
+              return bar
+                .query(
+                  `SELECT north_star_internal.staff_check_kind_authority(k,$1,$2,$3,NULL,'approve',ARRAY[$4]::uuid[])
+                     FROM platform.staff_decision_kinds k WHERE k.kind='customize'`,
+                  [tenantId, environmentId, principal, preparation],
+                )
+                .then(
+                  async () => {
+                    await bar.query('RELEASE SAVEPOINT decide');
+                    return 'allowed';
+                  },
+                  async (error: Error) => {
+                    await bar.query('ROLLBACK TO SAVEPOINT decide');
+                    return error.message;
+                  },
+                );
+            };
+            assert.equal(
+              await customizeAuthority(reviewer),
+              'decision authority refused',
+              'a design reviewer was offered a platform upgrade decision',
+            );
+            assert.equal(
+              await customizeAuthority(owner),
+              'allowed',
+              'the seated owner cannot decide a platform upgrade',
+            );
+            assert.equal(
+              await approveAs(reviewer, preparation),
+              'decision authority refused',
+              'a design reviewer approved a platform upgrade',
+            );
+            assert.equal(
+              await approveAs(owner, preparation),
+              'stored',
+              'the seated owner cannot approve a platform upgrade',
+            );
+
+            // Workflow retry and cancel: on a suspended run, the reviewer's
+            // workflow_apply_remedy changes nothing; the owner's cancels it.
+            const run = randomUUID();
+            await bar.query(
+              `INSERT INTO platform.workflow_runs
+                 (tenant_id,environment_id,run_id,instance_id,workflow_id,pointer_id,release_id,
+                  release_root,initial_fence,execution_fence,status,reason)
+               SELECT tenant_id,environment_id,$3,gen_random_uuid(),'owner-seat-remedy',pointer_id,release_id,
+                      'root',fence,fence,'SUSPENDED','stale-release-pin'
+                 FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($1,$2)`,
+              [tenantId, environmentId, run],
+            );
+            const remedy = async (principal: string) => {
+              await bar.query(
+                `SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true),
+                        set_config('north_star.principal_id',$3,true), set_config('north_star.request_id',gen_random_uuid()::text,true)`,
+                [tenantId, environmentId, principal],
+              );
+              return (
+                await bar.query<{ applied: boolean }>(
+                  `SELECT platform.workflow_apply_remedy(r.run_id,r.execution_fence,NULL,'cancel',0) AS applied
+                     FROM platform.workflow_runs r WHERE r.run_id=$1`,
+                  [run],
+                )
+              ).rows[0]!.applied;
+            };
+            const runStatus = async () =>
+              (
+                await bar.query<{ status: string }>(
+                  'SELECT status FROM platform.workflow_runs WHERE run_id=$1',
+                  [run],
+                )
+              ).rows[0]!.status;
+            assert.equal(
+              await remedy(reviewer),
+              false,
+              'a design reviewer cancelled a suspended workflow run',
+            );
+            assert.equal(await runStatus(), 'SUSPENDED');
+            assert.equal(
+              await remedy(owner),
+              true,
+              'the seated owner cannot cancel',
+            );
+            assert.equal(await runStatus(), 'CANCELLED');
+          } finally {
+            await bar.query('ROLLBACK');
+            bar.release();
+          }
+
           // 7. The owner assigns a published role; the reviewer, as a member
           // holding nothing, can offer or assign none, and the owner cannot
           // assign it to themself.
