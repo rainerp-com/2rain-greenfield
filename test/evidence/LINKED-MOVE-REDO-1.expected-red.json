@@ -44,7 +44,7 @@
     },
     {
       "name": "linked-move-replay",
-      "claim": "A replay of the confirmed step is answered from A's stored receipt and never runs the linked move again. The mutant treats a stored receipt as a miss; M-T9's replay with the same key no longer returns the first invocation.",
+      "claim": "A replay of the confirmed step is answered from A's stored receipt and never runs the step or the linked move again. The mutant treats a stored receipt as a miss; M-T9's replay with the same key is then re-executed and refused by A's own revision check instead of returning the first invocation. (A second move of B is also blocked by B's reviewed revision and B's own from-state, so no single mutation shows one; this control pins the first layer.)",
       "file": "packages/postgres-provider/src/trust/postgres-trust-service.ts",
       "original": "      if (existing) {\n",
       "replacement": "      if (existing && Date.now() < 0) {\n",
@@ -58,7 +58,7 @@
         {
           "file": "test/postgres/linked-step-move.test.ts",
           "name": "M-T9: a replay with the same key returns the receipt; the visit moves once",
-          "expected": "TBD"
+          "expected": "module record revision does not match expectedRevision"
         }
       ]
     }
