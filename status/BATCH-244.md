@@ -1,9 +1,9 @@
 # BATCH-244 cloud integration status
 
-Updated: 2026-12-18 15:32 UTC
+Updated: 2026-12-18 ~16:10 UTC
 
 ## Branches
-- claude/batch-244 (origin): **3f4993c00a6a3ef17ccc305193258bd8418f43dc** = verified batch 243 (91f9c241b) merged into e03337a4a (helper's 1c31414e1 + 7 fix commits below). Plain fast-forward push.
+- claude/batch-244 (origin): **4754e641923548b43cd7eea59203de34778d4ba2** = 3f4993c00 (verified batch 243 91f9c241b merged) + 4 fix commits from full CI #1 (fixes 7-10 below).
 - claude/batch-243: 91f9c241b, FIX-243 DONE: full CI #3 https://github.com/rainerp-com/2rain-greenfield/actions/runs/50320099019 success. Merged.
 - the merge (shard 132 wired; compile-perf-combined -> walkthroughs; regen --after-merge: nothing to renumber; regen --check current; typecheck 0; eslint clean; wiring tests 102/103 with 1 needing Docker). Leftover backup branch claude/batch-244-merge-wip (= 3f4993c00); the session's delete was refused (403). Safe to delete.
 
@@ -20,6 +20,11 @@ Updated: 2026-12-18 15:32 UTC
 
 6. e03337a4a reversibility-census pins 176 operations / 33 none/outward; INTERCOMPANY-2's 3 capability operations take none/outward -> 179 / 36. 12/12.
 
+7. 4d1288ed5~2 line-pricing-posting (shard 102): PostgreSQL 'could not write init file': BILLING-RULES-REDO-1's Customize test peaks at 341 MB of data dir (local measure) vs the 256 MB tmpfs; now uses LINEAGE_INSTALL_VOLUME, the documented preset for lineage+successor installs ("room, not a bound"). No timeout/assertion changed.
+8. 4d1288ed5~1 application-grants (shard 3): OWNER-ACTIVATION-2's 0190 grants (verifier INSERT+SELECT, runtime SELECT on platform.staff_activation_give_ups) were never in the reviewed allowlist (red on the lane too). Added with reasons, as the staff identity/activation tables are. **Grant SQL is Critical: flag for the post-merge Critical read.** staff-signin staff_ table count 13 -> 14 (same table; TRUNCATE still refused for each).
+9. 4d1288ed5 learn-guide (shard 85): INTERCOMPANY-2 ruling 5 withholds intercompany post/reverse from the local demo's full role, and Admin's role lists them, so the default demo person is now refused Admin's guide (LEARN-1's invariant broke). **Decision: the IC-2 ruling stands**; the test asserts the 403, then grants the two permissions in-test (as an owner would) and runs every existing check unchanged. Product note for the orchestrator: in the local demo, the default person no longer sees Admin's guide until someone grants intercompany post/reverse; if that is unwanted, either the demo full role gets them or Admin's guide access rule changes.
+10. 4754e6419 page-budget (commercial workflows): same cause in SPEED-1's tour-on step; copies the two grants from the demo manager before starting the tour. Ceilings unchanged (local 35/38 statements).
+
 Environment note: the sandbox Node is 22.23.5; the repo pins 22.22.2. Three billing "byte for byte" digests (billing-booking-possession, billing-rules x2) and determinism's version check fail under 22.23.5, also on 71f535e13; under a downloaded Node 22.22.2 they pass. Later runs use 22.22.2.
 
 ## Runs
@@ -29,9 +34,11 @@ Environment note: the sandbox Node is 22.23.5; the repo pins 22.22.2. Three bill
 - Hosted preflight 43007deed: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50313635283 — success
 - Hosted preflight e3cff703a: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50319556585 — success
 - Hosted preflight e03337a4a: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50321715076 — success
-- Hosted preflight 3f4993c00: dispatched
-- Schema snapshots (evidence mode=snapshots) on e03337a4a: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50322452153 — in progress (cross-check; batch 243 adds no migration)
-- **Full CI #1 on claude/batch-244 @ 3f4993c00: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50326323898 — IN PROGRESS**
+- Schema snapshots on e03337a4a: success, both snapshots IDENTICAL to committed (job notice)
+- Hosted preflight 3f4993c00: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50326319287 — success
+- Full CI #1 @ 3f4993c00: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50326323898 — failure: shards 3, 85, 102 and PostgreSQL commercial workflows (fixes 7-10), reachability + CI gate as consequences; everything else green (unit, walkthroughs, architecture, node suites, the other PG shards incl. 132)
+- Hosted preflight 4754e6419: dispatched
+- **Full CI #2 @ 4754e6419: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50332449609 — IN PROGRESS**
 
 ## Verified locally (cloud sandbox, 4 cores / 15 GB)
 - typecheck (5120 MB heap) exit 0; regen-shared --check current; prettier + eslint on all changed files clean
