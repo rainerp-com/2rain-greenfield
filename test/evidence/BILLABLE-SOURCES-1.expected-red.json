@@ -149,6 +149,11 @@
           "file": "test/postgres/billable-sources.test.ts",
           "name": "C6: a record on a draft invoice that is later archived, or whose line is archived by hand, is released and collected by the next press; the restored draft bills nothing twice",
           "expected": "a record stranded on an archived draft is collected again|Nothing new to collect"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C8: two invoice types collecting one record type never take a record from each other's draft; the second press names the draft that holds it, and that draft issues",
+          "expected": "Nothing new to collect"
         }
       ]
     },
