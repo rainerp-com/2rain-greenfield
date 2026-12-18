@@ -16,6 +16,11 @@
           "file": "test/postgres/fixed-assets.test.ts",
           "name": "the database admits one live depreciation per asset and period",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "the canonical schedule matches the posted history",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
