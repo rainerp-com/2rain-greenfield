@@ -6,7 +6,8 @@
  * same "Lines take stock" change, at the step its owner chose. Both hold on
  * the supplied reservation rows, so each sees the other's hold, and the
  * posting kernel's live-reservation check refuses a slip that would eat a
- * hold. Industry names are test cases only (rule 17).
+ * hold, and relieves a record's own hold only when its slip is posted.
+ * Industry names are test cases only (rule 17).
  *
  * Claims with an expected-red control (test/evidence/CUSTOM-RESERVATION-
  * SOURCE-1.expected-red.json): more than is free is never held; a
@@ -359,9 +360,14 @@ test(
             'the slip takes what the hold kept, and the kernel confirms it',
             async () => {
               w.succeeded(await w.take(job.recordId));
-              assert.deepEqual(await live(job.recordId), []);
+              // Preparing relieves nothing: the waiting slip's stock stays held.
+              assert.deepEqual(
+                (await live(job.recordId)).map((h) => h.quantity),
+                ['6'],
+              );
               const slip = (await w.slips(job.recordId)).at(-1)!;
               w.succeeded(await w.post(await w.review(slip.id)));
+              assert.deepEqual(await live(job.recordId), []);
               assert.equal(await w.onHand(), 4);
             },
           );

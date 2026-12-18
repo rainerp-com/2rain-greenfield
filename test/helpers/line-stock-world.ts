@@ -202,6 +202,59 @@ export async function prepareLineStockWorld(
     assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
   }
 
+  /**
+   * CUSTOM-RESERVATION-SOURCE-1: a new stocked item with `qty` on hand at
+   * the van, posted as the opening balance was, so each scenario owns its
+   * stock.
+   */
+  const stockItem = async (label: string, qty: string) => {
+    const itemId = await master('item', {
+      [`${NS}field.item_sku`]: label,
+      [`${NS}field.item_name`]: label,
+    });
+    const transaction = randomUUID();
+    const at = new Date().toISOString();
+    await world.create(
+      'inventory_transaction',
+      {
+        actor_id: 'fixture',
+        effective_at: at,
+        recorded_at: at,
+        reason_code: 'SETUP',
+        reason_narrative: `Opening balance ${label}`,
+        source_id: transaction,
+        source_type: 'inventoryTransaction',
+        state: `${NS}option.inventory_transaction_state_draft`,
+        type: `${NS}option.inventory_transaction_type_adjustment`,
+      },
+      {},
+      transaction,
+    );
+    await world.create(
+      'inventory_transaction_line',
+      {
+        item_id: itemId,
+        to_location_id: van,
+        line_number: '1',
+        quantity: qty,
+        unit_id: baseUnit,
+      },
+      { transaction },
+    );
+    const op = `${NS}operation.inventory_transaction_post`;
+    const needsReview = await app.runtime.entry.run(MANAGER, async (view) =>
+      requiresIssueReview(view, op),
+    );
+    const result = needsReview
+      ? await post(await review(transaction, op), op)
+      : await world.invoke('inventory_transaction_post', {
+          recordId: transaction,
+          expectedRevision: 1,
+        });
+    assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+    return itemId;
+  };
+
   /** A repair order taking from the van, with its lines. */
   const order = async (
     name: string,
@@ -339,12 +392,12 @@ export async function prepareLineStockWorld(
       [slipId, days],
     );
 
-  const onHand = async () => {
+  const onHand = async (itemId: string = item) => {
     const rows = await world.list(`${NS}query.posted_stock_balance_list`);
     return rows
       .filter(
         (row) =>
-          row.values[`${NS}field.posted_stock_balance_item_id`] === item &&
+          row.values[`${NS}field.posted_stock_balance_item_id`] === itemId &&
           row.values[`${NS}field.posted_stock_balance_location_id`] === van,
       )
       .reduce(
@@ -377,6 +430,7 @@ export async function prepareLineStockWorld(
     sku,
     baseUnit,
     order,
+    stockItem,
     take,
     slips,
     review,

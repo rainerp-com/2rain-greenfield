@@ -14,6 +14,7 @@
  */
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
+import { lineStockEndingMoves } from '../../../canonical-model/src/line-stock.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
   deriveLineStockIds,
@@ -95,7 +96,7 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
   holdLifecycle:
     'Give this record type a lifecycle first; stock is held when the record moves.',
   holdMoves:
-    'Choose moves of this record type for holding and releasing stock. A move cannot do both, and a move back to the start always releases.',
+    'Choose moves of this record type for holding and releasing stock. A move cannot do both; a move back to the start and a move that ends the record always release.',
   tooManyActions: (record: string) =>
     `The ${record} page already shows the most actions it can; taking stock needs one more.`,
 });
@@ -243,10 +244,14 @@ export function declareLineStock(
     const moves = recordMoves(authored, machine);
     const releaseOn = patch.hold.releaseOn ?? [];
     const all = [...patch.hold.on, ...releaseOn];
+    const ending = lineStockEndingMoves(machine, list(authored, 'operations'));
     if (
       new Set(all).size !== all.length ||
       all.some((m) => !moves.has(m)) ||
-      patch.hold.on.some((m) => moves.get(m) === targetOf(machine.initialState))
+      patch.hold.on.some(
+        (m) =>
+          moves.get(m) === targetOf(machine.initialState) || ending.includes(m),
+      )
     )
       return invalid(LINE_STOCK_SENTENCES.holdMoves);
   }
@@ -725,7 +730,20 @@ function mint(
         ...(patch.hold && {
           hold: {
             placeMoves: [...patch.hold.on],
-            releaseMoves: [...(patch.hold.releaseOn ?? [])],
+            // Every move that ends the record releases too (owner ruling).
+            releaseMoves: [
+              ...new Set([
+                ...(patch.hold.releaseOn ?? []),
+                ...lineStockEndingMoves(
+                  list(work, 'stateMachines').find(
+                    (m) =>
+                      targetOf(m.entity) === patch.recordType &&
+                      m.lifecycle !== 'retired',
+                  ),
+                  list(work, 'operations'),
+                ),
+              ]),
+            ],
           },
         }),
       },

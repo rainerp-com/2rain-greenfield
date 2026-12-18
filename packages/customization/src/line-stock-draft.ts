@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { lineStockEndingMoves } from '../../canonical-model/src/line-stock.js';
 import { declareLineStock } from './apply/line-stock.js';
 import { isLineEntity } from './apply/editor.js';
 import { isTenantId, namespaceOf } from './apply/shared.js';
@@ -54,9 +55,13 @@ export interface LineStockTarget {
   })[];
   /**
    * CUSTOM-RESERVATION-SOURCE-1: the record's moves, for "Hold stock when".
-   * A move back to the start (`toStart`) always releases and cannot hold.
+   * A move back to the start (`toStart`) and a move that ends the record
+   * (`ends`: into a state no move leaves) always release and cannot hold.
    */
-  readonly moves: readonly (LineStockChoice & { readonly toStart: boolean })[];
+  readonly moves: readonly (LineStockChoice & {
+    readonly toStart: boolean;
+    readonly ends: boolean;
+  })[];
 }
 
 const id = z.string().min(1).max(180).meta({ description: 'ID' });
@@ -158,6 +163,7 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
         targetOf(t.toState),
       ]),
     );
+    const ending = lineStockEndingMoves(machine, rows(source, 'operations'));
     const moves = rows(source, 'operations')
       .filter(active)
       .flatMap((o) => {
@@ -169,6 +175,7 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
                 id: String(o.operationId),
                 label: String(o.label ?? o.operationId),
                 toStart: to === targetOf(machine?.initialState),
+                ends: ending.includes(String(o.operationId)),
               },
             ]
           : [];
@@ -272,7 +279,7 @@ export function draftLineStock(
       `Choose where stock comes from: ${target.locations.map((l) => `${l.label} (on the ${l.on === 'line' ? 'lines' : 'record'})`).join(', ')}.`,
     );
   if (choice.hold !== undefined) {
-    const holding = target.moves.filter((m) => !m.toStart);
+    const holding = target.moves.filter((m) => !m.toStart && !m.ends);
     if (!choice.hold.on.every((m) => holding.some((c) => c.id === m)))
       throw new Error(
         holding.length
@@ -306,6 +313,11 @@ export function lineStockHoldSentence(
 ): string {
   const label = (id: string) =>
     target.moves.find((m) => m.id === id)?.label ?? id;
-  const release = (hold.releaseOn ?? []).map(label);
-  return `Stock for the open lines is held at ${hold.on.map(label).join(', ')}, and nobody else can use it. It is released on ${[...release, 'a move back to the start'].join(', ')}, and a slip takes what it holds.`;
+  const release = [
+    ...new Set([
+      ...(hold.releaseOn ?? []),
+      ...target.moves.filter((m) => m.ends).map((m) => m.id),
+    ]),
+  ].map(label);
+  return `Stock for the open lines is held at ${hold.on.map(label).join(', ')}, and nobody else can use it. It is released on ${[...release, 'a move back to the start'].join(', ')}, and a confirmed slip takes what it holds; until then the stock stays held.`;
 }

@@ -480,6 +480,21 @@ async function release(
     true,
   );
   assertCurrent(reservation, prepared);
+  // CUSTOM-RESERVATION-SOURCE-1: a hold (no order line) is released only by
+  // its own record's moves, so the record never holds less than it shows.
+  if (
+    typeof reservation[
+      fulfillmentRelation(
+        binding,
+        binding.reservation,
+        'reservation_order_line',
+      )
+    ] !== 'string'
+  )
+    throw fulfillmentError(
+      'FULFILLMENT_RESERVATION_STATE_CONFLICT',
+      'A hold is released by its own record, not here',
+    );
   const before = String(
     reservation[fulfillmentColumn(binding.reservation, 'reservation_state')],
   );

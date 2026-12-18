@@ -41,6 +41,8 @@ const move = (record: string, label: string) =>
 const PARTS_USED = move('repair_order', 'parts_used');
 const CANCEL = move('repair_order', 'cancel');
 const REOPEN = move('repair_order', 'reopen');
+/** Into Invoiced, a state no move leaves: it always releases (owner ruling). */
+const INVOICE = move('repair_order', 'invoice');
 const HOLD = { hold: { on: [PARTS_USED], releaseOn: [CANCEL] } };
 
 function applied(chain: readonly unknown[]): Authored {
@@ -67,9 +69,19 @@ const takeOf = (a: Authored) =>
 
 test('the chosen moves become the binding hold; the release asks for the hold rung', () => {
   const a = applied([hostChange(), lineStockMember({ noun: 'parts' }, HOLD)]);
+  // Cancel was chosen; Invoice ends the record, so it releases too.
   assert.deepEqual(takeOf(a).lineStock.host.hold, {
     placeMoves: [PARTS_USED],
-    releaseMoves: [CANCEL],
+    releaseMoves: [CANCEL, INVOICE],
+  });
+  // With no release chosen, every move that ends the record still releases.
+  const unticked = applied([
+    hostChange(),
+    lineStockMember({ noun: 'parts' }, { hold: { on: [PARTS_USED] } }),
+  ]);
+  assert.deepEqual(takeOf(unticked).lineStock.host.hold, {
+    placeMoves: [PARTS_USED],
+    releaseMoves: [CANCEL, INVOICE],
   });
   assert.ok(
     postingOperationReaderFloors(a).includes(LINE_STOCK_HOLD_OPERATION_READER),
@@ -96,6 +108,8 @@ test('a hold move must be the record own move, never a move back to the start, n
     { on: [PARTS_USED], releaseOn: [PARTS_USED] },
     { on: [id('operation', 'repair_order_update')] },
     { on: [PARTS_USED], releaseOn: [id('operation', 'other_action_x')] },
+    // A move that ends the record always releases; it can never hold.
+    { on: [INVOICE] },
   ])
     assert.equal(
       refusal([hostChange(), lineStockMember({ noun: 'parts' }, { hold })]),
@@ -137,6 +151,13 @@ test('the declaration check refuses a hold that places on a reopen or names no l
     }),
     'lineStock.hold',
   );
+  // A hold that a move ending the record would not release is refused.
+  assert.equal(
+    broken((h) => {
+      h.releaseMoves = [CANCEL];
+    }),
+    'lineStock.hold',
+  );
 });
 
 test('the AI drafter and the visual builder propose the same hold from one catalog', () => {
@@ -146,6 +167,11 @@ test('the AI drafter and the visual builder propose the same hold from one catal
   const moves = Object.fromEntries(target.moves.map((m) => [m.id, m.toStart]));
   assert.equal(moves[PARTS_USED], false);
   assert.equal(moves[REOPEN], true);
+  const ends = Object.fromEntries(target.moves.map((m) => [m.id, m.ends]));
+  assert.deepEqual(
+    [ends[PARTS_USED], ends[CANCEL], ends[INVOICE]],
+    [false, true, true],
+  );
   const choice = {
     kind: 'declareLineStock',
     lineTable: rel('repair_order_lines_parent'),
@@ -165,7 +191,12 @@ test('the AI drafter and the visual builder propose the same hold from one catal
   assert.deepEqual(viaDrafter, viaBuilder);
   assert.match(
     lineStockHoldSentence(target, choice.hold),
-    /held at Parts used.*released on Cancel, a move back to the start/u,
+    /held at Parts used.*released on Cancel, Invoice, a move back to the start, and a confirmed slip takes what it holds; until then the stock stays held\./u,
+  );
+  // A move that ends the record is listed but can never hold.
+  assert.throws(
+    () => draftLineStock([target], { ...choice, hold: { on: [INVOICE] } }),
+    /Choose when stock is held/u,
   );
   // A move back to the start is listed but can never hold.
   assert.throws(

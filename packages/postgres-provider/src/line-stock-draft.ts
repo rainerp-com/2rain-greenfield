@@ -66,7 +66,7 @@ import {
   recordTransitions,
 } from './record-creation-occurrences.js';
 import { assertRecordStateMove } from './record-state-move.js';
-import { relieveLineStockHolds } from './line-stock-hold.js';
+import { lineStockHoldsLive } from './line-stock-hold.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
@@ -184,6 +184,11 @@ interface Drafted {
   readonly slipId: string;
   readonly slipName: string;
   readonly discarded: readonly string[];
+  /**
+   * CUSTOM-RESERVATION-SOURCE-1: said when a stale slip was discarded while
+   * the record holds stock: the hold stays in place.
+   */
+  readonly holdNotice?: string;
 }
 
 interface DraftInput {
@@ -386,6 +391,8 @@ async function draftTake(
        FROM ${storage.table(line)} l
        LEFT JOIN north_star_module.${quote(item.physicalTableName)} i
          ON i.${quote(item.recordIdentity.column)} = l.${storage.relation(line, binding.host.item)}
+        AND i.tenant_id = l.tenant_id AND i.environment_id = l.environment_id
+        ${item.legalEntity ? `AND i.${quote(item.legalEntity.column)} = l.${storage.company(line)}` : ''}
       WHERE l.${storage.relation(line, binding.host.lines)} = $1
         AND l.${storage.company(line)} = $3::uuid
         AND l.${storage.archived(line)} IS NULL
@@ -525,21 +532,9 @@ async function draftTake(
     );
   }
   await recordCreations(client, slipLine, company, slipLineIds);
-  // CUSTOM-RESERVATION-SOURCE-1: the slip takes what the hold kept.
-  await relieveLineStockHolds(
-    client,
-    input.target,
-    binding,
-    { tenantId: input.tenantId, environmentId: input.environmentId },
-    company,
-    hostId,
-    record.label,
-    toTake.map((row) => ({
-      lineId: row.id,
-      number: row.number,
-      quantity: row.outstanding,
-    })),
-  );
+  // CUSTOM-RESERVATION-SOURCE-1: preparing relieves no hold. The stock
+  // stays held for this record until the slip is posted, where the posting
+  // kernel relieves it by what the slip takes (`planLineStockHoldRelief`).
   const readied = await moveState(
     client,
     input.view,
@@ -555,7 +550,25 @@ async function draftTake(
     },
   );
   if (!readied) return malformed();
-  return { slipId, slipName, discarded };
+  // CUSTOM-RESERVATION-SOURCE-1: a discarded slip never touches a hold.
+  const holdNotice =
+    discarded.length &&
+    (await lineStockHoldsLive(
+      client,
+      input.target,
+      binding,
+      { tenantId: input.tenantId, environmentId: input.environmentId },
+      company,
+      hostId,
+    ))
+      ? `${discarded.join(', ')} ${discarded.length === 1 ? 'was' : 'were'} discarded; the ${binding.noun} stay held for this record.`
+      : undefined;
+  return {
+    slipId,
+    slipName,
+    discarded,
+    ...(holdNotice !== undefined && { holdNotice }),
+  };
 }
 
 // A Put back operation has no caller-chosen binding. Resolve its one Ready
@@ -916,6 +929,9 @@ function draftExecutor(
               slipId: drafted.slipId,
               slipName: drafted.slipName,
               discarded: drafted.discarded,
+              ...(drafted.holdNotice !== undefined && {
+                holdNotice: drafted.holdNotice,
+              }),
             },
             command: {
               actionId: r.definition.operationId,
