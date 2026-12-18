@@ -613,6 +613,16 @@
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 fix round 2, item 1: one member applied alone (the upgrade replay) refuses a header read with the compile sentence",
           "expected": "a header read applied alone was accepted without the compile sentence"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 C4: a path through any link but the parent is refused at apply with the compile sentence",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "(a) a path through a link to a field of another record type is refused by name",
+          "expected": "Hours is not a field of the record this link points to"
         }
       ]
     }
