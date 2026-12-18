@@ -1,4 +1,4 @@
-// postgres-suite: postgres-42 (estimate 150 s)
+// postgres-suite: postgres-42 (estimate 300 s)
 /**
  * INVENTORY-FOR-CUSTOM-APPS-1: an owner-built receipt entered in cases.
  * The line stores the stock quantity, the item's base unit and the cost per
@@ -26,6 +26,7 @@ import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import {
   ENTERED,
   enteredUnitsApplication,
+  enteredUnitsShipmentApplication,
 } from '../helpers/entered-units-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -212,14 +213,21 @@ test(
                 `SELECT trim_scale(${column(ENTERED.stockQuantity)})::text AS quantity,
                   ${column(ENTERED.stockUnit)} AS unit,
                   trim_scale(${column(ENTERED.stockCost)})::text AS cost,
-                  trim_scale(${column(ENTERED.quantity)})::text AS entered
+                  trim_scale(${column(ENTERED.quantity)})::text AS entered,
+                  trim_scale(${column(ENTERED.unitCost)})::text AS price
                 FROM north_star_module."${physicalNameFor('table', ENTERED.line)}" WHERE record_id=$1`,
                 [recordId],
               )
             ).rows[0];
           assert.deepEqual(
             await stored(line),
-            { quantity: '48', unit: 'EA', cost: '1', entered: '2' },
+            {
+              quantity: '48',
+              unit: 'EA',
+              cost: '1',
+              entered: '2',
+              price: '24',
+            },
             'the stock posting would read the entered figures',
           );
           const count = async () =>
@@ -271,10 +279,268 @@ test(
           assert.equal(repriced.outcome, 'succeeded', JSON.stringify(repriced));
           assert.deepEqual(
             await stored(line),
-            { quantity: '48', unit: 'EA', cost: '1.5', entered: '2' },
+            {
+              quantity: '48',
+              unit: 'EA',
+              cost: '1.5',
+              entered: '2',
+              price: '36',
+            },
             'a new case price kept the old cost per each',
           );
           assert.equal(await count(), before, 'a refused line was stored');
+          const update = (
+            recordId: string,
+            expectedRevision: number,
+            patch: Record<string, ImmutableJsonValue>,
+          ) =>
+            world.invoke('custom_arrivals_lines_update', {
+              recordId,
+              expectedRevision,
+              patch,
+            });
+          const direct = {
+            [ENTERED.quantity]: null,
+            [ENTERED.unit]: null,
+            [ENTERED.stockQuantity]: '48',
+          };
+          // Clearing the entered pair to type the stock quantity directly
+          // never rereads the price per case as a cost per each.
+          const cleared = await update(line, 2, direct);
+          assert.equal(cleared.outcome, 'succeeded', JSON.stringify(cleared));
+          assert.deepEqual(
+            await stored(line),
+            {
+              quantity: '48',
+              unit: 'EA',
+              cost: null,
+              entered: null,
+              price: null,
+            },
+            'a cleared line kept the price per case as the cost per each',
+          );
+          // A price typed in the same write is kept and converts per each.
+          const second = await create(
+            'custom_arrivals_lines_create',
+            entered('2', 'CS', '24'),
+            links,
+          );
+          const typedPrice = await update(second, 1, {
+            ...direct,
+            [ENTERED.unitCost]: '1',
+          });
+          assert.equal(
+            typedPrice.outcome,
+            'succeeded',
+            JSON.stringify(typedPrice),
+          );
+          assert.deepEqual(
+            await stored(second),
+            {
+              quantity: '48',
+              unit: 'EA',
+              cost: '1',
+              entered: null,
+              price: '1',
+            },
+            'the price typed with a direct stock quantity was discarded',
+          );
+          // A new entered unit without a new price is refused: the old price
+          // was per case, not per each.
+          const third = await create(
+            'custom_arrivals_lines_create',
+            entered('2', 'CS', '24'),
+            links,
+          );
+          await assert.rejects(
+            update(third, 1, {
+              [ENTERED.quantity]: '48',
+              [ENTERED.unit]: 'EA',
+            }),
+            (e: Error & { code?: string }) =>
+              e.code === 'UNIT_ENTRY_GROUP_INVALID',
+            'a price per case was reread as a price per each',
+          );
+          const repricedUnit = await update(third, 1, {
+            [ENTERED.quantity]: '48',
+            [ENTERED.unit]: 'EA',
+            [ENTERED.unitCost]: '1',
+          });
+          assert.equal(
+            repricedUnit.outcome,
+            'succeeded',
+            JSON.stringify(repricedUnit),
+          );
+          assert.deepEqual(
+            await stored(third),
+            {
+              quantity: '48',
+              unit: 'EA',
+              cost: '1',
+              entered: '48',
+              price: '1',
+            },
+            'a new unit with its own price did not convert',
+          );
+        } finally {
+          await runtime.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
+
+test(
+  'a shipment line entered in cases stores each in the item unit, which is what its slip takes',
+  { timeout: 900_000 },
+  async () => {
+    const tenantSlug = 'entered-units-ship';
+    const { authored, bindings } = enteredUnitsShipmentApplication();
+    const compiledApplication = rentalApplication(authored as never, bindings);
+    await withEphemeralPostgres(
+      tenantSlug,
+      async ({ pool, connection }) => {
+        const client = await pool.connect();
+        try {
+          await runMigrations(client, await loadMigrations('db/migrations'));
+        } finally {
+          client.release();
+        }
+        const scope = await ensureScope(pool, tenantSlug, 'production');
+        const parsed = parseCompiledApplication(compiledApplication);
+        await provisionLocalDemoAuthorization(
+          pool,
+          scope.runtime,
+          releasePolicyBindings(
+            parsed.application.normalizedDefinitionBytes,
+            true,
+          ),
+        );
+        const databaseUrl = `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`;
+        const runtime = await startRuntime(databaseUrl, tenantSlug, {
+          compiledApplication,
+        });
+        try {
+          const world = worldOver(runtime, String(connection.database));
+          const create = async (
+            operation: string,
+            values: Record<string, ImmutableJsonValue>,
+            relations: Record<string, string> = {},
+            company: boolean = true,
+          ) => {
+            const recordId = randomUUID();
+            const result = await world.invoke(operation, {
+              recordId,
+              ...(company ? { legalEntityId: COMPANY } : {}),
+              values,
+              relations,
+            });
+            assert.equal(
+              result.outcome,
+              'succeeded',
+              operation + ' ' + JSON.stringify(result),
+            );
+            return recordId;
+          };
+          const location = await create(
+            'location_create',
+            {
+              [ns + 'field.location_code']: 'MAIN',
+              [ns + 'field.location_name']: 'Main',
+              [ns + 'field.location_type']: ns + 'option.warehouse',
+            },
+            {},
+            false,
+          );
+          const item = await create(
+            'item_create',
+            {
+              [ns + 'field.item_sku']: 'GLOVE',
+              [ns + 'field.item_name']: 'Gloves',
+              [ns + 'field.item_base_unit']: 'EA',
+            },
+            {},
+            false,
+          );
+          const unit = (code: string) =>
+            create(
+              'custom_unit_create',
+              {
+                [field('unit_code')]: code,
+                [field('unit_name')]: code,
+                [field('unit_places')]: '0',
+              },
+              {},
+              false,
+            );
+          const each = await unit('EA');
+          const caseUnit = await unit('CS');
+          await create(
+            'custom_unit_conversion_create',
+            {
+              [field('unit_conversion_name')]: 'Case of 24 gloves',
+              [field('unit_conversion_stock_units')]: '24',
+              [field('unit_conversion_entered_units')]: '1',
+            },
+            {
+              [relation('unit_conversion_from_unit')]: caseUnit,
+              [relation('unit_conversion_to_unit')]: each,
+              [relation('unit_conversion_item')]: item,
+            },
+          );
+          const shipment = await create(
+            'custom_shipment_create',
+            { [field('shipment_name')]: 'Shipment 1' },
+            { [relation('shipment_location')]: location },
+          );
+          const line = await create(
+            'custom_shipment_lines_create',
+            {
+              [field('shipment_lines_line_number')]: '1',
+              [field('shipment_lines_description')]: 'Gloves',
+              [field('shipment_lines_entered_quantity')]: '2',
+              [field('shipment_lines_entered_unit')]: 'CS',
+            },
+            {
+              [relation('shipment_lines_parent')]: shipment,
+              [relation('shipment_lines_product')]: item,
+            },
+          );
+          const column = (local: string) =>
+            '"' + physicalNameFor('column', field(local)) + '"';
+          const row = (
+            await pool.query(
+              `SELECT trim_scale(${column('shipment_lines_shipped')})::text AS quantity,
+                ${column('shipment_lines_unit')} AS unit
+              FROM north_star_module."${physicalNameFor('table', ns + 'entity.custom_shipment_lines')}" WHERE record_id=$1`,
+              [line],
+            )
+          ).rows[0];
+          assert.deepEqual(
+            row,
+            { quantity: '48', unit: 'EA' },
+            'a slip would take the entered cases as each',
+          );
+          await assert.rejects(
+            world.invoke('custom_shipment_lines_create', {
+              recordId: randomUUID(),
+              legalEntityId: COMPANY,
+              values: {
+                [field('shipment_lines_line_number')]: '2',
+                [field('shipment_lines_description')]: 'Gloves',
+                [field('shipment_lines_entered_quantity')]: '0.5',
+                [field('shipment_lines_entered_unit')]: 'CS',
+              },
+              relations: {
+                [relation('shipment_lines_parent')]: shipment,
+                [relation('shipment_lines_product')]: item,
+              },
+            }),
+            (e: Error & { code?: string }) =>
+              e.code === 'UNIT_CONVERSION_NOT_EXACT',
+            'half a case was rounded on a shipment line',
+          );
         } finally {
           await runtime.close();
         }

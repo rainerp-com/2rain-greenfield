@@ -142,3 +142,35 @@ export function enteredUnitsApplication() {
     bindings: applied.permissionBindings,
   };
 }
+
+/** A shipment whose lines take stock, entered in any unit, as the Builder
+ * form drafts it. */
+export function enteredUnitsShipmentApplication() {
+  const authored = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Json;
+  const shipment = draftLinkedDocument(
+    authored,
+    'northstar.app:entity.location',
+    'Shipment',
+    'exactDecimal',
+    {
+      linesLabel: 'Entries',
+      valueLabel: 'Shipped',
+      reference: { target: 'northstar.app:entity.item', label: 'Product' },
+      stock: true,
+      enteredUnits: true,
+    },
+  );
+  const applied = applyCustomizationPatches(
+    authored,
+    [preparePatchForRecording(patch(shipment))],
+    undefined,
+    true,
+  );
+  assert.ok(applied.status === 'applied', JSON.stringify(applied));
+  return {
+    authored: applied.authored as Json,
+    bindings: applied.permissionBindings,
+  };
+}
