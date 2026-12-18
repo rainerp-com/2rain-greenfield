@@ -1292,6 +1292,18 @@ export function renderReleaseDiff(input: {
         )?.label ??
         fieldId,
     );
+  // UNIVERSAL-CALCULATIONS-2 (a): a read through a reference link names the
+  // link and when it is read; a read through a line's parent is the header.
+  const linkLabelOf = relationLabels(to);
+  const linkedRead = (term: Json): string => {
+    const relationId = String((term.relationIds as unknown[])[0]);
+    const relation = (to.relations as readonly Json[] | undefined)?.find(
+      (candidate) => candidate.relationId === relationId,
+    );
+    return relation?.ownership === 'reference'
+      ? `the “${valueLabel(String(term.fieldId))}” of the linked ${linkLabelOf(relationId)} (read when this record is saved)`
+      : `the header's “${valueLabel(String(term.fieldId))}”`;
+  };
   // X7: a duration names its unit, ends and rounding; a shift its amount.
   const rounded = (term: Json): string =>
     `${
@@ -1332,7 +1344,7 @@ export function renderReleaseDiff(input: {
       ? `“${valueLabel(String(term.fieldId))}”`
       : // G16-LINKED-READS-S2: a number of the line's own header.
         term.kind === 'path'
-        ? `the header's “${valueLabel(String(term.fieldId))}”`
+        ? linkedRead(term)
         : term.kind === 'decimalLiteral'
           ? String(term.value)
           : term.kind === 'duration'

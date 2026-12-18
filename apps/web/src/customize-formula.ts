@@ -42,6 +42,16 @@ export function formulaFields(target: LiteralValidationTarget): {
       relationId,
       date: false,
     })),
+    // UNIVERSAL-CALCULATIONS-2 (a): [Link].[Field] of a linked record.
+    ...(target.linkFields ?? []).map(
+      ({ fieldId, label, relationId, link }) => ({
+        fieldId,
+        label,
+        relationId,
+        link,
+        date: false,
+      }),
+    ),
   ];
   const fillable = target.fields.flatMap(({ fieldId, label, valueType }) =>
     valueType.kind === 'decimal'
@@ -75,7 +85,7 @@ export function formulaSelector(
 }
 
 const HELP =
-  'Use [Field name], header[Field name] for a number of the record this line belongs to, + − * /, min(a, b), max(a, b), round(x, 2) or round(x, 2, half_even | half_up | up | down), if(condition, then, otherwise) with =, <>, <, <=, >, >= and and(...), or(...), days(start, end) for whole days between two date fields, duration(start, end, hours, 2, up) for days, hours or minutes with places and rounding (half_up | up | down), weekdays(start, end) and weekend_days(start, end), shift(date, 365, days) and divide(a, b, 4) for a division kept to 4 places. A leading minus negates a value (-[Margin]).';
+  'Use [Field name], header[Field name] for a number of the record this line belongs to, [Link].[Field name] for a number of the record a link points to (read when this record is saved; a later change there does not recalculate it), + − * /, min(a, b), max(a, b), round(x, 2) or round(x, 2, half_even | half_up | up | down), if(condition, then, otherwise) with =, <>, <, <=, >, >= and and(...), or(...), days(start, end) for whole days between two date fields, duration(start, end, hours, 2, up) for days, hours or minutes with places and rounding (half_up | up | down), weekdays(start, end) and weekend_days(start, end), shift(date, 365, days) and divide(a, b, 4) for a division kept to 4 places. A leading minus negates a value (-[Margin]).';
 
 /** The editor, with the owner's last input, a message and a sample result. */
 export function formulaForm(
@@ -94,14 +104,14 @@ export function formulaForm(
     .join('');
   const names = picker
     .map(
-      ({ label, relationId }) =>
-        `<li><code>${escapeHtml(relationId ? `header[${label}]` : `[${label}]`)}</code></li>`,
+      ({ label, relationId, link }) =>
+        `<li><code>${escapeHtml(link !== undefined ? `[${link}].[${label}]` : relationId ? `header[${label}]` : `[${label}]`)}</code></li>`,
     )
     .join('');
   const samples = picker
     .map(
-      ({ fieldId, label, relationId, date }) =>
-        `<label>${escapeHtml(relationId ? `Header ${label}` : label)} <input name="${escapeHtml(`sample:${fieldId}`)}" value="${escapeHtml(input[`sample:${fieldId}`] ?? '')}" maxlength="40" inputmode="${date ? 'text' : 'decimal'}" placeholder="${date ? 'YYYY-MM-DD' : 'number'}"></label>`,
+      ({ fieldId, label, relationId, link, date }) =>
+        `<label>${escapeHtml(link !== undefined ? `${link} ${label}` : relationId ? `Header ${label}` : label)} <input name="${escapeHtml(`sample:${fieldId}`)}" value="${escapeHtml(input[`sample:${fieldId}`] ?? '')}" maxlength="40" inputmode="${date ? 'text' : 'decimal'}" placeholder="${date ? 'YYYY-MM-DD' : 'number'}"></label>`,
     )
     .join('');
   return `<header class="surface-heading customize-heading"><a class="secondary-action" href="/">Back to the application</a><div><h1>${escapeHtml(`Calculate a field of ${target.label}`)}</h1></div></header><form class="panel" method="post" data-customize-form="formula"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addFormula"><input type="hidden" name="entity" value="${escapeHtml(target.entityId)}"><label>Field the formula fills <select name="fieldId" required>${targets}</select></label><label for="formula-text">Formula</label><textarea id="formula-text" name="formula" rows="3" maxlength="2000" required>${escapeHtml(input.formula ?? '')}</textarea><p class="hint">${escapeHtml(HELP)}</p><details open><summary>Fields you can use</summary><ul class="formula-fields">${names}</ul></details><fieldset><legend>Sample values</legend>${samples}</fieldset>${outcome}<p><button name="step" value="check">Check with samples</button> <button class="primary-action" name="step" value="draft">Draft formula</button></p></form><p><a href="/?customize">Back to Customize</a></p>`;

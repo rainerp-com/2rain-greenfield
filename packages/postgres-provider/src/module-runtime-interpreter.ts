@@ -4621,11 +4621,14 @@ async function readHeaderOperands(
 ): Promise<Record<string, ImmutableJsonValue>> {
   const out: Record<string, ImmutableJsonValue> = {};
   for (const [relationId, fieldIds] of reads) {
+    // UNIVERSAL-CALCULATIONS-2 (a): or a reference link of the record, read
+    // the same way (in the record's company, the link fixed once created).
     const relation = storage.relations.find(
       (candidate) =>
         candidate.relationId === relationId &&
         candidate.sourceEntityId === entity.entityId &&
-        candidate.ownership === 'parentScopedChild',
+        (candidate.ownership === 'parentScopedChild' ||
+          candidate.ownership === 'reference'),
     );
     if (!relation)
       throw failure(
@@ -4633,6 +4636,11 @@ async function readHeaderOperands(
         'a header read names no parent relation of its line',
         relationId,
       );
+    const linked = relation.ownership === 'reference';
+    const notFound = linked ? LINK_NOT_FOUND : HEADER_NOT_FOUND;
+    const notFoundMessage = linked
+      ? 'the record this formula reads through its link was not found in its company'
+      : 'the record this line belongs to was not found in its company';
     const header = requiredEntity(storage, relation.targetEntityId);
     const parentColumn = quoted(relation.relationColumn.physicalName);
     let parentId: string | null;
@@ -4660,11 +4668,7 @@ async function readHeaderOperands(
     }
     if (parentId === null) continue;
     if (header.legalEntity && company === null)
-      throw failure(
-        HEADER_NOT_FOUND,
-        'the record this line belongs to was not found in its company',
-        relationId,
-      );
+      throw failure(notFound, notFoundMessage, relationId);
     const values: unknown[] = [parentId];
     const predicates = [
       'tenant_id = north_star_internal.trusted_tenant_id()',
@@ -4676,15 +4680,16 @@ async function readHeaderOperands(
         `${quoted(header.legalEntity.column)} = $${String(values.push(company))}::uuid`,
       );
     const found = await client.query<QueryResultRow>(
-      selectSql(header, predicates, 'LIMIT 1 FOR NO KEY UPDATE'),
+      selectSql(
+        header,
+        predicates,
+        // A linked record is read, not written: a key-share lock keeps it
+        // from being removed under this write without blocking its edits.
+        linked ? 'LIMIT 1 FOR KEY SHARE' : 'LIMIT 1 FOR NO KEY UPDATE',
+      ),
       values,
     );
-    if (!found.rows[0])
-      throw failure(
-        HEADER_NOT_FOUND,
-        'the record this line belongs to was not found in its company',
-        relationId,
-      );
+    if (!found.rows[0]) throw failure(notFound, notFoundMessage, relationId);
     const record = rawRecord(header, found.rows[0]);
     for (const fieldId of fieldIds)
       out[fieldId] = record.values[fieldId] ?? null;
@@ -4693,6 +4698,8 @@ async function readHeaderOperands(
 }
 
 const HEADER_NOT_FOUND = 'MODULE_DERIVED_HEADER_NOT_FOUND';
+/** UNIVERSAL-CALCULATIONS-2 (a): a formula's linked record is missing. */
+const LINK_NOT_FOUND = 'MODULE_DERIVED_LINK_NOT_FOUND';
 /** G16-LINKED-READS-S2 (amendment 2): a named, retryable refusal. */
 export const HEADER_LINES_BUSY = 'MODULE_HEADER_LINES_BUSY';
 

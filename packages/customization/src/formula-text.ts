@@ -8,6 +8,9 @@
  *
  *   [Hours] * [Rate]                       fields by their label, in brackets
  *   header[Discount %]                     a number of the line's own header
+ *   [Customer].[Discount %]                a number of the record a link of
+ *                                          this record points to, read when
+ *                                          this record is saved
  *   min(a, b)  max(a, b)                   the smaller / larger of two values
  *   round(x, 2)  round(x, 2, half_even)    half_even | half_up | up | down
  *   if([Hours] > 8, a, b)                  =, <>, <, <=, >, >=; and(..), or(..)
@@ -39,6 +42,11 @@ export interface FormulaField {
   readonly label: string;
   /** Read through the line's parent link (`header[Label]`). */
   readonly relationId?: string | undefined;
+  /**
+   * UNIVERSAL-CALCULATIONS-2 (a): read through a link of the record, named
+   * by the link's label (`[Customer].[Discount %]`), with `relationId`.
+   */
+  readonly link?: string | undefined;
 }
 
 export type FormulaParse =
@@ -102,7 +110,7 @@ function tokenize(text: string): Token[] | string {
       at += name[0].length;
       continue;
     }
-    const symbol = /^(?:<=|>=|<>|[-+*/(),=<>])/u.exec(rest);
+    const symbol = /^(?:<=|>=|<>|[-+*/(),=<>.])/u.exec(rest);
     if (!symbol)
       return `“${rest[0]!}” at character ${String(at + 1)} is not part of a formula.`;
     tokens.push({ kind: 'symbol', text: symbol[0], at });
@@ -148,6 +156,45 @@ export function parseFormula(
       fail(`Expected “${symbol}”${where(token)}.`);
     position += 1;
   };
+  const kindOf = (field: FormulaField) =>
+    field.link !== undefined ? 'link' : field.relationId ? 'header' : 'own';
+  // UNIVERSAL-CALCULATIONS-2 (a): `[Link].[Field]`, a number of the record
+  // the link points to.
+  const linkedNamed = (linkText: string, label: string): DerivedValueTerm => {
+    const link = linkText.trim().toLowerCase();
+    const key = label.trim().toLowerCase();
+    const through = fields.filter(
+      (field) =>
+        kindOf(field) === 'link' && field.link!.trim().toLowerCase() === link,
+    );
+    if (!through.length) {
+      const links = [
+        ...new Set(
+          fields.filter((f) => kindOf(f) === 'link').map((f) => `[${f.link!}]`),
+        ),
+      ].join(', ');
+      return fail(
+        `There is no link named “${linkText}”.${links ? ` You can read through ${links}.` : ''}`,
+      );
+    }
+    const hits = through.filter(
+      (field) => field.label.trim().toLowerCase() === key,
+    );
+    if (new Set(hits.map((hit) => hit.relationId)).size > 1 || hits.length > 1)
+      return fail(
+        `“${linkText}”.“${label}” could be more than one field: rename one of the links or fields so each name is distinct.`,
+      );
+    const hit = hits[0];
+    if (!hit)
+      return fail(
+        `The record [${linkText}] points to has no number named “${label}”. You can use ${through.map((f) => `[${f.link!}].[${f.label}]`).join(', ')}.`,
+      );
+    return {
+      kind: 'path',
+      relationIds: [hit.relationId!],
+      fieldId: hit.fieldId,
+    };
+  };
   const fieldNamed = (label: string, header: boolean): DerivedValueTerm => {
     const key = label.trim().toLowerCase();
     // Fix round (L2): labels that differ only by case or surrounding spaces
@@ -155,7 +202,7 @@ export function parseFormula(
     const hits = fields.filter(
       (field) =>
         field.label.trim().toLowerCase() === key &&
-        Boolean(field.relationId) === header,
+        kindOf(field) === (header ? 'header' : 'own'),
     );
     if (hits.length > 1)
       return fail(
@@ -164,7 +211,7 @@ export function parseFormula(
     const hit = hits[0];
     if (!hit) {
       const offered = fields
-        .filter((field) => Boolean(field.relationId) === header)
+        .filter((field) => kindOf(field) === (header ? 'header' : 'own'))
         .map((field) => `[${field.label}]`)
         .join(', ');
       return fail(
@@ -401,7 +448,20 @@ export function parseFormula(
     position += 1;
     if (token.kind === 'number')
       return { kind: 'decimalLiteral', value: literal(token.text, false) };
-    if (token.kind === 'field') return fieldNamed(token.text, false);
+    if (token.kind === 'field') {
+      const dot = peek();
+      if (dot?.kind === 'symbol' && dot.text === '.') {
+        position += 1;
+        const linked = peek();
+        if (linked?.kind !== 'field')
+          fail(
+            `[${token.text}]. is followed by a [field name]${where(linked)}.`,
+          );
+        position += 1;
+        return linkedNamed(token.text, linked!.text);
+      }
+      return fieldNamed(token.text, false);
+    }
     if (token.kind === 'name') return call(token);
     if (token.text === '(') {
       const inner = expression();
@@ -493,6 +553,10 @@ export function formulaText(
 ): string {
   const label = (fieldId: string) =>
     fields.find((field) => field.fieldId === fieldId)?.label ?? fieldId;
+  const linkOf = (relationId: string) =>
+    fields.find(
+      (field) => field.relationId === relationId && field.link !== undefined,
+    )?.link;
   const when = (condition: DerivedValueCondition): string =>
     condition.kind === 'compare'
       ? `${print(condition.left)} ${COMPARISON_TEXT[condition.operator]!} ${print(condition.right)}`
@@ -501,8 +565,12 @@ export function formulaText(
     switch (term.kind) {
       case 'field':
         return `[${label(term.fieldId)}]`;
-      case 'path':
-        return `header[${label(term.fieldId)}]`;
+      case 'path': {
+        const link = linkOf(term.relationIds[0]);
+        return link !== undefined
+          ? `[${link}].[${label(term.fieldId)}]`
+          : `header[${label(term.fieldId)}]`;
+      }
       case 'value':
         return `[${term.label}]`;
       case 'decimalLiteral':

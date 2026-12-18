@@ -239,9 +239,9 @@
     },
     {
       "name": "parent-relation-only",
-      "claim": "Only the line table's parent relation is followed; a reference link to the same type (a separate record, its own grant) is refused (amendment 6, C4).",
+      "claim": "Only the line table's parent relation is followed as the header; a reference link of the line (UNIVERSAL-CALCULATIONS-2 (a)) is read as a linked record and only for a field of the record it points to, never anything else (amendment 6, C4).",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "      relation.ownership !== 'parentScopedChild' ||",
+      "original": "      source.entity.targetId !== linkedId ||",
       "replacement": "      false ||",
       "test": {
         "files": ["test/unit/g16-linked-reads-s2.test.ts"]

@@ -2543,6 +2543,38 @@ export function bindLineTotals(
       return `Everyone who can see ${String(target.label)} must be able to see ${name} on ${String(header.label)}; give every role that reads the lines a read of ${String(header.label)} first.`;
     return null;
   };
+  const linkReadRefusal = (
+    entityId: string,
+    target: Field,
+    source: Field | undefined,
+    name: string,
+    relation: PackageV6['relations'][number],
+  ): string | null => {
+    const linkedId = relation.targetEntity.targetId;
+    const linked = entities.get(linkedId);
+    if (
+      !linked ||
+      linked.lifecycle !== 'active' ||
+      !source ||
+      source.entity.targetId !== linkedId ||
+      source.lifecycle !== 'active'
+    )
+      return `${name} is not a field of the record this link points to.`;
+    if (
+      source.classification !== 'public' &&
+      source.classification !== 'internal'
+    )
+      return `${name} is restricted, so a stored value cannot read it.`;
+    const type = !temporalTypeOf(source) && decimalTypeOf(v6, source);
+    if (!type)
+      return `A stored value reads a number or quantity from a linked record; ${name} is not one.`;
+    if (type.currency !== null)
+      return `A stored value cannot read money from a linked record yet; ${name} is money.`;
+    written ??= directlyWrittenEntityIds(v6);
+    if (written.has(entityId))
+      return `A stored value cannot read a linked record when the server writes this record itself; show ${name} as a column instead.`;
+    return exposureRefusal(entityId, target, source, linked);
+  };
   const headerReadRefusal = (
     lineEntityId: string,
     target: Field,
@@ -2556,6 +2588,18 @@ export function bindLineTotals(
         candidate.relationId === read.relationId &&
         candidate.lifecycle === 'active',
     );
+    // UNIVERSAL-CALCULATIONS-2 (a): a number of a record this record links
+    // to (a reference link, fixed once created: a link a formula reads has no
+    // set-later operation, `link-set-dependents.ts` deny by default), read
+    // in the record's company when the record is written. A later change of
+    // the linked record alone does not recalculate it (no fan-out).
+    if (
+      relation &&
+      relation.ownership === 'reference' &&
+      relation.cardinality === 'manyToOne' &&
+      relation.sourceEntity.targetId === lineEntityId
+    )
+      return linkReadRefusal(lineEntityId, target, source, name, relation);
     if (
       !relation ||
       relation.ownership !== 'parentScopedChild' ||
@@ -3020,48 +3064,64 @@ export function bindLineTotals(
   // field too. Walk each line type's values in evaluation order, carrying the
   // header fields each one shows; every value in that closure owes I6 and the
   // reader proof, by the same sentence as a direct read.
+  // UNIVERSAL-CALCULATIONS-2 (a): each carried source keeps the record type
+  // it lives on (a header or a linked record), so a chain through both is
+  // checked against the right one.
+  const exposedSources = new Map<string, ReadonlyMap<string, string>>();
+  // The first header or linked record a value shows, by relation: a total of
+  // such a value is shown only on that record, over its own lines.
   const headerExposed = new Map<
     string,
-    {
-      readonly headerId: string;
-      readonly relationId: string;
-      readonly sourceIds: ReadonlySet<string>;
-    }
+    { readonly headerId: string; readonly relationId: string }
   >();
   for (const [entityId, list] of derived)
     for (const entry of list) {
-      const reads = termHeaderReads(entry.expression);
-      const sourceIds = new Set(reads.map(({ fieldId }) => fieldId));
-      let relationId = reads[0]?.relationId;
-      for (const operand of termFields(entry.expression)) {
-        const carried = headerExposed.get(operand);
-        if (!carried) continue;
-        relationId ??= carried.relationId;
-        for (const sourceId of carried.sourceIds) sourceIds.add(sourceId);
+      let shown: { headerId: string; relationId: string } | undefined;
+      const sources = new Map<string, string>();
+      for (const read of termHeaderReads(entry.expression)) {
+        const relation = v6.relations.find(
+          (candidate) => candidate.relationId === read.relationId,
+        );
+        if (!relation)
+          return refuse(
+            '$.derivedDecimals',
+            entry.fieldId,
+            'Invalid derivation.',
+          );
+        sources.set(read.fieldId, relation.targetEntity.targetId);
+        shown ??= {
+          headerId: relation.targetEntity.targetId,
+          relationId: read.relationId,
+        };
       }
-      if (!sourceIds.size || relationId === undefined) continue;
-      const relation = v6.relations.find(
-        (candidate) => candidate.relationId === relationId,
-      );
-      const header = relation && entities.get(relation.targetEntity.targetId);
+      for (const operand of termFields(entry.expression)) {
+        for (const [sourceId, ownerId] of exposedSources.get(operand) ?? [])
+          sources.set(sourceId, ownerId);
+        shown ??= headerExposed.get(operand);
+      }
+      if (!sources.size) continue;
       const target = fieldOf(entityId, entry.fieldId);
-      if (!header || !target)
+      if (!target)
         return refuse(
           '$.derivedDecimals',
           entry.fieldId,
           'Invalid derivation.',
         );
-      for (const sourceId of sourceIds) {
+      for (const [sourceId, ownerId] of sources) {
         const source = fields.get(sourceId);
+        const owner = entities.get(ownerId);
+        if (!owner)
+          return refuse(
+            '$.derivedDecimals',
+            entry.fieldId,
+            'Invalid derivation.',
+          );
         const message =
-          source && exposureRefusal(entityId, target, source, header);
+          source && exposureRefusal(entityId, target, source, owner);
         if (message) return refuse('$.derivedDecimals', entry.fieldId, message);
       }
-      headerExposed.set(entry.fieldId, {
-        headerId: header.entityId,
-        relationId,
-        sourceIds,
-      });
+      exposedSources.set(entry.fieldId, sources);
+      if (shown) headerExposed.set(entry.fieldId, shown);
     }
 
   // No validation watches a derived target: its witnesses would have to be
