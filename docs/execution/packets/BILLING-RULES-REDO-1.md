@@ -3,7 +3,7 @@
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Lane 2026-12-18, `packet/BILLING-RULES-REDO-1` from `claude/batch-239` at `357561176`. Tier Critical (money); no §4 Critical path touched.
-No migration. Operation reader rung 127 (`LINE_PRICING_OPERATION_READER`, next free on this base; the orchestrator renumbers at merge).
+No migration. Operation reader rung 128 (`LINE_PRICING_OPERATION_READER`; 127 on its base, renumbered at the batch-241 merge because LINKED-MOVE-REDO-1 also took 127).
 Redo of PR #259 (design PR #240), which is not merged. #259 hung rules on the X5 Bill button with its own v6 key and migration; this redo adds one
 optional member to the existing stored derived value, so it works on any owner-built document with priced lines, purchase or sale, with no new key or migration.
 
@@ -21,7 +21,7 @@ optional member to the existing stored derived value, so it works on any owner-b
    document total and journal agree to the cent.
 6. A rule never changes an issued document. The open-item core freezes lines at issue (draft-only header guard; the edit is refused). A changed rule is a changed
    stored computation, refused while the line type holds records (`changedStoredComputations` compares the whole entry, `pricing` included).
-7. A release declaring pricing takes rung 127 (`declaresLinePricing` in `postingOperationReaderFloors`). An older runtime refuses it instead of ignoring the rules.
+7. A release declaring pricing takes rung 128 (`declaresLinePricing` in `postingOperationReaderFloors`). An older runtime refuses it instead of ignoring the rules.
 8. One path for AI and Customize: the scripted drafter emits the same `addDerivedValue` change the manual path records (same schema and guidance). The
    preview names every rule, the rounding and "Documents already issued keep their amounts." Draft, approve and activate go through the
    Customize service, including release verification.

@@ -40,9 +40,11 @@ import {
 } from '../../../packages/canonical-model/src/record-template-content.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  linkedStepRefusalMessage,
   linkedStepRefusalReason,
   linkedStepRunLine,
   linkedStepSummary,
+  stateLabelFromId,
 } from './linked-step-review.js';
 import type {
   RecordTemplateLibrary,
@@ -3918,9 +3920,37 @@ async function submitSurfaceRuntimeIntentInContext(
           };
         }),
       );
+      // LINKED-STEP-MOVE: a move step's line names B, its move and states.
+      const moveNames = await Promise.all(
+        (prepared.review.moveLines ?? []).map(async (line) => {
+          const step = catalog.find(
+            (op) => op.operationId === line.operationId,
+          );
+          return {
+            step:
+              step && 'label' in step && typeof step.label === 'string'
+                ? step.label
+                : 'Move',
+            target: targetLabel(line.targetEntityId),
+            targetName: line.targetRecordId
+              ? await recordDisplayName(
+                  view,
+                  selection.surfaces,
+                  gateways,
+                  line.targetEntityId,
+                  line.targetRecordId,
+                  company ?? '',
+                )
+              : null,
+            state: (stateId: string | null | undefined) =>
+              stateLabelFromId(stateId, line.targetEntityId),
+          };
+        }),
+      );
       const summary = linkedStepSummary(
         prepared.review,
         (line) => names[prepared.review.lines.indexOf(line)]!,
+        (line) => moveNames[(prepared.review.moveLines ?? []).indexOf(line)]!,
       );
       const text = `${note ? `${note} ` : ''}${summary.text}`;
       if (!prepared.grant || !summary.confirmable)
@@ -4071,7 +4101,9 @@ async function submitSurfaceRuntimeIntentInContext(
           ? 'Something changed since you checked; check and confirm again.'
           : stepRefusal === 'tryAgain'
             ? 'Something changed while you confirmed; try again.'
-            : undefined,
+            : stepRefusal === 'rule'
+              ? (linkedStepRefusalMessage(error) ?? undefined)
+              : undefined,
         typeof input.arguments === 'object' &&
           input.arguments !== null &&
           !Array.isArray(input.arguments)
@@ -8484,8 +8516,11 @@ export async function linkedStepRunsSection(
       for (const step of (op.effect.linkedSteps ?? []) as readonly {
         operationId: string;
         targetEntityId: string;
+        operationKind?: 'move';
       }[])
-        if (step.targetEntityId === entityId)
+        // LINKED-STEP-MOVE: a move step's run is B's own move in B's
+        // history (its child invocation), not a line here.
+        if (step.targetEntityId === entityId && step.operationKind !== 'move')
           steps.set(step.operationId, step.targetEntityId);
   if (steps.size === 0) return '';
   const typeLabel = (id: string) => {

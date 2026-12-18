@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-import { linkableBooking } from '../../canonical-model/src/linked-step.js';
+import {
+  linkableBooking,
+  linkableMove,
+} from '../../canonical-model/src/linked-step.js';
 import { isTenantId } from './apply/shared.js';
 import { relationLabels } from './relation-labels.js';
 
@@ -11,13 +14,23 @@ import { relationLabels } from './relation-labels.js';
  * type you built with a lifecycle, one of its moves a person confirms, one
  * single stored link of it, and a linkable operation of the linked type
  * (read through `linkableBooking`, so a later linkable operation is offered
- * without a change here). The compiler stays the authority; the catalog
+ * without a change here), or a move of the linked type (`linkableMove`,
+ * LINKED-MOVE-REDO-1). The compiler stays the authority; the catalog
  * applies its definition-level rules and the two storage rules it can read
  * from the definition (company-owned on both sides, no shared ownership
  * tree), so neither the form nor the drafter offers a step it refuses.
  */
 
 type Row = Record<string, unknown>;
+/** Admission M8: operation keys that write outside the state move. */
+const MOVE_STEP_REFUSED_KEYS = [
+  'booking',
+  'changeApproval',
+  'stagedChangeWriter',
+  'custody',
+  'stockBinding',
+  'documentPosting',
+] as const;
 const rows = (source: unknown, key: string): Row[] => {
   const value = (source as Row | null)?.[key];
   return Array.isArray(value) ? (value as Row[]) : [];
@@ -99,6 +112,26 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
   };
   const operations = rows(source, 'operations');
   const machines = rows(source, 'stateMachines').filter(active);
+  const customerLinks = rows(source, 'customerLinks');
+  const decided = new Set(
+    customerLinks.flatMap((link) => {
+      const purpose = link.purpose as Row | undefined;
+      return purpose?.kind === 'decide'
+        ? [
+            String(purpose.approveOperationId),
+            String(purpose.declineOperationId),
+          ]
+        : [];
+    }),
+  );
+  const customerLinked = new Set(
+    customerLinks.flatMap((link) => {
+      const kind = (link.purpose as Row | undefined)?.kind;
+      return kind === 'sign' || kind === 'decide'
+        ? [String(link.entityId)]
+        : [];
+    }),
+  );
   // Rule 4: two record types never step into each other.
   const stepsInto = new Set<string>();
   for (const machine of machines)
@@ -134,7 +167,8 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
         t.approval === undefined &&
         !rows(t, 'argumentFields').length &&
         ops.length === 1 &&
-        ops[0]!.confirmation === 'humanRequired'
+        ops[0]!.confirmation === 'humanRequired' &&
+        !decided.has(String(ops[0]!.operationId))
         ? [
             {
               action: String(t.label),
@@ -158,6 +192,36 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
       )
         return [];
       return operations.flatMap((op) => {
+        // LINKED-MOVE-REDO-1: a move of the linked type a person confirms,
+        // with no approval, values or step of its own (`linkableMove`), and
+        // none of the bindings admission refuses (M8) nor a type customers
+        // sign or decide on (M9, M11). Progress (M7) is the compiler's.
+        const move = linkableMove(
+          source as Parameters<typeof linkableMove>[0],
+          String(op.operationId),
+          target,
+        );
+        if (move) {
+          if (
+            move.problem !== null ||
+            !active(op) ||
+            MOVE_STEP_REFUSED_KEYS.some((key) => key in op) ||
+            decided.has(String(op.operationId)) ||
+            customerLinked.has(target) ||
+            [...own].some((id) => tree(target).has(id))
+          )
+            return [];
+          return [
+            {
+              link: String(relation.relationId),
+              linkLabel: linkLabel(String(relation.relationId)),
+              targetEntityId: target,
+              targetLabel: label(target),
+              operation: String(op.operationId),
+              operationLabel: String(op.label ?? op.operationId),
+            },
+          ];
+        }
         const booking = linkableBooking(op as never);
         if (!booking || booking.ownerEntity !== target) return [];
         const theirs = new Set([

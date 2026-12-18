@@ -24,11 +24,11 @@ import { STORED_CURRENCY_CODES } from './logical-field.js';
  * issue and posting read the STORED line amounts, so what posts is exactly
  * what was stored and a later rule change never rewrites a posted document.
  *
- * Operation catalog reader 127: a runtime below it would refuse (or worse,
+ * Operation catalog reader 128: a runtime below it would refuse (or worse,
  * ignore) the `pricing` member and the half-even rounding in a line's
  * `derivedFields`, so a release declaring any pricing takes this rung.
  */
-export const LINE_PRICING_OPERATION_READER = 127;
+export const LINE_PRICING_OPERATION_READER = 128;
 
 /** The rounding a priced line uses (and only a priced line). */
 export const LINE_PRICING_ROUNDING = 'halfEven' as const;
