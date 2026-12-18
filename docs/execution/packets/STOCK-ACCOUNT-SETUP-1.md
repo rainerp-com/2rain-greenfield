@@ -31,7 +31,7 @@ BUILD ONLY: money and grants. Merge only after the owner approves the ruling bel
 - `test/postgres/stock-account-setup.test.ts` 2/2. Purchase journey `staff-receipt-payable.test.ts` 1/1. Sale journey `staff-stock-cycle.test.ts` 1/1.
 - Unit: inventory-definition 15/15 (release root re-pinned), learn-tour 8/8 (task count 55/177), published-stock-books facts, selection and requirements 22/22. `module-press-law` 75/75; `ledger-journal-core` 4/4.
 - Schema snapshot regenerated on sandbox PostgreSQL (184 migrations); `check:schema` passes. The fresh-tenant replay snapshot was regenerated with no diff.
-- Not passing here: 10 customization unit tests call `git show <historical sha>`, which fails in this shallow clone. One hygiene lock test failed because a test that was running at the same time held the matrix lock.
+- Not passing here: 10 customization unit tests call `git show <historical sha>`, which fails in this shallow clone. One hygiene lock test failed because a test that was running at the same time held the matrix lock. `scripts/check-records.sh` stops on the clone's missing root parent.
 
 ## Controls (test/evidence/STOCK-ACCOUNT-SETUP-1.expected-red.json, all three red, then restored)
 
