@@ -787,7 +787,7 @@ test('a step the triggering person may not do is refused, and nothing runs with 
     stepId: 'assign',
     reason: 'permission-refused',
   });
-  assert.deepEqual(store.state.applied, []);
+  assert.deepEqual(store.state.applied, [], 'atomic rule left a partial result');
   const allowed = await runner.start(jobApproved(OWNER, 'evt-2'));
   assert.equal(allowed.status === 'started' && allowed.run.status, 'COMPLETED');
   assert.deepEqual(
@@ -935,7 +935,7 @@ test('a step-by-step rule waits for a role decision, records who decided, and re
       ? started.run.occurrence
       : jobApproved(CLERK)),
   });
-  assert.equal(replay.status, 'alreadyRan');
+  assert.equal(replay.status, 'alreadyRan', 'occurrence ran twice');
   assert.equal(store.state.applied.length, 2);
 });
 

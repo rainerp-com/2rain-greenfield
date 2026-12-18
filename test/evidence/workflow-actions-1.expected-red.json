@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "packet": "WORKFLOW-ACTIONS-1",
+  "entries": [
+    {
+      "name": "automation-step-without-actor-permission",
+      "file": "packages/runtime/src/automation-rule-runner.ts",
+      "claim": "Every operation step is authorized for the person who caused the trigger before it is dispatched; a step they may not do is refused.",
+      "original": "    if (!allowed) throw new StepFailure('permission-refused');\n",
+      "replacement": "    if (false) throw new StepFailure('permission-refused');\n",
+      "test": {
+        "files": ["test/unit/automation-rules.test.ts"],
+        "namePattern": "a step the triggering person may not do is refused"
+      },
+      "kills": [
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "a step the triggering person may not do is refused, and nothing runs with borrowed authority",
+          "expected": "ran without the permission"
+        }
+      ]
+    },
+    {
+      "name": "automation-date-trigger-twice",
+      "file": "packages/runtime/src/automation-rule-runner.ts",
+      "claim": "One run per rule and occurrence: a date trigger (or any trigger) delivered twice runs its actions once.",
+      "original": "      if (existing) return { status: 'alreadyRan' as const, run: existing };\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/automation-rules.test.ts"],
+        "namePattern": "delivered twice|waits for a role decision"
+      },
+      "kills": [
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "a date trigger delivered twice runs once, as the named service role only",
+          "expected": "date trigger fired twice"
+        },
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "a step-by-step rule waits for a role decision, records who decided, and retries a failed step",
+          "expected": "occurrence ran twice"
+        }
+      ]
+    },
+    {
+      "name": "automation-rule-loop-accepted",
+      "file": "packages/customization/src/automation-rule.ts",
+      "claim": "A set of rules that would start each other without end is refused at compile time.",
+      "original": "  for (const cycle of automationRuleLoops(compiled, operations))",
+      "replacement": "  for (const cycle of [] as string[][])",
+      "test": {
+        "files": ["test/unit/automation-rules.test.ts"],
+        "namePattern": "a rule loop is refused at compile time"
+      },
+      "kills": [
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "a rule loop is refused at compile time",
+          "expected": "rule loop accepted"
+        }
+      ]
+    },
+    {
+      "name": "automation-atomic-partial-result",
+      "file": "packages/runtime/src/automation-rule-runner.ts",
+      "claim": "An atomic rule runs its operation steps in one unit: a refused later step keeps nothing an earlier step did.",
+      "original": "        plan.execution === 'atomic'\n",
+      "replacement": "        false\n",
+      "test": {
+        "files": ["test/unit/automation-rules.test.ts"],
+        "namePattern": "keeps nothing|may not do is refused"
+      },
+      "kills": [
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "an atomic rule that fails at a later step keeps nothing",
+          "expected": "atomic rule left a partial result"
+        },
+        {
+          "file": "test/unit/automation-rules.test.ts",
+          "name": "a step the triggering person may not do is refused, and nothing runs with borrowed authority",
+          "expected": "atomic rule left a partial result"
+        }
+      ]
+    }
+  ]
+}
