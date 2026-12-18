@@ -135,6 +135,18 @@ export async function readPublishedStockBooksFacts(
       nextConnection: NEXT,
     };
   }
+  return interpretStockBooksFacts(raw, companyId, releaseId);
+}
+
+/**
+ * The one row of `STOCK_BOOKS_FACTS_SQL` (or of the authorised read of
+ * migration 0184, which returns the same columns) as facts, or the refusal.
+ */
+export function interpretStockBooksFacts(
+  raw: unknown,
+  companyId: string,
+  releaseId: string,
+): StockBooksFactsRead {
   const rows = z.array(row).length(1).safeParse(raw);
   if (!rows.success)
     return { kind: 'unavailable', reason: 'malformed', nextConnection: NEXT };

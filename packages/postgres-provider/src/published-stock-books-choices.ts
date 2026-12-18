@@ -7,7 +7,11 @@ import {
   type SetupFinding,
   type Slot,
 } from '../../customization/src/published-posting-requirements.js';
-import { readPublishedStockBooksFacts } from './published-stock-books-facts.js';
+import {
+  interpretStockBooksFacts,
+  readPublishedStockBooksFacts,
+  type StockBooksFactsRead,
+} from './published-stock-books-facts.js';
 
 /**
  * BUILDER-BOOKS-CHOICES-1: which of a company's existing accounts an owner
@@ -161,18 +165,84 @@ const refused = (error: unknown): StockBooksChoices => {
   };
 };
 
+/**
+ * Where the preview reads its three inputs. The default reads the tables
+ * directly under the caller's role (an owner connection). STOCK-ACCOUNT-
+ * SETUP-1's `authorisedStockBooksSource` reads the same columns through
+ * `platform.ledger_stock_setup_read` (0184), which refuses anyone without
+ * the stock setup permission on the verified release.
+ */
+export interface StockBooksSource {
+  facts(ask: StockBooksChoicesAsk): Promise<StockBooksFactsRead>;
+  operations(releaseId: string): Promise<unknown>;
+  candidates(companyId: string, roles: readonly string[]): Promise<unknown>;
+}
+
+const directSource = (client: PoolClient): StockBooksSource => ({
+  facts: (ask) => readPublishedStockBooksFacts(client, ask),
+  operations: async (releaseId) =>
+    (await client.query(STOCK_BOOKS_CATALOG_SQL, [releaseId])).rows[0]
+      ?.operations,
+  candidates: async (companyId, roles) =>
+    (await client.query(STOCK_BOOKS_CANDIDATES_SQL, [companyId, [...roles]]))
+      .rows,
+});
+
+/**
+ * The authorised source, inside the caller's trusted transaction under
+ * the runtime role, for the release and fence the caller verified.
+ */
+export function authorisedStockBooksSource(
+  client: PoolClient,
+  fence: number,
+): StockBooksSource {
+  const read = async (
+    releaseId: string,
+    companyId: string,
+    roles: readonly string[],
+  ) =>
+    (
+      await client.query<{ read: Record<string, unknown> | null }>(
+        'SELECT platform.ledger_stock_setup_read($1,$2,$3,$4) AS read',
+        [releaseId, fence, companyId, [...roles]],
+      )
+    ).rows[0]?.read ?? undefined;
+  // One company and release per preview: the facts read names both first.
+  let release = '';
+  let company = '';
+  let catalog: unknown;
+  return {
+    facts: async (ask) => {
+      company = ask.companyId.toLowerCase();
+      release = ask.releaseId.toLowerCase();
+      const row = await read(release, company, []);
+      if (!row) return interpretStockBooksFacts([], company, release);
+      const { operations, candidates, ...facts } = row;
+      void candidates;
+      catalog = operations;
+      return interpretStockBooksFacts([facts], company, release);
+    },
+    operations: (releaseId) =>
+      Promise.resolve(releaseId === release ? catalog : undefined),
+    candidates: async (companyId, roles) =>
+      companyId === company
+        ? (await read(release, company, roles))?.candidates
+        : undefined,
+  };
+}
+
 /** The preview for one company and one verified release. Never writes. */
 export async function previewStockBooksChoices(
   client: PoolClient,
   ask: StockBooksChoicesAsk,
+  source: StockBooksSource = directSource(client),
 ): Promise<StockBooksChoices> {
-  const facts = await readPublishedStockBooksFacts(client, ask);
+  const facts = await source.facts(ask);
   if (facts.kind === 'unavailable') return facts;
   const { companyId, releaseId } = facts.facts;
   let operations: unknown;
   try {
-    operations = (await client.query(STOCK_BOOKS_CATALOG_SQL, [releaseId]))
-      .rows[0]?.operations;
+    operations = await source.operations(releaseId);
   } catch (error) {
     return refused(error);
   }
@@ -205,12 +275,9 @@ export async function previewStockBooksChoices(
   if (missing.length > 0) {
     let raw: unknown;
     try {
-      raw = (
-        await client.query(STOCK_BOOKS_CANDIDATES_SQL, [
-          companyId,
-          [...new Set(missing.map((r) => r.roleId))],
-        ])
-      ).rows;
+      raw = await source.candidates(companyId, [
+        ...new Set(missing.map((r) => r.roleId)),
+      ]);
     } catch (error) {
       return refused(error);
     }
