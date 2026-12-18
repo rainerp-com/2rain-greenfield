@@ -1326,11 +1326,9 @@ test('review 2b: a chain past the run-time bound is refused and audited', async 
     ...jobApproved(CLERK, 'evt-deep'),
     chainDepth: AUTOMATION_MAX_CHAIN_DEPTH + 1,
   };
-  assert.deepEqual(await runner.start(deep), {
-    status: 'refused',
-    reason: 'chain-too-deep',
-  });
+  const refused = await runner.start(deep);
   assert.equal(store.state.applied.length, 0, 'chain ran past its bound');
+  assert.deepEqual(refused, { status: 'refused', reason: 'chain-too-deep' });
   assert.deepEqual(
     store.state.audit.map(({ event, detail }) => [event, detail]),
     [['startRefused', 'chain-too-deep']],
