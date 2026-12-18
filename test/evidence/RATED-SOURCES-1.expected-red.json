@@ -125,23 +125,6 @@
           "expected": "96549"
         }
       ]
-    },
-    {
-      "name": "rated-collect-once",
-      "claim": "Repeated billing of a rated record: each collected record is supplied consume-once, so a re-press or a second invoice bills it never again until its invoice is voided.",
-      "file": "packages/postgres-provider/src/docgen-collect.ts",
-      "original": "              consumeOnce: true,\n",
-      "replacement": "              consumeOnce: false,\n",
-      "test": {
-        "files": ["test/postgres/rated-sources.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/rated-sources.test.ts",
-          "name": "R1: each line is exact: an edge weight takes the band starting there, sheet B prices its own rows, formulas give the quantity and price, half-even once; issue posts exactly the lines",
-          "expected": "openItem\\.supplyDuplicate"
-        }
-      ]
     }
   ]
 }

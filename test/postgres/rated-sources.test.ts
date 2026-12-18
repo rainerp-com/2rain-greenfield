@@ -171,7 +171,7 @@ test(
           };
           const create = async (
             local: string,
-            values: Record<string, unknown>,
+            values: Record<string, string>,
             relations: Record<string, string> = {},
             company: string | null = COMPANY,
           ) =>
@@ -202,7 +202,7 @@ test(
             sheet: string,
             from: string,
             perKg: string,
-            company = COMPANY,
+            company: string = COMPANY,
           ) =>
             create(
               'freight_rate',
