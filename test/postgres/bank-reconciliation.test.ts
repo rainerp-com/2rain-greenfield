@@ -1243,7 +1243,11 @@ test(
                 const after = await match(client, id, 3, [
                   { statementLine: 1, entryId: depositEntry, lineNumber: 1 },
                 ]);
-                assert.match(after.outcome, /bank\.reconciliationLocked/u);
+                assert.match(
+                  after.outcome,
+                  /bank\.reconciliationLocked/u,
+                  `a discarded reconciliation's match changed: ${after.outcome}`,
+                );
                 const next = await statement(client);
                 assert.equal(next.outcome, 'admitted', next.outcome);
                 const events = await client.query<{

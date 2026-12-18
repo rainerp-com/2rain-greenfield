@@ -65,8 +65,10 @@ import { canonicalAuthoredProjection } from '@north-star/canonical-model';
 import { catalogDefinition } from './document-generation-draft.js';
 import { customerCreditRefundPreview } from './customer-credit-refund.js';
 import {
+  draftCustomerReceipt,
   draftSupplierSettlement,
   staffLineReferenceTargets,
+  staffReceiptTargets,
 } from './linked-document-draft.js';
 import {
   distinctStaffReferences,
@@ -278,6 +280,14 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Supplier record types a bill and payment can be linked to (changeSet selection supplierSettlement; target is the ID):',
           ...targets.supplierSettlements.map((choice) =>
+            JSON.stringify({ target: choice.target, label: choice.label }),
+          ),
+        ]
+      : []),
+    ...(targets.customerReceipts?.length
+      ? [
+          'Customer invoice record types a receipt can be linked to; receipts wait in undeposited funds for a bank deposit (changeSet selection customerReceipt; target is the ID):',
+          ...targets.customerReceipts.map((choice) =>
             JSON.stringify({ target: choice.target, label: choice.label }),
           ),
         ]
@@ -892,6 +902,13 @@ export interface DraftingOptions<T> {
    * offered or accepted.
    */
   readonly supplierReadable?: readonly StaffLineReference[];
+  /**
+   * BANK-RECONCILIATION-1: the record types the signed-in author can read
+   * now, filled only by the trusted provider, as for the manual receipt form.
+   * With `definition`, the drafter offers the customer receipt selection over
+   * the customer invoice types in this list; absent, none is offered.
+   */
+  readonly receiptReadable?: readonly StaffLineReference[];
   readonly signal?: AbortSignal;
 }
 
@@ -956,17 +973,25 @@ function withGuidedChoices<T>(
   const {
     customerCreditRefunds: _ignored,
     supplierSettlements: _planted,
+    customerReceipts: _receipts,
     ...rest
   } = targets;
   void _ignored;
   void _planted;
+  void _receipts;
   const suppliers =
     options.definition && options.supplierReadable
       ? supplierSettlementChoices(options.definition, options.supplierReadable)
       : [];
-  const withSuppliers = suppliers.length
-    ? { ...rest, supplierSettlements: suppliers }
-    : rest;
+  const invoices =
+    options.definition && options.receiptReadable
+      ? customerReceiptChoices(options.definition, options.receiptReadable)
+      : [];
+  const withSuppliers = {
+    ...rest,
+    ...(suppliers.length ? { supplierSettlements: suppliers } : {}),
+    ...(invoices.length ? { customerReceipts: invoices } : {}),
+  };
   if (!options.definition || !options.refundReadable) return withSuppliers;
   const choices = customerCreditRefundPreview(
     options.definition,
@@ -975,6 +1000,31 @@ function withGuidedChoices<T>(
   return choices.length
     ? { ...withSuppliers, customerCreditRefunds: choices }
     : withSuppliers;
+}
+
+/**
+ * BANK-RECONCILIATION-1: the customer invoice types the manual Builder's
+ * receipt form offers (staffReceiptTargets) that the provider lists as
+ * readable for this author, named from the definition as for suppliers.
+ */
+function customerReceiptChoices(
+  definition: Readonly<Record<string, unknown>>,
+  readable: readonly StaffLineReference[],
+): StaffLineReference[] {
+  const visible = distinctStaffReferences(
+    staffReceiptTargets(
+      canonicalAuthoredProjection(catalogDefinition(definition)),
+      readable,
+    ).map(({ target, label }) => ({ target, label })),
+  ).flatMap(({ target, label }) => {
+    const shown = label
+      .replace(/[\p{Cc}\p{Cf}]/gu, '')
+      .normalize('NFC')
+      .replace(/\s+/gu, ' ')
+      .trim();
+    return shown ? [{ target, label: shown }] : [];
+  });
+  return distinctStaffReferences(visible);
 }
 
 /**
@@ -1103,6 +1153,11 @@ export function kindChoiceSystemPrompt(
     ...(targets.supplierSettlements?.length
       ? [
           'Supplier bills, payments and their application are drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for them.',
+        ]
+      : []),
+    ...(targets.customerReceipts?.length
+      ? [
+          'Customer receipts deposited to the bank later, and their application to invoices, are drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for them.',
         ]
       : []),
     `Record types today: ${targets.recordTypes.map((entity) => entity.label).join(', ') || '(none)'}.`,
@@ -1362,6 +1417,7 @@ async function draftWithKinds<T>(
     consentFloors: new Map(),
     refundReadable: options.refundReadable,
     supplierReadable: options.supplierReadable,
+    receiptReadable: options.receiptReadable,
   };
   const calls = 1 + (options.maximumRepairs ?? MAXIMUM_DRAFT_REPAIRS);
   const conversation: DraftingConversationEntry[] = [{ role: 'user', text }];
@@ -1486,6 +1542,8 @@ interface DraftContext {
   readonly refundReadable?: readonly StaffLineReference[] | undefined;
   /** BUILDER-SUPPLIER-SELECTION-1: DraftingOptions.supplierReadable. */
   readonly supplierReadable?: readonly StaffLineReference[] | undefined;
+  /** BANK-RECONCILIATION-1: DraftingOptions.receiptReadable. */
+  readonly receiptReadable?: readonly StaffLineReference[] | undefined;
 }
 
 /**
@@ -2283,6 +2341,44 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
     return parsed.status === 'parsed'
       ? { status: 'parsed', patch: parsed.patch, guided: 'supplierSettlement' }
       : invalid('selection: the supplier settlement does not parse.');
+  },
+  customerReceipt(selection, context, invalid) {
+    if (!context.definition || !context.receiptReadable)
+      return invalid(
+        'selection: no customer receipt can be set up here; draft another change or report unsupported.',
+      );
+    const offered = offeredChangeSetSelections({
+      customerReceipts: customerReceiptChoices(
+        context.definition,
+        context.receiptReadable,
+      ),
+    }).customerReceipt;
+    if (!offered || !offered.some((id) => id === selection.target))
+      return invalid(
+        'selection: target is not a customer invoice type you can use; choose a listed one.',
+      );
+    const request = CHANGE_SET_SELECTIONS.customerReceipt
+      .input(offered)
+      .safeParse(selection);
+    if (!request.success)
+      return invalid(
+        'selection: use exactly kind, target, label, prefix and applicationLabel with the number prefix in capitals.',
+      );
+    // The same builder as the Customize receipt form (draftSettlement for a
+    // receivable target), so the reviewed change is the form's change.
+    const change = draftCustomerReceipt(
+      canonicalAuthoredProjection(catalogDefinition(context.definition)),
+      request.data.label,
+      request.data,
+    );
+    if (!change)
+      return invalid(
+        'selection: use two different names of at most 80 characters and a number prefix in capitals.',
+      );
+    const parsed = parseCustomizationPatch(change);
+    return parsed.status === 'parsed'
+      ? { status: 'parsed', patch: parsed.patch, guided: 'customerReceipt' }
+      : invalid('selection: the customer receipt does not parse.');
   },
 };
 
