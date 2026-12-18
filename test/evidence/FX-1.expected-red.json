@@ -463,6 +463,11 @@
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "FX-1: an untouched form on a USD company does not convert its USD entries into CAD",
           "expected": "an untouched form converted a USD entry into CAD"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "without a stored home currency the gateway refuses an empty one ledger.homeCurrencyRequired",
+          "expected": "the gateway did not refuse a new company without a home currency"
         }
       ]
     },
