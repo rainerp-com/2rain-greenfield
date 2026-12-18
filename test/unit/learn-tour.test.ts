@@ -398,5 +398,5 @@ test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those 
       name,
     );
   }
-  assert.deepEqual([unreached.length, guide.document.tasks.length], [54, 176]);
+  assert.deepEqual([unreached.length, guide.document.tasks.length], [55, 177]);
 });
