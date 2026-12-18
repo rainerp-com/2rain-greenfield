@@ -183,7 +183,7 @@ export const ${n.descriptor} = defineChangeKind({
   },
   replayEntity: (patch) => patch.entity,
   targets: { key: '${n.targetKey}', offers: ${n.camel}Offers },
-  apply: unfinishedApply((authored, patch) => apply${n.pascal}(authored, patch)),
+  apply: unfinishedApply(apply${n.pascal}),
   drafter: {
     input: ${n.pascal}Patch,
     guidance:
