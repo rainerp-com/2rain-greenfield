@@ -1695,7 +1695,7 @@ export class PostgresModuleRuntimeInterpreter
               scope.storage,
               line,
               request.create,
-              postedRulesFor(view, line.entityId),
+              view,
               numbered,
             );
             await lockTotalledParents(
@@ -2243,9 +2243,7 @@ export class PostgresModuleRuntimeInterpreter
                   currentStorage,
                   currentEntity,
                   request.definition,
-                  // UNIVERSAL-CALCULATIONS-2 fix (S3): the ordinary write path
-                  // carries the posted-document rules like every derive site.
-                  postedRulesFor(request.view, currentEntity.entityId),
+                  request.view,
                   await resolveStoredValues(
                     client,
                     currentStorage,
@@ -2445,7 +2443,7 @@ export class PostgresModuleRuntimeInterpreter
                       currentStorage,
                       line,
                       create,
-                      postedRulesFor(request.view, line.entityId),
+                      request.view,
                       await resolveStoredValues(
                         client,
                         currentStorage,
@@ -4459,10 +4457,11 @@ async function deriveStoredDecimals(
     | RegisteredRecordOperationDefinition
     | RegisteredTransitionOperationDefinition,
   /**
-   * UNIVERSAL-CALCULATIONS-2 (d): the posted-document rules of `entity`.
-   * Required (fix S3): no derive site can leave the platform rule out.
+   * UNIVERSAL-CALCULATIONS-2 (d): the pinned view the posted-document rules
+   * of `entity` are read from, HERE (re-review A4): no derive site passes
+   * the rules itself, so none can leave the platform rule out.
    */
-  postedRules: readonly PostedAmountRule[],
+  view: SemanticOperationExecutionRequest['view'],
   input: MutationInput,
   quantityPrior?: RawRecord | null,
   /**
@@ -4511,7 +4510,7 @@ async function deriveStoredDecimals(
     entity,
     input,
     prior,
-    postedRules,
+    postedRulesFor(view, entity.entityId),
   );
   // X12: the pinned order is the evaluation order; each derived value reads
   // the values before it as this write leaves them, never their prior value.
@@ -5112,7 +5111,7 @@ async function rederiveLine(
     storage,
     line,
     lineUpdate,
-    postedRulesFor(request.view, line.entityId),
+    request.view,
     input,
     prior,
     headerChanged,
@@ -5468,7 +5467,7 @@ async function prepareMutationOnClient(
       storage,
       entity,
       request.definition,
-      postedRulesFor(request.view, entity.entityId),
+      request.view,
       { ...input, patch },
       lockedPrior,
     );

@@ -46,6 +46,7 @@ import {
 } from '../../packages/canonical-model/src/posted-amounts.js';
 import { OPERATION_READER_MAXIMUM } from '../../packages/canonical-model/src/reader-rungs.js';
 import {
+  applyCustomizationPatches,
   customizationTargets,
   formulaSampleKey,
   previewFormula,
@@ -640,5 +641,74 @@ test('L4: a total named like a value the record already has is refused by name, 
   assert.match(
     (parsed as { message: string }).message,
     /already has a value named “Sum of Rental net \(Lines\)”/u,
+  );
+});
+
+test('B1: an absence default on a field read through more than one route is refused at bind, never applied to the other route', () => {
+  const withDefault = (fieldIdForDefault: string) => {
+    const authoredCopy = structuredClone(multiLinkAuthored()) as Json & {
+      derivedDecimals: Json[];
+    };
+    const declaration = authoredCopy.derivedDecimals.find(
+      (entry) => entry.fieldId === c('parent_discount'),
+    )!;
+    // [Discount percent] - [Parent client].[Discount percent]: one field ID,
+    // two routes (the record's own field and the self-link).
+    declaration.expression = {
+      kind: 'arithmetic',
+      operator: 'subtract',
+      left: { kind: 'field', fieldId: c('discount_percent') },
+      right: declaration.expression,
+    };
+    declaration.absentAs = [{ fieldId: fieldIdForDefault, value: '0' }];
+    return bind(authoredCopy as unknown as Authored);
+  };
+  const refused = withDefault(c('discount_percent'));
+  assert.equal(
+    refused.status,
+    'refused',
+    'an absence default declared for one route applied silently to another',
+  );
+  assert.match(JSON.stringify(refused), /more than one link/u);
+});
+
+test('A4: no stored formula can sit on a document-posted record today, so the document-posting rule has no runtime case to run', () => {
+  // The only document posting in any release is the first-party journal
+  // (owner-built records declare open items, not document postings).
+  const base = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as { operations: Json[] };
+  const postings = base.operations.filter(
+    (op) => op.documentPosting !== undefined,
+  );
+  assert.equal(postings.length, 1);
+  const block = postings[0]!.documentPosting as {
+    header: { entity: string };
+    lines: { relation: string };
+  };
+  const lineEntity = (
+    (base as unknown as { relations: Json[] }).relations.find(
+      (relation) => relation.relationId === block.lines.relation,
+    )!.sourceEntity as { targetId: string }
+  ).targetId;
+  // Neither its header nor its lines can be given a field, so no formula.
+  for (const entity of [block.header.entity, lineEntity]) {
+    const result = applyCustomizationPatches(base, [
+      {
+        kind: 'addField',
+        entity,
+        field: { label: 'Hours', type: 'decimal', scale: 2 },
+      } as never,
+    ]);
+    assert.equal(
+      result.status,
+      'refused',
+      `${entity} took a field: a stored formula on a posted document now needs its PostgreSQL case`,
+    );
+  }
+  // And the first-party release declares no stored formula of its own.
+  assert.doesNotMatch(
+    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
+    /derivedFields/u,
   );
 });

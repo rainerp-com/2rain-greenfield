@@ -29,6 +29,8 @@ import {
   NOTE,
   NOTE_ACCOUNT,
   NOTE_LINES_PARENT,
+  receipt,
+  RECEIPT_ACCOUNT,
 } from '../helpers/open-item-fixture.js';
 import { postedFormulasApplication } from '../helpers/posted-amounts-fixture.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
@@ -238,6 +240,121 @@ test(
                   line('double_units')
                 ],
                 '6',
+              );
+            },
+          );
+
+          await t.test(
+            'once issued, a new line created under it is refused by the platform; nothing is added',
+            async () => {
+              const created = await codeOf(() =>
+                world.invoke('custom_fee_note_lines_create', {
+                  recordId: randomUUID(),
+                  legalEntityId: COMPANY,
+                  values: {
+                    [line('line_number')]: '2',
+                    [line('item')]: 'Late service',
+                    [line('amount')]: '5',
+                    [line('units')]: '1',
+                  },
+                  relations: { [NOTE_LINES_PARENT]: noteId },
+                }),
+              );
+              assert.equal(
+                created,
+                'MODULE_POSTED_AMOUNT_FROZEN',
+                'a line was created, with its stored amount computed, under an issued document',
+              );
+            },
+          );
+
+          await t.test(
+            'settlement still works on the issued note: an apply, an unapply and a void succeed and leave every stored formula value unchanged',
+            async () => {
+              const frozen = async () => [
+                (await stored('custom_fee_note', noteId)).values[
+                  note('labour')
+                ],
+                (await stored('custom_fee_note_lines', lineId)).values[
+                  line('double_units')
+                ],
+              ];
+              const before = await frozen();
+              assert.deepEqual(before, ['30', '6']);
+              const money = await world.invoke('custom_receipt_create', {
+                recordId: randomUUID(),
+                legalEntityId: COMPANY,
+                values: {
+                  [receipt('name')]: 'Bank transfer',
+                  [receipt('currency')]: 'CAD',
+                  [receipt('amount')]: '5',
+                },
+                relations: { [RECEIPT_ACCOUNT]: account.readBack!.recordId },
+              });
+              assert.equal(money.outcome, 'succeeded', JSON.stringify(money));
+              const moneyId = money.readBack!.recordId;
+              const issuedMoney = await world.invoke(
+                'custom_receipt_action_issue',
+                {
+                  recordId: moneyId,
+                  expectedRevision: (await stored('custom_receipt', moneyId))
+                    .revision,
+                  arguments: { total: '5.00' },
+                },
+              );
+              assert.equal(
+                issuedMoney.outcome,
+                'succeeded',
+                JSON.stringify(issuedMoney),
+              );
+              const applicationId = randomUUID();
+              const applied = await codeOf(async () =>
+                world.invoke('custom_receipt_application_create', {
+                  recordId: moneyId,
+                  expectedRevision: (await stored('custom_receipt', moneyId))
+                    .revision,
+                  arguments: {
+                    lines: [{ applicationId, target: noteId, amount: '5.00' }],
+                  },
+                }),
+              );
+              assert.equal(
+                applied,
+                'succeeded',
+                'an apply to an issued document was refused',
+              );
+              assert.deepEqual(await frozen(), before);
+              const unapplied = await codeOf(async () =>
+                world.invoke('custom_receipt_application_archive', {
+                  recordId: moneyId,
+                  expectedRevision: (await stored('custom_receipt', moneyId))
+                    .revision,
+                  arguments: { applicationIds: [applicationId] },
+                }),
+              );
+              assert.equal(
+                unapplied,
+                'succeeded',
+                'an unapply of an issued document was refused',
+              );
+              assert.deepEqual(await frozen(), before);
+              const voided = await codeOf(async () =>
+                world.invoke('custom_fee_note_action_void', {
+                  recordId: noteId,
+                  expectedRevision: (await stored('custom_fee_note', noteId))
+                    .revision,
+                  arguments: {},
+                }),
+              );
+              assert.equal(
+                voided,
+                'succeeded',
+                'a void of an issued document was refused',
+              );
+              assert.deepEqual(
+                await frozen(),
+                before,
+                'a settlement write recalculated a stored formula',
               );
             },
           );

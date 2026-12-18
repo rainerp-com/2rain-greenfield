@@ -1951,6 +1951,23 @@ export function termOperandKeys(
   return out;
 }
 
+/**
+ * UNIVERSAL-CALCULATIONS-2 re-review (B1): the field IDs a derivation reads
+ * through more than one route (its own field and a link, or two links). An
+ * absence default is keyed by field ID, so on such a field it would apply to
+ * every route; the binder refuses it there.
+ */
+export function fieldsReadByManyRoutes(term: DerivedTerm): Set<string> {
+  const routes = new Map<string, number>();
+  for (const key of termOperandKeys(term)) {
+    const fieldId = key.includes(' ') ? key.slice(key.indexOf(' ') + 1) : key;
+    routes.set(fieldId, (routes.get(fieldId) ?? 0) + 1);
+  }
+  return new Set(
+    [...routes].filter(([, count]) => count > 1).map(([fieldId]) => fieldId),
+  );
+}
+
 /** G16-LINKED-READS-S2: the header operands a derivation reads, by relation. */
 export function termHeaderReads(
   term: DerivedTerm,
@@ -2640,21 +2657,24 @@ export function bindLineTotals(
     // set-later operation, `link-set-dependents.ts` deny by default), read
     // in the record's company when the record is written. A later change of
     // the linked record alone does not recalculate it (no fan-out).
+    // UNIVERSAL-CALCULATIONS-2 re-review (C): the header is ONLY the line
+    // table's parent relation, decided first and positively; every other
+    // relation is a link (read as a linked record, never as the header: no
+    // header lock, no re-derive fan-out from the linked record) or refused.
+    const parent =
+      relation?.ownership === 'parentScopedChild' &&
+      relation.cardinality === 'manyToOne' &&
+      relation.sourceEntity.targetId === lineEntityId &&
+      relation.targetEntity.targetId !== lineEntityId;
     if (
+      !parent &&
       relation &&
       relation.ownership === 'reference' &&
       relation.cardinality === 'manyToOne' &&
       relation.sourceEntity.targetId === lineEntityId
     )
       return linkReadRefusal(lineEntityId, target, source, name, relation);
-    if (
-      !relation ||
-      relation.ownership !== 'parentScopedChild' ||
-      relation.cardinality !== 'manyToOne' ||
-      relation.sourceEntity.targetId !== lineEntityId ||
-      relation.targetEntity.targetId === lineEntityId
-    )
-      return headerOnly;
+    if (!relation || !parent) return headerOnly;
     const headerId = relation.targetEntity.targetId;
     const header = entities.get(headerId);
     if (
@@ -3055,6 +3075,7 @@ export function bindLineTotals(
       );
     const frozen = requireFrozenCurrency(path, id, targetType.binding, true);
     if (frozen) return frozen;
+    const routedTwice = fieldsReadByManyRoutes(declaration.expression);
     let absentAs: Record<string, string> | undefined;
     for (const entry of declaration.absentAs ?? []) {
       if (
@@ -3065,6 +3086,12 @@ export function bindLineTotals(
           path,
           id,
           'An absence default names one operand of this derivation once.',
+        );
+      if (routedTwice.has(entry.fieldId))
+        return refuse(
+          path,
+          id,
+          'An absence default names an operand read through one route; this field is read through more than one link.',
         );
       (absentAs ??= {})[entry.fieldId] = entry.value;
     }
@@ -3873,6 +3900,7 @@ export function bindLineTotals(
         id,
         `A division is rounded once: declare its scale no finer than the value it fills (${String(declaration.scale)} decimal places).`,
       );
+    const totalRoutedTwice = fieldsReadByManyRoutes(declaration.expression);
     let absentAs: Record<string, string> | undefined;
     for (const entry of declaration.absentAs ?? []) {
       if (
@@ -3883,6 +3911,12 @@ export function bindLineTotals(
           path,
           id,
           'An absence default names one operand of this derivation once.',
+        );
+      if (totalRoutedTwice.has(entry.fieldId))
+        return refuse(
+          path,
+          id,
+          'An absence default names an operand read through one route; this field is read through more than one link.',
         );
       // X12 fix round: a total is absent only when a live line has no amount
       // (or it is withheld), never a number; a default would turn that into

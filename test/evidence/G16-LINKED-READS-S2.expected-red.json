@@ -590,6 +590,31 @@
           "expected": "a progress cap reading its header through another value compiled"
         }
       ]
+    },
+    {
+      "name": "parent-relation-only-header-branch",
+      "claim": "UNIVERSAL-CALCULATIONS-2 re-review (C), replacing the dead header-branch conjunct: the header is decided first and only by the line table's parent relation (ownership parentScopedChild); a reference link is never taken as the header (no header lock, no re-derive fan-out from the linked record, no bypass of the link's own refusals).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      relation?.ownership === 'parentScopedChild' &&",
+      "replacement": "      relation !== undefined &&",
+      "test": {
+        "files": [
+          "test/unit/universal-calculations-2.test.ts",
+          "test/unit/g16-linked-reads-s2.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "L3: a formula never reads a link that already has a set-later operation (either order)",
+          "expected": "a formula read a link that can be changed after create"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 2, item 1: one member applied alone (the upgrade replay) refuses a header read with the compile sentence",
+          "expected": "a header read applied alone was accepted without the compile sentence"
+        }
+      ]
     }
   ]
 }

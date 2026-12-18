@@ -242,10 +242,10 @@
     },
     {
       "name": "posted-rule-on-ordinary-write-path",
-      "claim": "(d, review S3) The ordinary create/update/transition path carries the posted-document rules like every other derive site.",
+      "claim": "(d, review S3; re-review A4) The posted-document rules are read INSIDE deriveStoredDecimals from the pinned view, so every derive site (the ordinary create/update/transition path, line fill, template/Raise lines, the header re-derive, quantity entries) carries them; no site passes rules of its own.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                  postedRulesFor(request.view, currentEntity.entityId),",
-      "replacement": "                  [],",
+      "original": "    postedRulesFor(view, entity.entityId),",
+      "replacement": "    [],",
       "test": {
         "files": ["test/postgres/universal-calculations-2-posted.test.ts"]
       },
@@ -259,6 +259,11 @@
           "file": "test/postgres/universal-calculations-2-posted.test.ts",
           "name": "a line write racing an issue waits for it under the header lock, then is refused",
           "expected": "a line write read the document as draft while its issue committed"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "once issued, a new line created under it is refused by the platform; nothing is added",
+          "expected": "a line was created, with its stored amount computed, under an issued document"
         }
       ]
     },
@@ -357,6 +362,23 @@
           "file": "test/postgres/universal-calculations-2-posted.test.ts",
           "name": "a line created in one company naming another company's issued document is refused as not found, never FROZEN, and that document is never locked",
           "expected": "a write in one company read or locked another company's document"
+        }
+      ]
+    },
+    {
+      "name": "absence-default-one-route",
+      "claim": "Re-review B1: an absence default is keyed by field ID, so the binder refuses one on a field the formula reads through more than one route (own field and a link, or two links); an absent linked value is never silently computed with another route's default.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      if (routedTwice.has(entry.fieldId))",
+      "replacement": "      if (false && routedTwice.has(entry.fieldId))",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "B1: an absence default on a field read through more than one route is refused at bind, never applied to the other route",
+          "expected": "an absence default declared for one route applied silently to another"
         }
       ]
     }
