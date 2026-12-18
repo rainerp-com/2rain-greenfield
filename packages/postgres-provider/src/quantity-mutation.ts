@@ -55,9 +55,11 @@ function link(ctx: Context, entity: Entity, id: string) {
 function suppliedLink(
   ctx: Context,
   id: string | undefined,
+  values: Values = ctx.patch,
 ): string | null | undefined {
   if (!id) return undefined;
-  if (Object.hasOwn(ctx.relations, id)) return ctx.relations[id];
+  if (values === ctx.patch && Object.hasOwn(ctx.relations, id))
+    return ctx.relations[id];
   const relation = ctx.storage.relations.find(
     (r) => r.sourceEntityId === ctx.entity.entityId && r.relationId === id,
   );
@@ -65,9 +67,9 @@ function suppliedLink(
   const column = ctx.entity.columns.find(
     (c) => c.physicalName === relation.relationColumn.physicalName,
   );
-  if (!column || !Object.hasOwn(ctx.patch, column.canonicalFieldId))
+  if (!column || !Object.hasOwn(values, column.canonicalFieldId))
     return undefined;
-  const value = ctx.patch[column.canonicalFieldId];
+  const value = values[column.canonicalFieldId];
   if (value !== null && typeof value !== 'string') unavailable(ctx);
   return value;
 }
@@ -324,11 +326,13 @@ export async function prepareQuantities(
         'UNIT_ENTRY_GROUP_INVALID',
         'Supply the complete measured quantity',
       );
+    // A price per a cleared entered unit goes with it. A line that was
+    // already direct keeps its price, which was per stock unit all along.
+    const dropPrice = clear && ctx.prior?.[b.enteredCodeId] != null;
     if (clear) {
       for (const id of quantityOutputs(b)) patch[id] = null;
-      // A price the caller typed in the same write stays; otherwise the
-      // price per the cleared entered unit goes with it.
-      if (b.price && !has(b.price.enteredFieldId))
+      // A price the caller typed in the same write stays.
+      if (b.price && !has(b.price.enteredFieldId) && dropPrice)
         patch[b.price.enteredFieldId] = null;
     }
     const paired = amount && !clear;
@@ -346,6 +350,22 @@ export async function prepareQuantities(
       throw ctx.refuse(
         'UNIT_ENTRY_GROUP_INVALID',
         'Enter the price per the new unit',
+      );
+    // A price is for the line's item as well: a new item without a new
+    // price would silently reread the old item's price.
+    const item = suppliedLink(ctx, b.owner?.relationId);
+    if (
+      b.price &&
+      ctx.prior &&
+      item !== undefined &&
+      !has(b.price.enteredFieldId) &&
+      !dropPrice &&
+      ctx.prior[b.price.enteredFieldId] != null &&
+      item !== suppliedLink(ctx, b.owner?.relationId, ctx.prior)
+    )
+      throw ctx.refuse(
+        'UNIT_ENTRY_GROUP_INVALID',
+        'Enter the price for the new item',
       );
     if (!paired && patch[b.fieldId] === null) {
       patch[b.baseCodeId] = null;
@@ -384,11 +404,11 @@ export async function prepareQuantities(
         ctx,
         b.price,
         bounds,
-        // Never the prior price once the entered pair was cleared: it was
+        // Never the prior price once a converted pair was cleared: it was
         // per the old entered unit, not per the stock unit.
         has(b.price.enteredFieldId)
           ? patch[b.price.enteredFieldId]
-          : clear
+          : dropPrice
             ? null
             : (ctx.prior?.[b.price.enteredFieldId] ?? null),
         String(input),
