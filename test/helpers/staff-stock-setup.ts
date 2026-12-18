@@ -27,9 +27,21 @@ export async function stockActionName(
     [realm.tenantId, realm.environmentId],
   );
   assert.ok(rows.length > 0, 'no released operation catalog');
+  const app = (
+    await pool.query<{
+      app: { entities?: { entityId: string; label: string }[] };
+    }>('SELECT platform.document_app($1,$2,$3) AS app', [
+      realm.tenantId,
+      realm.environmentId,
+      rows[0]!.release,
+    ])
+  ).rows[0]!.app;
   const actions = stockActions(
     rows[0]!.release,
     rows.map((r) => r.operation),
+    Object.fromEntries(
+      (app.entities ?? []).map((entity) => [entity.entityId, entity.label]),
+    ),
   );
   const action = actions.find((a) => a.operationId === operationId);
   assert.ok(action, operationId + ' is not offered as a stock action');
@@ -93,7 +105,9 @@ export async function staffStockSetup(
       [choice.clearing, 'Goods received not billed'],
     ] as const)
       assert.ok(
-        shown.some((s) => s.startsWith(code + ' · ') && s.includes(' · ' + kind)),
+        shown.some(
+          (s) => s.startsWith(code + ' · ') && s.includes(' · ' + kind),
+        ),
         `the review did not show ${kind} account ${code} by code, name and kind: ${shown.join(' | ')}`,
       );
     if (choice.cost)

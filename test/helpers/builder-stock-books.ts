@@ -122,7 +122,7 @@ export async function enrolBuilderBooks(
   // review refuses it on any other (STOCK-ACCOUNT-SETUP-1 review finding 5).
   const usesCost = (db: PoolClient, operation: string) =>
     db
-      .query<{ operations: unknown; release: string }>(
+      .query<{ operations: unknown[]; release: string }>(
         `SELECT p.release_id::text AS release, north_star_internal.ledger_release_projection(p.release_id,
            'northstar.compiler:projection-family.operation-catalog')->'operations' AS operations
            FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=($1,$2)`,

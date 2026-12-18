@@ -56,7 +56,7 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
      OR jsonb_typeof(args->'clearingAccount') IS DISTINCT FROM 'string'
      OR coalesce(jsonb_typeof(args->'costOfSalesAccount'), 'null') NOT IN ('null', 'string')
      OR coalesce(jsonb_typeof(args->'permanent'), 'null') NOT IN ('null', 'string')
-     OR (args->>'operationId') !~ '^[[:graph:]]{1,300}$' THEN
+     OR (args->>'operationId') !~ '^[[:graph:]]+$' OR char_length(args->>'operationId') > 300 THEN
     RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   company := (input->>'recordId')::uuid;
   stock_action := args->>'operationId';
@@ -143,21 +143,24 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
 -- (with the code and name of each chosen account, so the review can show
 -- them), the release's operation catalog, and the active accounts of the
 -- three stock kinds only (inventory asset, accrued liability, cost of
--- sales) with the facts the review needs to block a candidate. It lists no
--- other account and no amount. Read-only; "not yours" and "not there" are
--- one refusal.
+-- sales) with the facts the review needs to block a candidate, and the
+-- label of each document a released operation posts (so the task can name
+-- each stock action plainly). It lists no other account and no amount.
+-- Read-only; "not yours" and "not there" are one refusal.
 CREATE FUNCTION platform.ledger_stock_setup_read(released uuid, expected_fence bigint, company uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   stock_roles constant text[] := ARRAY['northstar.ledger:role.inventory_asset',
     'northstar.ledger:role.accrued_liability', 'northstar.ledger:role.cost_of_sales'];
-  result jsonb; BEGIN
+  operations jsonb; result jsonb; BEGIN
   IF t IS NULL OR e IS NULL OR NOT EXISTS (SELECT FROM platform.active_release_pointers p
       WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (t, e, released, expected_fence))
      OR platform.is_ai_employee(t, e, nullif(current_setting('north_star.principal_id', true), '')::uuid)
      OR NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.stock_setup',
        'northstar.ledger:capability.books') THEN
     RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  operations := north_star_internal.ledger_release_projection(released,
+    'northstar.compiler:projection-family.operation-catalog')->'operations';
   WITH enrol AS MATERIALIZED (
     SELECT s.asset_account, s.clearing_account FROM platform.stock_accounting_companies s
      WHERE (s.tenant_id, s.environment_id, s.company_id) = (t, e, company)
@@ -182,8 +185,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
          'accountCode', a.account_code, 'label', a.label) ORDER BY a.account_id) FROM chosen a), '[]'::jsonb),
     'currencies', coalesce((SELECT jsonb_agg(l.currency_code ORDER BY l.currency_code)
        FROM platform.ledger_currencies l), '[]'::jsonb),
-    'operations', north_star_internal.ledger_release_projection(released,
-       'northstar.compiler:projection-family.operation-catalog')->'operations',
+    'operations', operations,
+    'documents', coalesce((SELECT jsonb_object_agg(ent->>'entityId', ent->>'label')
+       FROM jsonb_array_elements(platform.document_app(t, e, released)->'entities') ent
+       WHERE ent->>'entityId' IN (SELECT op#>>'{documentPosting,header,entity}'
+         FROM jsonb_array_elements(coalesce(operations, '[]'::jsonb)) op)), '{}'::jsonb),
     'candidates', coalesce((SELECT jsonb_agg(jsonb_build_object('accountId', a.account_id, 'companyId', a.company_id,
          'roleId', a.kind_role_id, 'accountCode', a.account_code, 'label', a.label,
          'origin', EXISTS (SELECT FROM platform.ledger_origin_accounts o

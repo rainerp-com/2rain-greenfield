@@ -1,10 +1,13 @@
 // postgres-suite: postgres-102 (estimate 120 s)
 /**
  * STOCK-ACCOUNT-SETUP-1. The holder of the ledger's own `stock_setup`
- * permission chooses the stock accounts by code on the company's released
- * "Set up stock accounting" task and enables one released stock action, with
- * no database operator. books_configure alone is not enough, the choice is
- * permanent, and a route stays keyed to the release it was enabled under.
+ * permission picks a released stock action by name and the stock accounts by
+ * code on the company's "Set up stock accounting" task; the review step shows
+ * each account and the confirmation binds those exact accounts (id, code and
+ * name). No database operator. books_configure alone is not enough, an AI
+ * employee is refused, the choice is permanent, re-coding an account after
+ * the review is refused, and a route stays keyed to the release it was
+ * enabled under.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -15,6 +18,13 @@ import {
   type SemanticOperationRequestEnvelope,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
+import { authorisedStockBooksSource } from '../../packages/postgres-provider/src/published-stock-books-choices.js';
+import {
+  confirmedAccountToken,
+  prepareStockSetup,
+  namedStockActions,
+  type ReviewedSlot,
+} from '../../packages/postgres-provider/src/stock-setup-review.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { activateMapFixtureChange } from '../helpers/planner-map-fixture.js';
 import { actualReceiptBooks } from '../helpers/actual-receipt-books.js';
@@ -29,8 +39,10 @@ import {
 const STOCK_SETUP = 'northstar.app:operation.bookkeeping_stock_setup';
 type World = Parameters<Parameters<typeof withStockDocuments>[1]>[0];
 
+const BUYER = { headers: { cookie: 'northstar-demo-actor=buyer' } };
+
 /** The signed-in company task's confirmed request and its outcome text. */
-function stockSetupCommands(w: World) {
+function stockSetupCommands(w: World, actor = w.manager) {
   const realm = { tenantId: w.scope.t, environmentId: w.scope.e };
   const prepare = async (
     args: Record<string, string>,
@@ -41,7 +53,7 @@ function stockSetupCommands(w: World) {
       expectedRevision: await companyRevision(w.pool, realm, COMPANY),
       arguments: args,
     };
-    return w.runtime.entry.run(w.manager, (view) =>
+    return w.runtime.entry.run(actor, (view) =>
       Promise.resolve<SemanticOperationRequestEnvelope>({
         schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
         operationId: STOCK_SETUP,
@@ -176,6 +188,7 @@ async function attestDirect(
   principal: string,
   args: Record<string, string>,
 ) {
+  if (!principal) throw new Error('no principal');
   const { pool } = w;
   const pointer = await activePointer(pool);
   const policy = (
@@ -225,11 +238,11 @@ async function attestDirect(
 }
 
 /** `work` as the runtime role for `principal`, always rolled back. */
-async function asRuntime(
+async function asRuntimeValue<T>(
   w: World,
   principal: string,
-  work: (client: import('pg').PoolClient) => Promise<unknown>,
-) {
+  work: (client: import('pg').PoolClient) => Promise<T>,
+): Promise<{ value: T } | { refused: string }> {
   const client = await w.pool.connect();
   try {
     await client.query('BEGIN');
@@ -238,14 +251,162 @@ async function asRuntime(
       "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
       [w.scope.t, w.scope.e, principal],
     );
-    await work(client);
-    return 'admitted';
+    return { value: await work(client) };
   } catch (error) {
-    return String((error as Error).message);
+    return { refused: String((error as Error).message) };
   } finally {
     await client.query('ROLLBACK').catch(() => undefined);
     client.release();
   }
+}
+
+/** The ledger's own gate, called as the runtime role: admitted or refusal. */
+async function asRuntime(
+  w: World,
+  principal: string,
+  work: (client: import('pg').PoolClient) => Promise<unknown>,
+) {
+  const result = await asRuntimeValue(w, principal, work);
+  return 'refused' in result ? result.refused : 'admitted';
+}
+
+/**
+ * The task's review step, as `principal` (the code the composed gateway
+ * runs): the plain action name and typed codes resolved, reviewed, and
+ * returned as the arguments the confirmation binds, or the refusal text.
+ */
+async function reviewStep(
+  w: World,
+  principal: string,
+  typed: { action: string; inventory: string; clearing: string; cost?: string },
+): Promise<
+  | { readonly refused: string }
+  | {
+      readonly shown: readonly ReviewedSlot[];
+      readonly args: Record<string, string>;
+    }
+> {
+  const pointer = await activePointer(w.pool);
+  const result = await asRuntimeValue(w, principal, async (client) => {
+    const source = authorisedStockBooksSource(
+      client,
+      Number(pointer.fence),
+      COMPANY.toLowerCase(),
+      pointer.release.toLowerCase(),
+    );
+    return prepareStockSetup(client, source, {
+      companyId: COMPANY.toLowerCase(),
+      releaseId: pointer.release.toLowerCase(),
+      action: typed.action,
+      codes: {
+        inventoryAsset: typed.inventory,
+        receiptClearing: typed.clearing,
+        costOfSales: typed.cost ?? '',
+      },
+    });
+  });
+  if ('refused' in result) return { refused: result.refused };
+  const prepared = result.value;
+  if (prepared.kind === 'refused') return { refused: prepared.message };
+  const token = (slot: string) => {
+    const reviewed = prepared.slots.find((s) => s.slot === slot);
+    return reviewed?.account && reviewed.state !== 'unused'
+      ? confirmedAccountToken(reviewed.account)
+      : '';
+  };
+  return {
+    shown: prepared.slots,
+    args: {
+      operationId: prepared.action.operationId,
+      inventoryAccount: token('inventoryAsset'),
+      clearingAccount: token('receiptClearing'),
+      costOfSalesAccount: token('costOfSales'),
+      permanent: 'yes',
+    },
+  };
+}
+
+/** A confirmed token built from the stored account with `code`. */
+async function tokenFor(w: World, code: string) {
+  const { rows } = await w.pool.query<{ id: string; label: string }>(
+    `SELECT account_id::text AS id, label FROM platform.ledger_accounts
+      WHERE (tenant_id,environment_id,company_id,account_code)=($1,$2,$3,$4)`,
+    [w.scope.t, w.scope.e, COMPANY, code],
+  );
+  assert.equal(rows.length, 1, 'no account ' + code);
+  return confirmedAccountToken({
+    accountId: rows[0]!.id,
+    code,
+    name: rows[0]!.label,
+  });
+}
+
+/** `work` as the owner connection in the trusted scope, committed. */
+async function asOwner(
+  w: World,
+  work: (client: import('pg').PoolClient) => Promise<unknown>,
+) {
+  const client = await w.pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+      [w.scope.t, w.scope.e],
+    );
+    await work(client);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** Re-codes (or adds) an account as a books_configure writer could. */
+const putAccount = (
+  w: World,
+  id: string,
+  code: string,
+  role: string,
+  label: string,
+) =>
+  asOwner(w, (client) =>
+    client.query(
+      'SELECT north_star_internal.ledger_put_account($1,$2::uuid,$3,$4,$5,true)',
+      [COMPANY, id, code, 'northstar.ledger:role.' + role, label],
+    ),
+  );
+
+async function accountOf(w: World, code: string) {
+  const { rows } = await w.pool.query<{ id: string; label: string }>(
+    `SELECT account_id::text AS id, label FROM platform.ledger_accounts
+      WHERE (tenant_id,environment_id,company_id,account_code)=($1,$2,$3,$4)`,
+    [w.scope.t, w.scope.e, COMPANY, code],
+  );
+  assert.equal(rows.length, 1, 'no account ' + code);
+  return rows[0]!;
+}
+
+/** The plain name the task offers for `operationId`. */
+async function actionName(w: World, principal: string, operationId: string) {
+  const pointer = await activePointer(w.pool);
+  const result = await asRuntimeValue(w, principal, async (client) =>
+    namedStockActions(
+      authorisedStockBooksSource(
+        client,
+        Number(pointer.fence),
+        COMPANY.toLowerCase(),
+        pointer.release.toLowerCase(),
+      ),
+      pointer.release.toLowerCase(),
+    ),
+  );
+  assert.ok('value' in result, 'the holder could not list the stock actions');
+  const action = result.value.find((a) => a.operationId === operationId);
+  assert.ok(action, operationId + ' is not offered by name');
+  assert.notEqual(action.label, operationId, 'the action has no plain name');
+  return action.label;
 }
 
 async function activeRelease(pool: Pool) {
@@ -255,6 +416,10 @@ async function activeRelease(pool: Pool) {
     )
   ).rows[0]!.release;
 }
+
+const APPLY =
+  'SELECT platform.ledger_apply_stock_setup($1,$2,$3,$4,$5,$6,$7,$8)';
+const BOOKS_CONFIGURE = 'northstar.ledger:permission.books_configure';
 
 test(
   'the stock setup permission holder chooses the stock accounts and enables the receipt without an operator',
@@ -275,33 +440,74 @@ test(
         const nothing = await storedStockSetup(pool, realm, COMPANY);
         assert.deepEqual(nothing, { enrolment: null, cost: null, routes: [] });
         const receive = f.operation.operationId;
-        const chosen = {
-          operationId: receive,
-          inventoryAccount: '1200',
-          clearingAccount: '2100',
-          permanent: 'yes',
-        };
+        // The task offers the action by its plain name, and the review step
+        // shows each role's account by code, name and kind.
+        const name = await actionName(w, principal, receive);
+        const typed = { action: name, inventory: '1200', clearing: '2100' };
+        const confirmed = await reviewStep(w, principal, typed);
+        if (!('args' in confirmed)) assert.fail(JSON.stringify(confirmed));
+        const inventory = await accountOf(w, '1200');
+        const clearing = await accountOf(w, '2100');
+        assert.deepEqual(
+          confirmed.shown.map((s) => [s.slot, s.state, s.account, s.kind]),
+          [
+            [
+              'inventoryAsset',
+              'chosen',
+              { accountId: inventory.id, code: '1200', name: inventory.label },
+              'Inventory asset',
+            ],
+            [
+              'receiptClearing',
+              'chosen',
+              { accountId: clearing.id, code: '2100', name: clearing.label },
+              'Goods received not billed',
+            ],
+            ['costOfSales', 'unused', null, 'Cost of sales'],
+          ],
+        );
+        const chosen = confirmed.args;
+
+        // The real role path: the full demo role holds books_configure
+        // through its bookkeeping permissions, but its role does not
+        // include the stock setup permission, so it is refused.
+        const buyer = await w.runtime.entry.run(BUYER, (view) =>
+          Promise.resolve(view.principalId),
+        );
+        assert.ok(await holds(pool, realm, buyer, BOOKS_CONFIGURE));
+        assert.ok(
+          !(await holds(pool, realm, buyer, STOCK_SETUP_GRANT[0])) &&
+            !(await holds(
+              pool,
+              realm,
+              buyer,
+              'northstar.app:permission.bookkeeping_stock_setup',
+            )),
+          'the full role received the stock setup permission without including it',
+        );
+        const buyerRun = await stockSetupCommands(w, BUYER).run(chosen);
+        assert.notEqual(
+          buyerRun.text,
+          'succeeded',
+          'a books_configure role without the stock setup permission set up stock accounting',
+        );
+        const buyerDirect = await asRuntime(w, buyer, async (client) =>
+          client.query(APPLY, await attestDirect(w, buyer, chosen)),
+        );
+        assert.match(buyerDirect, /ledger\.unavailable/u, buyerDirect);
+        assert.deepEqual(await storedStockSetup(pool, realm, COMPANY), nothing);
 
         // books_configure alone is not the stock setup permission.
         await revokeHeld(pool, realm, principal, STOCK_SETUP_GRANT[0]);
         assert.ok(
-          await holds(
-            pool,
-            realm,
-            principal,
-            'northstar.ledger:permission.books_configure',
-          ),
+          await holds(pool, realm, principal, BOOKS_CONFIGURE),
           'the manager must still hold books_configure',
         );
         // The ledger's own gate, without the review read in front of it:
         // the apply and the authorised read, called as the runtime role.
-        const direct = await asRuntime(w, principal, async (client) => {
-          const grant = await attestDirect(w, principal, chosen);
-          return client.query(
-            'SELECT platform.ledger_apply_stock_setup($1,$2,$3,$4,$5,$6,$7,$8)',
-            grant,
-          );
-        });
+        const direct = await asRuntime(w, principal, async (client) =>
+          client.query(APPLY, await attestDirect(w, principal, chosen)),
+        );
         assert.match(
           direct,
           /ledger\.unavailable/u,
@@ -310,11 +516,10 @@ test(
         );
         const pointer = await activePointer(pool);
         const read = await asRuntime(w, principal, (client) =>
-          client.query('SELECT platform.ledger_stock_setup_read($1,$2,$3,$4)', [
+          client.query('SELECT platform.ledger_stock_setup_read($1,$2,$3)', [
             pointer.release,
             pointer.fence,
             COMPANY,
-            [],
           ]),
         );
         assert.match(
@@ -322,6 +527,12 @@ test(
           /ledger\.unavailable/u,
           'the stock setup read admitted a books_configure-only holder: ' +
             read,
+        );
+        const unreviewed = await reviewStep(w, principal, typed);
+        assert.ok(
+          'refused' in unreviewed &&
+            /ledger\.unavailable/u.test(unreviewed.refused),
+          'the review step served a books_configure-only holder',
         );
         const configureOnly = await run(chosen);
         assert.match(
@@ -364,30 +575,172 @@ test(
         assert.deepEqual(await storedStockSetup(pool, realm, COMPANY), nothing);
 
         await grantStockSetupForTest(pool, realm, principal, COMPANY);
-        // A swapped account kind is refused by name, and nothing is stored.
-        const swapped = await run({
-          ...chosen,
-          inventoryAccount: '2100',
-          clearingAccount: '1200',
+        // An AI employee holding the same grant is refused outright: a
+        // permanent choice is a person's.
+        const ai = randomUUID();
+        await pool.query(
+          `INSERT INTO platform.ai_employee_accounts(tenant_id,environment_id,principal_id,display_name,created_by)
+           VALUES ($1,$2,$3,'Stock helper',$4)`,
+          [realm.tenantId, realm.environmentId, ai, principal],
+        );
+        await grantStockSetupForTest(pool, realm, ai, COMPANY);
+        const aiDirect = await asRuntime(w, ai, async (client) =>
+          client.query(APPLY, await attestDirect(w, ai, chosen)),
+        );
+        assert.match(
+          aiDirect,
+          /stockSetup\.personOnly/u,
+          'an AI employee was not refused outright: ' + aiDirect,
+        );
+        const aiRead = await asRuntime(w, ai, (client) =>
+          client.query('SELECT platform.ledger_stock_setup_read($1,$2,$3)', [
+            pointer.release,
+            pointer.fence,
+            COMPANY,
+          ]),
+        );
+        assert.match(aiRead, /ledger\.unavailable/u, aiRead);
+
+        // A swapped account kind: the review step finds no such account...
+        const swappedReview = await reviewStep(w, principal, {
+          ...typed,
+          inventory: '2100',
+          clearing: '1200',
         });
-        // The read-only stock account review refuses it in the write
-        // transaction, before the ledger's own kind check.
+        assert.ok(
+          'refused' in swappedReview &&
+            /No active Inventory asset account has the code 2100/u.test(
+              swappedReview.refused,
+            ),
+          JSON.stringify(swappedReview),
+        );
+        // ...a forged confirmation is refused by the review in the write
+        // transaction...
+        const forged = {
+          ...chosen,
+          inventoryAccount: await tokenFor(w, '2100'),
+          clearingAccount: await tokenFor(w, '1200'),
+        };
+        const swapped = await run(forged);
         assert.match(
           swapped.text,
           /stockSetup\.reviewRefused: notCandidate inventoryAsset, notCandidate receiptClearing/u,
           'a clearing account was accepted as inventory: ' + swapped.text,
         );
-        // A receipt needs no cost of sales slot, so only the ledger checks
-        // a cost of sales account named with it.
-        const wrongCost = await run({ ...chosen, costOfSalesAccount: '2100' });
+        // ...and the wrapper itself names the wrong kind before the setup
+        // functions (which would refuse it again without naming it).
+        const wrongKind = await asRuntime(w, principal, async (client) =>
+          client.query(APPLY, await attestDirect(w, principal, forged)),
+        );
         assert.match(
-          wrongCost.text,
-          /stockSetup\.accountKind: costOfSales account 2100 is not an active cost_of_sales account/u,
-          'a clearing account was accepted as cost of sales: ' + wrongCost.text,
+          wrongKind,
+          /stockSetup\.accountKind: (inventory account 2100 is not an active inventory_asset|clearing account 1200 is not an active accrued_liability) account/u,
+          'the wrapper did not refuse a wrong account kind by name: ' +
+            wrongKind,
+        );
+
+        // A cost of sales account named with a receipt action is reviewed
+        // and refused, never designated unreviewed.
+        await putAccount(
+          w,
+          randomUUID(),
+          '5000',
+          'cost_of_sales',
+          'Cost of goods sold',
+        );
+        const withCost = await run({
+          ...chosen,
+          costOfSalesAccount: await tokenFor(w, '5000'),
+        });
+        assert.match(
+          withCost.text,
+          /stockSetup\.notNeeded/u,
+          'a cost of sales account named with a receipt action skipped the review: ' +
+            withCost.text,
+        );
+        const costReview = await reviewStep(w, principal, {
+          ...typed,
+          cost: '5000',
+        });
+        assert.ok(
+          'refused' in costReview &&
+            /stockSetup\.notNeeded/u.test(costReview.refused),
+          JSON.stringify(costReview),
         );
         const unconfirmed = await run({ ...chosen, permanent: '' });
-        assert.match(unconfirmed.text, /stockSetup\.permanenceNotConfirmed/u);
+        assert.match(
+          unconfirmed.text,
+          /stockSetup\.permanenceNotConfirmed/u,
+          'stock accounts were set up without confirming they are permanent: ' +
+            unconfirmed.text,
+        );
+        // A value that is not in the task's normalised form is refused,
+        // never repaired.
+        const padded = await run({
+          ...chosen,
+          operationId: ' ' + chosen.operationId,
+        });
+        assert.notEqual(padded.text, 'succeeded', padded.text);
         assert.deepEqual(await storedStockSetup(pool, realm, COMPANY), nothing);
+
+        // Re-coding between the review and the confirmation: the reviewed
+        // account 1200 becomes 1299 and a fresh account takes code 1200.
+        // The confirmation binds the reviewed account, and the apply refuses
+        // it because its code changed; the fresh account is never chosen.
+        await putAccount(
+          w,
+          inventory.id,
+          '1299',
+          'inventory_asset',
+          inventory.label,
+        );
+        const fresh = randomUUID();
+        await putAccount(
+          w,
+          fresh,
+          '1200',
+          'inventory_asset',
+          'Shiny new store',
+        );
+        const steered = await run(chosen);
+        assert.match(
+          steered.text,
+          /stockSetup\.accountChanged/u,
+          'the review did not refuse an account re-coded after it was reviewed: ' +
+            steered.text,
+        );
+        const steeredDirect = await asRuntime(w, principal, async (client) =>
+          client.query(APPLY, await attestDirect(w, principal, chosen)),
+        );
+        assert.match(
+          steeredDirect,
+          /stockSetup\.accountChanged: the inventory account changed after it was reviewed/u,
+          'an account re-coded after the review was designated: ' +
+            steeredDirect,
+        );
+        assert.deepEqual(await storedStockSetup(pool, realm, COMPANY), nothing);
+        // A fresh review shows the account now coded 1200 by its own name.
+        const again1200 = await reviewStep(w, principal, typed);
+        if (!('args' in again1200)) assert.fail(JSON.stringify(again1200));
+        assert.deepEqual(again1200.shown[0]?.account, {
+          accountId: fresh,
+          code: '1200',
+          name: 'Shiny new store',
+        });
+        await putAccount(
+          w,
+          fresh,
+          '1201',
+          'inventory_asset',
+          'Shiny new store',
+        );
+        await putAccount(
+          w,
+          inventory.id,
+          '1200',
+          'inventory_asset',
+          inventory.label,
+        );
 
         // The receipt is refused until the route exists.
         const source = await pricedReceipt(w, '5');
@@ -396,14 +749,8 @@ test(
         const first = await commands.send(command);
         assert.equal(first.text, 'succeeded', first.text);
         const stored = await storedStockSetup(pool, realm, COMPANY);
-        const accounts = await pool.query<{ code: string; id: string }>(
-          `SELECT account_code AS code, account_id::text AS id FROM platform.ledger_accounts
-            WHERE (tenant_id,environment_id,company_id)=($1,$2,$3) AND account_code IN ('1200','2100')`,
-          [realm.tenantId, realm.environmentId, COMPANY],
-        );
-        const id = Object.fromEntries(accounts.rows.map((r) => [r.code, r.id]));
         assert.deepEqual(stored, {
-          enrolment: { asset: id['1200'], clearing: id['2100'] },
+          enrolment: { asset: inventory.id, clearing: clearing.id },
           cost: null,
           routes: [{ release, operation: receive }],
         });
@@ -428,26 +775,40 @@ test(
         );
 
         // A second, different pair is refused: the choice is permanent.
-        const scoped = await pool.connect();
-        try {
-          await scoped.query('BEGIN');
-          await scoped.query(
-            "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
-            [realm.tenantId, realm.environmentId],
-          );
-          await scoped.query(
-            "SELECT north_star_internal.ledger_put_account($1,gen_random_uuid(),'1210','northstar.ledger:role.inventory_asset','Second store',true)",
-            [COMPANY],
-          );
-          await scoped.query('COMMIT');
-        } finally {
-          scoped.release();
-        }
-        const other = await run({ ...chosen, inventoryAccount: '1210' });
+        await putAccount(
+          w,
+          randomUUID(),
+          '1210',
+          'inventory_asset',
+          'Second store',
+        );
+        const otherReview = await reviewStep(w, principal, {
+          ...typed,
+          inventory: '1210',
+        });
+        assert.ok(
+          'refused' in otherReview &&
+            /stockSetup\.alreadyChosen/u.test(otherReview.refused),
+          JSON.stringify(otherReview),
+        );
+        const otherPair = {
+          ...chosen,
+          inventoryAccount: await tokenFor(w, '1210'),
+        };
+        const other = await run(otherPair);
         assert.match(
           other.text,
           /stockSetup\.alreadyChosen/u,
           'a second inventory account replaced the first: ' + other.text,
+        );
+        const otherDirect = await asRuntime(w, principal, async (client) =>
+          client.query(APPLY, await attestDirect(w, principal, otherPair)),
+        );
+        assert.match(
+          otherDirect,
+          /stockSetup\.alreadyChosen: the inventory and clearing accounts are already set/u,
+          'the wrapper did not refuse a second, different pair by name: ' +
+            otherDirect,
         );
         const again = await run(chosen);
         assert.match(again.text, /stockSetup\.alreadySetUp/u, again.text);
@@ -490,7 +851,17 @@ test(
           { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
           'the old release’s route carried forward to the new design',
         );
-        const reenabled = await run(chosen);
+        const reconfirmed = await reviewStep(w, principal, typed);
+        if (!('args' in reconfirmed)) assert.fail(JSON.stringify(reconfirmed));
+        assert.deepEqual(
+          reconfirmed.shown.map((s) => [s.slot, s.state]),
+          [
+            ['inventoryAsset', 'kept'],
+            ['receiptClearing', 'kept'],
+            ['costOfSales', 'unused'],
+          ],
+        );
+        const reenabled = await run(reconfirmed.args);
         assert.equal(reenabled.text, 'succeeded', reenabled.text);
         assert.deepEqual(await storedStockSetup(pool, realm, COMPANY), {
           ...stored,
@@ -517,6 +888,9 @@ test(
       async (w) => {
         const { pool, f } = w;
         const { realm, run } = stockSetupCommands(w);
+        const principal = await w.runtime.entry.run(w.manager, (view) =>
+          Promise.resolve(view.principalId),
+        );
         await actualReceiptBooks(pool, w.scope, undefined, true);
         // Unenrolled, the priced receipt records stock without a journal.
         const source = await pricedReceipt(w, '5');
@@ -524,12 +898,13 @@ test(
           (await w.post(await w.review(source.id))).outcome,
           'succeeded',
         );
-        const late = await run({
-          operationId: f.operation.operationId,
-          inventoryAccount: '1200',
-          clearingAccount: '2100',
-          permanent: 'yes',
+        const confirmed = await reviewStep(w, principal, {
+          action: await actionName(w, principal, f.operation.operationId),
+          inventory: '1200',
+          clearing: '2100',
         });
+        if (!('args' in confirmed)) assert.fail(JSON.stringify(confirmed));
+        const late = await run(confirmed.args);
         assert.match(
           late.text,
           /stockAccounting\.nonEmpty/u,

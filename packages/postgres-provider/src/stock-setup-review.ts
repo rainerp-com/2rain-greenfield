@@ -38,7 +38,8 @@ import { withTrustedRequestTransaction } from './request-context.js';
 export const LEDGER_STOCK_SETUP_CAPABILITY_ID =
   'northstar.ledger:capability.ledger_stock_setup';
 
-export type StockSetupSlot = 'inventoryAsset' | 'receiptClearing' | 'costOfSales';
+export type StockSetupSlot =
+  'inventoryAsset' | 'receiptClearing' | 'costOfSales';
 
 export const STOCK_SETUP_SLOTS = Object.freeze([
   {
@@ -95,7 +96,9 @@ export function parseConfirmedAccount(token: unknown): ConfirmedAccount | null {
     return null;
   const value = parsed as Record<string, unknown>;
   if (
-    Object.keys(value).some((key) => !['accountId', 'code', 'name'].includes(key))
+    Object.keys(value).some(
+      (key) => !['accountId', 'code', 'name'].includes(key),
+    )
   )
     return null;
   const { accountId, code, name } = value;
@@ -114,25 +117,84 @@ export interface StockAction {
   readonly label: string;
 }
 
-/** The released operations that post stock to accounts, by plain name. */
+const EFFECT_WORDS: Readonly<Record<string, string>> = {
+  receive: 'receives stock',
+  receipt: 'receives stock',
+  issue: 'issues stock',
+  shipment: 'ships stock',
+  return: 'returns stock',
+};
+
+/**
+ * The released operations that post stock to accounts, each by a plain
+ * name: its command word and the document it posts, as "Post (Goods
+ * receipt)". `documents` maps a document's entity id to its label. Names
+ * that would repeat add what the action does ("Post (Slip, issues stock)"),
+ * then, only if still repeated, a number in operation order. Every name is
+ * unique and none is an identifier.
+ */
 export function stockActions(
   releaseId: string,
   operations: unknown,
+  documents: Readonly<Record<string, string>> = {},
 ): readonly StockAction[] {
   if (!Array.isArray(operations)) return [];
-  const actions: StockAction[] = [];
+  const found: { operationId: string; base: string; effect: string }[] = [];
   for (const op of operations as unknown[]) {
     if (!op || typeof op !== 'object') continue;
-    const { operationId, label, lifecycle } = op as Record<string, unknown>;
+    const { operationId, label, lifecycle, documentPosting } = op as Record<
+      string,
+      unknown
+    >;
     if (typeof operationId !== 'string' || lifecycle !== 'active') continue;
     const roles = publishedPostingRoles({ releaseId, operations }, operationId);
     if ('kind' in roles) continue;
-    actions.push({
+    const entity = (documentPosting as { header?: { entity?: unknown } })
+      ?.header?.entity;
+    const document = typeof entity === 'string' ? documents[entity] : undefined;
+    const verb =
+      typeof label === 'string' && label.trim() ? label.trim() : 'Post';
+    found.push({
       operationId,
-      label: typeof label === 'string' && label.trim() ? label : operationId,
+      base: document ? `${verb} (${document}` : `${verb} (`,
+      effect: EFFECT_WORDS[roles.effect] ?? 'posts stock',
     });
   }
+  const count = (names: readonly string[], name: string) =>
+    names.filter((n) => n === name).length;
+  const plain = found.map((f) =>
+    f.base.endsWith('(') ? f.base.slice(0, -2) : f.base + ')',
+  );
+  const withEffect = found.map((f, i) =>
+    count(plain, plain[i]!) > 1
+      ? f.base.endsWith('(')
+        ? `${f.base}${f.effect})`
+        : `${f.base}, ${f.effect})`
+      : plain[i]!,
+  );
+  const ordered = [...found.keys()].sort((a, b) =>
+    found[a]!.operationId < found[b]!.operationId ? -1 : 1,
+  );
+  const actions = found.map((f, i) => {
+    const name = withEffect[i]!;
+    if (count(withEffect, name) === 1)
+      return { operationId: f.operationId, label: name };
+    const nth = ordered.filter((j) => withEffect[j] === name).indexOf(i) + 1;
+    return { operationId: f.operationId, label: `${name} ${String(nth)}` };
+  });
   return actions.sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** The stock actions of one release, named through `source`. */
+export async function namedStockActions(
+  source: StockBooksSource,
+  releaseId: string,
+): Promise<readonly StockAction[]> {
+  return stockActions(
+    releaseId,
+    await source.operations(releaseId),
+    (await source.documents?.()) ?? {},
+  );
 }
 
 export type StockSetupRefusal = {
@@ -279,10 +341,7 @@ export async function prepareStockSetup(
     })
   | StockSetupRefusal
 > {
-  const actions = stockActions(
-    ask.releaseId,
-    await source.operations(ask.releaseId),
-  );
+  const actions = await namedStockActions(source, ask.releaseId);
   const named = actions.filter(
     (a) => a.label.toLowerCase() === ask.action.toLowerCase(),
   );
@@ -299,7 +358,12 @@ export async function prepareStockSetup(
   const roles = [...new Set(STOCK_SETUP_SLOTS.map((s) => s.roleId))];
   const raw = await source.candidates(ask.companyId, roles);
   const candidates = Array.isArray(raw)
-    ? (raw as { accountId: string; roleId: string; accountCode: string; label: string }[])
+    ? (raw as {
+        accountId: string;
+        roleId: string;
+        accountCode: string;
+        label: string;
+      }[])
     : [];
   const accounts: Partial<Record<StockSetupSlot, ConfirmedAccount>> = {};
   for (const { slot, roleId, kind } of STOCK_SETUP_SLOTS) {
@@ -373,8 +437,7 @@ export function stockSetupTaskInputReview(pool: Pool) {
       (op) => op.operationId === step.operation.targetId,
     );
     const effect = operation?.effect as
-      | { capability?: { targetId?: unknown } }
-      | undefined;
+      { capability?: { targetId?: unknown } } | undefined;
     if (effect?.capability?.targetId !== LEDGER_STOCK_SETUP_CAPABILITY_ID)
       return null;
     const inputOf = new Map<string, string>();
@@ -416,14 +479,10 @@ export function stockSetupTaskInputReview(pool: Pool) {
       const inputOf = stockStep(view, action);
       const input = inputOf?.get('operationId');
       if (!input) return null;
-      const operations = await inTransaction(view, company, (_, source) =>
-        source.operations(view.release.releaseId.toLowerCase()),
-      ).catch(() => undefined);
-      return {
-        [input]: stockActions(view.release.releaseId, operations).map(
-          (a) => a.label,
-        ),
-      };
+      const actions = await inTransaction(view, company, (_, source) =>
+        namedStockActions(source, view.release.releaseId.toLowerCase()),
+      ).catch(() => []);
+      return { [input]: actions.map((a) => a.label) };
     },
     async review(
       view: RequestRuntimeView,
@@ -434,7 +493,8 @@ export function stockSetupTaskInputReview(pool: Pool) {
       const inputOf = stockStep(view, action);
       if (!inputOf) return null;
       const operationInput = inputOf.get('operationId');
-      if (!operationInput) return refused('stockSetup.reviewRefused: malformed');
+      if (!operationInput)
+        return refused('stockSetup.reviewRefused: malformed');
       const codes: Partial<Record<StockSetupSlot, string>> = {};
       for (const { slot, argument } of STOCK_SETUP_SLOTS) {
         const input = inputOf.get(argument);
@@ -460,7 +520,9 @@ export function stockSetupTaskInputReview(pool: Pool) {
         [operationInput]: prepared.action.label,
       };
       for (const slot of prepared.slots) {
-        const { argument } = STOCK_SETUP_SLOTS.find((s) => s.slot === slot.slot)!;
+        const { argument } = STOCK_SETUP_SLOTS.find(
+          (s) => s.slot === slot.slot,
+        )!;
         const input = inputOf.get(argument);
         if (!input) continue;
         bound[input] =

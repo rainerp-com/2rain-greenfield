@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "stock-setup-own-permission",
-      "claim": "A wider grant cannot set up stock accounting: the wrapper asks ledger_may for stock_setup itself, so a books_configure-only holder is refused and nothing is stored.",
+      "claim": "A wider grant cannot set up stock accounting: the wrapper asks ledger_may for stock_setup itself, so a books_configure-only holder calling the apply directly is refused and nothing is stored.",
       "file": "db/migrations/0184_stock_account_setup.sql",
       "original": "      'northstar.ledger:permission.stock_setup') a;\n",
       "replacement": "      'northstar.ledger:permission.books_configure') a;\n",
@@ -21,11 +21,11 @@
       ]
     },
     {
-      "name": "stock-setup-account-kind",
-      "claim": "A wrong account kind is refused by name before anything is designated (the setup functions refuse it again behind this check).",
+      "name": "stock-setup-read-gate",
+      "claim": "The authorised read serves only a holder of stock_setup: without its own ledger_may check a books_configure-only holder could read the stock candidates and setup facts.",
       "file": "db/migrations/0184_stock_account_setup.sql",
-      "original": "    IF picked.account_id IS NULL OR NOT picked.active OR picked.kind_role_id IS DISTINCT FROM picked.kind THEN\n",
-      "replacement": "    IF picked.account_id IS NULL THEN\n",
+      "original": "     OR NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.stock_setup',\n",
+      "replacement": "     OR NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.books_configure',\n",
       "test": {
         "files": ["test/postgres/stock-account-setup.test.ts"],
         "namePattern": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator"
@@ -34,16 +34,142 @@
         {
           "file": "test/postgres/stock-account-setup.test.ts",
           "name": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator",
-          "expected": "a clearing account was accepted as cost of sales"
+          "expected": "the stock setup read admitted a books_configure-only holder"
+        }
+      ]
+    },
+    {
+      "name": "stock-setup-account-kind",
+      "claim": "The wrapper refuses a wrong account kind by name, naming the slot and the account, before calling the setup functions (which refuse it again without naming it). The control removes the wrapper's kind check; the apply is called directly so the review in the write transaction is not in front of it.",
+      "file": "db/migrations/0184_stock_account_setup.sql",
+      "original": "    IF NOT picked.active OR picked.kind_role_id IS DISTINCT FROM picked.kind THEN\n",
+      "replacement": "    IF NOT picked.active THEN\n",
+      "test": {
+        "files": ["test/postgres/stock-account-setup.test.ts"],
+        "namePattern": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-account-setup.test.ts",
+          "name": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator",
+          "expected": "the wrapper did not refuse a wrong account kind by name"
+        }
+      ]
+    },
+    {
+      "name": "stock-setup-recode",
+      "claim": "Re-coding accounts between the review and the confirmation cannot steer the permanent choice: the apply resolves the confirmed account by id and refuses it when its code or name changed since the review.",
+      "file": "db/migrations/0184_stock_account_setup.sql",
+      "original": "    IF picked.account_code IS DISTINCT FROM picked.confirmed->>'code' OR picked.label IS DISTINCT FROM picked.confirmed->>'name' THEN\n",
+      "replacement": "    IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/stock-account-setup.test.ts"],
+        "namePattern": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-account-setup.test.ts",
+          "name": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator",
+          "expected": "an account re-coded after the review was designated"
+        }
+      ]
+    },
+    {
+      "name": "stock-setup-permanence",
+      "claim": "Nothing permanent is stored unless the person confirmed in words that the choice is permanent; the review in the write transaction does not check it, so without this check an unconfirmed setup would enrol the company.",
+      "file": "db/migrations/0184_stock_account_setup.sql",
+      "original": "  IF lower(coalesce(args->>'permanent', '')) <> 'yes' THEN\n",
+      "replacement": "  IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/stock-account-setup.test.ts"],
+        "namePattern": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-account-setup.test.ts",
+          "name": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator",
+          "expected": "stock accounts were set up without confirming they are permanent"
+        }
+      ]
+    },
+    {
+      "name": "stock-setup-already-chosen",
+      "claim": "A second, different inventory and clearing pair is refused by name by the wrapper (called directly, without the review in front); the stored pair stays.",
+      "file": "db/migrations/0184_stock_account_setup.sql",
+      "original": "  IF prior_asset IS NOT NULL AND (prior_asset, prior_clearing) IS DISTINCT FROM (asset, clearing) THEN\n",
+      "replacement": "  IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/stock-account-setup.test.ts"],
+        "namePattern": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-account-setup.test.ts",
+          "name": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator",
+          "expected": "the wrapper did not refuse a second, different pair by name"
+        }
+      ]
+    },
+    {
+      "name": "stock-setup-grant-consumption",
+      "claim": "Each setup spends exactly one approval grant bound to its input, release and fence; a retry replays without spending another.",
+      "file": "db/migrations/0184_stock_account_setup.sql",
+      "original": "  invocation := north_star_internal.ledger_consume_grant(grant_key, 'northstar.ledger:capability.ledger_stock_setup',\n    released, expected_fence, operation, request_key, input, channel);\n",
+      "replacement": "  invocation := gen_random_uuid();\n",
+      "test": {
+        "files": ["test/postgres/stock-account-setup.test.ts"],
+        "namePattern": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-account-setup.test.ts",
+          "name": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator",
+          "expected": "setup spent other than one approval"
+        }
+      ]
+    },
+    {
+      "name": "stock-setup-person-only",
+      "claim": "An AI employee holding the stock_setup grant is refused outright by name (stockSetup.personOnly) before its grant is consumed. The control removes that refusal; ledger_may's issuance check still refuses the AI without an issuance, so the kill observes the missing outright refusal, not a stored setup.",
+      "file": "db/migrations/0184_stock_account_setup.sql",
+      "original": "  IF platform.is_ai_employee(tenant, environment, nullif(current_setting('north_star.principal_id', true), '')::uuid) THEN\n",
+      "replacement": "  IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/stock-account-setup.test.ts"],
+        "namePattern": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-account-setup.test.ts",
+          "name": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator",
+          "expected": "an AI employee was not refused outright"
+        }
+      ]
+    },
+    {
+      "name": "stock-setup-review-every-account",
+      "claim": "Every account the person names is reviewed: a cost of sales account named with a receipt action is refused by the review in the write transaction, never designated unreviewed.",
+      "file": "packages/postgres-provider/src/stock-setup-review.ts",
+      "original": "      if (named)\n        return refused(\n          `stockSetup.notNeeded:",
+      "replacement": "      if (named && false)\n        return refused(\n          `stockSetup.notNeeded:",
+      "test": {
+        "files": ["test/postgres/stock-account-setup.test.ts"],
+        "namePattern": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-account-setup.test.ts",
+          "name": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator",
+          "expected": "a cost of sales account named with a receipt action skipped the review"
         }
       ]
     },
     {
       "name": "stock-setup-release-key",
-      "claim": "A route is keyed to the release it was enabled under: after a new design is published the route is absent and the holder's setup enables it for the new release.",
-      "file": "db/migrations/0184_stock_account_setup.sql",
-      "original": "          = (tenant, environment, company, released, stock_action)) THEN\n    PERFORM north_star_internal.stock_enable_document_books(company, stock_action);\n",
-      "replacement": "          = (tenant, environment, company, r.release_id, stock_action)) THEN\n    PERFORM north_star_internal.stock_enable_document_books(company, stock_action);\n",
+      "claim": "A route is keyed to the release it was enabled under: after a new design is published the old release's route does not let the new design's receipt post until the holder enables it again. The control drops the release from the receipt's route lookup.",
+      "file": "db/migrations/0166_document_stock_receive.sql",
+      "original": "    WHERE (tenant_id,environment_id,company_id,release_id,operation_id)=(t,e,c,r,op)) THEN RETURN NULL; END IF;\n",
+      "replacement": "    WHERE (tenant_id,environment_id,company_id,operation_id)=(t,e,c,op)) THEN RETURN NULL; END IF;\n",
       "test": {
         "files": ["test/postgres/stock-account-setup.test.ts"],
         "namePattern": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator"
@@ -52,7 +178,7 @@
         {
           "file": "test/postgres/stock-account-setup.test.ts",
           "name": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator",
-          "expected": "stockSetup.alreadySetUp"
+          "expected": "the old release’s route carried forward to the new design"
         }
       ]
     }

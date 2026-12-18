@@ -178,6 +178,8 @@ export interface StockBooksSource {
   candidates(companyId: string, roles: readonly string[]): Promise<unknown>;
   /** The accounts already chosen for the company, with code and name. */
   chosen?(): Promise<readonly ChosenAccount[]>;
+  /** The label of each document a released operation posts, by entity. */
+  documents?(): Promise<Readonly<Record<string, string>>>;
 }
 
 export interface ChosenAccount {
@@ -231,10 +233,11 @@ export function authorisedStockBooksSource(
         return interpretStockBooksFacts([], ask.companyId, ask.releaseId);
       const found = await read();
       if (!found) return interpretStockBooksFacts([], companyId, releaseId);
-      const { operations, candidates, chosen, ...facts } = found;
+      const { operations, candidates, chosen, documents, ...facts } = found;
       void operations;
       void candidates;
       void chosen;
+      void documents;
       return interpretStockBooksFacts([facts], companyId, releaseId);
     },
     operations: async (release) =>
@@ -256,6 +259,12 @@ export function authorisedStockBooksSource(
     chosen: async () => {
       const parsed = z.array(chosenRow).safeParse((await read())?.chosen);
       return parsed.success ? parsed.data : [];
+    },
+    documents: async () => {
+      const parsed = z
+        .record(z.string(), z.string())
+        .safeParse((await read())?.documents);
+      return parsed.success ? parsed.data : {};
     },
   };
 }
