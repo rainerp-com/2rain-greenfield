@@ -172,7 +172,11 @@ test(
           };
           const create = async (
             local: string,
+<<<<<<< HEAD
             values: Record<string, ImmutableJsonValue>,
+=======
+            values: Record<string, string>,
+>>>>>>> origin/packet/RATED-SOURCES-1
             relations: Record<string, string> = {},
             company: string | null = COMPANY,
           ) =>

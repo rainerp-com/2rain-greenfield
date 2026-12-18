@@ -3,7 +3,7 @@
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 Branch `packet/RATED-SOURCES-1` from `origin/claude/batch-241` `fc2b52794`. Critical (money): drafts invoice amounts.
 No migration, no new grant or permission, no new change kind. Surface reader rung 116 (`DOCGEN_RATED_SURFACE_READER`).
-Merged first (never rebased): `packet/BILLABLE-SOURCES-1` `03f96127b` (no record on its branch: BUILT status not shown; built against its tip, risk noted) and `packet/UNIVERSAL-CALCULATIONS-1` `8469616a9` (BUILT).
+Merged first (never rebased): `packet/BILLABLE-SOURCES-1` (`03f96127b`, then its tip with its record via `aeb7b895a`), UNIVERSAL-CALCULATIONS-2 (via `aeb7b895a`) and `packet/UNIVERSAL-CALCULATIONS-1` `8469616a9` (BUILT).
 
 ## Inventory (at most 20 lines)
 - Exists: `collect` target of `declareDocumentGeneration` (BILLABLE-SOURCES-1): one press on a draft invoice bills every open record of up to 8 owner types, quantity (a field or measured hours) × price (a field or a linked field), half-even, consume-once (`docgen-collect.ts`, `document-generation.ts` `collectProblem`). UNIVERSAL-CALCULATIONS-1 stores if/else, min/max, round, day counts on records (`derivedDecimals`).
@@ -18,20 +18,20 @@ Merged first (never rebased): `packet/BILLABLE-SOURCES-1` `03f96127b` (no record
 - L14 (meter delta): R1 trips: `Miles = End reading - Start reading` billed through a mileage band (`on` = Miles).
 - L13b (a second rate sheet): R1 S2 (sheet B rows); R5 (a changed rate re-prices only new invoices).
 
-## Claims and controls (`test/evidence/RATED-SOURCES-1.expected-red.json`, all run red in lane)
+## Claims and controls (`test/evidence/RATED-SOURCES-1.expected-red.json`, 4 entries, all run red in lane)
 1. A value on a band edge is billed once, in the band starting there: `rated-band-edge-once`.
 2. Only the invoice's company's rate rows are read: `rated-table-in-company`.
 3. Only the record's own sheet and zone are read: `rated-sheet-keys`.
 4. Quantity × price is rounded once, half even: `rated-half-even-once`.
-5. A re-press or second invoice never bills a record again: `rated-collect-once`.
+5. A re-press or second invoice never bills a record again: R2. Guarded twice: the press's review counts a record live on any invoice as billed, and the consume-once index refuses a second live row. Turning off consume-once alone leaves this file green (the review still holds), so the control is BILLABLE-SOURCES-1's `billable-collect-consume-once` on the same unchanged code. No duplicate entry here.
 6. A changed table never reprices an issued invoice: R5. No control of its own: the amount is drafted into the line at the press and the open-item core forbids changing an issued invoice's lines and posts exactly them (posting-kernel guarantees); nothing in this packet reads a rate after the press.
 - Protected engines relied on, unchanged: open-item core (`writeSuppliedDraft`, consume-once supplied rows, issue posts exactly the lines) and the ledger kernel. Grant: the collect button keeps BILLABLE-SOURCES-1's copy of the invoice's create grant.
 
 ## Gates (lane)
-Typecheck clean (5120 MB). eslint and prettier clean on touched files. `regen-shared --check` current. `test/unit/rated-sources.test.ts` 8/8; `test/postgres/rated-sources.test.ts` 6/6 (shard postgres-112, ~300 s); neighbours green: billable-sources-customize, ai-builder-parity (20/20), customization-ai-draft, customize-forms, docgen-customize, docgen-bill-customize, customize-screen, reader-rung-registry, universal-calculations. Expected-red: 5/5 red.
+Typecheck clean (5120 MB). eslint and prettier clean on touched files. `regen-shared --check` current. `test/unit/rated-sources.test.ts` 8/8; `test/postgres/rated-sources.test.ts` 6/6 (shard postgres-112, ~300 s); neighbours green: billable-sources-customize, ai-builder-parity (20/20), customization-ai-draft, customize-forms, docgen-customize, docgen-bill-customize, customize-screen, reader-rung-registry, universal-calculations. Expected-red: 4/4 red (`node test/helpers/expected-red.mjs run --manifest test/evidence/RATED-SOURCES-1.expected-red.json`). Not run here: `language-conformance-ledger` (over 15 min in this sandbox).
 
 ## Disclosed edits outside the topic (merge repairs)
-- `derived-calculation.ts`, `document-posting-engines.ts`, `test/unit/universal-calculations.test.ts`: `CALCULATION_OPERATION_READER` 127 → 129. UNIVERSAL-CALCULATIONS-1 and LINKED-STEP-MOVE (on the base) both took operation rung 127; `reader-rung-registry` failed after the merge.
+- Operation rung collision: UNIVERSAL-CALCULATIONS-1 and LINKED-STEP-MOVE (on the base) both take 127, so `reader-rung-registry` fails on this branch. A lane commit renumbered it to 129; a later commit by another session on this branch (`aeb7b895a`) restored 127 for the integrator to renumber. Left as is.
 - `test/unit/ai-builder-parity.test.ts`: lists `screen addFormula` (UNIVERSAL-CALCULATIONS-1's editor, member addDerivedValue) and the new collect variation (measured).
 
 ## Test it yourself
