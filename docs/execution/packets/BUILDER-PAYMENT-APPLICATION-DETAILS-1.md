@@ -1,6 +1,6 @@
 # BUILDER-PAYMENT-APPLICATION-DETAILS-1 — Identify the documents settled by a payment
 
-Status: Integrated branch verification in progress.
+Status: Merged in [PR #341](https://github.com/rainerp-com/2rain-greenfield/pull/341) at `32f0ef154`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50208771039).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50166505254
 
 ## Claims
