@@ -246,9 +246,7 @@ export function declareLineStock(
     if (
       new Set(all).size !== all.length ||
       all.some((m) => !moves.has(m)) ||
-      patch.hold.on.some(
-        (m) => moves.get(m) === targetOf(machine.initialState),
-      )
+      patch.hold.on.some((m) => moves.get(m) === targetOf(machine.initialState))
     )
       return invalid(LINE_STOCK_SENTENCES.holdMoves);
   }

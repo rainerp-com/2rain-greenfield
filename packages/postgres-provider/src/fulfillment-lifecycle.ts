@@ -1004,13 +1004,10 @@ export function reservedAtIdentity(
   itemId: string,
   locationId: string,
 ): Promise<bigint> {
-  return reservedQuantity(
-    client,
-    binding,
-    { context: scope },
-    legalEntityId,
-    { itemId, locationId },
-  );
+  return reservedQuantity(client, binding, { context: scope }, legalEntityId, {
+    itemId,
+    locationId,
+  });
 }
 
 /** CUSTOM-RESERVATION-SOURCE-1: the one coverage writer, for a hold too. */

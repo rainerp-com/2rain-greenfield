@@ -534,7 +534,11 @@ async function draftTake(
     company,
     hostId,
     record.label,
-    toTake.map((row) => ({ lineId: row.id, quantity: row.outstanding })),
+    toTake.map((row) => ({
+      lineId: row.id,
+      number: row.number,
+      quantity: row.outstanding,
+    })),
   );
   const readied = await moveState(
     client,

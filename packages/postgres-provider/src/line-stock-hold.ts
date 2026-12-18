@@ -104,9 +104,7 @@ function holdColumns(target: StorageTargetPayloadV1): HoldColumns | null {
     reason: col('reservation_reason'),
     record: col('reservation_held_for_record'),
     line: col('reservation_held_for_line'),
-    orderLine: qf(
-      fulfillmentRelation(binding, r, 'reservation_order_line'),
-    ),
+    orderLine: qf(fulfillmentRelation(binding, r, 'reservation_order_line')),
     active: fulfillmentOption(r, 'reservation_state', 'active'),
     live: ['active', 'partially_consumed'].map((s) =>
       fulfillmentOption(r, 'reservation_state', s),
@@ -118,7 +116,9 @@ function holdColumns(target: StorageTargetPayloadV1): HoldColumns | null {
 /** The bindings that hold, with the write's role for each. */
 function holdingBindings(catalog: unknown) {
   return lineStockBindings(catalog).filter(
-    (b): b is typeof b & {
+    (
+      b,
+    ): b is typeof b & {
       binding: LineStockBinding & {
         host: { hold: NonNullable<LineStockBinding['host']['hold']> };
       };
@@ -201,14 +201,18 @@ async function readLines(
   if (!item) throw new Error('line-stock hold storage is missing the item');
   const itemColumn = (fieldId: string) => {
     const found = item.columns.find((c) => c.canonicalFieldId === fieldId);
-    if (!found) throw new Error(`line-stock hold storage is missing ${fieldId}`);
+    if (!found)
+      throw new Error(`line-stock hold storage is missing ${fieldId}`);
     return quote(found.physicalName);
   };
   const headerLocation =
     binding.host.location.on === 'header'
       ? `${storage.relation(host, binding.host.location.relation)}::text`
       : 'NULL::text';
-  const header = await client.query<{ label: string | null; location: string | null }>(
+  const header = await client.query<{
+    label: string | null;
+    location: string | null;
+  }>(
     `SELECT ${storage.column(host, `${binding.host.entity.replace(':entity.', ':field.')}_name`)}::text AS label,
             ${headerLocation} AS location
        FROM ${storage.table(host)}
@@ -217,7 +221,7 @@ async function readLines(
   );
   const lineLocation =
     binding.host.location.on === 'line'
-      ? `l.${storage.relation(line, binding.host.location.relation)}::text`
+      ? `COALESCE(l.${storage.relation(line, binding.host.location.relation)}::text, $4::text)`
       : '$4::text';
   const unit = binding.host.unit
     ? `l.${storage.column(line, binding.host.unit)}::text`
@@ -283,8 +287,7 @@ async function slipLinesOf(
     (catalog as { operations?: readonly Row[] }).operations ?? []
   ).find((o) => o.operationId === binding.slip.issueOperation)
     ?.documentPosting as
-    | { lines: { relation: string }; roles: Record<string, string> }
-    | undefined;
+    { lines: { relation: string }; roles: Record<string, string> } | undefined;
   const slipLineEntityId = target.relations.find(
     (r) => r.relationId === issue?.lines.relation,
   )?.sourceEntityId;
@@ -422,8 +425,22 @@ async function insertHold(
   scope: Scope,
   company: string,
   hostId: string,
-  hold: Omit<LiveHold, 'id'> & { readonly number: string },
+  hold: Omit<LiveHold, 'id'> & {
+    readonly label: string | null;
+    readonly lineNumber: string;
+  },
 ): Promise<void> {
+  // Reservation numbers are unique: the record's label, then the hold's
+  // sequence on this line (every hold of the line counts, released too).
+  // The record's row lock serializes every writer of its holds.
+  const sequence = await client.query<{ n: string }>(
+    `SELECT count(*)::text AS n FROM ${cols.table}
+      WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
+        AND ${cols.line} = $4`,
+    [scope.tenantId, scope.environmentId, company, hold.line],
+  );
+  // The line ID's head keeps two records with one label apart.
+  const number = `${(hold.label ?? 'Hold').slice(0, 30)}/${hold.lineNumber}-${String(Number(sequence.rows[0]!.n) + 1)} ${hold.line.slice(0, 8)}`;
   const inserted = await client.query<{ id: string }>(
     `INSERT INTO ${cols.table}
        (tenant_id, environment_id, ${cols.company}, record_id, revision, archived_at,
@@ -435,7 +452,7 @@ async function insertHold(
       scope.tenantId,
       scope.environmentId,
       company,
-      hold.number,
+      number,
       cols.active,
       hold.item,
       hold.location,
@@ -519,7 +536,10 @@ export async function lineStockHoldIdentities(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   catalog: unknown,
-  write: Pick<HoldWrite, 'operationId' | 'effectKind' | 'entityId' | 'recordId'>,
+  write: Pick<
+    HoldWrite,
+    'operationId' | 'effectKind' | 'entityId' | 'recordId'
+  >,
   scope: Scope,
 ): Promise<void> {
   if (write.effectKind !== 'transitionStateEffect') return;
@@ -699,8 +719,13 @@ export async function applyLineStockHold(
           LINE_STOCK_HOLD_REFUSED,
           `Line ${line.number} needs a location to hold ${what} at.`,
         );
-      if (!line.baseUnit) throw new Error('line-stock hold item has no base unit');
-      if (binding.host.unit && line.unit !== null && line.unit !== line.baseUnit)
+      if (!line.baseUnit)
+        throw new Error('line-stock hold item has no base unit');
+      if (
+        binding.host.unit &&
+        line.unit !== null &&
+        line.unit !== line.baseUnit
+      )
         throw refuse(
           LINE_STOCK_HOLD_REFUSED,
           `Line ${line.number} is in ${line.unit}, but ${what} is counted in ${line.baseUnit}. Change the line to ${line.baseUnit}.`,
@@ -719,7 +744,8 @@ export async function applyLineStockHold(
           `Only ${fulfillmentDecimal(free > 0n ? free : 0n)} of ${what} is free at this location; line ${line.number} needs ${fulfillmentDecimal(need)}. Nothing was held.`,
         );
       await insertHold(client, cols, scope, company, hostId, {
-        number: `${label ?? 'Hold'}/${line.number}`,
+        label,
+        lineNumber: line.number,
         line: line.id,
         item: line.item!,
         location: line.location,
@@ -743,29 +769,27 @@ export async function relieveLineStockHolds(
   company: string,
   hostId: string,
   label: string | null,
-  slipped: readonly { readonly lineId: string; readonly quantity: string }[],
+  slipped: readonly {
+    readonly lineId: string;
+    readonly number: string;
+    readonly quantity: string;
+  }[],
 ): Promise<void> {
   if (!binding.host.hold) return;
   const cols = holdColumns(target);
   if (!cols) return;
   const holds = await liveHolds(client, cols, scope, company, hostId);
-  for (const { lineId, quantity } of slipped) {
+  for (const { lineId, number, quantity } of slipped) {
     const mine = holds.filter((h) => h.line === lineId);
     if (!mine.length) continue;
     let left = mine.reduce((sum, h) => sum + h.quantity, 0n);
     left -= fulfillmentQuantity(quantity);
     for (const hold of mine)
-      await releaseHold(
-        client,
-        cols,
-        scope,
-        company,
-        hold,
-        'Taken on a slip',
-      );
+      await releaseHold(client, cols, scope, company, hold, 'Taken on a slip');
     if (left > 0n)
       await insertHold(client, cols, scope, company, hostId, {
-        number: `${label ?? 'Hold'}/${mine[0]!.id.slice(0, 8)}`,
+        label,
+        lineNumber: number,
         line: lineId,
         item: mine[0]!.item,
         location: mine[0]!.location,
