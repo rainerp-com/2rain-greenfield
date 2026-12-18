@@ -47,7 +47,10 @@ export interface FixedAssetPreview {
 
 export interface FixedAssetRunResult {
   readonly posted: readonly Readonly<Record<string, unknown>>[];
-  readonly refused: readonly { readonly assetId: string; readonly reason: string }[];
+  readonly refused: readonly {
+    readonly assetId: string;
+    readonly reason: string;
+  }[];
 }
 
 export interface FixedAssetRegisterRow {

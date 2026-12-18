@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "packet": "FIXED-ASSETS-1",
+  "entries": [
+    {
+      "name": "fa-period-once",
+      "claim": "The database admits one live depreciation per asset and period, whatever writes it.",
+      "file": "db/migrations/0184_fixed_asset_register.sql",
+      "original": "CREATE UNIQUE INDEX fixed_asset_depreciations_live",
+      "replacement": "CREATE INDEX fixed_asset_depreciations_live",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "the database admits one live depreciation per asset and period",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "fa-never-below-residual",
+      "claim": "No period takes accumulated depreciation past cost minus residual.",
+      "file": "db/migrations/0184_fixed_asset_register.sql",
+      "original": "IF k < life THEN RETURN least(per, depreciable - least(per * (k - 1), depreciable)); END IF;",
+      "replacement": "IF k < life THEN RETURN per; END IF;",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "the SQL schedule and the canonical schedule agree to the minor unit",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "a small amount over many periods posts zeros and stops at residual",
+          "expected": "fixedAsset.belowResidual"
+        }
+      ]
+    },
+    {
+      "name": "fa-total-exact",
+      "claim": "The final period absorbs the remainder so the schedule totals exactly cost minus residual.",
+      "file": "db/migrations/0184_fixed_asset_register.sql",
+      "original": "RETURN depreciable - least(per * (life - 1), depreciable); END $$;",
+      "replacement": "RETURN per; END $$;",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "the SQL schedule and the canonical schedule agree to the minor unit",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "fa-disposal-clears",
+      "claim": "Disposal removes exactly the live accumulated depreciation, never a reversed period, so nothing is left on the asset's accounts.",
+      "file": "db/migrations/0184_fixed_asset_register.sql",
+      "original": "count(*) FILTER (WHERE d.period_index >= k), coalesce(sum(d.amount), 0)",
+      "replacement": "count(*) FILTER (WHERE d.period_index >= k), coalesce(sum(d.amount), 0) + (SELECT coalesce(sum(r.amount), 0) FROM platform.fixed_asset_depreciations r WHERE r.asset_id = asset AND r.reversed_at IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "disposal removes cost and accumulated depreciation and books the loss",
+          "expected": "fixedAsset.previewChanged"
+        }
+      ]
+    },
+    {
+      "name": "fa-cost-line-company",
+      "claim": "A cost line is taken only from the asset's own company.",
+      "file": "db/migrations/0184_fixed_asset_register.sql",
+      "original": "= (t, e, company, (terms->>'sourceEntryId')::uuid, (terms->>'sourceLineNumber')::integer);",
+      "replacement": "= (t, e, l.company_id, (terms->>'sourceEntryId')::uuid, (terms->>'sourceLineNumber')::integer);",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "registration links an already posted cost line and posts nothing",
+          "expected": "fixedAsset.accountRefused"
+        }
+      ]
+    },
+    {
+      "name": "fa-explicit-permission",
+      "claim": "Each action requires its own explicit permission; depreciating does not grant registering.",
+      "file": "db/migrations/0184_fixed_asset_register.sql",
+      "original": "'northstar.ledger:permission.' || permission,",
+      "replacement": "'northstar.ledger:permission.' || 'assets_depreciate',",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "registration links an already posted cost line and posts nothing",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}

@@ -55,10 +55,17 @@ test('every schedule totals exactly cost minus residual and never goes negative'
         if (residual >= cost) continue;
         const schedule = depreciationSchedule(asset(cost, residual, life));
         assert.equal(schedule.length, life);
-        assert.equal(sum(schedule), cost - residual, `${cost}/${residual}/${life}`);
+        assert.equal(
+          sum(schedule),
+          cost - residual,
+          `${cost}/${residual}/${life}`,
+        );
         let accumulated = 0n;
         for (const amount of schedule) {
-          assert.ok(amount >= 0n, `negative period ${cost}/${residual}/${life}`);
+          assert.ok(
+            amount >= 0n,
+            `negative period ${cost}/${residual}/${life}`,
+          );
           accumulated += amount;
           assert.ok(accumulated <= cost - residual, 'below residual');
         }
@@ -69,7 +76,14 @@ test('a small amount over many periods stops at residual before the final period
   // 4 minor units over 6 months: per = round(0.667) = 1; periods 1-4 take 1
   // each and the remaining periods post nothing.
   assert.deepEqual(straightLinePeriod(4n, 6, 5), 0n);
-  assert.deepEqual(depreciationSchedule(asset(4n, 0n, 6)), [1n, 1n, 1n, 1n, 0n, 0n]);
+  assert.deepEqual(depreciationSchedule(asset(4n, 0n, 6)), [
+    1n,
+    1n,
+    1n,
+    1n,
+    0n,
+    0n,
+  ]);
 });
 
 test('periods are calendar months from the in-service month', () => {
@@ -82,14 +96,30 @@ test('periods are calendar months from the in-service month', () => {
 });
 
 test('invalid assets are refused by name', () => {
-  assert.throws(() => depreciationSchedule(asset(100n, 100n, 3)), refusal('fixedAsset.invalidAmounts'));
-  assert.throws(() => depreciationSchedule(asset(100n, -1n, 3)), refusal('fixedAsset.invalidAmounts'));
-  assert.throws(() => depreciationSchedule(asset(100n, 0n, 0)), refusal('fixedAsset.invalidLife'));
   assert.throws(
-    () => depreciationSchedule({ ...asset(100n, 0n, 3), method: 'decliningBalance' as never }),
+    () => depreciationSchedule(asset(100n, 100n, 3)),
+    refusal('fixedAsset.invalidAmounts'),
+  );
+  assert.throws(
+    () => depreciationSchedule(asset(100n, -1n, 3)),
+    refusal('fixedAsset.invalidAmounts'),
+  );
+  assert.throws(
+    () => depreciationSchedule(asset(100n, 0n, 0)),
+    refusal('fixedAsset.invalidLife'),
+  );
+  assert.throws(
+    () =>
+      depreciationSchedule({
+        ...asset(100n, 0n, 3),
+        method: 'decliningBalance' as never,
+      }),
     refusal('fixedAsset.methodUnsupported'),
   );
-  assert.throws(() => straightLinePeriod(100n, 3, 4), refusal('fixedAsset.periodOutOfLife'));
+  assert.throws(
+    () => straightLinePeriod(100n, 3, 4),
+    refusal('fixedAsset.periodOutOfLife'),
+  );
 });
 
 test('disposal removes cost and accumulated depreciation and books the difference', () => {
@@ -114,8 +144,13 @@ test('disposal removes cost and accumulated depreciation and books the differenc
   ] as const) {
     const lines = disposalLines(cost, acc, proceeds);
     const debit = sum(lines.filter((l) => l.side === 'D').map((l) => l.amount));
-    const credit = sum(lines.filter((l) => l.side === 'C').map((l) => l.amount));
+    const credit = sum(
+      lines.filter((l) => l.side === 'C').map((l) => l.amount),
+    );
     assert.equal(debit, credit);
   }
-  assert.throws(() => disposalLines(100n, 101n, 0n), refusal('fixedAsset.invalidAmounts'));
+  assert.throws(
+    () => disposalLines(100n, 101n, 0n),
+    refusal('fixedAsset.invalidAmounts'),
+  );
 });

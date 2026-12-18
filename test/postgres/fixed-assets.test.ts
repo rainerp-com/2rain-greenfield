@@ -169,7 +169,7 @@ test('fixed assets and depreciation', async (t) => {
       ) => {
         const policyRole = randomUUID();
         await admin.query(
-          "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)",
+          'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
           [tenant, environment, policyRole, `role-${policyRole}`],
         );
         for (const p of permissions)
@@ -206,10 +206,12 @@ test('fixed assets and depreciation', async (t) => {
       };
       const call = (principal: string, sql: string, params: unknown[]) =>
         as(principal, async (client) => {
-          const row = (await client.query<{ r: Record<string, unknown> }>(
-            `SELECT ${sql} AS r`,
-            params,
-          )).rows[0]!;
+          const row = (
+            await client.query<{ r: Record<string, unknown> }>(
+              `SELECT ${sql} AS r`,
+              params,
+            )
+          ).rows[0]!;
           return row.r;
         });
       const service = new PostgresFixedAssetService(runtime);
@@ -291,7 +293,11 @@ test('fixed assets and depreciation', async (t) => {
         );
       const linesOf = async (entry: string) =>
         (
-          await admin.query<{ account_id: string; side: string; amount: string }>(
+          await admin.query<{
+            account_id: string;
+            side: string;
+            amount: string;
+          }>(
             'SELECT account_id, side, amount FROM platform.ledger_lines WHERE entry_id=$1 ORDER BY line_number',
             [entry],
           )
@@ -342,7 +348,10 @@ test('fixed assets and depreciation', async (t) => {
           );
           // The credit line of the purchase is not a cost.
           await assert.rejects(
-            register(a, randomUUID(), { ...terms(a, costA), sourceLineNumber: 2 }),
+            register(a, randomUUID(), {
+              ...terms(a, costA),
+              sourceLineNumber: 2,
+            }),
             /fixedAsset.costLineRefused/u,
           );
           // A cost line of another company is refused in this one.
@@ -353,16 +362,26 @@ test('fixed assets and depreciation', async (t) => {
           );
           // The accumulated account must be a fixed-asset account of the company.
           await assert.rejects(
-            register(a, randomUUID(), { ...terms(a, costA), accumulatedAccountId: b.accumulated }),
+            register(a, randomUUID(), {
+              ...terms(a, costA),
+              accumulatedAccountId: b.accumulated,
+            }),
             /fixedAsset.accountRefused/u,
           );
           await assert.rejects(
-            register(a, randomUUID(), { ...terms(a, costA), residual: '100000' }),
+            register(a, randomUUID(), {
+              ...terms(a, costA),
+              residual: '100000',
+            }),
             /fixedAsset.invalidTerms/u,
           );
           const body = terms(a, costA);
           const result = await register(a, assetA, body);
-          assert.deepEqual(result, { assetId: assetA, cost: '100000', replayed: false });
+          assert.deepEqual(result, {
+            assetId: assetA,
+            cost: '100000',
+            replayed: false,
+          });
           assert.deepEqual(await register(a, assetA, body), {
             assetId: assetA,
             cost: '100000',
@@ -373,7 +392,11 @@ test('fixed assets and depreciation', async (t) => {
             register(a, randomUUID(), terms(a, costA)),
             /fixed_assets_tenant_id_environment_id_source_entry_id_source_line_key|duplicate key/u,
           );
-          assert.equal(await entryCount(a), before, 'registration posted an entry');
+          assert.equal(
+            await entryCount(a),
+            before,
+            'registration posted an entry',
+          );
           assert.equal(await balance(a, a.equipment), 100_000);
         },
       );
@@ -381,14 +404,33 @@ test('fixed assets and depreciation', async (t) => {
       await t.test(
         'a period posts once, in order, at the previewed amount, and replays',
         async () => {
-          const preview = await service.preview(ownerContext, a.id, '2026-03', 'depreciate');
+          const preview = await service.preview(
+            ownerContext,
+            a.id,
+            '2026-03',
+            'depreciate',
+          );
           assert.deepEqual(
-            preview.assets.map((row) => [row.assetId, row.periodIndex, row.amount, row.status]),
+            preview.assets.map((row) => [
+              row.assetId,
+              row.periodIndex,
+              row.amount,
+              row.status,
+            ]),
             [[assetA, 1, '33333', 'due']],
           );
-          await assert.rejects(depreciate(a, assetA, '2026-03', 33_334), /fixedAsset.previewChanged/u);
-          await assert.rejects(depreciate(a, assetA, '2026-04', 33_333), /fixedAsset.periodSkipped/u);
-          await assert.rejects(depreciate(a, assetA, '2026-02', 0), /fixedAsset.notInService/u);
+          await assert.rejects(
+            depreciate(a, assetA, '2026-03', 33_334),
+            /fixedAsset.previewChanged/u,
+          );
+          await assert.rejects(
+            depreciate(a, assetA, '2026-04', 33_333),
+            /fixedAsset.periodSkipped/u,
+          );
+          await assert.rejects(
+            depreciate(a, assetA, '2026-02', 0),
+            /fixedAsset.notInService/u,
+          );
           const first = await depreciate(a, assetA, '2026-03', 33_333, clerk);
           assert.equal(first.replayed, false);
           assert.deepEqual(await linesOf(String(first.entryId)), [
@@ -417,10 +459,10 @@ test('fixed assets and depreciation', async (t) => {
             depreciate(a, assetA, '2026-04', 33_333),
             depreciate(a, assetA, '2026-04', 33_333),
           ]);
-          assert.deepEqual(
-            results.map((r) => r.replayed).sort(),
-            [false, true],
-          );
+          assert.deepEqual(results.map((r) => r.replayed).sort(), [
+            false,
+            true,
+          ]);
           assert.equal(results[0]!.entryId, results[1]!.entryId);
           assert.equal(await balance(a, a.accumulated), -66_666);
         },
@@ -431,7 +473,10 @@ test('fixed assets and depreciation', async (t) => {
         async () => {
           const last = await depreciate(a, assetA, '2026-05', 33_334);
           assert.equal(last.amount, '33334');
-          await assert.rejects(depreciate(a, assetA, '2026-06', 0), /fixedAsset.fullyDepreciated/u);
+          await assert.rejects(
+            depreciate(a, assetA, '2026-06', 0),
+            /fixedAsset.fullyDepreciated/u,
+          );
           assert.equal(await balance(a, a.accumulated), -100_000);
           assert.equal(await balance(a, a.expense), 100_000);
           const read = await service.read(ownerContext, a.id);
@@ -443,7 +488,10 @@ test('fixed assets and depreciation', async (t) => {
       await t.test(
         'a reversing run mirrors the newest period and the period can post again',
         async () => {
-          await assert.rejects(reverse(a, assetA, '2026-04'), /fixedAsset.laterPeriodPosted/u);
+          await assert.rejects(
+            reverse(a, assetA, '2026-04'),
+            /fixedAsset.laterPeriodPosted/u,
+          );
           const original = (
             await admin.query<{ entry_id: string }>(
               'SELECT entry_id FROM platform.fixed_asset_depreciations WHERE asset_id=$1 AND period_index=3',
@@ -461,9 +509,17 @@ test('fixed assets and depreciation', async (t) => {
           assert.notEqual(mirror, original);
           assert.equal(await balance(a, a.accumulated), -66_666);
           // A second reversing run finds nothing to reverse.
-          const rerun = await service.runReversal(ownerContext, a.id, '2026-05');
+          const rerun = await service.runReversal(
+            ownerContext,
+            a.id,
+            '2026-05',
+          );
           assert.equal(rerun.posted.length, 0);
-          const redo = await service.runDepreciation(ownerContext, a.id, '2026-05');
+          const redo = await service.runDepreciation(
+            ownerContext,
+            a.id,
+            '2026-05',
+          );
           assert.equal(redo.posted.length, 1);
           assert.equal(await balance(a, a.accumulated), -100_000);
           const generations = (
@@ -479,50 +535,88 @@ test('fixed assets and depreciation', async (t) => {
         },
       );
 
-      await t.test('a closed period refuses depreciation and its reversal', async () => {
-        const cost = await newPurchase(a, '2026-01-05', 120_000);
-        const asset = randomUUID();
-        await register(a, asset, terms(a, cost, { inService: '2026-01-05', lifeMonths: 12, residual: '0' }));
-        await depreciate(a, asset, '2026-01', 10_000);
-        await setClosedThroughAsOwner(
-          admin,
-          "UPDATE platform.ledger_companies SET closed_through='2026-02-28' WHERE company_id=$1",
-          [a.id],
-        );
-        try {
-          await assert.rejects(depreciate(a, asset, '2026-02', 10_000), /ledger.closedBooks/u);
-          await assert.rejects(reverse(a, asset, '2026-01'), /ledger.closedBooks/u);
-          assert.equal(
-            (
-              await admin.query(
-                'SELECT 1 FROM platform.fixed_asset_depreciations WHERE asset_id=$1 AND reversed_at IS NULL',
-                [asset],
-              )
-            ).rowCount,
-            1,
+      await t.test(
+        'a closed period refuses depreciation and its reversal',
+        async () => {
+          const cost = await newPurchase(a, '2026-01-05', 120_000);
+          const asset = randomUUID();
+          await register(
+            a,
+            asset,
+            terms(a, cost, {
+              inService: '2026-01-05',
+              lifeMonths: 12,
+              residual: '0',
+            }),
           );
-        } finally {
+          await depreciate(a, asset, '2026-01', 10_000);
           await setClosedThroughAsOwner(
             admin,
-            'UPDATE platform.ledger_companies SET closed_through=NULL WHERE company_id=$1',
+            "UPDATE platform.ledger_companies SET closed_through='2026-02-28' WHERE company_id=$1",
             [a.id],
           );
-        }
-      });
+          try {
+            await assert.rejects(
+              depreciate(a, asset, '2026-02', 10_000),
+              /ledger.closedBooks/u,
+            );
+            await assert.rejects(
+              reverse(a, asset, '2026-01'),
+              /ledger.closedBooks/u,
+            );
+            assert.equal(
+              (
+                await admin.query(
+                  'SELECT 1 FROM platform.fixed_asset_depreciations WHERE asset_id=$1 AND reversed_at IS NULL',
+                  [asset],
+                )
+              ).rowCount,
+              1,
+            );
+          } finally {
+            await setClosedThroughAsOwner(
+              admin,
+              'UPDATE platform.ledger_companies SET closed_through=NULL WHERE company_id=$1',
+              [a.id],
+            );
+          }
+        },
+      );
 
       await t.test(
         'disposal removes cost and accumulated depreciation and books the loss',
         async () => {
           const cost = await newPurchase(a, '2026-01-10', 120_000);
           const asset = randomUUID();
-          await register(a, asset, terms(a, cost, { inService: '2026-01-10', lifeMonths: 12 }));
+          await register(
+            a,
+            asset,
+            terms(a, cost, { inService: '2026-01-10', lifeMonths: 12 }),
+          );
           await depreciate(a, asset, '2026-01', 10_000);
-          const sale = { date: '2026-03-20', proceeds: '90000', proceedsAccountId: a.cash, expectedGain: '-20000' };
+          const sale = {
+            date: '2026-03-20',
+            proceeds: '90000',
+            proceedsAccountId: a.cash,
+            expectedGain: '-20000',
+          };
           // February is not depreciated yet.
-          await assert.rejects(dispose(a, asset, sale), /fixedAsset.periodSkipped/u);
+          await assert.rejects(
+            dispose(a, asset, sale),
+            /fixedAsset.periodSkipped/u,
+          );
+          // A reversed February stays in history and never counts.
           await depreciate(a, asset, '2026-02', 10_000);
-          await assert.rejects(dispose(a, asset, sale), /fixedAsset.previewChanged/u);
-          const done = await dispose(a, asset, { ...sale, expectedGain: '-10000' });
+          await reverse(a, asset, '2026-02');
+          await depreciate(a, asset, '2026-02', 10_000);
+          await assert.rejects(
+            dispose(a, asset, sale),
+            /fixedAsset.previewChanged/u,
+          );
+          const done = await dispose(a, asset, {
+            ...sale,
+            expectedGain: '-10000',
+          });
           assert.equal(done.accumulated, '20000');
           assert.deepEqual(await linesOf(String(done.entryId)), [
             [a.equipment, 'C', 120_000],
@@ -536,65 +630,183 @@ test('fixed assets and depreciation', async (t) => {
               `SELECT coalesce(sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END),0) AS net
                  FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id, environment_id, entry_id)
                 WHERE l.company_id=$1 AND l.account_id IN ($2,$3) AND (x.entry_id=$4 OR x.record_id=$5)`,
-              [a.id, a.equipment, a.accumulated, cost, (await admin.query<{ record_id: string }>(
-                'SELECT record_id FROM platform.fixed_assets WHERE asset_id=$1', [asset])).rows[0]!.record_id],
+              [
+                a.id,
+                a.equipment,
+                a.accumulated,
+                cost,
+                (
+                  await admin.query<{ record_id: string }>(
+                    'SELECT record_id FROM platform.fixed_assets WHERE asset_id=$1',
+                    [asset],
+                  )
+                ).rows[0]!.record_id,
+              ],
             )
           ).rows[0]!.net;
           assert.equal(Number(left), 0);
-          await assert.rejects(depreciate(a, asset, '2026-03', 10_000), /fixedAsset.disposed/u);
-          await assert.rejects(reverse(a, asset, '2026-02'), /fixedAsset.disposed/u);
-          const replay = await dispose(a, asset, { ...sale, expectedGain: '-10000' });
+          await assert.rejects(
+            depreciate(a, asset, '2026-03', 10_000),
+            /fixedAsset.disposed/u,
+          );
+          await assert.rejects(
+            reverse(a, asset, '2026-02'),
+            /fixedAsset.disposed/u,
+          );
+          const replay = await dispose(a, asset, {
+            ...sale,
+            expectedGain: '-10000',
+          });
           assert.equal(replay.replayed, true);
           assert.equal(replay.entryId, done.entryId);
         },
       );
 
-      await t.test('a company-scoped grant does not reach another company', async () => {
-        const cost = await newPurchase(b, '2026-03-01', 30_000);
-        const asset = randomUUID();
-        await register(b, asset, terms(b, cost));
-        await assert.rejects(depreciate(b, asset, '2026-03', 10_000, clerk), /fixedAsset.permissionDenied/u);
-        // An asset of company B is not found through company A.
-        await assert.rejects(depreciate(a, asset, '2026-03', 10_000), /fixedAsset.unavailable/u);
-        await assert.rejects(
-          call(clerk, 'platform.fixed_asset_preview($1,$2,$3)', [b.id, '2026-03', 'depreciate']),
-          /fixedAsset.permissionDenied/u,
-        );
-      });
+      await t.test(
+        'a small amount over many periods posts zeros and stops at residual',
+        async () => {
+          // A cost of 0.05 with residual 0.01 over six months: 0.04 to spread.
+          const cost = await newPurchase(a, '2026-01-02', 5);
+          const asset = randomUUID();
+          await register(
+            a,
+            asset,
+            terms(a, cost, {
+              inService: '2026-01-02',
+              lifeMonths: 6,
+              residual: '1',
+            }),
+          );
+          const amounts = [];
+          for (const month of ['01', '02', '03', '04', '05', '06']) {
+            const row = await depreciate(
+              a,
+              asset,
+              `2026-${month}`,
+              Number(straightLinePeriod(4n, 6, Number(month))),
+            );
+            amounts.push(row.amount);
+          }
+          assert.deepEqual(amounts, ['1', '1', '1', '1', '0', '0']);
+          const read = (await service.read(ownerContext, a.id)).find(
+            (r) => r.assetId === asset,
+          )!;
+          assert.equal(read.netBookValue, '1');
+          assert.equal(
+            (
+              await admin.query(
+                'SELECT 1 FROM platform.fixed_asset_depreciations WHERE asset_id=$1 AND entry_id IS NOT NULL',
+                [asset],
+              )
+            ).rowCount,
+            4,
+          );
+        },
+      );
 
-      await t.test('the register and its history refuse update and delete', async () => {
-        await assert.rejects(
-          admin.query('UPDATE platform.fixed_assets SET residual=1 WHERE asset_id=$1', [assetA]),
-          /fixedAsset.immutable/u,
-        );
-        await assert.rejects(
-          admin.query('DELETE FROM platform.fixed_asset_depreciations WHERE asset_id=$1', [assetA]),
-          /fixedAsset.immutable/u,
-        );
-        await assert.rejects(
-          as(owner, (client) => client.query('SELECT * FROM platform.fixed_assets')),
-          /permission denied/u,
-        );
-      });
+      await t.test(
+        'the database admits one live depreciation per asset and period',
+        async () => {
+          const live = (
+            await admin.query<Record<string, unknown>>(
+              'SELECT * FROM platform.fixed_asset_depreciations WHERE asset_id=$1 AND period_index=1',
+              [assetA],
+            )
+          ).rows[0]!;
+          await assert.rejects(
+            admin.query(
+              `INSERT INTO platform.fixed_asset_depreciations (tenant_id, environment_id, company_id, asset_id, period_index,
+                 generation, period_end, currency_code, amount, entry_id, posted_by, posted_at)
+               VALUES ($1,$2,$3,$4,1,99,$5,'CAD',$6,$7,$8,now())`,
+              [
+                tenant,
+                environment,
+                a.id,
+                assetA,
+                live.period_end,
+                live.amount,
+                live.entry_id,
+                owner,
+              ],
+            ),
+            /fixed_asset_depreciations_live/u,
+          );
+        },
+      );
 
-      await t.test('the canonical schedule matches the posted history', async () => {
-        const posted = (
-          await admin.query<{ amount: string }>(
-            'SELECT amount FROM platform.fixed_asset_depreciations WHERE asset_id=$1 AND reversed_at IS NULL ORDER BY period_index',
-            [assetA],
-          )
-        ).rows.map((r) => BigInt(r.amount));
-        assert.deepEqual(
-          posted,
-          depreciationSchedule({
-            cost: 100_000n,
-            residual: 0n,
-            lifeMonths: 3,
-            method: 'straightLine',
-            inService: '2026-03-15',
-          }),
-        );
-      });
+      await t.test(
+        'a company-scoped grant does not reach another company',
+        async () => {
+          const cost = await newPurchase(b, '2026-03-01', 30_000);
+          const asset = randomUUID();
+          await register(b, asset, terms(b, cost));
+          await assert.rejects(
+            depreciate(b, asset, '2026-03', 10_000, clerk),
+            /fixedAsset.permissionDenied/u,
+          );
+          // An asset of company B is not found through company A.
+          await assert.rejects(
+            depreciate(a, asset, '2026-03', 10_000),
+            /fixedAsset.unavailable/u,
+          );
+          await assert.rejects(
+            call(clerk, 'platform.fixed_asset_preview($1,$2,$3)', [
+              b.id,
+              '2026-03',
+              'depreciate',
+            ]),
+            /fixedAsset.permissionDenied/u,
+          );
+        },
+      );
+
+      await t.test(
+        'the register and its history refuse update and delete',
+        async () => {
+          await assert.rejects(
+            admin.query(
+              'UPDATE platform.fixed_assets SET residual=1 WHERE asset_id=$1',
+              [assetA],
+            ),
+            /fixedAsset.immutable/u,
+          );
+          await assert.rejects(
+            admin.query(
+              'DELETE FROM platform.fixed_asset_depreciations WHERE asset_id=$1',
+              [assetA],
+            ),
+            /fixedAsset.immutable/u,
+          );
+          await assert.rejects(
+            as(owner, (client) =>
+              client.query('SELECT * FROM platform.fixed_assets'),
+            ),
+            /permission denied/u,
+          );
+        },
+      );
+
+      await t.test(
+        'the canonical schedule matches the posted history',
+        async () => {
+          const posted = (
+            await admin.query<{ amount: string }>(
+              'SELECT amount FROM platform.fixed_asset_depreciations WHERE asset_id=$1 AND reversed_at IS NULL ORDER BY period_index',
+              [assetA],
+            )
+          ).rows.map((r) => BigInt(r.amount));
+          assert.deepEqual(
+            posted,
+            depreciationSchedule({
+              cost: 100_000n,
+              residual: 0n,
+              lifeMonths: 3,
+              method: 'straightLine',
+              inService: '2026-03-15',
+            }),
+          );
+        },
+      );
     } finally {
       admin.release();
       await runtime.end();
