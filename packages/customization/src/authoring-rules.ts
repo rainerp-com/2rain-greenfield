@@ -2,6 +2,16 @@ import {
   DOCUMENT_TAX_CREDIT_TAX_POINT_CAPABILITY,
   type CustomizationRefusalCode,
 } from './apply.js';
+import {
+  CHANGE_KINDS,
+  authoringRuleEntries,
+  boardView,
+  bookingSet,
+  calendarView,
+  inRegistryOrder,
+  resourceRowsView,
+  timelineView,
+} from './change-kinds/index.js';
 
 /**
  * The platform's own authoring rules, stated to the AI drafter so a
@@ -62,21 +72,16 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_RECORD_TEMPLATE_CONFLICT: [
     'A record template selects a listed collection, its declared context and compatible fields, including every required column.',
   ],
-  CUSTOMIZE_RESOURCE_ROWS_CONFLICT: [
-    "A resource-row calendar shows 1 to 20 declared unit roles of one company-owned record type, on the company business calendar, with up to three facts from its List. To show a new role, revise the existing calendar; a calendar that a booking set uses to choose resources cannot be removed or lose that set's roles.",
-  ],
-  CUSTOMIZE_BOOKING_SET_CONFLICT: [
-    'A booking set books 2 to 20 declared scheduled roles of one company-owned record type together, with a resource-row calendar that shows every role. A set name is permanent; a revision only appends roles; a retired set keeps Cancel and cannot be revised.',
-  ],
-  CUSTOMIZE_TIMELINE_VIEW_CONFLICT: [
-    'A timeline shows the records of a type with a List, one row per record a single link of that type points to, and a bar from a start to a finish field of the same kind, with up to three facts from its List.',
-  ],
-  CUSTOMIZE_CALENDAR_CONFLICT: [
-    'Choose a listed date or compatible endpoints, an axis zone and up to three facts.',
-  ],
-  CUSTOMIZE_BOARD_CONFLICT: [
-    "A board groups a list by its record type's lifecycle: choose stages from that lifecycle, moves between the chosen stages and at most three facts.",
-  ],
+  // CHANGE-KIND-SCAFFOLD-1: derived from each kind's descriptor.
+  ...authoringRuleEntries(
+    inRegistryOrder(CHANGE_KINDS, [
+      resourceRowsView,
+      bookingSet,
+      timelineView,
+      calendarView,
+      boardView,
+    ]),
+  ),
   CUSTOMIZE_MAP_CONFLICT: [
     'A map view names a listed map collection, one of its direct Address fields and one of its listed route-order fields; a route group, day field or saved view must be one listed for that collection. Editing or retiring a map view requires its current revision.',
   ],

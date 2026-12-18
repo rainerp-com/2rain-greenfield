@@ -225,6 +225,8 @@ export const reachabilityProducers = [
     'test/unit/compile-chain-work.test.ts',
     'test/unit/logic-block.test.ts',
     'test/unit/combined-business-compose.test.ts',
+    'test/unit/change-kind-descriptors.test.ts',
+    'test/unit/new-change-kind.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

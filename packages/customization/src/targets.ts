@@ -6,15 +6,10 @@ import {
   type DocumentMatchTarget,
   documentMatchTargets,
 } from './document-match-targets.js';
-import { bookingSetTargets, type BookingSetTarget } from './booking-set.js';
-import {
-  resourceRowsTargets,
-  type ResourceRowsTarget,
-} from './resource-rows-revision.js';
-import {
-  timelineViewTargets,
-  type TimelineViewTarget,
-} from './timeline-view-revision.js';
+import type { BookingSetTarget } from './booking-set.js';
+import type { ResourceRowsTarget } from './resource-rows-revision.js';
+import type { TimelineViewTarget } from './timeline-view-revision.js';
+import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
 import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
 import {
   timeEntriesChange,
@@ -95,8 +90,8 @@ import type {
   DocumentTemplatePointer,
   DocumentTemplateRevision,
 } from '../../canonical-model/src/document-template-schema.js';
-import { calendarTargets, type CalendarTarget } from './calendar-revision.js';
-import { boardTargets, type BoardTarget } from './board-revision.js';
+import type { CalendarTarget } from './calendar-revision.js';
+import type { BoardTarget } from './board-revision.js';
 import { currentLayout, type LayoutTarget } from './layout-revision.js';
 import { displayTypeForField } from '../../canonical-model/src/calculated-display-bindings.js';
 import type { CalculatedDisplayTarget } from './calculated-display-draft.js';
@@ -1377,16 +1372,10 @@ export function customizationTargets(definition: {
     popupActions: definition.surfaces.flatMap((s) =>
       popupOptions(definition, s),
     ),
-    boards: boardTargets(definition),
-    calendars: calendarTargets(definition),
-    resourceRows: resourceRowsTargets(
-      definition as unknown as Parameters<typeof resourceRowsTargets>[0],
-    ),
-    timelines: timelineViewTargets(
-      definition as unknown as Parameters<typeof timelineViewTargets>[0],
-    ),
-    bookingSets: bookingSetTargets(
-      definition as unknown as Parameters<typeof bookingSetTargets>[0],
+    // CHANGE-KIND-SCAFFOLD-1: the offers of every descriptor kind.
+    ...changeKindTargets(
+      CHANGE_KINDS,
+      definition as unknown as Readonly<Record<string, unknown>>,
     ),
     reports: reportTargets(definition),
     layouts: definition.surfaces.flatMap((s) =>

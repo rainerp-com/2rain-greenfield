@@ -17,12 +17,7 @@ import type {
   SingleCustomizationPatch,
   UnsupportedCustomization,
 } from './patch.js';
-import { addCalendarViewRevision } from './apply/calendar.js';
-import { addCalendarResourceRowsRevision } from './apply/resource-rows.js';
-import { addTimelineViewRevision } from './apply/timeline-view.js';
-import { declareBookingSet } from './apply/booking-set.js';
 import { applyBookingStates, bookingStatesMessage } from './booking-states.js';
-import { addBoardViewRevision } from './apply/board.js';
 import { declareBookingClass } from './apply/booking-class.js';
 import {
   declareBookableResource,
@@ -89,6 +84,12 @@ import {
 import { addValidation } from './apply/validation.js';
 import { applyGuardMove } from './guard-move.js';
 import { saveLogicBlock, saveWorkflow } from './apply/workflow.js';
+import {
+  applyDescribed,
+  describedBoardSupersession,
+  isDescribedBoardRevision,
+  isDescribedPatch,
+} from './change-kinds/index.js';
 export {
   TENANT_LOCAL_PREFIX,
   type CustomizationRefusalCode,
@@ -300,6 +301,14 @@ export function applyOne(
   /** The members of the same change set applied before `patch`. */
   changeSetBefore: readonly SingleCustomizationPatch[] = [],
 ): Outcome | null {
+  // CHANGE-KIND-SCAFFOLD-1: every descriptor kind dispatches to its apply.
+  if (isDescribedPatch(patch))
+    return applyDescribed(authored, patch, {
+      previous,
+      board,
+      identityOnly,
+      changeSetBefore,
+    });
   switch (patch.kind) {
     case 'addDateTimeField':
       return addDateTimeField(authored, patch, previous);
@@ -372,8 +381,6 @@ export function applyOne(
           )
         : null;
     }
-    case 'declareBookingSet':
-      return declareBookingSet(authored, patch);
     case 'declareDocumentTax':
       return declareDocumentTax(authored, patch, previous);
     case 'declareDocumentMatch':
@@ -390,14 +397,6 @@ export function applyOne(
       return addPresentationRevision(authored, patch, previous, identityOnly);
     case 'addPopupActionRevision':
       return addPopupActionRevision(authored, patch, previous);
-    case 'addCalendarViewRevision':
-      return addCalendarViewRevision(authored, patch, previous, board);
-    case 'addCalendarResourceRowsRevision':
-      return addCalendarResourceRowsRevision(authored, patch, previous, board);
-    case 'addTimelineViewRevision':
-      return addTimelineViewRevision(authored, patch, previous, board);
-    case 'addBoardViewRevision':
-      return addBoardViewRevision(authored, patch, previous, board);
     case 'addLayoutRevision':
       return addLayoutRevision(authored, patch, previous, layoutReplay);
     case 'arrangeLayout':
@@ -458,11 +457,8 @@ function chainDecisions(
   patches: readonly CustomizationPatch[],
   origins: readonly ReplayOrigin[] | undefined,
 ): readonly (readonly MemberDecision[])[] {
-  const superseded = {
-    addCalendarViewRevision: supersededBoardRevisions(patches),
-    addCalendarResourceRowsRevision: supersededBoardRevisions(patches),
-    addTimelineViewRevision: supersededBoardRevisions(patches),
-    addBoardViewRevision: supersededBoardRevisions(patches),
+  const superseded: Partial<Record<string, ReadonlySet<string>>> = {
+    ...describedBoardSupersession(() => supersededBoardRevisions(patches)),
     addMapViewRevision: supersededBoardRevisions(patches),
     addRecordTemplateBindingRevision: supersededBoardRevisions(
       patches,
@@ -478,13 +474,10 @@ function chainDecisions(
       (patch): MemberDecision => {
         const origin = origins?.[index];
         const check =
-          patch.kind === 'addCalendarViewRevision' ||
-          patch.kind === 'addCalendarResourceRowsRevision' ||
-          patch.kind === 'addTimelineViewRevision' ||
-          patch.kind === 'addBoardViewRevision' ||
+          isDescribedBoardRevision(patch) ||
           patch.kind === 'addRecordTemplateBindingRevision' ||
           patch.kind === 'addMapViewRevision'
-            ? superseded[patch.kind].has(patch.revisionId)
+            ? superseded[patch.kind]?.has(patch.revisionId)
               ? ('identity' as const)
               : origin?.differentBase
                 ? ('structural' as const)

@@ -48,6 +48,7 @@ import {
   type FormulaValidationRule,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
+import { CHANGE_KINDS, changeKindNames } from './change-kinds/index.js';
 import {
   ResourceBlockPatch,
   ResourceEligibilityPatch,
@@ -765,11 +766,8 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addMapViewRevision',
   'addPopupActionRevision',
   'addPresentationRevision',
-  'addBoardViewRevision',
-  'addCalendarViewRevision',
-  'addCalendarResourceRowsRevision',
-  'addTimelineViewRevision',
-  'declareBookingSet',
+  // CHANGE-KIND-SCAFFOLD-1: every kind declared by a descriptor.
+  ...changeKindNames(CHANGE_KINDS),
   'addRecordTemplateBindingRevision',
   'addReportRevision',
   'addMeasureRevision',

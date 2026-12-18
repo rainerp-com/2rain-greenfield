@@ -97,7 +97,13 @@ import {
   type LayoutTarget,
   recordTypeEntityId,
   CONSENT_LOCALES,
+  changeKindDescriptor,
+  changeKindMembers,
 } from '@north-star/customization';
+import {
+  changeKindSubmission,
+  renderChangeKindForm,
+} from './change-kind-form.js';
 import {
   canReviseTemplateInForm,
   DEFAULT_TEMPLATE_DATE_STYLE,
@@ -626,6 +632,17 @@ export async function renderCustomizeScreen(
           'Divide one value by another',
           ratioForm(await loadTargets(), ratio),
         );
+      // CHANGE-KIND-SCAFFOLD-1: a descriptor kind's declarative form.
+      const declared = changeKindDescriptor(url.searchParams.get('changeKind'));
+      if (declared?.builder.fields)
+        return page(
+          declared.builder.reviewLabel(''),
+          renderChangeKindForm(
+            declared,
+            (await loadTargets()) as ServiceTargets,
+            Number(url.searchParams.get('offer') ?? 0),
+          ),
+        );
       return page('Customize', await overview(service, loadTargets, actor));
     }
     switch (submission.action) {
@@ -652,6 +669,30 @@ export async function renderCustomizeScreen(
           return drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
           );
+        }
+        {
+          // CHANGE-KIND-SCAFFOLD-1: a declarative form submits the drafter
+          // input; the kind's own conversion (the AI drafter's) makes the patch.
+          const declared = changeKindDescriptor(submission.kind);
+          if (declared?.builder.fields) {
+            const targets = (await loadTargets()) as ServiceTargets;
+            const members = changeKindMembers(
+              declared,
+              changeKindSubmission(declared, targets, submission),
+              targets,
+            );
+            return drafted(
+              await service.draft(
+                (members.length === 1
+                  ? members[0]
+                  : {
+                      kind: 'changeSet',
+                      patches: members,
+                    }) as CustomizationPatch,
+                'visualBuilder',
+              ),
+            );
+          }
         }
         // TIME-CLOCK §5.4: the time block, drafted with the recommended
         // rules when the release has none (added at draft, A3).
@@ -2780,6 +2821,9 @@ async function liveLinks(loadTargets: LoadTargets): Promise<string> {
 
 function describe(patch: PatchSummary): string {
   const label = patch.displayLabel ?? patch.patchId;
+  // CHANGE-KIND-SCAFFOLD-1: a descriptor kind states its own review line.
+  const described = changeKindDescriptor(patch.kind);
+  if (described) return described.builder.reviewLabel(label);
   switch (patch.kind) {
     case 'declareJournalCostObject':
       return 'Journal cost object';
@@ -2833,16 +2877,6 @@ function describe(patch: PatchSummary): string {
       return `Record button “${label}”`;
     case 'addPresentationRevision':
       return 'List colours and sizing';
-    case 'addCalendarViewRevision':
-      return 'Calendar view revision';
-    case 'addCalendarResourceRowsRevision':
-      return `Resource-row calendar “${label}”`;
-    case 'addTimelineViewRevision':
-      return `Timeline “${label}”`;
-    case 'declareBookingSet':
-      return 'Booking set';
-    case 'addBoardViewRevision':
-      return 'Board view revision';
     case 'addLayoutRevision':
       return 'Arranged form or record page';
     case 'changeSet':

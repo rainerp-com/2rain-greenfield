@@ -60,6 +60,8 @@ import {
   customizationTargets,
   draftPatchFromRequest,
   AUTHORING_RULES,
+  CHANGE_KINDS,
+  repairableRefusalCodes,
   DRAFT_SHAPE_CAPABILITIES,
   type AcknowledgementInput,
   type CheckableDraft,
@@ -4698,14 +4700,10 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_TARGET_NOT_FOUND',
   'CUSTOMIZE_LIST_VIEW_INVALID',
   'CUSTOMIZE_FIELD_NOT_ON_LIST',
-  'CUSTOMIZE_BOARD_CONFLICT',
-  'CUSTOMIZE_CALENDAR_CONFLICT',
-  // X17-S4a: a resource-row calendar naming a role or read not offered.
-  'CUSTOMIZE_RESOURCE_ROWS_CONFLICT',
-  // TIMELINE-VIEW-S1: a timeline naming a link or endpoint not offered.
-  'CUSTOMIZE_TIMELINE_VIEW_CONFLICT',
-  // X17-S4b1: a booking set naming a role, calendar or read not offered.
-  'CUSTOMIZE_BOOKING_SET_CONFLICT',
+  // CHANGE-KIND-SCAFFOLD-1: each descriptor kind states whether its refusal
+  // is repairable (board, calendar, resource-row calendar, timeline and
+  // booking set: a choice not offered).
+  ...repairableRefusalCodes(CHANGE_KINDS),
   'CUSTOMIZE_LAYOUT_CONFLICT',
   // TEMPLATE-1: a binding naming a collection, context or column not offered.
   'CUSTOMIZE_RECORD_TEMPLATE_CONFLICT',
