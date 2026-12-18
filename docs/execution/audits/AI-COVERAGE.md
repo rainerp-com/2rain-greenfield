@@ -53,6 +53,9 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 | bookkeeping_account_put | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_books_close | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_books_reopen | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_intercompany_designate | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_intercompany_post | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_intercompany_reverse | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_books_start_set | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_chart_setup | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_draft_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
