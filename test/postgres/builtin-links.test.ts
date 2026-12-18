@@ -178,14 +178,21 @@ test(
                 )
               ).rows[0]!.n,
             );
-          const row = async (entityId: string, recordId: string, sql: string) =>
-            (
+          const row = async (
+            entityId: string,
+            recordId: string,
+            sql: string,
+          ) => {
+            const found = (
               await pool.query<Record<string, string | null>>(
                 `SELECT ${sql} FROM ${tableName(entityId)}
                   WHERE tenant_id = $1 AND record_id = $2`,
                 [app.runtime.identity.tenantId, recordId],
               )
             ).rows[0];
+            assert.ok(found, `${entityId} ${recordId} is stored`);
+            return found;
+          };
 
           const agreement = async (name: string, company: string) =>
             succeeded(

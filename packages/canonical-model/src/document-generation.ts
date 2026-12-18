@@ -567,7 +567,7 @@ export function documentGenerationProblem(
       !decl.gateStateIds?.length ||
       decl.gateStateIds.includes(machine.initialState.targetId)
     )
-      return `${decl.label} raises a ${source.label} from a ${source.label}; limit the button to states a new ${source.label} does not start in, so a record just raised cannot raise again by itself.`;
+      return `${decl.label} makes another ${source.label} from this one; limit the button to states a new ${source.label} does not start in, so a record just raised cannot raise again by itself.`;
   }
   const back =
     create.backLinkRelationId === undefined

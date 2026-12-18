@@ -322,7 +322,7 @@ test('the screen form and the scripted AI drafter draft both buttons with the sa
 
 test('a visit raising a visit without a gate, or from the state a new one starts in, is refused in one sentence', () => {
   const sentence =
-    'Book return visit raises a Visit from a Visit; limit the button to states a new Visit does not start in, so a record just raised cannot raise again by itself.';
+    'Book return visit makes another Visit from this one; limit the button to states a new Visit does not start in, so a record just raised cannot raise again by itself.';
   for (const gate of [undefined, { states: [LINKS.visitScheduled] }]) {
     const member = { ...bookReturnVisit(), gate };
     if (!gate) delete (member as Row).gate;
