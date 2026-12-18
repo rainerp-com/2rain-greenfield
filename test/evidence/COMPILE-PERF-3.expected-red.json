@@ -34,7 +34,7 @@
         {
           "file": "test/unit/canonical-model/compile-perf-equivalence.test.ts",
           "name": "COMPILE-PERF-3: the fast strict-JSON parse gives the strict parser’s value or refusal for every input",
-          "expected": "esc"
+          "expected": "CANON_UNICODE_LONE_SURROGATE"
         }
       ]
     },
