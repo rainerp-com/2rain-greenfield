@@ -38,7 +38,7 @@ Lane 2026-12-18, `packet/DOCUMENT-FROM-SOURCE-1` from `3071170a5`. Critical path
 
 All in the lane at `0b82ec763` (full CI rides the orchestrator batch): typecheck clean; eslint and prettier clean on the touched files; `regen-shared --check` current.
 Unit: 478/478 across the 17 touched or adjacent files (customize-forms, docgen-customize, document-from-source, sales and purchasing definitions, customization, AI drafter suites, reader-rung registry). PostgreSQL: `document-from-source` 6/6 (147 s locally, shard 102 now 475/480 s); `docgen-raise` 27/27 (unchanged behaviour after the line read gained its company predicate).
-Expected-red: all four mutations went red with exactly their declared kill and were restored; the first run's final verdict failed only because a tracked test file was edited mid-run, so it was rerun on the committed tree (result below).
+Expected-red: all four mutations went red with exactly their declared kill and were restored; the first run's final verdict failed only because a tracked test file was edited mid-run, so it was rerun on the committed tree `186fbe4dd`: `expected-red: OK (4 expected red(s) reproduced and restored)`.
 Not green and not this packet's: `repository-hygiene` "matrix lock and legacy-process waits fail busy at their bounded deadline" fails here and on the untouched base `3071170a5` (sandbox timing). The fresh-tenant replay snapshot was not regenerated (no PostgreSQL storage change; CI regenerates on demand).
 
 ## Test it yourself
