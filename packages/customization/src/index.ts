@@ -13,6 +13,16 @@ export {
   savedCustomerCreditRefund,
   type CustomerCreditRefundPreview,
 } from './customer-credit-refund.js';
+export {
+  composeStaffRole,
+  staffRoleChoices,
+  staffRoleKey,
+  type StaffRoleComposition,
+  type StaffRoleCompositionRefusal,
+  type StaffRolePermissionChoice,
+  type StaffRoleRequest,
+  type StaffRoleTerms,
+} from './staff-role-selection.js';
 export * from './upgrade-diagnostics.js';
 export * from './signature-consent.js';
 export * from './signature-slot-draft.js';

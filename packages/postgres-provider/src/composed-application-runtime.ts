@@ -2684,14 +2684,49 @@ export async function prepareReleaseWithoutStorageTransition(
   reverseAuthorization?: ReleaseReverseTransitionAuthorization,
   freshTenantBinding?: FreshTenantPreparationBinding,
 ): Promise<MintedUuid> {
+  const preparationId = minted(randomUUID());
+  await withTrustedRequestTransaction(pool, context, (client) =>
+    insertReleasePreparationWithoutStorageTransition(
+      client,
+      context,
+      pointer,
+      sourceReleaseRoot,
+      target,
+      compiled,
+      diffBinding,
+      preparationId,
+      reverseAuthorization,
+      freshTenantBinding,
+    ),
+  );
+  return preparationId;
+}
+
+/**
+ * The caller owns the transaction, including any author grant check.
+ * ROLE-PUBLISH-SIGNED-1: a staff-reviewed change without a storage transition
+ * names its single reviewed patch, as `insertModuleReleasePreparation` does.
+ */
+export async function insertReleasePreparationWithoutStorageTransition(
+  client: pg.PoolClient,
+  context: TrustedRequestContext,
+  pointer: PointerState,
+  sourceReleaseRoot: string,
+  target: PersistedReleaseIdentity,
+  compiled: CompileSuccess,
+  diffBinding: ReleaseDiffBinding,
+  preparationId: MintedUuid,
+  reverseAuthorization?: ReleaseReverseTransitionAuthorization,
+  freshTenantBinding?: FreshTenantPreparationBinding,
+  staffReviewPatchId?: MintedUuid,
+): Promise<void> {
   if (pointer.releaseId === null) {
     throw new Error('release advancement requires an active source release');
   }
   const receiptId = minted(randomUUID());
-  const preparationId = minted(randomUUID());
   const sourceRoot = Buffer.from(sourceReleaseRoot, 'hex');
   const targetRoot = Buffer.from(compiled.releaseRoot, 'hex');
-  await withTrustedRequestTransaction(pool, context, async (client) => {
+  {
     await client.query(
       `INSERT INTO platform.transition_preparation_receipts (
          tenant_id, environment_id, receipt_id, receipt_version,
@@ -2760,6 +2795,7 @@ export async function prepareReleaseWithoutStorageTransition(
       diffBinding,
       evidenceId: target.evidenceId,
       ...(freshTenantBinding ? { freshTenantBinding } : {}),
+      ...(staffReviewPatchId ? { staffReviewPatchId } : {}),
       pointer,
       preparationId,
       receiptId,
@@ -2767,8 +2803,7 @@ export async function prepareReleaseWithoutStorageTransition(
       targetReleaseId: target.releaseId,
       transitionPlanDigest: null,
     });
-  });
-  return preparationId;
+  }
 }
 
 async function insertReleasePreparation(

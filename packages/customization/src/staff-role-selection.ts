@@ -141,3 +141,187 @@ export function proposeStaffRole(
     staffRoles: Object.freeze(checked),
   });
 }
+
+/**
+ * ROLE-PUBLISH-SIGNED-1: the signed-in Builder's role composer. The author
+ * names a role and selects permissions; the server rebuilds one generic
+ * `saveStaffRole` change from the active definition. Only active application
+ * permissions the definition declares AND the author holds now are offered or
+ * accepted. A name that matches an existing role made of selected
+ * permissions changes that role; it is reviewed again like any change.
+ */
+export interface StaffRoleRequest {
+  readonly label: string;
+  readonly permissionIds: readonly string[];
+}
+
+export interface StaffRolePermissionChoice {
+  readonly permissionId: string;
+  readonly label: string;
+}
+
+export interface StaffRoleTerms {
+  readonly roleKey: string;
+  readonly label: string;
+  readonly permissions: readonly StaffRolePermissionChoice[];
+  /** Present when the name selects an existing role: what changes. */
+  readonly revises?: {
+    readonly added: readonly StaffRolePermissionChoice[];
+    readonly removed: readonly StaffRolePermissionChoice[];
+  };
+}
+
+export type StaffRoleComposition =
+  | {
+      readonly status: 'proposed';
+      readonly change: {
+        readonly kind: 'saveStaffRole';
+        readonly role: {
+          readonly roleKey: string;
+          readonly label: string;
+          readonly applicationPermissions: readonly string[];
+        };
+      };
+      readonly terms: StaffRoleTerms;
+    }
+  | ({ readonly status: 'refused' } & StaffRoleCompositionRefusal);
+
+export type StaffRoleCompositionRefusal =
+  | StaffRoleSelectionRefusal
+  | { readonly reason: 'selection.notDelegable'; readonly permissionId: string }
+  | { readonly reason: 'role.unchanged' }
+  | { readonly reason: 'role.notSelectable'; readonly roleKey: string };
+
+/** The role key a name selects: lower-case words joined by hyphens. */
+export function staffRoleKey(label: string): string {
+  const words = label
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, ' ')
+    .trim()
+    .split(/\s+/u)
+    .filter(Boolean);
+  const joined = words.join('-').slice(0, 60).replace(/-+$/u, '');
+  if (joined === '') return 'role';
+  return /^[a-z]/u.test(joined) ? joined : `r-${joined}`;
+}
+
+/** Active declared application permissions the author holds, by label. */
+export function staffRoleChoices(
+  definition: VersionedNormalizedApplicationPackage,
+  held: ReadonlySet<string>,
+): readonly StaffRolePermissionChoice[] {
+  return Object.freeze(
+    definition.permissions
+      .filter(
+        (permission) =>
+          permission.lifecycle === 'active' &&
+          !permission.permissionId.startsWith('northstar.runtime:') &&
+          held.has(permission.permissionId),
+      )
+      .map((permission) =>
+        Object.freeze({
+          permissionId: permission.permissionId,
+          label: permission.label,
+        }),
+      )
+      .sort(
+        (a, b) =>
+          compareCodeUnits(a.label, b.label) ||
+          compareCodeUnits(a.permissionId, b.permissionId),
+      ),
+  );
+}
+
+export function composeStaffRole(
+  definition: VersionedNormalizedApplicationPackage,
+  held: ReadonlySet<string>,
+  request: StaffRoleRequest,
+): StaffRoleComposition {
+  const no = (refusal: StaffRoleCompositionRefusal): StaffRoleComposition =>
+    Object.freeze({ status: 'refused' as const, ...refusal });
+  if (definition.languageVersion !== 'v6')
+    return no({ reason: 'definition.notV6' });
+  const existing = definition.staffRoles;
+  if (!existing) return no({ reason: 'definition.noStaffRoles' });
+  const label =
+    typeof request.label === 'string'
+      ? request.label.normalize('NFC').trim()
+      : '';
+  if (!label || label.length > 80)
+    return no({
+      reason: 'role.invalid',
+      issues: ['staffRoles.label is required'],
+    });
+  if (!Array.isArray(request.permissionIds))
+    return no({ reason: 'selection.notList' });
+  if (request.permissionIds.length === 0)
+    return no({ reason: 'selection.empty' });
+  const byId = new Map<string, (typeof definition.permissions)[number]>(
+    definition.permissions.map((p) => [p.permissionId, p] as const),
+  );
+  const seen = new Set<string>();
+  for (const [index, id] of request.permissionIds.entries()) {
+    if (typeof id !== 'string' || id.length === 0)
+      return no({ reason: 'selection.notId', index });
+    if (seen.has(id))
+      return no({ reason: 'selection.repeated', permissionId: id });
+    seen.add(id);
+    const permission = byId.get(id);
+    if (!permission || id.startsWith('northstar.runtime:'))
+      return no({ reason: 'selection.unknown', permissionId: id });
+    if (permission.lifecycle !== 'active')
+      return no({ reason: 'selection.inactive', permissionId: id });
+    if (!held.has(id))
+      return no({ reason: 'selection.notDelegable', permissionId: id });
+  }
+  const roleKey = staffRoleKey(label);
+  const prior = existing.find((role) => role.roleKey === roleKey);
+  if (
+    prior &&
+    (prior.applicationPermissions === 'all' || prior.manageStaff !== false)
+  )
+    return no({ reason: 'role.notSelectable', roleKey });
+  if (
+    existing.some(
+      (role) =>
+        role.roleKey !== roleKey && labelKey(role.label) === labelKey(label),
+    )
+  )
+    return no({ reason: 'role.labelTaken', label });
+  const applicationPermissions = [...seen].sort(compareCodeUnits);
+  const choice = (id: string) =>
+    Object.freeze({ permissionId: id, label: byId.get(id)?.label ?? id });
+  let revises: StaffRoleTerms['revises'];
+  if (prior && Array.isArray(prior.applicationPermissions)) {
+    const before = prior.applicationPermissions as readonly string[];
+    if (
+      prior.label === label &&
+      JSON.stringify(before) === JSON.stringify(applicationPermissions)
+    )
+      return no({ reason: 'role.unchanged' });
+    revises = Object.freeze({
+      added: applicationPermissions
+        .filter((id) => !before.includes(id))
+        .map(choice),
+      removed: before.filter((id) => !seen.has(id)).map(choice),
+    });
+  }
+  return Object.freeze({
+    status: 'proposed' as const,
+    change: Object.freeze({
+      kind: 'saveStaffRole' as const,
+      role: Object.freeze({
+        roleKey,
+        label,
+        applicationPermissions: Object.freeze(applicationPermissions),
+      }),
+    }),
+    terms: Object.freeze({
+      roleKey,
+      label,
+      permissions: Object.freeze(applicationPermissions.map(choice)),
+      ...(revises && { revises }),
+    }),
+  });
+}

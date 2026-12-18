@@ -195,9 +195,12 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly progressLinks?: readonly Json[];
   readonly progressMeasures?: readonly Json[];
   /** Staff roles: the preview names who can use generated actions. */
+  readonly permissions?: readonly Json[];
   readonly staffRoles?:
     | readonly {
+        readonly roleKey?: string;
         readonly label: string;
+        readonly manageStaff?: boolean;
         readonly applicationPermissions: 'all' | readonly string[];
       }[]
     | undefined;
@@ -1522,6 +1525,8 @@ export function renderReleaseDiff(input: {
     );
   }
 
+  lines.push(...staffRoleLines(from, to));
+
   const newEntities = new Set(
     added('entityDefinition').map((c) => c.subjectId),
   );
@@ -2808,4 +2813,82 @@ function lineFillChangeSentences(
     );
   }
   return out;
+}
+
+/**
+ * ROLE-PUBLISH-SIGNED-1: what a reviewer approves when a staff role changes:
+ * each permission by its label and exact ID. A role version is sealed by its
+ * permissions, so nobody holds a new or changed role until an owner assigns it.
+ */
+function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
+  const lines: string[] = [];
+  const named = (definition: DiffDefinition, id: string) => {
+    const permission = (definition.permissions ?? []).find(
+      (entry) => entry.permissionId === id,
+    );
+    return permission?.label === undefined
+      ? id
+      : `“${String(permission.label)}” (${id})`;
+  };
+  const selection = (
+    role: NonNullable<DiffDefinition['staffRoles']>[number],
+  ): readonly string[] | 'all' => role.applicationPermissions;
+  const before = new Map(
+    (from.staffRoles ?? []).map((role) => [role.roleKey, role] as const),
+  );
+  const after = new Map(
+    (to.staffRoles ?? []).map((role) => [role.roleKey, role] as const),
+  );
+  for (const [key, role] of after) {
+    const old = before.get(key);
+    const next = selection(role);
+    const nextList = next === 'all' ? null : next;
+    if (!old) {
+      lines.push(
+        `Adds the staff role “${role.label}” with ${
+          nextList
+            ? `exactly these permissions: ${nextList.map((id) => named(to, id)).join('; ')}`
+            : 'all permissions'
+        }${role.manageStaff ? ', and staff management' : ''}. Nobody holds it until an owner assigns it.`,
+      );
+      continue;
+    }
+    const prior = selection(old);
+    const priorList = prior === 'all' ? null : prior;
+    const same =
+      old.label === role.label &&
+      Boolean(old.manageStaff) === Boolean(role.manageStaff) &&
+      JSON.stringify(prior) === JSON.stringify(next);
+    if (same) continue;
+    const parts: string[] = [];
+    if (old.label !== role.label) parts.push(`renames it from “${old.label}”`);
+    if (nextList && priorList) {
+      const added = nextList.filter((id) => !priorList.includes(id));
+      const removed = priorList.filter((id) => !nextList.includes(id));
+      if (added.length)
+        parts.push(`adds ${added.map((id) => named(to, id)).join('; ')}`);
+      if (removed.length)
+        parts.push(
+          `removes ${removed.map((id) => named(from, id)).join('; ')}`,
+        );
+    } else if (JSON.stringify(prior) !== JSON.stringify(next))
+      parts.push(
+        nextList
+          ? `limits it to ${nextList.map((id) => named(to, id)).join('; ')}`
+          : 'gives it all permissions',
+      );
+    if (Boolean(old.manageStaff) !== Boolean(role.manageStaff))
+      parts.push(
+        role.manageStaff ? 'adds staff management' : 'removes staff management',
+      );
+    lines.push(
+      `Changes the staff role “${role.label}”: ${parts.join('; ')}. People keep the version they hold until an owner assigns this one.`,
+    );
+  }
+  for (const [key, role] of before)
+    if (!after.has(key))
+      lines.push(
+        `Stops offering the staff role “${role.label}” for new assignments.`,
+      );
+  return lines;
 }

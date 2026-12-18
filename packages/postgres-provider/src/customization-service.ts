@@ -113,6 +113,7 @@ import {
   withReleaseScopeLock,
   approveModuleRelease,
   insertModuleReleasePreparation,
+  insertReleasePreparationWithoutStorageTransition,
   approveReleaseWithoutStorageTransition,
   assertExactSwapTriggerEnabled,
   ensurePersistedRelease,
@@ -228,7 +229,9 @@ export type CustomizationRefusalCode =
   // S3 (C10): the stored consent maximum could not be read; nothing drafted.
   | 'CUSTOMIZE_CONSENT_REVISION_UNREAD'
   // BOM-3a fix round: lines stored before the structure was declared loop.
-  | 'CUSTOMIZE_STRUCTURE_CYCLE_STORED';
+  | 'CUSTOMIZE_STRUCTURE_CYCLE_STORED'
+  // ROLE-PUBLISH-SIGNED-1: a role naming a permission its author cannot delegate.
+  | 'CUSTOMIZE_ROLE_NOT_DELEGABLE';
 
 /**
  * BOM-3a fix round (finding 4): a structure declared, or changed, over lines
@@ -452,6 +455,41 @@ async function checkStaffAuthor(
       'CUSTOMIZE_DRAFT_STALE',
       'Access changed. Preview the change again.',
     );
+}
+
+/**
+ * ROLE-PUBLISH-SIGNED-1: an author may delegate only what they hold. Every
+ * permission of a composed role must be granted to the author now, through an
+ * active membership, role and grant of their own (read under their context,
+ * so the membership-scoped policies apply). Composing a role grants nothing.
+ */
+async function undelegablePermission(
+  client: pg.PoolClient,
+  actor: TrustedRequestContext,
+  permissionIds: readonly string[],
+): Promise<string | null> {
+  const { rows } = await client.query<{ permission_id: string }>(
+    `SELECT selected.permission_id
+       FROM unnest($4::text[]) AS selected(permission_id)
+      WHERE NOT EXISTS (
+        SELECT FROM platform.current_policy_memberships m
+        JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+        JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
+       WHERE (m.tenant_id, m.environment_id, m.principal_id) = ($1, $2, $3)
+         AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+         AND g.permission_id = selected.permission_id)
+      ORDER BY selected.permission_id COLLATE "C"
+      LIMIT 1`,
+    [actor.tenantId, actor.environmentId, actor.principalId, permissionIds],
+  );
+  return rows[0]?.permission_id ?? null;
+}
+
+function roleNotDelegable(permissionId: string) {
+  return new CustomizationServiceRefusal(
+    'CUSTOMIZE_ROLE_NOT_DELEGABLE',
+    `You can only give a role permissions you hold yourself; you do not hold ${permissionId}.`,
+  );
 }
 
 export type DraftOutcome =
@@ -2254,7 +2292,8 @@ export class PostgresCustomizationService {
     } catch (error) {
       if (
         error instanceof CustomizationServiceRefusal &&
-        error.code === 'CUSTOMIZE_DRAFT_STALE'
+        (error.code === 'CUSTOMIZE_DRAFT_STALE' ||
+          error.code === 'CUSTOMIZE_ROLE_NOT_DELEGABLE')
       )
         return { status: 'refused', code: error.code, message: error.message };
       throw error;
@@ -2392,6 +2431,26 @@ export class PostgresCustomizationService {
           message: 'Choose an active role to restrict.',
         });
     }
+    if (change.kind === 'saveStaffRole') {
+      const missing = await withTrustedRequestTransaction(
+        this.connection.runtimePool,
+        context,
+        (client) =>
+          undelegablePermission(
+            client,
+            context,
+            change.role.applicationPermissions,
+          ),
+      );
+      if (missing !== null) {
+        const refusal = roleNotDelegable(missing);
+        return {
+          status: 'refused',
+          code: refusal.code,
+          message: refusal.message,
+        };
+      }
+    }
     await this.#assertCurrentBase(context, active);
     const reproduced = await this.#reproduce(context, active);
     const provisional = preparePatchForRecording(
@@ -2480,6 +2539,14 @@ export class PostgresCustomizationService {
         context,
         async (client) => {
           await checkStaffAuthor(client, context, preview?.policyEpoch);
+          if (change.kind === 'saveStaffRole') {
+            const missing = await undelegablePermission(
+              client,
+              context,
+              change.role.applicationPermissions,
+            );
+            if (missing !== null) throw roleNotDelegable(missing);
+          }
           return client.query<{
             patch_id: MintedUuid;
             resulting_release_id: MintedUuid;
@@ -2804,10 +2871,13 @@ export class PostgresCustomizationService {
     const pool = this.connection.runtimePool;
     const authorize = async (client: pg.PoolClient) => {
       await checkStaffAuthor(client, actor, epoch);
-      const owned = await client.query(
-        `SELECT 1 FROM platform.customization_patches AS owned
+      const owned = await client.query<{
+        patch_kind: string;
+        payload: Buffer;
+      }>(
+        `SELECT owned.patch_kind, owned.payload FROM platform.customization_patches AS owned
           WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3
-            AND authored_by=$4 AND channel='visualBuilder' AND patch_kind IN ('addField','changeSet')
+            AND authored_by=$4 AND channel='visualBuilder' AND patch_kind IN ('addField','changeSet','saveStaffRole')
             AND NOT EXISTS (SELECT FROM platform.customization_patches other
               WHERE other.tenant_id=$1 AND other.environment_id=$2
                 AND other.resulting_release_id=owned.resulting_release_id AND other.patch_id<>$3)
@@ -2816,7 +2886,27 @@ export class PostgresCustomizationService {
                 AND u.candidate_release_id=owned.resulting_release_id)`,
         [actor.tenantId, actor.environmentId, patchId, actor.principalId],
       );
-      if (owned.rowCount === 1) return;
+      if (owned.rowCount === 1) {
+        // ROLE-PUBLISH-SIGNED-1: the author must still hold every permission
+        // of a composed role when it is made visible to reviewers.
+        if (owned.rows[0]!.patch_kind === 'saveStaffRole') {
+          const parsed = parseCustomizationPatch(
+            JSON.parse(owned.rows[0]!.payload.toString('utf8')),
+          );
+          if (
+            parsed.status !== 'parsed' ||
+            parsed.patch.kind !== 'saveStaffRole'
+          )
+            throw unavailable();
+          const missing = await undelegablePermission(
+            client,
+            actor,
+            parsed.patch.role.applicationPermissions,
+          );
+          if (missing !== null) throw roleNotDelegable(missing);
+        }
+        return;
+      }
       // BUILDER-SHARED-REVIEW-1: the same author's own patch saved through
       // another channel (a guided AI draft) is admitted only with a screen's
       // fresh confirmation, which the lock below proves byte for byte.
@@ -2889,7 +2979,11 @@ export class PostgresCustomizationService {
         if (!matchesCustomerCreditRefund(authored, patch))
           if (!matchesLinkedDocument(authored, patch)) throw unavailable();
       }
-      if (storageElements(candidate.compiled).length === 0) throw unavailable();
+      // ROLE-PUBLISH-SIGNED-1: only a composed role changes no storage; it
+      // is reviewed on the existing no-storage preparation.
+      const withoutStorage = storageElements(candidate.compiled).length === 0;
+      if (withoutStorage && record.kind !== 'saveStaffRole')
+        throw unavailable();
       const identity = await this.#identity(context, record.resultingReleaseId);
       const binding = releaseDiffBinding(parent, candidate);
       // Storage is shared by all targets of this live generation. Under the
@@ -2900,7 +2994,10 @@ export class PostgresCustomizationService {
         pending: boolean;
       }>(
         `SELECT p.preparation_id,
-                p.target_release_id=$6 AND g.state='PREPARED' AND g.expires_at > clock_timestamp()
+                p.target_release_id=$6
+                AND (CASE WHEN $11::boolean
+                  THEN g.generation_id IS NULL AND p.transition_plan_digest IS NULL
+                  ELSE g.state='PREPARED' AND g.expires_at > clock_timestamp() END)
                 AND p.canonical_diff_digest=$7 AND p.rendered_diff_evidence_digest=$8
                 AND p.reviewed_diff=$9 AND p.staff_review_patch_id=$10
                 AND NOT EXISTS (SELECT FROM platform.release_approvals a
@@ -2922,6 +3019,7 @@ export class PostgresCustomizationService {
           Buffer.from(binding.renderedDigest, 'hex'),
           binding.renderedText,
           record.patchId,
+          withoutStorage,
         ],
       );
       if (existing.rows.length) {
@@ -2958,6 +3056,36 @@ export class PostgresCustomizationService {
       ).catch(refuseStoredComputationOnRows);
       await assertExactSwapTriggerEnabled(admin);
       await withTrustedRequestTransaction(pool, actor, authorize);
+      if (withoutStorage) {
+        await ensureReleaseAdmitted(
+          pool,
+          context,
+          identity,
+          candidate,
+          this.options.providerErrorMappings ?? [],
+          this.options.writeInvariants,
+          this.options.capabilityOperationExecutorFactories ?? [],
+          this.connection.adminPool,
+        );
+        const preparationId = randomUUID() as MintedUuid;
+        await withTrustedRequestTransaction(pool, actor, async (client) => {
+          await authorize(client);
+          await insertReleasePreparationWithoutStorageTransition(
+            client,
+            actor,
+            active.pointer,
+            parent.compiled.releaseRoot,
+            identity,
+            candidate.compiled,
+            binding,
+            preparationId,
+            undefined,
+            undefined,
+            record.patchId,
+          );
+        });
+        return { status: 'prepared' as const, preparationId };
+      }
       const { prepared, preparationId } = await this.#prepareStorage(
         context,
         identity,
@@ -4483,6 +4611,8 @@ function patchDisplayLabel(patch: CustomizationPatch): string | null {
     case 'narrowPermission':
     case 'unNarrowPermission':
       return patch.roleKey;
+    case 'saveStaffRole':
+      return patch.role.label;
     case 'arrangeLayout':
       return 'upFront' in patch ? 'form' : 'list';
     default:
