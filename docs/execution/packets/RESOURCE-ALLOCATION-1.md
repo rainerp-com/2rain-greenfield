@@ -30,8 +30,7 @@ release for class roles (refused with a sentence); automatic release (cancel ins
 - Grants (corrected): migration 0184 ADDS `GRANT EXECUTE` on `north_star_internal.booking_release_due` to
   `north_star_runtime` AND `north_star_module_runtime` (the writer check runs under it, as
   `move_approval_consumed_here` 0119). Read-only SECURITY DEFINER, pinned search_path, tenant from trusted settings.
-- Release box alone -> works (open + limit in one change, no history needed); unit test added.
-- Only the first due role reported -> refusal details list every due slot (`slotIds`).
+- Release box alone -> works (open + limit in one change; unit test). First due role only -> details list all (`slotIds`).
 - Class role cannot carry release -> follow-up. Migrations 0184/0185 and reader rungs 127/128 are claims.
 - Controls on pre-existing protections -> `allocation-overlap-capacity-one` now mutates the 0185 exclusion this
   packet wrote; `allocation-released-before-cancel` retargeted to the moved check (same mutation idea).
@@ -58,7 +57,8 @@ release for class roles (refused with a sentence); automatic release (cancel ins
   booking-set 24/24; reader-rung-registry 4/4; unit-down 6/6; x30-approval-block 7/7.
 - Architecture: expected-red-live-target 13/13; record-state-writers 10/10. PostgreSQL: resource-allocation 8/8;
   booking-commitments 41/41; booking-class-reservation 35/35.
-- Expected-red (`--run`): see `test/evidence/RESOURCE-ALLOCATION-1.expected-red.json`, all reproduced and restored.
+- Expected-red `--run`: this manifest 10/10 killed and restored; BOOKING-1 `unit-exclusion` and G19
+  `booking-class-outage-overlap` (retargeted) reproduced; `validate` OK (3888 entries). booking-slot-ui-states PG 6/6.
 
 ## Test it yourself
 
@@ -76,5 +76,5 @@ release for class roles (refused with a sentence); automatic release (cancel ins
 each booking row's own Hold binding; overbooking is its own operation and permission, not a flag on the Hold.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"RESOURCE-ALLOCATION-1","base":"3071170a5acda7a1bd0b53bcec4081c6be1a32cc","head":"11f3a8c8783762b5104006cb7ce730bb1acd2f45","changedPaths":["apps/web/src/customize-screen.ts", "db/migrations/0184_booking_release_guard.sql", "db/migrations/0185_booking_resource_plan.sql", "db/schema.snapshot.json", "package.json", "packages/canonical-model/src/booking-binding-schema.ts", "packages/canonical-model/src/booking.ts", "packages/canonical-model/src/document-posting-engines.ts", "packages/canonical-model/src/reader-rungs.ts", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/ai-draft.ts", "packages/customization/src/booking-rules.ts", "packages/customization/src/booking-states.ts", "packages/postgres-provider/src/record-state-move.ts", "test/architecture/expected-red-live-target.test.ts", "test/architecture/repository-hygiene.test.ts", "test/evidence/BOOKING-1.expected-red.json", "test/evidence/G19-CLASS-RESERVATION.expected-red.json", "test/evidence/RESOURCE-ALLOCATION-1.expected-red.json", "test/helpers/reachability-producers.ts", "test/postgres/resource-allocation.test.ts", "test/unit/customization-upgrade.test.ts", "test/unit/resource-allocation.test.ts"],"symbols":[]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"RESOURCE-ALLOCATION-1","base":"3071170a5acda7a1bd0b53bcec4081c6be1a32cc","head":"cf8686ded7a6112ddf4bb9ef47e2fd28ad09f627","changedPaths":["apps/web/src/customize-screen.ts", "db/migrations/0184_booking_release_guard.sql", "db/migrations/0185_booking_resource_plan.sql", "db/schema.snapshot.json", "package.json", "packages/canonical-model/src/booking-binding-schema.ts", "packages/canonical-model/src/booking.ts", "packages/canonical-model/src/document-posting-engines.ts", "packages/canonical-model/src/reader-rungs.ts", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/ai-draft.ts", "packages/customization/src/booking-rules.ts", "packages/customization/src/booking-states.ts", "packages/postgres-provider/src/record-state-move.ts", "test/architecture/expected-red-live-target.test.ts", "test/architecture/repository-hygiene.test.ts", "test/evidence/BOOKING-1.expected-red.json", "test/evidence/G19-CLASS-RESERVATION.expected-red.json", "test/evidence/RESOURCE-ALLOCATION-1.expected-red.json", "test/helpers/reachability-producers.ts", "test/postgres/resource-allocation.test.ts", "test/unit/customization-upgrade.test.ts", "test/unit/resource-allocation.test.ts"],"symbols":[]}
 ```
