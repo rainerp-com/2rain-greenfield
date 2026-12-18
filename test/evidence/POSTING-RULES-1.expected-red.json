@@ -456,6 +456,24 @@
           "expected": "a replacement dropped the reverse step of posted records"
         }
       ]
+    },
+    {
+      "name": "posting-rule-capability-leaves-posted",
+      "claim": "Orchestrator ruling 2 at compile: no capability operation may declare a move out of a ruled type's posted state (its state writer never meets the kernel's guard).",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "      return refuse('capabilityLeavesPosted');",
+      "replacement": "      return undefined;",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a step a capability moves never carries a rule (review L4)",
+          "expected": "a capability may move a posted record out of its posted state"
+        }
+      ]
     }
   ]
 }

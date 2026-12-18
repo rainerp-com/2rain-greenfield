@@ -329,6 +329,29 @@ export function postingRuleProblem(
         !genericStep(pkg, type, rule.reverseStepId))
     )
       return refuse('reverseStep');
+    // Orchestrator ruling 2: only the reverse step takes a posted record out
+    // of its posted state, and a capability's state writer never meets the
+    // kernel's guard, so no capability may declare a move out of that state.
+    const posted = machineOf(pkg, type)?.transitions.find(
+      (t) => t.transitionId === rule.postStepId,
+    )?.toState.targetId;
+    if (
+      pkg.operations.some(
+        (op) =>
+          op.lifecycle !== 'retired' &&
+          op.effect.kind === 'registeredCapabilityEffect' &&
+          (
+            (op.effect as { transitions?: readonly { targetId?: string }[] })
+              .transitions ?? []
+          ).some(
+            (declared) =>
+              machineOf(pkg, type)?.transitions.find(
+                (t) => t.transitionId === declared.targetId,
+              )?.fromState.targetId === posted,
+          ),
+      )
+    )
+      return refuse('capabilityLeavesPosted');
     const date = fieldOf(type, rule.dateFieldId);
     if (
       date?.fieldType.kind !== 'dateFieldType' ||

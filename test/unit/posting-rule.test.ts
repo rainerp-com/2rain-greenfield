@@ -317,6 +317,30 @@ test('a step a capability moves never carries a rule (review L4)', () => {
       'a rule was admitted on a step a capability moves',
     );
   }
+  // Nor a step out of the posted state: only the reverse step leaves it.
+  // (Recheck shares Restore's edge, so the case needs an edge of its own.)
+  const definition = structuredClone(normalized(authored));
+  const machine = (definition.stateMachines as unknown as Authored[]).find(
+    (m) => m.entity.targetId === DEPOSIT && m.lifecycle === 'active',
+  )!;
+  machine.transitions.push({
+    transitionId: step('deposit_write_off'),
+    fromState: { targetId: 'northstar.app:state.custom_deposit_forfeited' },
+    toState: { targetId: 'northstar.app:state.custom_deposit_returned' },
+  });
+  (definition.operations as unknown as Authored[]).push({
+    operationId: 'northstar.app:operation.custom_deposit_capability_move',
+    lifecycle: 'active',
+    effect: {
+      kind: 'registeredCapabilityEffect',
+      transitions: [{ targetId: step('deposit_write_off') }],
+    },
+  });
+  assert.equal(
+    postingRuleProblem(definition, permissive)?.reason,
+    'postingRule.capabilityLeavesPosted',
+    'a capability may move a posted record out of its posted state',
+  );
 });
 
 test('admission refuses a release whose posting rule catalog differs from the definition', async () => {
