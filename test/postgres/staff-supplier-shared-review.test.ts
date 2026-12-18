@@ -19,7 +19,6 @@ import {
   staffRequestEntry,
   withReadSnapshot,
 } from '../../packages/postgres-provider/src/request-context.js';
-import type { StaffPreviewConfirmation } from '../../packages/postgres-provider/src/customization-service.js';
 import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { planningSession } from '../helpers/staff-planning-session.js';
@@ -148,7 +147,7 @@ test('a saved AI-channel supplier settlement reopened in the Builder reuses its 
           previewBase: field(saved, 'previewBase'),
         });
         for (const key of KEYS) {
-          const value =
+          const value: string | undefined =
             key === 'previewPayableTarget'
               ? saved.match(/<option value="([^"]+)" selected>/u)?.[1]
               : saved.match(
@@ -509,9 +508,11 @@ test('the supplier confirmation admits only the author, the exact saved change a
       );
       assert.equal(await preparations(), prepared + 1);
       unavailable('a confirmation was used twice')(second);
-      assert.ok(captured?.[3] as StaffPreviewConfirmation | undefined);
+      const heldArgs = captured as
+        Parameters<typeof review.prepare> | undefined;
+      assert.ok(heldArgs?.[3], 'no confirmation reached the service');
       await assert.rejects(
-        review.prepare(...captured),
+        review.prepare(...heldArgs),
         unavailable('a held confirmation was replayed'),
       );
       assert.equal(await preparations(), prepared + 1);
