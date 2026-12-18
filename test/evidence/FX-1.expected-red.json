@@ -58,7 +58,7 @@
     },
     {
       "name": "fx1-home-only-on-fx-kinds",
-      "claim": "I5 (design read control 28): a home-only line is refused on every kind but exchange and fxRevaluation; on a manual entry it never commits.",
+      "claim": "I5 (design read control 28): a home-only line is refused on every kind but exchange and revaluation; on a manual entry it never commits.",
       "file": "db/migrations/0185_ledger_home_amounts.sql",
       "original": "  IF home_only_count > 0 AND x.entry_kind NOT IN ('exchange','revaluation') THEN",
       "replacement": "  IF home_only_count > 0 AND false THEN",
@@ -138,7 +138,7 @@
       "claim": "Amendment 14 / control 28: a mirror (open-item void) copies the original rate and home amounts; it never takes the rate of its own date, and a rate correction after posting changes nothing posted. Re-looking up the rate is refused loudly by I4 (the home amounts are copied).",
       "file": "db/migrations/0185_ledger_home_amounts.sql",
       "original": "    rate := source_entry.rate; rate_source := source_entry.rate_source; rate_date := source_entry.rate_date;\n    rate_factor := source_entry.rate_factor_id;",
-      "replacement": "    pinned := north_star_internal.dated_factor_on(company, 'currency', currency, home, entry_day, 'bankOfCanada');\n    rate := pinned.factor; rate_source := pinned.source; rate_date := pinned.factor_date; rate_factor := pinned.factor_id;",
+      "replacement": "    pinned := north_star_internal.dated_factor_on(company, 'currency', currency, home, entry_day, 'owner');\n    rate := pinned.factor; rate_source := pinned.source; rate_date := pinned.factor_date; rate_factor := pinned.factor_id;",
       "test": {
         "files": ["test/postgres/ledger-home-amounts.test.ts"],
         "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
