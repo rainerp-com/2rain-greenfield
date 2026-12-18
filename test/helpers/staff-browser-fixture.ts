@@ -19,6 +19,7 @@ import pg from 'pg';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
 import { createPilotApplication } from '../../apps/api/src/pilot-composition-root.js';
+import { runApprovedActivations } from '../../apps/api/src/staff-decisions.js';
 import {
   bootstrapStaff,
   StaffIdentity,
@@ -128,6 +129,15 @@ export interface BrowserStaffFixture {
       author: string,
     ) => ReturnType<typeof approveSubmittedField>;
     activate: PostgresCustomizationService['activate'];
+    /**
+     * One tick of the deployed activation worker (`staff activations`): the
+     * verifier and, unless `storage` is false, the materializer on their own
+     * logins. It takes no attempt, patch or preparation from the test.
+     */
+    activations: (options?: {
+      storage?: boolean;
+      realm?: Pick<StaffRealm, 'tenantId' | 'environmentId'>;
+    }) => ReturnType<typeof runApprovedActivations>;
     /** Test the existing storage worker on a separate materializer login. */
     materializeAttempt: (
       attempt: string,
@@ -379,7 +389,21 @@ export async function withStaffBrowser<T>(
             max: 2,
           });
           cleanup.push(() => approvals.end());
+          const materializer = new pg.Pool({
+            ...connection,
+            user: 'north_star_module_materializer',
+            max: 2,
+          });
+          cleanup.push(() => materializer.end());
           review = {
+            activations: (options) =>
+              runApprovedActivations(
+                {
+                  verifier,
+                  ...(options?.storage === false ? {} : { materializer }),
+                },
+                options?.realm ?? r,
+              ),
             onClose: (close) => {
               cleanup.push(close);
             },

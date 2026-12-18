@@ -13,6 +13,7 @@ import {
   WORKFLOW_ENGINE_BUILD,
   WORKFLOW_HOST_VERSION,
 } from '../../../packages/postgres-provider/src/workflow-execution.js';
+import { PostgresModuleStorageMaterializer } from '../../../packages/postgres-provider/src/module-storage-materializer.js';
 import {
   AuthenticatedRequestEntryAdapter,
   type TrustedRequestContext,
@@ -248,6 +249,123 @@ export async function activateDecisionAttempt(
   if (await kernel.awaitsStorage(system, command))
     return { status: 'STORAGE_NOT_READY' as const };
   return kernel.activate(system, command);
+}
+
+/**
+ * OWNER-ACTIVATION-1: one worker tick that makes independently approved staff
+ * designs live without anyone holding an attempt id. Discovery runs on the
+ * verifier login and reads only attempts whose own approval came from a staff
+ * proof by a person other than the author, with no terminal outcome and no
+ * finished verification. Storage, when still needed and a materializer login
+ * is given, is prepared by the unchanged worker for that attempt's own
+ * preparation; the worker re-checks the approval itself. Activation is the
+ * unchanged `activateDecisionAttempt`, so the kernel's swap and verification
+ * decide. Without a materializer the tick leaves the approval usable.
+ */
+export async function runApprovedActivations(
+  pools: { verifier: pg.Pool; materializer?: pg.Pool },
+  realm: ReleaseScope,
+) {
+  const system = await contextFor(
+    realm,
+    SYSTEM_EXECUTION_PRINCIPAL.principalId,
+  );
+  const approved = await withActivationVerifierTransaction(
+    pools.verifier,
+    system,
+    async (client) =>
+      (
+        await client.query<{ attempt: MintedUuid; preparation: MintedUuid }>(
+          `SELECT attempt.activation_attempt_id AS attempt,
+                  approval.preparation_id AS preparation
+             FROM platform.release_activation_attempts AS attempt
+             JOIN platform.release_approvals AS approval
+               ON approval.tenant_id = attempt.tenant_id
+              AND approval.environment_id = attempt.environment_id
+              AND approval.approval_id = attempt.approval_id
+              AND approval.activation_attempt_id = attempt.activation_attempt_id
+            WHERE attempt.tenant_id = $1 AND attempt.environment_id = $2
+              AND approval.staff_proof_id IS NOT NULL
+              AND approval.approving_human_id <> approval.initiating_human_id
+              AND NOT EXISTS (
+                SELECT FROM platform.release_activation_attempt_outcomes AS outcome
+                 WHERE outcome.tenant_id = attempt.tenant_id
+                   AND outcome.environment_id = attempt.environment_id
+                   AND outcome.activation_attempt_id = attempt.activation_attempt_id
+                   AND outcome.terminal)
+              AND NOT EXISTS (
+                SELECT FROM platform.release_activation_verification_receipts AS receipt
+                 WHERE receipt.activation_attempt_id = attempt.activation_attempt_id
+                   AND receipt.status IN ('SWAPPED_VERIFIED', 'SUPERSEDED'))
+            ORDER BY approval.decided_at, attempt.activation_attempt_id`,
+          [realm.tenantId, realm.environmentId],
+        )
+      ).rows,
+  );
+  const kernel = new PostgresReleaseActivationService(pools.verifier, {
+    transaction: withActivationVerifierTransaction,
+  });
+  const results: { attempt: MintedUuid; status: string }[] = [];
+  for (const { attempt, preparation } of approved) {
+    try {
+      const command = { activationAttemptId: attempt };
+      if (pools.materializer && (await kernel.awaitsStorage(system, command)))
+        await prepareApprovedStorage(
+          pools.materializer,
+          system,
+          attempt,
+          preparation,
+        );
+      results.push({
+        attempt,
+        status: (await activateDecisionAttempt(pools.verifier, realm, attempt))
+          .status,
+      });
+    } catch {
+      results.push({ attempt, status: 'refused' });
+    }
+  }
+  return results;
+}
+
+// The storage worker on its own login: it reads the generation of the
+// attempt's preparation and runs the unchanged approved-attempt execution.
+async function prepareApprovedStorage(
+  pool: pg.Pool,
+  system: TrustedRequestContext,
+  attempt: MintedUuid,
+  preparation: MintedUuid,
+) {
+  const client = await pool.connect();
+  let generation: string | undefined;
+  try {
+    await client.query('BEGIN READ ONLY');
+    await client.query(
+      `SELECT set_config('north_star.tenant_id', $1, true),
+              set_config('north_star.environment_id', $2, true)`,
+      [system.tenantId, system.environmentId],
+    );
+    const found = await client.query<{ generation_id: string }>(
+      `SELECT generation_id
+         FROM north_star_internal.module_storage_generations
+        WHERE tenant_id = $1 AND environment_id = $2 AND preparation_id = $3`,
+      [system.tenantId, system.environmentId, preparation],
+    );
+    await client.query('COMMIT');
+    check(found.rowCount === 1);
+    generation = found.rows[0]!.generation_id;
+  } finally {
+    client.release(true);
+  }
+  const prepared = await new PostgresModuleStorageMaterializer(
+    pool,
+  ).executeApprovedAttempt({
+    activationAttemptId: attempt,
+    context: system,
+    coordinatorId: randomUUID() as MintedUuid,
+    generationId: generation as MintedUuid,
+  });
+  check(prepared.disposition === 'READY_TO_SWAP');
 }
 
 export async function runDecisionVerifier(

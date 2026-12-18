@@ -128,6 +128,34 @@ async function main() {
     }
     return;
   }
+  if (mode === 'activations') {
+    // OWNER-ACTIVATION-1: the verifier and the storage worker keep their own
+    // logins. The tick takes no attempt id; it reads approved attempts itself.
+    const verifier = new pg.Pool({
+      connectionString: setting('STAFF_ACTIVATION_DATABASE_URL'),
+      max: 2,
+    });
+    const materializer = new pg.Pool({
+      connectionString: setting('STAFF_MATERIALIZER_DATABASE_URL'),
+      max: 2,
+    });
+    try {
+      await assertPilotDatabase(
+        verifier,
+        'north_star_activation_verifier',
+        realm,
+      );
+      const { runApprovedActivations } = await import('./staff-decisions.js');
+      const outcomes = await runApprovedActivations(
+        { verifier, materializer },
+        realm,
+      );
+      process.stdout.write(JSON.stringify(outcomes) + '\n');
+    } finally {
+      await Promise.all([verifier.end(), materializer.end()]);
+    }
+    return;
+  }
   if (mode === 'bootstrap' || mode === 'recover-owner') {
     const { bootstrapStaff } = await import('./staff-identity.js');
     const name = setting('STAFF_OWNER_NAME'),
