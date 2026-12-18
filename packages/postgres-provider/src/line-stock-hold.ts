@@ -641,14 +641,34 @@ export async function applyLineStockHold(
           FOR UPDATE`,
         [hostId, company],
       );
-      for (const hold of await liveHolds(client, cols, scope, company, hostId))
-        await releaseHold(
+      // One statement: only this record's live holds move to Released, so a
+      // second release finds nothing and frees nothing more.
+      const released = await client.query<{ id: string; unit: string }>(
+        `UPDATE ${cols.table}
+            SET ${cols.state} = $5, ${cols.reason} = $6, revision = revision + 1
+          WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
+            AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL
+            AND ${cols.state} = ANY($7::text[]) AND archived_at IS NULL
+          RETURNING record_id::text AS id, ${cols.unit} AS unit`,
+        [
+          scope.tenantId,
+          scope.environmentId,
+          company,
+          hostId,
+          cols.released,
+          'Released when the record moved',
+          cols.live,
+        ],
+      );
+      for (const row of released.rows)
+        await writeReservationCoverage(
           client,
-          cols,
+          cols.binding,
           scope,
           company,
-          hold,
-          'Released when the record moved',
+          row.id,
+          '0',
+          row.unit,
         );
       continue;
     }
