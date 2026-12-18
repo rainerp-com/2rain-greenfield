@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "OWNER-ACTIVATION-1",
+  "entries": [
+    {
+      "name": "activation-tick-ignores-unprepared-storage",
+      "claim": "A tick that reaches an approved attempt before its storage is prepared reports STORAGE_NOT_READY and records nothing, so the same approval stays usable instead of ending in a terminal refusal.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "  if (await kernel.awaitsStorage(system, command))\n    return { status: 'STORAGE_NOT_READY' as const };\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation.test.ts"],
+        "namePattern": "independently approved owner design goes live"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation.test.ts",
+          "name": "an independently approved owner design goes live through the activation worker and posts a bill",
+          "expected": "STORAGE_NOT_READY"
+        }
+      ]
+    },
+    {
+      "name": "activation-tick-replays-verified-attempt",
+      "claim": "Once an attempt is swapped and verified, the next activation tick finds no work for it: a retry activates once.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "              AND NOT EXISTS (\n                SELECT FROM platform.release_activation_verification_receipts AS receipt\n                 WHERE receipt.activation_attempt_id = attempt.activation_attempt_id\n                   AND receipt.status IN ('SWAPPED_VERIFIED', 'SUPERSEDED'))\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation.test.ts"],
+        "namePattern": "independently approved owner design goes live"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation.test.ts",
+          "name": "an independently approved owner design goes live through the activation worker and posts a bill",
+          "expected": "replay re-activated"
+        }
+      ]
+    },
+    {
+      "name": "author-reviews-own-design",
+      "claim": "The author of a submitted design, even with membership and approver eligibility, cannot open a review of it, so no self-approved attempt exists for the activation worker to pick up.",
+      "file": "db/migrations/0092_staff_decision_kinds.sql",
+      "original": "IF item->>'maker'=p::text OR EXISTS",
+      "replacement": "IF false AND EXISTS",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation.test.ts"],
+        "namePattern": "independently approved owner design goes live"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation.test.ts",
+          "name": "an independently approved owner design goes live through the activation worker and posts a bill",
+          "expected": "self-approved: the author reviewed their own design"
+        }
+      ]
+    }
+  ]
+}

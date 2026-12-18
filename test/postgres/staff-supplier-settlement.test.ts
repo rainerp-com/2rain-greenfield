@@ -171,8 +171,11 @@ test('a signed-in owner publishes an expense bill and payment with separate sett
         assert.deepEqual(await outcomes(), []);
         assert.equal((await active()).release, before.release);
       }
-      // The existing approved service prepares storage and swaps the release.
-      assert.equal((await review.activate(patch)).status, 'activated');
+      // One tick of the activation worker prepares storage and swaps the
+      // release. The test holds no publishing-service call and no attempt id.
+      assert.deepEqual(await review.activations(), [
+        { attempt, status: 'SWAPPED_VERIFIED' },
+      ]);
       assert.deepEqual(await outcomes(), [{ outcome_code: 'SWAPPED' }]);
       assert.deepEqual(await verify(), [
         { attempt, status: 'SWAPPED_VERIFIED' },
