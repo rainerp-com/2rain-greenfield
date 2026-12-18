@@ -5,7 +5,7 @@ import { launchStaffBrowser, ownerPageFor } from './staff-browser-sign-in.js';
 import { inviteReviewer } from './staff-passkey-review.js';
 import { ownerSession, transport } from './staff-preview-client.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
-import { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
+import type { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import type { VersionedNormalizedApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { itemFlowsOf } from '../../packages/canonical-model/src/item-flow.js';
