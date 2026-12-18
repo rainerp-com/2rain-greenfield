@@ -50,15 +50,7 @@ export interface LogicBlockOptions {
 export async function runLogicBlockIsolate(
   executable: string,
   input: string,
-  options: {
-    readonly cpuMs?: number;
-    readonly wallMs?: number;
-    /**
-     * Test seam: called when the isolate is ready and the guest starts, so a
-     * test bounds the guest's own run and not the worker's startup.
-     */
-    readonly onReady?: () => void;
-  } = {},
+  options: { readonly cpuMs?: number; readonly wallMs?: number } = {},
 ): Promise<LogicBlockRun> {
   if (Buffer.byteLength(input) > MAXIMUM_INPUT_BYTES)
     throw new Error('Logic block input exceeds the byte limit');
@@ -96,7 +88,6 @@ export async function runLogicBlockIsolate(
         (message: { kind: 'ready' } | { kind: 'outcome'; outcome: string }) => {
           if (message.kind === 'ready' && !watchdog) {
             clearTimeout(startup);
-            options.onReady?.();
             // The isolate's own deadline stops a loop; this stops the worker
             // if the engine itself ever fails to.
             watchdog = setTimeout(

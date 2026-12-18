@@ -42,7 +42,7 @@
       "name": "logic-block-endless-loop",
       "file": "packages/postgres-provider/src/logic-block-isolate-worker.ts",
       "claim": "The isolate's own CPU deadline stops an endless loop.",
-      "original": "    interrupted = threadCpuMilliseconds() >= deadline;\n",
+      "original": "    interrupted = performance.now() >= deadline;\n",
       "replacement": "    interrupted = false;\n",
       "test": {
         "files": ["test/unit/logic-block.test.ts"],

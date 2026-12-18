@@ -145,14 +145,9 @@ test('the same inputs must give the same outputs: a differing second run is refu
 
 test('the isolate deadline stops an endless loop', async () => {
   const { executable } = compileLogicBlock(scalar('while (true) {}'));
-  // Timed from the guest's start, not the worker's: a fresh worker's startup
-  // on a busy host is not the guest's run (the deadline is CPU time).
-  let started = Number.NaN;
+  const started = performance.now();
   const run = await runLogicBlockIsolate(executable, '{"rate":1}', {
     wallMs: 5_000,
-    onReady: () => {
-      started = performance.now();
-    },
   });
   assert.deepEqual(
     run,
@@ -171,13 +166,10 @@ test('the isolate deadline stops an endless loop', async () => {
 
 test('the watchdog stops a worker whose isolate never answers', async () => {
   const { executable } = compileLogicBlock(scalar('while (true) {}'));
-  let started = Number.NaN;
+  const started = performance.now();
   const run = await runLogicBlockIsolate(executable, '{"rate":1}', {
     cpuMs: 60_000,
     wallMs: 300,
-    onReady: () => {
-      started = performance.now();
-    },
   });
   assert.deepEqual(run, { kind: 'time-limit' });
   assert.ok(performance.now() - started < 5_000);

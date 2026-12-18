@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks';
 import { parentPort, workerData } from 'node:worker_threads';
 
 import type * as QuickJS from 'quickjs-emscripten';
@@ -16,12 +17,6 @@ const data = workerData as {
   readonly input: string;
   readonly maximumOutputBytes: number;
 };
-
-/** This worker thread's own user and system CPU time, in milliseconds. */
-function threadCpuMilliseconds(): number {
-  const { user, system } = process.threadCpuUsage();
-  return (user + system) / 1000;
-}
 
 const { newQuickJSWASMModule, newVariant, RELEASE_SYNC }: typeof QuickJS =
   await import(data.engine);
@@ -150,15 +145,10 @@ try {
       return '{"kind":"done","output":' + stringify(encoded) + '}';
     })();
   `;
-  // The deadline counts the CPU time this worker thread spends, not the wall
-  // clock: a busy host that deschedules the worker never makes a correct
-  // block over its limit, and the guest cannot wait without spending CPU (it
-  // holds no clock, timer, I/O or shared memory). The parent's wall-clock
-  // watchdog still stops a worker whose engine fails to stop itself.
-  const deadline = threadCpuMilliseconds() + data.cpuMs;
+  const deadline = performance.now() + data.cpuMs;
   let interrupted = false;
   runtime.setInterruptHandler(() => {
-    interrupted = threadCpuMilliseconds() >= deadline;
+    interrupted = performance.now() >= deadline;
     return interrupted;
   });
   parentPort!.postMessage({ kind: 'ready' });
@@ -173,7 +163,7 @@ try {
   } else {
     try {
       outcome =
-        interrupted || threadCpuMilliseconds() >= deadline
+        interrupted || performance.now() >= deadline
           ? '{"kind":"cpu-limit"}'
           : guest.getString(result.value);
     } finally {
