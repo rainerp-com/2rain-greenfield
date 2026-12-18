@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "STOCK-ACCOUNT-SETUP-1",
+  "entries": [
+    {
+      "name": "stock-setup-own-permission",
+      "claim": "A wider grant cannot set up stock accounting: the wrapper asks ledger_may for stock_setup itself, so a books_configure-only holder is refused and nothing is stored.",
+      "file": "db/migrations/0184_stock_account_setup.sql",
+      "original": "      'northstar.ledger:permission.stock_setup') a;\n",
+      "replacement": "      'northstar.ledger:permission.books_configure') a;\n",
+      "test": {
+        "files": ["test/postgres/stock-account-setup.test.ts"],
+        "namePattern": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-account-setup.test.ts",
+          "name": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator",
+          "expected": "a books_configure-only holder set up stock accounting"
+        }
+      ]
+    },
+    {
+      "name": "stock-setup-account-kind",
+      "claim": "A wrong account kind is refused by name before anything is designated (the setup functions refuse it again behind this check).",
+      "file": "db/migrations/0184_stock_account_setup.sql",
+      "original": "    IF picked.account_id IS NULL OR NOT picked.active OR picked.kind_role_id IS DISTINCT FROM picked.kind THEN\n",
+      "replacement": "    IF picked.account_id IS NULL THEN\n",
+      "test": {
+        "files": ["test/postgres/stock-account-setup.test.ts"],
+        "namePattern": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-account-setup.test.ts",
+          "name": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator",
+          "expected": "a clearing account was accepted as cost of sales"
+        }
+      ]
+    },
+    {
+      "name": "stock-setup-release-key",
+      "claim": "A route is keyed to the release it was enabled under: after a new design is published the route is absent and the holder's setup enables it for the new release.",
+      "file": "db/migrations/0184_stock_account_setup.sql",
+      "original": "          = (tenant, environment, company, released, stock_action)) THEN\n    PERFORM north_star_internal.stock_enable_document_books(company, stock_action);\n",
+      "replacement": "          = (tenant, environment, company, r.release_id, stock_action)) THEN\n    PERFORM north_star_internal.stock_enable_document_books(company, stock_action);\n",
+      "test": {
+        "files": ["test/postgres/stock-account-setup.test.ts"],
+        "namePattern": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-account-setup.test.ts",
+          "name": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator",
+          "expected": "stockSetup.alreadySetUp"
+        }
+      ]
+    }
+  ]
+}

@@ -291,14 +291,22 @@ test(
         // The retry is a replay: same receipt, nothing new stored.
         const retry = await commands.send(command);
         assert.equal(retry.text, 'succeeded', retry.text);
-        assert.deepEqual(retry.trust, first.trust, 'the retry was not a replay');
+        assert.deepEqual(
+          retry.trust,
+          first.trust,
+          'the retry was not a replay',
+        );
         assert.deepEqual(await storedStockSetup(pool, realm, COMPANY), stored);
         const spent = await pool.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM platform.ledger_approval_grants
             WHERE (tenant_id,environment_id,operation_id)=($1,$2,$3) AND consumed_at IS NOT NULL`,
           [realm.tenantId, realm.environmentId, STOCK_SETUP],
         );
-        assert.equal(spent.rows[0]!.n, 1, 'setup spent other than one approval');
+        assert.equal(
+          spent.rows[0]!.n,
+          1,
+          'setup spent other than one approval',
+        );
 
         // A second, different pair is refused: the choice is permanent.
         const scoped = await pool.connect();
@@ -393,7 +401,10 @@ test(
         await actualReceiptBooks(pool, w.scope, undefined, true);
         // Unenrolled, the priced receipt records stock without a journal.
         const source = await pricedReceipt(w, '5');
-        assert.equal((await w.post(await w.review(source.id))).outcome, 'succeeded');
+        assert.equal(
+          (await w.post(await w.review(source.id))).outcome,
+          'succeeded',
+        );
         const late = await run({
           operationId: f.operation.operationId,
           inventoryAccount: '1200',

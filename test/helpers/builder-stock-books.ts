@@ -44,6 +44,16 @@ export async function enrolBuilderBooks(
   race: boolean,
   receiptEffect: 'receipt' | 'receive' = 'receipt',
   selected?: { asset: string; clearing: string; expense: string },
+  // STOCK-ACCOUNT-SETUP-1: the signed-in holder of the stock setup
+  // permission chooses the selected accounts by code and enables each
+  // action on the company task. The first action it enables also enrols
+  // the company and designates cost of sales; no operator step remains.
+  ownerSetup?: (choice: {
+    readonly operation: string;
+    readonly inventory: string;
+    readonly clearing: string;
+    readonly cost: string;
+  }) => Promise<void>,
 ) {
   const { asset, clearing, expense } = selected ?? {
     asset: randomUUID(),
@@ -84,7 +94,8 @@ export async function enrolBuilderBooks(
           [COMPANY, account, code, role],
         );
     }
-    // Designating accounts still requires the database setup operator.
+    if (ownerSetup) return;
+    // Without the owner's setup, the fixture stays the database operator.
     await db.query('SELECT north_star_internal.stock_enrol_company($1,$2,$3)', [
       COMPANY,
       asset,
@@ -95,13 +106,33 @@ export async function enrolBuilderBooks(
       [COMPANY, expense],
     );
   });
+  const codeOf = (db: PoolClient, account: string) =>
+    db
+      .query<{ code: string }>(
+        `SELECT account_code AS code FROM platform.ledger_accounts
+          WHERE (tenant_id,environment_id,company_id,account_id)=($1,$2,$3,$4)`,
+        [scope[0], scope[1], COMPANY, account],
+      )
+      .then((r) => {
+        assert.equal(r.rows.length, 1, 'no account ' + account);
+        return r.rows[0]!.code;
+      });
   const enable = async (operation: string) =>
-    scoped(async (db) => {
-      await db.query(
-        'SELECT north_star_internal.stock_enable_document_books($1,$2)',
-        [COMPANY, operation],
-      );
-    });
+    ownerSetup
+      ? ownerSetup({
+          operation,
+          ...(await scoped(async (db) => ({
+            inventory: await codeOf(db, asset),
+            clearing: await codeOf(db, clearing),
+            cost: await codeOf(db, expense),
+          }))),
+        })
+      : scoped(async (db) => {
+          await db.query(
+            'SELECT north_star_internal.stock_enable_document_books($1,$2)',
+            [COMPANY, operation],
+          );
+        });
   const confirmReturn = async <T>(submit: () => Promise<T>) => {
     if (!race) return submit();
     // Commit the retirement only after the confirmer reaches the account

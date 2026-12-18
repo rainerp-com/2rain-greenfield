@@ -228,12 +228,8 @@ async function reviewStockSetup(
   company: string,
 ): Promise<void> {
   const args = object(request.input) ? request.input.arguments : undefined;
-  if (!object(args) || typeof args.operationId !== 'string')
-    return refused();
-  const source = authorisedStockBooksSource(
-    client,
-    request.view.pointer.fence,
-  );
+  if (!object(args) || typeof args.operationId !== 'string') return refused();
+  const source = authorisedStockBooksSource(client, request.view.pointer.fence);
   const ask = {
     companyId: company,
     releaseId: request.view.release.releaseId,
@@ -244,8 +240,7 @@ async function reviewStockSetup(
     return refused('stockSetup.reviewRefused: ' + preview.reason);
   const selections: SlotSelection[] = [];
   for (const slot of preview.slots) {
-    if (slot.state !== 'choose' && slot.state !== 'noEligibleAccount')
-      continue;
+    if (slot.state !== 'choose' && slot.state !== 'noEligibleAccount') continue;
     const typed = args[SLOT_ARGUMENT[slot.slot]];
     const code = typeof typed === 'string' ? typed.trim() : '';
     const match = [

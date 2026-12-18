@@ -15,6 +15,7 @@ import {
   checkStockChoices,
   prepareStockAccounts,
 } from './staff-stock-choices.js';
+import { staffStockSetup } from './staff-stock-setup.js';
 import {
   staffStockCommands,
   staffPricedReceipt,
@@ -386,21 +387,29 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
       clearing: accounts.accrued_liability,
       expense: accounts.cost_of_sales,
     },
+    // The owner's own receipt is a released document action: the owner
+    // chooses the accounts and enables it, and each sale action, on the
+    // company task. The installed receipt keeps the operator fixture.
+    incoming ? await staffStockSetup(f, handle, actor.principalId) : undefined,
   );
-  await checkStockChoices(
-    pool,
-    f.realm,
-    f.company,
-    saleStock,
-    accounts,
-    'assigned',
-  );
+  const assigned = () =>
+    checkStockChoices(
+      pool,
+      f.realm,
+      f.company,
+      saleStock,
+      accounts,
+      'assigned',
+    );
+  if (!incoming) await assigned();
   const item = await createMaterial(f, handle);
   const check = stockList(f, visit, item);
   const movement = incoming
     ? await incoming(books, item, check)
     : await staffPricedReceipt(f, handle, item);
   await books.check('receipt', movement);
+  // The owner's setup ran with the receipt; every sale slot is now fixed.
+  if (incoming) await assigned();
   let { create, invoke } = await staffStockCommands(f, handle);
   const customer = await create('party', {
     number: 'C-01',
