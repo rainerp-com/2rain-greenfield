@@ -56,7 +56,11 @@ import {
 } from './customer-link.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../canonical-model/src/ledger-document-posting.js';
 import { DOCUMENT_POSTING_BINDING_VERSION } from '../../canonical-model/src/document-posting-schema.js';
-import { postingRoles, targetPostingShape } from './open-item-posting.js';
+import {
+  postingCostObjectLinks,
+  postingRoles,
+  targetPostingShape,
+} from './open-item-posting.js';
 import {
   bookingRuleTargets,
   type BookingRuleTargets,
@@ -257,6 +261,8 @@ export interface CustomizationTargets {
     label: string;
     lined: boolean;
     roleIds: readonly string[];
+    /** JOB-PROFITABILITY-2: line links to a cost-object record type. */
+    costObjectLinks?: readonly { relationId: string; label: string }[];
   }[];
   readonly documentTaxTargets?: readonly DocumentTaxTarget[];
   /** P2P-1: document types declareDocumentMatch may match, with what it may name. */
@@ -1307,6 +1313,16 @@ export function customizationTargets(definition: {
         label: entityLabel.get(item.entityId) ?? item.entityId,
         lined: shape.lineEntityId !== null,
         roleIds: postingRoles(shape),
+        ...(() => {
+          const links = postingCostObjectLinks(
+            definition as Parameters<typeof postingCostObjectLinks>[0],
+            shape.lineEntityId,
+          ).map((l) => ({
+            relationId: l.relationId,
+            label: entityLabel.get(l.targetEntityId) ?? l.targetEntityId,
+          }));
+          return links.length ? { costObjectLinks: links } : {};
+        })(),
       },
     ];
   });

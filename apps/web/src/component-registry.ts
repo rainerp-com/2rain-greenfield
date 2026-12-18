@@ -3299,7 +3299,9 @@ export function profitabilityCoverage(
 
 // JOB-PROFITABILITY-1: revenue and cost by account group, the margin, and the
 // posted lines behind them. The server withholds all of it unless it ties.
-export function renderRecordProfitability(report: AvailableProfitAndLoss): string {
+export function renderRecordProfitability(
+  report: AvailableProfitAndLoss,
+): string {
   const { totals, accounts, postings } = report;
   if (!totals?.length || !accounts || !postings) return '';
   return (

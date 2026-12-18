@@ -9,9 +9,7 @@
       "original": "ELSE (set_ids->>(north_star_internal.ledger_dimension_join(a->'costObject',a->'dimensions')::text))::uuid END",
       "replacement": "ELSE NULL::uuid END",
       "test": {
-        "files": [
-          "test/postgres/ledger-record-profitability.test.ts"
-        ]
+        "files": ["test/postgres/ledger-record-profitability.test.ts"]
       },
       "kills": [
         {
@@ -33,9 +31,7 @@
       "original": "CASE WHEN original_entry IS NOT NULL THEN (original_sets->>((a->>'n')::integer-1))::uuid",
       "replacement": "CASE WHEN original_entry IS NOT NULL THEN NULL::uuid",
       "test": {
-        "files": [
-          "test/postgres/ledger-record-profitability.test.ts"
-        ]
+        "files": ["test/postgres/ledger-record-profitability.test.ts"]
       },
       "kills": [
         {
@@ -52,9 +48,7 @@
       "original": "WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND s.members @> member\n        AND r.role_class IN ('income','expense')",
       "replacement": "WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND s.members IS NOT NULL\n        AND r.role_class IN ('income','expense')",
       "test": {
-        "files": [
-          "test/postgres/ledger-record-profitability.test.ts"
-        ]
+        "files": ["test/postgres/ledger-record-profitability.test.ts"]
       },
       "kills": [
         {
@@ -76,9 +70,7 @@
       "original": "WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND s.members @> member\n        AND r.role_class IN ('income','expense')",
       "replacement": "WHERE (l.tenant_id,l.environment_id)=(t,e) AND s.members @> member\n        AND r.role_class IN ('income','expense')",
       "test": {
-        "files": [
-          "test/postgres/ledger-record-profitability.test.ts"
-        ]
+        "files": ["test/postgres/ledger-record-profitability.test.ts"]
       },
       "kills": [
         {
@@ -95,9 +87,7 @@
       "original": "CREATE TRIGGER ledger_lines_append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.ledger_lines",
       "replacement": "CREATE TRIGGER ledger_lines_append_only BEFORE DELETE OR TRUNCATE ON platform.ledger_lines",
       "test": {
-        "files": [
-          "test/postgres/ledger-record-profitability.test.ts"
-        ]
+        "files": ["test/postgres/ledger-record-profitability.test.ts"]
       },
       "kills": [
         {

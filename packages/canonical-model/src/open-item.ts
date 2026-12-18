@@ -86,6 +86,26 @@ export const ISSUE_APPLY_BINDING_VERSION = 'openItem.issueApply/v1' as const;
  */
 export const TARGET_ISSUE_OPERATION_READER = 126;
 export const TARGET_ISSUE_BINDING_VERSION = 'openItem.issueApply/v2' as const;
+/**
+ * JOB-PROFITABILITY-2: a posting rule whose lines name a cost-object record.
+ * A runtime below this rung would post the lines without their record, so a
+ * release declaring it is refused below it.
+ */
+export const LINE_COST_OBJECT_OPERATION_READER = 127;
+
+/** True when any open-item posting rule carries its lines' record link. */
+export function declaresLineCostObject(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    Array.isArray(definition.openItemPostings) &&
+    definition.openItemPostings.some(
+      (rule) =>
+        isRecord(rule) &&
+        isRecord(rule.counterRole) &&
+        rule.counterRole.costObjectLink !== undefined,
+    )
+  );
+}
 
 /** True when the definition declares a target issue on any application. */
 export function declaresTargetIssue(definition: unknown): boolean {
@@ -854,6 +874,43 @@ export function bindOpenItems(
       )
         return reject(
           'Choose the supplier link and stored unit price on the original request.',
+        );
+    }
+    if (role.costObjectLink) {
+      // JOB-PROFITABILITY-2: the lines' own stored to-one reference to a
+      // declared cost-object type; both ends company owned. The writer
+      // checks at posting that the record is live, readable and in the
+      // entry company.
+      const source =
+        item.lines &&
+        relations.get(item.lines.relationId)?.sourceEntity.targetId;
+      const link = relations.get(role.costObjectLink);
+      const owned = (entityId: string | undefined) => {
+        const entity = entityId ? activeEntity(entityId) : undefined;
+        return (
+          !!entity &&
+          'companyOwnership' in entity &&
+          entity.companyOwnership === 'entityOwned'
+        );
+      };
+      if (
+        !source ||
+        postingFloor < MAPPED_POSTING_OPERATION_READER ||
+        !link ||
+        link.lifecycle !== 'active' ||
+        link.cardinality !== 'manyToOne' ||
+        link.ownership !== 'reference' ||
+        link.sourceEntity.targetId !== source ||
+        !owned(source) ||
+        !owned(link.targetEntity.targetId) ||
+        !v6.costObjects?.some(
+          (type) => type.entityId === link.targetEntity.targetId,
+        ) ||
+        role.costObjectLink === role.stockLines?.itemFieldId ||
+        role.costObjectLink === role.stockLines?.receiptLink
+      )
+        return reject(
+          'The record link is a to-one link from the item’s own lines to a declared cost-object type.',
         );
     }
     if (role.stockLines) {

@@ -369,7 +369,7 @@ export const DRAFTER_KINDS = {
   declareOpenItemPosting: {
     input: OpenItemPostingChoiceSchema,
     guidance:
-      'Set the counter role for one listed issuing type. Use only its offered roles. With line choice off, list only the default. With line choice on, choose at least two roles. Amounts, sides and taxes are calculated at issue. Refuse a second posting, extra amounts or additional legs.',
+      'Set the counter role for one listed issuing type. Use only its offered roles. With line choice off, list only the default. With line choice on, choose at least two roles. Amounts, sides and taxes are calculated at issue. To record each line against the job, project or other record its lines link to, set costObjectLink to one listed line link for that type. Refuse a second posting, extra amounts or additional legs.',
   },
   declareCustomerLink: {
     input: CustomerLinkChoice,

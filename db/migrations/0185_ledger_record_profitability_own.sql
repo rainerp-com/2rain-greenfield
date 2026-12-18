@@ -49,7 +49,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         (l.tenant_id,l.environment_id,l.company_id,l.dimension_set_id)
       WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND s.members @> member
   ), summed AS (
-    SELECT l.account_id,l.currency_code,date_trunc('month',x.accounting_date)::date AS month,
+    SELECT l.account_id,l.currency_code,x.accounting_date-(extract(day FROM x.accounting_date)::int-1) AS month,
       sum(CASE WHEN l.side='D' THEN l.amount ELSE 0 END) AS debits,sum(CASE WHEN l.side='C' THEN l.amount ELSE 0 END) AS credits
       FROM platform.ledger_lines l JOIN touched USING (account_id,currency_code)
       JOIN platform.ledger_entries x ON (x.tenant_id,x.environment_id,x.entry_id,x.company_id,x.currency_code)=
@@ -85,7 +85,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'months',(SELECT coalesce(jsonb_agg(jsonb_build_object('month',month,'currency',currency_code,
         'income',round(income / power(10::numeric,minor_unit),minor_unit)::text,
         'expense',round(expense / power(10::numeric,minor_unit),minor_unit)::text) ORDER BY month,currency_code),'[]')
-      FROM (SELECT date_trunc('month',accounting_date)::date AS month,currency_code,minor_unit,
+      FROM (SELECT accounting_date-(extract(day FROM accounting_date)::int-1) AS month,currency_code,minor_unit,
           sum(CASE WHEN role_class='income' THEN signed ELSE 0 END) AS income,
           sum(CASE WHEN role_class='expense' THEN signed ELSE 0 END) AS expense FROM rl GROUP BY 1,2,3) m),
     'accounts',(SELECT coalesce(jsonb_agg(jsonb_build_object('currency',currency_code,'class',role_class,'group',role_id,

@@ -218,6 +218,7 @@ export const reachabilityProducers = [
     'test/unit/published-stock-books-selection.test.ts',
     'test/unit/staff-role-selection.test.ts',
     'test/unit/record-profitability-web.test.ts',
+    'test/unit/open-item-line-cost-object.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

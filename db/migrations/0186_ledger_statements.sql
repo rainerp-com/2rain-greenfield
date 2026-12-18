@@ -26,7 +26,7 @@ CREATE FUNCTION platform.ledger_statement_page(company uuid, released uuid, pinn
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   books date; closed date; cal record; span integer; prior_through date; prior_since date;
-  catalog jsonb; storage jsonb; kind jsonb; target_sql text; visible boolean; label text; member jsonb; record_label text;
+  catalog jsonb; storage jsonb; kind jsonb; target_sql text; hit text; member jsonb; record_label text;
   answer jsonb; BEGIN
   IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;
   SELECT c.books_start,c.closed_through INTO books,closed FROM platform.ledger_companies c
@@ -49,11 +49,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     FOR kind IN SELECT d FROM jsonb_array_elements(coalesce(catalog->'types','[]')) d ORDER BY d->>'entityId' COLLATE "C" LOOP
       target_sql := north_star_internal.ledger_cost_target_sql(catalog,storage,company,kind->>'entityId');
       CONTINUE WHEN target_sql IS NULL;
-      EXECUTE target_sql INTO label USING t,e,company,filter_record;
-      CONTINUE WHEN label IS NULL;
+      EXECUTE target_sql INTO hit USING t,e,company,filter_record;
+      CONTINUE WHEN hit IS NULL;
       IF member IS NOT NULL THEN RETURN NULL; END IF;
       member := jsonb_build_array(jsonb_build_object('dimensionId','costObject','entityId',kind->>'entityId','recordId',filter_record::text));
-      record_label := label; END LOOP;
+      record_label := hit; END LOOP;
     IF member IS NULL THEN RETURN NULL; END IF; END IF;
   WITH lines AS MATERIALIZED (
     SELECT l.account_id,l.currency_code,x.accounting_date AS day,
