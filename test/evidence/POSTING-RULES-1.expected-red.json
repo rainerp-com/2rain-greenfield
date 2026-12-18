@@ -24,8 +24,8 @@
       "name": "posting-rule-foreign-company-account",
       "claim": "A rule resolves a role only through the document company's own designation.",
       "file": "packages/canonical-model/src/posting-rule.ts",
-      "original": "        (d) => d.companyId === document.companyId && d.roleId === roleId,",
-      "replacement": "        (d) => d.roleId === roleId,",
+      "original": "      (d) => d.companyId === document.companyId && d.roleId === roleId,",
+      "replacement": "      (d) => d.roleId === roleId,",
       "test": {
         "files": ["test/unit/posting-rule.test.ts"],
         "namePattern": "."
@@ -39,34 +39,119 @@
       ]
     },
     {
-      "name": "posting-rule-replay-posts-twice",
-      "claim": "A replay of a posted document version plans nothing: the plan is the difference from what is held.",
-      "file": "packages/canonical-model/src/posting-rule.ts",
-      "original": "  for (const line of held?.lines ?? []) add(line, -1n);",
-      "replacement": "  for (const line of desired.length ? [] : (held?.lines ?? [])) add(line, -1n);",
+      "name": "posting-rule-kernel-foreign-designation",
+      "claim": "The kernel resolves a role only through the stored company's own designation, never another company's.",
+      "file": "db/migrations/0184_posting_rule_step.sql",
+      "original": "          WHERE (b.tenant_id, b.environment_id, b.company_id, b.role_id) = (t, e, doc.company, leg->>'roleId')",
+      "replacement": "          WHERE (b.tenant_id, b.environment_id, b.role_id) = (t, e, leg->>'roleId')",
       "test": {
-        "files": ["test/unit/posting-rule.test.ts"],
+        "files": ["test/postgres/posting-rule-step.test.ts"],
         "namePattern": "."
       },
       "kills": [
         {
-          "file": "test/unit/posting-rule.test.ts",
-          "name": "replaying a posted document plans nothing",
-          "expected": "replay posted twice"
-        },
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "resolved another company’s designation"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-replay-posts-twice",
+      "claim": "Taking the post step again with the same content writes nothing: the rule's held entry is compared under the document lock.",
+      "file": "db/migrations/0184_posting_rule_step.sql",
+      "original": "  IF held.entry_id IS NOT NULL AND held.reason_code = 'postingRule.post' THEN",
+      "replacement": "  IF false AND held.reason_code = 'postingRule.post' THEN",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
         {
-          "file": "test/unit/posting-rule.test.ts",
-          "name": "a cost transfer posts each line to expense and their sum out of prepaid, and a later edit posts only the difference",
-          "expected": "edit did not post exactly its difference"
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "replay posted twice"
         }
       ]
     },
     {
       "name": "posting-rule-reversal-not-mirror",
-      "claim": "Leaving the posted states plans the exact mirror: same accounts and amounts, every side flipped.",
+      "claim": "The reverse step writes the exact mirror of the posted entry: same accounts and amounts, every side flipped.",
+      "file": "db/migrations/0184_posting_rule_step.sql",
+      "original": "             'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END,'amount',l.amount) ||",
+      "replacement": "             'side',l.side,'amount',l.amount) ||",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "reversal does not mirror exactly"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-closed-period-posted",
+      "claim": "A post step dated in a closed period is refused and rolled back.",
+      "file": "db/migrations/0184_posting_rule_step.sql",
+      "original": "  IF period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;",
+      "replacement": "  IF false AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "posted into a closed period"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-step-posts-nothing",
+      "claim": "An approved rule's named step writes its entry in the step's transaction (review D1: never accepted and inert).",
+      "file": "packages/postgres-provider/src/posting-rule-step.ts",
+      "original": "    await client.query('SELECT platform.posting_rule_step($1,$2,$3,$4)', [",
+      "replacement": "    await client.query('SELECT $1::uuid, $2::text, $3::text, $4::uuid', [",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "an approved rule posted nothing"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-date-change-left-behind",
+      "claim": "A posted record whose date changed refuses the post step until reversed (review D4).",
+      "file": "db/migrations/0184_posting_rule_step.sql",
+      "original": "    IF held.accounting_date IS DISTINCT FROM doc.day THEN RAISE EXCEPTION 'postingRule.dateChanged'; END IF;",
+      "replacement": "    IF false THEN RAISE EXCEPTION 'postingRule.dateChanged'; END IF;",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
+          "expected": "a changed date left the entry in the old period"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-system-role-admitted",
+      "claim": "Owner ruling 1: no rule may post retained earnings or a system-controlled (subledger) role.",
       "file": "packages/canonical-model/src/posting-rule.ts",
-      "original": "      side: amount > 0n ? ('D' as const) : ('C' as const),\n      amountMinor: (amount > 0n ? amount : -amount).toString(),\n    }))",
-      "replacement": "      side: line.side,\n      amountMinor: (amount > 0n ? amount : -amount).toString(),\n    }))",
+      "original": "          ['cash', 'asset', true],",
+      "replacement": "          ['cash', 'asset', true],\n          ['receivable', 'asset'],",
       "test": {
         "files": ["test/unit/posting-rule.test.ts"],
         "namePattern": "."
@@ -74,13 +159,67 @@
       "kills": [
         {
           "file": "test/unit/posting-rule.test.ts",
-          "name": "leaving the posted states plans the exact mirror of what is held",
-          "expected": "reversal does not mirror exactly"
+          "name": "owner ruling 1: no rule may post retained earnings or any system-controlled role",
+          "expected": "system-controlled role receivable admitted"
         },
         {
           "file": "test/unit/posting-rule.test.ts",
-          "name": "a cost transfer posts each line to expense and their sum out of prepaid, and a later edit posts only the difference",
-          "expected": "edit did not post exactly its difference"
+          "name": "the drafter states the same rule the visual builder records, with its targets listed",
+          "expected": "the drafter is offered a system-controlled role"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-dimension-crosses-company",
+      "claim": "A dimension link to a company-owned target must carry the company on both ends (review D3).",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "    if (owned && !context.companyScopedRelation(link.relationId))",
+      "replacement": "    if (owned && false)",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a dimension link must keep the company on both ends (review D3)",
+          "expected": "a dimension link that crosses companies was admitted"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-negative-flipped",
+      "claim": "Owner ruling 3: a negative amount refuses, never posts on the other side.",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "    if (value! < 0n) refuse('negativeAmount:' + where);",
+      "replacement": "    if (value! < -1n && false) refuse('negativeAmount:' + where);",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a posting refuses without a mapped role, in a closed period, for a fraction of a cent or a negative amount",
+          "expected": "a negative amount was posted on the other side"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-key-ignores-lines",
+      "claim": "The request key changes when a line or the date changes under the same header revision (review D2).",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "      sha256(postingLinesText(input.lines)),",
+      "replacement": "      sha256(''),",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "the request key changes with the lines and the date, never only with the header revision (review D2)",
+          "expected": "lines changed under one key"
         }
       ]
     }

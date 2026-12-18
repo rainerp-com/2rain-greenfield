@@ -353,7 +353,10 @@ test('the drafter states the same rule the visual builder records, with its targ
     deposit.steps.some((s) => s.transitionId === step('deposit_forfeit')),
   );
   assert.ok(deposit.roleIds.includes(role('other_income')));
-  assert.ok(!deposit.roleIds.includes(role('receivable')));
+  assert.ok(
+    !deposit.roleIds.includes(role('receivable')),
+    'the drafter is offered a system-controlled role',
+  );
   const drafted = await customization.draftPatchFromRequest(
     {
       modelId: 'scripted',
