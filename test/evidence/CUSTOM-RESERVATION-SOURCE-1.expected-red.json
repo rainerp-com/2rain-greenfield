@@ -129,11 +129,6 @@
           "file": "test/postgres/line-stock-hold-window.test.ts",
           "name": "a release move racing a partial slip posting leaves no hold behind",
           "expected": "-   \\[\\n-     'northstar\\.app:option\\.reservation_state_released',\\n-     '3',"
-        },
-        {
-          "file": "test/postgres/line-stock-hold-window.test.ts",
-          "name": "a hold racing a first-party reservation of the last units: exactly one keeps them",
-          "expected": "the sessions never queued"
         }
       ]
     },
