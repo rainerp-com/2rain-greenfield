@@ -326,7 +326,10 @@ export async function prepareQuantities(
       );
     if (clear) {
       for (const id of quantityOutputs(b)) patch[id] = null;
-      if (b.price) patch[b.price.enteredFieldId] = null;
+      // A price the caller typed in the same write stays; otherwise the
+      // price per the cleared entered unit goes with it.
+      if (b.price && !has(b.price.enteredFieldId))
+        patch[b.price.enteredFieldId] = null;
     }
     const paired = amount && !clear;
     if (!paired && patch[b.fieldId] === null) {
@@ -366,9 +369,13 @@ export async function prepareQuantities(
         ctx,
         b.price,
         bounds,
+        // Never the prior price once the entered pair was cleared: it was
+        // per the old entered unit, not per the stock unit.
         has(b.price.enteredFieldId)
           ? patch[b.price.enteredFieldId]
-          : (ctx.prior?.[b.price.enteredFieldId] ?? null),
+          : clear
+            ? null
+            : (ctx.prior?.[b.price.enteredFieldId] ?? null),
         String(input),
         result.base,
         n!,

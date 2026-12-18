@@ -17,8 +17,13 @@ import { OPERATION_READER_RUNGS } from '../../packages/canonical-model/src/reade
 import {
   applyCustomizationPatches,
   compileInSandbox,
+  preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
 import { catalogDefinition } from '../../packages/customization/src/document-generation-draft.js';
+import {
+  draftLinkedDocument,
+  matchesLinkedDocument,
+} from '../../packages/customization/src/linked-document-draft.js';
 import {
   draftLineStock,
   lineStockSentence,
@@ -270,5 +275,75 @@ test('both drafters offer job costing on line stock only where cost reads exist'
   assert.throws(
     () => draftLineStock(bare, { ...choice, costing: 'withCost' }),
     /quantity only/u,
+  );
+});
+
+test('the Builder form drafts entered units on a receipt and on lines that take stock', async () => {
+  const authored = base();
+  const location = 'northstar.app:entity.location';
+  const reference = { target: 'northstar.app:entity.item', label: 'Product' };
+  const take = draftLinkedDocument(
+    authored,
+    location,
+    'Shipment',
+    'exactDecimal',
+    {
+      linesLabel: 'Entries',
+      valueLabel: 'Shipped',
+      reference,
+      stock: true,
+      enteredUnits: true,
+    },
+  );
+  assert.ok(take, 'entered units on taking lines were not drafted');
+  const recorded = preparePatchForRecording(patch(take));
+  assert.ok(recorded.kind === 'changeSet');
+  const member = recorded.patches.at(-1) as Json;
+  assert.equal(member.kind, 'declareLineStock');
+  assert.deepEqual(member.enteredUnits, {
+    quantity: 'northstar.app:field.custom_shipment_lines_entered_quantity',
+    unit: 'northstar.app:field.custom_shipment_lines_entered_unit',
+  });
+  assert.equal(member.unit, 'northstar.app:field.custom_shipment_lines_unit');
+  assert.ok(matchesLinkedDocument(authored, recorded), 'did not replay');
+  const compiled = await compileInSandbox({
+    acknowledgement: acknowledgement(),
+    base: authored,
+    chain: [recorded],
+    tip: serializeRelease(tip()),
+  });
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(compiled).slice(0, 2000),
+  );
+});
+
+test('the Builder form drafts the same priced receipt in any unit and it replays', async () => {
+  const { setup, source, receipt } = pricedReceiptFixture(undefined, {
+    enteredUnits: true,
+  });
+  assert.ok(receipt.kind === 'changeSet');
+  const step = receipt.patches.find(
+    (p) => p.kind === 'declareLifecycle' && p.receiveStock,
+  ) as Json;
+  assert.deepEqual((step.receiveStock as Json).enteredUnits, {
+    quantity: ENTERED.quantity,
+    unit: ENTERED.unit,
+    unitCost: ENTERED.unitCost,
+  });
+  assert.ok(matchesLinkedDocument(setup, receipt), 'did not replay');
+  const applied = applyCustomizationPatches(setup, [receipt], undefined, true);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  const compiled = await compileInSandbox({
+    acknowledgement: acknowledgement(),
+    base: base(),
+    chain: [source, receipt],
+    tip: serializeRelease(tip()),
+  });
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(compiled).slice(0, 2000),
   );
 });

@@ -95,6 +95,9 @@ export const DeclareLineStockSchema = z.strictObject({
   limitPerSlip: id.optional(),
   /** Optional line field naming the unit; a unit that is not the item's base unit refuses. */
   unit: id.optional(),
+  /** INVENTORY-FOR-CUSTOM-APPS-1: the clerk enters quantity and unit here;
+   * quantity and unit above become the stock figures the conversion writes. */
+  enteredUnits: z.strictObject({ quantity: id, unit: id }).optional(),
   /** Where stock comes from: a link to a Location on the line or on the record. */
   location: z.discriminatedUnion('on', [
     z.strictObject({ on: z.literal('line'), link: id }),

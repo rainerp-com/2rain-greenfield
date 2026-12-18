@@ -17,7 +17,10 @@ export function patch(input: unknown): CustomizationPatch {
 
 /** A supply plan and an actual-cost receipt against it, as the drafter
  * proposes them, before any entered-unit choice. */
-export function pricedReceiptFixture(base?: Json) {
+export function pricedReceiptFixture(
+  base?: Json,
+  options: { enteredUnits?: true } = {},
+) {
   const authored =
     base ??
     (JSON.parse(
@@ -51,6 +54,7 @@ export function pricedReceiptFixture(base?: Json) {
       columns: [],
       headerReference: { target: plan.recordType, label: 'Source' },
       stock: 'receiveAgainstSupplyWithCost',
+      ...options,
     },
   );
   assert.ok(proposal);

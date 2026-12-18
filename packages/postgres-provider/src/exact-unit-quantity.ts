@@ -122,7 +122,9 @@ export function exactUnitCost(
   const magnitude = baseCost < 0n ? -baseCost : baseCost;
   if (magnitude >= 10n ** BigInt(bounds.precision))
     return { refusal: 'UNIT_QUANTITY_OUT_OF_RANGE' };
-  const p = bounds.enteredScale;
+  // The value is kept to the finer of the two places, so a coarse entered
+  // price field cannot hide a lost fraction of the stock cost.
+  const p = Math.max(bounds.enteredScale, s);
   const kept = halfEven(
     base.units * baseCost * 10n ** BigInt(p),
     10n ** BigInt(base.scale + s),

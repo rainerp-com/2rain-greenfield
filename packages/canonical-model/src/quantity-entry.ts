@@ -248,10 +248,16 @@ export function invalidQuantityEntry(
           currencyBindingOf(revision, f) !== null
         );
       };
+      const priceScale = (id: string) => {
+        const t = field(b.entityId, id)?.fieldType;
+        return t?.kind === 'exactDecimalFieldType' ? t.scale : -1;
+      };
       if (
         b.price.enteredFieldId === b.price.fieldId ||
         money(b.price.enteredFieldId) ||
         money(b.price.fieldId) ||
+        // A coarser entered price could not show the stock cost's value.
+        priceScale(b.price.enteredFieldId) < priceScale(b.price.fieldId) ||
         // The basis exists only for the stock cost it feeds.
         !revision.operations.some(
           (op) =>
