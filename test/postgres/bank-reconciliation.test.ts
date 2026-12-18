@@ -1537,6 +1537,7 @@ test(
                 assert.deepEqual(
                   [listed.figures.outstandingItems, listed.figures.difference],
                   [1, 0],
+                  'the April figures do not count the carried cheque',
                 );
                 assert.deepEqual(
                   listed.lines[0]!.proposals.map((p) => p.entryId),

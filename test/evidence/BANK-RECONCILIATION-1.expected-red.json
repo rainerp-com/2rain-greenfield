@@ -157,6 +157,11 @@
           "file": "test/postgres/bank-reconciliation.test.ts",
           "name": "the review proposes exact-amount lines in the date window; confirmed matches complete at zero",
           "expected": "the review figures do not compare the closing balance with the books"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a month completes with an uncleared cheque listed as outstanding; it carries to the next statement",
+          "expected": "the April figures do not count the carried cheque"
         }
       ]
     },
