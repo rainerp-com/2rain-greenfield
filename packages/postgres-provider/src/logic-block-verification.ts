@@ -34,6 +34,11 @@ const ResponseSchema = z.discriminatedUnion('status', [
         }),
       )
       .max(16),
+    executable: z
+      .string()
+      .min(1)
+      .max(256 * 1024)
+      .optional(),
   }),
 ]);
 
@@ -81,9 +86,27 @@ export async function verifyLogicBlockInSandbox(
     };
   });
   return Object.freeze({
-    status: examples.every(({ passed }) => passed) ? 'passed' : 'failed',
+    status:
+      examples.every(({ passed }) => passed) && response.executable
+        ? 'passed'
+        : 'failed',
     examples,
+    ...(response.executable ? { executable: response.executable } : {}),
   });
+}
+
+/**
+ * SANDBOXED-LOGIC-2: the block as drafting records it: its examples passed in
+ * the sandbox and `compiled` holds what its body compiled to there, replacing
+ * anything the author sent. The serving process runs only this executable.
+ */
+export function withCompiledLogicBlock(
+  block: LogicBlockDefinition,
+  check: LogicBlockCheck,
+): LogicBlockDefinition {
+  if (check.status !== 'passed' || !check.executable)
+    throw new Error('Only a passed check carries a compiled calculation');
+  return { ...block, compiled: { executable: check.executable } };
 }
 
 /**
@@ -112,6 +135,16 @@ export async function changedLogicBlockIssues(
         (issue) => `“${block.label}”: ${issue}`,
       ),
     );
+    // SANDBOXED-LOGIC-2: the stored program must be exactly what the
+    // reviewed body compiles to, so the code the reviewer read is the code
+    // that runs.
+    if (
+      check.status !== 'refused' &&
+      block.compiled?.executable !== check.executable
+    )
+      issues.push(
+        `“${block.label}”: its stored program is not what its code compiles to.`,
+      );
   }
   return issues;
 }

@@ -168,7 +168,7 @@ test('the watchdog stops a worker whose isolate never answers', async () => {
   const { executable } = compileLogicBlock(scalar('while (true) {}'));
   const started = performance.now();
   const run = await runLogicBlockIsolate(executable, '{"rate":1}', {
-    cpuMs: 60_000,
+    instructionBudget: 1_000_000_000,
     wallMs: 300,
   });
   assert.deepEqual(run, { kind: 'time-limit' });

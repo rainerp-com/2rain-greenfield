@@ -175,10 +175,12 @@ import {
 } from './workflow-sdk.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
 import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
+import type { LogicBlockDefinition } from '@north-star/canonical-model';
 import { LogicBlockDefinitionSchema } from '@north-star/canonical-model';
 import {
   changedLogicBlockIssues,
   verifyLogicBlockInSandbox,
+  withCompiledLogicBlock,
 } from './logic-block-verification.js';
 import {
   readWorkflowBundle,
@@ -726,7 +728,12 @@ function matchesStaffPreview(
   );
 }
 
+const LOGIC_CHECK_BUSY =
+  'A calculation check is already running. Wait for it to finish.';
+
 export class PostgresCustomizationService {
+  /** SANDBOXED-LOGIC-2: the people with a calculation check in flight. */
+  readonly #logicChecks = new Set<string>();
   readonly #tip: ParsedRelease;
   /**
    * G18: compiled steps by the digest of their inputs, so reproducing a
@@ -2246,7 +2253,7 @@ export class PostgresCustomizationService {
     input: unknown,
     actor?: TrustedRequestContext,
   ): Promise<LogicBlockCheck> {
-    await this.#context(actor);
+    const context = await this.#context(actor);
     const parsed = LogicBlockDefinitionSchema.safeParse(input);
     if (!parsed.success)
       return {
@@ -2257,7 +2264,37 @@ export class PostgresCustomizationService {
           .map((issue) => `${issue.path.join(' ')}: ${issue.message}`)
           .join(' '),
       };
-    return verifyLogicBlockInSandbox(parsed.data, this.options.sandbox);
+    try {
+      return await this.#checkLogicBlockOnce(context, parsed.data);
+    } catch (error) {
+      if (error instanceof SandboxFailure)
+        return {
+          status: 'refused',
+          code: 'LOGIC_BLOCK_COMPILE_REFUSED',
+          message: error.message,
+        };
+      throw error;
+    }
+  }
+
+  /**
+   * SANDBOXED-LOGIC-2: one calculation check in flight per person and
+   * environment (each forks a 512 MB, 60 s child); a second press while one
+   * runs is refused, not queued.
+   */
+  async #checkLogicBlockOnce(
+    context: TrustedRequestContext,
+    block: LogicBlockDefinition,
+  ): Promise<LogicBlockCheck> {
+    const key = `${context.tenantId}/${context.environmentId}/${context.principalId}`;
+    if (this.#logicChecks.has(key))
+      throw new SandboxFailure('SANDBOX_REFUSED_ENVIRONMENT', LOGIC_CHECK_BUSY);
+    this.#logicChecks.add(key);
+    try {
+      return await verifyLogicBlockInSandbox(block, this.options.sandbox);
+    } finally {
+      this.#logicChecks.delete(key);
+    }
   }
 
   /** The host supplies the generation from the reviewed, signed-in view.
@@ -2322,7 +2359,7 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_DRAFT_STALE',
         message: 'The application changed. Preview this change again.',
       };
-    const change = parsed.patch;
+    let change = parsed.patch;
     if (
       (change.kind === 'changeSet' ? change.patches : [change]).some(
         (m) => m.kind === 'declareOpenItemPosting' && m.shape,
@@ -2403,16 +2440,33 @@ export class PostgresCustomizationService {
     }
     // SANDBOXED-LOGIC-1: a calculation is saved only when its code compiles
     // and every example returns exactly its expected output, twice.
+    // SANDBOXED-LOGIC-2: the recorded block carries the executable its body
+    // compiled to in the sandbox (never one the author sent), and a check
+    // that ran out of time is an invalid draft, not a thrown failure.
     if (change.kind === 'saveLogicBlock') {
-      const issues = logicBlockCheckIssues(
-        await verifyLogicBlockInSandbox(change.block, this.options.sandbox),
-      );
-      if (issues.length)
+      let check: LogicBlockCheck;
+      try {
+        check = await this.#checkLogicBlockOnce(context, change.block);
+      } catch (error) {
+        if (error instanceof SandboxFailure)
+          return {
+            status: 'invalid',
+            message: 'The calculation did not pass its examples.',
+            issues: [error.message],
+          };
+        throw error;
+      }
+      const issues = logicBlockCheckIssues(check);
+      if (issues.length || check.status !== 'passed')
         return {
           status: 'invalid',
           message: 'The calculation did not pass its examples.',
-          issues,
+          issues: issues.length ? issues : ['The calculation did not compile.'],
         };
+      change = {
+        ...change,
+        block: withCompiledLogicBlock(change.block, check),
+      };
     }
     if (
       change.kind === 'narrowPermission' ||
