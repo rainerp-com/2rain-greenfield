@@ -35,6 +35,8 @@ import {
   CustomizationPatchSchema,
   calendarTargets,
   compileInSandbox,
+  compileInSandboxWithStepCache,
+  createSandboxStepCache,
   consentAmendMembers,
   consentRevisionPlan,
   customizationTargets,
@@ -703,15 +705,22 @@ test('the rental + repair walkthrough, built step by step through Customize', as
   });
 
   let whole: SandboxResponse | undefined;
+  // COMPILE-PERF-2: the whole chain compiles from the tip in one request
+  // (an empty cache); each probe then compiles only its own new steps on top
+  // of the cached chain, as the service's step cache does.
+  const steps = createSandboxStepCache(256);
   await t.test(
     'everything accepted compiles in the isolated worker',
     async () => {
-      const result = await compileInSandbox({
-        acknowledgement,
-        base,
-        chain,
-        tip: serializeRelease(tip),
-      });
+      const result = await compileInSandboxWithStepCache(
+        {
+          acknowledgement,
+          base,
+          chain,
+          tip: serializeRelease(tip),
+        },
+        steps,
+      );
       whole = result;
       assert.equal(
         result.status,
@@ -729,12 +738,15 @@ test('the rental + repair walkthrough, built step by step through Customize', as
     async () => {
       // A probe in its own compile, so the shared chain (and every other
       // probe's compile) stays the size it was before slice 2.
-      const result = await compileInSandbox({
-        acknowledgement,
-        base,
-        chain: [...chain, probes.get('S42')!],
-        tip: serializeRelease(tip),
-      });
+      const result = await compileInSandboxWithStepCache(
+        {
+          acknowledgement,
+          base,
+          chain: [...chain, probes.get('S42')!],
+          tip: serializeRelease(tip),
+        },
+        steps,
+      );
       assert.equal(
         result.status,
         'compiled',
@@ -750,18 +762,21 @@ test('the rental + repair walkthrough, built step by step through Customize', as
     'BILLING-BINDINGS: the quote binding compiles; Generate charges onto the invoice made in an earlier change compiles, its Name relaxed in place',
     async () => {
       const compile = (probe: string) =>
-        compileInSandbox({
-          acknowledgement,
-          base,
-          // Exercise return and invoice drafting on one release, alongside
-          // the inspection, repair order and confirmed parts withdrawal.
-          chain: [
-            ...chain,
-            ...(probe === 'S22' ? [probes.get('S42')!] : []),
-            probes.get(probe)!,
-          ],
-          tip: serializeRelease(tip),
-        });
+        compileInSandboxWithStepCache(
+          {
+            acknowledgement,
+            base,
+            // Exercise return and invoice drafting on one release, alongside
+            // the inspection, repair order and confirmed parts withdrawal.
+            chain: [
+              ...chain,
+              ...(probe === 'S22' ? [probes.get('S42')!] : []),
+              probes.get(probe)!,
+            ],
+            tip: serializeRelease(tip),
+          },
+          steps,
+        );
       const quote = await compile('S18');
       assert.equal(
         quote.status,

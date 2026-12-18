@@ -34,6 +34,8 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+import { assertSameAsReferencePath } from '../helpers/compile-step-identity.js';
+
 import {
   canonicalize,
   normalizeApplicationPackage,
@@ -842,4 +844,15 @@ test('a trucking / freight company, built step by step through Customize', async
     assert.equal(compileInProcess(chain), 'compiled');
     dump(`ALL KEPT compile ms ${Date.now() - started}`);
   });
+  await t.test(
+    'COMPILE-PERF-2: the whole chain compiles in the isolated worker to the same bytes on the fast and the reference path',
+    () =>
+      assertSameAsReferencePath({
+        acknowledgement,
+        base,
+        chain,
+        startAt: chain.length - 1,
+        tip: serializeRelease(tip),
+      }),
+  );
 });

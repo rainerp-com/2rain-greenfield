@@ -222,6 +222,7 @@ export const reachabilityProducers = [
     'test/unit/ai-builder-parity.test.ts',
     'test/unit/document-from-source.test.ts',
     'test/unit/record-profitability-web.test.ts',
+    'test/unit/compile-chain-work.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

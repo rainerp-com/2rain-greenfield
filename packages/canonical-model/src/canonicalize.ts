@@ -42,6 +42,13 @@ const UNSORTABLE: unique symbol = Symbol('unsortable');
  * key, the same decimal for every safe integer, the same key order. Anything
  * else returns UNSORTABLE and `appendCanonical` prints or refuses it exactly
  * as before (a `__proto__` key, which assignment would not create, too).
+ *
+ * COMPILE-PERF-2: the copy is lazy. A plain object whose own keys are already
+ * in code-unit order, or an ordinary array, whose entries all come back
+ * unchanged, is returned as it is instead of copied (about three in four
+ * objects of a compiled package are), so `JSON.stringify` prints the same
+ * keys in the same order from the same data properties. Every node is still
+ * checked as before; only the allocation of an identical copy is skipped.
  */
 function sortedPlainCopy(value: unknown): unknown {
   if (value === null) return value;
@@ -60,26 +67,42 @@ function sortedPlainCopy(value: unknown): unknown {
       return UNSORTABLE;
   }
   if (Array.isArray(value)) {
-    const copy: unknown[] = new Array(value.length);
+    // Only an ordinary array prints itself the way its copy would.
+    let copy: unknown[] | undefined =
+      Object.getPrototypeOf(value) === Array.prototype
+        ? undefined
+        : new Array<unknown>(value.length);
     for (let index = 0; index < value.length; index += 1) {
       const entry = value[index] as unknown;
       // A hole or an undefined entry: the builder prints or refuses it.
       const sorted = entry === undefined ? UNSORTABLE : sortedPlainCopy(entry);
       if (sorted === UNSORTABLE) return UNSORTABLE;
-      copy[index] = sorted;
+      if (!copy && sorted !== entry) copy = value.slice(0, index);
+      if (copy) copy[index] = sorted;
     }
-    return copy;
+    return copy ?? value;
   }
   if (!isPlainObject(value)) return UNSORTABLE;
-  const keys = Object.keys(value).sort();
-  const copy: Record<string, unknown> = {};
-  for (const key of keys) {
+  const own = Object.keys(value);
+  let ordered = true;
+  for (let index = 1; index < own.length && ordered; index += 1)
+    ordered = own[index - 1]! < own[index]!;
+  const keys = ordered ? own : own.sort();
+  let copy: Record<string, unknown> | undefined;
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index]!;
     if (key === '__proto__' || isArrayIndexKey(key)) return UNSORTABLE;
-    const sorted = sortedPlainCopy(value[key]);
+    const entry = value[key];
+    const sorted = sortedPlainCopy(entry);
     if (sorted === UNSORTABLE) return UNSORTABLE;
-    copy[key] = sorted;
+    if (!copy && (!ordered || sorted !== entry)) {
+      copy = {};
+      for (let earlier = 0; earlier < index; earlier += 1)
+        copy[keys[earlier]!] = value[keys[earlier]!];
+    }
+    if (copy) copy[key] = sorted;
   }
-  return copy;
+  return copy ?? value;
 }
 
 /** A key an ordinary object enumerates first, in numeric order. */

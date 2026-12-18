@@ -26,6 +26,8 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+import { assertSameAsReferencePath } from '../helpers/compile-step-identity.js';
+
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
@@ -33,6 +35,7 @@ import {
   compileCustomizationCandidate,
   isDrafterKind,
   parseCustomizationPatch,
+  serializeRelease,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 
@@ -534,6 +537,17 @@ test('a wholesale distributor, built step by step through Customize', async (t) 
   await t.test('everything accepted compiles together, in process', () => {
     assert.equal(compileInProcess(chain), 'compiled');
   });
+  await t.test(
+    'COMPILE-PERF-2: the whole chain compiles in the isolated worker to the same bytes on the fast and the reference path',
+    () =>
+      assertSameAsReferencePath({
+        acknowledgement,
+        base,
+        chain,
+        startAt: chain.length - 1,
+        tip: serializeRelease(tip),
+      }),
+  );
 });
 
 function kindName(step: Step): string {
