@@ -4592,14 +4592,11 @@ async function deriveStoredDecimals(
         // Fourth review (L-A remainder): under `keepPatched` the write may
         // carry a value derived before this step (a header re-derive's,
         // from the old quantity). A recomputed value equal to the stored
-        // one replaces it: the carried value leaves the patch (the stored
-        // value stands), and when it differed, the values reading this
-        // field recompute from the stored value, not the carried one.
-        if (keepPatched && Object.hasOwn(patch, field.fieldId)) {
-          if (!sameDerivedValue(field, patch[field.fieldId] ?? null, value))
-            changed.add(field.fieldId);
-          delete patch[field.fieldId];
-        }
+        // one replaces it: the carried value leaves the patch and the
+        // stored value stands. A carried value that differed from the
+        // stored one is already in `changed` (read from the patch above),
+        // so the values reading this field recompute from this value.
+        if (keepPatched) delete patch[field.fieldId];
         continue;
       }
       changed.add(field.fieldId);
