@@ -348,6 +348,11 @@ test(
           },
         );
       },
+      // Batch 245: installing the head and its same-profile successor passed
+      // the default 256 MB data volume in CI (sqlstate 53100 during the
+      // successor's verification, about 300 MB here), like the other
+      // lineage-installing composed tests that use this preset.
+      LINEAGE_INSTALL_VOLUME,
     );
   },
 );
