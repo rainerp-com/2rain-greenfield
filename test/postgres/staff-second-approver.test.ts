@@ -287,7 +287,11 @@ test('the owner names a second approver, who approves a platform upgrade the own
           JSON.stringify(offered.body),
           /an upgrade to a new platform release[^"]*only when another person made it/u,
         );
-        const appointed = await name('Name second approver', 'appoint', approver);
+        const appointed = await name(
+          'Name second approver',
+          'appoint',
+          approver,
+        );
         assert.equal((await latest(approver))?.eligible ?? null, null);
         await verify(appointed);
         // The audit row: the eligibility event names the owner and the
@@ -346,7 +350,9 @@ test('the owner names a second approver, who approves a platform upgrade the own
         form.delete('previewSave');
         const reviewToken = field(saved.html, 'previewReview');
         form.set('previewReview', reviewToken);
-        assert.ok((await visit(builder, form)).html.includes('Sent for review'));
+        assert.ok(
+          (await visit(builder, form)).html.includes('Sent for review'),
+        );
         const patch = reviewToken.split('.')[0]!;
         const designPrep = (
           await pool.query<{ preparation_id: MintedUuid }>(
@@ -445,9 +451,11 @@ test('the owner names a second approver, who approves a platform upgrade the own
              FROM north_star_internal.staff_release_terms($1,$2,$3,'customize') x`,
           [tenantId, environmentId, upgradePrep],
         );
-        assert.deepEqual(upgradeTerms, [
-          { authors: [owner], upgrade: drafted.upgradeId },
-        ]);
+        assert.deepEqual(
+          upgradeTerms,
+          [{ authors: [owner], upgrade: drafted.upgradeId }],
+          'the upgrade terms do not name the author of the replayed patch',
+        );
 
         // Fifteen minutes pass: the identity server's per-address allowance
         // (30 requests a window; every browser here shares one address).
@@ -514,7 +522,9 @@ test('the owner names a second approver, who approves a platform upgrade the own
               WHERE (k.tenant_id,k.environment_id,k.patch_id)=($1,$2,$5)`,
             [tenantId, environmentId, approver, upgradePrep, patch],
           );
-          await authoredBar.query('SET LOCAL session_replication_role = origin');
+          await authoredBar.query(
+            'SET LOCAL session_replication_role = origin',
+          );
           assert.equal(
             await authoredBar
               .query(
@@ -613,12 +623,16 @@ test('the owner names a second approver, who approves a platform upgrade the own
         // 8. The owner removes the second approver by passkey; they are
         // refused from then on.
         await verify(await name('Name second approver', 'remove', approver));
-        assert.deepEqual(await latest(approver), {
-          eligible: false,
-          changed_by: owner,
-          kind: 'approver',
-          outcome: 'remove',
-        });
+        assert.deepEqual(
+          await latest(approver),
+          {
+            eligible: false,
+            changed_by: owner,
+            kind: 'approver',
+            outcome: 'remove',
+          },
+          'the removed approver is still eligible',
+        );
         for (const kind of ['customize', 'release'])
           assert.equal(
             await kindAuthority(approver, kind, [upgradePrep]),
@@ -633,4 +647,3 @@ test('the owner names a second approver, who approves a platform upgrade the own
     { drafts: true, blank: true },
   );
 });
-

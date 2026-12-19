@@ -3265,9 +3265,11 @@ export class PostgresCustomizationService {
     patchId: string,
     reviewedDigest?: string,
   ): Promise<ApprovalOutcome> {
-    return this.#approveOrStage(patchId, reviewedDigest, false) as Promise<
-      ApprovalOutcome
-    >;
+    return this.#approveOrStage(
+      patchId,
+      reviewedDigest,
+      false,
+    ) as Promise<ApprovalOutcome>;
   }
 
   /**
