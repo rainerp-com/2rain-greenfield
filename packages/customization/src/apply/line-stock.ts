@@ -18,6 +18,8 @@ import {
   lineStockApprovalGate,
   lineStockEndingMoves,
   lineStockApprovedMoves,
+  lineStockBindings,
+  lineStockDeclineMoves,
   lineStockHoldingStates,
   lineStockLeaveMoves,
   lineStockUnheldTakePath,
@@ -124,6 +126,9 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
   // Rule B(i): the way, by move labels, that reaches a take step unheld.
   holdUnheldTake: (step: string, way: readonly string[]) =>
     `${way.length ? `On the way ${way.join(' → ')}` : 'From the start'}, the record reaches ${step}, where Take works, with nothing held. Name a move on that way, after its last release, as a move that holds stock, or stop releasing on it.`,
+  // APPROVAL-COMPOSES-1 (review round 5, ruling 1).
+  secondHold: (record: string, held: string, lines: string) =>
+    `${record} already holds stock for its ${held}. For now a record type holds stock for one lines table only, so ${lines} cannot hold stock too; leave the hold out for ${lines}.`,
   tooManyActions: (record: string) =>
     `The ${record} page already shows the most actions it can; taking stock needs one more.`,
 });
@@ -284,6 +289,15 @@ export function declareLineStock(
   // APPROVAL-COMPOSES-1 (review round 4, rule A): both lists are exactly
   // what the owner declared; nothing is added to either.
   if (patch.hold) {
+    const held = heldLinesLabel(authored, patch.recordType, patch.lines);
+    if (held !== undefined)
+      return invalid(
+        LINE_STOCK_SENTENCES.secondHold(
+          recordLabel,
+          held,
+          String(lineEntity.label),
+        ),
+      );
     if (!machine) return invalid(LINE_STOCK_SENTENCES.holdLifecycle);
     const moves = recordMoves(authored, machine);
     const releaseOn = patch.hold.releaseOn ?? [];
@@ -376,6 +390,30 @@ export function declareLineStock(
   if (outcome) return outcome;
   for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
+}
+
+/**
+ * Review round 5, ruling 1: the label of another lines table of this record
+ * type that already holds stock, read from the stored bindings (so one
+ * published earlier counts too).
+ */
+export function heldLinesLabel(
+  authored: Readonly<Record<string, unknown>>,
+  recordType: string,
+  lines: string,
+): string | undefined {
+  const other = lineStockBindings(authored).find(
+    ({ binding: { host } }) =>
+      host.hold !== undefined &&
+      host.entity === recordType &&
+      host.lines !== lines,
+  )?.binding.host.lineEntity;
+  return other === undefined
+    ? undefined
+    : String(
+        list(authored as Json, 'entities').find((e) => e.entityId === other)
+          ?.label ?? other,
+      );
 }
 
 /**
@@ -1110,6 +1148,12 @@ function holdBinding(
     placeMoves,
     releaseMoves,
   );
+  const declineMoves = lineStockDeclineMoves(
+    machine,
+    operations,
+    releaseMoves,
+    takeStates,
+  );
   return {
     hold: {
       placeMoves,
@@ -1122,6 +1166,7 @@ function holdBinding(
       ),
       ...(waitingStates.length && { waitingStates }),
       ...(approvedMoves.length && { approvedMoves }),
+      ...(declineMoves.length && { declineMoves }),
     },
   };
 }

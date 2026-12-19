@@ -50,6 +50,10 @@ import {
   LineFillRefusal,
 } from '../../canonical-model/src/line-fill.js';
 import {
+  LINE_STOCK_SECOND_HOLD,
+  LINE_STOCK_SECOND_HOLD_ALTERNATIVE,
+} from '../../canonical-model/src/line-stock.js';
+import {
   hasRecordInquiries,
   RECORD_INQUIRY_QUERY_READER,
 } from '../../canonical-model/src/read-model-dependencies.js';
@@ -3113,6 +3117,9 @@ function verifyCompleteness(
           packageRevision.package.packageId,
       ),
       rule: documentPostingProblem?.reason ?? 'catalog',
+      ...(documentPostingProblem?.reason === LINE_STOCK_SECOND_HOLD && {
+        acceptedAlternative: LINE_STOCK_SECOND_HOLD_ALTERNATIVE,
+      }),
     });
   }
   const storageFieldIds = isStorageTargetV1(emittedStorage)

@@ -1285,8 +1285,9 @@ async function applyPutBackHold(
  * APPROVAL-COMPOSES-1 (ruling c; ruling 3 of review round 3): a declined
  * approval releases the hold of a record that waits for an approval (it is
  * at one of `hold.waitingStates`, so the hold was placed before the
- * approval), in the decision's own transaction, unless the record is at a
- * step where Take can still use it. A record past its approval keeps its
+ * approval) and the declined move leads toward a take step
+ * (`hold.declineMoves`), in the decision's own transaction, unless the
+ * record is at a step where Take can still use it. A record past its approval keeps its
  * hold when a later approval is declined. The caller holds the record's
  * row lock. Returns how many were released. The release writes no
  * transition row (see below).
@@ -1299,11 +1300,15 @@ export async function releaseLineStockHoldsOnDecline(
   entityId: string,
   company: string,
   hostId: string,
+  /** The move whose approval was declined. */
+  operationId: string,
 ): Promise<number> {
   let released = 0;
   const storage = new LineStockStorage(target);
   for (const { binding } of holdingBindings(catalog)) {
     if (binding.host.entity !== entityId) continue;
+    // Review round 5, ruling 3: a declined Cancel keeps the hold.
+    if (!(binding.host.hold.declineMoves ?? []).includes(operationId)) continue;
     const host = storage.entity(binding.host.entity);
     const field = stateFieldOf(catalog, binding);
     if (field === undefined) continue;

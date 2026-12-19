@@ -61,6 +61,9 @@ const CANCEL = op('repair_order_action_cancel');
 const INVOICE = op('repair_order_action_invoice');
 const REOPEN = op('repair_order_action_reopen');
 const REJECT = op('repair_order_action_reject');
+const CANCEL_REQUEST = op('repair_order_action_cancel_request');
+const RESTORE = op('repair_order_action_restore');
+const CANCEL_DECIDER = `${NS}:permission.custom_repair_order_approve_cancel_request`;
 
 const outcome = async (run: () => Promise<unknown>) => {
   try {
@@ -97,6 +100,7 @@ test(
                   { label: 'Requested', role: 'inProgress' },
                   { label: 'Rejected', role: 'blocked' },
                   { label: 'Checked', role: 'inProgress' },
+                  { label: 'Stopped', role: 'blocked' },
                 ],
                 transitions: [
                   { label: 'Submit', from: 'Open', to: 'Requested' },
@@ -111,6 +115,14 @@ test(
                   // step, left by a move that needs a second approval.
                   { label: 'Check', from: 'Parts used', to: 'Checked' },
                   { label: 'Finish', from: 'Checked', to: 'Done' },
+                  // Review round 5 ruling 3: a release that needs its own
+                  // approval, into a step with a way back (Restore).
+                  {
+                    label: 'Cancel request',
+                    from: 'Requested',
+                    to: 'Stopped',
+                  },
+                  { label: 'Restore', from: 'Stopped', to: 'Requested' },
                 ],
               },
               {
@@ -128,10 +140,15 @@ test(
                 entity: ent('repair_order'),
                 action: 'Finish',
               },
+              {
+                kind: 'requireApproval',
+                entity: ent('repair_order'),
+                action: 'Cancel request',
+              },
             ],
             hold: {
-              on: [PARTS_USED, SUBMIT, RESUBMIT],
-              releaseOn: [CANCEL, INVOICE, REOPEN, REJECT],
+              on: [PARTS_USED, SUBMIT, RESUBMIT, RESTORE],
+              releaseOn: [CANCEL, INVOICE, REOPEN, REJECT, CANCEL_REQUEST],
             },
             member: {
               take: {
@@ -672,6 +689,55 @@ test(
               assert.deepEqual(await holds(past.recordId), ['1']);
               assert.deepEqual(await released(past.recordId), []);
               assert.equal(await w.onHand(), before);
+            },
+          );
+
+          await t.test(
+            'review round 5 ruling 3: a declined Cancel request keeps the hold; approved, it releases, and the declared way back holds again',
+            async () => {
+              const item = await w.stockItem('CANCEL-1', '2');
+              const kept = await w.order('JOB-C', [
+                { description: 'Seal', qty: '2', item },
+              ]);
+              assert.equal(await move(kept.recordId, 'submit', 1), 'succeeded');
+              assert.deepEqual(await holds(kept.recordId), ['2']);
+              const cancel = await request(kept.recordId, 2, CANCEL_REQUEST);
+              const other = await decider(undefined, CANCEL_DECIDER);
+              assert.equal(
+                await decide(
+                  other.principalId,
+                  kept.recordId,
+                  cancel,
+                  'DECLINED',
+                  CANCEL_REQUEST,
+                ),
+                'decided',
+              );
+              // The record carries on at Requested, so it keeps its stock.
+              assert.deepEqual(await holds(kept.recordId), ['2']);
+              assert.deepEqual(await released(kept.recordId), []);
+              // Approved, the same move releases; the declared way back holds.
+              const again = await request(kept.recordId, 2, CANCEL_REQUEST);
+              assert.equal(
+                await decide(
+                  other.principalId,
+                  kept.recordId,
+                  again,
+                  'APPROVED',
+                  CANCEL_REQUEST,
+                ),
+                'decided',
+              );
+              assert.equal(
+                await move(kept.recordId, 'cancel_request', 2),
+                'succeeded',
+              );
+              assert.deepEqual(await holds(kept.recordId), []);
+              assert.equal(
+                await move(kept.recordId, 'restore', 3),
+                'succeeded',
+              );
+              assert.deepEqual(await holds(kept.recordId), ['2']);
             },
           );
         } finally {

@@ -200,6 +200,11 @@
           "file": "test/postgres/approval-composes.test.ts",
           "name": "the requester cannot decide their own request, and a declined decision moves and holds nothing",
           "expected": "The input did not match the regular expression /\\^MODULE_MOVE_APPROVAL_REQUIRED/u\\. Input:"
+        },
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "review round 5 ruling 3: a declined Cancel request keeps the hold; approved, it releases, and the declared way back holds again",
+          "expected": "\\+   '2'"
         }
       ]
     },
@@ -572,6 +577,74 @@
           "file": "test/postgres/approval-composes.test.ts",
           "name": "ruling (c): a declined approval releases the hold placed before it, in the decision itself",
           "expected": "\\+   'Released when the approval was declined'"
+        }
+      ]
+    },
+    {
+      "name": "approval-composes-second-hold-draft",
+      "claim": "Review round 5, ruling 1 at draft: one record type holds stock for one lines table only, because the run time reads a hold per record; a hold on a second lines table is refused naming the record and both tables. The mutant drops the check; the second holding table is accepted, and its lines can reach a take step unheld.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "    if (held !== undefined)\n",
+      "replacement": "    if (held !== undefined && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/unit/line-stock-hold.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-hold.test.ts",
+          "name": "review round 5 ruling 1: a second lines table of one record type cannot hold too; refused by name at draft, for the AI drafter and at compile",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    },
+    {
+      "name": "approval-composes-second-hold-compile",
+      "claim": "Review round 5, ruling 1 at compile, activation and load: a release whose two bindings on one record type both hold is refused (lineStock.secondHold), however it was written. The mutant drops the check; two otherwise valid holds pass.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "      if (holdingRecords.has(b.host.entity))\n",
+      "replacement": "      if (holdingRecords.has(b.host.entity) && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/unit/line-stock-hold.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-hold.test.ts",
+          "name": "review round 5 ruling 1: a second lines table of one record type cannot hold too; refused by name at draft, for the AI drafter and at compile",
+          "expected": "\\+ undefined"
+        }
+      ]
+    },
+    {
+      "name": "approval-composes-decline-toward-take",
+      "claim": "Review round 5, ruling 3 (derivation): only a move needing an approval that leads toward a take step releases the hold when declined; a declared release (a Cancel, even with a way back) and a move that only comes back to the step it left do not. The mutant lists every move needing an approval.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "          (m) => m.approval && !releaseMoves.includes(m.id) && leadsToTake(m),\n",
+      "replacement": "          (m) => m.approval && (Date.now() > 0 || (!releaseMoves.includes(m.id) && leadsToTake(m))),\n",
+      "test": {
+        "files": ["test/unit/approval-composes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 5 ruling 3: only a declined move that leads toward a take step releases; a declined Cancel with a way back, or a move that only comes back, keeps the hold",
+          "expected": "\\+   'northstar\\.app:operation\\.custom_repair_order_action_cancel_request'"
+        }
+      ]
+    },
+    {
+      "name": "approval-composes-declined-cancel-keeps",
+      "claim": "Review round 5, ruling 3 (run time): declining a Cancel request keeps the hold of a record that carries on waiting for its own approval. The mutant ignores which move was declined; the record loses its 2 held while its approval still waits.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "    if (!(binding.host.hold.declineMoves ?? []).includes(operationId)) continue;\n",
+      "replacement": "    if (!(binding.host.hold.declineMoves ?? []).includes(operationId) && Date.now() < 0) continue;\n",
+      "test": {
+        "files": ["test/postgres/approval-composes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "review round 5 ruling 3: a declined Cancel request keeps the hold; approved, it releases, and the declared way back holds again",
+          "expected": "- \\[\\n-   '2'\\n- \\]"
         }
       ]
     }

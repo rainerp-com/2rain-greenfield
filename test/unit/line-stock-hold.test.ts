@@ -242,3 +242,76 @@ test('the AI drafter and the visual builder propose the same hold from one catal
     /Choose when the hold is released/u,
   );
 });
+
+test('review round 5 ruling 1: a second lines table of one record type cannot hold too; refused by name at draft, for the AI drafter and at compile', () => {
+  const second = (extra: Row) =>
+    lineStockMember(
+      { noun: 'consumables' },
+      {
+        lines: rel('repair_order_consumables_parent'),
+        item: rel('repair_order_consumables_item'),
+        quantity: fld('repair_order_consumables_qty'),
+        ...extra,
+      },
+    );
+  const chain = [
+    hostChange(),
+    {
+      kind: 'addLineTable',
+      entity: ent('repair_order'),
+      label: 'Consumables',
+      fields: [
+        { label: 'Description', type: 'text' },
+        { label: 'Qty', type: 'decimal', scale: 2 },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: ent('repair_order_consumables'),
+      label: 'Item',
+      target: `${NS}:entity.item`,
+    },
+    lineStockMember({ noun: 'parts' }, HOLD),
+  ];
+  const sentence = LINE_STOCK_SENTENCES.secondHold(
+    'Repair order',
+    'Lines',
+    'Consumables',
+  );
+  assert.match(sentence, /Repair order already holds stock for its Lines\./u);
+  assert.equal(
+    refusal([...chain, second(HOLD)]),
+    `CUSTOMIZE_LINE_STOCK_INVALID: ${sentence}`,
+  );
+  // The form and the AI drafter share this catalog: refused before apply.
+  const [target] = lineStockTargets(applied(chain));
+  assert.equal(target?.heldLines, 'Lines');
+  const choice = {
+    kind: 'declareLineStock',
+    lineTable: rel('repair_order_consumables_parent'),
+    item: rel('repair_order_consumables_item'),
+    quantity: fld('repair_order_consumables_qty'),
+    location: { on: 'header', link: rel('repair_order_take_from') },
+  };
+  assert.throws(() => draftLineStock([target], { ...choice, ...HOLD }), {
+    message: sentence,
+  });
+  assert.equal(draftLineStock([target], choice).hold, undefined);
+  // The second table still takes stock without a hold.
+  const a = applied([...chain, second({})]);
+  const problem = (authored: Authored) =>
+    lineStockDeclarationProblem(
+      authored,
+      guardableMachineIds(authored as never),
+    )?.reason;
+  assert.equal(problem(a), undefined);
+  // The declaration check alone, with the same valid hold on both bindings.
+  const both = structuredClone(a);
+  const other = rows(both, 'operations').find(
+    (o) =>
+      o.operationId ===
+      id('operation', 'repair_order_consumables_stock_draft_take'),
+  ) as Row & { lineStock: { host: Row } };
+  other.lineStock.host.hold = structuredClone(takeOf(both).lineStock.host.hold);
+  assert.equal(problem(both), 'lineStock.secondHold');
+});

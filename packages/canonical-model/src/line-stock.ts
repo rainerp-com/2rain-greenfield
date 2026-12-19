@@ -95,11 +95,14 @@ export const LineStockBinding = z.strictObject({
          * approval releases the record's live hold. `approvedMoves`
          * (`lineStockApprovedMoves`): the moves needing an approval that hold
          * again, only for a record whose own hold a decline released and that
-         * holds nothing now.
+         * holds nothing now. `declineMoves` (`lineStockDeclineMoves`): the
+         * moves whose declined approval may release the hold at a waiting
+         * step; any other declined move keeps it.
          */
         holdingStates: z.array(id).max(64).optional(),
         waitingStates: z.array(id).max(64).optional(),
         approvedMoves: z.array(id).max(64).optional(),
+        declineMoves: z.array(id).max(64).optional(),
       })
       .optional(),
     /**
@@ -399,6 +402,45 @@ export function lineStockApprovedMoves(
   ].sort();
 }
 
+/**
+ * Rule C (review round 5, ruling 3): the moves needing an approval that lead
+ * toward a take step. Only when one of these is declined, at a waiting step,
+ * is the hold released. A declared release never is one (its approval is not
+ * what the hold waits for), nor is a move that reaches a take step only by
+ * coming back through the step it left: a declined Cancel keeps the hold.
+ */
+export function lineStockDeclineMoves(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+  releaseMoves: readonly string[],
+  takeStates: readonly string[],
+): string[] {
+  const moves = lifecycleMoves(machine, operations);
+  const leadsToTake = (start: LifecycleMove) => {
+    const seen = new Set([start.from, start.to]);
+    const queue = [start.to];
+    while (queue.length) {
+      const at = queue.shift();
+      if (at !== undefined && takeStates.includes(at)) return true;
+      for (const m of moves)
+        if (m.from === at && !seen.has(m.to)) {
+          seen.add(m.to);
+          queue.push(m.to);
+        }
+    }
+    return false;
+  };
+  return [
+    ...new Set(
+      moves
+        .filter(
+          (m) => m.approval && !releaseMoves.includes(m.id) && leadsToTake(m),
+        )
+        .map((m) => m.id),
+    ),
+  ].sort();
+}
+
 /** Every operation of a definition or catalog that carries the binding. */
 export function lineStockBindings(
   value: unknown,
@@ -566,6 +608,15 @@ export function hasLineStockLimit(value: unknown): boolean {
 }
 
 /**
+ * Review round 5, ruling 1: the run time reads a hold per record, so one
+ * record type holds stock for one lines table only (per-table holds are a
+ * later packet). The reason code and the words the compile diagnostic says.
+ */
+export const LINE_STOCK_SECOND_HOLD = 'lineStock.secondHold';
+export const LINE_STOCK_SECOND_HOLD_ALTERNATIVE =
+  'hold stock for one lines table of a record type only; leave out the hold on its other lines tables';
+
+/**
  * The declaration check (design §6, the rules compile, activation and load
  * repeat): a reason code, or null. `guardable` is the compiler's per-machine
  * X3 test (L11, L14).
@@ -599,6 +650,7 @@ export function lineStockDeclarationProblem(
   };
   const namespace = (entityId: string) => entityId.split(':')[0] ?? '';
   const seenLines = new Set<string>();
+  const holdingRecords = new Set<string>();
   for (const operation of operations) {
     if (!Object.hasOwn(operation, 'lineStock')) continue;
     const operationId = String(operation.operationId);
@@ -843,6 +895,9 @@ export function lineStockDeclarationProblem(
     // record's own lifecycle. A place move never enters the initial state
     // (a reopen releases), and no move both places and releases.
     if (b.host.hold !== undefined) {
+      if (holdingRecords.has(b.host.entity))
+        return fail(LINE_STOCK_SECOND_HOLD);
+      holdingRecords.add(b.host.entity);
       const { placeMoves, releaseMoves } = b.host.hold;
       const moveOf = (operationId: string) => {
         const o = operations.find((x) => x.operationId === operationId);
@@ -886,6 +941,10 @@ export function lineStockDeclarationProblem(
         !same(
           b.host.hold.approvedMoves,
           lineStockApprovedMoves(machine, operations, placeMoves, releaseMoves),
+        ) ||
+        !same(
+          b.host.hold.declineMoves,
+          lineStockDeclineMoves(machine, operations, releaseMoves, takeStates),
         ) ||
         // Rule B(i): no way reaches a take step holding nothing.
         lineStockUnheldTakePath(

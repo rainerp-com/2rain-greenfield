@@ -513,6 +513,7 @@ test('rule A: the binding stores exactly the declared moves; a move between two 
     // The only move needing an approval leaves Open (held there after
     // Reopen, which is not a release).
     waitingStates: [state('open')],
+    declineMoves: [move('parts_used')],
   });
   clean(a);
   // A drifted derived list, or a release list missing a move that ends the
@@ -698,6 +699,7 @@ test('review round 3 item 1 shape (Send back, Reject, Resubmit): served with the
     releaseMoves: [...ENDS, move('reject')],
     holdingStates: [state('approved')],
     waitingStates: [state('requested')],
+    declineMoves: [move('approve')],
   });
   assert.deepEqual(host.beforeApproval, { takeStates: [], holdMoves: [] });
   clean(served);
@@ -917,6 +919,12 @@ test('rule C facts: a decline releases only at a step before the approval from w
     state('open'),
     state('requested'),
   ]);
+  // All three lead to a take step; the waiting step alone excludes Finish.
+  assert.deepEqual(holdOf(a).declineMoves, [
+    move('finish'),
+    move('parts_used'),
+    move('start'),
+  ]);
   clean(a);
   const copy = structuredClone(a);
   holdOf(copy).waitingStates = [
@@ -952,6 +960,63 @@ test('rule C facts: a decline releases only at a step before the approval from w
   clean(shortcut);
 });
 
+test('review round 5 ruling 3: only a declined move that leads toward a take step releases; a declined Cancel with a way back, or a move that only comes back, keeps the hold', () => {
+  const approve = (action: string) => ({
+    kind: 'requireApproval',
+    entity: ent('repair_order'),
+    action,
+  });
+  const a = applied([
+    hostChange(),
+    extend(
+      [{ label: 'Requested' }, { label: 'Stopped' }, { label: 'Parked' }],
+      [
+        { label: 'Submit', from: 'Open', to: 'Requested' },
+        { label: 'Start', from: 'Requested', to: 'Parts used' },
+        { label: 'Cancel request', from: 'Requested', to: 'Stopped' },
+        { label: 'Restore', from: 'Stopped', to: 'Parts used' },
+        { label: 'Park', from: 'Requested', to: 'Parked' },
+        { label: 'Unpark', from: 'Parked', to: 'Requested' },
+      ],
+    ),
+    APPROVE,
+    approve('Start'),
+    approve('Cancel request'),
+    approve('Park'),
+    lineStockMember(
+      { noun: 'parts' },
+      {
+        take: { when: 'button', inStates: [PARTS_USED] },
+        hold: {
+          on: [
+            move('submit'),
+            move('parts_used'),
+            move('start'),
+            move('restore'),
+          ],
+          releaseOn: [...ENDS, move('cancel_request')],
+        },
+        beforeApproval: { hold: [move('submit')] },
+      },
+    ),
+  ]);
+  // Cancel request reaches Parts used again through Restore, but it is a
+  // declared release; Park only leads back to the step it left.
+  assert.deepEqual(holdOf(a).declineMoves, [move('parts_used'), move('start')]);
+  // A binding that also releases on a declined Cancel fails the compile check.
+  const copy = structuredClone(a);
+  holdOf(copy).declineMoves = [
+    move('cancel_request'),
+    move('parts_used'),
+    move('start'),
+  ];
+  assert.equal(
+    lineStockDeclarationProblem(copy, guardableMachineIds(copy as never))
+      ?.reason,
+    'lineStock.hold',
+  );
+});
+
 test('review round 4 item 1 shape: a fresh record never holds at the approved move the owner did not declare; the card names only Schedule', () => {
   const shape = extend(
     [{ label: 'Requested' }, { label: 'Approved' }, { label: 'Scheduled' }],
@@ -984,6 +1049,7 @@ test('review round 4 item 1 shape: a fresh record never holds at the approved mo
     holdingStates: [state('scheduled')],
     waitingStates: [state('requested')],
     approvedMoves: [move('approve')],
+    declineMoves: [move('approve')],
   });
   assert.deepEqual(takeOf(a).lineStock.host.beforeApproval, {
     takeStates: [],

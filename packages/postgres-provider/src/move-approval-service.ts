@@ -1082,6 +1082,7 @@ export class PostgresMoveApprovalService {
           entity.entityId,
           record.company,
           input.recordId,
+          input.operationId,
         );
       return decided;
     };

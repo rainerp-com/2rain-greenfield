@@ -4,7 +4,11 @@ import {
   lineStockApprovalGate,
   lineStockEndingMoves,
 } from '../../canonical-model/src/line-stock.js';
-import { declareLineStock } from './apply/line-stock.js';
+import {
+  LINE_STOCK_SENTENCES,
+  declareLineStock,
+  heldLinesLabel,
+} from './apply/line-stock.js';
 import { isLineEntity } from './apply/editor.js';
 import { isTenantId, namespaceOf } from './apply/shared.js';
 import { relationLabels } from './relation-labels.js';
@@ -50,6 +54,11 @@ export interface LineStockTarget {
   /** The lines table's parent relation. */
   readonly lines: string;
   readonly linesLabel: string;
+  /**
+   * Another lines table of this record type that already holds stock: these
+   * lines can take stock but not hold it (review round 5, ruling 1).
+   */
+  readonly heldLines?: string;
   readonly items: readonly LineStockChoice[];
   readonly quantities: readonly LineStockChoice[];
   readonly units: readonly LineStockChoice[];
@@ -222,11 +231,17 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
       label: String(st.label ?? st.stateId),
       approved: gate.after.includes(String(st.stateId)),
     }));
+    const heldLines = heldLinesLabel(
+      source as Row,
+      recordType,
+      String(parent.relationId),
+    );
     const target: LineStockTarget = {
       recordType,
       label: label(recordType),
       lines: String(parent.relationId),
       linesLabel: label(lineEntityId),
+      ...(heldLines !== undefined && { heldLines }),
       items,
       quantities,
       units,
@@ -347,6 +362,14 @@ export function draftLineStock(
       `Choose where stock comes from: ${target.locations.map((l) => `${l.label} (on the ${l.on === 'line' ? 'lines' : 'record'})`).join(', ')}.`,
     );
   if (choice.hold !== undefined) {
+    if (target.heldLines !== undefined)
+      throw new Error(
+        LINE_STOCK_SENTENCES.secondHold(
+          target.label,
+          target.heldLines,
+          target.linesLabel,
+        ),
+      );
     const holding = target.moves.filter((m) => !m.toStart && !m.ends);
     if (!choice.hold.on.every((m) => holding.some((c) => c.id === m)))
       throw new Error(
@@ -456,5 +479,5 @@ export function lineStockHoldSentence(
   const take = takeIn.length
     ? ''
     : ' Take works at every step, so it can also take stock before anything is held.';
-  return `Stock for the open lines is held at ${hold.on.map(label).join(', ')}, and nobody else can use it. ${release.length ? `It is released at ${release.join(', ')}` : 'No move releases it'}, and a confirmed slip takes what it holds; until then the stock stays held. No other move holds or releases it; a move that holds tops up only what is missing, and is refused in plain words when the stock is short. What is put back while the record still holds is held for it again while it still needs it.${take}${target.approval ? ' A declined approval releases this record’s hold while it waits for that approval; the next approved move holds again only for that record, and only if nothing else has held or released since.' : ''}`;
+  return `Stock for the open lines is held at ${hold.on.map(label).join(', ')}, and nobody else can use it. ${release.length ? `It is released at ${release.join(', ')}` : 'No move releases it'}, and a confirmed slip takes what it holds; until then the stock stays held. No other move holds or releases it; a move that holds tops up only what is missing, and is refused in plain words when the stock is short. What is put back while the record still holds is held for it again while it still needs it.${take}${target.approval ? ' A declined approval of a move on toward a step where Take works releases this record’s hold while it waits for that approval; declining a move that releases the hold, such as a Cancel, keeps it; the next approved move holds again only for that record, and only if nothing else has held or released since.' : ''}`;
 }
