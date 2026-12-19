@@ -282,7 +282,8 @@ async function tourOn(
   // them. Copy those two grants from the demo manager, who holds every
   // binding, onto the person's roles; the measured page is unchanged.
   // BANK-RECONCILIATION-1 (batch 245) withholds the three bank permissions
-  // the same way, so they are copied too.
+  // the same way, so they are copied too, with the ledger engine grants
+  // those operations carry.
   const { tenantId, environmentId, principalId } = fixture.app.runtime.identity;
   const granted = await fixture.pool.query(
     `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
@@ -291,7 +292,7 @@ async function tourOn(
        JOIN platform.current_policy_permission_grants g
          ON g.tenant_id = m.tenant_id AND g.environment_id = m.environment_id AND g.revoked_at IS NULL
       WHERE m.tenant_id = $1 AND m.environment_id = $2 AND m.principal_id = $3 AND m.revoked_at IS NULL
-        AND g.permission_id ~ ':permission[.]bookkeeping_(intercompany_(post|reverse)|bank_(deposit|reconcile|unreconcile))$'
+        AND g.permission_id ~ ':permission[.](bookkeeping_(intercompany_(post|reverse)|bank_(deposit|reconcile|unreconcile))|intercompany_post|bank_(deposit|reconcile|unreconcile))$'
      ON CONFLICT DO NOTHING`,
     [tenantId, environmentId, principalId],
   );
