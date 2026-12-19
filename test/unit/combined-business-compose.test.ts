@@ -12,6 +12,7 @@ import test from 'node:test';
 
 import {
   applyCustomizationPatches,
+  createChainApplier,
   parseCustomizationPatch,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
@@ -92,6 +93,31 @@ test('G02: the combined business publishes as fifteen reviewed changes of at mos
       (a, c) => a + (c.kind === 'changeSet' ? c.patches.length : 1),
       0,
     ),
+  );
+});
+
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu;
+/** JSON with each distinct UUID numbered by its first appearance. */
+function numberedUuids(value: unknown): string {
+  const seen = new Map<string, number>();
+  return JSON.stringify(value).replaceAll(UUID, (id) => {
+    if (!seen.has(id)) seen.set(id, seen.size);
+    return `uuid#${String(seen.get(id))}`;
+  });
+}
+
+test('the PostgreSQL shards compose the same changes through the chain applier', () => {
+  // fix-245: the shards (combinedBatches) continue each step's check from
+  // the previous one; this file replays every step from the base. The
+  // drafters mint random identifiers, so UUIDs are numbered before comparing.
+  const applier = createChainApplier();
+  const continued = composeBusinesses(applier);
+  assert.ok(applier.work.fullReplays < continued.kept.length);
+  assert.deepEqual(continued.kept, composed.kept);
+  assert.deepEqual(continued.refused, composed.refused);
+  assert.equal(
+    numberedUuids(publishBatches(continued.chain)),
+    numberedUuids(batches),
   );
 });
 
