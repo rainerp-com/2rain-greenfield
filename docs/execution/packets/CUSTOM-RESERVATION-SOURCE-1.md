@@ -43,7 +43,7 @@ Branch `packet/CUSTOM-RESERVATION-SOURCE-1` from `claude/batch-240` `3071170a5`;
 Earlier: `hold-never-over-free`, `hold-released-on-cancel`, `hold-release-own-record-once`, `hold-company-stock-only`, `hold-kept-until-posted`, `hold-identity-locks`, `hold-release-once`, `hold-release-company`. New: `hold-relief-record-lock`, `hold-relief-credit`, `hold-relief-applied`, `hold-put-back-held-again`, `hold-reopen-holds-again`.
 
 ## Gates
-One combined lane, one tip; counts and the record-claim are in `docs/execution/packets/APPROVAL-COMPOSES-1.md`. PostgreSQL `line-stock-hold` 8/8, `line-stock-hold-window` 11/11 (10 cases), `line-stock` 14/14; this manifest's 13 entries all red as declared and restored (official runner). The earlier claim block (it named `relieveLineStockHolds`, now gone) is replaced by that record's claim over `a1dd13e4c..` the code head.
+One combined lane, one tip; counts and the record-claim are in `docs/execution/packets/APPROVAL-COMPOSES-1.md`. Round 4, at its code head `98926a294`: PostgreSQL `line-stock-hold` 8/8, `line-stock-hold-window` 11/11 (10 cases); this manifest's 14 entries all red as declared and restored (official runner). The earlier claim block (it named `relieveLineStockHolds`, now gone) is replaced by that record's claim.
 
 ## Test it yourself
 ```
