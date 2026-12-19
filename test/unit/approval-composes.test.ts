@@ -1017,6 +1017,38 @@ test('review round 5 ruling 3: only a declined move that leads toward a take ste
   );
 });
 
+test('review round 5 ruling 2 (withdrawn): an undeclared Cancel whose step has a Reopen keeps the hold, and the card says so', () => {
+  const chain = [
+    hostChange(),
+    extend(
+      [],
+      [
+        { label: 'Call off', from: 'Parts used', to: 'Cancelled' },
+        { label: 'Reinstate', from: 'Cancelled', to: 'Open' },
+      ],
+    ),
+  ];
+  const hold = { on: [move('parts_used')], releaseOn: [move('invoice')] };
+  const a = applied([
+    ...chain,
+    lineStockMember(
+      { noun: 'parts' },
+      { take: { when: 'button', inStates: [PARTS_USED] }, hold },
+    ),
+  ]);
+  // Cancelled has a way out, so neither move into it ends the record; the
+  // owner declared neither, so neither is stored as a release.
+  const releases = holdOf(a).releaseMoves as string[];
+  assert.ok(!releases.includes(move('call_off')));
+  assert.ok(!releases.includes(move('cancel')));
+  clean(a);
+  const [target] = lineStockTargets(applied(chain));
+  assert.match(
+    lineStockHoldSentence(target!, hold, [PARTS_USED]),
+    /It is released at Invoice, and .*No other move holds or releases it; the record keeps its stock through any move not named here, even one that cancels it;/u,
+  );
+});
+
 test('review round 4 item 1 shape: a fresh record never holds at the approved move the owner did not declare; the card names only Schedule', () => {
   const shape = extend(
     [{ label: 'Requested' }, { label: 'Approved' }, { label: 'Scheduled' }],

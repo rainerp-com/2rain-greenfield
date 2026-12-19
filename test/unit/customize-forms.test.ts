@@ -64,9 +64,12 @@ import {
   type BillingDraftsOptions,
 } from '../helpers/billing-drafts-fixture.js';
 import {
+  NS,
   applyChain,
+  fld,
   hostChange,
   lineStockMember,
+  rel,
   type HostOptions,
 } from '../helpers/line-stock-fixture.js';
 import {
@@ -319,6 +322,57 @@ test('line stock: the screen form drafts the fixture bytes (parts -> off stock)'
     const applied = applyChain([host, drafted[0]]);
     assert.equal(applied.status, 'applied', JSON.stringify(applied));
   }
+});
+
+test('line stock: the form says why a second lines table of one record type cannot hold, offers no hold boxes, and refuses a forced one', async () => {
+  const move = (label: string) =>
+    `${NS}:operation.custom_repair_order_action_${label}`;
+  const applied = applyChain([
+    hostChange(),
+    {
+      kind: 'addLineTable',
+      entity: ent('repair_order'),
+      label: 'Consumables',
+      fields: [
+        { label: 'Description', type: 'text' },
+        { label: 'Qty', type: 'decimal', scale: 2 },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: ent('repair_order_consumables'),
+      label: 'Item',
+      target: `${NS}:entity.item`,
+    },
+    lineStockMember(
+      { noun: 'parts' },
+      {
+        hold: {
+          on: [move('parts_used')],
+          releaseOn: [move('cancel'), move('invoice')],
+        },
+      },
+    ),
+  ]);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  const drafted: unknown[] = [];
+  const page = screen(customizationTargets(applied.authored as never), drafted);
+  const html = (await page.overview()).html;
+  const sentence =
+    'Repair order already holds stock for its Lines. For now a record type holds stock for one lines table only, so Consumables cannot hold stock too; leave the hold out for Consumables.';
+  assert.ok(html.includes('Repair order Consumables take stock</legend>'));
+  assert.ok(html.includes(sentence));
+  assert.doesNotMatch(html, /name="hold_(?:on|release):/u);
+  const response = await page.submit({
+    kind: 'declareLineStock',
+    lines: rel('repair_order_consumables_parent'),
+    item: rel('repair_order_consumables_item'),
+    quantity: fld('repair_order_consumables_qty'),
+    location: `header ${rel('repair_order_take_from')}`,
+    [`hold_on:${move('parts_used')}`]: '1',
+  });
+  assert.ok(response.html.includes(sentence), response.html);
+  assert.deepEqual(drafted, []);
 });
 
 test('line stock: the AI drafter, offered the catalog, proposes the same bytes', async () => {

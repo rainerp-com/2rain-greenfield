@@ -25,14 +25,18 @@ import {
 } from '../../packages/canonical-model/src/line-stock.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import { guardableMachineIds } from '../../packages/compiler/src/workflows.js';
+import { compileCustomizationCandidate } from '../../packages/customization/src/index.js';
 import {
   NS,
+  acknowledgement,
   applyChain,
   ent,
   fld,
   hostChange,
   lineStockMember,
+  parse,
   rel,
+  tip,
   type Authored,
 } from '../helpers/line-stock-fixture.js';
 
@@ -314,4 +318,30 @@ test('review round 5 ruling 1: a second lines table of one record type cannot ho
   ) as Row & { lineStock: { host: Row } };
   other.lineStock.host.hold = structuredClone(takeOf(both).lineStock.host.hold);
   assert.equal(problem(both), 'lineStock.secondHold');
+  // The compiler refuses the same release, naming the rule in plain words.
+  const result = compileCustomizationCandidate({
+    acknowledgement: acknowledgement(),
+    base: both,
+    chain: [
+      parse({
+        kind: 'addRecordType',
+        label: 'Note',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      }),
+    ],
+    parent: tip(),
+    sandbox: {
+      kind: 'processIsolatedCompile',
+      heapLimitBytes: 2 * 1024 * 1024 * 1024,
+      wallClockLimitMilliseconds: 120_000,
+    },
+  });
+  assert.equal(result.status, 'rejected');
+  const refused = (
+    result as unknown as { diagnostics: readonly Row[] }
+  ).diagnostics.find((d) => d.rule === 'lineStock.secondHold');
+  assert.equal(
+    refused?.acceptedAlternative,
+    'hold stock for one lines table of a record type only; leave out the hold on its other lines tables',
+  );
 });
