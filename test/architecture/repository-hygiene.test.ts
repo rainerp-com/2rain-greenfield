@@ -39,6 +39,7 @@ const suiteDefinitions = [
       'test/unit/compile-perf-combined.test.ts',
       'test/unit/resource-allocation.test.ts',
       'test/unit/language-coverage-recursion.test.ts',
+      'test/unit/customization-upgrade.test.ts',
     ],
     expectedFiles: [
       'test/unit/acct-doc-baseline.test.ts',
@@ -98,7 +99,6 @@ const suiteDefinitions = [
       'test/unit/customization-sandbox-step-cache.test.ts',
       'test/unit/customization-timeline-view.test.ts',
       'test/unit/customization-two-stage-draft.test.ts',
-      'test/unit/customization-upgrade.test.ts',
       'test/unit/customization.test.ts',
       'test/unit/customize-forms.test.ts',
       'test/unit/customize-link-later.test.ts',
@@ -255,10 +255,11 @@ const suiteDefinitions = [
   },
   {
     discoveryPattern:
-      'test/unit/{{fab-project,rental-customize,dist,handyman,logistics}-discovery,combined-business-compose,compile-perf-combined,resource-allocation,language-coverage-recursion}.test.ts',
+      'test/unit/{{fab-project,rental-customize,dist,handyman,logistics}-discovery,combined-business-compose,compile-perf-combined,resource-allocation,language-coverage-recursion,customization-upgrade}.test.ts',
     expectedFiles: [
       'test/unit/combined-business-compose.test.ts',
       'test/unit/compile-perf-combined.test.ts',
+      'test/unit/customization-upgrade.test.ts',
       'test/unit/dist-discovery.test.ts',
       'test/unit/fab-project-discovery.test.ts',
       'test/unit/handyman-discovery.test.ts',

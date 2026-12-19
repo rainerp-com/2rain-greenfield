@@ -74,7 +74,6 @@ export const reachabilityProducers = [
     'test/unit/dispatch-exact-set.test.ts',
     'test/unit/dispatch-timeline.test.ts',
     'test/unit/customization-display-limits.test.ts',
-    'test/unit/customization-upgrade.test.ts',
     'test/unit/customization.test.ts',
     'test/unit/customize-link-later.test.ts',
     'test/unit/customize-screen.test.ts',
@@ -253,6 +252,7 @@ export const reachabilityProducers = [
       'test/unit/compile-perf-combined.test.ts',
       'test/unit/resource-allocation.test.ts',
       'test/unit/language-coverage-recursion.test.ts',
+      'test/unit/customization-upgrade.test.ts',
     ],
   ),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
