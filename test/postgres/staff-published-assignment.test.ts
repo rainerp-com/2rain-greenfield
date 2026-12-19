@@ -1556,11 +1556,8 @@ test('a signed-in owner composes a two-permission role, another person approves 
         );
 
         // The owner cannot approve their own role, even with approver
-        // eligibility (the disclosed operator setup the assignment needs).
-        await pool.query(
-          'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
-          [tenantId, owner, randomUUID(), randomUUID()],
-        );
+        // eligibility (OWNER-SEAT-1: the install step already licensed the
+        // owner, so no operator setup is needed here; batch 245).
         await assert.rejects(
           f.identity.review(
             { kind: 'customize', company: null, targets: [preparation] },

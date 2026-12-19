@@ -154,10 +154,19 @@ test('an independently approved owner design goes live through the activation wo
         principal: author,
         company: null,
       });
-      await pool.query(
-        'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
-        [tenantId, author, randomUUID(), randomUUID()],
+      // The author holds approver eligibility. OWNER-SEAT-1: the install step
+      // already licenses the seated owner, so the disclosed operator setup is
+      // applied only when it is not already in force (batch 245).
+      const eligible = await pool.query<{ eligible: boolean }>(
+        `SELECT eligible FROM platform.release_approver_eligibility_events
+          WHERE tenant_id=$1 AND principal_id=$2 ORDER BY policy_version DESC LIMIT 1`,
+        [tenantId, author],
       );
+      if (eligible.rows[0]?.eligible !== true)
+        await pool.query(
+          'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
+          [tenantId, author, randomUUID(), randomUUID()],
+        );
       await assert.rejects(
         f.identity.review(
           { kind: 'customize', company: null, targets: [terms.preparation] },

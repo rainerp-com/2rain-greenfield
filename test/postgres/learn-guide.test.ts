@@ -165,12 +165,14 @@ test(
         // default demo person no longer holds Admin's access and is refused
         // its guide. An owner granting those two is what lets it in; the
         // tour checks below run after that grant.
+        // BANK-RECONCILIATION-1 (batch 245) withholds the bank deposit,
+        // reconcile and un-reconcile permissions from the full role too.
         const withheld = admin.grants.filter(([permission]) =>
-          /:permission\.bookkeeping_intercompany_(?:post|reverse)$/u.test(
+          /:permission\.bookkeeping_(?:intercompany_(?:post|reverse)|bank_(?:deposit|reconcile|unreconcile))$/u.test(
             permission,
           ),
         );
-        assert.equal(withheld.length, 2);
+        assert.equal(withheld.length, 5);
         const beforeGrant = await get('/?guide=admin');
         assert.equal(beforeGrant.status, 403, beforeGrant.html);
         const defaultRoles = await pool.query<{ role_id: string }>(
