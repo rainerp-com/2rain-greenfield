@@ -4275,6 +4275,43 @@ export function bindLineTotals(
         grew = true;
       }
   }
+  // CALCULATIONS-JOINT-1 (orchestrator ruling): nor does a stored value read
+  // a total of the record's lines (itself, or through a value of the record
+  // computed from one) together with a linked record's value. A line write
+  // recalculates it with the linked record as it is now, beside the copies
+  // the record's last save stored. The record's own operands only
+  // (`termOperandKeys`): another record's total read through a link is a
+  // linked value, not a total of these lines.
+  const ownFromTotals = new Set(totalReads.keys());
+  for (let grew = ownFromTotals.size > 0; grew;) {
+    grew = false;
+    for (const declaration of declarations.derived)
+      if (
+        !ownFromTotals.has(declaration.fieldId) &&
+        [...termOperandKeys(declaration.expression)].some((operand) =>
+          ownFromTotals.has(operand),
+        )
+      ) {
+        ownFromTotals.add(declaration.fieldId);
+        grew = true;
+      }
+  }
+  for (const declaration of declarations.derived)
+    if (
+      ownFromTotals.has(declaration.fieldId) &&
+      termHeaderReads(declaration.expression).some((read) =>
+        v6.relations.some(
+          (relation) =>
+            relation.relationId === read.relationId &&
+            relation.ownership === 'reference',
+        ),
+      )
+    )
+      return refuse(
+        '$.derivedDecimals',
+        declaration.fieldId,
+        `${String(fields.get(declaration.fieldId)?.label ?? declaration.fieldId)} cannot be calculated from a total of this record's lines and a linked record's value together: adding or changing a line updates the total, but the linked value is only read again when the record is saved. Read the linked value into its own field first, then use that field.`,
+      );
   for (const [headerId, byLine] of headerReads)
     for (const fieldIds of byLine.values())
       for (const fieldId of fieldIds)

@@ -427,6 +427,13 @@ interface MutationInput {
     value: string;
   }> | null;
   /**
+   * CALCULATIONS-JOINT-1 (M6): this write is a refresh of the record's stored
+   * totals after a line write (`DeriveOptions.totalsOnly`). Carried on the
+   * prepared input so every derive inside the preparation keeps that intent.
+   * Set only by `refreshStoredTotals`; never parsed from a caller.
+   */
+  totalsOnly?: true;
+  /**
    * LINK-SET-LATER S1: the one link a set operation changes, its new target
    * (null clears it), and whether the actor may read that target in the
    * record's stored company (decided at the locked policy epoch, never
@@ -4707,6 +4714,7 @@ async function deriveStoredDecimals(
           : (prior.values[field.fieldId] ?? null);
       continue;
     }
+    if (totalsOnly) refuseLinkReadOnRefresh(storage, entity, field);
     let outcome: ReturnType<typeof evaluateDerivedField>;
     try {
       outcome = evaluateDerivedField(field, values);
@@ -4760,6 +4768,36 @@ async function deriveStoredDecimals(
     overflow,
     zoneMismatch,
   };
+}
+
+/**
+ * CALCULATIONS-JOINT-1 (M4c): a totals refresh keeps the record's linked
+ * values as its last save stored them, so it never recalculates a value that
+ * reads one: the value would be stored from the linked record as it is now,
+ * beside the record's older copies. A formula over a total and a link is
+ * refused when it is bound; what is left is a calculation that sets, from the
+ * new total, a field such a formula reads (refused when it is approved, and
+ * here by name).
+ */
+function refuseLinkReadOnRefresh(
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  field: CompiledDerivedField,
+): void {
+  const reads = termHeaderReads(field.expression).some((read) =>
+    storage.relations.some(
+      (relation) =>
+        relation.relationId === read.relationId &&
+        relation.sourceEntityId === entity.entityId &&
+        relation.ownership === 'reference',
+    ),
+  );
+  if (reads)
+    throw failure(
+      'MODULE_LOGIC_BLOCK_REFUSED',
+      "A change of this record's lines would recalculate a value that reads a linked record, which is only read again when the record itself is saved.",
+      field.fieldId,
+    );
 }
 
 /** UNIVERSAL-CALCULATIONS-2 ruling 3: the totals a contract's formulas read. */
@@ -5028,11 +5066,25 @@ async function refreshStoredTotals(
     },
     storage,
     header,
-    derived.input,
+    { ...derived.input, totalsOnly: true },
     verifying,
     new Set(),
     writeInvariants,
   );
+  // CALCULATIONS-JOINT-1 (M5): the record's approved calculations ran on the
+  // new total. One that changes a value the lines read would leave every line
+  // stale (this refresh re-derives no line), so the write is refused whole.
+  if (
+    progressEditTouchesHeaderRead(
+      update.inputContract?.headerDependents,
+      prepared.input.patch,
+    )
+  )
+    throw failure(
+      'MODULE_LOGIC_BLOCK_REFUSED',
+      "A change of this record's lines would make a calculation change a value the lines read.",
+      header.entityId,
+    );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
   await updateRecord(
     client,
@@ -5345,6 +5397,7 @@ async function rederiveAfterLogicBlocks(
   definition:
     | RegisteredRecordOperationDefinition
     | RegisteredTransitionOperationDefinition,
+  view: SemanticOperationExecutionRequest['view'],
   operations: readonly LogicBlockCatalogOperation[],
   input: MutationInput,
   prior: RawRecord | null,
@@ -5392,6 +5445,31 @@ async function rederiveAfterLogicBlocks(
         headerReads,
       ),
     );
+  // CALCULATIONS-JOINT-1 (M4b): the totals these formulas read, as any derive
+  // reads them; without them a total beside a block's value reads as absent.
+  const totals = storedTotalsOf(derived);
+  if (totals.length)
+    Object.assign(
+      image,
+      await readStoredTotals(
+        client,
+        storage,
+        entity,
+        totals,
+        prior,
+        input.editCompany ?? writerCompany(entity, input),
+      ),
+    );
+  // CALCULATIONS-JOINT-1 (M4a): a posted or issued document's stored amounts
+  // are never recalculated, from a block's value either.
+  const posted = await documentIsPosted(
+    client,
+    storage,
+    entity,
+    input,
+    prior,
+    postedRulesFor(view, entity.entityId),
+  );
   const patch: Record<string, ImmutableJsonValue> = { ...input.patch };
   const changed = new Set(setFieldIds);
   const classifications = new Map<string, 'PUBLIC' | 'INTERNAL'>();
@@ -5399,6 +5477,7 @@ async function rederiveAfterLogicBlocks(
   let zoneMismatch: string | null = null;
   for (const field of derived) {
     if (!derivedOperandsChanged(field, changed)) continue;
+    if (input.totalsOnly) refuseLinkReadOnRefresh(storage, entity, field);
     let outcome: ReturnType<typeof evaluateDerivedField>;
     try {
       outcome = evaluateDerivedField(field, image);
@@ -5423,6 +5502,12 @@ async function rederiveAfterLogicBlocks(
       delete patch[field.fieldId];
       continue;
     }
+    if (posted)
+      throw failure(
+        'MODULE_POSTED_AMOUNT_FROZEN',
+        "a calculation cannot recalculate a posted or issued document's amounts",
+        field.fieldId,
+      );
     patch[field.fieldId] = value;
     if (!own?.length) classifications.set(field.fieldId, field.classification);
   }
@@ -6197,6 +6282,12 @@ async function prepareMutationOnClient(
       request.view,
       { ...input, patch },
       lockedPrior,
+      new Set(),
+      // CALCULATIONS-JOINT-1 (M6): this is the second derive of a header's
+      // re-derive of its line and of a totals refresh. A value the first one
+      // computed stays the working value (never the stored one it replaces),
+      // and a totals refresh stays one.
+      { keepPatched: true, totalsOnly: input.totalsOnly === true },
     );
     input = derived.input;
     quantityOverflow = derived.overflow;
@@ -6293,7 +6384,7 @@ async function prepareMutationOnClient(
         { ...input, patch: { ...patch, ...blockValues } },
         lockedPrior,
         new Set(),
-        { keepPatched: true },
+        { keepPatched: true, totalsOnly: input.totalsOnly === true },
       );
       input = derived.input;
       quantityOverflow = derived.overflow;
@@ -6310,6 +6401,7 @@ async function prepareMutationOnClient(
         request.definition as
           | RegisteredRecordOperationDefinition
           | RegisteredTransitionOperationDefinition,
+        request.view,
         logic.operations,
         input,
         lockedPrior,

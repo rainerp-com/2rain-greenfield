@@ -112,7 +112,7 @@ test('ruling: the two-field form is admitted: the linked value in its own field,
 test('ruling: the AI drafter is told the rule', () => {
   assert.match(
     customization.DERIVED_VALUE_DRAFTER_GUIDANCE,
-    /never from both a total of its lines and a linked record's value/u,
+    /never computed from both a total of its lines and a linked record's value/u,
   );
 });
 

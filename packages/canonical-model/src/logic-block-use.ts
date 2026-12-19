@@ -1,4 +1,8 @@
-import { derivedOperandIds, type DerivedTerm } from './line-totals.js';
+import {
+  derivedOperandIds,
+  termHeaderReads,
+  type DerivedTerm,
+} from './line-totals.js';
 import type { LogicBlockDefinition, LogicBlockUse } from './logic-block.js';
 import { quantityOutputs } from './quantity-entry.js';
 import type { QuantityEntry } from './quantity-entry-schema.js';
@@ -130,6 +134,12 @@ export interface LogicBlockCatalogOperation {
       readonly fieldId: string;
       readonly expression?: DerivedTerm;
       readonly absentAs?: Readonly<Record<string, string>>;
+      /** The totals of the record's own lines the formula reads. */
+      readonly totals?: readonly { readonly fieldId: string }[];
+    }[];
+    /** The fields of this record its lines' formulas read. */
+    readonly headerDependents?: readonly {
+      readonly fieldIds: readonly string[];
     }[];
     readonly resolvedValues?: readonly {
       readonly fieldId: string;
@@ -341,6 +351,87 @@ export function logicBlockCycleProblems(
             `“${block.label}” reads ${name(input.fieldId)}, which the platform calculates from ${name(origin.from)}, a field “${origin.by}” sets: a calculation cannot read a value calculated from a calculation’s own result.`,
           );
       }
+  }
+  return problems;
+}
+
+/**
+ * CALCULATIONS-JOINT-1 (M5, M4c): a line write refreshes its header's stored
+ * totals, and the header's calculations run on that refresh. One that reads a
+ * value computed from a total may then not change a value the lines read (no
+ * line is re-derived by a line write), nor a value a formula reads together
+ * with a linked record (the linked value is only read again when the header is
+ * saved). Refused at drafting and approval, by label; the write hook refuses
+ * the one line write that would do it.
+ */
+export function logicBlockTotalProblems(
+  operations: readonly LogicBlockCatalogOperation[],
+  bound: readonly {
+    readonly block: Pick<LogicBlockDefinition, 'label'>;
+    readonly use: LogicBlockUse;
+  }[],
+  fieldOf: (fieldId: string) => LogicBlockUseField | undefined,
+): string[] {
+  const problems: string[] = [];
+  const name = (id: string) => {
+    const field = fieldOf(id);
+    return field ? fieldName(field) : id;
+  };
+  for (const entityId of new Set(bound.map(({ use }) => use.entityId))) {
+    const own = operations.filter(
+      (op) =>
+        op.lifecycle !== 'retired' && op.effect.entity?.targetId === entityId,
+    );
+    const formulas = own.flatMap((op) => op.inputContract?.derivedFields ?? []);
+    const edges = platformDerivationEdges(operations, entityId);
+    const here = bound.filter(({ use }) => use.entityId === entityId);
+    const spread = (from: Iterable<string>) => {
+      const out = new Set(from);
+      for (const id of out) for (const to of edges.get(id) ?? []) out.add(to);
+      return out;
+    };
+    // Every field a line write can change: computed from a total, or set by
+    // a calculation that reads such a field.
+    let moved = spread(
+      formulas.filter((f) => f.totals?.length).map((f) => f.fieldId),
+    );
+    if (!moved.size) continue;
+    for (let size = -1; size !== moved.size;) {
+      size = moved.size;
+      for (const { use } of here)
+        if (use.inputs.some(({ fieldId }) => moved.has(fieldId)))
+          moved = spread([...moved, ...use.sets.map((set) => set.fieldId)]);
+    }
+    const readByLines = new Set(
+      own.flatMap((op) =>
+        (op.inputContract?.headerDependents ?? []).flatMap((d) => d.fieldIds),
+      ),
+    );
+    for (const { block, use } of here) {
+      const input = use.inputs.find(({ fieldId }) => moved.has(fieldId));
+      if (!input) continue;
+      for (const set of use.sets) {
+        const reached = spread([set.fieldId]);
+        const opening = `“${block.label}” reads ${name(input.fieldId)}, which is computed from the record’s lines, and sets ${name(set.fieldId)}, `;
+        const line = [...reached].find((id) => readByLines.has(id));
+        if (line) {
+          problems.push(
+            `${opening}${line === set.fieldId ? 'which' : `from which ${name(line)} is calculated, which`} the lines read: changing a line would leave the other lines out of date.`,
+          );
+          continue;
+        }
+        const linked = formulas.find(
+          (f) =>
+            reached.has(f.fieldId) &&
+            !!f.expression &&
+            termHeaderReads(f.expression).length > 0,
+        );
+        if (linked)
+          problems.push(
+            `${opening}from which ${name(linked.fieldId)} is calculated with a linked record’s value: changing a line would read the linked record again without saving this one. Read the linked value into its own field first.`,
+          );
+      }
+    }
   }
   return problems;
 }
