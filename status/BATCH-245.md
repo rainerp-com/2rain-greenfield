@@ -24,3 +24,5 @@
   - Expected-red controls run (123 controls: every entry of OWNER-SEAT-1, STOCK-ACCOUNT-SETUP-1, ROLE-PUBLISH-SIGNED-1, RESOURCE-ALLOCATION-1, DEFERRED-REVENUE-1, BANK-RECONCILIATION-1, INVENTORY-FOR-CUSTOM-APPS-2, plus retargeted/hazard controls x42-s2-field-approval, x42-s2-unverified-release, delegated-ledger-grant-identity, builder-stock-bill-side, supplier-confirm-other-author, intercompany-2-wider-grant, booking-class-outage-overlap, unit-exclusion) on f59756ae: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50413844530
   - Not run as controls: UC1/UC2/BILLABLE/RATED/BUILTIN-LINKS-2/COVERAGE-RECURSION/OWNER-ACTIVATION-3 lane manifests (verified on their branches; the merges did not move their targets per the static check).
   - Local PostgreSQL: application-grants and bank-receipt-ai-provider now pass; others in progress.
+- 03:30 UTC: preflight #3 on f59756ae GREEN: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50413817290
+  - FULL CI #1 dispatched on claude/batch-245 expected_head=f59756ae: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50414908233
