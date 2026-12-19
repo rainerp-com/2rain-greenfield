@@ -6,7 +6,7 @@
  * measured on the tree BEFORE the split; the split commit passes it unchanged.
  *
  * The pins hold only for the first-party release they were measured on. When
- * apps/web/release/app.authored.json or app.compiled.json changes, the digests
+ * apps/web/release/app.authored.json or app.compiled/ changes, the digests
  * legitimately move: the test then only checks that every fixture still
  * applies and compiles, and names the stale pins in a diagnostic. Re-measure
  * with UPDATE_APPLY_DIGESTS=1 to print fresh pins.
@@ -156,7 +156,10 @@ const FIXTURES: Record<string, Fixture> = {
 test('APPLY-SPLIT: every Customize fixture applies and compiles to its pre-split bytes', (t) => {
   const release = {
     authored: sha(readFileSync(resolve('apps/web/release/app.authored.json'))),
-    compiled: sha(readFileSync(resolve('apps/web/release/app.compiled.json'))),
+    compiled: sha(
+      // The index names every recorded release by the digest of its bytes.
+      readFileSync(resolve('apps/web/release/app.compiled/index.json')),
+    ),
   };
   const measured: Record<string, readonly [string, string]> = {};
   for (const [name, fixture] of Object.entries(FIXTURES)) {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
 import {
   SERVICE_DATABASE_SETTINGS,
@@ -149,4 +149,30 @@ test('the supervisor restarts its only service when that service is killed', asy
     silent.close();
   }
   assert.equal(await supervisor.exit, 0, supervisor.output());
+});
+
+test('RELEASE-SIZE-1: the old single-file release setting stops the staff services at start, by name', () => {
+  for (const mode of ['services', 'worker', 'activations']) {
+    const run = spawnSync(
+      process.execPath,
+      ['--import', 'tsx', 'apps/api/src/staff-main.ts', mode],
+      {
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH,
+          ...realm,
+          STAFF_SERVICES: 'worker',
+          STAFF_COMPILED_APPLICATION_FILE: '/srv/erp/app.compiled.json',
+        },
+        timeout: 60_000,
+      },
+    );
+    assert.equal(run.status, 1, mode);
+    assert.equal(run.stdout, '', mode);
+    assert.equal(
+      run.stderr,
+      'STAFF_COMPILED_APPLICATION_FILE is /srv/erp/app.compiled.json, the old single release file. Set it to the release directory instead: /srv/erp/app.compiled\n',
+      mode,
+    );
+  }
 });

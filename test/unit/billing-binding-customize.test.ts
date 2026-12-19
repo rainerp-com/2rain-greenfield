@@ -54,6 +54,7 @@ import {
   ZONE,
   type Authored,
 } from '../helpers/role-binding-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const AGREEMENT = `${NS}:entity.custom_agreement`;
 const permission = (local: string) => `${NS}:permission.custom_${local}`;
@@ -860,7 +861,7 @@ test('preview says possession bills the hand-over to its return, one booking per
 // ------------------------------------------------------------------ preview
 
 const tip = parseCompiledApplication(
-  JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  readCompiledRelease('apps/web/release/app.compiled'),
 ).application;
 const acknowledgement = readUnboundPermissionAcknowledgementFor(
   'apps/web/release/app.authored.json',

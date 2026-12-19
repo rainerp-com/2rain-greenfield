@@ -24,6 +24,7 @@ import {
   planningSession,
 } from '../helpers/staff-planning-session.js';
 import { field } from '../helpers/staff-preview-client.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 // BANK-RECONCILIATION-1 (review R2): the AI drafter's customer receipt
 // selection through the real customization service, not a unit call with a
@@ -118,8 +119,8 @@ test('the provider offers the AI drafter the customer receipt the Customize form
           authored.package.packageId,
         ),
         firstPartyAuthored: authored,
-        compiledApplication: JSON.parse(
-          await readFile('apps/web/release/app.compiled.json', 'utf8'),
+        compiledApplication: readCompiledRelease(
+          'apps/web/release/app.compiled',
         ),
         databaseUrl: `postgresql://postgres@127.0.0.1:${String(port)}/postgres`,
         tenantSlug: 'staff-browser',

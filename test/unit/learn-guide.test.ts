@@ -29,11 +29,12 @@ import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { operationRoleNarrowing } from '../../packages/postgres-provider/src/current-policy.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
-const compiledPath = resolve('apps/web/release/app.compiled.json');
+const compiledPath = resolve('apps/web/release/app.compiled');
 const authoredPath = resolve('apps/web/release/app.authored.json');
 const lineage = parseCompiledApplication(
-  JSON.parse(readFileSync(compiledPath, 'utf8')) as unknown,
+  readCompiledRelease(compiledPath) as unknown,
 );
 const release = lineage.applications.at(-1)!;
 const predecessor = lineage.applications.at(-2) ?? null;
@@ -153,10 +154,10 @@ test('LEARN-1 S1 C11: same release, role and version give the same bytes, across
       'tsx',
       '--input-type=module',
       '-e',
-      `import { readFileSync } from 'node:fs';
+      `import { readCompiledRelease } from './apps/web/scripts/compiled-release-files.ts';
        import { parseCompiledApplication } from './packages/postgres-provider/src/composed-application-runtime.ts';
        import { buildRoleGuide } from './packages/customization/src/learn-guide.ts';
-       const lineage = parseCompiledApplication(JSON.parse(readFileSync(${JSON.stringify(compiledPath)}, 'utf8')));
+       const lineage = parseCompiledApplication(readCompiledRelease(${JSON.stringify(compiledPath)}));
        const apps = lineage.applications;
        process.stdout.write(buildRoleGuide({ release: apps.at(-1), predecessor: apps.at(-2) ?? null, roleKey: 'admin' }).digest);`,
     ],

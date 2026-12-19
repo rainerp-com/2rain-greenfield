@@ -29,6 +29,7 @@ import {
 } from '../../packages/compiler/src/index.js';
 import { REVERSIBILITY_AGENT_READER } from '../../packages/canonical-model/src/reversibility.js';
 import { PASSIVE_RELEASE_MEMBERS } from '../../packages/compiler/src/reversibility.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const NS = 'northstar.app';
 
@@ -234,9 +235,9 @@ test('profile v4 is v3 plus the stored search key and nothing else', () => {
       projections: { familyId: string; artifactRoot: string }[];
     };
   };
-  const file = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  ) as { applications: Application[] };
+  const file = readCompiledRelease('apps/web/release/app.compiled') as {
+    applications: Application[];
+  };
   const head = file.applications.at(-1)!;
   assert.equal(
     head.releaseManifest.compilerSemanticProfileVersion,
@@ -283,9 +284,9 @@ test('the adopted v4 head carries the declaration at floor 5; the v2 entries bef
       projections: { familyId: string; requiredRuntimeCapability: unknown }[];
     };
   };
-  const file = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  ) as { applications: Application[] };
+  const file = readCompiledRelease('apps/web/release/app.compiled') as {
+    applications: Application[];
+  };
   const entries = file.applications;
   assert.ok(entries.length > 1);
   for (const entry of entries)

@@ -267,6 +267,13 @@ jobs:
         run: corepack pnpm check:demo-release
       - name: Check compiled application release freshness
         run: corepack pnpm check:app-release
+      # RELEASE-SIZE-1: every release recorded where this commit came from stays,
+      # in order. Always compared with origin/main; a queue entry, a pull request
+      # and a main push are also compared with the commit they land on.
+      - name: Check the recorded releases only grew
+        env:
+          LANDS_ON: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || (github.ref == 'refs/heads/main' && github.event.before) || '' }}
+        run: corepack pnpm check:release-lineage "$LANDS_ON"
       - name: Check patch whitespace and repository cleanliness
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
@@ -360,6 +367,12 @@ jobs:
         run: corepack pnpm build
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      # COMPILE-PERF-3 times one cold isolated compile of the combined
+      # application against the worker's unchanged 90 s wall clock. Run beside
+      # the walkthrough files (node runs three at a time here) it took 84.4 s
+      # and 88.2 s, and timed out in job 155505385058. It runs first, alone.
+      - name: Run the combined-application compile timing alone
+        run: corepack pnpm test:unit:compile-perf
       - name: Run unit walkthroughs
         run: corepack pnpm test:unit:walkthroughs
       - name: Retain walkthrough executed-file evidence
@@ -367,6 +380,7 @@ jobs:
         with:
           name: reachability-unit-walkthroughs-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
+            test-results/reachability/unit-compile-perf.json
             test-results/reachability/unit-walkthroughs.json
           if-no-files-found: error
           retention-days: 7

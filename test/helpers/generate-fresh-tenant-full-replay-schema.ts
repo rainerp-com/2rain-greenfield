@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import type pg from 'pg';
@@ -15,8 +15,9 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provi
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { captureSchemaSnapshot } from '../../packages/postgres-provider/src/migrations.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
-const compiledArtifactPath = resolve('apps/web/release/app.compiled.json');
+const compiledArtifactPath = resolve('apps/web/release/app.compiled');
 const migrationsDirectory = resolve('db/migrations');
 const snapshotPath = resolve(
   'test/postgres/fresh-tenant-full-replay-schema.snapshot.json',
@@ -25,9 +26,7 @@ const snapshotPath = resolve(
 const servingFloorIndex = 0;
 
 async function main(): Promise<void> {
-  const compiledApplication = JSON.parse(
-    await readFile(compiledArtifactPath, 'utf8'),
-  ) as {
+  const compiledApplication = readCompiledRelease(compiledArtifactPath) as {
     applications: { releaseRoot?: string }[];
     application?: { releaseRoot?: string };
     bootstrap: unknown;

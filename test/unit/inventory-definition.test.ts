@@ -49,6 +49,7 @@ import {
 import { inventoryModuleDefinition } from '../../packages/domain/src/inventory/index.js';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 import { assertComposedInventoryCollection } from '../helpers/assert-composed-inventory.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Field = Record<string, unknown> & {
   fieldId: string;
@@ -600,7 +601,7 @@ test('X9 compile, activation and request admission refuse the same invalid decla
 
 test('X9 takes precedence over every legacy command before preparation or execution touches storage', async () => {
   const current = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   ).application.compiled;
   const catalogs = projectionPayload<{ operations: Authored[] }>(
     current,
@@ -695,7 +696,7 @@ test('X9 takes precedence over every legacy command before preparation or execut
 
 test('X9 preserves the shipped application and shell release roots and catalog bytes', () => {
   const stored = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const parent = stored.applications.at(-2) ?? stored.bootstrap;
   const head = stored.application;

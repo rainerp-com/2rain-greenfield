@@ -43,6 +43,7 @@ import {
 import { compileCandidateEnvelope } from '../helpers/composed-application-suite.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 // BUILDER-STAFF-ASSIGN-1: the company role assignment path for an
 // owner-published stock action, driven by real passkey sign-ins. The only
@@ -926,8 +927,8 @@ async function proposedRoleRelease() {
   const authored = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Record<string, unknown>;
-  const compiled = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
+  const compiled = readCompiledRelease(
+    'apps/web/release/app.compiled',
   ) as unknown;
   const released = parseNormalizedApplicationPackageJson(
     parseCompiledApplication(compiled).application.normalizedDefinitionBytes,

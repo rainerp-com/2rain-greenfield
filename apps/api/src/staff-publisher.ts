@@ -12,6 +12,7 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider
 import { INVENTORY_WRITE_INVARIANTS } from '@north-star/postgres-provider/inventory-write-invariants';
 import { PostgresReleaseActivationService } from '@north-star/postgres-provider/release-activation-service';
 import { withActivationVerifierTransaction } from '@north-star/postgres-provider/request-context';
+import { readCompiledRelease } from '../../web/scripts/compiled-release-files.js';
 import {
   readUnboundPermissionAcknowledgementFor,
   type UnboundPermissionAcknowledgementInput,
@@ -166,7 +167,7 @@ export async function readStaffRelease(
   >;
   return {
     authored,
-    compiled: JSON.parse(await readFile(compiledPath, 'utf8')) as unknown,
+    compiled: readCompiledRelease(compiledPath) as unknown,
     acknowledgement: readUnboundPermissionAcknowledgementFor(
       authoredPath,
       String((authored.package as Record<string, unknown>).packageId),

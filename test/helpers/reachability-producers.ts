@@ -250,11 +250,19 @@ export const reachabilityProducers = [
       'test/unit/handyman-discovery.test.ts',
       'test/unit/logistics-discovery.test.ts',
       'test/unit/combined-business-compose.test.ts',
-      'test/unit/compile-perf-combined.test.ts',
       'test/unit/resource-allocation.test.ts',
       'test/unit/language-coverage-recursion.test.ts',
       'test/unit/customization-upgrade.test.ts',
     ],
+  ),
+  // COMPILE-PERF-3 times one cold isolated compile against the worker's
+  // unchanged 90 s wall clock. It runs alone, in its own step of the
+  // walkthroughs job, so the walkthrough files do not share its CPU.
+  nodeProducer(
+    'unit-compile-perf',
+    'unit-walkthroughs',
+    'test:unit:compile-perf',
+    ['test/unit/compile-perf-combined.test.ts'],
   ),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',

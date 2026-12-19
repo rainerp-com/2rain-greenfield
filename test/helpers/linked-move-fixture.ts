@@ -8,7 +8,6 @@
  * members.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import {
@@ -23,6 +22,7 @@ import {
   linkedStepBase,
   linkedStepChain,
 } from './linked-step-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const v = 'v6';
@@ -118,7 +118,7 @@ export function linkedMoveRelease() {
   if (!fixture) {
     const authored = linkedMoveAuthored();
     fixture = nextPlatformRelease(
-      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      readCompiledRelease('apps/web/release/app.compiled'),
       authored,
       customPermissionBindings(authored),
     );

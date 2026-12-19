@@ -18,7 +18,6 @@
  * guard is written into the authored package directly; the language admits it
  * and the runtime applies it through requireExistingParentGuards.
  */
-import { readFileSync } from 'node:fs';
 
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
@@ -28,6 +27,7 @@ import {
   sendOutOp,
   visitId,
 } from './linked-move-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const v = 'v6';
 const id = (local: string) => `northstar.app:${local}`;
@@ -166,7 +166,7 @@ export function linkedMoveControlsRelease() {
   if (!fixture) {
     const authored = linkedMoveControlsAuthored();
     fixture = nextPlatformRelease(
-      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      readCompiledRelease('apps/web/release/app.compiled'),
       authored,
       customPermissionBindings(authored),
     );
