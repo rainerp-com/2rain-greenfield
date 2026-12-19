@@ -363,7 +363,19 @@ test('BANK-RECONCILIATION-1: deposits and a reconciliation commit through the ga
             { reason: 'bank.fee', lines: 'D25,C25' },
             { reason: 'bank.interest', lines: 'D5,C5' },
           ]);
-          const done = await bank('complete', { bankAccountId: 'B1000' });
+          // ACCOUNTING-WIRING-1 (F2): the confirmed outstanding items, none.
+          const unconfirmed = await bank('complete', {
+            bankAccountId: 'B1000',
+          });
+          assert.match(
+            unconfirmed.outcome,
+            /bank\.outstandingConfirmationRequired/u,
+          );
+          const done = await bank('complete', {
+            bankAccountId: 'B1000',
+            expectedOutstandingCount: '0',
+            expectedOutstandingTotal: '0.00',
+          });
           assert.equal(done.outcome, 'succeeded', done.outcome);
           const events = await pool.query<{ action: string }>(
             `SELECT e.action FROM platform.bank_reconciliation_events e JOIN platform.bank_reconciliations r

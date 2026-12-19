@@ -1,0 +1,265 @@
+import type { Pool } from 'pg';
+import {
+  BANK_CAPABILITY_IDS,
+  bankArgumentsFromPage,
+} from '../../canonical-model/src/ledger-bank.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import { withTrustedRequestTransaction } from './request-context.js';
+import type { TaskInputReview } from './stock-setup-review.js';
+
+/**
+ * ACCOUNTING-WIRING-1 (review finding F2 on BANK-RECONCILIATION-1): the review
+ * step of "Complete bank reconciliation". Before the person can confirm, it
+ * reads, as the signed-in person (0200 `bank_completion_review`, reconcile
+ * permission), the outstanding items the month would complete with and shows
+ * them with their count and total. The confirmed input binds that count and
+ * total; the ledger completes only when the items it stores have exactly that
+ * count and total (`bank.outstandingChanged` otherwise), so a line posted or
+ * matched between the review and the confirmation cannot change what the
+ * month completes with unseen. A count or total the person typed that differs
+ * from what the review found is refused here, naming what it found.
+ */
+
+interface BoundAction {
+  readonly steps: readonly {
+    readonly operation: { readonly targetId: string };
+    readonly bindings: readonly {
+      readonly path: readonly string[];
+      readonly value: { readonly source: string; readonly inputId?: string };
+    }[];
+  }[];
+}
+
+interface Item {
+  readonly entryNumber: number | string;
+  readonly lineNumber: number;
+  readonly date: string;
+  readonly amount: number | string;
+}
+
+interface CompletionReview {
+  readonly refused?: string;
+  readonly currency?: string;
+  readonly minorUnit?: number;
+  readonly periodStart?: string;
+  readonly periodEnd?: string;
+  readonly items?: readonly Item[];
+  readonly outstandingItems?: number;
+  readonly outstanding?: number | string;
+  readonly difference?: number | string;
+  readonly unmatchedLines?: number;
+}
+
+const ARGUMENTS = ['bankAccountId', 'currency', 'outstanding'] as const;
+/** At most this many items are named one by one; the rest are counted. */
+export const SHOWN_ITEMS = 50;
+
+const refused = (message: string): TaskInputReview => ({
+  kind: 'refused',
+  message,
+});
+
+/** Minor units as a decimal in the currency's minor unit, sign first. */
+export function bankDecimal(minor: number | string, minorUnit: number): string {
+  const value = BigInt(minor);
+  const negative = value < 0n;
+  const digits = (negative ? -value : value)
+    .toString()
+    .padStart(minorUnit + 1, '0');
+  const whole = digits.slice(0, digits.length - minorUnit);
+  const fraction = minorUnit > 0 ? '.' + digits.slice(-minorUnit) : '';
+  return (negative ? '-' : '') + whole + fraction;
+}
+
+/** The decimal the person typed, as minor units, or null when malformed. */
+function typedMinor(text: string, minorUnit: number): bigint | null {
+  const match = /^([+-]?)(\d{1,15})(?:\.(\d+))?$/u.exec(text.trim());
+  if (!match || (match[3] ?? '').length > minorUnit) return null;
+  const minor = BigInt(match[2]! + (match[3] ?? '').padEnd(minorUnit, '0'));
+  return match[1] === '-' ? -minor : minor;
+}
+
+/** The plain sentence the review shows for the items. */
+export function shownItems(
+  items: readonly Item[],
+  minorUnit: number,
+  currency: string,
+): string {
+  if (items.length === 0) return 'No outstanding items';
+  const named = items
+    .slice(0, SHOWN_ITEMS)
+    .map(
+      (item) =>
+        `entry ${String(item.entryNumber)}${item.lineNumber === 1 ? '' : ':' + String(item.lineNumber)} · ${item.date} · ${bankDecimal(item.amount, minorUnit)} ${currency}`,
+    );
+  const more =
+    items.length > SHOWN_ITEMS
+      ? `; and ${String(items.length - SHOWN_ITEMS)} more`
+      : '';
+  return `${String(items.length)} outstanding ${items.length === 1 ? 'item' : 'items'}: ${named.join('; ')}${more}`;
+}
+
+export function bankCompletionTaskInputReview(pool: Pool) {
+  const completeStep = (view: RequestRuntimeView, action: BoundAction) => {
+    const step = action.steps.length === 1 ? action.steps[0] : undefined;
+    if (!step) return null;
+    const payload = view.projections.operation.payload as {
+      operations?: unknown;
+    } | null;
+    const operations = Array.isArray(payload?.operations)
+      ? (payload.operations as Record<string, unknown>[])
+      : [];
+    const operation = operations.find(
+      (op) => op.operationId === step.operation.targetId,
+    );
+    const effect = operation?.effect as
+      { capability?: { targetId?: unknown } } | undefined;
+    if (effect?.capability?.targetId !== BANK_CAPABILITY_IDS.complete)
+      return null;
+    const inputOf = new Map<string, string>();
+    for (const binding of step.bindings)
+      if (
+        binding.path.length === 2 &&
+        binding.path[0] === 'arguments' &&
+        binding.value.source === 'input' &&
+        binding.value.inputId
+      )
+        inputOf.set(binding.path[1]!, binding.value.inputId);
+    return inputOf;
+  };
+  return {
+    suggestions: async () => null,
+    async review(
+      view: RequestRuntimeView,
+      action: BoundAction,
+      company: string,
+      inputs: Readonly<Record<string, string>>,
+    ): Promise<TaskInputReview | null> {
+      const inputOf = completeStep(view, action);
+      if (!inputOf) return null;
+      const countInput = inputOf.get('expectedOutstandingCount');
+      const totalInput = inputOf.get('expectedOutstandingTotal');
+      // A release whose Complete Task cannot carry the confirmation is not
+      // reviewable: the ledger would refuse it anyway.
+      if (!countInput || !totalInput)
+        return refused(
+          'This Complete step cannot carry the confirmed outstanding items. Update the application first.',
+        );
+      const typed: Record<string, string> = {};
+      for (const argument of ARGUMENTS) {
+        const input = inputOf.get(argument);
+        if (input && inputs[input] !== undefined)
+          typed[argument] = inputs[input];
+      }
+      const page = bankArgumentsFromPage('complete', typed, () => []);
+      if ('refusal' in page)
+        return refused(
+          'The older outstanding items are not journal entry numbers (entry:line when not line 1), comma-separated.',
+        );
+      const review = await withTrustedRequestTransaction(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{ r: CompletionReview | null }>(
+              'SELECT platform.bank_completion_review($1,$2,$3,$4) AS r',
+              [
+                company.toLowerCase(),
+                view.release.releaseId.toLowerCase(),
+                view.pointer.fence,
+                JSON.stringify(page.arguments),
+              ],
+            )
+          ).rows[0]?.r ?? null,
+      ).catch(() => undefined);
+      if (review === undefined)
+        return refused('The outstanding items could not be read. Try again.');
+      if (review === null)
+        return refused(
+          'The outstanding items could not be read. You may not hold the reconcile permission for this company.',
+        );
+      if (review.refused)
+        return refused(
+          `This reconciliation cannot be reviewed for completion (${review.refused}).`,
+        );
+      const minorUnit = Number(review.minorUnit ?? 2);
+      const currency = String(review.currency ?? '');
+      const items = review.items ?? [];
+      const count = String(review.outstandingItems ?? items.length);
+      const total = bankDecimal(review.outstanding ?? 0, minorUnit);
+      const typedCount = (inputs[countInput] ?? '').trim();
+      const typedTotal = (inputs[totalInput] ?? '').trim();
+      const found = `The month completes with ${count} outstanding ${count === '1' ? 'item' : 'items'} totalling ${total} ${currency}.`;
+      if (typedCount !== '' && typedCount !== count)
+        return refused(`You confirmed ${typedCount} items. ${found}`);
+      if (typedTotal !== '') {
+        const minor = typedMinor(typedTotal, minorUnit);
+        if (minor === null || minor !== BigInt(review.outstanding ?? 0))
+          return refused(`You confirmed a total of ${typedTotal}. ${found}`);
+      }
+      const bound: Record<string, string> = {
+        [countInput]: count,
+        [totalInput]: total,
+      };
+      const shown: Record<string, string> = {
+        [countInput]: shownItems(items, minorUnit, currency),
+        [totalInput]:
+          `${total} ${currency} (statement ${String(review.periodStart)} to ${String(review.periodEnd)}` +
+          (BigInt(review.difference ?? 0) === 0n &&
+          Number(review.unmatchedLines ?? 0) === 0
+            ? ')'
+            : `; not yet completable: difference ${bankDecimal(review.difference ?? 0, minorUnit)}, ${String(review.unmatchedLines ?? 0)} unmatched statement lines)`),
+      };
+      return { kind: 'reviewed', inputs: bound, shown };
+    },
+  };
+}
+
+/**
+ * The composed review step: each gateway answers only for its own action
+ * (null otherwise); the first answer is the review.
+ */
+export function composedTaskInputReview(
+  ...gateways: readonly {
+    suggestions(
+      view: RequestRuntimeView,
+      action: BoundAction,
+      company: string,
+    ): Promise<Readonly<Record<string, readonly string[]>> | null>;
+    review(
+      view: RequestRuntimeView,
+      action: BoundAction,
+      company: string,
+      inputs: Readonly<Record<string, string>>,
+    ): Promise<TaskInputReview | null>;
+  }[]
+) {
+  return {
+    async suggestions(
+      view: RequestRuntimeView,
+      action: BoundAction,
+      company: string,
+    ) {
+      for (const gateway of gateways) {
+        const found = await gateway.suggestions(view, action, company);
+        if (found) return found;
+      }
+      return null;
+    },
+    async review(
+      view: RequestRuntimeView,
+      action: BoundAction,
+      company: string,
+      inputs: Readonly<Record<string, string>>,
+    ) {
+      for (const gateway of gateways) {
+        const found = await gateway.review(view, action, company, inputs);
+        if (found) return found;
+      }
+      return null;
+    },
+  };
+}

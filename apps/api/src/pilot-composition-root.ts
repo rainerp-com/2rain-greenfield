@@ -6,6 +6,10 @@ import {
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
 import { stockSetupTaskInputReview } from '../../../packages/postgres-provider/src/stock-setup-review.js';
+import {
+  bankCompletionTaskInputReview,
+  composedTaskInputReview,
+} from '../../../packages/postgres-provider/src/bank-completion-review.js';
 import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-role-draft.js';
 import pg from 'pg';
 import { stagedScannerClient } from './staged-scanner-client.js';
@@ -207,8 +211,12 @@ export async function createPilotApplication(options: {
         operationMediation,
         recordTemplates,
         recordApprovals,
-        // STOCK-ACCOUNT-SETUP-1: the stock setup Task's review step.
-        taskInputReview: stockSetupTaskInputReview(pool),
+        // STOCK-ACCOUNT-SETUP-1: the stock setup Task's review step;
+        // ACCOUNTING-WIRING-1: the bank Complete Task's (F2).
+        taskInputReview: composedTaskInputReview(
+          stockSetupTaskInputReview(pool),
+          bankCompletionTaskInputReview(pool),
+        ),
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

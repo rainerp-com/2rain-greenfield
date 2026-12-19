@@ -279,7 +279,7 @@ const TASKS: readonly {
   {
     step: 'complete',
     description:
-      'Complete when every statement line is matched and the closing balance plus outstanding items (uncleared cheques, deposits in transit; listed for you, older ones named below) equals the books. Items carry forward; matches lock.',
+      'Complete when every statement line is matched and the closing balance plus outstanding items (listed for you, older ones named below) equals the books, with the item count and total the review showed. Items carry forward.',
     fields: [
       {
         name: 'bank',
@@ -293,6 +293,23 @@ const TASKS: readonly {
         argument: 'outstanding',
         label:
           'Older outstanding items: journal entry numbers (entry:line when not line 1), comma-separated',
+        required: false,
+      },
+      // ACCOUNTING-WIRING-1 (F2): the review step lists the outstanding items
+      // and fills these with their count and total when left empty; the
+      // ledger completes only with exactly the confirmed count and total.
+      {
+        name: 'count',
+        argument: 'expectedOutstandingCount',
+        label:
+          'Outstanding items you confirm (number; left empty, the review shows and fills it)',
+        required: false,
+      },
+      {
+        name: 'total',
+        argument: 'expectedOutstandingTotal',
+        label:
+          'Outstanding total you confirm (left empty, the review shows and fills it)',
         required: false,
       },
     ],

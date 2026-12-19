@@ -137,6 +137,10 @@ import {
   type CurrentPolicyPermissionBinding,
 } from './current-policy.js';
 import { stockSetupTaskInputReview } from './stock-setup-review.js';
+import {
+  bankCompletionTaskInputReview,
+  composedTaskInputReview,
+} from './bank-completion-review.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
 import { TAX_CATALOG_BINDINGS } from './tax-catalog.js';
 
@@ -259,8 +263,8 @@ export interface ComposedApplicationRuntime {
   readonly timeClock: TimeClockGateway;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
-  /** STOCK-ACCOUNT-SETUP-1: the stock setup Task's review step. */
-  readonly taskInputReview: ReturnType<typeof stockSetupTaskInputReview>;
+  /** STOCK-ACCOUNT-SETUP-1 and ACCOUNTING-WIRING-1 (bank Complete): the Task review steps. */
+  readonly taskInputReview: ReturnType<typeof composedTaskInputReview>;
   readonly documents: DocumentGateway | null;
   readonly freshTenantInstallEvidence: FreshTenantInstallEvidence | null;
   readonly identity: AuthenticatedIdentity;
@@ -572,7 +576,10 @@ export async function createComposedApplicationRuntime(
       recordApprovals,
       timeClock,
       viewer,
-      taskInputReview: stockSetupTaskInputReview(runtimePool),
+      taskInputReview: composedTaskInputReview(
+        stockSetupTaskInputReview(runtimePool),
+        bankCompletionTaskInputReview(runtimePool),
+      ),
       documents,
       recordImports:
         scanner && scannerPool

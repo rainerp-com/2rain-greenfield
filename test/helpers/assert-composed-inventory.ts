@@ -576,6 +576,8 @@ function assertCompanyBooksComposition(
             ['arguments.bankAccountId', 'input'],
             ['arguments.currency', 'input'],
             ['arguments.outstanding', 'input'],
+            ['arguments.expectedOutstandingCount', 'input'],
+            ['arguments.expectedOutstandingTotal', 'input'],
           ],
         ],
       ],
