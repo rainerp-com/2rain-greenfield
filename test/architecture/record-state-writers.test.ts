@@ -15,6 +15,7 @@ import {
   workflowTransitionTargets,
 } from '../../packages/compiler/src/workflows.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const UPDATE = /UPDATE\s+(?:north_star_module\.|\$\{)/giu;
 /**
@@ -473,7 +474,7 @@ test('each admitted TypeScript writer names its moves at one call site', () => {
 
 test('no compiled caller-writable input contract admits a machine state field', () => {
   const compiled = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   ).application.compiled;
   const stateFields = new Set(
     authored.stateMachines.map(({ machineId }) =>

@@ -1,7 +1,7 @@
 // postgres-suite: postgres-34 (estimate 102 s)
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -19,6 +19,7 @@ import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/seman
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const execFileAsync = promisify(execFile);
 const ns = 'northstar.app';
@@ -451,11 +452,13 @@ test(
         JSON.stringify(authored),
       );
       for (const file of [
-        'app.compiled.json',
+        'app.compiled',
         'current-policy-bindings.json',
         'unbound-permission-acknowledgement.json',
       ])
-        await copyFile(resolve(release, file), resolve(directory, file));
+        await cp(resolve(release, file), resolve(directory, file), {
+          recursive: true,
+        });
       await execFileAsync(
         process.execPath,
         ['--import', 'tsx', resolve('apps/web/scripts/compile-app-release.ts')],
@@ -467,18 +470,13 @@ test(
               directory,
               'app.authored.json',
             ),
-            NORTH_STAR_APP_COMPILED_PATH: resolve(
-              directory,
-              'app.compiled.json',
-            ),
+            NORTH_STAR_APP_COMPILED_PATH: resolve(directory, 'app.compiled'),
           },
           maxBuffer: 4 * 1024 * 1024,
           timeout: 120_000,
         },
       );
-      compiled = JSON.parse(
-        await readFile(resolve(directory, 'app.compiled.json'), 'utf8'),
-      );
+      compiled = readCompiledRelease(resolve(directory, 'app.compiled'));
     } finally {
       await rm(directory, { force: true, recursive: true });
     }

@@ -15,6 +15,7 @@ import {
   equipmentId,
   visitId,
 } from './booking-rule-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 /**
  * BOOKING-SLOT-UI slice 3: the Visit -> Equipment role (BOOKING-SLOT-1's
@@ -81,7 +82,7 @@ export function bookingStatesRelease() {
     const authored = applied(base, [...chain, limit]);
     authored.package = base.package;
     fixture = nextPlatformRelease(
-      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      readCompiledRelease('apps/web/release/app.compiled'),
       authored,
       customPermissionBindings(authored),
     );
@@ -174,7 +175,7 @@ export function bookingStatesKindsRelease() {
     }
     authored.package = base.package;
     kindsFixture = nextPlatformRelease(
-      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      readCompiledRelease('apps/web/release/app.compiled'),
       authored,
       customPermissionBindings(authored),
     );

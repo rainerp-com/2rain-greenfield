@@ -24,6 +24,7 @@ import {
   RETIRED_CONTAINER_VARIABLE,
   resolveDevContainer,
 } from '../../apps/api/src/dev-container.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 /**
  * The seed and the dev server's printed URLs are checked against the COMPILED
@@ -36,7 +37,7 @@ import {
  * table with itself. The compiled application release is the program's stated
  * authority for what the application contains, so it is what this reads.
  */
-const compiledPath = resolve('apps/web/release/app.compiled.json');
+const compiledPath = resolve('apps/web/release/app.compiled');
 
 interface DeclaredIdentifiers {
   readonly fieldIds: ReadonlySet<string>;
@@ -46,7 +47,7 @@ interface DeclaredIdentifiers {
 }
 
 function declaredIdentifiers(): DeclaredIdentifiers {
-  const envelope = JSON.parse(readFileSync(compiledPath, 'utf8')) as {
+  const envelope = readCompiledRelease(compiledPath) as {
     application?: { normalizedDefinitionBytesBase64: string };
     applications?: { normalizedDefinitionBytesBase64: string }[];
   };

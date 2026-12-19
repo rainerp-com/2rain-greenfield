@@ -120,6 +120,7 @@ import {
 import { entryCompanyChoice } from '../src/workspace-entry.js';
 import { createValuesFor } from '../src/document-editor.js';
 import { compiledFixturePath, demoEntry, webRoot } from './helpers.js';
+import { readCompiledRelease } from '../scripts/compiled-release-files.js';
 
 const APP_SERVER_RUNTIME_VIEW_REFUSAL_IMPORT =
   "import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';\n";
@@ -4120,9 +4121,7 @@ test('STOCK-COUNTS: a document editor writes its declared line create values on 
 });
 
 function compiledPreviewSurfaces() {
-  const release = JSON.parse(
-    readFileSync(webRoot + '/release/app.compiled.json', 'utf8'),
-  ) as {
+  const release = readCompiledRelease(webRoot + '/release/app.compiled') as {
     applications: {
       artifacts: {
         artifactKind: string;

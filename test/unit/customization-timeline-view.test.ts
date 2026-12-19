@@ -30,6 +30,7 @@ import {
   timelineReader,
 } from '../../packages/canonical-model/src/index.js';
 import { dispatchDefinition } from '../helpers/dispatch-definition.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const id = (kind: string, name: string) => 'northstar.app:' + kind + '.' + name;
@@ -258,9 +259,7 @@ test('timeline compiles in the isolated worker', async () => {
   const parsed = parseCustomizationPatch(revision);
   assert.equal(parsed.status, 'parsed');
   const tip = parseCompiledApplication(
-    JSON.parse(
-      readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-    ) as unknown,
+    readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
   ).application;
   const compiled = await compileInSandbox({
     acknowledgement: readUnboundPermissionAcknowledgementFor(

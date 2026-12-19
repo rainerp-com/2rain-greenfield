@@ -366,6 +366,7 @@ const suiteDefinitions = [
       'test/architecture/record-state-writers.test.ts',
       'test/architecture/release-activation-boundary.test.ts',
       'test/architecture/release-persistence-boundary.test.ts',
+      'test/architecture/release-size.test.ts',
       'test/architecture/renumber.test.ts',
       'test/architecture/repository-hygiene.test.ts',
       'test/architecture/request-runtime-view-boundary.test.ts',

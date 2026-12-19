@@ -63,6 +63,7 @@ import { nextPlatformRelease } from '../helpers/application-before-stock-count-w
 import { previewPosting } from '../helpers/billing-drafts-world.js';
 import { hostChange, lineStockMember } from '../helpers/line-stock-fixture.js';
 import { declareItem } from '../helpers/open-item-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 type World = AgentWorld & { close(): Promise<void> };
@@ -220,7 +221,7 @@ function writersRelease() {
     const authored = applied(base, writersChain(base));
     authored.package = base.package;
     fixture = nextPlatformRelease(
-      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      readCompiledRelease('apps/web/release/app.compiled'),
       authored,
       customPermissionBindings(authored),
     );

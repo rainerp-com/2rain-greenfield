@@ -73,7 +73,7 @@ description: Branches, commits, the frozen SHA, integration, pushing, worktrees
 
 When the planner refuses a first-party transition, or the lineage grows costly:
 `corepack pnpm --filter @north-star/web build:app-release -- --pre-tenant-rebaseline`
-(ignores the old file, writes a one-entry v1 lineage), then `corepack pnpm
+(ignores the old `app.compiled/`, writes a one-entry v1 lineage), then `corepack pnpm
 check:app-release` and `check:demo-release` (the shell has no lineage), and
 `corepack pnpm --filter @north-star/api dev:reset` for your dev database. ALWAYS
 regenerate `test/postgres/fresh-tenant-full-replay-schema.snapshot.json` after a

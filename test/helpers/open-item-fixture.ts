@@ -41,6 +41,7 @@ import {
 } from '../../packages/compiler/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 export const NS = 'northstar.app';
 const entity = (local: string) => `${NS}:entity.custom_${local}`;
@@ -1037,7 +1038,7 @@ export function compileOpenItems(
   const parent =
     predecessor ??
     parseCompiledApplication(
-      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      readCompiledRelease('apps/web/release/app.compiled'),
     ).bootstrap.compiled;
   const normalized = normalizeApplicationPackage({
     ...authored,
@@ -1104,7 +1105,7 @@ export function applicationFromFixture({
   bindings: readonly unknown[];
 }) {
   const { bootstrap } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const compiled = compileOpenItems(authored, bindings);
   assert.ok(
@@ -1162,7 +1163,7 @@ export function hostedCardLineage(authoredBase: Authored) {
       ),
     });
   const { bootstrap } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   return {
     parentRoot: parent.releaseRoot,

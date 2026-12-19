@@ -55,6 +55,7 @@ import {
   visitId,
 } from '../helpers/linked-move-fixture.js';
 import { linkedStepBase } from '../helpers/linked-step-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
@@ -324,8 +325,8 @@ test('the approver reads the move preview sentence and the standing line', async
     chain: [...before, step],
     tip: serializeRelease(
       parseCompiledApplication(
-        JSON.parse(
-          readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+        readCompiledRelease(
+          resolve('apps/web/release/app.compiled'),
         ) as unknown,
       ).application,
     ),

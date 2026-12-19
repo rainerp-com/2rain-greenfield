@@ -165,8 +165,7 @@ async function main() {
             new URL('../../web/release/app.authored.json', import.meta.url)
               .pathname,
           process.env.STAFF_COMPILED_APPLICATION_FILE ??
-            new URL('../../web/release/app.compiled.json', import.meta.url)
-              .pathname,
+            new URL('../../web/release/app.compiled', import.meta.url).pathname,
         ),
         {
           logins: {

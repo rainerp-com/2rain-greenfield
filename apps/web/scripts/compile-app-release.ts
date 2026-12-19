@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import {
@@ -18,8 +18,11 @@ import {
   type CompilerSemanticProfileVersion,
   type CompileSuccess,
 } from '@north-star/compiler';
-import { format } from 'prettier';
 
+import {
+  readCompiledRelease,
+  writeCompiledRelease,
+} from './compiled-release-files.js';
 import { emptyApplicationDefinition } from './empty-application-definition.js';
 import {
   narrowAcknowledgementToDeclared,
@@ -35,7 +38,7 @@ const authoredPath = resolve(
 );
 const outputPath = resolve(
   process.env.NORTH_STAR_APP_COMPILED_PATH ??
-    resolve(root, 'apps/web/release/app.compiled.json'),
+    resolve(root, 'apps/web/release/app.compiled'),
 );
 const envelopeV1 = 'northstar.web:compiled-application-release/v1' as const;
 const envelopeV2 = 'northstar.web:compiled-application-release/v2' as const;
@@ -109,7 +112,7 @@ function recordedAcknowledgement(
 }
 const existing =
   !preTenantRebaseline && existsSync(outputPath)
-    ? (JSON.parse(readFileSync(outputPath, 'utf8')) as unknown)
+    ? (readCompiledRelease(outputPath) as unknown)
     : null;
 const verified = existing
   ? truncateInvalidLineage
@@ -147,7 +150,6 @@ if (!authoredIsCurrent && !checkOnly) {
     schemaVersion: envelopeV2,
   };
 }
-const serialized = await format(JSON.stringify(payload), { parser: 'json' });
 
 if (checkOnly) {
   if (!authoredIsCurrent) {
@@ -156,7 +158,7 @@ if (checkOnly) {
     );
   }
 } else {
-  writeFileSync(outputPath, serialized);
+  writeCompiledRelease(outputPath, payload);
 }
 
 function longestValidExperimentalLineagePrefix(

@@ -33,6 +33,7 @@ import {
 } from '../../packages/compiler/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 export const NS = 'northstar.app';
 const entity = (local: string) => `${NS}:entity.custom_${local}`;
@@ -374,7 +375,7 @@ export function compileRoleBinding(
 ): CompileResult {
   const authoredPath = resolve('apps/web/release/app.authored.json');
   const { bootstrap } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const normalized = normalizeApplicationPackage({
     ...authored,
@@ -412,7 +413,7 @@ export function compileRoleBinding(
 /** The installable compiled application for the fixture package. */
 export function roleBindingApplication() {
   const { bootstrap } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const { authored, bindings } = roleBindingAuthored();
   const compiled = compileRoleBinding(authored, bindings);
