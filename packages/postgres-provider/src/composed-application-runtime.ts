@@ -1216,22 +1216,35 @@ export async function provisionLocalDemoReleaseAuthorization(
   ];
   const roles = localDemoRoleBindings(bindings);
   // STOCK-ACCOUNT-SETUP-1 and owner ruling 2026-12-18: a permission whose
-  // capability is explicit-role-only (a permanent choice) is granted to no
-  // role implicitly. Both local-demo roles are granted every binding at once,
-  // so neither receives it; a test that needs a holder names it on a role of
-  // its own. The published-role rule is `staff_selected_grants` (0192).
-  const explicitIds = new Set(
-    capabilityFactories
-      .filter((factory) => factory.explicitRoleOnly)
-      .map((factory) => factory.capabilityId),
-  );
-  const explicitOnly = new Set<string>(
-    operations.flatMap((op) =>
-      op.effect.kind === 'registeredCapabilityEffect' &&
-      explicitIds.has(op.effect.capability.targetId)
-        ? [op.permission.targetId]
-        : [],
-    ),
+  // capability is explicit-role-only is granted to no role implicitly. The
+  // full role is granted every binding at once, so it receives none of them
+  // (stock setup, intercompany post/reverse, the bank steps:
+  // ENGINE-GRANTS-EXPLICIT-1). The manager is the owner's stand-in and, like
+  // the owner seat, holds them, except those `localDemoOwnerWithheld` (stock
+  // setup), which a test that needs a holder names on a role of its own. The
+  // published-role rule is `staff_selected_grants` (0192, 0197, 0200).
+  const withheldBy = (
+    withheld: (factory: PostgresCapabilityOperationExecutorFactory) => boolean,
+  ) => {
+    const ids = new Set(
+      capabilityFactories
+        .filter(withheld)
+        .map((factory) => factory.capabilityId),
+    );
+    return new Set<string>(
+      operations.flatMap((op) =>
+        op.effect.kind === 'registeredCapabilityEffect' &&
+        ids.has(op.effect.capability.targetId)
+          ? [op.permission.targetId]
+          : [],
+      ),
+    );
+  };
+  const explicitOnly = withheldBy((factory) => factory.explicitRoleOnly === true);
+  const ownerWithheld = withheldBy(
+    (factory) =>
+      factory.explicitRoleOnly === true &&
+      factory.localDemoOwnerWithheld === true,
   );
   await provisionLocalDemoAuthorization(
     adminPool,
@@ -1247,7 +1260,7 @@ export async function provisionLocalDemoReleaseAuthorization(
     identities.manager,
     withEngineGrants(
       roles['local-demo-manager'].filter(
-        (binding) => !explicitOnly.has(binding.permissionId),
+        (binding) => !ownerWithheld.has(binding.permissionId),
       ),
     ),
     'local-demo-manager',
@@ -1256,11 +1269,12 @@ export async function provisionLocalDemoReleaseAuthorization(
 
 /**
  * The release bindings each local-demo role is granted (before engine grants).
- * The full role holds every binding but AI employee management, the address connector, template
- * publishing, purchase-order approval, intercompany post/reverse and the bank
- * deposit/reconcile/un-reconcile permissions; the manager (the owner) holds every binding.
- * `provisionLocalDemoReleaseAuthorization` also withholds from both roles
- * every permission whose capability is `explicitRoleOnly`.
+ * The full role holds every binding but AI employee management, the address
+ * connector, template publishing and purchase-order approval; the manager (the
+ * owner) holds every binding. `provisionLocalDemoReleaseAuthorization` also
+ * withholds from the full role every permission whose capability is
+ * `explicitRoleOnly` (stock setup, intercompany post/reverse, the bank steps),
+ * and from the manager those also `localDemoOwnerWithheld` (stock setup).
  * Exported so the grant sets can be compared without PostgreSQL (RB-3a D3).
  */
 export function localDemoRoleBindings(
@@ -1280,16 +1294,6 @@ export function localDemoRoleBindings(
           binding.permissionId,
         ) &&
         !/:permission\.purchase_order_approve(?:_release_order|_line_changes)?$/u.test(
-          binding.permissionId,
-        ) &&
-        // INTERCOMPANY-2: posting or reversing across companies is the owner's
-        // alone until someone grants it (its engine grant follows).
-        !/:permission\.bookkeeping_intercompany_(?:post|reverse)$/u.test(
-          binding.permissionId,
-        ) &&
-        // BANK-RECONCILIATION-1: deposits, reconciliation and un-reconcile
-        // are the owner's until the owner grants them to a role.
-        !/:permission\.bookkeeping_bank_(?:deposit|reconcile|unreconcile)$/u.test(
           binding.permissionId,
         ),
     ),
