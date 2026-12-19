@@ -113,7 +113,13 @@ const customerOrderStock = {
   costing: 'quantityOnly',
   hold: {
     on: [op('customer_order_action_confirm')],
-    releaseOn: [op('customer_order_action_cancel')],
+    // APPROVAL-COMPOSES-1 review round 4 (rule A): Ship ends the order and
+    // must release; the move back to the quote releases because it is named.
+    releaseOn: [
+      op('customer_order_action_cancel'),
+      op('customer_order_action_ship'),
+      op('customer_order_action_back_to_quote'),
+    ],
   },
 };
 
@@ -128,7 +134,18 @@ test(
           connection,
           pool,
           'line-stock-hold',
-          { hold: { on: [op('repair_order_action_parts_used')] } },
+          {
+            // APPROVAL-COMPOSES-1 review round 4 (rule A): every release
+            // is declared, the move back to the start included.
+            hold: {
+              on: [op('repair_order_action_parts_used')],
+              releaseOn: [
+                op('repair_order_action_cancel'),
+                op('repair_order_action_invoice'),
+                op('repair_order_action_reopen'),
+              ],
+            },
+          },
         );
         try {
           await w.ship(customerOrder);

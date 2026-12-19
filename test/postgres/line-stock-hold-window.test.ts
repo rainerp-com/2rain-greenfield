@@ -109,8 +109,8 @@ const kitOrder = {
         { label: 'Close', from: 'Confirmed', to: 'Closed' },
         { label: 'Back to draft', from: 'Confirmed', to: 'Draft' },
         { label: 'Cancel', from: 'Draft', to: 'Cancelled' },
-        // APPROVAL-COMPOSES-1 ruling (a): out of a release state back into
-        // a holding step, so it holds again.
+        // APPROVAL-COMPOSES-1: out of a released step back into a holding
+        // step; it holds again because the owner declares it (rule A).
         { label: 'Reopen', from: 'Cancelled', to: 'Confirmed' },
       ],
     },
@@ -128,8 +128,16 @@ const kitOrderStock = {
   location: { on: 'line', link: rel('kit_order_lines_ship_from') },
   take: { when: 'button' },
   costing: 'quantityOnly',
-  // Cancel and Close end the record: they release without being chosen.
-  hold: { on: [op('kit_order_action_confirm')] },
+  // APPROVAL-COMPOSES-1 review round 4 (rule A): every move that holds and
+  // releases is declared; Close ends the record and must release.
+  hold: {
+    on: [op('kit_order_action_confirm'), op('kit_order_action_reopen')],
+    releaseOn: [
+      op('kit_order_action_close'),
+      op('kit_order_action_back_to_draft'),
+      op('kit_order_action_cancel'),
+    ],
+  },
 };
 
 test(
@@ -143,7 +151,18 @@ test(
           connection,
           pool,
           'line-stock-hold-window',
-          { hold: { on: [op('repair_order_action_parts_used')] } },
+          {
+            // APPROVAL-COMPOSES-1 review round 4 (rule A): every release
+            // is declared, the move back to the start included.
+            hold: {
+              on: [op('repair_order_action_parts_used')],
+              releaseOn: [
+                op('repair_order_action_cancel'),
+                op('repair_order_action_invoice'),
+                op('repair_order_action_reopen'),
+              ],
+            },
+          },
         );
         try {
           await w.ship(kitOrder);
@@ -470,7 +489,9 @@ test(
               w.succeeded(await kitMove(other.recordId, 'confirm', 1));
               assert.equal(
                 await rejected(kitMove(order.recordId, 'reopen', 2)),
-                'LINE_STOCK_HOLD_REFUSED: Only 1 of HOLD-O is free at this location; line 1 needs 3. Nothing was held. This move holds the stock again, so it waits until that much is free.',
+                // APPROVAL-COMPOSES-1 review round 4 (rule A): Reopen is a
+                // declared hold move, refused in the same plain words as any.
+                'LINE_STOCK_HOLD_REFUSED: Only 1 of HOLD-O is free at this location; line 1 needs 3. Nothing was held.',
               );
               assert.deepEqual(await live(order.recordId), []);
               w.succeeded(await kitMove(other.recordId, 'back_to_draft', 2));

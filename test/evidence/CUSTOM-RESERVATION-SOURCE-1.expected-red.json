@@ -36,10 +36,10 @@
     },
     {
       "name": "hold-released-on-cancel",
-      "claim": "A release move the owner chose (a cancellation) releases every live hold of the record.",
+      "claim": "A release move the owner chose (a cancellation) releases every live hold of the record. APPROVAL-COMPOSES-1 review round 4 (rule A): only a declared release does.",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
-      "original": "        hold.releaseMoves.includes(write.operationId) ||",
-      "replacement": "        false ||",
+      "original": "      if (hold.releaseMoves.includes(write.operationId)) return 'release';\n",
+      "replacement": "      if (false) return 'release';\n",
       "test": {
         "files": ["test/postgres/line-stock-hold.test.ts"]
       },
@@ -268,10 +268,10 @@
     },
     {
       "name": "hold-reopen-holds-again",
-      "claim": "A Reopen out of Cancelled back into a holding step holds again, and refuses in plain words when the stock is now short (ruling a). The mutant treats the Reopen as an ordinary move; it succeeds with nothing held.",
+      "claim": "A Reopen out of Cancelled back into a holding step holds again, and refuses in plain words when the stock is now short. APPROVAL-COMPOSES-1 review round 4 (rule A): it does because the owner declared it a hold move, as every declared hold move places, not only the first. The mutant places only on the first declared hold move (Confirm); the Reopen succeeds with nothing held.",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
-      "original": "        reholdMoves.includes(write.operationId)\n",
-      "replacement": "        (reholdMoves.includes(write.operationId) && Date.now() < 0)\n",
+      "original": "      if (hold.placeMoves.includes(write.operationId)) return 'place';\n",
+      "replacement": "      if (hold.placeMoves.indexOf(write.operationId) === 0) return 'place';\n",
       "test": {
         "files": ["test/postgres/line-stock-hold-window.test.ts"]
       },

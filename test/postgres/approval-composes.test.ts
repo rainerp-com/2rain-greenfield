@@ -17,6 +17,12 @@
  * not hold) releases its hold in the move's own transaction; Put back waits
  * for the take steps too. The owner allowed one hold before the approval,
  * by name (Submit), so the rejected record has something to release.
+ *
+ * Review round 4 (rules A-C): the owner declares every move that holds
+ * (Parts used, Submit, Resubmit) and every move that releases (Cancel,
+ * Invoice, Reopen, Reject); nothing else does, except a declined approval,
+ * which releases the record's live hold at its waiting step, and the
+ * approved move after it, which holds again only for that record.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -51,6 +57,10 @@ const RESUBMIT = op('repair_order_action_resubmit');
 const FINISH = op('repair_order_action_finish');
 const FINISH_DECIDER = `${NS}:permission.custom_repair_order_approve_finish`;
 const REQUIRED = 'MODULE_MOVE_APPROVAL_REQUIRED';
+const CANCEL = op('repair_order_action_cancel');
+const INVOICE = op('repair_order_action_invoice');
+const REOPEN = op('repair_order_action_reopen');
+const REJECT = op('repair_order_action_reject');
 
 const outcome = async (run: () => Promise<unknown>) => {
   try {
@@ -92,9 +102,10 @@ test(
                   { label: 'Submit', from: 'Open', to: 'Requested' },
                   { label: 'Reject', from: 'Requested', to: 'Rejected' },
                   { label: 'Start', from: 'Requested', to: 'Parts used' },
-                  // Review round 3: Resubmit would hold for a record nobody
-                  // approved; the owner releases on it instead (the way
-                  // out of the approval gate's refusal).
+                  // Review round 4 (rule B(i)): Reject releases, so the way
+                  // back into the take steps through Resubmit and Start must
+                  // pass a hold after it; the owner declares Resubmit as a
+                  // hold move and names it before the approval (rule B(ii)).
                   { label: 'Resubmit', from: 'Rejected', to: 'Requested' },
                   // Ruling 3: a step past the approval that is not a take
                   // step, left by a move that needs a second approval.
@@ -118,13 +129,16 @@ test(
                 action: 'Finish',
               },
             ],
-            hold: { on: [PARTS_USED, SUBMIT], releaseOn: [RESUBMIT] },
+            hold: {
+              on: [PARTS_USED, SUBMIT, RESUBMIT],
+              releaseOn: [CANCEL, INVOICE, REOPEN, REJECT],
+            },
             member: {
               take: {
                 when: 'button',
                 inStates: [state('parts_used'), state('done')],
               },
-              beforeApproval: { hold: [SUBMIT] },
+              beforeApproval: { hold: [SUBMIT, RESUBMIT] },
             },
           },
         );
@@ -436,11 +450,17 @@ test(
                 },
               ]);
               assert.equal(await revision(rejected.recordId), 3);
-              // Review round 3 item 1: the record was never approved, so
-              // Resubmit holds nothing (the owner released on it rather
-              // than let it hold before the approval).
+              // Rule A: Resubmit holds because the owner declared it (and
+              // named it before the approval), once, for what is missing.
               assert.equal(
                 await move(rejected.recordId, 'resubmit', 3),
+                'succeeded',
+              );
+              assert.deepEqual(await holds(rejected.recordId), ['3']);
+              // Rule A: Reject releases because it was declared; it writes
+              // one more release with its own transition row.
+              assert.equal(
+                await move(rejected.recordId, 'reject', 4),
                 'succeeded',
               );
               assert.deepEqual(await holds(rejected.recordId), []);
@@ -506,6 +526,14 @@ test(
                 'succeeded',
               );
               assert.deepEqual(await holds(declined.recordId), ['2']);
+              // The approved move answered the decline: it cannot hold again
+              // on its account later.
+              assert.deepEqual(
+                (await released(declined.recordId)).map((r) => r.reason),
+                [
+                  'Released when the approval was declined; settled by a later move',
+                ],
+              );
               assert.equal(await w.onHand(), before);
             },
           );
@@ -544,6 +572,64 @@ test(
                 await outcome(() => w.take(own.recordId)),
                 /LINE_STOCK_DRAFT_REFUSED/u,
               );
+              assert.equal(await w.onHand(), before);
+            },
+          );
+
+          await t.test(
+            'review round 4 item 1 (rules A and C): a fresh record never declined holds nothing at the approved move the owner did not declare',
+            async () => {
+              // Lines change only at the start, so the record reaches
+              // Requested holding nothing another way: its line names an
+              // item that is not stocked when Submit runs (nothing to hold),
+              // and the item is made a stocked one at Requested.
+              const fresh = await w.order('JOB-F', [
+                { description: 'Labour', qty: '2', item: w.labour },
+              ]);
+              const before = await w.onHand();
+              assert.equal(
+                await move(fresh.recordId, 'submit', 1),
+                'succeeded',
+              );
+              assert.deepEqual(await holds(fresh.recordId), []);
+              const labour = await w.world.read('item', w.labour);
+              w.succeeded(
+                await w.world.invoke('item_update', {
+                  recordId: w.labour,
+                  expectedRevision: labour.revision,
+                  patch: {
+                    [`${NS}:field.item_inventory_policy`]: `${NS}:option.item_inventory_policy_stocked`,
+                  },
+                }),
+              );
+              const other = await decider(undefined, START_DECIDER);
+              const approval = await request(
+                fresh.recordId,
+                await revision(fresh.recordId),
+                START,
+              );
+              assert.equal(
+                await decide(
+                  other.principalId,
+                  fresh.recordId,
+                  approval,
+                  'APPROVED',
+                  START,
+                ),
+                'decided',
+              );
+              assert.equal(
+                await move(
+                  fresh.recordId,
+                  'start',
+                  await revision(fresh.recordId),
+                ),
+                'succeeded',
+              );
+              // Start needs an approval but is not a declared hold move, and
+              // no decline released a hold of this record: nothing is held.
+              assert.deepEqual(await holds(fresh.recordId), []);
+              assert.deepEqual(await released(fresh.recordId), []);
               assert.equal(await w.onHand(), before);
             },
           );

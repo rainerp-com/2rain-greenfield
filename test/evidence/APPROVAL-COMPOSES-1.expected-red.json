@@ -178,28 +178,18 @@
     },
     {
       "name": "approval-composes-reject-releases",
-      "claim": "A rejected record releases its hold in the Reject move itself (orchestrator ruling d): Rejected is a state the record cannot lead on from, so Reject is derived into the binding's releaseMoves at apply and re-derived at compile, and the move's own transaction releases. The previous control pointed at the leave-move release clause, which ruling (d) removed (a move between two steps that both lead on keeps the hold). The mutant derives no move into a release state; the rejected record keeps its 3 held.",
-      "file": "packages/canonical-model/src/line-stock.ts",
-      "original": "        .filter((m) => m.to !== undefined && release.has(m.to))\n",
-      "replacement": "        .filter((m) => m.to !== undefined && release.has(m.to) && Date.now() < 0)\n",
+      "claim": "Review round 4, rule A (run time): a declared release move releases every live hold of the record in the move's own transaction, and only a declared one does. The world declares Reject as a release (it is not guessed from the shape any more). The mutant ignores the declared release moves; the rejected record keeps its 3 held.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "      if (hold.releaseMoves.includes(write.operationId)) return 'release';\n",
+      "replacement": "      if (hold.releaseMoves.includes(write.operationId) && Date.now() < 0) return 'release';\n",
       "test": {
         "files": ["test/postgres/approval-composes.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/approval-composes.test.ts",
-          "name": "a rejected record releases its hold in the Reject move itself",
-          "expected": "\\+   '3'"
-        },
-        {
-          "file": "test/postgres/approval-composes.test.ts",
-          "name": "ruling (c): a declined approval releases the hold placed before it, in the decision itself",
-          "expected": "\\+ 'LINE_STOCK_HOLD_REFUSED: Only 1 of OFF-100 is free at this location; line 1 needs 2\\. Nothing was held\\.'"
-        },
-        {
-          "file": "test/postgres/approval-composes.test.ts",
-          "name": "the requester cannot decide their own request, and a declined decision moves and holds nothing",
-          "expected": "The input did not match the regular expression \\/\\^MODULE_MOVE_APPROVAL_REQUIRED\\/u\\. Input:"
+          "file": "TODO",
+          "name": "TODO",
+          "expected": "TODO"
         }
       ]
     },
@@ -266,99 +256,75 @@
     },
     {
       "name": "approval-composes-keeps-between-steps",
-      "claim": "A move between two steps that both lead on keeps the hold (ruling d): a state is a release state only when no move out of it leads on, and a move to a state farther from the start leads on. The mutant drops the farther-from-the-start test, so Requested (whose Review can come back to it) becomes a release state and Submit can no longer hold. Review round 3: the rule is now dominance (a move leads on when every way from the start to its target passes through its state), not distance; the mutant still drops it.",
+      "claim": "Review round 4, rule B: a move that is neither a declared hold nor a declared release keeps what the record holds (a move between two steps, Review, Quote, Cover, Done). The mutant makes every undeclared move release in the graph walk: the take step Done is then reached holding nothing and the declared shapes are refused or derive other holding steps.",
       "file": "packages/canonical-model/src/line-stock.ts",
-      "original": "            (dominates(st, m.to) || !reachable(m.to).has(st)),\n",
-      "replacement": "            (Date.now() < 0 || !reachable(m.to).has(st)),\n",
+      "original": "            : at.held,\n",
+      "replacement": "            : false,\n",
       "test": {
-        "files": ["test/unit/approval-composes.test.ts"]
+        "files": [
+          "test/unit/approval-composes.test.ts",
+          "test/unit/line-stock-hold.test.ts"
+        ]
       },
       "kills": [
         {
-          "file": "test/unit/approval-composes.test.ts",
-          "name": "rulings (d) and (a): only a move into a step the record can only go back from releases; a move between two steps that lead on keeps the hold; a Resubmit holds again",
-          "expected": "\\+ 'CUSTOMIZE_LINE_STOCK_INVALID: Choose moves of this record type for holding and releasing stock\\."
-        },
-        {
-          "file": "test/unit/approval-composes.test.ts",
-          "name": "review round 3 item 1: a Resubmit that holds again for a never-approved record goes through the approval gate",
-          "expected": "\\+ 'applied'"
+          "file": "TODO",
+          "name": "TODO",
+          "expected": "TODO"
         }
       ]
     },
     {
       "name": "approval-composes-cancel-with-reopen-releases",
-      "claim": "Cancel releases whether or not its state has a Reopen (ruling a): a Reopen goes back, so it does not lead on, and the cancelled state stays a release state; the Reopen holds again. The mutant counts every way out as leading on, so only a state with no way out releases and the cancelled state with a Reopen keeps the hold.",
-      "file": "packages/canonical-model/src/line-stock.ts",
-      "original": "            (dominates(st, m.to) || !reachable(m.to).has(st)),\n",
-      "replacement": "            (dominates(st, m.to) || !reachable(m.to).has(st) || Date.now() > 0),\n",
+      "claim": "Review round 4, rule B(i) at draft: a way to a take step that passes a declared release with no declared hold after it (Cancel then Restart, Cancel then Revive, Pause then Resume, Cancel then Rediagnose) is refused with a sentence naming the way. The mutant drops the apply check; those shapes are accepted and a record could reach its take step holding nothing.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "    if (unheld)\n",
+      "replacement": "    if (unheld && Date.now() < 0)\n",
       "test": {
         "files": ["test/unit/approval-composes.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/approval-composes.test.ts",
-          "name": "rulings (d) and (a): only a move into a step the record can only go back from releases; a move between two steps that lead on keeps the hold; a Resubmit holds again",
-          "expected": "\\+ 'applied'"
-        },
-        {
-          "file": "test/unit/approval-composes.test.ts",
-          "name": "ruling (a): Cancel releases whether or not its state has a Reopen, and the Reopen holds again",
-          "expected": "-   'northstar\\.app:operation\\.custom_repair_order_action_cancel',"
-        },
-        {
-          "file": "test/unit/approval-composes.test.ts",
-          "name": "review round 3 item 1: a Resubmit that holds again for a never-approved record goes through the approval gate",
-          "expected": "\\+ 'applied'"
-        },
-        {
-          "file": "test/unit/approval-composes.test.ts",
-          "name": "review round 3 item 2: Cancel releases even when it can be pressed from the first step and the Reopen lands deeper",
-          "expected": "-   'northstar\\.app:operation\\.custom_repair_order_action_drop',"
-        },
-        {
-          "file": "test/unit/approval-composes.test.ts",
-          "name": "ruling 5: a step whose only way out goes back releases (Pause), and Resume holds again",
-          "expected": "The expression evaluated to a falsy value"
+          "file": "TODO",
+          "name": "TODO",
+          "expected": "TODO"
         }
       ]
     },
     {
       "name": "approval-composes-rehold-gate",
-      "claim": "Review round 3 item 1 (ruling 1): a move that holds again (a Resubmit out of a rejected step) goes through the same approval gate as a hold move, at apply and at compile, so nothing is held for a never-approved record unless the owner named the move. The mutant leaves the derived moves out of the gate: apply accepts the lifecycle without the exemption and the card would say nothing is held before the approval.",
+      "claim": "Review round 4, rule B(ii) at compile: every declared hold move that can run before the approval must be named in beforeApproval, re-checked at compile, activation and load against the stored list. The mutant gives the compile gate no hold moves: a binding whose Resubmit exemption was removed compiles, and the card would say nothing is held before the approval.",
       "file": "packages/canonical-model/src/line-stock.ts",
-      "original": "      ...lineStockReholdMoves(machine, operations, placeMoves, releaseMoves),\n",
-      "replacement": "      ...[],\n",
+      "original": "        b.host.hold?.placeMoves ?? [],\n",
+      "replacement": "        [],\n",
       "test": {
         "files": ["test/unit/approval-composes.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/approval-composes.test.ts",
-          "name": "rulings (d) and (a): only a move into a step the record can only go back from releases; a move between two steps that lead on keeps the hold; a Resubmit holds again",
-          "expected": "\\+ 'applied'"
-        },
-        {
-          "file": "test/unit/approval-composes.test.ts",
-          "name": "review round 3 item 1: a Resubmit that holds again for a never-approved record goes through the approval gate",
-          "expected": "\\+ 'applied'"
+          "file": "TODO",
+          "name": "TODO",
+          "expected": "TODO"
         }
       ]
     },
     {
       "name": "approval-composes-release-by-dominance",
-      "claim": "Review round 3 item 2 (ruling 2): Cancel releases whatever step it can be pressed from and wherever its Reopen lands. The mutant puts back the shortest-distance rule: a Cancelled step one move from the start whose Reopen lands two moves deep is no release step, and a cancelled record keeps its stock.",
+      "claim": "Review round 4, rule B(iii) at compile: every move into a step no move leaves (Cancel, Invoice, a Reject with no way back) is a declared release, re-checked at compile, activation and load, so a hold never outlives the record. The mutant drops the compile check: a binding whose release list lost Invoice passes.",
       "file": "packages/canonical-model/src/line-stock.ts",
-      "original": "  const dominates = (st: string, to: string) => {\n    if (to === st) return false;\n    const seen = new Set<string>([initial]);\n    const queue = [initial];\n    while (queue.length) {\n      const from = queue.shift()!;\n      for (const t of transitions)\n        if (t.from === from && t.to !== st && !seen.has(t.to)) {\n          seen.add(t.to);\n          queue.push(t.to);\n        }\n    }\n    return !seen.has(to);\n  };\n",
-      "replacement": "  const dominates = (st: string, to: string) => {\n    const depth = new Map<string, number>([[initial, 0]]);\n    const queue = [initial];\n    while (queue.length) {\n      const from = queue.shift()!;\n      for (const t of transitions) {\n        if (t.from !== from || depth.has(t.to)) continue;\n        depth.set(t.to, depth.get(from)! + 1);\n        queue.push(t.to);\n      }\n    }\n    return (depth.get(to) ?? Infinity) > (depth.get(st) ?? Infinity);\n  };\n",
+      "original": "        ending.some((m) => !releaseMoves.includes(m)) ||\n",
+      "replacement": "        (Date.now() < 0 && ending.some((m) => !releaseMoves.includes(m))) ||\n",
       "test": {
-        "files": ["test/unit/approval-composes.test.ts"]
+        "files": [
+          "test/unit/approval-composes.test.ts",
+          "test/unit/line-stock-hold.test.ts"
+        ]
       },
       "kills": [
         {
-          "file": "test/unit/approval-composes.test.ts",
-          "name": "review round 3 item 2: Cancel releases even when it can be pressed from the first step and the Reopen lands deeper",
-          "expected": "-   'northstar\\.app:operation\\.custom_repair_order_action_drop',"
+          "file": "TODO",
+          "name": "TODO",
+          "expected": "TODO"
         }
       ]
     },
@@ -381,18 +347,106 @@
     },
     {
       "name": "approval-composes-approved-holds-again",
-      "claim": "Ruling 3: a record whose hold a declined approval released is held again by the approved move when it is approved later. The mutant leaves approved moves out of the moves that hold again: the re-approved record reaches its take step holding nothing.",
-      "file": "packages/canonical-model/src/line-stock.ts",
-      "original": "            (release.has(m.from) || (m.approval && holding.has(m.from))) &&\n",
-      "replacement": "            (release.has(m.from) || (Date.now() < 0 && m.approval && holding.has(m.from))) &&\n",
+      "claim": "Review round 4, rule C: a record whose own hold a declined approval released is held again by the next approved move (Start), for what is missing. The mutant ignores the approved moves: the re-approved record reaches its take step holding nothing.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "      if (approvedMoves.includes(write.operationId)) return 'approved';\n",
+      "replacement": "      if (approvedMoves.includes(write.operationId) && Date.now() < 0) return 'approved';\n",
       "test": {
         "files": ["test/postgres/approval-composes.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/approval-composes.test.ts",
-          "name": "ruling (c): a declined approval releases the hold placed before it, in the decision itself",
-          "expected": "- \\[\\n-   '2'\\n- \\]"
+          "file": "TODO",
+          "name": "TODO",
+          "expected": "TODO"
+        }
+      ]
+    },
+    {
+      "name": "approval-composes-rule-a-declared-only",
+      "claim": "Review round 4, rule A at draft: the binding stores exactly the moves the owner declared, nothing added (no move back to the start, no move into a release step guessed from the shape). The mutant silently adds every move back to the start to the release list (the old guessed behaviour); the stored binding then differs from the declaration the card showed.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "  const releaseMoves = [...(patch.hold.releaseOn ?? [])];\n",
+      "replacement": "  const releaseMoves = [...new Set([...(patch.hold.releaseOn ?? []), ...reopenMoves(work, patch.recordType)])];\n",
+      "test": {
+        "files": ["test/unit/approval-composes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "TODO",
+          "name": "TODO",
+          "expected": "TODO"
+        }
+      ]
+    },
+    {
+      "name": "approval-composes-ending-declared",
+      "claim": "Review round 4, rule B(iii) at draft: a hold whose release list leaves out a move that ends the record is refused with a sentence naming the moves. The mutant drops the apply check; the change applies with Cancel and Invoice not releasing.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "    if (unreleased.length)\n",
+      "replacement": "    if (unreleased.length && Date.now() < 0)\n",
+      "test": {
+        "files": [
+          "test/unit/approval-composes.test.ts",
+          "test/unit/line-stock-hold.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "TODO",
+          "name": "TODO",
+          "expected": "TODO"
+        }
+      ]
+    },
+    {
+      "name": "approval-composes-unheld-take-compile",
+      "claim": "Review round 4, rule B(i) at compile: a binding from which a take step can be reached holding nothing fails compile, activation and load (a later lifecycle change that adds a Restart, or a binding whose Restart hold was dropped). The mutant drops the compile check.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "        // Rule B(i): no way reaches a take step holding nothing.\n        lineStockUnheldTakePath(\n",
+      "replacement": "        // Rule B(i): no way reaches a take step holding nothing.\n        Date.now() < 0 && lineStockUnheldTakePath(\n",
+      "test": {
+        "files": ["test/unit/approval-composes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "TODO",
+          "name": "TODO",
+          "expected": "TODO"
+        }
+      ]
+    },
+    {
+      "name": "approval-composes-approved-only-after-decline",
+      "claim": "Review round 4 item 1, rule C: an approved move the owner did not declare holds nothing for a record that never had a hold released by a decline. The mutant drops the record check, so an approved move holds whenever the record holds nothing: a fresh record approved into its take step holds 2 on a move the card never named.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "        !(await declinePending(client, cols, scope, company, hostId)))\n",
+      "replacement": "        (Date.now() < 0 && !(await declinePending(client, cols, scope, company, hostId))))\n",
+      "test": {
+        "files": ["test/postgres/approval-composes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "TODO",
+          "name": "TODO",
+          "expected": "TODO"
+        }
+      ]
+    },
+    {
+      "name": "approval-composes-decline-settled",
+      "claim": "Review round 4, rule C: once the approved move (or a declared hold or release move) has answered a decline, that decline no longer makes a later approved move hold. The mutant leaves the decline unanswered after a hold move; the declined record's released hold still reads as a pending decline.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "    // Whatever this move held, a decline before it is answered.\n    await settleDeclines(client, cols, scope, company, hostId);\n",
+      "replacement": "    // Whatever this move held, a decline before it is answered.\n    void settleDeclines;\n",
+      "test": {
+        "files": ["test/postgres/approval-composes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "TODO",
+          "name": "TODO",
+          "expected": "TODO"
         }
       ]
     }
