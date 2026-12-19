@@ -50,3 +50,4 @@
   - CI #3: "Inventory browser runner" failed at 01:31 on INFRASTRUCTURE: apt `packages.microsoft.com ... InRelease 403 Forbidden` while installing Playwright browser deps (no test ran). Waiting for the rest of run #3.
 - FULL CI #3 (50425538548) on 2a0b1d54: 164 jobs green; RED only "Inventory browser runner" = infrastructure (apt 403 from packages.microsoft.com installing Playwright deps, no test ran) + its downstream Executed-file reachability and CI gate. Unit core job 24:38 of 25 min (1400 s tests; run #1 994 s) -> customization-upgrade moved to unit walkthroughs (ff09e226). Walkthroughs 10:09.
 - Preflight #7 on ff09e226: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50428547262 ; then the FINAL (4th) full CI.
+- Preflight #7 on ff09e226 GREEN (50428547262). origin/main still 0c290775e (no main merge needed). FULL CI #4 (final) dispatched expected_head=ff09e226: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50429204238
