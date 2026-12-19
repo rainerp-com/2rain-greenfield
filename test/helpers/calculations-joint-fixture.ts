@@ -45,6 +45,12 @@ export const olf = (slug: string) =>
   `${NS}:field.custom_joint_order_lines_${slug}`;
 export const cf = (slug: string) => `${NS}:field.custom_joint_client_${slug}`;
 
+/**
+ * The base unit. Release verification searches for it among generated names
+ * of the letters a to p, so a code such as KG can be found there by chance.
+ */
+export const ORDER_UNIT = 'STONE';
+
 const decimal = (label: string, scale = 2) => ({
   label,
   type: 'decimal',
@@ -275,7 +281,7 @@ export function applyJoint(authored: Authored, members: readonly unknown[]) {
   );
 }
 
-/** The Order package, its quantity entries in kilograms, and the blocks. */
+/** The Order package, its quantity entries in stones, and the blocks. */
 export function jointAuthored(
   blocks: readonly LogicBlockDefinition[] = [
     GRADE_RATE,
@@ -288,8 +294,8 @@ export function jointAuthored(
   assert.ok(typed.status === 'applied', JSON.stringify(typed));
   const types = typed.authored as Authored;
   const entries = [
-    fixedEntry(types, 'joint_order', 'KG'),
-    fixedEntry(types, 'joint_order_lines', 'KG'),
+    fixedEntry(types, 'joint_order', ORDER_UNIT),
+    fixedEntry(types, 'joint_order_lines', ORDER_UNIT),
   ] as const;
   // The evidence nobody types leaves the line editor (at most fifteen fields).
   const evidence = new Set(Object.values(entries[1].evidence));

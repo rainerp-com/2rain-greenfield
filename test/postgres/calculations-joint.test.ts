@@ -31,6 +31,7 @@ import {
   olf,
   ORDER_CLIENT,
   ORDER_PARENT,
+  ORDER_UNIT,
 } from '../helpers/calculations-joint-fixture.js';
 import { startRuntime } from '../helpers/customization-fixture.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
@@ -130,7 +131,11 @@ test(
           const u = order.unit;
           await invoke('custom_measure_create', {
             recordId: randomUUID(),
-            values: { [u.labelId]: 'KG', [u.codeId]: 'KG', [u.placesId]: '0' },
+            values: {
+              [u.labelId]: ORDER_UNIT,
+              [u.codeId]: ORDER_UNIT,
+              [u.placesId]: '0',
+            },
           });
           const client = () =>
             invoke('custom_joint_client_create', {
@@ -151,7 +156,7 @@ test(
                 [of('count')]: '1',
                 [of('grade')]: '1',
                 [order.enteredFieldId]: '500',
-                [order.enteredCodeId]: 'KG',
+                [order.enteredCodeId]: ORDER_UNIT,
                 ...values,
               },
               relations: { [ORDER_CLIENT]: clientId },
@@ -165,7 +170,7 @@ test(
                 [olf('name')]: 'Part',
                 [olf('unit_price')]: unitPrice,
                 [line.enteredFieldId]: '3',
-                [line.enteredCodeId]: 'KG',
+                [line.enteredCodeId]: ORDER_UNIT,
               },
               relations: { [ORDER_PARENT]: orderId },
             });
