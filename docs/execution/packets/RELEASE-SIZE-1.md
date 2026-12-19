@@ -28,7 +28,7 @@ Branch `packet/RELEASE-SIZE-1` from `claude/fix-245` at `b8c587ad3`. No migratio
 | largest file after ACCOUNTING-WIRING-1 recompiled | 110,256,715 B (refused) | 7,062,675 B |
 | files touched by one app change | the whole file | 1 new file (about 7 MB) and 4 index lines |
 | what git sends for that change | not measured | 819,311 B (thin pack) |
-The directory still totals about 103 MB on disk; all releases pack to 2.8 MB in git.
+This removes the per-file ceiling; it does not shrink the total. A checkout still gains about 7 MB per change (103 MB today), as before. Git itself stores similar releases compactly: all of them pack to 2.8 MB.
 
 ## Controls (`test/evidence/RELEASE-SIZE-1.expected-red.json`, 3 reproduced and restored)
 - `release-part-altered`, `release-part-missing`, `release-part-unlisted` (claim 2): each makes the loader accept the bad directory, and the named test fails with "Missing expected exception".
@@ -41,9 +41,10 @@ At `81cd15d42` (the last executable commit):
 - Hosted preflight, 17 steps green: https://github.com/arpabove/arp/actions/runs/50542294012
 - Hosted PostgreSQL, 45 pass: `composed-application-verification` 19, `request-runtime-view` 21, `declared-list` 2, `staff-worker-link` 2, `composed-application-advancement` 1: https://github.com/arpabove/arp/actions/runs/50541767353
 - Hosted PostgreSQL, 7 pass (`rollback-edges` 2, `relation-install` 2, `staff-guided-refund-review` 2, `report-company-reader-bytes` 1) and the browser file `composed-application.spec.ts` 20 pass: https://github.com/arpabove/arp/actions/runs/50543227865
-- Laptop: typecheck, eslint and Prettier clean; 65 changed or related architecture, compiler, integration, contract and unit files, 1365 pass, 0 fail; `check:boundaries` passes.
+- Hosted at `b8693f0d9` (same code plus this record): `release-size` 7, `address-connector` 1 (archives HEAD), `customization-world` 3: https://github.com/arpabove/arp/actions/runs/50547750221
+- Laptop: typecheck, eslint and Prettier clean; 69 changed or related architecture, compiler, integration, contract and unit files, 1381 pass, 0 fail; `check:boundaries` passes; Gitleaks over this branch's commits finds nothing.
 - The compiled `dist/` build loads the release through both readers (`readCompiledApplication`, `readStaffRelease`).
-- NOT verified: full CI; the other changed PostgreSQL files, which only had the same read call replaced and are typechecked.
+- NOT verified: full CI, the rest of the architecture suite, the agent suite, the other Playwright files; the other changed PostgreSQL files, which only had the same read call replaced and are typechecked.
 
 ## Test it yourself
 ```
@@ -55,7 +56,8 @@ git checkout -- apps/web/release/app.compiled && corepack pnpm check:app-release
 
 ## Decisions (one line each)
 - New path, old file deleted: a reader that was missed fails on a missing file instead of reading something else.
-- Identical sub-artifacts are not shared between releases: it would cut a change from about 6.9 MB to 4.6 MB on disk, for a third layer of references to verify.
+- Identical sub-artifacts are not shared between releases: it would cut a change from about 6.9 MB to 4.6 MB on disk, for a third layer of references to verify. Compressing each file is the other way to shrink the checkout; both are left to the orchestrator.
+- The equivalence test reads the old file from `b8c587ad3`, so that commit must stay in history: land `claude/fix-245` by merge, not squash or rebase.
 - No lineage entry dropped. ADR-0066 allows a re-baseline to one entry (about 7 MB in total); that stays the orchestrator's choice and is no longer urgent.
 - `NORTH_STAR_APP_COMPILED_PATH` and `STAFF_COMPILED_APPLICATION_FILE` now name the directory; a deployment that sets the second must point it there (the old value fails at start). `docs/operations/staff-signin.md` says so.
 - Files are two-space JSON outside Prettier, so a Prettier upgrade cannot change their digests. `apply-split-digests` hashes the index (its pin was already stale).
