@@ -38,3 +38,6 @@
 - Preflight #4 on 01151d03: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50417901473
 - Preflight #4 on 01151d03 GREEN (50417901473). Then found (local run of staff-owner-seat-boundaries) a merge-1 gap: platform.capability_engine_grants + CAPABILITY_ENGINE_GRANTS lacked 15 rows (INTERCOMPANY-2 x5 from base, recognition x2, bank x8) -> roles/owner seat got no engine grants for them (fails closed). Fixed in 1a097693 (rows added to 0192/0198/0199 + mirror, exactly as executors declare). CRITICAL READ OWED (grant data in migrations).
 - Preflight #5 on 1a097693: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50419143301
+- Preflight #5 on 1a097693 GREEN (50419143301). FULL CI #2 dispatched expected_head=1a097693: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50420172837
+  - Controls re-run on 1a097693 (3 failed ROLE-PUBLISH + 5 key hazard controls): https://github.com/rainerp-com/2rain-greenfield/actions/runs/50420175740
+  - First controls run 50413844530 (on f59756ae): see conclusion below once read.
