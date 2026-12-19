@@ -240,6 +240,16 @@
           "file": "test/postgres/universal-calculations-2.test.ts",
           "name": "fix round 3 (1a): a header save that re-derives its lines refreshes its stored total over them in the same write",
           "expected": "the header save did not re-read the linked client"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
+          "expected": "the header save did not re-read the linked client"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 4 (A): a line write refreshes only the totals; the linked snapshot moves with a header save, all lines together",
+          "expected": "the header save did not re-read the linked client"
         }
       ]
     },

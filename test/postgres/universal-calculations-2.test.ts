@@ -535,7 +535,11 @@ test(
               );
               assert.equal(saved.outcome, 'succeeded', JSON.stringify(saved));
               const afterSave = await header();
-              assert.equal(afterSave[h('linked_discount')], '20');
+              assert.equal(
+                afterSave[h('linked_discount')],
+                '20',
+                'the header save did not re-read the linked client',
+              );
               assert.deepEqual(
                 await nets([first, second, third]),
                 ['160', '160', '136.84'],
@@ -680,6 +684,13 @@ test(
                 },
               );
               assert.equal(saved.outcome, 'succeeded', JSON.stringify(saved));
+              assert.equal(
+                (await stored('custom_rental_contract', ownId))[
+                  h('linked_discount')
+                ],
+                '20',
+                'the header save did not re-read the linked client',
+              );
               assert.equal(
                 (await stored('custom_rental_contract_lines', shared))[
                   l('rental_net')
