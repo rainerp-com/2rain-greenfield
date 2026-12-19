@@ -20,7 +20,9 @@ import {
 } from '@north-star/compiler';
 
 import {
+  compiledReleaseDirectoryFrom,
   readCompiledRelease,
+  removeUnlistedReleaseFiles,
   writeCompiledRelease,
 } from './compiled-release-files.js';
 import { emptyApplicationDefinition } from './empty-application-definition.js';
@@ -37,7 +39,7 @@ const authoredPath = resolve(
     resolve(root, 'apps/web/release/app.authored.json'),
 );
 const outputPath = resolve(
-  process.env.NORTH_STAR_APP_COMPILED_PATH ??
+  compiledReleaseDirectoryFrom('NORTH_STAR_APP_COMPILED_PATH') ??
     resolve(root, 'apps/web/release/app.compiled'),
 );
 const envelopeV1 = 'northstar.web:compiled-application-release/v1' as const;
@@ -109,6 +111,12 @@ function recordedAcknowledgement(
     readRetainableAcknowledgementFor(authoredPath, recorded.package.packageId),
     new Set(recorded.permissions.map((permission) => permission.permissionId)),
   );
+}
+// A re-baseline ignores the recorded lineage; its write drops every old file.
+if (!checkOnly && !preTenantRebaseline && existsSync(outputPath)) {
+  for (const file of removeUnlistedReleaseFiles(outputPath)) {
+    console.log(`REMOVED_UNLISTED_RELEASE_FILE ${file}`);
+  }
 }
 const existing =
   !preTenantRebaseline && existsSync(outputPath)

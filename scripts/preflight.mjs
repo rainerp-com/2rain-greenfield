@@ -276,7 +276,7 @@ export function steps(changed) {
       title: 'check:app-release',
       command: ['corepack', 'pnpm', 'check:app-release'],
       remedy:
-        'regenerate the release, never hand-merge it (on a conflict take the whole apps/web/release/app.compiled/ directory of main first): corepack pnpm --filter @north-star/web build:app-release (add -- --pre-tenant-rebaseline when the lineage changes), then regenerate test/postgres/fresh-tenant-full-replay-schema.snapshot.json',
+        'regenerate the release, never hand-merge it. In a merge first run: git checkout origin/main -- apps/web/release/app.compiled (it keeps the file your branch added; the build removes that one and prints its name). Then: corepack pnpm --filter @north-star/web build:app-release (add -- --pre-tenant-rebaseline when the lineage changes), then regenerate test/postgres/fresh-tenant-full-replay-schema.snapshot.json',
     },
     {
       id: 'expected-red',

@@ -24,7 +24,7 @@
       "name": "release-part-missing",
       "file": "apps/web/scripts/compiled-release-files.ts",
       "claim": "A lineage with a recorded release file missing is never loaded as a shorter lineage.",
-      "original": "    refuse(directory, `part ${missing.join(', ')} is missing`);",
+      "original": "    refuse(\n      directory,\n      `part ${missing.join(', ')} is missing; restore it from git`,\n    );",
       "replacement": "    Object.assign(index, {\n      applications: index.applications.filter((part) =>\n        present.has(partFile(part)),\n      ),\n    });",
       "test": {
         "files": ["test/architecture/release-size.test.ts"],
@@ -53,6 +53,24 @@
           "file": "test/architecture/release-size.test.ts",
           "name": "RELEASE-SIZE-1: a file the index does not list is refused",
           "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "release-check-removes-leftover",
+      "file": "apps/web/scripts/compile-app-release.ts",
+      "claim": "Only the build removes a leftover release file: --check never removes it and never passes over it.",
+      "original": "if (!checkOnly && !preTenantRebaseline && existsSync(outputPath)) {",
+      "replacement": "if (!preTenantRebaseline && existsSync(outputPath)) {",
+      "test": {
+        "files": ["test/architecture/release-size.test.ts"],
+        "namePattern": "RELEASE-SIZE-1: after a merge that leaves a release file behind"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/release-size.test.ts",
+          "name": "RELEASE-SIZE-1: after a merge that leaves a release file behind, --check refuses and removes nothing, and the build recovers",
+          "expected": "--check must refuse a leftover release file"
         }
       ]
     }

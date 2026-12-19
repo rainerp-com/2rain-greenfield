@@ -5,9 +5,10 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 /**
  * The compiled first-party lineage on disk (RELEASE-SIZE-1): a directory with
@@ -27,6 +28,11 @@ export const COMPILED_RELEASE_INDEX_VERSION =
   'northstar.web:compiled-application-release-index/v1' as const;
 const ENVELOPE_V1 = 'northstar.web:compiled-application-release/v1' as const;
 const ENVELOPE_V2 = 'northstar.web:compiled-application-release/v2' as const;
+
+/** A refusal whose text names only paths and digests, so it is safe to print. */
+export class CompiledReleaseRefusal extends Error {
+  override readonly name = 'CompiledReleaseRefusal';
+}
 
 interface PartReference {
   readonly releaseRoot: string;
@@ -51,13 +57,19 @@ export function readCompiledRelease(directory: string): any {
   const present = new Set(readdirSync(directory));
   const missing = [...listed].filter((file) => !present.has(file));
   if (missing.length > 0) {
-    refuse(directory, `part ${missing.join(', ')} is missing`);
+    refuse(
+      directory,
+      `part ${missing.join(', ')} is missing; restore it from git`,
+    );
   }
   const unlisted = [...present].filter(
     (file) => file !== COMPILED_RELEASE_INDEX_FILE && !listed.has(file),
   );
   if (unlisted.length > 0) {
-    refuse(directory, `the index does not list ${unlisted.join(', ')}`);
+    refuse(
+      directory,
+      `the index does not list ${unlisted.join(', ')}; delete it (build:app-release removes leftover release files itself)`,
+    );
   }
   if (listed.size !== references.length) {
     refuse(directory, 'the index lists a part twice');
@@ -78,6 +90,57 @@ export function readCompiledRelease(directory: string): any {
 }
 
 /**
+ * Removes the release files the index does not list and returns their names.
+ * Only the build calls it, before it reads: a merge that takes one side's index
+ * leaves the other side's file behind, and so does a build that was stopped.
+ * Nothing is removed unless the index is valid, every release it lists is
+ * intact, and the leftovers are all files named as release files are.
+ */
+export function removeUnlistedReleaseFiles(
+  directory: string,
+): readonly string[] {
+  const index = readIndex(directory);
+  const listed = new Set(
+    [index.bootstrap, ...index.applications].map((reference) => {
+      if (!existsSync(join(directory, partFile(reference)))) {
+        refuse(
+          directory,
+          `part ${partFile(reference)} is missing; restore it from git`,
+        );
+      }
+      readPart(directory, reference);
+      return partFile(reference);
+    }),
+  );
+  refuseForeignFiles(directory);
+  const unlisted = readdirSync(directory).filter(
+    (file) => file !== COMPILED_RELEASE_INDEX_FILE && !listed.has(file),
+  );
+  for (const file of unlisted) rmSync(join(directory, file));
+  return unlisted;
+}
+
+/**
+ * Where an environment variable says the release is. The old single file's
+ * path is refused by name: the variable now names the directory.
+ */
+export function compiledReleaseDirectoryFrom(
+  variable: 'NORTH_STAR_APP_COMPILED_PATH' | 'STAFF_COMPILED_APPLICATION_FILE',
+): string | undefined {
+  const value = process.env[variable];
+  if (value === undefined) return undefined;
+  if (
+    value.endsWith('.json') ||
+    statSync(value, { throwIfNoEntry: false })?.isFile()
+  ) {
+    throw new CompiledReleaseRefusal(
+      `${variable} is ${value}, the old single release file. Set it to the release directory instead: ${join(dirname(value), basename(value) === 'index.json' ? '' : 'app.compiled')}`,
+    );
+  }
+  return value;
+}
+
+/**
  * Records `envelope` in `directory`. A release already recorded keeps its file
  * untouched; files of releases the envelope no longer holds (a truncation or a
  * re-baseline) are removed, so what is left is exactly the index.
@@ -88,6 +151,12 @@ export function writeCompiledRelease(
 ): void {
   const { applications, bootstrap, envelopeVersion } = envelopeParts(envelope);
   mkdirSync(directory, { recursive: true });
+  // Refuse before anything is written or removed: a conflicted index, or a file
+  // that is not a release file, is a person's to resolve.
+  if (existsSync(join(directory, COMPILED_RELEASE_INDEX_FILE))) {
+    readIndex(directory);
+  }
+  refuseForeignFiles(directory);
   const record = (release: unknown): PartReference => {
     const text = `${JSON.stringify(release, null, 2)}\n`;
     const reference = { releaseRoot: rootOf(release), sha256: sha256(text) };
@@ -110,19 +179,20 @@ export function writeCompiledRelease(
     ...[index.bootstrap, ...index.applications].map(partFile),
   ]);
   for (const file of readdirSync(directory)) {
-    if (!keep.has(file) && /^[0-9a-f]{64}\.json$/u.test(file)) {
-      rmSync(join(directory, file));
-    }
+    if (!keep.has(file)) rmSync(join(directory, file));
   }
-  // What was written must load: an existing part that was altered on disk, or a
-  // foreign file, is refused here rather than by the next reader.
+  // What was written must load: an existing part that was altered on disk is
+  // refused here rather than by the next reader.
   readCompiledRelease(directory);
 }
 
 function readPart(directory: string, reference: PartReference): unknown {
   const bytes = readFileSync(join(directory, partFile(reference)));
   if (sha256(bytes) !== reference.sha256) {
-    refuse(directory, `part ${partFile(reference)} was altered`);
+    refuse(
+      directory,
+      `part ${partFile(reference)} was altered; restore it from git`,
+    );
   }
   const release = JSON.parse(bytes.toString('utf8')) as unknown;
   if (rootOf(release) !== reference.releaseRoot) {
@@ -136,7 +206,17 @@ function readPart(directory: string, reference: PartReference): unknown {
 
 function readIndex(directory: string): ReleaseIndex {
   const path = join(directory, COMPILED_RELEASE_INDEX_FILE);
-  const value = JSON.parse(readFileSync(path, 'utf8')) as unknown;
+  let value: unknown;
+  try {
+    value = JSON.parse(readFileSync(path, 'utf8')) as unknown;
+  } catch (error) {
+    return refuse(
+      directory,
+      error instanceof SyntaxError
+        ? 'index.json is not valid JSON; in a merge, take one side of the directory, else restore it from git'
+        : 'it is not a directory holding a readable index.json',
+    );
+  }
   if (
     !isRecord(value) ||
     Object.keys(value).sort().join(',') !==
@@ -151,7 +231,10 @@ function readIndex(directory: string): ReleaseIndex {
       value.applications.length !== 1) ||
     !value.applications.every(isPartReference)
   ) {
-    return refuse(directory, 'the index is not the versioned shape');
+    return refuse(
+      directory,
+      'the index is not the versioned shape; restore it from git',
+    );
   }
   return {
     applications: value.applications,
@@ -206,9 +289,24 @@ function sha256(bytes: string | Uint8Array): string {
 }
 
 function refuse(directory: string, problem: string): never {
-  throw new Error(
-    `compiled application release at ${directory} is refused: ${problem}; restore the directory from git, or rebuild it with build:app-release`,
+  throw new CompiledReleaseRefusal(
+    `compiled application release at ${directory} is refused: ${problem}`,
   );
+}
+
+/** Anything that is neither the index nor a file named as a release file is. */
+function refuseForeignFiles(directory: string): void {
+  const foreign = readdirSync(directory, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        !entry.isFile() ||
+        (entry.name !== COMPILED_RELEASE_INDEX_FILE &&
+          !/^[0-9a-f]{64}\.json$/u.test(entry.name)),
+    )
+    .map((entry) => entry.name);
+  if (foreign.length > 0) {
+    refuse(directory, `${foreign.join(', ')} is not a release file; delete it`);
+  }
 }
 
 function isPartReference(value: unknown): value is PartReference {
