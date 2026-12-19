@@ -32,7 +32,7 @@
         {
           "file": "test/postgres/calculations-joint.test.ts",
           "name": "a line write refreshes the totals of an order with a quantity and keeps its linked discount, until the order is saved",
-          "expected": "a line write took the new linked discount into an order with a quantity"
+          "expected": "A change of this record's lines would make a calculation change a value the lines read"
         }
       ]
     },
