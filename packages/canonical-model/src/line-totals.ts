@@ -2323,7 +2323,8 @@ export function bindLineTotals(
             generation.target.documentEntityId === entityId) ||
           (generation.target.kind === 'collect' &&
             generation.sourceEntityId === entityId) ||
-          (generation.target.kind === 'create' &&
+          (generation.target.kind !== 'bill' &&
+            generation.target.kind !== 'collect' &&
             generation.target.lines?.toRelationId === total.relationId),
       ) ||
       v6.surfaces.some(

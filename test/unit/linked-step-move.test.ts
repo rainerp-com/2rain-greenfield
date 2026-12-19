@@ -707,6 +707,7 @@ test("amendment 1: B's run calls every listed by-hand function, in the by-hand o
     'this.#boundWriteInvariants(',
     'executeMutationOnClient(',
     'validateSelectionSources(',
+    'refreshHeaderTotals(',
     'acceptedCommand(',
     'translateModuleProviderError(',
   ];

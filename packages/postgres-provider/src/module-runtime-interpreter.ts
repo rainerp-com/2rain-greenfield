@@ -3232,11 +3232,8 @@ export class PostgresModuleRuntimeInterpreter
           request.definition,
           parsed,
         );
-        const prepareMutation = prepareMutationOnClient.bind(
-          null,
+        const preparation = await prepareMutationOnClient(
           this.#quantityGrant(request.view, policyVersion),
-        );
-        const preparation = await prepareMutation(
           client,
           request,
           storage,
@@ -3279,7 +3276,10 @@ export class PostgresModuleRuntimeInterpreter
           client,
           storage,
           request,
-          prepareMutation,
+          prepareMutationOnClient.bind(
+            null,
+            this.#quantityGrant(request.view, policyVersion),
+          ),
           entity,
           parsed,
           verifier,
