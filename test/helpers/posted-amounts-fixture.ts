@@ -6,13 +6,17 @@
  */
 import assert from 'node:assert/strict';
 
+import { LogicBlockDefinitionSchema } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
+import { compileLogicBlock } from '../../packages/postgres-provider/src/logic-block-compile.js';
 import {
+  applicationFromFixture,
   line,
   note,
   NOTE,
   NOTE_LINES,
   openItemApplication,
+  openItemCustomized,
 } from './open-item-fixture.js';
 
 const formula = (
@@ -73,3 +77,41 @@ export const POSTED_FORMULAS = [
 /** The installable release: open items with stored formulas. */
 export const postedFormulasApplication = () =>
   openItemApplication({ customize: POSTED_FORMULAS });
+
+/** CALCULATIONS-JOINT-1 (M4a): Hour rate 10, or 8 from three visits. */
+const VISIT_RATE = LogicBlockDefinitionSchema.parse({
+  logicBlockId: 'visit-hour-rate',
+  label: 'Visit hour rate',
+  description: 'The hour rate is 8 from three visits, otherwise 10.',
+  inputs: [{ key: 'visits', label: 'Visits', type: 'integer' }],
+  outputs: [{ key: 'rate', label: 'Hour rate', type: 'integer' }],
+  body: 'return { rate: input.visits >= 3 ? 8 : 10 };',
+  examples: [
+    { label: 'One visit', input: { visits: 1 }, output: { rate: 10 } },
+    { label: 'Three visits', input: { visits: 3 }, output: { rate: 8 } },
+  ],
+  uses: [
+    {
+      entityId: NOTE,
+      inputs: [{ port: 'visits', fieldId: note('visits') }],
+      sets: [{ port: 'rate', fieldId: note('hour_rate'), when: 'always' }],
+      guards: [],
+    },
+  ],
+});
+
+/** The same release with an approved calculation setting the Hour rate. */
+export function postedBlockApplication() {
+  const { authored, bindings } = openItemCustomized([
+    ...POSTED_FORMULAS,
+    {
+      kind: 'addField',
+      entity: NOTE,
+      field: { label: 'Visits', type: 'decimal', scale: 0 },
+    },
+  ]);
+  authored.logicBlocks = [
+    { ...VISIT_RATE, compiled: compileLogicBlock(VISIT_RATE) },
+  ];
+  return applicationFromFixture({ authored, bindings });
+}
