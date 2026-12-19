@@ -36,3 +36,5 @@
   6. handyman H31 refusal text re-recorded (UC1 parses conditionals).
   - Controls run 50413844530: 3 ROLE-PUBLISH controls failed only because staff-published-assignment was red on the restored tree (cause 2); to re-run after fix.
 - Preflight #4 on 01151d03: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50417901473
+- Preflight #4 on 01151d03 GREEN (50417901473). Then found (local run of staff-owner-seat-boundaries) a merge-1 gap: platform.capability_engine_grants + CAPABILITY_ENGINE_GRANTS lacked 15 rows (INTERCOMPANY-2 x5 from base, recognition x2, bank x8) -> roles/owner seat got no engine grants for them (fails closed). Fixed in 1a097693 (rows added to 0192/0198/0199 + mirror, exactly as executors declare). CRITICAL READ OWED (grant data in migrations).
+- Preflight #5 on 1a097693: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50419143301
