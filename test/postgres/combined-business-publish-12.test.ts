@@ -1,4 +1,4 @@
-// postgres-suite: postgres-130 (estimate 390 s)
+// postgres-suite: postgres-130 (estimate 370 s)
 /**
  * COMBINED-BUSINESS-1, publishing shard 12 of 13: the combined rental, repair
  * and distribution application's publishable change 13 goes through the

@@ -12,6 +12,14 @@
  * 90 to 160 s a batch on a typical CI runner, so a publishing shard takes one
  * or two batches and the operating shards install the whole chain and
  * publish nothing (fix-243: `from` and `to` both the chain's length).
+ *
+ * fix-245: shard 131 ran 372.5 s and then timed out at its 470 s test limit
+ * on a slower runner, publishing one change; every shard spends 100-285 s
+ * on setup before it publishes. Composing the chain is the part of that this
+ * helper owns: it now continues each step's check from the previous one (the
+ * COMPILE-PERF-2 chain applier) instead of replaying the whole chain per step.
+ * Each shard logs its setup phases (`<label> setup`) and each published batch
+ * (`<label> batch`), so a slow shard shows where its time went.
  */
 import assert from 'node:assert/strict';
 
@@ -21,6 +29,7 @@ import {
 } from '../../apps/api/src/composition-root.js';
 import {
   applyCustomizationPatches,
+  createChainApplier,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -37,11 +46,27 @@ import {
   type EphemeralPostgres,
 } from './postgres.js';
 
-let memo: readonly CustomizationPatch[] | undefined;
+let memo:
+  | { readonly batches: readonly CustomizationPatch[]; readonly ms: number }
+  | undefined;
 /** The combined chain packed into publishable changes (15 today). */
 export function combinedBatches(): readonly CustomizationPatch[] {
-  memo ??= publishBatches(composeBusinesses().chain);
-  return memo;
+  if (!memo) {
+    const began = performance.now();
+    const batches = publishBatches(
+      composeBusinesses(createChainApplier()).chain,
+    );
+    memo = { batches, ms: Math.round(performance.now() - began) };
+  }
+  return memo.batches;
+}
+
+/** One published batch: its total, and draft and approve-plus-activate. */
+export interface PublishedBatch {
+  readonly batch: number;
+  readonly ms: number;
+  readonly draftMs: number;
+  readonly activateMs: number;
 }
 
 export interface CombinedWorld {
@@ -50,7 +75,7 @@ export interface CombinedWorld {
   readonly database: EphemeralPostgres;
   readonly databaseUrl: string;
   /** Milliseconds per published batch, for the record. */
-  readonly published: readonly { batch: number; ms: number }[];
+  readonly published: readonly PublishedBatch[];
 }
 
 /**
@@ -64,13 +89,22 @@ export async function withCombinedBusiness(
 ) {
   const batches = combinedBatches();
   assert.ok(range.to <= batches.length && range.from <= range.to);
+  const setup: Record<string, number> = { compose: memo!.ms };
+  let mark = performance.now();
+  const lap = (phase: string) => {
+    const now = performance.now();
+    setup[phase] = Math.round(now - mark);
+    mark = now;
+  };
   const start =
     range.from === 0
       ? undefined
       : installableRelease(batches.slice(0, range.from));
+  lap('release');
   await withEphemeralPostgres(
     label,
     async (database) => {
+      lap('database');
       const { connection } = database;
       const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
       const app = await startComposedApplication({
@@ -80,13 +114,16 @@ export async function withCombinedBusiness(
         seedProfile: 'distributor',
         ...(start ? { compiledApplication: start } : {}),
       });
+      lap('app');
       const opened = await openCustomizeService({
         databaseUrl,
         tenantSlug: label,
         ...(start ? { compiledApplication: start } : {}),
       });
+      lap('customize');
+      console.log(`${label} setup`, JSON.stringify(setup));
       try {
-        const published: { batch: number; ms: number }[] = [];
+        const published: PublishedBatch[] = [];
         for (let batch = range.from; batch < range.to; batch++) {
           const began = performance.now();
           const drafted = await opened.service.draft(
@@ -98,6 +135,7 @@ export async function withCombinedBusiness(
             'drafted',
             `batch ${String(batch)}: ${JSON.stringify(drafted).slice(0, 800)}`,
           );
+          const draftedAt = performance.now();
           const patchId = (drafted as { patchId: string }).patchId;
           await opened.service.approve(patchId);
           const activated = await opened.service.activate(patchId);
@@ -106,7 +144,15 @@ export async function withCombinedBusiness(
             'activated',
             `batch ${String(batch)}: ${JSON.stringify(activated).slice(0, 800)}`,
           );
-          published.push({ batch, ms: Math.round(performance.now() - began) });
+          const now = performance.now();
+          const entry: PublishedBatch = {
+            batch,
+            ms: Math.round(now - began),
+            draftMs: Math.round(draftedAt - began),
+            activateMs: Math.round(now - draftedAt),
+          };
+          console.log(`${label} batch`, JSON.stringify(entry));
+          published.push(entry);
         }
         await run({
           app,
