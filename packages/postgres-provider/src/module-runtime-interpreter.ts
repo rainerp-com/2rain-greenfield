@@ -5751,8 +5751,8 @@ async function rederiveAfterLogicBlocks(
     }
     // CALCULATIONS-JOINT-1: a percent off or an amount off a calculation set
     // that gives no price is refused as a typed one is, never stored blank.
-    if (outcome.kind === 'pricingInvalid')
-      throw pricingRefusal(outcome.reason, field.fieldId);
+    const unpriced = outcome.kind === 'pricingInvalid' ? outcome.reason : null;
+    if (unpriced !== null) throw pricingRefusal(unpriced, field.fieldId);
     if (outcome.kind === 'overflow') overflow ??= field.fieldId;
     if (outcome.kind === 'zoneMismatch') zoneMismatch ??= field.fieldId;
     const value =

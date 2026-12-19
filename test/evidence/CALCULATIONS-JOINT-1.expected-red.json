@@ -247,8 +247,8 @@
       "name": "joint-block-rederive-pricing-refused",
       "claim": "BILLING-RULES-REDO-1 with calculations: a percent off a calculation sets that gives no price refuses the write by name; the amount is never stored blank.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "never stored blank.\n    if (outcome.kind === 'pricingInvalid')\n      throw pricingRefusal(outcome.reason, field.fieldId);\n    if (outcome.kind === 'overflow')",
-      "replacement": "never stored blank.\n    if (outcome.kind === 'overflow')",
+      "original": "    if (unpriced !== null) throw",
+      "replacement": "    if (false && unpriced !== null) throw",
       "test": {
         "files": ["test/postgres/calculations-joint-lanes.test.ts"]
       },
