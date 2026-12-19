@@ -4,6 +4,7 @@ import { approveSubmittedField } from './staff-decision-checks.js';
 import {
   type DebtLedger,
   fixtureFabricatesReviewer,
+  fixtureHostsStaffDraftWriter,
   fixtureSeedsFirstLocation,
   operatorInstallsTenantWithCompany,
   operatorInvitesFirstOwner,
@@ -148,7 +149,12 @@ export interface BrowserStaffFixture {
     approve: (
       target: Parameters<typeof approveSubmittedField>[3],
       author: string,
-    ) => ReturnType<typeof approveSubmittedField>;
+    ) => Promise<
+      Awaited<ReturnType<typeof approveSubmittedField>> & {
+        /** OWNER-JOURNEYS-2: the staff worker process already made it live. */
+        live?: true;
+      }
+    >;
     activate: PostgresCustomizationService['activate'];
     /**
      * One pass of the deployed staff worker (`staff worker`): pending
@@ -446,9 +452,12 @@ export async function withStaffBrowser<T>(
           // Observe the exact diff returned by the first real save, without
           // re-drafting it later to compute the expected review.
           let saved: Extract<DraftOutcome, { status: 'drafted' }> | undefined;
+          // OWNER-JOURNEYS-2: production's ERP process hosts no draft writer.
           draftStaffPreview = async (...args) => {
             await review?.beforeWriter?.('save');
-            const result = await writer.service.draftStaffPreview(...args);
+            const result = await fixtureHostsStaffDraftWriter(debts, () =>
+              writer.service.draftStaffPreview(...args),
+            );
             if (result.status === 'drafted') saved ??= result;
             return result;
           };
@@ -551,7 +560,9 @@ export async function withStaffBrowser<T>(
               writer.service.draft(input, 'conversationalAi', undefined, actor),
             prepare: async (...args) => {
               await review?.beforeWriter?.('submit');
-              return writer.service.prepareStaffReview(...args);
+              return fixtureHostsStaffDraftWriter(debts, () =>
+                writer.service.prepareStaffReview(...args),
+              );
             },
             approve: (target, author) =>
               fixtureFabricatesReviewer(debts, () =>
