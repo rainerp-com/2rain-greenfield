@@ -4,7 +4,8 @@
  * totals of its lines and over header numbers; a measured quantity on the
  * order and on its lines; and approved calculations on the order.
  *
- *   order  Linked discount  = [Client].[Discount percent]
+ *   order  Basis            = Factor x Count
+ *          Linked discount  = [Client].[Discount percent]
  *          Lines total      = sum([Lines].[Charge])
  *          Discounted total = Lines total x (100 - Linked discount)   (admitted form)
  *          Rated total      = sum([Lines].[Charge]) x Rate            (Rate: block)
@@ -75,6 +76,7 @@ const TYPES = [
       { label: 'Name', type: 'text' },
       decimal('Factor'),
       decimal('Count'),
+      decimal('Basis'),
       decimal('Grade', 0),
       decimal('Rate'),
       decimal('Surcharge'),
@@ -114,6 +116,10 @@ const FORMULAS = [
     entity: ORDER_LINES,
     field: decimal(label),
   })),
+  // The order reads its own Factor and Count, so release verification writes
+  // small ones: it fills a number only the lines read with up to nine digits,
+  // and two of those overflow the line's chained product.
+  derived(ORDER, of('basis'), times(field(of('factor')), field(of('count')))),
   derived(
     ORDER,
     of('linked_discount'),
