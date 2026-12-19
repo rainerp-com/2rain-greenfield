@@ -10,6 +10,7 @@ export function quickSelection() {
   const producers: ReachabilityProducer[] = [
     'unit',
     'unit-walkthroughs',
+    'unit-compile-perf',
     'compiler',
     'architecture',
   ].map(getReachabilityProducer);

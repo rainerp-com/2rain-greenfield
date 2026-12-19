@@ -255,10 +255,9 @@ const suiteDefinitions = [
   },
   {
     discoveryPattern:
-      'test/unit/{{fab-project,rental-customize,dist,handyman,logistics}-discovery,combined-business-compose,compile-perf-combined,resource-allocation,language-coverage-recursion,customization-upgrade}.test.ts',
+      'test/unit/{{fab-project,rental-customize,dist,handyman,logistics}-discovery,combined-business-compose,resource-allocation,language-coverage-recursion,customization-upgrade}.test.ts',
     expectedFiles: [
       'test/unit/combined-business-compose.test.ts',
-      'test/unit/compile-perf-combined.test.ts',
       'test/unit/customization-upgrade.test.ts',
       'test/unit/dist-discovery.test.ts',
       'test/unit/fab-project-discovery.test.ts',
@@ -269,6 +268,11 @@ const suiteDefinitions = [
       'test/unit/resource-allocation.test.ts',
     ],
     script: 'test:unit:walkthroughs',
+  },
+  {
+    discoveryPattern: 'test/unit/compile-perf-combined.test.ts',
+    expectedFiles: ['test/unit/compile-perf-combined.test.ts'],
+    script: 'test:unit:compile-perf',
   },
   {
     discoveryPattern: 'test/compiler/**/*.test.ts',
@@ -955,6 +959,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm typecheck',
     'corepack pnpm build',
     'corepack pnpm test:unit:core',
+    'corepack pnpm test:unit:compile-perf',
     'corepack pnpm test:unit:walkthroughs',
     'corepack pnpm test:compiler',
     'corepack pnpm test:performance',
