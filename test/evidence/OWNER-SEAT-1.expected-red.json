@@ -74,7 +74,7 @@
     {
       "name": "owner-self-reviewer-refusal",
       "claim": "The owner can never open a decision naming themself reviewer. A naming control: the terms reader and the consume step refuse it again.",
-      "file": "db/migrations/0192_staff_owner_seat.sql",
+      "file": "db/migrations/0200_staff_second_approver.sql",
       "original": "OR cardinality(ids)<>1 OR p=ids[1]\n",
       "replacement": "OR cardinality(ids)<>1\n",
       "test": {
@@ -92,7 +92,7 @@
     {
       "name": "owner-reviewer-consume-subject",
       "claim": "A reviewer decision never changes its own decider's eligibility: the consume step is the last line. A self-targeted 'remove' proof would change the decider's eligibility, so without the subject check the rolled-back call stores a new eligibility event for the decider.",
-      "file": "db/migrations/0192_staff_owner_seat.sql",
+      "file": "db/migrations/0200_staff_second_approver.sql",
       "original": "  IF proof.outcome NOT IN ('appoint','remove') OR subject=proof.principal_id\n",
       "replacement": "  IF proof.outcome NOT IN ('appoint','remove')\n",
       "test": {
