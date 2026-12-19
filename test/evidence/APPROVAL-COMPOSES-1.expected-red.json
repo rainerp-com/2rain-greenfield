@@ -9,9 +9,7 @@
       "original": "  if (takeIn && !takeIn.states.includes(String(record.state)))\n",
       "replacement": "  if (takeIn && !takeIn.states.includes(String(record.state)) && Date.now() < 0)\n",
       "test": {
-        "files": [
-          "test/postgres/approval-composes.test.ts"
-        ]
+        "files": ["test/postgres/approval-composes.test.ts"]
       },
       "kills": [
         {
@@ -53,9 +51,7 @@
       "original": "      if (existing) {\n",
       "replacement": "      if (existing && Date.now() < 0) {\n",
       "test": {
-        "files": [
-          "test/postgres/approval-composes.test.ts"
-        ]
+        "files": ["test/postgres/approval-composes.test.ts"]
       },
       "kills": [
         {
@@ -72,9 +68,7 @@
       "original": "     AND north_star_internal.move_approval_holds(\n           a.decided_by, a.decider_permission_id, a.decider_resource_id, a.legal_entity_id,\n           p_decider_excluded)\n  RETURNING a.approval_id INTO chosen;",
       "replacement": "  RETURNING a.approval_id INTO chosen;",
       "test": {
-        "files": [
-          "test/postgres/approval-composes.test.ts"
-        ]
+        "files": ["test/postgres/approval-composes.test.ts"]
       },
       "kills": [
         {
@@ -89,13 +83,13 @@
         },
         {
           "file": "test/postgres/approval-composes.test.ts",
-          "name": "ruling 3: a declined approval past the first approval keeps the hold",
-          "expected": "LINE_STOCK_HOLD_REFUSED: Only 0 of"
+          "name": "the requester cannot decide their own request, and a declined decision moves and holds nothing",
+          "expected": "/\\^MODULE_MOVE_APPROVAL_REQUIRED/u\\. Input:"
         },
         {
           "file": "test/postgres/approval-composes.test.ts",
-          "name": "the requester cannot decide their own request, and a declined decision moves and holds nothing",
-          "expected": "/\\^MODULE_MOVE_APPROVAL_REQUIRED/u\\. Input:"
+          "name": "ruling 3: a declined approval past the first approval keeps the hold",
+          "expected": "LINE_STOCK_HOLD_REFUSED: Only 0 of"
         }
       ]
     },
@@ -106,9 +100,7 @@
       "original": "      (binding.host.takeIn?.leaveMoves.includes(write.operationId) ?? false);\n",
       "replacement": "      (binding.host.takeIn?.leaveMoves.includes(write.operationId) ?? false) &&\n      Date.now() < 0;\n",
       "test": {
-        "files": [
-          "test/postgres/approval-composes.test.ts"
-        ]
+        "files": ["test/postgres/approval-composes.test.ts"]
       },
       "kills": [
         {
@@ -125,9 +117,7 @@
       "original": "        states.some((st) => !known.has(st)) ||\n        JSON.stringify([...leaveMoves].sort()) !==\n",
       "replacement": "        states.some((st) => !known.has(st)) ||\n        Date.now() < 0 && JSON.stringify([...leaveMoves].sort()) !==\n",
       "test": {
-        "files": [
-          "test/unit/approval-composes.test.ts"
-        ]
+        "files": ["test/unit/approval-composes.test.ts"]
       },
       "kills": [
         {
@@ -144,9 +134,7 @@
       "original": "        return fail('lineStock.approval');\n",
       "replacement": "        void 'lineStock.approval';\n",
       "test": {
-        "files": [
-          "test/unit/approval-composes.test.ts"
-        ]
+        "files": ["test/unit/approval-composes.test.ts"]
       },
       "kills": [
         {
@@ -161,8 +149,8 @@
         },
         {
           "file": "test/unit/approval-composes.test.ts",
-          "name": "review round 3 item 1: a Resubmit that holds again for a never-approved record goes through the approval gate",
-          "expected": "\\+ undefined\\n- 'lineStock\\.approval'"
+          "name": "review round 3 item 1 shape (Send back, Reject, Resubmit): served with the hold on Approve; Resubmit holds only when declared and named",
+          "expected": "\\+\\ undefined"
         }
       ]
     },
@@ -173,9 +161,7 @@
       "original": "  if (missingTake)\n",
       "replacement": "  if (missingTake && Date.now() < 0)\n",
       "test": {
-        "files": [
-          "test/unit/approval-composes.test.ts"
-        ]
+        "files": ["test/unit/approval-composes.test.ts"]
       },
       "kills": [
         {
@@ -197,15 +183,23 @@
       "original": "      if (hold.releaseMoves.includes(write.operationId)) return 'release';\n",
       "replacement": "      if (hold.releaseMoves.includes(write.operationId) && Date.now() < 0) return 'release';\n",
       "test": {
-        "files": [
-          "test/postgres/approval-composes.test.ts"
-        ]
+        "files": ["test/postgres/approval-composes.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/approval-composes.test.ts",
-          "name": "PLACEHOLDER",
-          "expected": "PLACEHOLDER-NEVER"
+          "name": "a rejected record releases its hold in the Reject move itself",
+          "expected": "\\+\\ \\ \\ '3'"
+        },
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "ruling (c): a declined approval releases the hold placed before it, in the decision itself",
+          "expected": "\\+\\ 'LINE_STOCK_HOLD_REFUSED:\\ Only\\ 1\\ of\\ OFF\\-100\\ is\\ free\\ at\\ this\\ location;\\ line\\ 1\\ needs\\ 2\\.\\ Nothing\\ was\\ held\\.'"
+        },
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "the requester cannot decide their own request, and a declined decision moves and holds nothing",
+          "expected": "The\\ input\\ did\\ not\\ match\\ the\\ regular\\ expression\\ /\\^MODULE_MOVE_APPROVAL_REQUIRED/u\\.\\ Input:"
         }
       ]
     },
@@ -216,9 +210,7 @@
       "original": "  if (takeIn && !takeIn.states.includes(String(held.rows[0]!.state)))\n",
       "replacement": "  if (takeIn && !takeIn.states.includes(String(held.rows[0]!.state)) && Date.now() < 0)\n",
       "test": {
-        "files": [
-          "test/postgres/approval-composes.test.ts"
-        ]
+        "files": ["test/postgres/approval-composes.test.ts"]
       },
       "kills": [
         {
@@ -235,9 +227,7 @@
       "original": "        await releaseLineStockHoldsOnDecline(\n",
       "replacement": "        if (Date.now() < 0) await releaseLineStockHoldsOnDecline(\n",
       "test": {
-        "files": [
-          "test/postgres/approval-composes.test.ts"
-        ]
+        "files": ["test/postgres/approval-composes.test.ts"]
       },
       "kills": [
         {
@@ -254,25 +244,23 @@
       "original": "  if (missingHold)\n",
       "replacement": "  if (missingHold && Date.now() < 0)\n",
       "test": {
-        "files": [
-          "test/unit/approval-composes.test.ts"
-        ]
+        "files": ["test/unit/approval-composes.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/approval-composes.test.ts",
-          "name": "hold moves run after the approval unless allowed by name",
-          "expected": "\\+ 'applied'"
+          "name": "rule B(ii): hold moves run after the approval unless allowed by name",
+          "expected": "\\+\\ 'applied'"
         },
         {
           "file": "test/unit/approval-composes.test.ts",
-          "name": "rulings (d) and (a): only a move into a step the record can only go back from releases; a move between two steps that lead on keeps the hold; a Resubmit holds again",
-          "expected": "\\+ 'applied'"
+          "name": "rule A: the binding stores exactly the declared moves; a move between two steps keeps the hold unless declared (rulings d and a shape)",
+          "expected": "\\+\\ 'applied'"
         },
         {
           "file": "test/unit/approval-composes.test.ts",
-          "name": "review round 3 item 1: a Resubmit that holds again for a never-approved record goes through the approval gate",
-          "expected": "\\+ 'applied'"
+          "name": "review round 3 item 1 shape (Send back, Reject, Resubmit): served with the hold on Approve; Resubmit holds only when declared and named",
+          "expected": "\\+\\ 'applied'"
         }
       ]
     },
@@ -291,8 +279,58 @@
       "kills": [
         {
           "file": "test/unit/approval-composes.test.ts",
-          "name": "PLACEHOLDER",
-          "expected": "PLACEHOLDER-NEVER"
+          "name": "two owner-built records with a staff approval take stock and compile, in either order",
+          "expected": "\\+\\ 'refused'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "rule B(ii): hold moves run after the approval unless allowed by name",
+          "expected": "\\+\\ 'refused'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "rule A: the binding stores exactly the declared moves; a move between two steps keeps the hold unless declared (rulings d and a shape)",
+          "expected": "\\+\\ 'refused'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "rule B(i): a Reopen out of a released step into a take step must hold; refused naming the way (ruling a shape)",
+          "expected": "\\+\\ 'CUSTOMIZE_LINE_STOCK_INVALID:\\ On\\ the\\ way\\ Parts\\ used\\ →\\ Done,\\ the\\ record\\ reaches\\ Done,\\ where\\ Take\\ works,\\ with\\ nothing\\ held\\.\\ Name\\ a\\ move\\ on\\ that\\ way,\\ after\\ its\\ last\\ release,\\ as\\ a\\ move\\ that\\ holds\\ stock,\\ or\\ stop\\ releasing\\ on\\ it\\.'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 3 item 1 shape (Send back, Reject, Resubmit): served with the hold on Approve; Resubmit holds only when declared and named",
+          "expected": "Expected\\ values\\ to\\ be\\ strictly\\ deep\\-equal:"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 4 item 2 shape (two branches merge, Reopen into the first): nothing releases unless declared; refused naming the way, served when the Reopen holds",
+          "expected": "\\+\\ 'CUSTOMIZE_LINE_STOCK_INVALID:\\ On\\ the\\ way\\ Diagnose\\ →\\ Quote\\ →\\ Repair\\ quoted,\\ the\\ record\\ reaches\\ In\\ repair,\\ where\\ Take\\ works,\\ with\\ nothing\\ held\\.\\ Name\\ a\\ move\\ on\\ that\\ way,\\ after\\ its\\ last\\ release,\\ as\\ a\\ move\\ that\\ holds\\ stock,\\ or\\ stop\\ releasing\\ on\\ it\\.'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "rule B(i): Pause released and Resume not declared is refused naming the way; Resume declared holds (ruling 5 shape)",
+          "expected": "\\+\\ 'CUSTOMIZE_LINE_STOCK_INVALID:\\ On\\ the\\ way\\ Parts\\ used\\ →\\ Done,\\ the\\ record\\ reaches\\ Done,\\ where\\ Take\\ works,\\ with\\ nothing\\ held\\.\\ Name\\ a\\ move\\ on\\ that\\ way,\\ after\\ its\\ last\\ release,\\ as\\ a\\ move\\ that\\ holds\\ stock,\\ or\\ stop\\ releasing\\ on\\ it\\.'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "rule C facts: a decline releases only at a step before the approval from which no take step is reached without one; the approved moves are the undeclared ones (ruling 3 shape)",
+          "expected": "\\+\\ 'refused'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 4 item 1 shape: a fresh record never holds at the approved move the owner did not declare; the card names only Schedule",
+          "expected": "Expected\\ values\\ to\\ be\\ strictly\\ deep\\-equal:"
+        },
+        {
+          "file": "test/unit/line-stock-hold.test.ts",
+          "name": "the chosen moves become the binding hold; the release asks for the hold rung",
+          "expected": "\\-\\ \\ \\ \\ \\ 'northstar\\.app:state\\.custom_repair_order_done',"
+        },
+        {
+          "file": "test/unit/line-stock-hold.test.ts",
+          "name": "the declaration check refuses a hold that places on a reopen or names no live move",
+          "expected": "\\+\\ undefined"
         }
       ]
     },
@@ -303,15 +341,28 @@
       "original": "    if (unheld)\n",
       "replacement": "    if (unheld && Date.now() < 0)\n",
       "test": {
-        "files": [
-          "test/unit/approval-composes.test.ts"
-        ]
+        "files": ["test/unit/approval-composes.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/approval-composes.test.ts",
-          "name": "PLACEHOLDER",
-          "expected": "PLACEHOLDER-NEVER"
+          "name": "rule B(i): a Reopen out of a released step into a take step must hold; refused naming the way (ruling a shape)",
+          "expected": "\\+\\ 'applied'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 3 item 2 shape (Cancel from the first step, Revive deeper): refused naming the way, served when Revive holds",
+          "expected": "\\+\\ 'applied'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 4 item 2 shape (two branches merge, Reopen into the first): nothing releases unless declared; refused naming the way, served when the Reopen holds",
+          "expected": "\\+\\ 'applied'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "rule B(i): Pause released and Resume not declared is refused naming the way; Resume declared holds (ruling 5 shape)",
+          "expected": "\\+\\ 'applied'"
         }
       ]
     },
@@ -322,15 +373,28 @@
       "original": "        b.host.hold?.placeMoves ?? [],\n",
       "replacement": "        [],\n",
       "test": {
-        "files": [
-          "test/unit/approval-composes.test.ts"
-        ]
+        "files": ["test/unit/approval-composes.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/approval-composes.test.ts",
-          "name": "PLACEHOLDER",
-          "expected": "PLACEHOLDER-NEVER"
+          "name": "rule B(ii): hold moves run after the approval unless allowed by name",
+          "expected": "\\+\\ `\\[\\{\"acceptedAlternative\":\"bind\\ every\\ role\\ the\\ engine\\ declares\\ to\\ a\\ field\\ of\\ its\\ value\\ class,\\ keep\\ the\\ posted\\ state\\ reachable\\ only\\ by\\ the\\ engine,\\ and\\ freeze\\ the\\ document's\\ header\\ and\\ lines\\ outside\\ its\\ initial\\ state\",\"code\":\"COMPILER_DOCUMENT_POSTING_INVALID\",\"diagnosticVersion\":\"northstar\\.compiler\\-diagnostic/v0\\-experimental\",\"occurrenceIndex\":0,\"path\":\"\\$\\.operations\\.documentPosting\",\"phase\":\"verifyCompleteness\",\"rule\":\"lineStock\\.approval\",\"severity\":\"error\",\"subjectId\":\"northstar\\.app:operation\\.custom_repair_order_lines_stock_draft_take\"\\}\\]`"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "rule A: the binding stores exactly the declared moves; a move between two steps keeps the hold unless declared (rulings d and a shape)",
+          "expected": "\\+\\ \\ \\ operationId:\\ 'northstar\\.app:operation\\.custom_repair_order_lines_stock_draft_take',"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 3 item 1 shape (Send back, Reject, Resubmit): served with the hold on Approve; Resubmit holds only when declared and named",
+          "expected": "\\+\\ `\\[\\{\"acceptedAlternative\":\"bind\\ every\\ role\\ the\\ engine\\ declares\\ to\\ a\\ field\\ of\\ its\\ value\\ class,\\ keep\\ the\\ posted\\ state\\ reachable\\ only\\ by\\ the\\ engine,\\ and\\ freeze\\ the\\ document's\\ header\\ and\\ lines\\ outside\\ its\\ initial\\ state\",\"code\":\"COMPILER_DOCUMENT_POSTING_INVALID\",\"diagnosticVersion\":\"northstar\\.compiler\\-diagnostic/v0\\-experimental\",\"occurrenceIndex\":0,\"path\":\"\\$\\.operations\\.documentPosting\",\"phase\":\"verifyCompleteness\",\"rule\":\"lineStock\\.approval\",\"severity\":\"error\",\"subjectId\":\"northstar\\.app:operation\\.custom_repair_order_lines_stock_draft_take\"\\}\\]`"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "rule C facts: a decline releases only at a step before the approval from which no take step is reached without one; the approved moves are the undeclared ones (ruling 3 shape)",
+          "expected": "\\+\\ \\ \\ operationId:\\ 'northstar\\.app:operation\\.custom_repair_order_lines_stock_draft_take',"
         }
       ]
     },
@@ -348,9 +412,9 @@
       },
       "kills": [
         {
-          "file": "test/unit/approval-composes.test.ts",
-          "name": "PLACEHOLDER",
-          "expected": "PLACEHOLDER-NEVER"
+          "file": "test/unit/line-stock-hold.test.ts",
+          "name": "the declaration check refuses a hold that places on a reopen or names no live move",
+          "expected": "\\+\\ undefined"
         }
       ]
     },
@@ -361,9 +425,7 @@
       "original": "    if (!(binding.host.hold.waitingStates ?? []).includes(at)) continue;\n",
       "replacement": "    if (!(binding.host.hold.waitingStates ?? []).includes(at) && Date.now() < 0) continue;\n",
       "test": {
-        "files": [
-          "test/postgres/approval-composes.test.ts"
-        ]
+        "files": ["test/postgres/approval-composes.test.ts"]
       },
       "kills": [
         {
@@ -380,15 +442,13 @@
       "original": "      if (approvedMoves.includes(write.operationId)) return 'approved';\n",
       "replacement": "      if (approvedMoves.includes(write.operationId) && Date.now() < 0) return 'approved';\n",
       "test": {
-        "files": [
-          "test/postgres/approval-composes.test.ts"
-        ]
+        "files": ["test/postgres/approval-composes.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/approval-composes.test.ts",
-          "name": "PLACEHOLDER",
-          "expected": "PLACEHOLDER-NEVER"
+          "name": "ruling (c): a declined approval releases the hold placed before it, in the decision itself",
+          "expected": "\\+\\ \\[\\]"
         }
       ]
     },
@@ -399,15 +459,43 @@
       "original": "  const releaseMoves = [...(patch.hold.releaseOn ?? [])];\n",
       "replacement": "  const releaseMoves = [...new Set([...(patch.hold.releaseOn ?? []), ...reopenMoves(work, patch.recordType)])];\n",
       "test": {
-        "files": [
-          "test/unit/approval-composes.test.ts"
-        ]
+        "files": ["test/unit/approval-composes.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/approval-composes.test.ts",
-          "name": "PLACEHOLDER",
-          "expected": "PLACEHOLDER-NEVER"
+          "name": "rule A: the binding stores exactly the declared moves; a move between two steps keeps the hold unless declared (rulings d and a shape)",
+          "expected": "Expected\\ values\\ to\\ be\\ strictly\\ deep\\-equal:"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "rule B(i): a Reopen out of a released step into a take step must hold; refused naming the way (ruling a shape)",
+          "expected": "\\+\\ \\ \\ 'northstar\\.app:operation\\.custom_repair_order_action_reopen'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 3 item 1 shape (Send back, Reject, Resubmit): served with the hold on Approve; Resubmit holds only when declared and named",
+          "expected": "Expected\\ values\\ to\\ be\\ strictly\\ deep\\-equal:"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 3 item 2 shape (Cancel from the first step, Revive deeper): refused naming the way, served when Revive holds",
+          "expected": "\\+\\ \\ \\ 'northstar\\.app:operation\\.custom_repair_order_action_reopen'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 4 item 2 shape (two branches merge, Reopen into the first): nothing releases unless declared; refused naming the way, served when the Reopen holds",
+          "expected": "\\+\\ \\ \\ 'northstar\\.app:operation\\.custom_repair_order_action_reopen'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "rule C facts: a decline releases only at a step before the approval from which no take step is reached without one; the approved moves are the undeclared ones (ruling 3 shape)",
+          "expected": "\\-\\ \\ \\ 'northstar\\.app:state\\.custom_repair_order_open',"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "review round 4 item 1 shape: a fresh record never holds at the approved move the owner did not declare; the card names only Schedule",
+          "expected": "Expected\\ values\\ to\\ be\\ strictly\\ deep\\-equal:"
         }
       ]
     },
@@ -426,8 +514,13 @@
       "kills": [
         {
           "file": "test/unit/approval-composes.test.ts",
-          "name": "PLACEHOLDER",
-          "expected": "PLACEHOLDER-NEVER"
+          "name": "review round 3 item 1 shape (Send back, Reject, Resubmit): served with the hold on Approve; Resubmit holds only when declared and named",
+          "expected": "\\+\\ 'applied'"
+        },
+        {
+          "file": "test/unit/line-stock-hold.test.ts",
+          "name": "the chosen moves become the binding hold; the release asks for the hold rung",
+          "expected": "\\+\\ 'applied'"
         }
       ]
     },
@@ -438,34 +531,30 @@
       "original": "        // Rule B(i): no way reaches a take step holding nothing.\n        lineStockUnheldTakePath(\n",
       "replacement": "        // Rule B(i): no way reaches a take step holding nothing.\n        Date.now() < 0 && lineStockUnheldTakePath(\n",
       "test": {
-        "files": [
-          "test/unit/approval-composes.test.ts"
-        ]
+        "files": ["test/unit/approval-composes.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/approval-composes.test.ts",
-          "name": "PLACEHOLDER",
-          "expected": "PLACEHOLDER-NEVER"
+          "name": "rule B(i): a Reopen out of a released step into a take step must hold; refused naming the way (ruling a shape)",
+          "expected": "\\+\\ undefined"
         }
       ]
     },
     {
       "name": "approval-composes-approved-only-after-decline",
-      "claim": "Review round 4 item 1, rule C: an approved move the owner did not declare holds nothing for a record that never had a hold released by a decline. The mutant drops the record check, so an approved move holds whenever the record holds nothing: a fresh record approved into its take step holds 2 on a move the card never named.",
+      "claim": "Review round 4 item 1, rule C: an approved move the owner did not declare holds nothing for a record that never had a hold released by a decline. The mutant drops the record check, so an approved move holds whenever the record holds nothing: a fresh record's approved Start tries to hold its 2 open units on a move the card never named (here refused, none being free).",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
       "original": "        !(await declinePending(client, cols, scope, company, hostId)))\n",
       "replacement": "        (Date.now() < 0 && !(await declinePending(client, cols, scope, company, hostId))))\n",
       "test": {
-        "files": [
-          "test/postgres/approval-composes.test.ts"
-        ]
+        "files": ["test/postgres/approval-composes.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/approval-composes.test.ts",
-          "name": "PLACEHOLDER",
-          "expected": "PLACEHOLDER-NEVER"
+          "name": "review round 4 item 1 (rules A and C): a fresh record never declined holds nothing at the approved move the owner did not declare",
+          "expected": "\\+\\ 'LINE_STOCK_HOLD_REFUSED:\\ Only\\ 0\\ of\\ LABOUR\\-1\\ is\\ free\\ at\\ this\\ location;\\ line\\ 1\\ needs\\ 2\\.\\ Nothing\\ was\\ held\\.\\ This\\ move\\ holds\\ the\\ stock\\ again,\\ so\\ it\\ waits\\ until\\ that\\ much\\ is\\ free\\.'"
         }
       ]
     },
@@ -476,15 +565,13 @@
       "original": "    // Whatever this move held, a decline before it is answered.\n    await settleDeclines(client, cols, scope, company, hostId);\n",
       "replacement": "    // Whatever this move held, a decline before it is answered.\n    void settleDeclines;\n",
       "test": {
-        "files": [
-          "test/postgres/approval-composes.test.ts"
-        ]
+        "files": ["test/postgres/approval-composes.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/approval-composes.test.ts",
-          "name": "PLACEHOLDER",
-          "expected": "PLACEHOLDER-NEVER"
+          "name": "ruling (c): a declined approval releases the hold placed before it, in the decision itself",
+          "expected": "\\+\\ \\ \\ 'Released\\ when\\ the\\ approval\\ was\\ declined'"
         }
       ]
     }

@@ -51,6 +51,11 @@
         },
         {
           "file": "test/postgres/line-stock-hold.test.ts",
+          "name": "lines cannot change while held; reopening releases, the step again holds the same quantity, not twice",
+          "expected": "\\+\\ \\ \\ \\{"
+        },
+        {
+          "file": "test/postgres/line-stock-hold.test.ts",
           "name": "another company's order cannot hold this company's stock at the same place",
           "expected": "Only 0 of OFF-100 is free at this location; line 1 needs 4"
         }

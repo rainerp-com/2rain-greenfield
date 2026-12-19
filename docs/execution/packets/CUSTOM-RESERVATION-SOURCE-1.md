@@ -9,10 +9,10 @@ Branch `packet/CUSTOM-RESERVATION-SOURCE-1` from `claude/batch-240` `3071170a5`;
 - Follow-ups (not built): change a binding's hold moves (or any setting) after declaration; a hold step for supplied sales orders; a database check for exactly one of order line / held-for line; releasing on archive (archive is refused while held); `held_for_*` read-only on the supplied reservation forms; the supplied reservation list's raw IDs; first-party reservation without an order line; a notice on a slip discarded by hand.
 
 ## Claims (as now built)
-1. Nothing is held unless the owner ticks a move; a move back to the start, or into a release state, never holds.
+1. Nothing is held unless the owner ticks a move; a move back to the start never holds. Round 4 (rule A, owner-delegated): only the ticked moves hold or release.
 2. A hold move holds every open stocked line (quantity less taken and already held), `Active`, with coverage, in the record's company; refuses and holds nothing when short.
 3. A hold lasts until its slip is posted: the kernel relieves it by what the slip posts, in the posting transaction; the rest is held again on a new row; a waiting, discarded or stale slip leaves it held.
-4. Every move into a release state (a state with no move that leads on: Cancel with or without a Reopen, Close, Reject) and every reopen releases the record's holds once, each with a transition row; a Reopen out of a release state into a holding step holds again.
+4. Every declared release move releases the record's holds once, each with a transition row; every move into a step no move leaves must be declared one (rule B(iii)); a Reopen holds again only when declared a hold move (round 4; the shape-derived release states and moves that hold again are deleted).
 5. A release racing a partial slip posting leaves no hold behind (the posting locks the record's row).
 6. A confirmed put-back of a record still in a holding step is held for it again in the posting transaction; Put back says so first.
 7. Another company's stock or hold is never touched; the first-party Reserve and Release refuse a hold row.
@@ -31,8 +31,11 @@ Branch `packet/CUSTOM-RESERVATION-SOURCE-1` from `claude/batch-240` `3071170a5`;
 - Release states no longer measure distance from the start (item 2, ruling 2): a move leads on when the record can never come back from its target, or when every way from the start to its target passes through the state. Cancel releases wherever it is pressed from and wherever a Reopen lands; the Requested -> Under review case still keeps the hold. Moves that hold again now also pass the approval gate (item 1) and include an approved move from a holding step into a holding step (ruling 3); `hold.waitingStates` scopes the decline release. Put-back wording: "…held for this record again while it still needs them." Details, controls and gates: the APPROVAL-COMPOSES-1 record.
 - PostgreSQL `line-stock-hold` 8/8 and `line-stock-hold-window` 11/11 rerun green at the code head; `hold-put-back-held-again` rerun red as declared.
 
+## Review round 4 (APPROVAL-COMPOSES-1 change of approach), carried on `packet/APPROVAL-COMPOSES-1`
+- Holds and releases are declared, not derived (rules A-C in that record). This packet's worlds now declare their releases (Cancel, Invoice, Reopen; Ship, Back to quote; Close, Back to draft, Cancel) and the kit's Reopen as a hold move; its refusal when short is the plain sentence of any hold move. `hold-released-on-cancel` and `hold-reopen-holds-again` re-pointed at the declared-move lines of `roleOf`; `record-state-writers` counts one more reason-only UPDATE (rule C).
+
 ## Decisions
-- Release states are derived from the lifecycle's shape, not state labels or colours (a "Blocked" colour can mean "on hold"). Edge (round 3): a cancelled state whose only exit leads to a step reachable only through it, or one that can never return to it, counts as leading on; the change card lists every releasing move by name.
+- Round 4 supersedes the shape-derived release states (round 3 decision): the owner declares every release; the change card lists them by name.
 - Put-back re-hold is capped by what is free (never over-reserves when negative stock was allowed).
 - The relief's record lock can deadlock (loud, one side rolls back) only with a Take that discards that same stale slip while it is being posted.
 
