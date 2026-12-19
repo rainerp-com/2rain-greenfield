@@ -41,3 +41,4 @@
 - Preflight #5 on 1a097693 GREEN (50419143301). FULL CI #2 dispatched expected_head=1a097693: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50420172837
   - Controls re-run on 1a097693 (3 failed ROLE-PUBLISH + 5 key hazard controls): https://github.com/rainerp-com/2rain-greenfield/actions/runs/50420175740
   - First controls run 50413844530 (on f59756ae): see conclusion below once read.
+  - Controls run 1 (50413844530, f59756ae): 110 green, 14 red — all 14 "restored suite is not wholly green" (staff-published-assignment / staff-supplier-confirm-negatives were red on the unmutated tree; fixed). Re-runs on 1a097693: 50420175740 (8) and 50420240506 (11).
