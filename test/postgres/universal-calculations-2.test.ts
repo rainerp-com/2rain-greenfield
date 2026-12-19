@@ -512,7 +512,7 @@ test(
               assert.equal(
                 afterLines[h('linked_discount')],
                 '10',
-                "a line write re-read the header's linked value (its lines were priced at the stored one)",
+                "a line write re-read the header's linked value; its lines were priced at the stored one",
               );
               assert.deepEqual(await nets([first, second, third]), [
                 '180',

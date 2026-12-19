@@ -686,7 +686,7 @@
         {
           "file": "test/postgres/universal-calculations-2.test.ts",
           "name": "fix round 4 (A): a line write refreshes only the totals; the linked snapshot moves with a header save, all lines together",
-          "expected": "a line write re-read the header's linked value (its lines were priced at the stored one)"
+          "expected": "a line write re-read the header's linked value; its lines were priced at the stored one"
         }
       ]
     },
