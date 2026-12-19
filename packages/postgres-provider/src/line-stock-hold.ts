@@ -2,8 +2,12 @@
  * CUSTOM-RESERVATION-SOURCE-1: holding stock for an owner-built record's
  * lines. The record's "Lines take stock" binding names the moves that place
  * the hold (`host.hold.placeMoves`, chosen per business) and release it
- * (`host.hold.releaseMoves`, which always include every move into a state
- * with no way out, and every reopen move). A hold is relieved only when the
+ * (`host.hold.releaseMoves`, which compile requires to include every move
+ * into a state no move leaves). APPROVAL-COMPOSES-1 (review round 4): no
+ * other move places or releases a hold, except a declined approval (which
+ * releases the record's live hold at its waiting step) and the approved move
+ * after it, which holds again only for that record (rule C). A hold is
+ * relieved only when the
  * stock is actually taken: the posting kernel relieves it by what a slip
  * posts, in the slip's own posting transaction (`planLineStockHoldRelief`,
  * `applyLineStockHoldRelief`). While a slip waits, or after it is discarded,
@@ -124,7 +128,7 @@ function holdColumns(target: StorageTargetPayloadV1): HoldColumns | null {
   };
 }
 
-/** The bindings that hold, each with the moves that hold again (ruling a). */
+/** The bindings that hold, each with its approved moves (rule C). */
 function holdingBindings(catalog: unknown) {
   return lineStockBindings(catalog)
     .filter(
@@ -138,7 +142,7 @@ function holdingBindings(catalog: unknown) {
     )
     .map((b) => ({
       ...b,
-      reholdMoves: b.binding.host.hold.reholdMoves ?? [],
+      approvedMoves: b.binding.host.hold.approvedMoves ?? [],
     }));
 }
 
@@ -151,32 +155,23 @@ interface HoldWrite {
   readonly company: () => Promise<string | null>;
 }
 
-type Role = 'place' | 'release' | 'lines' | 'location' | 'archive' | null;
+type Role =
+  'place' | 'approved' | 'release' | 'lines' | 'location' | 'archive' | null;
 function roleOf(
   binding: LineStockBinding,
-  reholdMoves: readonly string[],
+  approvedMoves: readonly string[],
   write: HoldWrite,
 ): Role {
   const hold = binding.host.hold;
   if (!hold) return null;
   if (write.entityId === binding.host.entity) {
     if (write.effectKind === 'transitionStateEffect') {
-      // A Reopen out of a release state into a holding state holds again
-      // (ruling a), exactly as a hold move does.
-      if (
-        hold.placeMoves.includes(write.operationId) ||
-        reholdMoves.includes(write.operationId)
-      )
-        return 'place';
-      // Every move into a release state (a cancellation, rejection or
-      // close; compile pins them all into `releaseMoves`) and every reopen
-      // releases. A move between two steps that both lead on keeps the
-      // hold (ruling d).
-      if (
-        hold.releaseMoves.includes(write.operationId) ||
-        binding.host.reopenMoves.includes(write.operationId)
-      )
-        return 'release';
+      // Rule A: only the declared moves place or release a hold.
+      if (hold.placeMoves.includes(write.operationId)) return 'place';
+      if (hold.releaseMoves.includes(write.operationId)) return 'release';
+      // Rule C: an approved move holds again only for a record whose own
+      // hold a decline released (decided under the record's lock below).
+      if (approvedMoves.includes(write.operationId)) return 'approved';
       return null;
     }
     if (write.effectKind === 'archiveRecordEffect') return 'archive';
@@ -446,6 +441,73 @@ async function nameRelease(
   );
 }
 
+/** The reason a declined approval writes on the holds it releases. */
+const DECLINED = 'Released when the approval was declined';
+/** The same release once a declared move or the approved move has answered it. */
+const DECLINE_SETTLED =
+  'Released when the approval was declined; settled by a later move';
+
+/**
+ * Rule C: whether a declined approval released this record's own hold and
+ * no move has placed or released since (`settleDeclines`).
+ */
+async function declinePending(
+  client: PoolClient,
+  cols: HoldColumns,
+  scope: Scope,
+  company: string,
+  hostId: string,
+): Promise<boolean> {
+  const found = await client.query(
+    `SELECT 1 FROM ${cols.table}
+      WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
+        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL
+        AND ${cols.state} = $5 AND ${cols.reason} = $6
+        AND archived_at IS NULL
+      LIMIT 1`,
+    [
+      scope.tenantId,
+      scope.environmentId,
+      company,
+      hostId,
+      cols.released,
+      DECLINED,
+    ],
+  );
+  return (found.rowCount ?? 0) > 0;
+}
+
+/**
+ * Rule C: a declared hold or release move, or the approved move, answers
+ * the decline before it, so a later approved move does not hold again on
+ * its account. Only the reason of the released rows changes.
+ */
+async function settleDeclines(
+  client: PoolClient,
+  cols: HoldColumns,
+  scope: Scope,
+  company: string,
+  hostId: string,
+): Promise<void> {
+  await client.query(
+    `UPDATE ${cols.table}
+        SET ${cols.reason} = $7, revision = revision + 1
+      WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
+        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL
+        AND ${cols.state} = $5 AND ${cols.reason} = $6
+        AND archived_at IS NULL`,
+    [
+      scope.tenantId,
+      scope.environmentId,
+      company,
+      hostId,
+      cols.released,
+      DECLINED,
+      DECLINE_SETTLED,
+    ],
+  );
+}
+
 async function releaseHold(
   client: PoolClient,
   cols: HoldColumns,
@@ -669,10 +731,10 @@ export async function lineStockHoldIdentities(
 ): Promise<void> {
   if (write.effectKind !== 'transitionStateEffect') return;
   const placing = holdingBindings(catalog).filter(
-    ({ binding, reholdMoves }) =>
+    ({ binding, approvedMoves }) =>
       binding.host.entity === write.entityId &&
       (binding.host.hold.placeMoves.includes(write.operationId) ||
-        reholdMoves.includes(write.operationId)),
+        approvedMoves.includes(write.operationId)),
   );
   if (!placing.length || !holdColumns(target)) return;
   const storage = new LineStockStorage(target);
@@ -712,8 +774,8 @@ export async function applyLineStockHold(
   const bindings = holdingBindings(catalog);
   if (!bindings.length) return;
   const storage = new LineStockStorage(target);
-  for (const { operationId: take, binding, reholdMoves } of bindings) {
-    const role = roleOf(binding, reholdMoves, write);
+  for (const { operationId: take, binding, approvedMoves } of bindings) {
+    const role = roleOf(binding, approvedMoves, write);
     if (role === null) continue;
     const cols = holdColumns(target);
     if (!cols)
@@ -788,11 +850,12 @@ export async function applyLineStockHold(
         hostId,
         'Released when the record moved',
       );
+      await settleDeclines(client, cols, scope, company, hostId);
       continue;
     }
     // Place: the stock identity locks first, then the record's row lock.
-    // A Reopen holding again says so when the stock is now short (ruling a).
-    const reholding = !binding.host.hold.placeMoves.includes(write.operationId);
+    // An approved move holding again says so when the stock is now short.
+    const reholding = role === 'approved';
     const discovered = await readLines(
       client,
       target,
@@ -810,6 +873,15 @@ export async function applyLineStockHold(
       [hostId, company],
     );
     if (locked.rowCount === 0) continue;
+    // Rule C, read under the record's row lock: an approved move holds
+    // again only when the record holds nothing and a decline released its
+    // own hold, with no declared move placing or releasing since.
+    if (
+      role === 'approved' &&
+      ((await liveHolds(client, cols, scope, company, hostId)).length > 0 ||
+        !(await declinePending(client, cols, scope, company, hostId)))
+    )
+      continue;
     const { label, lines } = await readLines(
       client,
       target,
@@ -891,6 +963,8 @@ export async function applyLineStockHold(
         quantity: need,
       });
     }
+    // Whatever this move held, a decline before it is answered.
+    await settleDeclines(client, cols, scope, company, hostId);
   }
 }
 
@@ -1250,7 +1324,7 @@ export async function releaseLineStockHoldsOnDecline(
       scope,
       company,
       hostId,
-      'Released when the approval was declined',
+      DECLINED,
       // A decision is not a governed write: it has no trust outbox row to
       // seal a transition occurrence, so this release names none (listed in
       // the record). The reason and the decision row say what happened.

@@ -780,6 +780,9 @@ export async function renderCustomizeScreen(
                     lineStockHoldSentence(
                       targets.find((t) => t.lines === member.lines)!,
                       member.hold,
+                      member.take.when === 'button'
+                        ? member.take.inStates
+                        : undefined,
                     ),
                   )}</p>`
                 : ''
@@ -4296,15 +4299,20 @@ function lineStockForms(targets: readonly LineStockTarget[]): string {
  */
 function lineStockHoldChoices(t: LineStockTarget): string {
   if (!t.moves.length) return '';
-  const box = (name: string, id: string, label: string) =>
-    `<label><input type="checkbox" name="${name}:${escapeHtml(id)}" value="1"> ${escapeHtml(label)}</label>`;
-  const ending = t.moves.filter((m) => m.ends).map((m) => m.label);
-  return `<fieldset><legend>Hold stock for open lines (optional)</legend><p>Held stock is kept for this record and nobody else can use it until a confirmed slip takes it. A move back to the start${ending.length ? ` and ${ending.join(', ')} (into a step the record can only go back from or not leave)` : ''} always release it. A declined approval releases a hold placed before it, a Reopen holds again, and what is put back while the record still holds is held for it again.</p>${t.moves
+  const box = (name: string, id: string, label: string, checked = false) =>
+    `<label><input type="checkbox" name="${name}:${escapeHtml(id)}" value="1"${checked ? ' checked' : ''}> ${escapeHtml(label)}</label>`;
+  // APPROVAL-COMPOSES-1 (review round 4, rule A): the release boxes of the
+  // moves that end the record and the moves back to the start are pre-ticked
+  // as a suggestion; only the boxes ticked when the owner submits are stored.
+  const suggested = (m: LineStockTarget['moves'][number]) =>
+    m.ends || m.toStart;
+  return `<fieldset><legend>Hold stock for open lines (optional)</legend><p>Held stock is kept for this record and nobody else can use it until a confirmed slip takes it. Only the moves you tick hold or release it. A move that ends the record must release it; those and the moves back to the start are ticked for you. Every way into a step where Take works must pass a move that holds after the last move that releases. A declined approval releases a hold placed before it, the next approved move holds again for that record only, and what is put back while the record still holds is held for it again.</p>${t.moves
     .filter((m) => !m.toStart && !m.ends)
     .map((m) => box('hold_on', m.id, `Hold at ${m.label}`))
     .join('')}${t.moves
-    .filter((m) => !m.ends)
-    .map((m) => box('hold_release', m.id, `Release at ${m.label}`))
+    .map((m) =>
+      box('hold_release', m.id, `Release at ${m.label}`, suggested(m)),
+    )
     .join('')}</fieldset>`;
 }
 

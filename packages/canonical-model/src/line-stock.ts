@@ -74,35 +74,32 @@ export const LineStockBinding = z.strictObject({
     /** Every active move into the record's initial state: each refuses while a slip waits. */
     reopenMoves: z.array(id).max(64),
     /**
-     * CUSTOM-RESERVATION-SOURCE-1: hold stock for the open lines. The owner
-     * chooses the moves that place the hold (never implied); the reopen
-     * moves and `releaseMoves` (always including every move that ends the
-     * record) release it; posting a slip relieves it by what the slip takes.
-     * The hold is the supplied reservation row, so every availability check
-     * that counts reservations counts it.
+     * CUSTOM-RESERVATION-SOURCE-1, APPROVAL-COMPOSES-1 (review round 4, rule
+     * A: declared, not guessed): the owner names the moves that place the
+     * hold and the moves that release it, and nothing else places or
+     * releases one, except a declined approval and the approved move after it
+     * (rule C). Posting a slip relieves the hold by what the slip takes. The
+     * hold is the supplied reservation row, so every availability check that
+     * counts reservations counts it.
      */
     hold: z
       .strictObject({
         placeMoves: z.array(id).min(1).max(64),
         releaseMoves: z.array(id).max(64),
         /**
-         * APPROVAL-COMPOSES-1 (orchestrator rulings a, b): derived from the
-         * lifecycle and re-derived at compile, exactly. `reholdMoves` are
-         * the moves out of a release state back into a holding state (a
-         * Reopen): each holds the open lines again or refuses in plain
-         * words. `holdingStates` are the states in which the record holds
-         * (`lineStockHoldingStates`): a confirmed put-back of a record in
-         * one is held again for it. Absent reads as none.
+         * Derived from the declared moves and re-derived at compile, exactly
+         * (absent reads as none). `holdingStates` (`lineStockHoldingStates`):
+         * the states in which the record holds on every way in; a confirmed
+         * put-back of a record in one is held again for it.
+         * `waitingStates` (`lineStockWaitingStates`): where a declined
+         * approval releases the record's live hold. `approvedMoves`
+         * (`lineStockApprovedMoves`): the moves needing an approval that hold
+         * again, only for a record whose own hold a decline released and that
+         * holds nothing now.
          */
-        reholdMoves: z.array(id).max(64).optional(),
         holdingStates: z.array(id).max(64).optional(),
-        /**
-         * APPROVAL-COMPOSES-1 (ruling 3), derived and re-derived the same
-         * way: the holding states a record can be in before its approval
-         * (`lineStockWaitingStates`). A declined approval releases only the
-         * hold of a record at one of them. Absent reads as none.
-         */
         waitingStates: z.array(id).max(64).optional(),
+        approvedMoves: z.array(id).max(64).optional(),
       })
       .optional(),
     /**
@@ -198,197 +195,132 @@ function lifecycleMoves(
 }
 
 /**
- * CUSTOM-RESERVATION-SOURCE-1 / APPROVAL-COMPOSES-1 (orchestrator rulings,
- * 2026-12-18): the states in which a hold can do nothing but be released --
- * a cancellation, a rejection, a close, a pause. A state other than the
- * starting one is such a state when no active move out of it leads on. A
- * move leads on when the record can never come back from its target to
- * this state, or when every way from the start to its target passes
- * through this state (the move goes deeper into a branch only this state
- * opens). The rule depends on each move and its target, never on where
- * else a Cancel can be pressed from: a Cancelled state whose Reopen lands
- * on a step the record also reaches without it is one, whatever step the
- * Reopen lands on; a move between two steps that both lead on (Requested
- * -> Under review) is not a move into one. Every transition counts for the
- * ways in and the ways back (over-counting them only adds release states,
- * so a hold is never kept by a move nobody can run); the moves out are the
- * active ones.
- */
-export function lineStockReleaseStates(
-  machine: unknown,
-  operations: readonly Record<string, unknown>[],
-): string[] {
-  if (!record(machine)) return [];
-  const initial = target(machine.initialState);
-  if (initial === undefined) return [];
-  const transitions = rows(machine, 'transitions').flatMap((t) => {
-    const from = target(t.fromState);
-    const to = target(t.toState);
-    return from !== undefined && to !== undefined ? [{ from, to }] : [];
-  });
-  const reachable = (start: string) => {
-    const seen = new Set<string>([start]);
-    const queue = [start];
-    while (queue.length) {
-      const from = queue.shift()!;
-      for (const t of transitions)
-        if (t.from === from && !seen.has(t.to)) {
-          seen.add(t.to);
-          queue.push(t.to);
-        }
-    }
-    return seen;
-  };
-  // `st` dominates `to` when `to` cannot be reached from the start once
-  // `st` is taken away.
-  const dominates = (st: string, to: string) => {
-    if (to === st) return false;
-    const seen = new Set<string>([initial]);
-    const queue = [initial];
-    while (queue.length) {
-      const from = queue.shift()!;
-      for (const t of transitions)
-        if (t.from === from && t.to !== st && !seen.has(t.to)) {
-          seen.add(t.to);
-          queue.push(t.to);
-        }
-    }
-    return !seen.has(to);
-  };
-  const moves = lifecycleMoves(machine, operations);
-  return rows(machine, 'states')
-    .map((st) => String(st.stateId))
-    .filter(
-      (st) =>
-        st !== initial &&
-        !moves.some(
-          (m) =>
-            m.from === st &&
-            m.to !== undefined &&
-            (dominates(st, m.to) || !reachable(m.to).has(st)),
-        ),
-    )
-    .sort();
-}
-
-/**
- * Every active move of a record into one of its release states
- * (`lineStockReleaseStates`). Each always releases the record's hold, so a
- * hold never outlives the record's life; a hold is never placed by one.
+ * APPROVAL-COMPOSES-1 (review round 4, rule B(iii)): every active move of a
+ * record into a state that no active move leaves (a cancellation, a
+ * rejection or a close with no way back). Each must be a declared release
+ * move, so a hold never outlives the record.
  */
 export function lineStockEndingMoves(
   machine: unknown,
   operations: readonly Record<string, unknown>[],
 ): string[] {
-  const release = new Set(lineStockReleaseStates(machine, operations));
+  const moves = lifecycleMoves(machine, operations);
+  const leaves = new Set(moves.map((m) => m.from));
   return [
     ...new Set(
-      lifecycleMoves(machine, operations)
-        .filter((m) => m.to !== undefined && release.has(m.to))
+      moves
+        .filter((m) => m.to !== undefined && !leaves.has(m.to))
         .map((m) => m.id),
     ),
   ].sort();
 }
 
+/** One step of the walk: the state, whether the record holds there. */
+type HoldStep = { readonly state: string; readonly held: boolean };
+const stepKey = (s: HoldStep) => `${s.held ? 1 : 0}\u001f${s.state}`;
+
 /**
- * The states in which a record holds stock for its open lines: the target
- * of every hold move, then every state an active move leads to from one of
- * those, other than the starting state and the release states.
+ * Rule B: every (state, held) pair a record can reach over the active moves,
+ * from its starting state holding nothing. A declared hold move leaves the
+ * record holding (it places only what is missing), a declared release move
+ * leaves it holding nothing, any other move keeps what it had. Each pair
+ * keeps the move and pair it was first reached by, for the plain sentence.
+ */
+function holdWalk(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+  placeMoves: readonly string[],
+  releaseMoves: readonly string[],
+): Map<string, { step: HoldStep; by: string | null; from: string | null }> {
+  const seen = new Map<
+    string,
+    { step: HoldStep; by: string | null; from: string | null }
+  >();
+  if (!record(machine)) return seen;
+  const initial = target(machine.initialState);
+  if (initial === undefined) return seen;
+  const moves = lifecycleMoves(machine, operations);
+  const first: HoldStep = { state: initial, held: false };
+  seen.set(stepKey(first), { step: first, by: null, from: null });
+  const queue = [first];
+  while (queue.length) {
+    const at = queue.shift()!;
+    for (const m of moves) {
+      if (m.from !== at.state || m.to === undefined) continue;
+      const next: HoldStep = {
+        state: m.to,
+        held: placeMoves.includes(m.id)
+          ? true
+          : releaseMoves.includes(m.id)
+            ? false
+            : at.held,
+      };
+      if (seen.has(stepKey(next))) continue;
+      seen.set(stepKey(next), { step: next, by: m.id, from: stepKey(at) });
+      queue.push(next);
+    }
+  }
+  return seen;
+}
+
+/**
+ * The states in which the record holds stock for its open lines on every
+ * way in over the declared moves (and so can hold there).
  */
 export function lineStockHoldingStates(
   machine: unknown,
   operations: readonly Record<string, unknown>[],
   placeMoves: readonly string[],
+  releaseMoves: readonly string[],
 ): string[] {
-  if (!record(machine)) return [];
-  const initial = target(machine.initialState);
-  const release = new Set(lineStockReleaseStates(machine, operations));
-  const moves = lifecycleMoves(machine, operations);
-  const holding = new Set<string>();
-  const queue: string[] = [];
-  const add = (st: string | undefined) => {
-    if (st === undefined || st === initial || release.has(st)) return;
-    if (holding.has(st)) return;
-    holding.add(st);
-    queue.push(st);
-  };
-  for (const m of moves) if (placeMoves.includes(m.id)) add(m.to);
-  while (queue.length) {
-    const from = queue.shift()!;
-    for (const m of moves) if (m.from === from) add(m.to);
+  const walk = holdWalk(machine, operations, placeMoves, releaseMoves);
+  const held = new Set<string>();
+  const unheld = new Set<string>();
+  for (const { step } of walk.values())
+    (step.held ? held : unheld).add(step.state);
+  return [...held].filter((st) => !unheld.has(st)).sort();
+}
+
+/**
+ * Rule B(i): the shortest way from the starting state to a take step that
+ * arrives holding nothing (every declared hold move on it comes before the
+ * last declared release move, or there is none), as its move IDs in order;
+ * null when every way to every take step passes a hold move after the last
+ * release move. Take steps are the declared ones (`takeIn.states`).
+ */
+export function lineStockUnheldTakePath(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+  placeMoves: readonly string[],
+  releaseMoves: readonly string[],
+  takeStates: readonly string[],
+): { readonly state: string; readonly moves: readonly string[] } | null {
+  const walk = holdWalk(machine, operations, placeMoves, releaseMoves);
+  for (const [key, entry] of walk) {
+    if (entry.step.held || !takeStates.includes(entry.step.state)) continue;
+    const moves: string[] = [];
+    for (let at = walk.get(key); at?.by != null; at = walk.get(at.from!))
+      moves.unshift(at.by);
+    return { state: entry.step.state, moves };
   }
-  return [...holding].sort();
+  return null;
 }
 
 /**
- * The moves that hold the open lines again, as a hold move does, and refuse
- * in plain words when the stock is now short:
- * - ruling (a): a move out of a release state back into a holding state (a
- *   Reopen that does not go back to the start, a Resubmit);
- * - ruling (3): a move that needs an approval, from a holding state into a
- *   holding state, so a record whose hold a declined approval released is
- *   held again when it is approved later (a record still holding tops up
- *   nothing).
- * A move the owner named as a release is never one. Each runs through the
- * approval gate exactly as a hold move does (`lineStockGateMoves`).
- */
-export function lineStockReholdMoves(
-  machine: unknown,
-  operations: readonly Record<string, unknown>[],
-  placeMoves: readonly string[],
-  releaseMoves: readonly string[],
-): string[] {
-  const release = new Set(lineStockReleaseStates(machine, operations));
-  const holding = new Set(
-    lineStockHoldingStates(machine, operations, placeMoves),
-  );
-  return [
-    ...new Set(
-      lifecycleMoves(machine, operations)
-        .filter(
-          (m) =>
-            m.from !== undefined &&
-            (release.has(m.from) || (m.approval && holding.has(m.from))) &&
-            m.to !== undefined &&
-            holding.has(m.to) &&
-            !placeMoves.includes(m.id) &&
-            !releaseMoves.includes(m.id),
-        )
-        .map((m) => m.id),
-    ),
-  ].sort();
-}
-
-/**
- * APPROVAL-COMPOSES-1 (review round 3, ruling 1): every move that places a
- * hold -- the owner's hold moves and the derived moves that hold again --
- * for the approval gate. Nothing is held for a record before its approval
- * unless the owner named the move.
- */
-export function lineStockGateMoves(
-  machine: unknown,
-  operations: readonly Record<string, unknown>[],
-  placeMoves: readonly string[],
-  releaseMoves: readonly string[],
-): string[] {
-  return [
-    ...new Set([
-      ...placeMoves,
-      ...lineStockReholdMoves(machine, operations, placeMoves, releaseMoves),
-    ]),
-  ];
-}
-
-/**
- * APPROVAL-COMPOSES-1 (ruling 3): the holding states a record can be in
- * without an approval -- where a hold waits for one. A declined approval
- * releases only the hold of a record at one of them; a record past its
- * approval keeps its hold when a later approval is declined.
+ * Rule C: the steps at which a declined approval releases the record's live
+ * hold. A step the record can hold at (over the declared moves), reachable
+ * without an approval (`lineStockApprovalGate`), not a take step, and from
+ * which no take step can be reached without a move that needs an approval:
+ * so after a decline the record passes an approved move (which holds again,
+ * `lineStockApprovedMoves`) before it can take. A record past its approval
+ * keeps its hold when a later approval is declined.
  */
 export function lineStockWaitingStates(
   machine: unknown,
   operations: readonly Record<string, unknown>[],
   placeMoves: readonly string[],
+  releaseMoves: readonly string[],
+  takeStates: readonly string[],
 ): string[] {
   const gate = lineStockApprovalGate(
     operations as Row[],
@@ -397,9 +329,64 @@ export function lineStockWaitingStates(
     [],
   );
   if (!gate.approval) return [];
-  return lineStockHoldingStates(machine, operations, placeMoves).filter(
-    (st) => !gate.after.includes(st),
+  // Every transition counts for the ways to a take step without an
+  // approval: over-counting them only shrinks the released set.
+  const transitions = rows(machine, 'transitions').flatMap((t) => {
+    const from = target(t.fromState);
+    const to = target(t.toState);
+    return from !== undefined && to !== undefined && t.approval === undefined
+      ? [{ from, to }]
+      : [];
+  });
+  const takesWithoutApproval = (start: string) => {
+    const seen = new Set<string>([start]);
+    const queue = [start];
+    while (queue.length) {
+      const from = queue.shift()!;
+      if (takeStates.includes(from)) return true;
+      for (const t of transitions)
+        if (t.from === from && !seen.has(t.to)) {
+          seen.add(t.to);
+          queue.push(t.to);
+        }
+    }
+    return false;
+  };
+  const canHold = new Set(
+    [...holdWalk(machine, operations, placeMoves, releaseMoves).values()]
+      .filter(({ step }) => step.held)
+      .map(({ step }) => step.state),
   );
+  return [...canHold]
+    .filter((st) => !gate.after.includes(st) && !takesWithoutApproval(st))
+    .sort();
+}
+
+/**
+ * Rule C: the moves that need an approval and are neither declared hold nor
+ * release moves. At run time each holds the open lines again ONLY for a
+ * record that holds nothing and whose own hold a declined approval released
+ * (and no declared move has placed or released since); a record that never
+ * held passes through holding nothing.
+ */
+export function lineStockApprovedMoves(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+  placeMoves: readonly string[],
+  releaseMoves: readonly string[],
+): string[] {
+  return [
+    ...new Set(
+      lifecycleMoves(machine, operations)
+        .filter(
+          (m) =>
+            m.approval &&
+            !placeMoves.includes(m.id) &&
+            !releaseMoves.includes(m.id),
+        )
+        .map((m) => m.id),
+    ),
+  ].sort();
 }
 
 /** Every operation of a definition or catalog that carries the binding. */
@@ -862,8 +849,10 @@ export function lineStockDeclarationProblem(
         );
       };
       const all = [...placeMoves, ...releaseMoves];
-      // Every move into a release state releases (owner ruling); none holds.
+      // Rule B(iii): every move into a state no move leaves is declared as
+      // a release; none holds.
       const ending = lineStockEndingMoves(machine, operations);
+      const takeStates = b.host.takeIn?.states ?? [];
       const same = (a: readonly string[] | undefined, b: readonly string[]) =>
         JSON.stringify([...(a ?? [])].sort()) === JSON.stringify(b);
       if (
@@ -871,17 +860,31 @@ export function lineStockDeclarationProblem(
         all.some((m) => moveOf(m) === undefined) ||
         ending.some((m) => !releaseMoves.includes(m)) ||
         !same(
-          b.host.hold.reholdMoves,
-          lineStockReholdMoves(machine, operations, placeMoves, releaseMoves),
-        ) ||
-        !same(
           b.host.hold.holdingStates,
-          lineStockHoldingStates(machine, operations, placeMoves),
+          lineStockHoldingStates(machine, operations, placeMoves, releaseMoves),
         ) ||
         !same(
           b.host.hold.waitingStates,
-          lineStockWaitingStates(machine, operations, placeMoves),
+          lineStockWaitingStates(
+            machine,
+            operations,
+            placeMoves,
+            releaseMoves,
+            takeStates,
+          ),
         ) ||
+        !same(
+          b.host.hold.approvedMoves,
+          lineStockApprovedMoves(machine, operations, placeMoves, releaseMoves),
+        ) ||
+        // Rule B(i): no way reaches a take step holding nothing.
+        lineStockUnheldTakePath(
+          machine,
+          operations,
+          placeMoves,
+          releaseMoves,
+          takeStates,
+        ) !== null ||
         placeMoves.some(
           (m) =>
             b.host.reopenMoves.includes(m) ||
@@ -925,14 +928,9 @@ export function lineStockDeclarationProblem(
         operations,
         machine,
         b.host.takeIn?.states,
-        b.host.hold
-          ? lineStockGateMoves(
-              machine,
-              operations,
-              b.host.hold.placeMoves,
-              b.host.hold.releaseMoves,
-            )
-          : [],
+        // Rule B(ii): every declared hold move that can run before the
+        // approval is named.
+        b.host.hold?.placeMoves ?? [],
       );
       const stored = b.host.beforeApproval ?? { takeStates: [], holdMoves: [] };
       if (

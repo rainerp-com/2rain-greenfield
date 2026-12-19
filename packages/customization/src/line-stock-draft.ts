@@ -58,8 +58,11 @@ export interface LineStockTarget {
   })[];
   /**
    * CUSTOM-RESERVATION-SOURCE-1: the record's moves, for "Hold stock when".
-   * A move back to the start (`toStart`) and a move that ends the record
-   * (`ends`: into a state no move leaves) always release and cannot hold.
+   * A move back to the start (`toStart`) cannot hold. APPROVAL-COMPOSES-1
+   * (review round 4, rule A): a move that ends the record (`ends`: into a
+   * state no move leaves) must be declared as a release (rule B(iii)); the
+   * form pre-ticks it and every move back to the start as a suggestion, but
+   * only what the owner submits is stored.
    */
   readonly moves: readonly (LineStockChoice & {
     readonly toStart: boolean;
@@ -381,8 +384,10 @@ export function draftLineStock(
     throw new Error(
       'Allow Take before the approval only at steps where Take works.',
     );
+  // Review round 4 item 3: only a named hold exemption needs a hold.
   if (
     early !== undefined &&
+    (early.hold ?? []).length > 0 &&
     (choice.hold === undefined ||
       !(early.hold ?? []).every((m) => target.moves.some((c) => c.id === m)))
   )
@@ -411,7 +416,7 @@ export function lineStockTakeInSentence(
 ): string {
   const chosen = target.states.filter((st) => takeIn.includes(st.id));
   const steps = chosen.length === 1 ? 'that step' : 'those steps';
-  const base = `Take and Put back work only while the ${target.label} is ${chosen.map((st) => st.label).join(' or ')}, and the record cannot leave ${steps} while a slip waits.${holdOn.length ? ' The hold is released only by a move into a step the record can only go back from or not leave (a cancellation, a rejection, a close), a move back to the start, or a confirmed slip; a move between two steps that both lead on keeps it.' : ''}`;
+  const base = `Take and Put back work only while the ${target.label} is ${chosen.map((st) => st.label).join(' or ')}, and the record cannot leave ${steps} while a slip waits.${holdOn.length ? ` Every way into ${steps} passes a move that holds after the last move that releases.` : ''}`;
   if (!target.approval) return base;
   const earlyTake = chosen.filter((st) => !st.approved);
   const earlyHold = target.moves.filter(
@@ -429,21 +434,27 @@ export function lineStockSentence(target: LineStockTarget): string {
   return `Each ${target.linesLabel} line of a ${target.label} that names an Item takes that many from stock when a person presses Take, and puts back what is returned. A person confirms every slip.`;
 }
 
-/** The sentence for a chosen hold (CUSTOM-RESERVATION-SOURCE-1). */
+/**
+ * The sentence for a chosen hold (CUSTOM-RESERVATION-SOURCE-1). It lists
+ * both declared lists by label (APPROVAL-COMPOSES-1 review round 4, rule A)
+ * and nothing else: no move holds or releases unless named here, except a
+ * declined approval and the approved move after it (rule C).
+ */
 export function lineStockHoldSentence(
   target: LineStockTarget,
   hold: {
     readonly on: readonly string[];
     readonly releaseOn?: readonly string[] | undefined;
   },
+  /** The chosen take steps; none means Take works at every step. */
+  takeIn: readonly string[] = [],
 ): string {
   const label = (id: string) =>
     target.moves.find((m) => m.id === id)?.label ?? id;
-  const release = [
-    ...new Set([
-      ...(hold.releaseOn ?? []),
-      ...target.moves.filter((m) => m.ends).map((m) => m.id),
-    ]),
-  ].map(label);
-  return `Stock for the open lines is held at ${hold.on.map(label).join(', ')}, and nobody else can use it. It is released on ${[...release, 'a move back to the start'].join(', ')}, and a confirmed slip takes what it holds; until then the stock stays held. Every step the record can only go back from releases, a pause too. A move out of a released step back into a holding one (a Reopen, a Resume) holds again, and is refused in plain words when the stock is now short. What is put back while the record still holds is held for it again while it still needs it.${target.approval ? ' A declined approval releases a hold placed before it; when the record is approved later, the approved move holds again and is refused in plain words when the stock is short.' : ''}`;
+  const release = (hold.releaseOn ?? []).map(label);
+  // Rule B(i) covers the chosen take steps; with none, the card says so.
+  const take = takeIn.length
+    ? ''
+    : ' Take works at every step, so it can also take stock before anything is held.';
+  return `Stock for the open lines is held at ${hold.on.map(label).join(', ')}, and nobody else can use it. ${release.length ? `It is released at ${release.join(', ')}` : 'No move releases it'}, and a confirmed slip takes what it holds; until then the stock stays held. No other move holds or releases it; a move that holds tops up only what is missing, and is refused in plain words when the stock is short. What is put back while the record still holds is held for it again while it still needs it.${take}${target.approval ? ' A declined approval releases this record’s hold while it waits for that approval; the next approved move holds again only for that record, and only if nothing else has held or released since.' : ''}`;
 }
