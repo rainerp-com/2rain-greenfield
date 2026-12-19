@@ -90,6 +90,11 @@
           "file": "test/postgres/universal-calculations-2-posted.test.ts",
           "name": "once issued, a new line created under it is refused by the platform; nothing is added",
           "expected": "a line was created, with its stored amount computed, under an issued document"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "fix round 4 (C3): a line of an issued document whose record id also names another company's draft line is still refused FROZEN",
+          "expected": "an issued document's line was recalculated"
         }
       ]
     },
@@ -201,6 +206,11 @@
           "file": "test/postgres/universal-calculations-2.test.ts",
           "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
           "expected": "the stored total over the lines is not its own company's lines as written"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 4 (A): a line write refreshes only the totals; the linked snapshot moves with a header save, all lines together",
+          "expected": "the stored total over the lines is not their amount as written"
         }
       ]
     },
@@ -277,6 +287,11 @@
           "file": "test/postgres/universal-calculations-2-posted.test.ts",
           "name": "once issued, a new line created under it is refused by the platform; nothing is added",
           "expected": "a line was created, with its stored amount computed, under an issued document"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "fix round 4 (C3): a line of an issued document whose record id also names another company's draft line is still refused FROZEN",
+          "expected": "an issued document's line was recalculated"
         }
       ]
     },
@@ -304,6 +319,11 @@
           "file": "test/postgres/universal-calculations-2-posted.test.ts",
           "name": "once issued, a new line created under it is refused by the platform; nothing is added",
           "expected": "a line was created, with its stored amount computed, under an issued document"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "fix round 4 (C3): a line of an issued document whose record id also names another company's draft line is still refused FROZEN",
+          "expected": "an issued document's line was recalculated"
         }
       ]
     },
@@ -339,6 +359,11 @@
           "file": "test/postgres/universal-calculations-2-posted.test.ts",
           "name": "once issued, a new line created under it is refused by the platform; nothing is added",
           "expected": "a line was created, with its stored amount computed, under an issued document"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "fix round 4 (C3): a line of an issued document whose record id also names another company's draft line is still refused FROZEN",
+          "expected": "an issued document's line was recalculated"
         }
       ]
     },
@@ -451,6 +476,11 @@
           "file": "test/postgres/universal-calculations-2.test.ts",
           "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
           "expected": "the stored total over the lines is not its own company's lines as written"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 4 (A): a line write refreshes only the totals; the linked snapshot moves with a header save, all lines together",
+          "expected": "the stored total over the lines is not their amount as written"
         }
       ]
     },
@@ -478,6 +508,11 @@
           "file": "test/postgres/universal-calculations-2.test.ts",
           "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
           "expected": "the stored total over the lines is not its own company's lines as written"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 4 (A): a line write refreshes only the totals; the linked snapshot moves with a header save, all lines together",
+          "expected": "the stored total over the lines is not their amount as written"
         }
       ]
     },
@@ -516,6 +551,16 @@
         {
           "file": "test/postgres/universal-calculations-2.test.ts",
           "name": "fix round 3 (1a): a header save that re-derives its lines refreshes its stored total over them in the same write",
+          "expected": "a header save that re-derived its lines left its stored total over them stale"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 4 (A): a line write refreshes only the totals; the linked snapshot moves with a header save, all lines together",
+          "expected": "a header save that re-derived its lines left its stored total over them stale"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
           "expected": "a header save that re-derived its lines left its stored total over them stale"
         }
       ]
