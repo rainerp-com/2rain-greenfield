@@ -2684,25 +2684,33 @@ class SemanticVerificationExecutor {
       record.recordId,
       record.legalEntityId ?? '',
     );
+    // LINKED-STEP-MOVE (note §8 Witness): a move step on a fresh record has
+    // an empty link, so its line stops; it never moves a B.
+    const moveLines = reviewed.review.moveLines ?? [];
     if (
       ordinary ||
       otherChannel ||
       reviewed.grant !== undefined ||
       reviewed.review.linkedSteps !== undefined ||
-      !reviewed.review.lines.length ||
+      !(reviewed.review.lines.length + moveLines.length) ||
       reviewed.review.lines.some(
         (line) =>
           !(
             line.outcome === 'linkEmpty' ||
             (line.outcome === 'noBooking' && line.latestState == null)
           ),
-      )
+      ) ||
+      moveLines.some((line) => line.outcome !== 'linkEmpty')
     )
       throw failure(
         'VERIFICATION_LINKED_STEP_INVALID',
         'a move with a linked step must refuse an ordinary grant and a review through any channel but the page, and review to no token on a record without a booking',
       );
-    return { positiveProbe: reviewed.review.lines.map((line) => line.outcome) };
+    return {
+      positiveProbe: [...reviewed.review.lines, ...moveLines].map(
+        (line) => line.outcome,
+      ),
+    };
   }
 
   async #moveApprovalRefusal(scenario: VerificationScenario, token: string) {
@@ -4574,6 +4582,23 @@ function derivedOperandValues(
     }
   }
   for (const fieldId of fallback) out.set(fieldId, '1');
+  // BILLING-RULES-REDO-1 fix lane: a priced line refuses a write whose rule
+  // inputs give no price, so verification writes inputs that always price:
+  // a small percent off (1 to 9.9) and no amount off.
+  for (const field of derived) {
+    if (field.pricing?.percentOffFieldId !== undefined) {
+      const fieldId = field.pricing.percentOffFieldId;
+      const bytes = digest(fieldId);
+      out.set(
+        fieldId,
+        scaleOf(fieldId) > 0
+          ? `${String((bytes[0]! % 9) + 1)}.${String((bytes[1]! % 9) + 1)}`
+          : String((bytes[0]! % 9) + 1),
+      );
+    }
+    if (field.pricing?.amountOffFieldId !== undefined)
+      out.set(field.pricing.amountOffFieldId, '0');
+  }
   // X7: a duration's end is 1000 to 9999 days after its start (every date
   // gets 2026-01-01 and every date-time 12:34 that day), so the derived value
   // is as token-distinct as a scale-0 operand above, never the "0" a search

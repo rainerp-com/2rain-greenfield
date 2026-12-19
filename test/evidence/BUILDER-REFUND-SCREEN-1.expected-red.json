@@ -24,7 +24,7 @@
       "name": "refund-screen-own-token",
       "file": "apps/web/src/surface-runtime.ts",
       "claim": "A refund save goes only to the refund provider's draft, never to the field preview's draft path.",
-      "original": "const save = reads.preview?.refund ? undefined : reads.preview?.save;",
+      "original": "const save = own ? undefined : reads.preview?.save;",
       "replacement": "const save = reads.preview?.save;",
       "test": {
         "files": ["test/postgres/staff-refund-draft.test.ts"],

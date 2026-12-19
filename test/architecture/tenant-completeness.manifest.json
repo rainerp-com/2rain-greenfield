@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 281,
+  "expectedTableCount": 304,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -651,6 +651,13 @@
     },
     {
       "schema": "platform",
+      "table": "capability_engine_grants",
+      "classification": "tenant-independent",
+      "reasonCode": "shared-immutable-catalog",
+      "reason": "Migrations define the engine grants each registered capability needs, for every deployment. Seat and role grants derived from it carry the tenant and environment."
+    },
+    {
+      "schema": "platform",
       "table": "staff_decision_kinds",
       "classification": "tenant-independent",
       "reasonCode": "shared-immutable-catalog",
@@ -728,6 +735,12 @@
       "classification": "tenant-independent",
       "reasonCode": "kernel-integrity-witness",
       "reason": "Records the single identity mode chosen for this database at bootstrap."
+    },
+    {
+      "schema": "north_star_internal",
+      "table": "staff_role_narrowings",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
     },
     {
       "schema": "platform",
@@ -1676,6 +1689,66 @@
     },
     {
       "schema": "platform",
+      "table": "ledger_recognition_schedule",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ledger_recognition_runs",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ledger_recognition_postings",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ledger_recognition_credits",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ledger_recognition_reductions",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ledger_intercompany_accounts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ledger_intercompany_transactions",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ledger_intercompany_reversals",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "fixed_assets",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "fixed_asset_depreciations",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "ai_employee_accounts",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -1707,6 +1780,72 @@
     {
       "schema": "platform",
       "table": "schedule_actions",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bank_deposits",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bank_deposit_items",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bank_reconciliations",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bank_statement_lines",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bank_reconciliation_matches",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bank_reconciliation_events",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bank_line_posts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bank_outstanding_items",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "staff_activation_give_ups",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "staff_activation_settings",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "staff_activation_waits",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     }

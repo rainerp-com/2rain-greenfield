@@ -213,7 +213,7 @@ test('the visual editor and the AI drafter propose the same change: one member, 
 
 // ------------------------------------------------------------ the compile
 
-test('a release with a calculation takes rung 127; the binder orders the chain', () => {
+test('a release with a calculation takes rung 134; the binder orders the chain', () => {
   assert.equal(declaresCalculation(fixture), true);
   assert.ok(
     postingOperationReaderFloors(fixture).includes(

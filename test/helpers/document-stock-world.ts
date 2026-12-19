@@ -302,5 +302,7 @@ async function prepareStockDocuments(
     table,
     lineTable,
     link,
+    databaseUrl,
+    slug,
   };
 }

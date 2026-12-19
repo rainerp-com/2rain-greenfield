@@ -1,6 +1,6 @@
 {
   "base": "79fdcdac3",
-  "digest": "0dbbab8bf20e81050079737822243f25ccb3e8a1d9925a9e0877c0ad1c83007b",
+  "digest": "aeac52787095969cb0785f138a44f56a46aa949831fb609fc289df26231a0926",
   "chain": [
     {
       "kind": "addRecordType",

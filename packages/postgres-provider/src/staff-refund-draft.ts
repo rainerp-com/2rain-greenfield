@@ -56,6 +56,61 @@ export function consumeStaffConfirmation(
 }
 
 /**
+ * BUILDER-SUPPLIER-CONFIRM-1: one of the two places a confirmation is issued
+ * (ROLE-PUBLISH-SIGNED-1's `submitConfirmedStaffChange` is the other). A
+ * screen calls it only after its own review token for this patch verified.
+ * The frozen proof lives in the private map for the duration of this single
+ * submission and is consumed by the service before its first await; it is
+ * never returned, so it cannot be reused or replayed.
+ */
+export async function submitConfirmed(
+  submit: PostgresCustomizationService['prepareStaffReview'],
+  patchId: string,
+  actor: ReturnType<typeof trustedContextForRequestRuntimeView>,
+  generation: StaffPreviewBase,
+  change: unknown,
+): Promise<void> {
+  const proof = Object.freeze({ patchId, change });
+  verified.set(proof, {
+    actor,
+    generation: { ...generation },
+    bytes: JSON.stringify(change),
+  });
+  try {
+    await submit(patchId, actor, generation, proof);
+  } finally {
+    verified.delete(proof);
+  }
+}
+
+/**
+ * ROLE-PUBLISH-SIGNED-1: the staff role composer is the other token verifier
+ * that may confirm a saved change (an AI-drafted role the signed-in author
+ * reopened, previewed and saved). Call only after verifying this request's own
+ * review token for `patchId`; the confirmation is consumed by the service and
+ * grants nothing beyond proving the rebuilt change is the saved one.
+ */
+export async function submitConfirmedStaffChange<T>(
+  patchId: string,
+  change: unknown,
+  actor: ReturnType<typeof trustedContextForRequestRuntimeView>,
+  generation: StaffPreviewBase,
+  submit: (proof: StaffPreviewConfirmation) => Promise<T>,
+): Promise<T> {
+  const proof = Object.freeze({ patchId, change });
+  verified.set(proof, {
+    actor,
+    generation: { ...generation },
+    bytes: JSON.stringify(change),
+  });
+  try {
+    return await submit(proof);
+  } finally {
+    verified.delete(proof);
+  }
+}
+
+/**
  * BUILDER-REFUND-DRAFT-1: the customer credit refund in the staff draft
  * workflow. Each call is one signed-in request: it takes the actor's issued
  * view, the paired Builder and record target and the refund choices, never a
@@ -226,17 +281,13 @@ export function staffRefundDraft(
               // review token verified for this patch, confirm the change
               // this request rebuilt; the service proves it is the saved
               // patch byte for byte before admitting it.
-              const proof = Object.freeze({ patchId, change: result.change });
-              verified.set(proof, {
-                actor: context,
-                generation: { ...generation },
-                bytes: JSON.stringify(result.change),
-              });
-              try {
-                await submit(patchId, context, generation, proof);
-              } finally {
-                verified.delete(proof);
-              }
+              await submitConfirmed(
+                submit,
+                patchId,
+                context,
+                generation,
+                result.change,
+              );
               return 'submitted' as const;
             } catch (error) {
               if (

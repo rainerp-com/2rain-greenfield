@@ -329,7 +329,10 @@ test(
             targetReleaseRoot: target.compiled.releaseRoot,
           }),
           (error: unknown) => {
-            assert.ok(error instanceof ReleaseReverseTransitionRefusal);
+            assert.ok(
+              error instanceof ReleaseReverseTransitionRefusal,
+              `not a reverse-transition refusal: ${String(error instanceof Error ? (error.stack ?? error) : error)}`,
+            );
             // Assert ONLY what this test proves: the profile-only name is not
             // applied to an edge whose profiles are equal. The fallback code
             // this currently lands on is itself inaccurate after the index
@@ -345,6 +348,11 @@ test(
           },
         );
       },
+      // Batch 245: installing the head and its same-profile successor passed
+      // the default 256 MB data volume in CI (sqlstate 53100 during the
+      // successor's verification, about 300 MB here), like the other
+      // lineage-installing composed tests that use this preset.
+      LINEAGE_INSTALL_VOLUME,
     );
   },
 );

@@ -655,6 +655,11 @@ function scanForBypass(
     // served by the app server at /?customize. Not an alternate surface
     // authority; the §8.5 builder replaces it.
     'apps/web/src/customize-screen.ts',
+    // The Customize screen's formula editor (UNIVERSAL-CALCULATIONS-1) and
+    // collect form (BILLABLE-SOURCES-1), split out of customize-screen.ts and
+    // imported only by it; same local-demo exception (batch 245).
+    'apps/web/src/customize-formula.ts',
+    'apps/web/src/customize-collect-form.ts',
     // Owner ruling 2026-11-17 (AGENT-3 charter, "chat panel seam
     // exception"): the assistant panel, local demo only, one panel on every
     // app page. It renders no surface and reads no business data itself.

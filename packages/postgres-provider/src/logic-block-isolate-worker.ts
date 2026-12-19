@@ -30,13 +30,10 @@ const isolate = await newQuickJSWASMModule(
 );
 if (isolate.getWasmMemory() !== memory)
   throw new Error('Logic block WASM memory ceiling unavailable');
-const runtime = isolate.newRuntime();
-runtime.setMemoryLimit(4 * 1024 * 1024);
-runtime.setMaxStackSize(256 * 1024);
-const guest = runtime.newContext();
 
-try {
-  const source = `
+/** The whole guest program: the sandbox prelude around one executable. */
+function program(executable: string, input: string): string {
+  return `
     (() => {
       'use strict';
       const world = globalThis;
@@ -132,13 +129,13 @@ try {
       return () => {
         let input;
         try {
-          input = deepFreeze(parse(${JSON.stringify(data.input)}));
+          input = deepFreeze(parse(${JSON.stringify(input)}));
         } catch (error) {
           return '{"kind":"execution-failed"}';
         }
         let output;
         try {
-          const compute = createFunction(${JSON.stringify(`'use strict';\n${data.executable}\nreturn compute;`)})();
+          const compute = createFunction(${JSON.stringify(`'use strict';\n${executable}\nreturn compute;`)})();
           output = compute(input);
         } catch (error) {
           return '{"kind":"execution-failed"}';
@@ -155,6 +152,55 @@ try {
       };
     })();
   `;
+}
+
+function newGuestRuntime(): QuickJS.QuickJSRuntime {
+  const created = isolate.newRuntime();
+  created.setMemoryLimit(4 * 1024 * 1024);
+  created.setMaxStackSize(256 * 1024);
+  return created;
+}
+
+// fix-243: V8 compiles the engine's WASM functions on their first call, which
+// on a slow runner took much of an evaluation's time before one guest
+// instruction ran. A fixed trivial block runs through the same prelude in a
+// separate runtime that is then discarded, before the guest's runtime exists.
+// The guest's runtime, context, limits and instruction budget are its own; no
+// guest code or input reaches the warm-up, and the warm-up spends no budget.
+{
+  const warm = newGuestRuntime();
+  const context = warm.newContext();
+  try {
+    const result = context.evalCode(
+      program(
+        'function compute(input) { return { warm: input.rate }; }',
+        '{"rate":1}',
+      ),
+      'logic-block-warm.js',
+      { type: 'global' },
+    );
+    if (result.error) {
+      result.error.dispose();
+      throw new Error('Logic block engine warm-up failed');
+    }
+    const ran = context.callFunction(result.value, context.undefined);
+    result.value.dispose();
+    if (ran.error) {
+      ran.error.dispose();
+      throw new Error('Logic block engine warm-up failed');
+    }
+    ran.value.dispose();
+  } finally {
+    context.dispose();
+    warm.dispose();
+  }
+}
+
+const runtime = newGuestRuntime();
+const guest = runtime.newContext();
+
+try {
+  const source = program(data.executable, data.input);
   // SANDBOXED-LOGIC-2: the limit is an instruction budget, not a clock.
   // QuickJS calls the interrupt handler after a fixed count of guest
   // operations, so counting those calls meters guest work alone: a loaded

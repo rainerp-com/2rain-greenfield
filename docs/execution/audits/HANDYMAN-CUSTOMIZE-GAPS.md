@@ -71,7 +71,7 @@ Gap discovery, 2026-12-10, from `origin/main` `1875077fb`. **No product code cha
     - Also: all five businesses (rental reminders, logistics ETA, distribution order status, fabrication approvals).
 12. **Return visit as another Job (H29, H29b).**
     - Tries: "Book return visit" on a Job raises a new Job linked to the original.
-    - Refusal: `CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose another record type to create; Job cannot raise itself.` Workaround that works: a separate *Return visit* record (H29b, JSON only); it then needs its own diary slot.
+    - BUILTIN-LINKS-1: the Job raising a Job applies and is drafted when the button is limited to states a new Job does not start in (H29c); ungated it is refused: `Book return visit makes another Job from this one; limit the button to states a new Job does not start in, so a record just raised cannot raise again by itself.` This Job's compile is still refused by the parts total (raised record types' lines count as server-written). Workaround that works: a separate *Return visit* record (H29b).
     - Closes: allow "create" onto the same record type. Size S. Not Critical (workaround), but it doubles the diary setup.
     - Also: rental (second delivery), fabrication (next phase), logistics (return leg).
 

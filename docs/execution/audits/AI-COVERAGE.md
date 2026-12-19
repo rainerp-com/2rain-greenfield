@@ -51,10 +51,22 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 |---|---|---|---|---|---|---|---|
 | advance_period_lock | updateRecord | o0/none | yes | yes | yes | yes |  |
 | bookkeeping_account_put | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_bank_complete | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_bank_deposit | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_bank_deposit_void | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_bank_discard | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_bank_line_post | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_bank_match | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_bank_reopen | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_bank_statement | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_books_close | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_books_reopen | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_intercompany_designate | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_intercompany_post | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_intercompany_reverse | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_books_start_set | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_chart_setup | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_stock_setup | registeredCapability | o1/humanRequired | yes | yes | yes | yes | explicit-only: a role must name its permission (STOCK-ACCOUNT-SETUP-1); row added at batch 245 |
 | bookkeeping_draft_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_draft_create | createRecord | o0/none | yes | yes | yes | yes |  |
 | bookkeeping_draft_line_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
@@ -66,6 +78,8 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 | bookkeeping_draft_reopen | transitionState | o0/none | yes | yes | yes | yes |  |
 | bookkeeping_draft_restore | restoreRecord | o0/none | yes | yes | yes | yes |  |
 | bookkeeping_draft_update | updateRecord | o0/none | yes | yes | yes | yes |  |
+| bookkeeping_recognition_run | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
+| bookkeeping_recognition_reverse | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
 | customer_credit_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
 | customer_credit_create | createRecord | o0/none | yes | yes | yes | yes |  |
 | customer_credit_post | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
@@ -236,6 +250,7 @@ exists (`session.ts:1170`). **Gap G-REPORT (see G):** pinned report measures and
 | query | type | discover | plan | execute | verify |
 |---|---|---|---|---|---|
 | bill_comparison_get | get | yes | n/a | n/a | n/a |
+| bookkeeping_balance_sheet | get | yes | n/a | n/a | n/a |
 | bookkeeping_draft_get | get | yes | n/a | n/a | n/a |
 | bookkeeping_draft_line_get | get | yes | n/a | n/a | n/a |
 | bookkeeping_draft_line_list | list | yes | n/a | n/a | n/a |
@@ -245,6 +260,7 @@ exists (`session.ts:1170`). **Gap G-REPORT (see G):** pinned report measures and
 | bookkeeping_draft_resolve | resolve | yes | n/a | n/a | n/a |
 | bookkeeping_draft_search | search | yes | n/a | n/a | n/a |
 | bookkeeping_gl_detail | get | yes | n/a | n/a | n/a |
+| bookkeeping_income_statement | get | yes | n/a | n/a | n/a |
 | bookkeeping_trial_balance | get | yes | n/a | n/a | n/a |
 | commercial_lines | list | yes | n/a | n/a | n/a |
 | commercial_order_get | get | yes | n/a | n/a | n/a |
@@ -568,6 +584,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | retireDocumentTemplate | no, in flight (DRAFTER-COVERAGE-S1) | - | 2026-11-21 AI-BUILD-1 slice 3 |
 | narrowPermission | yes (schema) | no | - |
 | unNarrowPermission | yes (schema) | no | - |
+| saveStaffRole | yes (schema) | no | - |
 | saveWorkflow | yes (schema) | no | - |
 | saveLogicBlock | yes (schema) | no | - |
 | changeSet | yes (schema) | no | - |
@@ -602,8 +619,8 @@ is reachable again is stale and fails the test. Non-catalog gaps use `surface:<n
 | surface:report-read | 2026-12-10 | unowned | G-REPORT, section A2 |
 | surface:unattended-agent | 2026-12-10 | N5 ruling | section C |
 | surface:durable-run | 2026-12-10 | unowned | section B |
-
-(No `catalog:` rows: every operation and query on main is reachable.)
+| catalog:bookkeeping_recognition_run | 2026-12-18 | DEFERRED-REVENUE-1 (engine review, person confirms) | an AI employee reaches it through the same review |
+| catalog:bookkeeping_recognition_reverse | 2026-12-18 | DEFERRED-REVENUE-1 (engine review, person confirms) | an AI employee reaches it through the same review |
 
 ## Appendix: method
 

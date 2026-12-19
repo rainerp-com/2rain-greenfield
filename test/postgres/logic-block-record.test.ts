@@ -1,4 +1,4 @@
-// postgres-suite: postgres-113 (estimate 200 s)
+// postgres-suite: postgres-142 (estimate 200 s)
 /**
  * SANDBOXED-LOGIC-2 on PostgreSQL, end to end: an owner-built record type is
  * added through Customize; the scripted assistant drafts a calculation used

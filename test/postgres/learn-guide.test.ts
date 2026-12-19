@@ -160,6 +160,37 @@ test(
         const unknown = await get('/?guide=nobody');
         assert.equal(unknown.status, 403);
 
+        // INTERCOMPANY-2 ruling 5: the local demo's full role is not given
+        // intercompany post and reverse, which Admin's role lists, so the
+        // default demo person no longer holds Admin's access and is refused
+        // its guide. An owner granting those two is what lets it in; the
+        // tour checks below run after that grant.
+        // BANK-RECONCILIATION-1 (batch 245) withholds the bank deposit,
+        // reconcile and un-reconcile permissions from the full role too, and
+        // with them the ledger engine grants those operations carry
+        // (intercompany_post, bank_deposit, bank_reconcile, bank_unreconcile).
+        const withheld = admin.grants.filter(([permission]) =>
+          /:permission\.(?:bookkeeping_(?:intercompany_(?:post|reverse)|bank_(?:deposit|reconcile|unreconcile))|intercompany_post|bank_(?:deposit|reconcile|unreconcile))$/u.test(
+            permission,
+          ),
+        );
+        assert.equal(withheld.length, 9);
+        const beforeGrant = await get('/?guide=admin');
+        assert.equal(beforeGrant.status, 403, beforeGrant.html);
+        const defaultRoles = await pool.query<{ role_id: string }>(
+          `SELECT role_id::text FROM platform.current_policy_memberships
+            WHERE tenant_id=$1 AND environment_id=$2 AND principal_id=$3 AND revoked_at IS NULL`,
+          [tenantId, environmentId, app.runtime.identity.principalId],
+        );
+        assert.ok(defaultRoles.rowCount);
+        for (const { role_id } of defaultRoles.rows)
+          for (const [permission, resource] of withheld)
+            await pool.query(
+              `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+               VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+              [tenantId, environmentId, role_id, permission, resource],
+            );
+
         // LEARN-1 S2: a tour over the real screens. Only a cookie moves.
         const adminGuide = await get('/?guide=admin');
         const create = 'task:northstar.app:operation.legal_entity_create';

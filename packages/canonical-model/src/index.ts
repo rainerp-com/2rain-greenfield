@@ -179,9 +179,11 @@ export {
 } from './legal-entity-scope-kernel.js';
 export {
   canonicalize,
+  copyPlainData,
   canonicalizeAndHash,
   canonicalTextAndHash,
   COMPILE_REFERENCE_PATH,
+  COMPILE_WORK,
   type CanonicalizedContent,
 } from './canonicalize.js';
 export {
@@ -268,9 +270,17 @@ export type {
   ValidationScalar,
 } from './formula-validation.js';
 export * from './line-totals.js';
+export type {
+  CalculationRounding,
+  CalculationTerm,
+  CollectPriceTerm,
+  DayCountKind,
+  DerivedCondition,
+} from './line-totals-schema.js';
 export * from './quantity-entry.js';
 export * from './open-item.js';
 export * from './open-item-detail.js';
+export * from './recognition.js';
 export * from './progress.js';
 export * from './progress-reader.js';
 export * from './document-tax.js';
@@ -292,3 +302,4 @@ export * from './document-posting-engines.js';
 export * from './ledger-document-posting.js';
 export * from './document-generation.js';
 export * from './header-reads.js';
+export * from './line-pricing.js';

@@ -27,6 +27,13 @@ function setting(name: string) {
 
 async function main() {
   const mode = process.argv[2];
+  if (mode === 'services') {
+    // OWNER-ACTIVATION-2: the deployment composition; each service is its own
+    // process with only its own database credentials.
+    const { superviseStaffServices } = await import('./staff-services.js');
+    await superviseStaffServices();
+    return;
+  }
   if (mode === 'scanner') {
     const { startDocumentScanner } = await import('./staged-scanner-worker.js');
     await startDocumentScanner(
@@ -125,6 +132,144 @@ async function main() {
       process.stdout.write(JSON.stringify(outcomes) + '\n');
     } finally {
       await pool.end();
+    }
+    return;
+  }
+  if (mode === 'worker' || mode === 'activations') {
+    // OWNER-ACTIVATION-1: the staff worker. Each pass applies pending passkey
+    // decisions on the verifier login, then makes independently approved
+    // designs live through the publishing service (its own installer-owned
+    // login; its storage worker on the materializer login, checked on open).
+    // `worker` runs the pass on its loop; `activations` runs one pass.
+    const verifier = new pg.Pool({
+      connectionString: setting('STAFF_ACTIVATION_DATABASE_URL'),
+      max: 2,
+    });
+    let closePublisher: (() => Promise<unknown>) | undefined;
+    try {
+      await assertPilotDatabase(
+        verifier,
+        'north_star_activation_verifier',
+        realm,
+      );
+      const { openStaffPublisher, readStaffRelease } =
+        await import('./staff-publisher.js');
+      const upgrades = process.env.STAFF_WORKER_UPGRADES ?? 'activate';
+      check(upgrades === 'activate' || upgrades === 'hold');
+      const opened = await openStaffPublisher(
+        setting('STAFF_PUBLISHING_DATABASE_URL'),
+        realm,
+        verifier,
+        await readStaffRelease(
+          process.env.STAFF_AUTHORED_APPLICATION_FILE ??
+            new URL('../../web/release/app.authored.json', import.meta.url)
+              .pathname,
+          process.env.STAFF_COMPILED_APPLICATION_FILE ??
+            new URL('../../web/release/app.compiled.json', import.meta.url)
+              .pathname,
+        ),
+        {
+          logins: {
+            ...(process.env.STAFF_WORKER_RUNTIME_DATABASE_URL && {
+              runtime: process.env.STAFF_WORKER_RUNTIME_DATABASE_URL,
+            }),
+            ...(process.env.STAFF_MATERIALIZER_DATABASE_URL && {
+              materializer: process.env.STAFF_MATERIALIZER_DATABASE_URL,
+            }),
+            ...(process.env.STAFF_MODULE_RUNTIME_DATABASE_URL && {
+              moduleRuntime: process.env.STAFF_MODULE_RUNTIME_DATABASE_URL,
+            }),
+          },
+        },
+      );
+      closePublisher = opened.close;
+      const { runStaffWorkerPass } = await import('./staff-decisions.js');
+      const worker = {
+        verifier,
+        publisher: opened.publisher,
+        failures: new Map<
+          string,
+          { count: number; reason: string; owner?: string }
+        >(),
+        waits: new Map<string, number>(),
+        // The deployment may force upgrades off; otherwise the owner's
+        // setting, stored with the company, decides (OWNER-ACTIVATION-3).
+        upgrades: upgrades === 'activate',
+      };
+      const pass = async () => {
+        const result = await runStaffWorkerPass(worker, realm);
+        process.stdout.write(JSON.stringify(result) + '\n');
+        // Refusals and failures announce themselves with their reasons.
+        for (const outcome of result.activations)
+          if (
+            outcome.status !== 'SWAPPED_VERIFIED' &&
+            outcome.status !== 'ALREADY_LIVE'
+          )
+            process.stderr.write(
+              'STAFF_ACTIVATION_' +
+                outcome.status +
+                ' ' +
+                JSON.stringify(outcome) +
+                '\n',
+            );
+        return result.activations.some(
+          (outcome) =>
+            outcome.status === 'FAILED' || outcome.status === 'GAVE_UP',
+        )
+          ? 1
+          : result.activations.some((outcome) => outcome.status === 'WAITING')
+            ? 75
+            : 0;
+      };
+      if (mode === 'activations') {
+        // One pass: 1 on a failure or give-up, 75 (try again) when waiting.
+        // A one-shot run keeps no failure count between runs; only the
+        // long-running `staff worker` gives an attempt up.
+        process.exitCode = await pass();
+        return;
+      }
+      const interval =
+        1000 * Number(process.env.STAFF_WORKER_INTERVAL_SECONDS ?? '30');
+      check(Number.isInteger(interval) && interval >= 1000);
+      let stopping = false;
+      let wake = () => {};
+      for (const signal of ['SIGINT', 'SIGTERM'])
+        process.once(signal, () => {
+          stopping = true;
+          wake();
+        });
+      // A pass that throws (database unreachable, a decision unavailable) is
+      // reported and retried with back-off up to ten intervals; the loop does
+      // not end on it. Per-attempt failures are bounded inside the pass.
+      let delay = interval;
+      while (!stopping) {
+        try {
+          await pass();
+          delay = interval;
+        } catch (error) {
+          process.stderr.write(
+            'STAFF_WORKER_PASS_FAILED ' +
+              JSON.stringify({
+                reason: error instanceof Error ? error.message : String(error),
+                retryInMilliseconds: delay,
+              }) +
+              '\n',
+          );
+          delay = Math.min(delay * 2, interval * 10);
+        }
+        if (stopping) break;
+        const wait = delay;
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, wait);
+          wake = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+        });
+      }
+    } finally {
+      await closePublisher?.();
+      await verifier.end();
     }
     return;
   }

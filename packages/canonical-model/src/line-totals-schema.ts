@@ -217,12 +217,24 @@ export interface DerivedDecimalDeclaration {
   readonly fieldId: string;
   readonly entityId: string;
   readonly expression: DerivedTerm;
-  readonly rounding: 'halfAwayFromZero';
+  /**
+   * BILLING-RULES-REDO-1: `halfEven` only with `pricing` (line-pricing.ts),
+   * and `pricing` only with `halfEven`.
+   */
+  readonly rounding: 'halfAwayFromZero' | 'halfEven';
   readonly absentAs?:
     | readonly {
         readonly fieldId: string;
         readonly value: string;
       }[]
+    | undefined;
+  /** BILLING-RULES-REDO-1: the line's pricing rules (line-pricing.ts). */
+  readonly pricing?:
+    | {
+        readonly noChargeFieldId?: string | undefined;
+        readonly percentOffFieldId?: string | undefined;
+        readonly amountOffFieldId?: string | undefined;
+      }
     | undefined;
 }
 
@@ -479,6 +491,141 @@ export type CompiledResolvedValue = z.infer<
   typeof compiledResolvedValuesSchema
 >[number];
 
+// FAB-GAPS-2: a quotient (and only a quotient) declares its scale and
+// rounding.
+const arithmetic = <T>(operand: z.ZodType<T>) =>
+  z
+    .strictObject({
+      kind: z.literal('arithmetic'),
+      operator: z.enum(DERIVED_ARITHMETIC),
+      left: operand,
+      right: operand,
+      scale: z.int().min(0).max(MAXIMUM_QUOTIENT_SCALE).optional(),
+      rounding: z.enum(QUOTIENT_ROUNDINGS).optional(),
+    })
+    .refine(
+      (value) =>
+        (value.operator === 'divide') ===
+          (value.scale !== undefined && value.rounding !== undefined) &&
+        (value.scale === undefined) === (value.rounding === undefined),
+      'A division declares its scale and rounding; no other operator does.',
+    );
+// UNIVERSAL-CALCULATIONS-1: the shared calculation terms over `operand`.
+const calculation = <T>(operand: z.ZodType<T>) => {
+  const condition: z.ZodType<DerivedCondition<T>> = z.lazy(() =>
+    z.discriminatedUnion('kind', [
+      z.strictObject({
+        kind: z.literal('compare'),
+        operator: z.enum(CONDITION_COMPARISONS),
+        left: operand,
+        right: operand,
+      }),
+      z.strictObject({
+        kind: z.enum(['all', 'any']),
+        terms: z.array(condition).min(2).max(MAXIMUM_CONDITION_TERMS),
+      }),
+    ]),
+  ) as z.ZodType<DerivedCondition<T>>;
+  return [
+    z.strictObject({
+      kind: z.enum(['least', 'greatest']),
+      left: operand,
+      right: operand,
+    }),
+    z.strictObject({
+      kind: z.literal('round'),
+      operand,
+      scale: z.int().min(0).max(MAXIMUM_ROUND_SCALE),
+      rounding: z.enum(CALCULATION_ROUNDINGS),
+    }),
+    z.strictObject({
+      kind: z.literal('conditional'),
+      when: condition,
+      then: operand,
+      else: operand,
+    }),
+  ] as const;
+};
+// X12's number-only term: what a derived total reads, and (RATED-SOURCES-1)
+// what a collected record's calculated price reads. One schema for both.
+export function numberTermSchema(
+  canonicalId: z.ZodType<string>,
+  decimal: z.ZodType<string>,
+): z.ZodType<NumberTerm> {
+  const numberTerm: z.ZodType<NumberTerm> = z.lazy(() =>
+    z.union([
+      z.discriminatedUnion('kind', [
+        z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
+        z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
+        arithmetic(numberTerm),
+      ]),
+      ...calculation(numberTerm),
+    ]),
+  ) as z.ZodType<NumberTerm>;
+  return numberTerm;
+}
+
+/**
+ * RATED-SOURCES-2: a collected record's price term: the number terms, plus a
+ * number of a record the billed record links to (one hop), read when the
+ * collect button is pressed. Derived totals keep `NumberTerm` (no link).
+ */
+export type CollectPriceTerm =
+  | {
+      readonly kind: 'least' | 'greatest';
+      readonly left: CollectPriceTerm;
+      readonly right: CollectPriceTerm;
+    }
+  | {
+      readonly kind: 'round';
+      readonly operand: CollectPriceTerm;
+      readonly scale: number;
+      readonly rounding: CalculationRounding;
+    }
+  | {
+      readonly kind: 'conditional';
+      readonly when: DerivedCondition<CollectPriceTerm>;
+      readonly then: CollectPriceTerm;
+      readonly else: CollectPriceTerm;
+    }
+  | { readonly kind: 'field'; readonly fieldId: string }
+  | { readonly kind: 'decimalLiteral'; readonly value: string }
+  | {
+      readonly kind: 'arithmetic';
+      readonly operator: DerivedArithmetic;
+      readonly left: CollectPriceTerm;
+      readonly right: CollectPriceTerm;
+      readonly scale?: number | undefined;
+      readonly rounding?: (typeof QUOTIENT_ROUNDINGS)[number] | undefined;
+    }
+  | {
+      readonly kind: 'path';
+      readonly relationIds: readonly [string];
+      readonly fieldId: string;
+    };
+
+export function collectPriceTermSchema(
+  canonicalId: z.ZodType<string>,
+  decimal: z.ZodType<string>,
+): z.ZodType<CollectPriceTerm> {
+  const priceTerm: z.ZodType<CollectPriceTerm> = z.lazy(() =>
+    z.union([
+      z.discriminatedUnion('kind', [
+        z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
+        z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
+        arithmetic(priceTerm),
+        z.strictObject({
+          kind: z.literal('path'),
+          relationIds: z.tuple([canonicalId]),
+          fieldId: canonicalId,
+        }),
+      ]),
+      ...calculation(priceTerm),
+    ]),
+  ) as z.ZodType<CollectPriceTerm>;
+  return priceTerm;
+}
+
 export function lineTotalsSchemas(
   canonicalId: z.ZodType<string>,
   label: z.ZodType<string>,
@@ -503,72 +650,8 @@ export function lineTotalsSchemas(
       to: windowBound.optional(),
     })
     .refine((value) => value.from !== undefined || value.to !== undefined);
-  // FAB-GAPS-2: a quotient (and only a quotient) declares its scale and
-  // rounding.
-  const arithmetic = <T>(operand: z.ZodType<T>) =>
-    z
-      .strictObject({
-        kind: z.literal('arithmetic'),
-        operator: z.enum(DERIVED_ARITHMETIC),
-        left: operand,
-        right: operand,
-        scale: z.int().min(0).max(MAXIMUM_QUOTIENT_SCALE).optional(),
-        rounding: z.enum(QUOTIENT_ROUNDINGS).optional(),
-      })
-      .refine(
-        (value) =>
-          (value.operator === 'divide') ===
-            (value.scale !== undefined && value.rounding !== undefined) &&
-          (value.scale === undefined) === (value.rounding === undefined),
-        'A division declares its scale and rounding; no other operator does.',
-      );
-  // UNIVERSAL-CALCULATIONS-1: the shared calculation terms over `operand`.
-  const calculation = <T>(operand: z.ZodType<T>) => {
-    const condition: z.ZodType<DerivedCondition<T>> = z.lazy(() =>
-      z.discriminatedUnion('kind', [
-        z.strictObject({
-          kind: z.literal('compare'),
-          operator: z.enum(CONDITION_COMPARISONS),
-          left: operand,
-          right: operand,
-        }),
-        z.strictObject({
-          kind: z.enum(['all', 'any']),
-          terms: z.array(condition).min(2).max(MAXIMUM_CONDITION_TERMS),
-        }),
-      ]),
-    ) as z.ZodType<DerivedCondition<T>>;
-    return [
-      z.strictObject({
-        kind: z.enum(['least', 'greatest']),
-        left: operand,
-        right: operand,
-      }),
-      z.strictObject({
-        kind: z.literal('round'),
-        operand,
-        scale: z.int().min(0).max(MAXIMUM_ROUND_SCALE),
-        rounding: z.enum(CALCULATION_ROUNDINGS),
-      }),
-      z.strictObject({
-        kind: z.literal('conditional'),
-        when: condition,
-        then: operand,
-        else: operand,
-      }),
-    ] as const;
-  };
   // X12's number-only term: a derived total reads numbers only.
-  const numberTerm: z.ZodType<NumberTerm> = z.lazy(() =>
-    z.union([
-      z.discriminatedUnion('kind', [
-        z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
-        z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
-        arithmetic(numberTerm),
-      ]),
-      ...calculation(numberTerm),
-    ]),
-  ) as z.ZodType<NumberTerm>;
+  const numberTerm = numberTermSchema(canonicalId, decimal);
   // X7: a stored derived value's term also reads and moves dates.
   const term: z.ZodType<DerivedTerm> = z.lazy(() =>
     z.union([
@@ -610,11 +693,18 @@ export function lineTotalsSchemas(
     fieldId: canonicalId,
     entityId: canonicalId,
     expression: term,
-    rounding: z.literal('halfAwayFromZero'),
+    rounding: z.enum(['halfAwayFromZero', 'halfEven']),
     absentAs: z
       .array(z.strictObject({ fieldId: canonicalId, value: decimal }))
       .min(1)
       .max(16)
+      .optional(),
+    pricing: z
+      .strictObject({
+        noChargeFieldId: canonicalId.optional(),
+        percentOffFieldId: canonicalId.optional(),
+        amountOffFieldId: canonicalId.optional(),
+      })
       .optional(),
   });
   const rollup: z.ZodType<RollupDeclaration> = z.strictObject({

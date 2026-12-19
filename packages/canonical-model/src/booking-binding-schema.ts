@@ -39,6 +39,53 @@ export const BookingResourceBlocks = z.strictObject({
     .refine((values) => new Set(values).size === values.length),
 });
 
+/**
+ * RESOURCE-ALLOCATION-1 (review fix): a named resource's plan, on every Hold
+ * of the resource type (Customize `declareResourceBlock` with `plan`). The
+ * booking writer's trigger reads it from each booking row (migration 0197):
+ * working hours of working days in the business time zone (`calendar`), days
+ * off kept as owner-built records linking the resource (`timeOff`), and how
+ * many allocations may overlap (`capacityFieldId`, a whole-number field of the
+ * resource; blank reads 1). `overbook` mints one Overbook operation per role.
+ */
+const clock = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/u);
+export const BookingResourcePlan = z
+  .strictObject({
+    calendar: z
+      .strictObject({
+        days: z
+          .array(z.int().min(1).max(7))
+          .min(1)
+          .max(7)
+          .refine(
+            (days) => days.every((day, i) => i === 0 || day > days[i - 1]!),
+            'List each working day once, Monday (1) to Sunday (7).',
+          ),
+        from: clock,
+        to: z.union([clock, z.literal('24:00')]),
+      })
+      .refine((c) => c.from < c.to, 'Working hours end after they start.')
+      .optional(),
+    timeOff: z
+      .strictObject({
+        entityId: id,
+        relationId: id,
+        fromFieldId: id,
+        toFieldId: id,
+      })
+      .optional(),
+    capacityFieldId: id.optional(),
+    overbook: z.literal(true).optional(),
+  })
+  .refine(
+    (plan) =>
+      plan.calendar !== undefined ||
+      plan.timeOff !== undefined ||
+      plan.capacityFieldId !== undefined,
+    'A plan names working hours, days off or a capacity.',
+  );
+export type BookingResourcePlanValue = z.infer<typeof BookingResourcePlan>;
+
 /** Resolved inputs to a single operation in a booking slot. The immutable
  * release supplies the slot, both endpoint types, permissions and pack dials. */
 const commitment = z.strictObject({
@@ -65,6 +112,15 @@ const commitment = z.strictObject({
   holdSeconds: z.int().min(1).max(86400),
   unit: z.string().min(1).max(120),
   scale: z.int().min(0).max(18),
+  /** RESOURCE-ALLOCATION-1: on a limited role's Hold only. While the owning
+   * record is outside the states its role may be held in, it keeps no live
+   * booking in that role: a move out of those states is refused until the
+   * booking is cancelled or returned (bookingReleaseGuards). */
+  releaseOutsideStates: z.literal(true).optional(),
+  /** RESOURCE-ALLOCATION-1: on a unit Hold only (BookingResourcePlan). */
+  resourcePlan: BookingResourcePlan.optional(),
+  /** On an Overbook Hold only: it may exceed the plan's capacity. */
+  overbook: z.literal(true).optional(),
 });
 const fulfilment = commitment.extend({
   bindingVersion: z.literal('booking.fulfilment/v1'),

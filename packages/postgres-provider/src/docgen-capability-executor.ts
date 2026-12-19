@@ -37,6 +37,7 @@ import {
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
 import { executeBill, sourceStateFieldId } from './docgen-bill.js';
+import { executeCollect } from './docgen-collect.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
@@ -140,6 +141,58 @@ function docgenExecutor(
     if (!found) throw unbound();
     return identifier(found);
   };
+  /**
+   * BUILTIN-LINKS-2 (review S1, owner ruling 1): a copied line quantity
+   * keeps its unit. The target line counts in the item's own unit, so each
+   * copied line's unit must convert to its item's base unit exactly. A
+   * built-in item holds one unit and no conversion table, so the only exact
+   * conversion is the base unit itself; any other unit refuses the press,
+   * naming the line, before anything is created. The items are read in the
+   * same transaction and tenant (and company, when the item is
+   * company-owned) as the lines.
+   */
+  const checkLineUnits = async (
+    client: PoolClient,
+    scope: readonly [string, string],
+    company: string,
+    baseUnitFieldId: string,
+    lines: readonly {
+      unit: string | null;
+      item: string | null;
+      number: string;
+    }[],
+  ): Promise<void> => {
+    const item = storage.entities.find((e) =>
+      e.columns.some((c) => c.canonicalFieldId === baseUnitFieldId),
+    );
+    if (!item) throw unbound();
+    const ids = [
+      ...new Set(lines.flatMap((x) => (x.item === null ? [] : [x.item]))),
+    ];
+    const bases = new Map(
+      (
+        await client.query<{ id: string; base: string | null }>(
+          `SELECT record_id::text AS id, ${column(item, baseUnitFieldId)}::text AS base
+             FROM ${fulfillmentTable(item)}
+            WHERE tenant_id=$1 AND environment_id=$2
+              AND record_id::text = ANY($3::text[])
+              ${item.legalEntity ? `AND ${identifier(item.legalEntity.column)}=$4` : ''}`,
+          item.legalEntity ? [...scope, ids, company] : [...scope, ids],
+        )
+      ).rows.map((x) => [x.id, x.base] as const),
+    );
+    for (const line of lines) {
+      const base = line.item === null ? undefined : bases.get(line.item);
+      if (base === undefined || base === null)
+        refused(
+          `Line ${line.number}'s item was not found, so its unit cannot be checked; nothing was raised.`,
+        );
+      if (line.unit !== base)
+        refused(
+          `Line ${line.number} is in ${line.unit ?? 'no unit'}; the line it raises is counted in the item's own unit, ${base}, and ${line.unit ?? 'no unit'} has no exact conversion to ${base}. Nothing was raised.`,
+        );
+    }
+  };
   const relationColumn = (relationId: string) => {
     const relation = storage.relations.find((r) => r.relationId === relationId);
     if (!relation) throw unbound();
@@ -223,6 +276,19 @@ function docgenExecutor(
       // X5-DOCGEN slice 2: a bill generation drafts invoice lines.
       if (generation.target.kind === 'bill')
         return executeBill(
+          ctx,
+          r,
+          generation,
+          generation.target,
+          storage,
+          company,
+          sourceId,
+          expectedRevision,
+          unbound,
+        );
+      // BILLABLE-SOURCES-1: a collect generation fills a draft invoice.
+      if (generation.target.kind === 'collect')
+        return executeCollect(
           ctx,
           r,
           generation,
@@ -417,12 +483,32 @@ function docgenExecutor(
                   ? relationColumn(from)
                   : column(sourceLines, from),
               );
+              // DOCUMENT-FROM-SOURCE-1: only the lines needing more than they
+              // have, each copied with the difference (an empty cell is 0).
+              const short = target.lines.shortfall;
+              const needed = short && column(sourceLines, short.neededFieldId);
+              const have = short && column(sourceLines, short.haveFieldId);
+              if (needed && have)
+                lineColumns.push(
+                  `(COALESCE(${needed},0) - COALESCE(${have},0))`,
+                );
               const numberField = docgenLineNumberFieldId(sourceLines.entityId);
-              const order = sourceLines.columns.some(
+              const numbered = sourceLines.columns.some(
                 (c) => c.canonicalFieldId === numberField,
-              )
+              );
+              const order = numbered
                 ? `${column(sourceLines, numberField)}, record_id`
                 : 'record_id';
+              // BUILTIN-LINKS-2 (review S1): the line's unit, its item and
+              // its number ride after the copied cells, for the unit check.
+              const unit = !replay ? target.lines.unit : undefined;
+              const copiedCells = lineColumns.length;
+              if (unit)
+                lineColumns.push(
+                  column(sourceLines, unit.fromFieldId),
+                  column(sourceLines, unit.itemFieldId),
+                  numbered ? column(sourceLines, numberField) : 'NULL',
+                );
               // A cap plus one, so a source over the cap is named, not cut.
               lines = (
                 await client.query<{ values: (string | null)[] }>(
@@ -430,11 +516,27 @@ function docgenExecutor(
                      FROM ${fulfillmentTable(sourceLines)}
                     WHERE tenant_id=$1 AND environment_id=$2
                       AND ${identifier(lineSource.relationColumn.physicalName)}=$3
+                      AND ${identifier(sourceLines.legalEntity!.column)}=$4
                       AND archived_at IS NULL
+                      ${needed && have ? `AND COALESCE(${needed},0) > COALESCE(${have},0)` : ''}
                     ORDER BY ${order} LIMIT ${String(DOCGEN_LINE_CAP + 1)}`,
-                  [...scope, sourceId],
+                  [...scope, sourceId, company],
                 )
               ).rows.map((x) => x.values);
+              if (unit) {
+                await checkLineUnits(
+                  client,
+                  scope,
+                  company,
+                  unit.baseUnitFieldId,
+                  lines.map((x, k) => ({
+                    unit: x[copiedCells] ?? null,
+                    item: x[copiedCells + 1] ?? null,
+                    number: x[copiedCells + 2] ?? String(k + 1),
+                  })),
+                );
+                lines = lines.map((x) => x.slice(0, copiedCells));
+              }
             }
             // X5-DOCGEN-3a: every live line of the per-line table, in line
             // order, with its revision (re-read under the key) and the
@@ -531,6 +633,8 @@ function docgenExecutor(
           };
         },
       );
+      if (!read.replay && target.lines?.shortfall && read.lines.length === 0)
+        refused(`${generation.label}: no line of this record is short.`);
       if (!read.replay && read.lines.length > DOCGEN_LINE_CAP)
         refused(
           `This record has more than ${String(DOCGEN_LINE_CAP)} lines; ${generation.label} copies up to ${String(DOCGEN_LINE_CAP)}.`,
@@ -567,7 +671,12 @@ function docgenExecutor(
           ? read.lines.map((cells) => {
               const row: Record<string, ImmutableJsonValue> = {};
               const links: Record<string, string> = {};
-              target.lines!.map.forEach(({ to }, k) => {
+              [
+                ...target.lines!.map,
+                ...(target.lines!.shortfall
+                  ? [{ to: target.lines!.shortfall.toFieldId }]
+                  : []),
+              ].forEach(({ to }, k) => {
                 const raw = cells[k] ?? null;
                 if (raw === null) return;
                 if (isRelation(to)) links[to] = raw;

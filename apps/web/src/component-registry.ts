@@ -150,6 +150,7 @@ import type {
   SurfaceOperationIntent,
 } from './surface-contract.js';
 import type { StaffRefundScreen } from './staff-refund-screen.js';
+import type { StaffRoleScreen } from './staff-role-screen.js';
 
 export interface SurfaceRelationPickerOption {
   readonly label: string;
@@ -329,6 +330,13 @@ export type SurfaceDataRenderState =
         readonly receipt?: StaffReceiptChoice;
         readonly payableChoices?: readonly StaffLineReference[];
         readonly payable?: StaffPayableChoice;
+        /** OWNER-ACTIVATION-2: approved changes the worker gave up on. */
+        readonly activationGiveUps?: readonly {
+          readonly reason: string;
+          readonly failures: number;
+          /** OWNER-ACTIVATION-3: still being retried, not given up. */
+          readonly waiting?: { readonly swapped: boolean };
+        }[];
         /**
          * BUILDER-SUPPLIER-REOPEN-UI-1: the author's saved supplier
          * settlement, offered only as editable prefill on a plain open.
@@ -340,6 +348,7 @@ export type SurfaceDataRenderState =
           readonly progressRateLabel?: string;
           readonly progressBaseUnit?: true;
           readonly stockLimitLabel?: string;
+          readonly enteredUnits?: true;
           readonly invoice?: StaffInvoiceChoice;
           readonly headerReference?: StaffLineReference;
           readonly reference?: StaffLineReference;
@@ -360,6 +369,7 @@ export type SurfaceDataRenderState =
         };
         readonly outcome?: 'saved' | 'reused' | 'submitted';
         readonly refund?: StaffRefundScreen;
+        readonly role?: StaffRoleScreen;
       };
       readonly importTask?: { company: string; state: ImportTaskState };
       readonly reportHtml?: string;
@@ -2097,6 +2107,126 @@ function renderRefundSlot(
   }
 }
 
+// ROLE-PUBLISH-SIGNED-1: a company staff role from permissions the release
+// declares and the author holds. Preview, save and review repeat every check
+// on the server; nobody holds the role until an owner assigns it.
+function roleForm(base: string, role: StaffRoleScreen): string {
+  const filled = role.request ?? role.saved;
+  const chosen = new Set(filled?.permissionIds ?? []);
+  return (
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
+    `<label>Role name<input name="previewLabel" maxlength="80" required value="${escapeHtml(filled?.label ?? '')}"></label>` +
+    '<fieldset><legend>Permissions</legend>' +
+    role.choices
+      .map(
+        (choice) =>
+          `<label><input type="checkbox" name="previewRolePermission" value="${escapeHtml(choice.permissionId)}"${chosen.has(choice.permissionId) ? ' checked' : ''}> ${escapeHtml(choice.label)}</label>`,
+      )
+      .join('') +
+    '</fieldset>' +
+    '<p>Use the name of an existing role to change its permissions.</p>' +
+    '<button type="submit">Preview role</button></form>'
+  );
+}
+
+export function roleTerms(role: StaffRoleScreen): string {
+  const terms = role.terms;
+  if (!terms) return '';
+  const list = (items: readonly { label: string; permissionId: string }[]) =>
+    '<ul>' +
+    items
+      .map(
+        (item) =>
+          `<li>${escapeHtml(item.label)} <code>${escapeHtml(item.permissionId)}</code></li>`,
+      )
+      .join('') +
+    '</ul>';
+  // L4: a name that selects an existing role changes that role; say so
+  // before the permission list. Narrowing ruling: say who loses what.
+  const losses = terms.losses;
+  const lost = (losses?.lost ?? [])
+    .map(
+      (item) =>
+        `<li>${escapeHtml(item.label)} <code>${escapeHtml(item.permissionId)}</code>: ${item.people === 1 ? '1 person' : `${item.people} people`}</li>`,
+    )
+    .join('');
+  return (
+    (terms.revises
+      ? `<p role="note">This changes the existing role <strong>${escapeHtml(terms.revises.priorLabel)}</strong>.</p>`
+      : '') +
+    `<p>The role <strong>${escapeHtml(terms.label)}</strong> allows exactly:</p>${list(terms.permissions)}` +
+    (terms.revises
+      ? (terms.revises.added.length
+          ? `<p>Added to the current role:</p>${list(terms.revises.added)}`
+          : '') +
+        (terms.revises.removed.length
+          ? `<p>Removed from the current role:</p>${list(terms.revises.removed)}`
+          : '') +
+        // Review fix S1 / ruling 2: "nobody loses" only for a counted zero;
+        // a count that was not read is said to be unavailable.
+        (!losses
+          ? '<p>The number of people who hold this role now is unavailable, so what they would lose is not shown.</p>'
+          : losses.people === 0
+            ? '<p>Nobody who holds this role now loses anything.</p>'
+            : `<p>When this goes live, ${losses.people === 1 ? '1 person who holds this role loses' : `${losses.people} people who hold this role lose`}:</p><ul>${lost}</ul>`) +
+        '<p>Nobody gains an added permission until an owner assigns this version.</p>'
+      : '<p>Nobody holds it until an owner assigns it.</p>') +
+    '<p>Another person must approve it.</p>'
+  );
+}
+
+function renderRoleSlot(
+  slot: string,
+  base: string,
+  invalid: boolean,
+  role: StaffRoleScreen,
+  reviewToken?: string,
+): string | undefined {
+  const request = role.request;
+  if (!request) return undefined;
+  const chosen =
+    `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
+    `<input type="hidden" name="previewLabel" value="${escapeHtml(request.label)}">` +
+    request.permissionIds
+      .map(
+        (id) =>
+          `<input type="hidden" name="previewRolePermission" value="${escapeHtml(id)}">`,
+      )
+      .join('');
+  switch (slot) {
+    case 'selection':
+      return role.terms
+        ? `<section class="panel"><h2>Staff role</h2>${roleTerms(role)}</section>`
+        : '';
+    case 'properties':
+      return (
+        '<aside class="panel">' +
+        (invalid
+          ? '<p role="alert">Choose permissions you hold and a name no other role uses.</p>'
+          : '') +
+        '<h2>Staff role</h2>' +
+        roleForm(base, role) +
+        (role.offer && role.terms
+          ? `<form method="post">${chosen}` +
+            `<input type="hidden" name="previewSave" value="${escapeHtml(role.offer)}">` +
+            `<p>Save the preview for the role <strong>${escapeHtml(request.label)}</strong>.</p>${roleTerms(role)}<button type="submit">Save draft</button></form>`
+          : '') +
+        (reviewToken && role.terms
+          ? `<form method="post">${chosen}` +
+            `<input type="hidden" name="previewRoleReview" value="${escapeHtml(reviewToken)}">` +
+            `<p>Ask another person to review the role <strong>${escapeHtml(request.label)}</strong>.</p>${roleTerms(role)}<button type="submit">Send for review</button></form>`
+          : '') +
+        '</aside>'
+      );
+    case 'publishDiff':
+      return role.terms
+        ? `<section class="panel"><h2>Proposed change</h2>${roleTerms(role)}</section>`
+        : '';
+    default:
+      return undefined;
+  }
+}
+
 function renderFieldPreview(context: SurfaceComponentContext): string {
   const data = context.data;
   if (data?.status !== 'READY' || !data.fieldPreview || !data.records[0])
@@ -2126,6 +2256,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     reviewOffer,
     outcome,
     refund,
+    activationGiveUps = [],
+    role,
   } = data.fieldPreview;
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
@@ -2375,9 +2507,17 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         : '') +
       progressRateTerms
     : '';
+  // INVENTORY-FOR-CUSTOM-APPS-1: enter each line in any unit.
+  const enteredUnits = document?.enteredUnits === true;
+  const unitsOffered =
+    requiredValue && (receiving || stock === true || stock === 'withCost');
+  const enteredUnitsTerms = enteredUnits
+    ? `<p>Each line can instead be entered as Entered quantity in Entered unit${pricedReceipt ? ' at Entered unit cost per that unit' : ''}. On save a Unit conversion (for example a case of 24 of one item) writes ${value} in the item’s own stock unit${pricedReceipt ? ' and the unit cost per stock unit' : ''}. A quantity that does not convert exactly${pricedReceipt ? ' or a cost that would change the line value' : ''} is refused. This adds the shared Unit and Unit conversion record types if they do not exist yet.</p>`
+    : '';
   const stockSummary = stock
     ? `<p><strong>${stockTitle}.</strong> ${stockTerms}</p>` +
       invoiceTerms +
+      enteredUnitsTerms +
       stockLimitTerms +
       progressTerms
     : '';
@@ -2390,6 +2530,18 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     }));
   const money =
     pricedReceipt || requiredFields.some((column) => column.format === 'money');
+  if (role?.request) {
+    const roleSlot = renderRoleSlot(
+      context.slot.slot,
+      base,
+      invalid,
+      role,
+      outcome === 'saved' || outcome === 'reused'
+        ? reviewOffer?.token
+        : undefined,
+    );
+    if (roleSlot !== undefined) return roleSlot;
+  }
   if (refund?.request) {
     const refundSlot = renderRefundSlot(
       context.slot.slot,
@@ -2409,7 +2561,36 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         escapeHtml(back) +
         '">Back to record</a></div>'
       );
-    case 'draftBanner':
+    case 'draftBanner': {
+      // OWNER-ACTIVATION-2: an approved change the staff worker stopped trying
+      // to make live, with its reason, until something else goes live.
+      // OWNER-ACTIVATION-3: one the worker is still retrying, with why, and
+      // a link to the owner's go-live setting.
+      const stopped = activationGiveUps.filter((entry) => !entry.waiting);
+      const waiting = activationGiveUps.filter((entry) => entry.waiting);
+      const stillWaiting = waiting.length
+        ? '<section class="panel" role="alert" data-activation-waiting><h2>An approved change is waiting to go live</h2>' +
+          waiting
+            .map(
+              (entry) =>
+                `<p>${entry.waiting?.swapped ? 'It was switched on but is not confirmed yet; everyone still sees the previous version. ' : ''}The staff worker has tried ${String(entry.failures)} times and keeps trying: ${escapeHtml(entry.reason)}</p>`,
+            )
+            .join('') +
+          '</section>'
+        : '';
+      const settings =
+        '<p class="panel"><a href="/?customize=activation">Go-live settings</a></p>';
+      const givenUp = stopped.length
+        ? '<section class="panel" role="alert" data-activation-given-up><h2>An approved change did not go live</h2>' +
+          stopped
+            .map(
+              (entry) =>
+                `<p>It was refused ${String(entry.failures)} times and will not be retried: ${escapeHtml(entry.reason)}</p>`,
+            )
+            .join('') +
+          '<p>Fix the cause, then send the change for review again.</p></section>'
+        : '';
+      const notices = givenUp + stillWaiting + settings;
       if (outcome) {
         const ref: SurfaceMessageRef =
           outcome === 'saved'
@@ -2417,9 +2598,13 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             : outcome === 'submitted'
               ? { code: 'FIELD_DRAFT_SUBMITTED' }
               : { code: 'FIELD_DRAFT_REUSED' };
-        return `<section class="panel" role="status" ${messageAttributes(ref)}>${messageBody(ref, '', 'h2')}</section>`;
+        return `${notices}<section class="panel" role="status" ${messageAttributes(ref)}>${messageBody(ref, '', 'h2')}</section>`;
       }
-      return '<p class="panel" role="status">Preview only. Nothing is saved or published.</p>';
+      return (
+        notices +
+        '<p class="panel" role="status">Preview only. Nothing is saved or published.</p>'
+      );
+    }
     case 'selection':
       if (standalone)
         return standaloneTerms
@@ -2677,6 +2862,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 `<label>Invoice number prefix<input name="previewInvoicePrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${invoicePrefix}"></label>` +
                 '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p></details>'
               : '') +
+            (unitsOffered
+              ? `<label><input type="checkbox" name="previewEnteredUnits" value="yes"${enteredUnits ? ' checked' : ''}> Lines can be entered in any unit (for example buy by the case, stock each)</label>`
+              : '') +
             (combined && requiredValue
               ? `<label>Limit per slip (optional field name)<input name="previewStockLimit" maxlength="80" value="${stockLimitName}"></label><p>Name a field to set a maximum quantity per line on each slip. Leave blank to take the full remaining quantity.</p>`
               : '') +
@@ -2719,6 +2907,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           : '') +
         (stockLimitName
           ? `<input type="hidden" name="previewStockLimit" value="${stockLimitName}">`
+          : '') +
+        (enteredUnits && unitsOffered
+          ? '<input type="hidden" name="previewEnteredUnits" value="yes">'
           : '') +
         (progressName && progressBaseUnit
           ? '<input type="hidden" name="previewProgressBaseUnit" value="yes">'
@@ -2822,6 +3013,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '') +
             (refund?.choices.length
               ? `<details class="draft-more"${refund.saved ? ' open' : ''}><summary>${refund.saved ? 'Saved customer refund' : 'New customer refund'}</summary>${refundForm(base, refund)}</details>`
+              : '') +
+            (role?.choices.length
+              ? `<details class="draft-more"${role.saved ? ' open' : ''}><summary>${role.saved ? 'Saved staff role' : 'Staff role'}</summary>${roleForm(base, role)}</details>`
               : '')
           : '') +
         (offer && (!standalone || standaloneTerms)
@@ -3250,9 +3444,97 @@ function renderCostObjectProfitAndLoss(
               )
               .join('') +
             '</tbody></table>'
-          : '<p>No attributed journal lines.</p>');
+          : '<p>No attributed journal lines.</p>') +
+        renderRecordProfitability(report);
   return (
     '<section class="panel"><h2>Profit and loss</h2>' + body + '</section>'
+  );
+}
+
+type AvailableProfitAndLoss = Extract<
+  NonNullable<SemanticRecordDto['costObjectProfitAndLoss']>,
+  { status: 'available' }
+>;
+
+/** `northstar.ledger:role.cost_of_sales` reads as "Cost of sales". */
+function accountGroupLabel(roleId: string): string {
+  const words = (roleId.split('.').at(-1) ?? roleId).replaceAll('_', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function htmlTable(caption: string, head: string[], rows: string[][]) {
+  return (
+    '<table><caption>' +
+    escapeHtml(caption) +
+    '</caption><thead><tr>' +
+    head.map((h) => '<th>' + escapeHtml(h) + '</th>').join('') +
+    '</tr></thead><tbody>' +
+    rows
+      .map(
+        (r) =>
+          '<tr>' +
+          r.map((c) => '<td>' + escapeHtml(c) + '</td>').join('') +
+          '</tr>',
+      )
+      .join('') +
+    '</tbody></table>'
+  );
+}
+
+// JOB-PROFITABILITY-2: an owner must never read a journals-only margin as the
+// job's whole margin. Stock issued and time recorded never carry the link yet.
+export function profitabilityCoverage(
+  sources: AvailableProfitAndLoss['sources'],
+): string {
+  return sources?.includes('document')
+    ? 'Margin counts journals and the invoice or bill lines that name this record. Stock issued and time recorded are not in it.'
+    : 'Margin counts manual journals only. Invoices, bills, stock issued and time recorded for this record are not in it.';
+}
+
+// JOB-PROFITABILITY-1: revenue and cost by account group, the margin, and the
+// posted lines behind them. The server withholds all of it unless it ties.
+export function renderRecordProfitability(
+  report: AvailableProfitAndLoss,
+): string {
+  const { totals, accounts, postings } = report;
+  if (!totals?.length || !accounts || !postings) return '';
+  return (
+    '<p class="profitability-coverage">' +
+    escapeHtml(profitabilityCoverage(report.sources)) +
+    '</p>' +
+    htmlTable(
+      'Margin',
+      ['Currency', 'Revenue', 'Cost', 'Margin'],
+      totals.map((t) => [t.currency, t.revenue, t.cost, t.margin]),
+    ) +
+    htmlTable(
+      'Revenue and cost by account',
+      ['Type', 'Account group', 'Account', 'Currency', 'Amount'],
+      accounts.map((a) => [
+        a.class === 'income' ? 'Revenue' : 'Cost',
+        accountGroupLabel(a.group),
+        a.accountCode + ' ' + a.accountLabel,
+        a.currency,
+        a.amount,
+      ]),
+    ) +
+    htmlTable(
+      'Postings',
+      ['Entry', 'Date', 'Account', 'Currency', 'Debit', 'Credit'],
+      postings.map((p) => [
+        p.entryNumber + ' line ' + String(p.line),
+        p.day,
+        p.accountCode,
+        p.currency,
+        p.side === 'debit' ? p.amount : '',
+        p.side === 'credit' ? p.amount : '',
+      ]),
+    ) +
+    (report.postingsTruncated
+      ? '<p>Showing the first ' +
+        String(postings.length) +
+        ' postings. The totals include every posting.</p>'
+      : '')
   );
 }
 

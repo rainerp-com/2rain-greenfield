@@ -193,7 +193,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button class="secondary-action bulk-ready" type="reset">': 1,
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
     anchored: 3,
-    '<button type="submit">': 15, // Includes separate refund preview, draft and review controls.
+    // Includes separate refund preview, draft and review controls, and the
+    // same three for a staff role (ROLE-PUBLISH-SIGNED-1).
+    '<button type="submit">': 18,
     '<button class="secondary-action" type="submit">': 1,
     '<button type="button" data-documents-more hidden>': 1,
     '<button type="button">': 1,
@@ -201,11 +203,12 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" form="${form}">': 1,
   },
   'apps/web/src/surface-composition.ts': {
-    anchored: 2,
+    // DEFERRED-REVENUE-1: the review door of a reviewed Task.
+    anchored: 3,
     '<button type="button" data-task-open>': 1,
     '<button type="button" class="secondary-action" data-task-close hidden ar': 1,
     '<button name="taskStage" value="requestApproval">': 1,
-    '<button class="secondary-action" name="taskStage" value="edit">': 1,
+    '<button class="secondary-action" name="taskStage" value="edit">': 2,
     '<button name="taskStage" value="confirm">': 1,
     '<button name="taskStage" value="retry">': 2,
     '<button type="submit" class="secondary-action" name="taskStage" value="f': 1,
@@ -299,14 +302,19 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
     (sum, counts) => sum + (counts.anchored ?? 0),
     0,
   );
-  assert.equal(anchored, 6, 'the six anchored renderer sites the record names');
+  // DEFERRED-REVENUE-1 adds the seventh: the review door of a reviewed Task.
+  assert.equal(
+    anchored,
+    7,
+    'the seven anchored renderer sites the records name',
+  );
   const registry = readFileSync(
     resolve('apps/web/src/component-registry.ts'),
     'utf8',
   );
   const refund = registry.slice(
     registry.indexOf('function refundForm('),
-    registry.indexOf('function renderFieldPreview('),
+    registry.indexOf('function roleForm('),
   );
   assert.deepEqual(
     [...refund.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
@@ -314,6 +322,17 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
     ),
     ['Preview refund', 'Save draft', 'Send for review'],
     'the Builder must list three distinct refund decisions',
+  );
+  const role = registry.slice(
+    registry.indexOf('function roleForm('),
+    registry.indexOf('function renderFieldPreview('),
+  );
+  assert.deepEqual(
+    [...role.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
+      (match) => match[1],
+    ),
+    ['Preview role', 'Save draft', 'Send for review'],
+    'the Builder must list three distinct staff role decisions',
   );
   assert.match(
     registry,
@@ -389,7 +408,15 @@ test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those 
   const unreached = guide.document.tasks.filter((candidate) =>
     viaAction.has(candidate.operationId),
   );
-  for (const name of ['bookkeeping_books_close', 'bookkeeping_books_reopen']) {
+  for (const name of [
+    'bookkeeping_books_close',
+    'bookkeeping_books_reopen',
+    'bookkeeping_intercompany_designate',
+    'bookkeeping_intercompany_post',
+    'bookkeeping_intercompany_reverse',
+    'bookkeeping_bank_deposit',
+    'bookkeeping_bank_statement',
+  ]) {
     assert.ok(
       unreached.some(
         (candidate) =>
@@ -398,5 +425,11 @@ test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those 
       name,
     );
   }
-  assert.deepEqual([unreached.length, guide.document.tasks.length], [54, 176]);
+  // OWNER-SEAT-1 (owner ruling 1): the Admin role's "all" no longer includes
+  // the explicit-only "Set up stock accounting" task, so its guide has one
+  // composition-run task fewer (55, 177 before the ruling).
+  // Batch 245: DEFERRED-REVENUE-1's Recognize revenue and Reverse last
+  // recognition (2) and BANK-RECONCILIATION-1's eight bank Tasks (8), all
+  // composition-run on the company page (57, 179 before).
+  assert.deepEqual([unreached.length, guide.document.tasks.length], [67, 189]);
 });

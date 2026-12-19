@@ -1,7 +1,12 @@
 # SIGNED-SETTLEMENT-COMPLETE-1 — Settle purchase and sale payments on the signed-in pages
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Branch `packet/SIGNED-SETTLEMENT-COMPLETE-1` from `claude/batch-239` at `357561176`. Test helpers and one evidence manifest only. No engine, web, permission, grant or migration change.
+Status: Built; integrated branch verification in progress. Tier: Behavioral (test and helper files only).
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50227968177
+Branch `packet/SIGNED-SETTLEMENT-COMPLETE-1` from `claude/batch-239` at `357561176`. No engine, web, permission, grant or migration change.
+
+## Claims
+
+Every payment apply, release, issue and void step in the five journeys below goes through the signed-in forms; the direct service calls that remain are listed under "Left as they are".
 
 ## Remaining service steps found (before this packet)
 
@@ -29,9 +34,9 @@ All of the above now go through the existing signed-in forms with their preview,
 `test/evidence/signed-settlement-complete-1.expected-red.json`, all killed by `test/postgres/staff-supplier-settlement.test.ts`:
 over-application accepted by the form, and by the engine; cross-party application accepted by the form, and by the engine; a resent release confirmation not replaying (retry key not the verified grant).
 
-## Gates (lane)
+## Gates
 
-See the final lane message for counts. Typecheck, eslint and prettier on touched files, `regen-shared --check`, and the PostgreSQL files listed under "Test it yourself".
+[Integrated full run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/50227968177) at the batch head. Typecheck, eslint and prettier on touched files and `regen-shared --check` passed in the lane.
 
 ## Test it yourself
 
@@ -46,3 +51,7 @@ node --import tsx --test test/postgres/staff-deposit-settlement.test.ts
 ```
 
 In plain terms: open a posted supplier payment, choose "Show open balances", pick the bill, enter an amount, review, confirm. Then "Show applied amounts", "Release", review, confirm. The balances go back and nothing new is posted. A customer receipt works the same way.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"SIGNED-SETTLEMENT-COMPLETE-1","base":"357561176e49d9221cf1c4949e28b3ce22f8dc66","head":"aa6c7d3d50d4857784cc810cfe8ad64c94102f9f","changedPaths":["test/evidence/signed-settlement-complete-1.expected-red.json","test/helpers/staff-applied-receipt.ts","test/helpers/staff-payment-form.ts","test/helpers/staff-receipt-payment.ts","test/helpers/staff-refund-settlement.ts","test/helpers/staff-return-refund.ts","test/helpers/staff-supplier-settlement.ts","test/helpers/staff-target-choice.ts"],"symbols":[]}
+```

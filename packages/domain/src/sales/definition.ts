@@ -255,6 +255,13 @@ export function salesModuleDefinition(
   const definitionIds = ids(namespace);
   const { entityIds, fieldIds, moduleId, packageId, stateFieldId } =
     definitionIds;
+  // BUILTIN-LINKS-2 (review S1): a sales order line's quantity is counted in
+  // the line's own unit (free text at save, so it may differ from the item's).
+  const salesLineQuantity = {
+    fieldId: fieldIds.salesOrderLine.orderedQuantity,
+    itemFieldId: fieldIds.salesOrderLine.itemId,
+    unit: { fieldId: fieldIds.salesOrderLine.unitId },
+  };
   const entities = [
     ['sales_order', 'Sales order', entityIds.salesOrder],
     ['sales_order_line', 'Sales order line', entityIds.salesOrderLine],
@@ -658,6 +665,38 @@ export function salesModuleDefinition(
         'sales_order',
         entityIds.salesOrder,
         editableStates(definitionIds),
+      ).map((operation) =>
+        // DOCUMENT-FROM-SOURCE-1: the sales order admits a Customize "Raise"
+        // button as a target of its own create, as the purchase order does
+        // (X5-DOCGEN-3b). The allow-list names what a button may fill; the
+        // number, state, pricing provenance, taxes, fees and ship-to are not
+        // listed, so a mapping into them refuses at apply. The order date is
+        // the press's instant. A raised order lands in Draft through this
+        // create, and its own review, approval and posting apply untouched.
+        operation.operationId === `${namespace}:operation.sales_order_create`
+          ? {
+              ...operation,
+              generationTarget: {
+                fields: [
+                  fieldIds.salesOrder.customerPartyId,
+                  fieldIds.salesOrder.currency,
+                  fieldIds.salesOrder.requestedDate,
+                  fieldIds.salesOrder.notes,
+                ],
+                lines: {
+                  relation: definitionIds.relationIds.salesOrderLineOrder,
+                  fields: [
+                    fieldIds.salesOrderLine.itemId,
+                    fieldIds.salesOrderLine.unitId,
+                    fieldIds.salesOrderLine.orderedQuantity,
+                    fieldIds.salesOrderLine.unitPrice,
+                  ],
+                  quantity: salesLineQuantity,
+                },
+                stamp: [fieldIds.salesOrder.orderDate],
+              },
+            }
+          : operation,
       ),
       ...operations(
         definitionIds,
@@ -838,15 +877,32 @@ export function salesModuleDefinition(
         schemaVersion: version,
       })),
     ],
-    queries: entities.flatMap(([local, , entityId]) =>
-      queries(
-        definitionIds,
-        local,
-        entityId,
-        selectedFieldsForEntity(definitionIds, local),
-        resolveFieldForEntity(definitionIds, local),
+    queries: entities
+      .flatMap(([local, , entityId]) =>
+        queries(
+          definitionIds,
+          local,
+          entityId,
+          selectedFieldsForEntity(definitionIds, local),
+          resolveFieldForEntity(definitionIds, local),
+        ),
+      )
+      .map((query) =>
+        // BUILTIN-LINKS-2 (review S1): the sales order admits a Customize
+        // "Raise" button as its SOURCE. Its lines' quantity is counted in the
+        // line's own unit, so a button copies the unit with the number.
+        query.queryId === `${namespace}:query.sales_order_get`
+          ? {
+              ...query,
+              generationSource: {
+                lines: {
+                  relation: definitionIds.relationIds.salesOrderLineOrder,
+                  quantity: salesLineQuantity,
+                },
+              },
+            }
+          : query,
       ),
-    ),
     relations: [
       ...(consigneeEntityId
         ? [

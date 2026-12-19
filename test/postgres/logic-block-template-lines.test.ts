@@ -1,4 +1,4 @@
-// postgres-suite: postgres-112 (estimate 140 s)
+// postgres-suite: postgres-141 (estimate 140 s)
 /**
  * SANDBOXED-LOGIC-2 on PostgreSQL, the template path: an approved
  * calculation is used on the LINE record type of a tenant-built rental

@@ -333,6 +333,7 @@ export async function startComposedApplication(
         operationMediation: runtime.operationMediation,
         queryGateway: runtime.queryGateway,
         recordApprovals: runtime.recordApprovals,
+        taskInputReview: runtime.taskInputReview,
         timeClock: runtime.timeClock as never,
         viewer: runtime.viewer as never,
       },

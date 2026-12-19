@@ -321,10 +321,10 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
       PROJECTION_FAMILY_IDS.operationCatalog,
     );
     if (name === 'custom_material_slip') {
-      // Pin the composed fixture (re-pinned at TRAIN-10: the draft gained its reversal date).
+      // Pin the composed fixture (re-pinned at TRAIN-10: the draft gained its reversal date; at batch-244: the comparative statements and the three company Tasks; at batch-245: STOCK-ACCOUNT-SETUP-1's stock setup task, the recognition and bank Tasks).
       assert.equal(
         result.releaseRoot,
-        'ea8b4cc79c910b9535aaaca787ab15e9f67559eb106042f525c7747ca8529882',
+        'f7133178c3e4d0394cf2cc961477bcd3c94f89640222de26a7a8f244ab5bb1b0',
       );
     }
     const issued = operations.operations.find(

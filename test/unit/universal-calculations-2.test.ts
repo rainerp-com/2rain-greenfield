@@ -135,7 +135,7 @@ test('(a) the editor reads [Link].[Field] into a path through the link and print
   );
 });
 
-test('(a) a formula reading a linked record takes rung 128 and binds; the chain evaluates', () => {
+test('(a) a formula reading a linked record takes rung 135 and binds; the chain evaluates', () => {
   assert.equal(declaresLinkReads(authored), true);
   assert.ok(
     postingOperationReaderFloors(authored).includes(LINK_READ_OPERATION_READER),

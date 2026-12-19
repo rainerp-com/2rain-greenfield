@@ -138,6 +138,18 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
     [LEGACY_RECEIVABLES_SOURCE.capabilityId]: one('unknown', MODULE_WIDE),
     [moduleWriters.commercial]: one('unknown', MODULE_WIDE),
     'northstar.settlement:capability.stated_total': one('unknown', MODULE_WIDE),
+    'northstar.ledger:capability.bank': one('unknown', MODULE_WIDE),
+    'northstar.ledger:capability.bank_complete': one('unknown', MODULE_WIDE),
+    'northstar.ledger:capability.bank_deposit': one('unknown', MODULE_WIDE),
+    'northstar.ledger:capability.bank_deposit_void': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
+    'northstar.ledger:capability.bank_discard': one('unknown', MODULE_WIDE),
+    'northstar.ledger:capability.bank_line_post': one('unknown', MODULE_WIDE),
+    'northstar.ledger:capability.bank_match': one('unknown', MODULE_WIDE),
+    'northstar.ledger:capability.bank_reopen': one('unknown', MODULE_WIDE),
+    'northstar.ledger:capability.bank_statement': one('unknown', MODULE_WIDE),
     'northstar.ledger:capability.books': one('unknown', MODULE_WIDE),
     'northstar.ledger:capability.general_ledger': one('unknown', MODULE_WIDE),
     'northstar.ledger:capability.journal': one('unknown', MODULE_WIDE),
@@ -162,6 +174,30 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
       MODULE_WIDE,
     ),
     'northstar.ledger:capability.ledger_map_put': one('unknown', MODULE_WIDE),
+    'northstar.ledger:capability.ledger_intercompany_designate': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
+    'northstar.ledger:capability.ledger_intercompany_post': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
+    'northstar.ledger:capability.ledger_intercompany_reverse': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
+    'northstar.ledger:capability.ledger_stock_setup': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
+    'northstar.ledger:capability.ledger_recognition_reverse': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
+    'northstar.ledger:capability.ledger_recognition_run': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
     [stockRoutes.transfer.capability]: one('unknown', MODULE_WIDE),
     [moduleWriters.valuation]: one('unknown', MODULE_WIDE),
     'northstar.openitem:capability.open_item_issue': one(

@@ -1,5 +1,4 @@
-import { CustomerLinkChoice } from './customer-link.js';
-import { CalendarChoicesSchema } from './calendar-revision.js';
+import { CustomerLinkDrafterInput } from './customer-link.js';
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
@@ -15,15 +14,24 @@ import {
   BookingSlotTasksDraft,
 } from './booking-slot.js';
 import { BookingStatesDraft } from './booking-states.js';
-import { ResourceRowsDraft } from './resource-rows-revision.js';
-import { TimelineViewDraft } from './timeline-view-revision.js';
-import { BookingSetDraft } from './booking-set.js';
 import { LinkedStepDraft } from './linked-step.js';
 import { LineStockDraft } from './line-stock-draft.js';
 import { BindRatePlanDraft } from './billing-binding-draft.js';
-import { DocumentGenerationDraft } from './document-generation-draft.js';
+import { DocumentGenerationDrafterInput } from './document-generation-draft.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
+import { draftId, draftName } from './change-kinds/draft-ids.js';
+import {
+  CHANGE_KINDS,
+  boardView,
+  bookingSet,
+  calendarView,
+  drafterKindEntries,
+  drafterSelectionEntries,
+  inRegistryOrder,
+  resourceRowsView,
+  timelineView,
+} from './change-kinds/index.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
 import { STRUCTURE_DRAFTER_GUIDANCE } from './structure.js';
 import {
@@ -75,8 +83,8 @@ export interface DrafterException {
   readonly reason: string;
 }
 
-const id = z.string().min(1).max(180).meta({ description: 'ID' });
-const name = z.string().trim().min(1).max(80);
+const id = draftId;
+const name = draftName;
 /**
  * Consent words, counted in code points as the server counts them
  * (ConsentTextSchema), so a draft the server would take is never refused
@@ -164,22 +172,10 @@ export const DRAFTER_SELECTION_SCHEMAS = {
       listSurfaceId: id.optional(),
     }),
   }),
-  addCalendarViewRevision: z.strictObject({
-    kind: z.literal('addCalendarViewRevision'),
-    label: name,
-    surface: id.optional(),
-    entity: id.optional(),
-    choices: CalendarChoicesSchema,
-  }),
-  addBoardViewRevision: z.strictObject({
-    kind: z.literal('addBoardViewRevision'),
-    surface: id.optional(),
-    entity: id.optional(),
-    label: name,
-    stageIds: z.array(id).min(1).max(64).optional(),
-    operationIds: z.array(id).max(64).optional(),
-    factFieldIds: z.array(id).max(3).optional(),
-  }),
+  // CHANGE-KIND-SCAFFOLD-1: derived from each kind's descriptor.
+  ...drafterSelectionEntries(
+    inRegistryOrder(CHANGE_KINDS, [calendarView, boardView]),
+  ),
   addLayoutRevision: z.strictObject({
     kind: z.literal('addLayoutRevision'),
     surface: id,
@@ -263,7 +259,7 @@ export const DRAFTER_KINDS = {
   declareResourceBlock: {
     input: ResourceBlockDraft,
     guidance:
-      'Prevent new bookings of a bookable resource, or of a member of a reservable class, while its required choice field or its lifecycle state ("State") has any selected value. Use the offered resource, field and value IDs. Existing bookings keep their release and recovery commands.',
+      'Prevent new bookings of a bookable resource, or of a member of a reservable class, while its required choice field or its lifecycle state ("State") has any selected value. Use the offered resource, field and value IDs. Existing bookings keep their release and recovery commands. A named resource (one offering capacityFields and timeOffSources) can also carry a plan, alone or beside the status: calendar {days: ISO weekdays 1 (Monday) to 7 (Sunday), ascending, from and to as HH:MM, to may be 24:00} keeps every hold and confirmation inside working hours in the business time zone; timeOff {entityId, relationId, fromFieldId, toFieldId} from a listed timeOffSource refuses bookings that overlap a listed day-off record (whole days from..to); capacityFieldId names a listed whole-number field: how many bookings may overlap (blank reads 1); overbook true (needs a capacity) adds an Overbook action per role under its own permission, which no role holds until the owner grants it. To change a declared rule, retire it and declare it again in the same change.',
   },
   declareResourceEligibility: {
     input: ResourceEligibilityDraft,
@@ -288,12 +284,12 @@ export const DRAFTER_KINDS = {
   limitBookingStates: {
     input: BookingStatesDraft,
     guidance:
-      "Say when a listed booking role may be booked: the owner record's states (by their listed labels), for example a rental books its unit only once the rental order is Reserved, never at quote. action limit lists the states in which Hold, Confirm and Change hours are allowed; action open allows booking in every state again. Cancel is always allowed. A booking made earlier is kept when the record moves to another state. Only listed roles and states.",
+      "Say when a listed booking role may be booked: the owner record's states (by their listed labels), for example a rental books its unit only once the rental order is Reserved, never at quote. action limit lists the states in which Hold, Confirm and Change hours are allowed; action open allows booking in every state again. Cancel is always allowed. A booking made earlier is kept when the record moves to another state, unless release is true: then the record cannot leave those states (by any action: a move, stock, posting or settlement) nor be archived while the booking is held, confirmed or in use (a cancelled record keeps no booked resource; cancel or return the booking first). release is offered only where canRelease is true. Only listed roles and states.",
   },
   declareDocumentGeneration: {
-    input: DocumentGenerationDraft,
+    input: DocumentGenerationDrafterInput,
     guidance:
-      'Add a button on a listed record type (raiseFrom) that creates a record of another listed type (creates): a project phase raising a work order. backLink is a listed link on the new record that points back. copy lists {from, to} pairs from the listed header copies (every required one must be filled); copyLines optionally copies one listed line table into another with its listed copies. whenStates optionally limits the button to listed states. repeat once (the default) creates one record per source record; eachPress creates another on every press. label is the button name. A person presses it; it never names an amount or an ID that was not listed. Billing lines onto an invoice is not available yet.',
+      "Add a button on a listed record type (raiseFrom) that creates a record of another listed type (creates): a project phase raising a work order. backLink is a listed link on the new record that points back. copy lists {from, to} pairs from the listed header copies (every required one must be filled); copyLines optionally copies one listed line table into another with its listed copies. whenStates optionally limits the button to listed states. repeat once (the default) creates one record per source record; eachPress creates another on every press. label is the button name. A person presses it; it never names an amount or an ID that was not listed. To bill a record's lines onto a separate invoice draft instead, set only label and billMapping, a listed billing key copied exactly. To collect every open billable record of listed record types onto a draft invoice for its customer and period (time, parts, deliveries, rentals, trips: one line each, billed once), set only label and collect from the listed collect targets: the quantity is any listed number of the record, stored or calculated (a formula of addDerivedValue: days with a minimum, a meter reading's difference, hours), and the price is a listed number, a listed linked price, or a price formula {expression, lookups?}: an expression in the formula language's number terms (field, decimalLiteral, arithmetic, least, greatest, round, conditional, as in addDerivedValue) over listed numbers of the record and the values of up to 2 lookups in a listed rate table (rows of a record type you built): {table, value, from?, on?, match?}, value the row's price, from where each band starts (the row with the largest from at or below on, default the quantity; without from exactly one row must match), match up to 2 listed keys such as a zone or a rate sheet; the expression reads a lookup as { kind: 'field', fieldId: its value }, and a listed linked price as { kind: 'path', relationIds: [its via], fieldId } (a customer's discount, read from the customer when the button is pressed). A band, a zone, a weight break or a customer rate is a lookup, never a separate kind. The amount is quantity x price, rounded once half to even; a draft follows the rate table until it is issued, and an issued invoice never reprices.",
   },
   addBookingSlotTasks: {
     input: BookingSlotTasksDraft,
@@ -303,12 +299,12 @@ export const DRAFTER_KINDS = {
   bindRatePlan: {
     input: BindRatePlanDraft,
     guidance:
-      'Bill a listed rate plan version on a listed record type you built: name its customer (a required link, or a required text field when no invoice is drafted), its currency field and its start and end date-times from the rate plan binding targets, and a time zone by its full name (such as America/Edmonton). source agreedInterval bills the agreed start to end; bookingPossession bills each hand-over to its return on a listed tracked role (slotId; no quantity then). timing sets, per plan component, when it is billed (advance or arrears). With drafts, a person-confirmed Generate charges action drafts the charges onto a listed invoice type; the customer must then be a link to the record that invoice is addressed to, and each drafted line names a listed posting role when the invoice lists roles and a tax code when it is taxed. Never supply prices or IDs that were not listed. One plan per record type.',
+      'Bill a listed rate plan version on a listed record type you built: name its customer (a required link, or a required text field when no invoice is drafted), its currency field and its start and end date-times from the rate plan binding targets, and a time zone by its full name (such as America/Edmonton). source agreedInterval bills the agreed start to end; bookingPossession bills each hand-over to its return on a listed tracked role (slotId; no quantity then). timing sets, per plan component, when it is billed (advance or arrears). With drafts, a person-confirmed Generate charges action drafts the charges onto a listed invoice type; the customer must then be a link to the record that invoice is addressed to, and each drafted line names a listed posting role when the invoice lists roles and a tax code when it is taxed. Never supply prices or IDs that were not listed. One plan per record type. For new billing by a quantity times a rate (any calculated quantity, a rate table with bands, a second rate sheet), draft declareDocumentGeneration with collect instead: it combines with every record type and needs no plan.',
   },
   declareLineStock: {
     input: LineStockDraft,
     guidance:
-      'Let the lines of a listed record type take parts from stock: lineTable (its listed lines ID), item (the listed Item link on those lines), quantity (a listed number field on the lines, how many are used), optional unit (a listed text or choice field), and location (a listed Location link, on the line or on the record, for where stock comes from). noun is what the lines hold in the business’s own word (default the lines table’s label). A person presses Take on the record and confirms every slip; quantity only, no cost. One per lines table.',
+      'Let the lines of a listed record type take parts from stock: lineTable (its listed lines ID), item (the listed Item link on those lines), quantity (a listed number field on the lines, how many are used), optional unit (a listed text or choice field), and location (a listed Location link, on the line or on the record, for where stock comes from). noun is what the lines hold in the business’s own word (default the lines table’s label). A person presses Take on the record and confirms every slip. costing is quantityOnly (the default) or withCost when the target lists it: withCost charges each slip to the record at moving average cost. One per lines table.',
   },
   addLinkedStep: {
     input: LinkedStepDraft,
@@ -349,7 +345,7 @@ export const DRAFTER_KINDS = {
   declareLifecycle: {
     input: member('declareLifecycle'),
     guidance:
-      'Named states and actions on a tenant record type, or on its lines (entity = the chosen line table ID from addLineTable) when each line moves on its own; a line moves while its header is in a state with an action. Only when asked to count linked lines, set progress on the header. Select its lines’ required sourceLink to another line table, their decimal quantity and text unit fields, and apply and undo action labels from and back to the initial state. A stored cap names the source lines’ decimal quantity and text unit. A net cap names the earlier consuming record type in from, optionally subtracting another in minus. To give quantity back use reduce with the consuming record type in of. All must use the same source lines. Roles: success, attention, blocked, inProgress. from, to and initial are state labels.',
+      'Named states and actions on a tenant record type, or on its lines (entity = the chosen line table ID from addLineTable) when each line moves on its own; a line moves while its header is in a state with an action. Only when asked to count linked lines, set progress on the header. Select its lines’ required sourceLink to another line table, their decimal quantity and text unit fields, and apply and undo action labels from and back to the initial state. A stored cap names the source lines’ decimal quantity and text unit. A net cap names the earlier consuming record type in from, optionally subtracting another in minus. To give quantity back use reduce with the consuming record type in of. All must use the same source lines. Roles: success, attention, blocked, inProgress. from, to and initial are state labels. On a receipt with receiveStock, enteredUnits lets each line be entered in any unit: name the optional line fields the clerk fills (quantity, unit and, on a priced receipt, unitCost per that unit); receiveStock.unit and unitCost must then be optional fields, because only the conversion writes the stock unit and the cost per stock unit.',
   },
   extendLifecycle: {
     input: member('extendLifecycle'),
@@ -369,12 +365,12 @@ export const DRAFTER_KINDS = {
   declareOpenItemPosting: {
     input: OpenItemPostingChoiceSchema,
     guidance:
-      'Set the counter role for one listed issuing type. Use only its offered roles. With line choice off, list only the default. With line choice on, choose at least two roles. Amounts, sides and taxes are calculated at issue. Refuse a second posting, extra amounts or additional legs.',
+      'Set the counter role for one listed issuing type. Use only its offered roles. With line choice off, list only the default. With line choice on, choose at least two roles. For a lined invoice whose lines are earned over time (a subscription, a service term, a prepaid plan), set recognizeOverTime to endDate (each line gets a start and an end date) or periods (a start date and a number of months); for a lined credit note offered credit links, set creditsInvoiceRelationId to the offered link that names the invoice it credits; never compute schedules or amounts. Amounts, sides and taxes are calculated at issue. To record each line against the job, project or other record its lines link to, set costObjectLink to one listed line link for that type. Refuse a second posting, extra amounts or additional legs.',
   },
   declareCustomerLink: {
-    input: CustomerLinkChoice,
+    input: CustomerLinkDrafterInput,
     guidance:
-      'Allow one named contact to read one published update, or to approve or decline it. Choose a listed publication revision and stored recipient relation, a label and a lifetime of at most 24 hours. Only when the owner asks for the customer to approve or decline, also set approveOperationId and declineOperationId to two different moves listed for that publication; otherwise omit both.',
+      'Allow one named contact to read one published update, or to approve or decline it. Choose a listed publication revision and stored recipient relation, a label and a lifetime of at most 24 hours. Only when the owner asks for the customer to approve or decline, also set approveOperationId and declineOperationId to two different moves listed for that publication; otherwise omit both. To ask the contact to upload files instead, omit revisionId and the moves and set fieldId to a listed files field and categoryIds to 1 to 4 of its listed customer categories, with a recipient relation listed for it.',
   },
   declareDocumentMatch: {
     input: member('declareDocumentMatch'),
@@ -463,31 +459,16 @@ export const DRAFTER_KINDS = {
     guidance:
       'Add a secondary record button using an offered Task and its input bindings. Use entry to ask the person, constant to supply a fixed value, or record to supply a field ID. Keep all inputs of an existing Task.',
   },
-  addCalendarViewRevision: {
-    input: DRAFTER_SELECTION_SCHEMAS.addCalendarViewRevision,
-    guidance:
-      'Show a record collection by a date or time. Choose its List or a newly created entity, one start field, optionally a compatible end and convention, the axis zone and up to three facts.',
-  },
-  addCalendarResourceRowsRevision: {
-    input: ResourceRowsDraft,
-    guidance:
-      'Show each owner record (a job, order or visit) on a day timeline with one row per booked resource (unit, truck, person), a bar for its agreed hours. Choose the owner by entity ID; slotIds are its declared booking roles (default: all). Declare the roles earlier in the same change set or before. To show a new role, revise the existing calendar (surface) rather than adding a second. lifecycle retired removes a listed calendar. Publishing adds no bookings and no permissions.',
-  },
-  addTimelineViewRevision: {
-    input: TimelineViewDraft,
-    guidance:
-      'Show the records of a type as bars from a start to a finish (a Gantt or project timeline), one row per record a single link of that type points to (a project, site or customer). Choose the type by entity ID; relationId is one of its listed links (default: the first); start and finish are two listed dates, or two listed date and times (default: the first two). Up to three facts. Naming an existing timeline (surface) revises it; lifecycle retired removes it. Publishing adds no permissions and changes no records.',
-  },
-  declareBookingSet: {
-    input: BookingSetDraft,
-    guidance:
-      'Book several scheduled roles of one owner record together: Hold, Confirm and Cancel all of them at once or none (a delivery needs a truck and a technician). Choose 2-20 declared named roles of the same owner, in the order the dispatcher fills them. A role that is handed over and returned (tracked) cannot join a set; book it on its own. The owner needs a resource-row calendar showing those roles; add or revise one earlier in the same change set if needed. Each of Hold, Confirm and Cancel gets its own permission; a person confirms every set action. A set name is permanent; addRoles appends roles at the end and a set never loses a role; retire stops new holds and keeps Cancel.',
-  },
-  addBoardViewRevision: {
-    input: DRAFTER_SELECTION_SCHEMAS.addBoardViewRevision,
-    guidance:
-      "A board view of a list grouped by lifecycle stage. Name a listed board collection by its list surface ID, or, inside a change set, name a record type created earlier in it (with its lifecycle declared earlier too) by its entity ID. stageIds (state IDs or state labels) default to every stage; operationIds and factFieldIds default to the builder's offer.",
-  },
+  // CHANGE-KIND-SCAFFOLD-1: derived from each kind's descriptor.
+  ...drafterKindEntries(
+    inRegistryOrder(CHANGE_KINDS, [
+      calendarView,
+      resourceRowsView,
+      timelineView,
+      bookingSet,
+      boardView,
+    ]),
+  ),
   addLayoutRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addLayoutRevision,
     guidance:
@@ -556,6 +537,12 @@ export const DRAFTER_KINDS = {
     input: member('unNarrowPermission'),
     guidance:
       'Remove an existing restriction for exactly a listed role key and action. Needs its own draft.',
+  },
+  // ROLE-PUBLISH-SIGNED-1: the same change the signed-in Builder composes.
+  saveStaffRole: {
+    input: member('saveStaffRole'),
+    guidance:
+      'A company staff role made of listed application permission IDs (role.applicationPermissions), with a lower-case hyphenated roleKey and a label. A new roleKey adds a role; the roleKey of an existing role made of selected permissions replaces its selection. Only permissions the author holds are accepted, never staff management or all permissions. Nobody holds the role until an owner assigns it. Needs its own draft.',
   },
   saveWorkflow: {
     input: WorkflowDraftSchema,
@@ -1016,6 +1003,36 @@ export const CHANGE_SET_SELECTIONS = {
     guidance:
       'To set up supplier bills and payments, draft {kind: "changeSet", selection: {kind: "supplierSettlement", target, label, prefix, paymentLabel, paymentPrefix, applicationLabel}} with no patches: target is a listed supplier record type ID, label and prefix name the bill type and its number prefix, paymentLabel and paymentPrefix the payment type, applicationLabel the type that applies a payment to a bill. A bill credits the payable and a payment debits it; nothing is posted by drafting it, and no order, receipt or stock is inferred.',
   },
+  /**
+   * BANK-RECONCILIATION-1: the customer receipt the Customize form builds
+   * (draftCustomerReceipt): received money is debited to undeposited funds,
+   * where a bank deposit (the company page's Deposit receipts) takes it.
+   */
+  customerReceipt: {
+    choices: (targets: { customerReceipts?: readonly { target: string }[] }) =>
+      (targets.customerReceipts ?? []).map((choice) => choice.target),
+    input: (invoices: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('customerReceipt'),
+        target: z
+          .enum(invoices)
+          .meta({ description: 'A listed customer invoice record type ID' }),
+        label: settlementName.meta({
+          description: 'The new customer receipt record type',
+        }),
+        prefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({
+            description: 'Receipt number prefix in capitals, such as RC',
+          }),
+        applicationLabel: settlementName.meta({
+          description: 'The new record type applying a receipt to an invoice',
+        }),
+      }),
+    guidance:
+      'To record customer payments that are later deposited to the bank, draft {kind: "changeSet", selection: {kind: "customerReceipt", target, label, prefix, applicationLabel}} with no patches: target is a listed customer invoice record type ID, label and prefix name the receipt type and its number prefix, applicationLabel the type that applies a receipt to an invoice. A receipt credits the receivable and debits undeposited funds; the money reaches the bank account only when a person deposits it (Deposit receipts on the company page), and is then reconciled against the bank statement. Nothing is posted or deposited by drafting it.',
+  },
 } as const;
 export type ChangeSetSelectionKind = keyof typeof CHANGE_SET_SELECTIONS;
 export const CHANGE_SET_SELECTION_KINDS = Object.freeze(
@@ -1025,6 +1042,7 @@ export const CHANGE_SET_SELECTION_KINDS = Object.freeze(
 export function offeredChangeSetSelections(targets: {
   customerCreditRefunds?: readonly { credit: string }[];
   supplierSettlements?: readonly { target: string }[];
+  customerReceipts?: readonly { target: string }[];
 }): Readonly<
   Partial<Record<ChangeSetSelectionKind, readonly [string, ...string[]]>>
 > {

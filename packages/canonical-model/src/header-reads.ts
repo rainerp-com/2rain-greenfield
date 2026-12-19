@@ -22,11 +22,11 @@ function readsHeader(term: unknown, depth = 0): boolean {
 }
 
 /**
- * UNIVERSAL-CALCULATIONS-2 (a): operation catalog reader 128. A runtime below
+ * UNIVERSAL-CALCULATIONS-2 (a): operation catalog reader 135. A runtime below
  * it reads a `path` only through a line's parent link and refuses a formula
  * that reads a record it links to. (Renumber at integration if taken.)
  */
-export const LINK_READ_OPERATION_READER = 128;
+export const LINK_READ_OPERATION_READER = 135;
 
 function pathRelations(term: unknown, out: Set<string>, depth = 0): void {
   if (!isRecord(term) || depth > 16) return;

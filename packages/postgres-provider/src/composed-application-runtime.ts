@@ -140,6 +140,7 @@ import {
   AI_EMPLOYEE_MANAGE_BINDING,
   type CurrentPolicyPermissionBinding,
 } from './current-policy.js';
+import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
 import { TAX_CATALOG_BINDINGS } from './tax-catalog.js';
 
@@ -262,6 +263,8 @@ export interface ComposedApplicationRuntime {
   readonly timeClock: TimeClockGateway;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
+  /** STOCK-ACCOUNT-SETUP-1: the stock setup Task's review step. */
+  readonly taskInputReview: ReturnType<typeof stockSetupTaskInputReview>;
   readonly documents: DocumentGateway | null;
   readonly freshTenantInstallEvidence: FreshTenantInstallEvidence | null;
   readonly identity: AuthenticatedIdentity;
@@ -573,6 +576,7 @@ export async function createComposedApplicationRuntime(
       recordApprovals,
       timeClock,
       viewer,
+      taskInputReview: stockSetupTaskInputReview(runtimePool),
       documents,
       recordImports:
         scanner && scannerPool
@@ -1215,15 +1219,41 @@ export async function provisionLocalDemoReleaseAuthorization(
     ...TAX_CATALOG_BINDINGS,
   ];
   const roles = localDemoRoleBindings(bindings);
+  // STOCK-ACCOUNT-SETUP-1 and owner ruling 2026-12-18: a permission whose
+  // capability is explicit-role-only (a permanent choice) is granted to no
+  // role implicitly. Both local-demo roles are granted every binding at once,
+  // so neither receives it; a test that needs a holder names it on a role of
+  // its own. The published-role rule is `staff_selected_grants` (0192).
+  const explicitIds = new Set(
+    capabilityFactories
+      .filter((factory) => factory.explicitRoleOnly)
+      .map((factory) => factory.capabilityId),
+  );
+  const explicitOnly = new Set<string>(
+    operations.flatMap((op) =>
+      op.effect.kind === 'registeredCapabilityEffect' &&
+      explicitIds.has(op.effect.capability.targetId)
+        ? [op.permission.targetId]
+        : [],
+    ),
+  );
   await provisionLocalDemoAuthorization(
     adminPool,
     identities.runtime,
-    withEngineGrants(roles['local-demo-full-release']),
+    withEngineGrants(
+      roles['local-demo-full-release'].filter(
+        (binding) => !explicitOnly.has(binding.permissionId),
+      ),
+    ),
   );
   await provisionLocalDemoAuthorization(
     adminPool,
     identities.manager,
-    withEngineGrants(roles['local-demo-manager']),
+    withEngineGrants(
+      roles['local-demo-manager'].filter(
+        (binding) => !explicitOnly.has(binding.permissionId),
+      ),
+    ),
     'local-demo-manager',
   );
 }
@@ -1231,7 +1261,10 @@ export async function provisionLocalDemoReleaseAuthorization(
 /**
  * The release bindings each local-demo role is granted (before engine grants).
  * The full role holds every binding but AI employee management, the address connector, template
- * publishing and purchase-order approval; the manager holds every binding.
+ * publishing, purchase-order approval, intercompany post/reverse and the bank
+ * deposit/reconcile/un-reconcile permissions; the manager (the owner) holds every binding.
+ * `provisionLocalDemoReleaseAuthorization` also withholds from both roles
+ * every permission whose capability is `explicitRoleOnly`.
  * Exported so the grant sets can be compared without PostgreSQL (RB-3a D3).
  */
 export function localDemoRoleBindings(
@@ -1251,6 +1284,16 @@ export function localDemoRoleBindings(
           binding.permissionId,
         ) &&
         !/:permission\.purchase_order_approve(?:_release_order|_line_changes)?$/u.test(
+          binding.permissionId,
+        ) &&
+        // INTERCOMPANY-2: posting or reversing across companies is the owner's
+        // alone until someone grants it (its engine grant follows).
+        !/:permission\.bookkeeping_intercompany_(?:post|reverse)$/u.test(
+          binding.permissionId,
+        ) &&
+        // BANK-RECONCILIATION-1: deposits, reconciliation and un-reconcile
+        // are the owner's until the owner grants them to a role.
+        !/:permission\.bookkeeping_bank_(?:deposit|reconcile|unreconcile)$/u.test(
           binding.permissionId,
         ),
     ),
@@ -2696,14 +2739,49 @@ export async function prepareReleaseWithoutStorageTransition(
   reverseAuthorization?: ReleaseReverseTransitionAuthorization,
   freshTenantBinding?: FreshTenantPreparationBinding,
 ): Promise<MintedUuid> {
+  const preparationId = minted(randomUUID());
+  await withTrustedRequestTransaction(pool, context, (client) =>
+    insertReleasePreparationWithoutStorageTransition(
+      client,
+      context,
+      pointer,
+      sourceReleaseRoot,
+      target,
+      compiled,
+      diffBinding,
+      preparationId,
+      reverseAuthorization,
+      freshTenantBinding,
+    ),
+  );
+  return preparationId;
+}
+
+/**
+ * The caller owns the transaction, including any author grant check.
+ * ROLE-PUBLISH-SIGNED-1: a staff-reviewed change without a storage transition
+ * names its single reviewed patch, as `insertModuleReleasePreparation` does.
+ */
+export async function insertReleasePreparationWithoutStorageTransition(
+  client: pg.PoolClient,
+  context: TrustedRequestContext,
+  pointer: PointerState,
+  sourceReleaseRoot: string,
+  target: PersistedReleaseIdentity,
+  compiled: CompileSuccess,
+  diffBinding: ReleaseDiffBinding,
+  preparationId: MintedUuid,
+  reverseAuthorization?: ReleaseReverseTransitionAuthorization,
+  freshTenantBinding?: FreshTenantPreparationBinding,
+  staffReviewPatchId?: MintedUuid,
+): Promise<void> {
   if (pointer.releaseId === null) {
     throw new Error('release advancement requires an active source release');
   }
   const receiptId = minted(randomUUID());
-  const preparationId = minted(randomUUID());
   const sourceRoot = Buffer.from(sourceReleaseRoot, 'hex');
   const targetRoot = Buffer.from(compiled.releaseRoot, 'hex');
-  await withTrustedRequestTransaction(pool, context, async (client) => {
+  {
     await client.query(
       `INSERT INTO platform.transition_preparation_receipts (
          tenant_id, environment_id, receipt_id, receipt_version,
@@ -2772,6 +2850,7 @@ export async function prepareReleaseWithoutStorageTransition(
       diffBinding,
       evidenceId: target.evidenceId,
       ...(freshTenantBinding ? { freshTenantBinding } : {}),
+      ...(staffReviewPatchId ? { staffReviewPatchId } : {}),
       pointer,
       preparationId,
       receiptId,
@@ -2779,8 +2858,7 @@ export async function prepareReleaseWithoutStorageTransition(
       targetReleaseId: target.releaseId,
       transitionPlanDigest: null,
     });
-  });
-  return preparationId;
+  }
 }
 
 async function insertReleasePreparation(

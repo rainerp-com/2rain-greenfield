@@ -1,4 +1,7 @@
-import { QUANTITY_ENTRY_OPERATION_READER } from './quantity-entry-schema.js';
+import {
+  QUANTITY_ENTRY_OPERATION_READER,
+  QUANTITY_PRICE_OPERATION_READER,
+} from './quantity-entry-schema.js';
 import {
   hasStockAccounting,
   STOCK_ACCOUNTING_OPERATION_READER,
@@ -16,6 +19,8 @@ import {
   CARRY_IN_OPERATION_READER,
   declaresCarryIn,
   declaresIssueApplyContract,
+  declaresLineCostObject,
+  LINE_COST_OBJECT_OPERATION_READER,
   declaresTargetIssue,
   ISSUE_APPLY_OPERATION_READER,
   TARGET_ISSUE_OPERATION_READER,
@@ -38,6 +43,10 @@ import {
   ORDER_ACTION_OPERATION_READER,
 } from './order-action.js';
 import { declaresStructure, STRUCTURE_OPERATION_READER } from './structure.js';
+import {
+  declaresRecognition,
+  RECOGNITION_OPERATION_READER,
+} from './recognition.js';
 import { hasTimeClock, TIME_CLOCK_OPERATION_READER } from './time-clock.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
 import {
@@ -50,6 +59,10 @@ import {
 } from './derived-calculation.js';
 import {
   BOOKING_STATE_LIMIT_OPERATION_READER,
+  BOOKING_PLAN_OPERATION_READER,
+  BOOKING_RELEASE_OPERATION_READER,
+  hasBookingPlan,
+  hasBookingRelease,
   hasBookingStateLimit,
 } from './booking.js';
 import {
@@ -60,7 +73,13 @@ import {
   HEADER_READ_OPERATION_READER,
 } from './header-reads.js';
 import {
+  declaresLinePricing,
+  LINE_PRICING_OPERATION_READER,
+} from './line-pricing.js';
+import {
+  declaresLinkedMove,
   declaresLinkedSteps,
+  LINKED_STEP_MOVE_OPERATION_READER,
   LINKED_STEP_OPERATION_READER,
   LINKED_STEP_RETURN_OPERATION_READER,
   declaresLinkedReturn,
@@ -171,6 +190,10 @@ export function postingOperationReaderFloors(
     declared.push(STOCK_ACCOUNTING_OPERATION_READER);
   // PARTS-FROM-STOCK: a runtime below rung 92 would skip "nothing waiting".
   if (hasLineStock(revision)) declared.push(LINE_STOCK_OPERATION_READER);
+  // INVENTORY-FOR-CUSTOM-APPS-1: a lower runtime would post a price per
+  // entered unit as the cost of one stock unit.
+  if (declaresQuantityPrice(revision))
+    declared.push(QUANTITY_PRICE_OPERATION_READER);
   if (hasLineStockLimit(revision))
     declared.push(LINE_STOCK_LIMIT_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
@@ -180,6 +203,10 @@ export function postingOperationReaderFloors(
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
   if (declaresLinkedSteps(revision))
     declared.push(LINKED_STEP_OPERATION_READER);
+  // LINKED-STEP-MOVE: a runtime below rung 127 would read a move step as a
+  // hand-over.
+  if (declaresLinkedMove(revision))
+    declared.push(LINKED_STEP_MOVE_OPERATION_READER);
   // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.
   if (declaresSetRelation(revision))
     declared.push(SET_RELATION_OPERATION_READER);
@@ -189,11 +216,15 @@ export function postingOperationReaderFloors(
   // without re-deriving the lines that read it.
   if (declaresHeaderReads(revision))
     declared.push(HEADER_READ_OPERATION_READER);
-  // UNIVERSAL-CALCULATIONS-1: a runtime below rung 127 cannot read a least,
+  // BILLING-RULES-REDO-1: a runtime below rung 128 cannot read a priced
+  // line's rules or its half-even rounding.
+  if (declaresLinePricing(revision))
+    declared.push(LINE_PRICING_OPERATION_READER);
+  // UNIVERSAL-CALCULATIONS-1: a runtime below rung 134 cannot read a least,
   // greatest, round, if/else or day-count term.
   if (declaresCalculation(revision))
     declared.push(CALCULATION_OPERATION_READER);
-  // UNIVERSAL-CALCULATIONS-2 (a): a runtime below rung 128 refuses a formula
+  // UNIVERSAL-CALCULATIONS-2 (a): a runtime below rung 135 refuses a formula
   // that reads a record its record links to.
   // Ruling 3: or a stored formula over a total of its record's lines.
   if (declaresLinkReads(revision) || declaresStoredTotalReads(revision))
@@ -218,14 +249,29 @@ export function postingOperationReaderFloors(
   // booking state limit (§2.1 reader floor 3).
   if (hasBookingStateLimit(revision))
     declared.push(BOOKING_STATE_LIMIT_OPERATION_READER);
+  // RESOURCE-ALLOCATION-1: a runtime below this rung would let a record leave
+  // its bookable states with a live booking.
+  if (hasBookingRelease(revision))
+    declared.push(BOOKING_RELEASE_OPERATION_READER);
+  // RESOURCE-ALLOCATION-1 (review fix): a runtime below this rung would book
+  // outside a resource's calendar or past its capacity.
+  if (hasBookingPlan(revision)) declared.push(BOOKING_PLAN_OPERATION_READER);
   // ACCT-DOC-CORE: a runtime below rung 113 would issue without the
   // application or post a declared stock line to expense.
   if (declaresIssueApplyContract(revision))
     declared.push(ISSUE_APPLY_OPERATION_READER);
+  // JOB-PROFITABILITY-2: a runtime below this rung would post the lines
+  // without the record they name.
+  if (declaresLineCostObject(revision))
+    declared.push(LINE_COST_OBJECT_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))
     declared.push(TARGET_ISSUE_OPERATION_READER);
+  // DEFERRED-REVENUE-1: a runtime below rung 133 would credit a line to be
+  // recognized over time straight to its income role.
+  if (declaresRecognition(revision))
+    declared.push(RECOGNITION_OPERATION_READER);
   // OO-2a: a runtime below rung 115 does not know the carry-in binding.
   if (declaresCarryIn(revision)) declared.push(CARRY_IN_OPERATION_READER);
   // P2P-2: a runtime below rung 112 cannot read a chained cap or reduce link.
@@ -253,4 +299,21 @@ export function postingReaderMatches(
   )
     return operationFloor >= QUANTITY_ENTRY_OPERATION_READER;
   return floors.includes(operationFloor);
+}
+
+/** A quantity entry that converts a price per entered unit into stock cost. */
+export function declaresQuantityPrice(revision: unknown): boolean {
+  const entries =
+    typeof revision === 'object' && revision !== null
+      ? (revision as { quantityEntries?: unknown }).quantityEntries
+      : undefined;
+  return (
+    Array.isArray(entries) &&
+    entries.some(
+      (entry) =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        Object.hasOwn(entry, 'price'),
+    )
+  );
 }

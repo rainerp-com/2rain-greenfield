@@ -11,6 +11,7 @@ import {
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { PostgresCustomizationService } from './customization-service.js';
+import { submitConfirmed } from './staff-refund-draft.js';
 import type { Pool, PoolClient } from 'pg';
 import {
   canonicalAuthoredProjection,
@@ -48,6 +49,7 @@ import {
   type ReadSnapshotHandle,
   isStaffRequest,
   withTrustedRequestRead,
+  withTrustedRequestTransaction,
 } from './request-context.js';
 import { servingPointersSql } from './verified-release-generation.js';
 
@@ -127,6 +129,125 @@ export async function savedStaffChanges(
       return changes;
     },
   );
+}
+
+/**
+ * OWNER-ACTIVATION-2: approved changes the staff worker gave up making live,
+ * with the reason, while nothing else has gone live since (the approval still
+ * names the live fence). The Customize screen shows them to the owner.
+ */
+export async function activationGiveUps(
+  client: Pick<PoolClient, 'query'>,
+  context: ReturnType<typeof trustedContextForRequestRuntimeView>,
+  fence: number,
+): Promise<readonly { reason: string; failures: number }[]> {
+  const { rows } = await client.query<{ reason: string; failures: number }>(
+    `SELECT given.reason, given.failures
+       FROM platform.staff_activation_give_ups AS given
+       JOIN platform.release_approvals AS approval
+         ON approval.tenant_id = given.tenant_id
+        AND approval.environment_id = given.environment_id
+        AND approval.activation_attempt_id = given.activation_attempt_id
+      WHERE given.tenant_id = $1 AND given.environment_id = $2
+        AND approval.expected_fence = $3
+      ORDER BY given.recorded_at DESC, given.activation_attempt_id
+      LIMIT 4`,
+    [context.tenantId, context.environmentId, fence],
+  );
+  return rows.map(({ reason, failures }) => ({ reason, failures }));
+}
+
+/**
+ * OWNER-ACTIVATION-3: approved changes the staff worker keeps retrying for a
+ * reason that does not clear by itself (a refused login, an unreachable
+ * database, a committed switch not yet confirmed), with the plain reason, until
+ * the change verifies or is given up. A committed switch is shown whatever the
+ * fence; any other only while its approval still names the live fence.
+ */
+export async function activationWaits(
+  client: Pick<PoolClient, 'query'>,
+  context: ReturnType<typeof trustedContextForRequestRuntimeView>,
+  fence: number,
+): Promise<
+  readonly { reason: string; failures: number; waiting: { swapped: boolean } }[]
+> {
+  const { rows } = await client.query<{
+    reason: string;
+    passes: number;
+    swapped: boolean;
+  }>(
+    `SELECT wait.reason, wait.passes, wait.swapped
+       FROM platform.staff_activation_waits AS wait
+       JOIN platform.release_approvals AS approval
+         ON approval.tenant_id = wait.tenant_id
+        AND approval.environment_id = wait.environment_id
+        AND approval.activation_attempt_id = wait.activation_attempt_id
+      WHERE wait.tenant_id = $1 AND wait.environment_id = $2
+        AND (wait.swapped OR approval.expected_fence = $3)
+        AND NOT EXISTS (
+          SELECT FROM platform.staff_activation_give_ups AS given
+           WHERE given.tenant_id = wait.tenant_id
+             AND given.environment_id = wait.environment_id
+             AND given.activation_attempt_id = wait.activation_attempt_id)
+        AND NOT EXISTS (
+          SELECT FROM platform.release_activation_verification_receipts AS receipt
+           WHERE receipt.activation_attempt_id = wait.activation_attempt_id
+             AND receipt.status = 'SWAPPED_VERIFIED')
+      ORDER BY wait.last_waiting_at DESC, wait.activation_attempt_id
+      LIMIT 4`,
+    [context.tenantId, context.environmentId, fence],
+  );
+  return rows.map(({ reason, passes, swapped }) => ({
+    reason,
+    failures: passes,
+    waiting: { swapped },
+  }));
+}
+
+/** OWNER-ACTIVATION-3: the owner's go-live setting, as the screen shows it. */
+export type StaffActivationSettings = {
+  readonly upgrades: 'automatic' | 'hold';
+  readonly version: number;
+  /** Whether the signed-in person is a staff owner and may change it. */
+  readonly owner: boolean;
+};
+
+/**
+ * OWNER-ACTIVATION-3: read, and for a staff owner change, whether a staff-
+ * approved upgrade goes live automatically. The setting is stored with the
+ * company's tenant and environment by `staff_activation_settings_set`, which
+ * itself refuses anyone but a staff owner; the staff worker reads it.
+ */
+export function staffActivationSettings(pool: Pool) {
+  return async (
+    view: RequestRuntimeView,
+    change?: 'automatic' | 'hold',
+  ): Promise<StaffActivationSettings | null> => {
+    const context = trustedContextForRequestRuntimeView(view);
+    if (!isStaffRequest(context)) return null;
+    return withTrustedRequestTransaction(pool, context, async (client) => {
+      if (change)
+        await client.query(
+          'SELECT platform.staff_activation_settings_set($1)',
+          [change],
+        );
+      const { rows } = await client.query<{
+        upgrades: 'automatic' | 'hold';
+        version: string;
+        owner: boolean;
+      }>(
+        `SELECT setting.upgrades, setting.version,
+                platform.staff_activation_settings_owner() AS owner
+           FROM platform.staff_activation_settings_effective() AS setting`,
+      );
+      const row = rows[0]!;
+      return {
+        upgrades: row.upgrades,
+        version: Number(row.version),
+        owner: row.owner,
+      };
+    });
+  };
 }
 
 export type PairedTarget = {
@@ -213,6 +334,7 @@ export function staffFieldPreview(
         readonly progressRateLabel?: string;
         readonly progressBaseUnit?: true;
         readonly stockLimitLabel?: string;
+        readonly enteredUnits?: true;
         readonly invoice?: {
           readonly label: string;
           readonly amountLabel: string;
@@ -249,6 +371,10 @@ export function staffFieldPreview(
         );
         if (rows.length !== 1) return null;
         return {
+          givenUp: [
+            ...(await activationGiveUps(client, context, view.pointer.fence)),
+            ...(await activationWaits(client, context, view.pointer.fence)),
+          ],
           definition: rows[0]!.desired_state,
           policyEpoch: snapshot.policyVersion,
           saved:
@@ -353,6 +479,7 @@ export function staffFieldPreview(
           });
       }
       const choices = {
+        ...(source.givenUp.length && { activationGiveUps: source.givenUp }),
         referenceChoices,
         ...(chargeChoices.length && { chargeChoices }),
         ...(chainChoices.length && { chainChoices }),
@@ -520,6 +647,9 @@ export function staffFieldPreview(
                         ...(target.document.progressBaseUnit !== undefined && {
                           progressBaseUnit: target.document.progressBaseUnit,
                         }),
+                        ...(target.document.enteredUnits !== undefined && {
+                          enteredUnits: target.document.enteredUnits,
+                        }),
                         ...(target.document.progressRateLabel !== undefined && {
                           progressRateLabel: target.document.progressRateLabel,
                         }),
@@ -601,6 +731,9 @@ export function staffFieldPreview(
         }),
         ...(target.document?.progressBaseUnit && {
           progressBaseUnitAvailable: true as const,
+        }),
+        ...(target.document?.enteredUnits && {
+          enteredUnitsAvailable: true as const,
         }),
         ...(target.document?.progressRateLabel && {
           progressRateAvailable: true as const,
@@ -725,7 +858,20 @@ export function staffFieldPreview(
               )
                 return 'stale' as const;
               try {
-                await submit(patchId, context, generation);
+                // BUILDER-SUPPLIER-CONFIRM-1: only a supplier settlement,
+                // and only now that this request's review token verified
+                // for this patch, confirms the change it rebuilt; the
+                // service proves it is the saved patch byte for byte. A
+                // field, charge, chain, receipt or document never does.
+                if (target.payable)
+                  await submitConfirmed(
+                    submit,
+                    patchId,
+                    context,
+                    generation,
+                    parsed.patch,
+                  );
+                else await submit(patchId, context, generation);
                 return 'submitted' as const;
               } catch (error) {
                 if (
@@ -770,13 +916,42 @@ export async function staffRefundPreview(
   return customerCreditRefundPreview(authored, readable, request);
 }
 
-export async function readableRefundReferences(
+/**
+ * BANK-RECONCILIATION-1 (review R2): the record types a staff author may link
+ * a receipt to, by the rule the Customize form's choices above use: every
+ * reference target of the authored release whose read queries the author is
+ * eligible for. The AI drafter's customer receipt selection reads it
+ * (DraftingOptions.receiptReadable).
+ */
+export async function readableLineReferences(
   queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
   view: RequestRuntimeView,
   authored: unknown,
 ) {
   const readable: StaffLineReference[] = [];
-  for (const choice of refundReferenceTargets(authored)) {
+  for (const choice of staffLineReferenceTargets(authored)) {
+    const verdicts: string[] = [];
+    for (const query of choice.queries)
+      verdicts.push(await queries.previewEligibility(view, query, null));
+    if (verdicts.every((verdict) => verdict === 'eligible'))
+      readable.push({ target: choice.target, label: choice.label });
+  }
+  return readable;
+}
+
+export async function readableRefundReferences(
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  view: RequestRuntimeView,
+  authored: unknown,
+  /** BUILDER-SUPPLIER-CONFIRM-1: other reference targets, by the same rule. */
+  targets: readonly {
+    readonly target: string;
+    readonly label: string;
+    readonly queries: readonly string[];
+  }[] = refundReferenceTargets(authored),
+) {
+  const readable: StaffLineReference[] = [];
+  for (const choice of targets) {
     let eligible = choice.queries.length > 0;
     for (const id of choice.queries)
       if ((await queries.previewEligibility(view, id, null)) !== 'eligible') {

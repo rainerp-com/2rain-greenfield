@@ -6,8 +6,8 @@
       "name": "refund-relevant-picker-reads",
       "file": "packages/postgres-provider/src/staff-field-preview.ts",
       "claim": "A refund preview checks only the picker queries for potential credits and customers.",
-      "original": "for (const choice of refundReferenceTargets(authored)) {",
-      "replacement": "for (const choice of staffLineReferenceTargets(authored)) {",
+      "original": "}[] = refundReferenceTargets(authored),",
+      "replacement": "}[] = staffLineReferenceTargets(authored),",
       "test": {
         "files": ["test/unit/customer-credit-refund.test.ts"],
         "namePattern": "refund preview checks only the picker queries"

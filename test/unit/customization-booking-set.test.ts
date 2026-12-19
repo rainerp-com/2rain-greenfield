@@ -292,6 +292,31 @@ test('set roots carry no resourceBlocks or resourceEligibility', () => {
   }
 });
 
+test('set roots carry no resource plan or Overbook mark (RESOURCE-ALLOCATION-1)', () => {
+  // The first member's Hold (the roots copy its terms) carrying a plan and
+  // an Overbook mark: the roots carry neither (a plan rides unit Holds only).
+  const authored = structuredClone(fx().viewed);
+  const hold = ops(authored).find(
+    (o) =>
+      (o.booking as Row | undefined)?.slotId === TRUCK_SLOT &&
+      (o.booking as Row).operation === 'hold',
+  )!;
+  const capacity = 'northstar.app:field.custom_truck_name';
+  Object.assign(hold.booking as Row, {
+    resourcePlan: { capacityFieldId: capacity },
+    overbook: true,
+  });
+  const patch = declare(authored, [TRUCK_SLOT, TECH_SLOT]);
+  applyBookingSet(authored, patch);
+  const written = roots(authored);
+  assert.ok(written.length > 0);
+  for (const root of written) {
+    const b = root.booking as Row;
+    assert.equal(b.resourcePlan, undefined);
+    assert.equal(b.overbook, undefined);
+  }
+});
+
 test('set roots are never block or eligibility anchors', () => {
   const def = exactSetDefinition(businesses[0]!);
   const offers = bookingRuleTargets(def.authored as never);

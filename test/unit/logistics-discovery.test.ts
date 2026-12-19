@@ -35,6 +35,11 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 
 import {
+  assertEveryStepSameAsReferencePath,
+  assertSameAsReferencePath,
+} from '../helpers/compile-step-identity.js';
+
+import {
   canonicalize,
   normalizeApplicationPackage,
   parseNormalizedApplicationPackageJson,
@@ -536,7 +541,8 @@ const STEPS: readonly Step[] = [
   { id: 'L45 a stop cannot be Completed without proof of delivery (a rule on the Complete move; typed in full, not offered by the screen)', kind: 'addValidation (on the Complete move)', drafter: false, registered: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => guard('stop_pod_guard', 'stop', ['custom_stop_action_complete'], [fld('stop_pod')], 'Add proof of delivery before completing the stop.', required(fld('stop_pod'))) },
   // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers addLinkedStep; this variant is not offered (registered only).
-  { id: 'L46 completing the last stop also marks the shipment Delivered (a linked move)', kind: 'addLinkedStep (lifecycle move)', drafter: false, registered: true, expect: 'accepted', text: '', keep: false, compile: 'A linked step does Hand over or Return on a unit or pool booking of the linked record type.',
+  // LINKED-MOVE-REDO-1: a lifecycle move of the linked type is now a linked step; the gap closed and it compiles.
+  { id: 'L46 completing the last stop also marks the shipment Delivered (a linked move)', kind: 'addLinkedStep (lifecycle move)', drafter: false, registered: true, expect: 'accepted', text: '', keep: false, compile: 'compiled',
     build: () => ({ kind: 'addLinkedStep', entity: ent('stop'), action: 'Complete', link: rel('stop_shipment'), operation: `${NS}:operation.custom_shipment_action_deliver` }) },
   { id: 'L47 customer is told at each status change, per message type (e-mail / text)', kind: 'none exists', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "declareCustomerMessage".',
@@ -633,10 +639,12 @@ const STEPS: readonly Step[] = [
       { kind: 'addLink', entity: ent('supply_contract_lines'), label: 'Item', target: `${NS}:entity.item`, required: false },
     ] }) },
   // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers declareDocumentGeneration; this variant is not offered (registered only).
-  { id: 'L68 a release against the contract raises a first-party sales order (create-from onto a built-in type)', kind: 'declareDocumentGeneration (create on sales_order)', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to create.', keep: false,
+  // DOCUMENT-FROM-SOURCE-1 re-record: the built-in sales order is now a target, with no link back; this probe asks for one (and fills the customer from the Party link, which a button cannot do), so it still refuses.
+  { id: 'L68 a release against the contract raises a first-party sales order (create-from onto a built-in type)', kind: 'declareDocumentGeneration (create on sales_order)', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a link on Sales order to Supply contract, so the new record points back.', keep: false,
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Release to sales order', source: ent('supply_contract'),
       target: { kind: 'create', entity: `${NS}:entity.sales_order`, backLink: rel('supply_contract_sales_order'), header: [{ from: rel('supply_contract_party'), to: `${NS}:relation.sales_order_customer` }] } }) },
-  { id: 'L69 sales order (walk-in sale) carries the shipment it came with', kind: 'addLink (sales_order)', drafter: true, expect: 'unsupported', text: 'A link can be added when a record type is first created, or later to a record type or line table you built (optional only); links on built-in record types are not supported yet',
+  // BUILTIN-LINKS-1 closed: an optional link on the built-in order to a record type the owner built.
+  { id: 'L69 sales order (walk-in sale) carries the shipment it came with', kind: 'addLink (sales_order)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => ({ kind: 'addLink', entity: `${NS}:entity.sales_order`, label: 'Shipment', target: ent('shipment'), required: false }) },
 ];
 
@@ -841,4 +849,26 @@ test('a trucking / freight company, built step by step through Customize', async
     assert.equal(compileInProcess(chain), 'compiled');
     dump(`ALL KEPT compile ms ${Date.now() - started}`);
   });
+  await t.test(
+    'COMPILE-PERF-2: the whole chain compiles in the isolated worker to the same bytes on the fast and the reference path',
+    () =>
+      assertSameAsReferencePath({
+        acknowledgement,
+        base,
+        chain,
+        startAt: chain.length - 1,
+        tip: serializeRelease(tip),
+      }),
+  );
+  await t.test(
+    'COMPILE-PERF-3: every step of the whole chain, compiled cold in one isolated request, gives the same bytes on the reference path',
+    async () => {
+      await assertEveryStepSameAsReferencePath({
+        acknowledgement,
+        base,
+        chain,
+        tip: serializeRelease(tip),
+      });
+    },
+  );
 });

@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "packet": "INTERCOMPANY-1",
+  "entries": [
+    {
+      "name": "intercompany-one-side-posts",
+      "claim": "C1: an intercompany step never commits one company's entry without the other's: a refusal in either company (here a closed day in the company written second) leaves neither side posted.",
+      "file": "db/migrations/0185_ledger_intercompany.sql",
+      "original": "    written := written || jsonb_build_object(company::text, north_star_internal.ledger_write_entry(released, company,\n      'manual', jsonb_build_object('civil', day), currency, sides->(company::text),\n      jsonb_build_object('operationReceiptId', receipt, 'entryOrdinal', ordinal, 'reasonCode', reason), NULL)); END LOOP;",
+      "replacement": "    PERFORM 1; BEGIN written := written || jsonb_build_object(company::text, north_star_internal.ledger_write_entry(released, company,\n      'manual', jsonb_build_object('civil', day), currency, sides->(company::text),\n      jsonb_build_object('operationReceiptId', receipt, 'entryOrdinal', ordinal, 'reasonCode', reason), NULL));\n    EXCEPTION WHEN OTHERS THEN NULL; END; END LOOP;",
+      "test": {
+        "files": ["test/postgres/ledger-intercompany.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-intercompany.test.ts",
+          "name": "C1: a refusal in either company leaves neither side posted",
+          "expected": "C1 the step was not refused whole by the closed company"
+        },
+        {
+          "file": "test/postgres/ledger-intercompany.test.ts",
+          "name": "C1: a reversal mirrors both sides together or not at all, once",
+          "expected": "C1 the reversal was not refused whole by the closed company"
+        }
+      ]
+    },
+    {
+      "name": "intercompany-elimination-hides-difference",
+      "claim": "C2: consolidation never hides an unmatched intercompany difference: what eliminating both companies' designated balances leaves is its own line per direction (INTERCOMPANY-2 retargeted this entry at the live 0189 read).",
+      "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
+      "original": "NULL::uuid, -sum(x.amount)::bigint",
+      "replacement": "NULL::uuid, 0::bigint",
+      "test": {
+        "files": ["test/postgres/ledger-intercompany.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-intercompany.test.ts",
+          "name": "C2: consolidation eliminates matched balances and shows an unmatched difference",
+          "expected": "C2 elimination hid an unmatched intercompany difference"
+        },
+        {
+          "file": "test/postgres/ledger-intercompany.test.ts",
+          "name": "R4 per direction: opposite mismatches between two companies never net to zero",
+          "expected": "R4 offsetting mismatches netted to zero across the pair"
+        }
+      ]
+    },
+    {
+      "name": "intercompany-one-company-member-posts",
+      "claim": "C3: a person permitted in only one company cannot create (or reverse) the pair: intercompany_post is required in BOTH companies. (Retargeted at the live 0189 engine post.)",
+      "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
+      "original": "IF NOT north_star_internal.ledger_may_intercompany(from_company) OR NOT north_star_internal.ledger_may_intercompany(to_company)",
+      "replacement": "IF NOT north_star_internal.ledger_may_intercompany(from_company)",
+      "test": {
+        "files": ["test/postgres/ledger-intercompany.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-intercompany.test.ts",
+          "name": "C3: a member of only one company cannot create the pair",
+          "expected": "C3 a member of only company A posted into company B"
+        }
+      ]
+    },
+    {
+      "name": "intercompany-consolidation-unreadable-company",
+      "claim": "C4: consolidation refuses as a whole when the reader cannot read any selected company's journal; it never includes an unreadable company. (Retargeted at the live 0189 read.)",
+      "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
+      "original": "IF platform.ledger_report_access(c, released, pinned_fence, epoch) IS NOT TRUE THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/ledger-intercompany.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-intercompany.test.ts",
+          "name": "C4: consolidation refuses a company the reader cannot read",
+          "expected": "C4 consolidation included a company the reader cannot read"
+        },
+        {
+          "file": "test/postgres/ledger-intercompany.test.ts",
+          "name": "liveness: an archived company, a stale release or a stale policy epoch refuses",
+          "expected": "the consolidated read admitted a release that is not the pinned active one"
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 // postgres-suite: postgres-84 (estimate 150 s)
+import { unseatOwner } from '../helpers/staff-books-start.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
@@ -171,8 +172,11 @@ test('a signed-in owner publishes an expense bill and payment with separate sett
         assert.deepEqual(await outcomes(), []);
         assert.equal((await active()).release, before.release);
       }
-      // The existing approved service prepares storage and swaps the release.
-      assert.equal((await review.activate(patch)).status, 'activated');
+      // One tick of the activation worker prepares storage and swaps the
+      // release. The test holds no publishing-service call and no attempt id.
+      assert.deepEqual(await review.activations(), [
+        { attempt, status: 'SWAPPED_VERIFIED' },
+      ]);
       assert.deepEqual(await outcomes(), [{ outcome_code: 'SWAPPED' }]);
       assert.deepEqual(await verify(), [
         { attempt, status: 'SWAPPED_VERIFIED' },
@@ -224,6 +228,8 @@ test('a signed-in owner publishes an expense bill and payment with separate sett
       });
       // The unapply is granted only when the release journey asks for it,
       // after its refusal without that permission has been checked.
+      // OWNER-SEAT-1: the seat holds it from the verified design; unseat it.
+      await unseatOwner(pool, f.realm, prefix + 'allocation_archive');
       await staffSupplierSettlement(f, session, supplier, () =>
         grant(prefix + 'allocation_archive'),
       );

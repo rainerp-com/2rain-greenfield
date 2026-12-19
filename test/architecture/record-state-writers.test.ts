@@ -56,6 +56,11 @@ export const OTHER_UPSERTS: Readonly<
     count: 1,
     reason: 'A staff ceremony row (platform table).',
   },
+  'apps/api/src/staff-decisions.ts': {
+    count: 1,
+    reason:
+      "OWNER-ACTIVATION-3: the staff worker's waiting notice for one approved attempt, kept current (platform table).",
+  },
 });
 /** A machine's derived state field named in source (s1 review finding 2). */
 const MACHINE_LITERAL =
