@@ -27,6 +27,15 @@ import {
   VOLUME_BAND,
   VOLUME_SURCHARGE,
 } from '../helpers/calculations-joint-fixture.js';
+import {
+  AMOUNT_LOOP,
+  lanesAuthored,
+} from '../helpers/calculations-joint-lanes-fixture.js';
+import {
+  CASE_PRICE,
+  COST_LOOP,
+  enteredPriceBlockApplication,
+} from '../helpers/entered-price-block-fixture.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 
 const PICKER: readonly customization.FormulaField[] = [
@@ -119,12 +128,15 @@ test('ruling: the AI drafter is told the rule', () => {
 /** The refusals drafting and approval make for these calculations. */
 function useIssues(blocks: readonly LogicBlockDefinition[]) {
   const { authored } = jointAuthored(blocks);
-  const { application } = parseCompiledApplication(
+  return issuesOf(
     rentalApplication(
       authored,
       customization.customPermissionBindings(authored),
-    ) as never,
+    ),
   );
+}
+function issuesOf(compiled: unknown) {
+  const { application } = parseCompiledApplication(compiled as never);
   return logicBlockUseIssues(
     JSON.parse(
       new TextDecoder().decode(application.normalizedDefinitionBytes),
@@ -157,5 +169,36 @@ test('a calculation that reads a value computed from a total never sets a value 
   assert.match(
     linked[0]!,
     /^“Volume band” reads “Lines total”, which is computed from the record’s lines, and sets “Band”, from which “Band discount” is calculated with a linked record’s value/u,
+  );
+});
+
+const LOOP =
+  /which the platform calculates from .* sets: a calculation cannot read a value calculated from a calculation’s own result\./u;
+
+test('a calculation never reads the amount of a line it prices: pricing inputs are inputs', () => {
+  const { authored } = lanesAuthored([AMOUNT_LOOP]);
+  const issues = issuesOf(
+    rentalApplication(
+      authored,
+      customization.customPermissionBindings(authored),
+    ),
+  );
+  assert.match(
+    issues.join(' '),
+    LOOP,
+    'a calculation that sets a percent off and reads the amount it prices was approvable',
+  );
+});
+
+test('a calculation never reads the stock cost converted from the entered price it sets', () => {
+  const priced = (block: typeof CASE_PRICE) => {
+    const { authored, bindings } = enteredPriceBlockApplication(block);
+    return issuesOf(rentalApplication(authored as never, bindings));
+  };
+  assert.deepEqual(priced(CASE_PRICE), []);
+  assert.match(
+    priced(COST_LOOP).join(' '),
+    LOOP,
+    'a calculation that sets an entered price and reads the stock cost converted from it was approvable',
   );
 });
