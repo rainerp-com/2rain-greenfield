@@ -26,3 +26,13 @@
   - Local PostgreSQL: application-grants and bank-receipt-ai-provider now pass; others in progress.
 - 03:30 UTC: preflight #3 on f59756ae GREEN: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50413817290
   - FULL CI #1 dispatched on claude/batch-245 expected_head=f59756ae: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50414908233
+- (times above are approximate; real clock: full CI #1 started ~23:55 UTC 12-18)
+- FULL CI #1 (50414908233) on f59756ae: FAILED. Root causes (all fixed in 01151d03):
+  1. shard 1/3/40 SchemaDriftError: sandbox en_US initdb ordered attest_booking_approval overloads differently; snapshot regenerated on C-locale PG (proven: C-locale regen of base == committed base). CI snapshots-mode run 50415614921 itself failed (runner out of disk in the replay generator).
+  2. OWNER-SEAT-1 pre-licenses the owner as approver: staff-published-assignment, staff-owner-activation, staff-supplier-confirm-negatives (preview-author role gone), browser staff journey (recovery-cover case) adapted; same refusals asserted.
+  3. BANK withholds 3 perms from demo full role: learn-guide + page-budget copy 5 grants (was 2).
+  4. ledger-journal-core: TRUNCATE ledger_lines CASCADE (bank FK to lines), as entries already did.
+  5. fixed-asset-depreciation: bank.depositVoid added to known mirror reasons with asserted justification (cash/undeposited roles only; cost lines need role.fixed_asset). CRITICAL READ OWED: fixed_asset_entry_stands NOT extended.
+  6. handyman H31 refusal text re-recorded (UC1 parses conditionals).
+  - Controls run 50413844530: 3 ROLE-PUBLISH controls failed only because staff-published-assignment was red on the restored tree (cause 2); to re-run after fix.
+- Preflight #4 on 01151d03: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50417901473
