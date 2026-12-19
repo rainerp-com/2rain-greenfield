@@ -1,4 +1,4 @@
-// postgres-suite: postgres-111 (estimate 70 s)
+// postgres-suite: postgres-145 (estimate 70 s)
 // JOB-PROFITABILITY-2 (FIN-STATEMENTS): the income statement and balance sheet
 // beside the period before, as outputs of the released journal inquiry: the
 // same figures as the trial balance, one company only, and an income
