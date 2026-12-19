@@ -225,8 +225,8 @@
       "name": "one-linked-snapshot-per-save",
       "claim": "(a, review L1, ruling 2) Every save of a draft re-reads every linked value together: no two formulas of one record hold different values of the same linked field.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  if (prior && !posted)",
-      "replacement": "  if (false && prior && !posted)",
+      "original": "  if (prior && !posted && !totalsOnly)",
+      "replacement": "  if (false && prior && !posted && !totalsOnly)",
       "test": {
         "files": ["test/postgres/universal-calculations-2.test.ts"]
       },
@@ -582,8 +582,8 @@
       "name": "stored-total-needs-edit-action",
       "claim": "Fix round 3 (2b): a record whose stored value reads a total of its lines must have an edit action (the refresh runs through it); without one the value would stay at its create-time 0.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "      return 'A record whose stored value reads a total of its lines needs an edit action, so a line write can refresh it.';",
-      "replacement": "      return null as unknown as string;",
+      "original": "    // Fix round 3 (2b): the refresh is the record's own edit action.\n    if (\n      !v6.operations.some(",
+      "replacement": "    // Fix round 3 (2b): the refresh is the record's own edit action.\n    if (\n      false &&\n      !v6.operations.some(",
       "test": {
         "files": ["test/unit/universal-calculations-2.test.ts"]
       },
@@ -660,6 +660,57 @@
           "file": "test/unit/universal-calculations-2.test.ts",
           "name": "fix round 3 (section 3): a stored total over lines a record template writes is refused (deny by default)",
           "expected": "a stored total over lines a record template writes, never refreshed, was admitted"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-refresh-reads-totals-only",
+      "claim": "Fix round 4 (A, orchestrator ruling): a line write refreshes its header's stored TOTALS only; the header's linked values keep the snapshot its last save stored (the one its lines were priced from) and move only with a header save, which re-derives every line reading them, so no record holds lines priced from two linked values.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    prior,\n    new Set(),\n    true,\n  );",
+      "replacement": "    prior,\n    new Set(),\n    false,\n  );",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 4 (A): a line write refreshes only the totals; the linked snapshot moves with a header save, all lines together",
+          "expected": "a line write re-read the header's linked value (its lines were priced at the stored one)"
+        }
+      ]
+    },
+    {
+      "name": "header-read-line-row-in-company",
+      "claim": "Fix round 4 (C3): a line's re-derive reads the line row naming its header in the write's own company; a colliding record id of another company's line never prices the line from that company's header.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            AND ${quoted(entity.recordIdentity.column)} = $1\n            ${editCompanyClause(entity, rowValues, input.editCompany)}`,",
+      "replacement": "            AND ${quoted(entity.recordIdentity.column)} = $1`,",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
+          "expected": "a header save re-derived its line from another company's header through a colliding record id"
+        }
+      ]
+    },
+    {
+      "name": "posted-lookup-line-row-in-company",
+      "claim": "Fix round 4 (C3): the posted-document check reads the line row naming its document in the write's own company; a colliding record id of another company's draft line never lets an issued document's line be recalculated.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            AND ${quoted(entity.recordIdentity.column)} = $1\n            ${editCompanyClause(entity, lineValues, input.editCompany)}`,",
+      "replacement": "            AND ${quoted(entity.recordIdentity.column)} = $1`,",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2-posted.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "fix round 4 (C3): a line of an issued document whose record id also names another company's draft line is still refused FROZEN",
+          "expected": "an issued document's line was recalculated: its document was looked up through another company's line"
         }
       ]
     }

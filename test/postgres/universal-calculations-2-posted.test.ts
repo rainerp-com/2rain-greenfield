@@ -582,6 +582,124 @@ test(
               }
             },
           );
+
+          await t.test(
+            "fix round 4 (C3): a line of an issued document whose record id also names another company's draft line is still refused FROZEN",
+            async () => {
+              const third = randomUUID();
+              const company = await world.invoke('legal_entity_create', {
+                recordId: third,
+                values: {
+                  'northstar.app:field.legal_entity_code': 'UC2P-C',
+                  'northstar.app:field.legal_entity_name': 'Third company',
+                  'northstar.app:field.legal_entity_is_default': false,
+                  'northstar.app:field.legal_entity_status':
+                    'northstar.app:option.legal_entity_status_active',
+                },
+              });
+              assert.equal(
+                company.outcome,
+                'succeeded',
+                JSON.stringify(company),
+              );
+              const other = worldOver(
+                runtime,
+                String(connection.database),
+                databaseUrl,
+                tenantSlug,
+                third,
+              );
+              const shared = randomUUID();
+              const noteIn = async (
+                at: typeof world,
+                legalEntityId: string,
+              ) => {
+                const made = await at.invoke('custom_fee_note_create', {
+                  recordId: randomUUID(),
+                  legalEntityId,
+                  values: {
+                    [note('name')]: 'Collide',
+                    [note('currency')]: 'CAD',
+                  },
+                  relations: { [NOTE_ACCOUNT]: account.readBack!.recordId },
+                });
+                assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+                const id = made.readBack!.recordId;
+                const added = await at.invoke('custom_fee_note_lines_create', {
+                  recordId: shared,
+                  legalEntityId,
+                  values: {
+                    [line('line_number')]: '1',
+                    [line('item')]: 'Service',
+                    [line('amount')]: '10',
+                    [line('units')]: '1',
+                  },
+                  relations: { [NOTE_LINES_PARENT]: id },
+                });
+                assert.equal(added.outcome, 'succeeded', JSON.stringify(added));
+                return id;
+              };
+              // The other company's DRAFT note holds a line with the same
+              // record id, stored first, archived (one live record per id
+              // answers a write; the stored row is still there to collide).
+              await noteIn(other, third);
+              const foreignArchived = await other.invoke(
+                'custom_fee_note_lines_archive',
+                {
+                  recordId: shared,
+                  expectedRevision: (
+                    await other.read('custom_fee_note_lines', shared)
+                  ).revision,
+                },
+              );
+              assert.equal(
+                foreignArchived.outcome,
+                'succeeded',
+                JSON.stringify(foreignArchived),
+              );
+              const ownNote = await noteIn(world, COMPANY);
+              const issued = await world.invoke(
+                'custom_fee_note_action_issue',
+                {
+                  recordId: ownNote,
+                  expectedRevision: (await stored('custom_fee_note', ownNote))
+                    .revision,
+                  arguments: {
+                    total: '10.00',
+                    lineSetDigest: openItemLineSetDigest([
+                      {
+                        recordId: shared,
+                        revision: (
+                          await stored('custom_fee_note_lines', shared)
+                        ).revision,
+                      },
+                    ]),
+                  },
+                },
+              );
+              assert.equal(issued.outcome, 'succeeded', JSON.stringify(issued));
+              const refused = await codeOf(async () =>
+                world.invoke('custom_fee_note_lines_update', {
+                  recordId: shared,
+                  expectedRevision: (
+                    await stored('custom_fee_note_lines', shared)
+                  ).revision,
+                  patch: { [line('units')]: '9' },
+                }),
+              );
+              assert.equal(
+                refused,
+                'MODULE_POSTED_AMOUNT_FROZEN',
+                "an issued document's line was recalculated: its document was looked up through another company's line",
+              );
+              assert.equal(
+                (await stored('custom_fee_note_lines', shared)).values[
+                  line('double_units')
+                ],
+                '2',
+              );
+            },
+          );
         } finally {
           await runtime.close();
         }

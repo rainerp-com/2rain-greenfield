@@ -4530,6 +4530,15 @@ async function deriveStoredDecimals(
    * value reading one of them is recomputed (the header's re-derive).
    */
   headerChanged: ReadonlySet<string> = new Set(),
+  /**
+   * UNIVERSAL-CALCULATIONS-2 fix round 4 (A, orchestrator ruling): a line
+   * write refreshes the header's stored TOTALS only. A line write is not a
+   * save of the header, so its linked values (read through a `reference`
+   * link) keep the snapshot its last save stored, which its lines were
+   * priced from; they move only with a save of the header, which
+   * re-derives every line reading them.
+   */
+  totalsOnly = false,
 ): Promise<{
   readonly input: MutationInput;
   readonly overflow: string | null;
@@ -4630,7 +4639,7 @@ async function deriveStoredDecimals(
   // Ruling 3: likewise every draft save re-reads every total it reads; a
   // posted or issued document's totals are never re-read (frozen with it).
   if (!posted && prior) for (const total of totals) changed.add(total.fieldId);
-  if (prior && !posted)
+  if (prior && !posted && !totalsOnly)
     for (const [relationId, fieldIds] of headerReads)
       if (
         storage.relations.some(
@@ -4911,6 +4920,9 @@ function mergeFieldChanges(
 /**
  * Ruling 3: one record's stored formulas over its totals, re-read and, when
  * changed, written through its edit action's checks in this transaction.
+ * Fix round 4 (A): the totals only; the header's linked values keep the
+ * snapshot of its last save (`totalsOnly`), so no line is left priced from
+ * a linked value the header no longer holds.
  */
 async function refreshStoredTotals(
   client: PoolClient,
@@ -4949,6 +4961,8 @@ async function refreshStoredTotals(
       ...(company ? { editCompany: company } : {}),
     },
     prior,
+    new Set(),
+    true,
   );
   if (!Object.keys(derived.input.patch).length) return [];
   const prepared = await prepare(
