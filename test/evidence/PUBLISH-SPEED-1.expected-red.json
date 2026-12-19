@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "PUBLISH-SPEED-1",
+  "entries": [
+    {
+      "name": "publish-speed-module-role-switch",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Module DML never runs under the wider trusted runtime login: the role read sent in the same round trip as the switch is still checked, so a switch that does not take effect is refused.",
+      "original": "  const assumed = await roleFacts(\n    client,\n    'SET LOCAL ROLE north_star_module_runtime',\n  );",
+      "replacement": "  const assumed = await roleFacts(\n    client,\n    'RESET ROLE',\n  );",
+      "test": {
+        "files": ["test/postgres/publish-speed-envelope.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/publish-speed-envelope.test.ts",
+          "name": "one reused connection: a session setting never reaches the next borrower, and module DML runs as the module role",
+          "expected": "module DML role assumption violated least privilege"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-module-role-reset",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Evidence writes after module DML run as the trusted runtime login again: the reset's role read, sent with the reset, is still checked.",
+      "original": "  const reset = await roleFacts(client, 'RESET ROLE');",
+      "replacement": "  const reset = await roleFacts(client);",
+      "test": {
+        "files": ["test/postgres/publish-speed-envelope.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/publish-speed-envelope.test.ts",
+          "name": "one reused connection: a session setting never reaches the next borrower, and module DML runs as the module role",
+          "expected": "trusted runtime role was not restored before evidence writes"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-connection-reset",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "claim": "A pooled connection returns with no session setting from the request that used it, so one tenant's session state never reaches the next borrower.",
+      "original": "    await client.query('RESET ROLE; RESET ALL');",
+      "replacement": "    await client.query('RESET ROLE');",
+      "test": {
+        "files": ["test/postgres/publish-speed-envelope.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/publish-speed-envelope.test.ts",
+          "name": "one reused connection: a session setting never reaches the next borrower, and module DML runs as the module role",
+          "expected": "a session setting survived the connection's return to the pool"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-archive-restrict-one-statement",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "A record with a live dependent on any restricting relation is not archived: the one-statement dependents check is what refuses it, naming the relation.",
+      "original": "    if (first !== -1) throw restricted(checks[first]!.relation);",
+      "replacement": "    if (first === -2) throw restricted(checks[first]!.relation);",
+      "test": {
+        "files": ["test/postgres/catalog-extras.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/catalog-extras.test.ts",
+          "name": "CATALOG-EXTRAS: an alias finds its item, stays unique and keeps its item from being archived, a duplicate merges by retiring it, and the stock Lists judge the company rule and the inventory policy",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}
