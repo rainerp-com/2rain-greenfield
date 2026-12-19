@@ -63,6 +63,8 @@ const APPROVE = {
   action: 'Parts used',
 };
 const TAKE_IN = { take: { when: 'button', inStates: [PARTS_USED, DONE] } };
+/** The host's moves into a step no move leaves (Cancelled, Invoiced). */
+const ENDS = [move('cancel'), move('invoice')];
 
 function applied(chain: readonly unknown[]): Authored {
   const result = applyChain(chain);
@@ -189,7 +191,7 @@ test('two owner-built records with a staff approval take stock and compile, in e
     APPROVE,
     lineStockMember(
       { noun: 'parts' },
-      { ...TAKE_IN, hold: { on: [move('parts_used')] } },
+      { ...TAKE_IN, hold: { on: [move('parts_used')], releaseOn: ENDS } },
     ),
   ];
   const a = applied(first);
@@ -365,23 +367,52 @@ test('defect 1 scenario C: a later change that opens a way around the approval, 
   );
 });
 
-test('hold moves run after the approval unless allowed by name', () => {
-  // Requested leads on (to Rejected): a state with no way out is a release
-  // state, where no move may hold (CUSTOM-RESERVATION-SOURCE-1 ruling).
-  const submit = {
-    kind: 'extendLifecycle',
-    entity: ent('repair_order'),
-    states: [
-      { label: 'Requested', role: 'inProgress' },
-      { label: 'Rejected', role: 'blocked' },
-    ],
-    transitions: [
+// ---- review round 4 (orchestrator change of approach): three plain rules
+// A. Declared, not guessed: the owner's change names the moves that hold
+//    and the moves that release; nothing else places or releases a hold,
+//    except rule C.
+// B. One compile-time invariant, by graph search over the lifecycle,
+//    refused at draft with a sentence naming the way: (i) every way to a
+//    take step passes a hold move after its last release move; (ii) every
+//    hold move that can run before the approval is behind it or named in
+//    beforeApproval; (iii) every move that ends the record releases.
+// C. Run time reads the record (PostgreSQL suite): a decline releases this
+//    record's live hold at its waiting step; a later approved move holds
+//    again only for a record whose own hold a decline released.
+
+const extend = (
+  states: readonly { label: string; role?: string }[],
+  transitions: readonly { label: string; from: string; to: string }[],
+) => ({
+  kind: 'extendLifecycle',
+  entity: ent('repair_order'),
+  states: states.map((st) => ({ role: 'inProgress', ...st })),
+  transitions,
+});
+const holdOf = (a: Authored) => takeOf(a).lineStock.host.hold as Row;
+const unheld = (step: string, way: readonly string[]) =>
+  code + LINE_STOCK_SENTENCES.holdUnheldTake(step, way);
+const clean = (a: Authored) =>
+  assert.equal(
+    lineStockDeclarationProblem(a, guardableMachineIds(a as never)),
+    null,
+  );
+
+test('rule B(ii): hold moves run after the approval unless allowed by name', () => {
+  const submit = extend(
+    [{ label: 'Requested' }, { label: 'Rejected', role: 'blocked' }],
+    [
       { label: 'Submit', from: 'Open', to: 'Requested' },
       { label: 'Reject', from: 'Requested', to: 'Rejected' },
     ],
-  };
+  );
   const chain = [hostChange(), submit, APPROVE];
-  const holdOnSubmit = { ...TAKE_IN, hold: { on: [move('submit')] } };
+  // Rejected has no way out: Reject ends the record and is a release.
+  const releaseOn = [...ENDS, move('reject')];
+  const holdOnSubmit = {
+    ...TAKE_IN,
+    hold: { on: [move('submit'), move('parts_used')], releaseOn },
+  };
   assert.equal(
     refusal([...chain, lineStockMember({ noun: 'parts' }, holdOnSubmit)]),
     code + LINE_STOCK_SENTENCES.holdBeforeApproval('Submit'),
@@ -395,7 +426,7 @@ test('hold moves run after the approval unless allowed by name', () => {
         { noun: 'parts' },
         {
           ...TAKE_IN,
-          hold: { on: [move('parts_used')] },
+          hold: { on: [move('parts_used')], releaseOn },
           beforeApproval: { hold: [move('parts_used')] },
         },
       ),
@@ -428,230 +459,272 @@ test('hold moves run after the approval unless allowed by name', () => {
   );
 });
 
-test('rulings (d) and (a): only a move into a step the record can only go back from releases; a move between two steps that lead on keeps the hold; a Resubmit holds again', () => {
-  const extend = {
-    kind: 'extendLifecycle',
-    entity: ent('repair_order'),
-    states: [
-      { label: 'Requested', role: 'inProgress' },
-      { label: 'Under review', role: 'inProgress' },
+test('rule A: the binding stores exactly the declared moves; a move between two steps keeps the hold unless declared (rulings d and a shape)', () => {
+  const shape = extend(
+    [
+      { label: 'Requested' },
+      { label: 'Under review' },
       { label: 'Rejected', role: 'blocked' },
     ],
-    transitions: [
+    [
       { label: 'Submit', from: 'Open', to: 'Requested' },
       { label: 'Review', from: 'Requested', to: 'Under review' },
       { label: 'Reject', from: 'Under review', to: 'Rejected' },
       { label: 'Resubmit', from: 'Rejected', to: 'Requested' },
     ],
-  };
-  // Review round 3 (ruling 1): Resubmit holds again from a step reached
-  // without the approval, so it goes through the same gate as Submit and
-  // must be named too.
+  );
+  const releaseOn = [...ENDS, move('reject')];
+  const member = (on: string[], before: string[]) =>
+    lineStockMember(
+      { noun: 'parts' },
+      {
+        ...TAKE_IN,
+        hold: { on, releaseOn },
+        beforeApproval: { hold: before },
+      },
+    );
+  // Resubmit declared as a hold move runs before the approval: named or
+  // refused (rule B(ii)); it never holds unless declared (rule A).
   assert.equal(
     refusal([
       hostChange(),
-      extend,
+      shape,
       APPROVE,
-      lineStockMember(
-        { noun: 'parts' },
-        {
-          ...TAKE_IN,
-          hold: { on: [move('submit')] },
-          beforeApproval: { hold: [move('submit')] },
-        },
+      member(
+        [move('submit'), move('resubmit'), move('parts_used')],
+        [move('submit')],
       ),
     ]),
     code + LINE_STOCK_SENTENCES.holdBeforeApproval('Resubmit'),
   );
   const a = applied([
     hostChange(),
-    extend,
+    shape,
     APPROVE,
-    lineStockMember(
-      { noun: 'parts' },
-      {
-        ...TAKE_IN,
-        hold: { on: [move('submit')] },
-        beforeApproval: { hold: [move('submit'), move('resubmit')] },
-      },
-    ),
+    member([move('submit'), move('parts_used')], [move('submit')]),
   ]);
-  const host = takeOf(a).lineStock.host;
-  // Review (Requested -> Under review, both before the approval and both
-  // leading on) is not a release: the hold placed at Submit reaches the
-  // record's take step. Reject (into Rejected, whose only way out goes
-  // back), Cancel and Invoice (no way out) release. Resubmit, out of
-  // Rejected back into a holding step, holds again (ruling a).
-  assert.deepEqual(host.hold, {
-    placeMoves: [move('submit')],
-    releaseMoves: [move('cancel'), move('invoice'), move('reject')].sort(),
-    reholdMoves: [move('resubmit')],
-    holdingStates: [state('requested'), state('under_review')].sort(),
-    waitingStates: [state('requested'), state('under_review')].sort(),
+  // Review and Resubmit are neither: Review keeps whatever the record holds,
+  // Resubmit holds nothing. Only the take steps hold on every way in (a
+  // resubmitted record waits at Requested holding nothing).
+  assert.deepEqual(holdOf(a), {
+    placeMoves: [move('submit'), move('parts_used')],
+    releaseMoves: releaseOn,
+    holdingStates: [DONE, PARTS_USED],
+    // The only move needing an approval leaves Open (held there after
+    // Reopen, which is not a release).
+    waitingStates: [state('open')],
   });
-  assert.ok(
-    !(host.hold as { releaseMoves: string[] }).releaseMoves.includes(
-      move('review'),
-    ),
-  );
-  assert.equal(
-    lineStockDeclarationProblem(a, guardableMachineIds(a as never)),
-    null,
-  );
-  // A drifted derived list fails the declaration check.
+  clean(a);
+  // A drifted derived list, or a release list missing a move that ends the
+  // record, fails the declaration check.
   for (const drift of [
     (h: Row) => {
-      h.reholdMoves = [];
+      h.holdingStates = [PARTS_USED];
     },
     (h: Row) => {
-      h.holdingStates = [state('requested')];
+      h.waitingStates = [state('open'), state('requested')];
     },
     (h: Row) => {
-      h.releaseMoves = [move('cancel'), move('invoice')];
+      h.approvedMoves = [move('resubmit')];
+    },
+    (h: Row) => {
+      h.releaseMoves = [move('cancel'), move('reject')];
     },
   ]) {
     const copy = structuredClone(a);
-    drift(takeOf(copy).lineStock.host.hold as Row);
+    drift(holdOf(copy));
     assert.equal(
       lineStockDeclarationProblem(copy, guardableMachineIds(copy as never))
         ?.reason,
       'lineStock.hold',
     );
   }
-  // The sentence tells the owner.
-  const [target] = lineStockTargets(applied([hostChange(), extend, APPROVE]));
+  const [target] = lineStockTargets(applied([hostChange(), shape, APPROVE]));
   assert.match(
     lineStockTakeInSentence(target!, [PARTS_USED, DONE], [move('submit')]),
-    /a move between two steps that both lead on keeps it\. Stock can be held before approval on move Submit\./u,
+    /Every way into those steps passes a move that holds after the last move that releases\. Stock can be held before approval on move Submit\./u,
   );
-  // Review is offered as a hold move; Reject is not (it releases).
+  // Only the moves into a step no move leaves are marked as ending.
   assert.deepEqual(
     target!.moves
       .filter((m) => m.ends)
       .map((m) => m.id)
       .sort(),
-    [move('cancel'), move('invoice'), move('reject')].sort(),
+    ENDS,
   );
-  assert.doesNotMatch(
-    lineStockTakeInChoices(target!),
-    new RegExp(`hold_early:${move('reject').replaceAll('.', '\\.')}`, 'u'),
+  // The card lists both declared lists by label, and says nothing else
+  // holds or releases.
+  assert.match(
+    lineStockHoldSentence(
+      target!,
+      { on: [move('submit'), move('parts_used')], releaseOn },
+      [PARTS_USED, DONE],
+    ),
+    /held at Submit, Parts used,.*It is released at Cancel, Invoice, Reject, .*No other move holds or releases it;/u,
   );
 });
 
-test('ruling (a): Cancel releases whether or not its state has a Reopen, and the Reopen holds again', () => {
-  const reopen = {
-    kind: 'extendLifecycle',
-    entity: ent('repair_order'),
-    states: [],
-    transitions: [{ label: 'Restart', from: 'Cancelled', to: 'Parts used' }],
-  };
+test('rule B(i): a Reopen out of a released step into a take step must hold; refused naming the way (ruling a shape)', () => {
+  const restart = extend(
+    [],
+    [{ label: 'Restart', from: 'Cancelled', to: 'Parts used' }],
+  );
+  // Cancelled now has a way out, so only Invoice ends the record.
+  const releaseOn = [move('cancel'), move('invoice')];
+  assert.equal(
+    refusal([
+      hostChange(),
+      restart,
+      lineStockMember(
+        { noun: 'parts' },
+        { ...TAKE_IN, hold: { on: [move('parts_used')], releaseOn } },
+      ),
+    ]),
+    unheld('Parts used', ['Cancel', 'Restart']),
+  );
   const a = applied([
     hostChange(),
-    reopen,
-    lineStockMember({ noun: 'parts' }, { hold: { on: [move('parts_used')] } }),
+    restart,
+    lineStockMember(
+      { noun: 'parts' },
+      {
+        ...TAKE_IN,
+        hold: { on: [move('parts_used'), move('restart')], releaseOn },
+      },
+    ),
   ]);
-  const hold = takeOf(a).lineStock.host.hold as Row;
-  assert.deepEqual(hold.releaseMoves, [move('cancel'), move('invoice')].sort());
-  assert.deepEqual(hold.reholdMoves, [move('restart')]);
-  assert.equal(
-    lineStockDeclarationProblem(a, guardableMachineIds(a as never)),
-    null,
-  );
-  // A later lifecycle change that moves the release states fails compile
-  // with lineStock.hold until line stock is declared again.
+  assert.deepEqual(holdOf(a).placeMoves, [move('parts_used'), move('restart')]);
+  assert.deepEqual(holdOf(a).releaseMoves, releaseOn);
+  clean(a);
+  // A later lifecycle change that opens such a way fails compile with
+  // lineStock.hold until line stock is declared again.
   assert.match(
     compiled([
       hostChange(),
       lineStockMember(
         { noun: 'parts' },
-        { hold: { on: [move('parts_used')] } },
+        { ...TAKE_IN, hold: { on: [move('parts_used')], releaseOn } },
       ),
-      reopen,
+      restart,
     ]),
     /lineStock\.hold/u,
   );
+  // The declaration check alone, on a binding whose Restart hold is dropped.
+  const copy = structuredClone(a);
+  holdOf(copy).placeMoves = [move('parts_used')];
+  assert.equal(
+    lineStockDeclarationProblem(copy, guardableMachineIds(copy as never))
+      ?.reason,
+    'lineStock.hold',
+  );
 });
 
-test('review round 3 item 1: a Resubmit that holds again for a never-approved record goes through the approval gate', () => {
-  const code = 'CUSTOMIZE_LINE_STOCK_INVALID: ';
-  const lifecycle = (resubmit: boolean) => ({
-    kind: 'extendLifecycle',
-    entity: ent('repair_order'),
-    states: [
-      { label: 'Requested', role: 'inProgress' },
-      { label: 'Approved', role: 'inProgress' },
-      { label: 'Rejected', role: 'blocked' },
-    ],
-    transitions: [
-      { label: 'Submit', from: 'Open', to: 'Requested' },
-      { label: 'Approve', from: 'Requested', to: 'Approved' },
-      { label: 'Finish', from: 'Approved', to: 'Done' },
-      { label: 'Send back', from: 'Approved', to: 'Requested' },
-      { label: 'Reject', from: 'Requested', to: 'Rejected' },
-      ...(resubmit
-        ? [{ label: 'Resubmit', from: 'Rejected', to: 'Requested' }]
-        : []),
-    ],
-  });
+test('review round 3 item 1 shape (Send back, Reject, Resubmit): served with the hold on Approve; Resubmit holds only when declared and named', () => {
+  const lifecycle = (resubmit: boolean) =>
+    extend(
+      [
+        { label: 'Requested' },
+        { label: 'Approved' },
+        { label: 'Rejected', role: 'blocked' },
+      ],
+      [
+        { label: 'Submit', from: 'Open', to: 'Requested' },
+        { label: 'Approve', from: 'Requested', to: 'Approved' },
+        { label: 'Finish', from: 'Approved', to: 'Done' },
+        { label: 'Send back', from: 'Approved', to: 'Requested' },
+        { label: 'Reject', from: 'Requested', to: 'Rejected' },
+        ...(resubmit
+          ? [{ label: 'Resubmit', from: 'Rejected', to: 'Requested' }]
+          : []),
+      ],
+    );
   const approve = {
     kind: 'requireApproval',
     entity: ent('repair_order'),
     action: 'Approve',
   };
-  const member = (extra: Row = {}) =>
+  const member = (hold: Row, extra: Row = {}) =>
     lineStockMember(
       { noun: 'parts' },
       {
         take: { when: 'button', inStates: [state('approved')] },
-        hold: { on: [move('approve')] },
+        hold,
         ...extra,
       },
     );
-  // The lifecycle without Resubmit applies cleanly with the hold on Approve,
-  // and nothing is held before the approval.
-  const clean = applied([hostChange(), lifecycle(false), approve, member()]);
-  assert.deepEqual(takeOf(clean).lineStock.host.beforeApproval, {
+  // Without Resubmit, Rejected ends the record: Reject must release.
+  assert.equal(
+    refusal([
+      hostChange(),
+      lifecycle(false),
+      approve,
+      member({ on: [move('approve')], releaseOn: ENDS }),
+    ]),
+    code + LINE_STOCK_SENTENCES.holdEnding('Repair order', ['Reject']),
+  );
+  const cleanShape = applied([
+    hostChange(),
+    lifecycle(false),
+    approve,
+    member({ on: [move('approve')], releaseOn: [...ENDS, move('reject')] }),
+  ]);
+  assert.deepEqual(takeOf(cleanShape).lineStock.host.beforeApproval, {
     takeStates: [],
     holdMoves: [],
   });
-  // With Resubmit: Send back makes Requested a holding step, Rejected is a
-  // release step, so Resubmit would hold for a record nobody approved.
-  // Apply names it.
+  // With Resubmit: served as declared. Nothing holds before the approval and
+  // Resubmit holds nothing (it is not declared); the binding has no move
+  // that holds other than Approve.
   const chain = [hostChange(), lifecycle(true), approve];
+  const served = applied([
+    ...chain,
+    member({ on: [move('approve')], releaseOn: [...ENDS, move('reject')] }),
+  ]);
+  const host = takeOf(served).lineStock.host;
+  assert.deepEqual(host.hold, {
+    placeMoves: [move('approve')],
+    releaseMoves: [...ENDS, move('reject')],
+    holdingStates: [state('approved')],
+    waitingStates: [state('requested')],
+  });
+  assert.deepEqual(host.beforeApproval, { takeStates: [], holdMoves: [] });
+  clean(served);
+  // Declared as a hold move, Resubmit runs before the approval: refused
+  // until named, then stored and said.
   assert.equal(
-    refusal([...chain, member()]),
+    refusal([
+      ...chain,
+      member({
+        on: [move('approve'), move('resubmit')],
+        releaseOn: [...ENDS, move('reject')],
+      }),
+    ]),
     code + LINE_STOCK_SENTENCES.holdBeforeApproval('Resubmit'),
   );
-  // Named by the owner, it is accepted, stored and said.
-  const named = applied([
-    ...chain,
-    member({ beforeApproval: { hold: [move('resubmit')] } }),
-  ]);
-  const host = takeOf(named).lineStock.host;
-  assert.deepEqual((host.hold as Row).reholdMoves, [move('resubmit')]);
-  assert.deepEqual(host.beforeApproval, {
+  const namedMember = member(
+    {
+      on: [move('approve'), move('resubmit')],
+      releaseOn: [...ENDS, move('reject')],
+    },
+    { beforeApproval: { hold: [move('resubmit')] } },
+  );
+  const named = applied([...chain, namedMember]);
+  assert.deepEqual(takeOf(named).lineStock.host.beforeApproval, {
     takeStates: [],
     holdMoves: [move('resubmit')],
   });
-  assert.equal(
-    compiled([
-      ...chain,
-      member({ beforeApproval: { hold: [move('resubmit')] } }),
-    ]),
-    'compiled',
-  );
+  assert.equal(compiled([...chain, namedMember]), 'compiled');
   const [target] = lineStockTargets(applied(chain));
   assert.match(
     lineStockTakeInSentence(
       target!,
       [state('approved')],
-      [move('approve')],
+      [move('approve'), move('resubmit')],
       [move('resubmit')],
     ),
     /Stock can be held before approval on move Resubmit\./u,
   );
-  // The compile check refuses a binding that carries Resubmit as a move that
-  // holds again without the exemption.
+  // The compile check refuses the binding without the exemption.
   const copy = structuredClone(named);
   (takeOf(copy).lineStock.host.beforeApproval as Row).holdMoves = [];
   assert.equal(
@@ -659,136 +732,183 @@ test('review round 3 item 1: a Resubmit that holds again for a never-approved re
       ?.reason,
     'lineStock.approval',
   );
-  // The way out for an owner who does not want Resubmit to hold: release on
-  // it. Then it holds nothing, and nothing is held before the approval.
-  const out = takeOf(
-    applied([
-      ...chain,
-      member({
-        hold: { on: [move('approve')], releaseOn: [move('resubmit')] },
-      }),
-    ]),
-  ).lineStock.host;
-  assert.equal((out.hold as Row).reholdMoves, undefined);
-  assert.deepEqual(out.beforeApproval, { takeStates: [], holdMoves: [] });
 });
 
-test('review round 3 item 2: Cancel releases even when it can be pressed from the first step and the Reopen lands deeper', () => {
-  const a = applied([
-    hostChange(),
-    {
-      kind: 'extendLifecycle',
-      entity: ent('repair_order'),
-      states: [
-        { label: 'Quoted', role: 'inProgress' },
-        { label: 'Confirmed', role: 'inProgress' },
-      ],
-      transitions: [
-        { label: 'Quote', from: 'Open', to: 'Quoted' },
-        { label: 'Confirm', from: 'Quoted', to: 'Confirmed' },
-        { label: 'Drop', from: 'Quoted', to: 'Cancelled' },
-        { label: 'Withdraw', from: 'Confirmed', to: 'Cancelled' },
-        { label: 'Revive', from: 'Cancelled', to: 'Confirmed' },
-        { label: 'Ship', from: 'Confirmed', to: 'Done' },
-      ],
-    },
-    lineStockMember({ noun: 'parts' }, { hold: { on: [move('confirm')] } }),
-  ]);
-  const hold = takeOf(a).lineStock.host.hold as Row;
-  // Cancelled is one move from the start (Cancel from Open) and Revive lands
-  // two moves from it: Cancelled is still a release step.
-  assert.deepEqual(
-    hold.releaseMoves,
-    [move('cancel'), move('drop'), move('invoice'), move('withdraw')].sort(),
+test('review round 3 item 2 shape (Cancel from the first step, Revive deeper): refused naming the way, served when Revive holds', () => {
+  const shape = extend(
+    [{ label: 'Quoted' }, { label: 'Confirmed' }],
+    [
+      { label: 'Quote', from: 'Open', to: 'Quoted' },
+      { label: 'Confirm', from: 'Quoted', to: 'Confirmed' },
+      { label: 'Drop', from: 'Quoted', to: 'Cancelled' },
+      { label: 'Withdraw', from: 'Confirmed', to: 'Cancelled' },
+      { label: 'Revive', from: 'Cancelled', to: 'Confirmed' },
+      { label: 'Ship', from: 'Confirmed', to: 'Done' },
+    ],
   );
-  assert.deepEqual(hold.reholdMoves, [move('revive')]);
+  const releaseOn = [
+    move('cancel'),
+    move('drop'),
+    move('invoice'),
+    move('withdraw'),
+  ];
+  const take = { take: { when: 'button', inStates: [state('confirmed')] } };
   assert.equal(
-    lineStockDeclarationProblem(a, guardableMachineIds(a as never)),
-    null,
-  );
-});
-
-test('ruling 5: a step whose only way out goes back releases (Pause), and Resume holds again', () => {
-  const a = applied([
-    hostChange(),
-    {
-      kind: 'extendLifecycle',
-      entity: ent('repair_order'),
-      states: [{ label: 'Paused', role: 'attention' }],
-      transitions: [
-        { label: 'Pause', from: 'Parts used', to: 'Paused' },
-        { label: 'Resume', from: 'Paused', to: 'Parts used' },
-      ],
-    },
-    lineStockMember({ noun: 'parts' }, { hold: { on: [move('parts_used')] } }),
-  ]);
-  const hold = takeOf(a).lineStock.host.hold as Row;
-  assert.ok((hold.releaseMoves as string[]).includes(move('pause')));
-  assert.deepEqual(hold.reholdMoves, [move('resume')]);
-  const [target] = lineStockTargets(
-    applied([
+    refusal([
       hostChange(),
-      {
-        kind: 'extendLifecycle',
-        entity: ent('repair_order'),
-        states: [{ label: 'Paused', role: 'attention' }],
-        transitions: [
-          { label: 'Pause', from: 'Parts used', to: 'Paused' },
-          { label: 'Resume', from: 'Paused', to: 'Parts used' },
-        ],
-      },
+      shape,
+      lineStockMember(
+        { noun: 'parts' },
+        { ...take, hold: { on: [move('confirm')], releaseOn } },
+      ),
     ]),
+    unheld('Confirmed', ['Cancel', 'Revive']),
   );
-  assert.match(
-    lineStockHoldSentence(target!, { on: [move('parts_used')] }),
-    /It is released on .*Pause.*Every step the record can only go back from releases, a pause too\. A move out of a released step back into a holding one \(a Reopen, a Resume\) holds again/u,
-  );
-});
-
-test('ruling 3: a declined approval releases only at a step before the approval; the approved move holds again', () => {
   const a = applied([
     hostChange(),
-    {
-      kind: 'extendLifecycle',
-      entity: ent('repair_order'),
-      states: [
-        { label: 'Requested', role: 'inProgress' },
-        { label: 'Rejected', role: 'blocked' },
-        { label: 'Checked', role: 'inProgress' },
-      ],
-      transitions: [
-        { label: 'Submit', from: 'Open', to: 'Requested' },
-        { label: 'Reject', from: 'Requested', to: 'Rejected' },
-        { label: 'Start', from: 'Requested', to: 'Parts used' },
-        { label: 'Check', from: 'Parts used', to: 'Checked' },
-        { label: 'Finish', from: 'Checked', to: 'Done' },
-      ],
-    },
-    APPROVE,
-    { kind: 'requireApproval', entity: ent('repair_order'), action: 'Start' },
-    { kind: 'requireApproval', entity: ent('repair_order'), action: 'Finish' },
+    shape,
+    lineStockMember(
+      { noun: 'parts' },
+      { ...take, hold: { on: [move('confirm'), move('revive')], releaseOn } },
+    ),
+  ]);
+  assert.deepEqual(holdOf(a).releaseMoves, releaseOn);
+  assert.deepEqual(holdOf(a).placeMoves, [move('confirm'), move('revive')]);
+  clean(a);
+});
+
+test('review round 4 item 2 shape (two branches merge, Reopen into the first): nothing releases unless declared; refused naming the way, served when the Reopen holds', () => {
+  const shape = extend(
+    [
+      { label: 'Diagnosed' },
+      { label: 'Quoted' },
+      { label: 'Warranty' },
+      { label: 'In repair' },
+    ],
+    [
+      { label: 'Diagnose', from: 'Open', to: 'Diagnosed' },
+      { label: 'Quote', from: 'Diagnosed', to: 'Quoted' },
+      { label: 'Cover', from: 'Diagnosed', to: 'Warranty' },
+      { label: 'Repair quoted', from: 'Quoted', to: 'In repair' },
+      { label: 'Repair covered', from: 'Warranty', to: 'In repair' },
+      { label: 'Finish', from: 'In repair', to: 'Done' },
+      { label: 'Abandon', from: 'In repair', to: 'Cancelled' },
+      { label: 'Rediagnose', from: 'Cancelled', to: 'Diagnosed' },
+    ],
+  );
+  const take = { take: { when: 'button', inStates: [state('in_repair')] } };
+  const releaseOn = [move('abandon'), move('cancel'), move('invoice')];
+  assert.equal(
+    refusal([
+      hostChange(),
+      shape,
+      lineStockMember(
+        { noun: 'parts' },
+        { ...take, hold: { on: [move('diagnose')], releaseOn } },
+      ),
+    ]),
+    unheld('In repair', ['Cancel', 'Rediagnose', 'Quote', 'Repair quoted']),
+  );
+  const a = applied([
+    hostChange(),
+    shape,
     lineStockMember(
       { noun: 'parts' },
       {
-        ...TAKE_IN,
-        hold: { on: [move('submit')] },
-        beforeApproval: { hold: [move('submit')] },
+        ...take,
+        hold: { on: [move('diagnose'), move('rediagnose')], releaseOn },
       },
     ),
   ]);
-  const hold = takeOf(a).lineStock.host.hold as Row;
-  // Start and Finish need an approval and run from a holding step into a
-  // holding step: each holds again (tops up what a decline released).
-  assert.deepEqual(hold.reholdMoves, [move('finish'), move('start')].sort());
-  // Only Requested is a holding step before the approval: a declined Finish
-  // at Checked (past the approval) keeps the hold.
-  assert.deepEqual(hold.waitingStates, [state('requested')]);
-  assert.equal(
-    lineStockDeclarationProblem(a, guardableMachineIds(a as never)),
-    null,
+  // Quote and Cover are not releases: In repair holds on every way in.
+  assert.deepEqual(holdOf(a).releaseMoves, releaseOn);
+  assert.ok((holdOf(a).holdingStates as string[]).includes(state('in_repair')));
+  assert.ok((holdOf(a).holdingStates as string[]).includes(state('quoted')));
+  clean(a);
+});
+
+test('rule B(i): Pause released and Resume not declared is refused naming the way; Resume declared holds (ruling 5 shape)', () => {
+  const pause = extend(
+    [{ label: 'Paused', role: 'attention' }],
+    [
+      { label: 'Pause', from: 'Parts used', to: 'Paused' },
+      { label: 'Resume', from: 'Paused', to: 'Parts used' },
+    ],
   );
+  const releaseOn = [...ENDS, move('pause')];
+  assert.equal(
+    refusal([
+      hostChange(),
+      pause,
+      lineStockMember(
+        { noun: 'parts' },
+        { ...TAKE_IN, hold: { on: [move('parts_used')], releaseOn } },
+      ),
+    ]),
+    unheld('Parts used', ['Parts used', 'Pause', 'Resume']),
+  );
+  const hold = { on: [move('parts_used'), move('resume')], releaseOn };
+  const a = applied([
+    hostChange(),
+    pause,
+    lineStockMember({ noun: 'parts' }, { ...TAKE_IN, hold }),
+  ]);
+  assert.deepEqual(holdOf(a).placeMoves, hold.on);
+  clean(a);
+  const [target] = lineStockTargets(applied([hostChange(), pause]));
+  assert.match(
+    lineStockHoldSentence(target!, hold, [PARTS_USED, DONE]),
+    /held at Parts used, Resume,.*released at Cancel, Invoice, Pause,/u,
+  );
+});
+
+test('rule C facts: a decline releases only at a step before the approval from which no take step is reached without one; the approved moves are the undeclared ones (ruling 3 shape)', () => {
+  const shape = extend(
+    [
+      { label: 'Requested' },
+      { label: 'Rejected', role: 'blocked' },
+      { label: 'Checked' },
+    ],
+    [
+      { label: 'Submit', from: 'Open', to: 'Requested' },
+      { label: 'Reject', from: 'Requested', to: 'Rejected' },
+      { label: 'Start', from: 'Requested', to: 'Parts used' },
+      { label: 'Check', from: 'Parts used', to: 'Checked' },
+      { label: 'Finish', from: 'Checked', to: 'Done' },
+    ],
+  );
+  const chain = [
+    hostChange(),
+    shape,
+    APPROVE,
+    { kind: 'requireApproval', entity: ent('repair_order'), action: 'Start' },
+    { kind: 'requireApproval', entity: ent('repair_order'), action: 'Finish' },
+  ];
+  const member = lineStockMember(
+    { noun: 'parts' },
+    {
+      ...TAKE_IN,
+      hold: {
+        on: [move('submit'), move('parts_used')],
+        releaseOn: [...ENDS, move('reject')],
+      },
+      beforeApproval: { hold: [move('submit')] },
+    },
+  );
+  const a = applied([...chain, member]);
+  // Start and Finish need an approval and are not declared: they hold again
+  // only for a record whose own hold a decline released (run time).
+  assert.deepEqual(holdOf(a).approvedMoves, [move('finish'), move('start')]);
+  // Open (after Reopen, which keeps the hold) and Requested wait for an
+  // approval; Checked is past it: a declined Finish keeps the hold.
+  assert.deepEqual(holdOf(a).waitingStates, [
+    state('open'),
+    state('requested'),
+  ]);
+  clean(a);
   const copy = structuredClone(a);
-  (takeOf(copy).lineStock.host.hold as Row).waitingStates = [
+  holdOf(copy).waitingStates = [
+    state('open'),
     state('requested'),
     state('checked'),
   ];
@@ -796,6 +916,157 @@ test('ruling 3: a declined approval releases only at a step before the approval;
     lineStockDeclarationProblem(copy, guardableMachineIds(copy as never))
       ?.reason,
     'lineStock.hold',
+  );
+  // Review round 4 item 7: a step from which a take step allowed before the
+  // approval is reached without one is not a waiting step, so a decline
+  // there keeps the hold (nothing would hold it again before the take):
+  // Requested reaches Done by Shortcut, Open by Submit then Shortcut.
+  const shortcut = applied([
+    ...chain,
+    extend([], [{ label: 'Shortcut', from: 'Requested', to: 'Done' }]),
+    lineStockMember(
+      { noun: 'parts' },
+      {
+        ...TAKE_IN,
+        hold: {
+          on: [move('submit'), move('parts_used')],
+          releaseOn: [...ENDS, move('reject')],
+        },
+        beforeApproval: { hold: [move('submit')], take: [DONE] },
+      },
+    ),
+  ]);
+  assert.equal(holdOf(shortcut).waitingStates, undefined);
+  clean(shortcut);
+});
+
+test('review round 4 item 1 shape: a fresh record never holds at the approved move the owner did not declare; the card names only Schedule', () => {
+  const shape = extend(
+    [{ label: 'Requested' }, { label: 'Approved' }, { label: 'Scheduled' }],
+    [
+      { label: 'Submit', from: 'Open', to: 'Requested' },
+      { label: 'Approve', from: 'Requested', to: 'Approved' },
+      { label: 'Schedule', from: 'Approved', to: 'Scheduled' },
+      { label: 'Finish', from: 'Scheduled', to: 'Done' },
+      { label: 'Send back', from: 'Scheduled', to: 'Requested' },
+    ],
+  );
+  const approve = {
+    kind: 'requireApproval',
+    entity: ent('repair_order'),
+    action: 'Approve',
+  };
+  const hold = { on: [move('schedule')], releaseOn: ENDS };
+  const take = { take: { when: 'button', inStates: [state('scheduled')] } };
+  const chain = [hostChange(), shape, approve];
+  const a = applied([
+    ...chain,
+    lineStockMember({ noun: 'parts' }, { ...take, hold }),
+  ]);
+  // Approve is an approved move: at run time it holds again only after a
+  // decline released this record's own hold (PostgreSQL suite); the binding
+  // places at Schedule only.
+  assert.deepEqual(holdOf(a), {
+    placeMoves: [move('schedule')],
+    releaseMoves: ENDS,
+    holdingStates: [state('scheduled')],
+    waitingStates: [state('requested')],
+    approvedMoves: [move('approve')],
+  });
+  assert.deepEqual(takeOf(a).lineStock.host.beforeApproval, {
+    takeStates: [],
+    holdMoves: [],
+  });
+  clean(a);
+  const [target] = lineStockTargets(applied(chain));
+  const card = lineStockHoldSentence(target!, hold, [state('scheduled')]);
+  assert.match(card, /^Stock for the open lines is held at Schedule, and/u);
+  assert.match(card, /No other move holds or releases it;/u);
+  assert.match(
+    card,
+    /the next approved move holds again only for that record, and only if nothing else has held or released since\./u,
+  );
+  assert.doesNotMatch(card, /held at [^.]*Approve/u);
+});
+
+test('review round 4 item 5 shape: a declared Reopen out of a step only reachable after the approval passes the gate (it runs after an approval)', () => {
+  const shape = extend(
+    [
+      { label: 'Requested' },
+      { label: 'Approved' },
+      { label: 'Aborted', role: 'blocked' },
+    ],
+    [
+      { label: 'Submit', from: 'Open', to: 'Requested' },
+      { label: 'Approve', from: 'Requested', to: 'Approved' },
+      { label: 'Finish', from: 'Approved', to: 'Done' },
+      { label: 'Abort', from: 'Approved', to: 'Aborted' },
+      { label: 'Retry', from: 'Aborted', to: 'Requested' },
+    ],
+  );
+  const approve = {
+    kind: 'requireApproval',
+    entity: ent('repair_order'),
+    action: 'Approve',
+  };
+  const a = applied([
+    hostChange(),
+    shape,
+    approve,
+    lineStockMember(
+      { noun: 'parts' },
+      {
+        take: { when: 'button', inStates: [state('approved')] },
+        hold: {
+          on: [move('approve'), move('retry')],
+          releaseOn: [...ENDS, move('abort')],
+        },
+      },
+    ),
+  ]);
+  assert.deepEqual(takeOf(a).lineStock.host.beforeApproval, {
+    takeStates: [],
+    holdMoves: [],
+  });
+  // The record re-held by Retry waits at Requested; a decline there releases.
+  assert.deepEqual(holdOf(a).waitingStates, [state('requested')]);
+  clean(a);
+});
+
+test('review round 4 item 3: allowing Take before the approval with no hold is accepted through the drafter', () => {
+  const chain = [hostChange(), CLOSE, APPROVE];
+  const [target] = lineStockTargets(applied(chain));
+  assert.ok(target);
+  const choice = {
+    kind: 'declareLineStock',
+    lineTable: rel('repair_order_lines_parent'),
+    noun: 'parts',
+    item: rel('repair_order_lines_item'),
+    quantity: fld('repair_order_lines_qty'),
+    location: { on: 'header', link: rel('repair_order_take_from') },
+    takeIn: [PARTS_USED, DONE],
+    beforeApproval: { take: [DONE] },
+  };
+  const drafted = draftLineStock([target], choice);
+  assert.deepEqual(
+    drafted,
+    lineStockMember(
+      { noun: 'parts' },
+      { ...TAKE_IN, beforeApproval: { take: [DONE] } },
+    ),
+  );
+  assert.deepEqual(
+    takeOf(applied([...chain, drafted])).lineStock.host.beforeApproval,
+    { takeStates: [DONE], holdMoves: [] },
+  );
+  // A hold exemption with no hold is still refused.
+  assert.throws(
+    () =>
+      draftLineStock([target], {
+        ...choice,
+        beforeApproval: { take: [DONE], hold: [move('parts_used')] },
+      }),
+    /Allow a hold before the approval only on moves that hold stock\./u,
   );
 });
 

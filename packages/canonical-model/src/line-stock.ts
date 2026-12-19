@@ -308,7 +308,8 @@ export function lineStockUnheldTakePath(
 
 /**
  * Rule C: the steps at which a declined approval releases the record's live
- * hold. A step the record can hold at (over the declared moves), reachable
+ * hold. A step a move needing an approval leaves, that the record can hold
+ * at (over the declared moves), reachable
  * without an approval (`lineStockApprovalGate`), not a take step, and from
  * which no take step can be reached without a move that needs an approval:
  * so after a decline the record passes an approved move (which holds again,
@@ -357,8 +358,17 @@ export function lineStockWaitingStates(
       .filter(({ step }) => step.held)
       .map(({ step }) => step.state),
   );
+  // A record waits for an approval only where a move needing one leaves.
+  const waits = new Set(
+    lifecycleMoves(machine, operations)
+      .filter((m) => m.approval)
+      .map((m) => m.from),
+  );
   return [...canHold]
-    .filter((st) => !gate.after.includes(st) && !takesWithoutApproval(st))
+    .filter(
+      (st) =>
+        waits.has(st) && !gate.after.includes(st) && !takesWithoutApproval(st),
+    )
     .sort();
 }
 
