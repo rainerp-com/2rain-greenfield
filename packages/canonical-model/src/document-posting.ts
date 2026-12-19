@@ -370,6 +370,23 @@ export function documentPostingDeclarationProblem(
       )
         return refuse('costObject');
     }
+    // COST-OBJECT-SOURCES-1: a valued issue names its own record link (the
+    // costObject role, already a company-owned stored reference) as the
+    // cost-of-sales line's record. Only a moving-average issue has a cost
+    // to record, and only a declared cost-object type may be named.
+    if ('costObjectLink' in b && b.costObjectLink !== undefined) {
+      const link = pkg.relations.find((r) => r.relationId === b.costObjectLink);
+      if (
+        b.costing !== 'movingAverage' ||
+        b.roles.costObject !== b.costObjectLink ||
+        !link ||
+        link.lifecycle !== 'active' ||
+        !pkg.costObjects?.some(
+          (type) => type.entityId === link.targetEntity.targetId,
+        )
+      )
+        return refuse('costObjectLink');
+    }
     // ME-3a: one to four kinds, strictly sorted, each a declared kind (the
     // cost object keeps X21's company-owned rule), each a stored to-one link
     // from the header or the line. The schema caps a release at four kinds.
@@ -591,6 +608,20 @@ export function documentPostingCatalogTerms(
 
 export function hasDocumentPosting(value: unknown): boolean {
   return documentPostingCatalogTerms(value).length > 0;
+}
+
+/**
+ * COST-OBJECT-SOURCES-1: a valued stock issue whose cost-of-sales line stores
+ * its record. A runtime below this rung would post the issue's cost without
+ * the record, so a release declaring one is refused below it.
+ */
+export const STOCK_COST_OBJECT_OPERATION_READER = 136;
+
+/** True when any stock issue names its record as the cost line's record. */
+export function declaresStockCostObject(value: unknown): boolean {
+  return documentPostingCatalogTerms(value).some(
+    ([, block]) => record(block) && block.costObjectLink !== undefined,
+  );
 }
 
 /**

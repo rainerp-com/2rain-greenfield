@@ -107,7 +107,9 @@ import {
   INVENTORY_DOCUMENT_V2_ENGINE,
 } from './inventory-document-posting.js';
 import {
+  declaresStockCostObject,
   documentPostingCatalogTerms,
+  STOCK_COST_OBJECT_OPERATION_READER,
   type DocumentPostingEngine,
 } from './document-posting.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
@@ -261,6 +263,10 @@ export function postingOperationReaderFloors(
   // without the record they name.
   if (declaresLineCostObject(revision))
     declared.push(LINE_COST_OBJECT_OPERATION_READER);
+  // COST-OBJECT-SOURCES-1: a runtime below this rung would post a stock
+  // issue's cost without the record it names.
+  if (declaresStockCostObject(revision))
+    declared.push(STOCK_COST_OBJECT_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))
