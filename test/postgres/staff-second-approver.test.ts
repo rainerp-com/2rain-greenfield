@@ -446,7 +446,7 @@ test('the owner names a second approver, who approves a platform upgrade the own
           authors: string[];
           upgrade: string | null;
         }>(
-          `SELECT ARRAY(SELECT patch->>'author' FROM jsonb_array_elements(x->'patches') patch) AS authors,
+          `SELECT ARRAY(SELECT patch->>'author' FROM jsonb_array_elements(coalesce(NULLIF(x->'patches','null'),'[]')) patch) AS authors,
                   x->>'upgrade' AS upgrade
              FROM north_star_internal.staff_release_terms($1,$2,$3,'customize') x`,
           [tenantId, environmentId, upgradePrep],
