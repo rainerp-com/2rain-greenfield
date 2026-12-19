@@ -47,3 +47,4 @@
   - Controls re-runs 50420175740 (8) and 50420240506 (11) on 1a097693: ALL GREEN. With run 1's 110 green, every one of the 123 selected controls is red-under-mutation and restored green (incl. allocation-overbook-explicit-only, stock-setup-explicit-only, x42-s2-field-approval, x42-s2-unverified-release, revrec-ai-pin, bank-ai-pin, delegated-ledger-grant-identity, builder-stock-bill-side, supplier-confirm-other-author, intercompany-2-wider-grant).
 - Preflight #6 on 2a0b1d54 GREEN (50424036431); files run 50424039258 GREEN (composed-application-verification, learn-guide, page-budget).
 - FULL CI #3 dispatched expected_head=2a0b1d54: https://github.com/rainerp-com/2rain-greenfield/actions/runs/50425538548
+  - CI #3: "Inventory browser runner" failed at 01:31 on INFRASTRUCTURE: apt `packages.microsoft.com ... InRelease 403 Forbidden` while installing Playwright browser deps (no test ran). Waiting for the rest of run #3.
