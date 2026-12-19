@@ -39,7 +39,7 @@
     {
       "name": "bank-complete-difference",
       "claim": "Wrong amount: a reconciliation completes only at a zero difference (opening + cleared + outstanding items - the books' bank balance at the statement end); without the check one whose every line is matched but whose books hold a bank payment that is neither on the statement nor an outstanding item completes.",
-      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "file": "db/migrations/0200_bank_completion_review.sql",
       "original": "  IF (figures->>'difference')::bigint <> 0 THEN\n",
       "replacement": "  IF false AND (figures->>'difference')::bigint <> 0 THEN\n",
       "test": {
