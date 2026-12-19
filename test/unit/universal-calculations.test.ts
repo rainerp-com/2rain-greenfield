@@ -37,7 +37,7 @@ import {
   formulaForm,
   formulaSelector,
   formulaSubmission,
-} from '../../apps/web/src/customize-formula.js';
+} from '../../apps/web/src/customize-screen.js';
 import type { Authored } from '../helpers/line-totals-fixture.js';
 import {
   applyCalculations,

@@ -60,9 +60,9 @@ import {
 } from '../../packages/customization/src/index.js';
 import {
   formulaFields,
-  formulaSubmission,
   NEW_VALUE,
 } from '../../apps/web/src/customize-formula.js';
+import { formulaSubmission } from '../../apps/web/src/customize-screen.js';
 import type { Authored } from '../helpers/line-totals-fixture.js';
 import {
   CURRENCY_CREATE_ONLY,
