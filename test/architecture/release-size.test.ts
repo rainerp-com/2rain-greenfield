@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -16,10 +17,15 @@ import { join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
 import {
+  compiledReleaseDirectoryFrom,
   readCompiledRelease,
   removeUnlistedReleaseFiles,
   writeCompiledRelease,
 } from '../../apps/web/scripts/compiled-release-files.js';
+import {
+  checkReleaseLineage,
+  lineagePrefixProblem,
+} from '../../apps/web/scripts/release-lineage-base.js';
 import {
   CURRENT_POLICY_BINDINGS_FILE,
   CURRENT_POLICY_BINDINGS_VERSION,
@@ -65,6 +71,24 @@ function directoryFor(t: TestContext): string {
   const parent = mkdtempSync(join(tmpdir(), 'compiled-release-'));
   t.after(() => rmSync(parent, { force: true, recursive: true }));
   return join(parent, 'app.compiled');
+}
+
+function gitIn(root: string) {
+  const git = (...args: string[]) =>
+    spawnSync(
+      'git',
+      [
+        ...['-c', 'user.name=test', '-c', 'user.email=test@example.invalid'],
+        ...['-c', 'commit.gpgsign=false', ...args],
+      ],
+      { cwd: root, encoding: 'utf8' },
+    );
+  const mustGit = (...args: string[]) => {
+    const run = git(...args);
+    assert.equal(run.status, 0, `${args.join(' ')}: ${run.stderr}`);
+    return run.stdout.trim();
+  };
+  return { git, mustGit };
 }
 
 /** The file of the release whose root repeats `digit` (or is it, once). */
@@ -217,6 +241,9 @@ test('RELEASE-SIZE-1: a change adds one file and leaves the recorded ones untouc
   );
 });
 
+/** No main to ask. */
+const none = () => [];
+
 test('RELEASE-SIZE-1: the build removes leftover release files only, and only beside an intact lineage', (t) => {
   const directory = directoryFor(t);
   writeCompiledRelease(directory, small(2));
@@ -227,7 +254,7 @@ test('RELEASE-SIZE-1: the build removes leftover release files only, and only be
   const refuses = (problem: RegExp) => {
     const before = readdirSync(directory).sort();
     for (const attempt of [
-      () => void removeUnlistedReleaseFiles(directory),
+      () => void removeUnlistedReleaseFiles(directory, none),
       () => void readCompiledRelease(directory),
     ]) {
       assert.throws(attempt, problem);
@@ -240,14 +267,15 @@ test('RELEASE-SIZE-1: the build removes leftover release files only, and only be
     `<<<<<<< HEAD\n${valid}=======\n${valid}>>>>>>> main\n`,
     valid.slice(0, valid.length / 2),
     '{}\n',
+    valid.replace(/\{\s+"releaseRoot": "1{64}"[^}]+\},/u, '$&$&'),
   ]) {
     writeFileSync(index, broken);
     refuses(
-      /not valid JSON; in a merge, take one side|not the versioned shape/u,
+      /not valid JSON; in a merge take main's side \(git checkout origin\/main -- |not the versioned shape|lists a part twice/u,
     );
     assert.throws(
       () => writeCompiledRelease(directory, small(1)),
-      /not valid JSON|not the versioned shape/u,
+      /not valid JSON|not the versioned shape|lists a part twice/u,
     );
     assert.ok(existsSync(join(directory, leftover)));
   }
@@ -257,9 +285,15 @@ test('RELEASE-SIZE-1: the build removes leftover release files only, and only be
   const part = join(directory, partOf(directory, '1'));
   const bytes = readFileSync(part, 'utf8');
   writeFileSync(part, bytes.replace('"x"', '"y"'));
-  assert.throws(() => removeUnlistedReleaseFiles(directory), /was altered/u);
+  assert.throws(
+    () => removeUnlistedReleaseFiles(directory, none),
+    /was altered/u,
+  );
   rmSync(part);
-  assert.throws(() => removeUnlistedReleaseFiles(directory), /is missing/u);
+  assert.throws(
+    () => removeUnlistedReleaseFiles(directory, none),
+    /is missing/u,
+  );
   writeFileSync(part, bytes);
   assert.ok(existsSync(join(directory, leftover)));
 
@@ -272,7 +306,7 @@ test('RELEASE-SIZE-1: the build removes leftover release files only, and only be
   ]) {
     writeFileSync(join(directory, name), '{}\n');
     assert.throws(
-      () => removeUnlistedReleaseFiles(directory),
+      () => removeUnlistedReleaseFiles(directory, none),
       (error: Error) =>
         error.message.includes(`${name} is not a release file; delete it`),
     );
@@ -288,9 +322,18 @@ test('RELEASE-SIZE-1: the build removes leftover release files only, and only be
     rmSync(join(directory, name));
   }
 
-  assert.deepEqual(removeUnlistedReleaseFiles(directory), [leftover]);
+  // A leftover main records is a release the merge lost, not a leftover.
+  assert.throws(
+    () => removeUnlistedReleaseFiles(directory, (_directory, files) => files),
+    (error: Error) =>
+      error.message.includes(`origin/main records ${leftover}`) &&
+      error.message.includes(`git checkout origin/main -- ${directory}`),
+  );
+  assert.ok(existsSync(join(directory, leftover)));
+
+  assert.deepEqual(removeUnlistedReleaseFiles(directory, none), [leftover]);
   assert.deepEqual(readCompiledRelease(directory), small(2));
-  assert.deepEqual(removeUnlistedReleaseFiles(directory), []);
+  assert.deepEqual(removeUnlistedReleaseFiles(directory, none), []);
 });
 
 test('RELEASE-SIZE-1: after a merge that leaves a release file behind, --check refuses and removes nothing, and the build recovers', (t) => {
@@ -299,25 +342,8 @@ test('RELEASE-SIZE-1: after a merge that leaves a release file behind, --check r
   const release = join(root, 'apps/web/release');
   const directory = join(release, 'app.compiled');
   const authoredPath = join(release, 'app.authored.json');
-  const git = (...args: string[]) =>
-    spawnSync(
-      'git',
-      [
-        '-c',
-        'user.name=test',
-        '-c',
-        'user.email=test@example.invalid',
-        '-c',
-        'commit.gpgsign=false',
-        ...args,
-      ],
-      { cwd: root, encoding: 'utf8' },
-    );
-  const mustGit = (...args: string[]) => {
-    const run = git(...args);
-    assert.equal(run.status, 0, `${args.join(' ')}: ${run.stderr}`);
-  };
-  const script = (...args: string[]) =>
+  const { git, mustGit } = gitIn(root);
+  const scriptIn = (release: string, ...args: string[]) =>
     spawnSync(
       process.execPath,
       [
@@ -330,11 +356,12 @@ test('RELEASE-SIZE-1: after a merge that leaves a release file behind, --check r
         encoding: 'utf8',
         env: {
           ...process.env,
-          NORTH_STAR_APP_AUTHORED_PATH: authoredPath,
-          NORTH_STAR_APP_COMPILED_PATH: directory,
+          NORTH_STAR_APP_AUTHORED_PATH: join(release, 'app.authored.json'),
+          NORTH_STAR_APP_COMPILED_PATH: join(release, 'app.compiled'),
         },
       },
     );
+  const script = (...args: string[]) => scriptIn(release, ...args);
   const build = () => {
     const run = script();
     assert.equal(run.status, 0, run.stderr);
@@ -402,6 +429,7 @@ test('RELEASE-SIZE-1: after a merge that leaves a release file behind, --check r
   build();
   const mainRoots = roots();
   commit('main');
+  mustGit('update-ref', 'refs/remotes/origin/main', 'main');
   mustGit('checkout', '-q', 'lane');
   assert.notEqual(git('merge', 'main').status, 0);
   assert.equal(
@@ -419,13 +447,47 @@ test('RELEASE-SIZE-1: after a merge that leaves a release file behind, --check r
     assert.notEqual(run.status, 0);
     assert.match(
       run.stderr,
-      /index\.json is not valid JSON; in a merge, take one side/u,
+      /index\.json is not valid JSON; in a merge take main's side \(git checkout origin\/main -- /u,
     );
     assert.deepEqual(files(), merged);
   }
 
-  // Preflight's remedy, with this repository's main.
-  mustGit('checkout', 'main', '--', 'apps/web/release/app.compiled');
+  // The wrong side, in a copy: the lane's own index, and main's release is the
+  // leftover. The build refuses to remove it and names the side to take.
+  const wrong = `${root}-wrong`;
+  t.after(() => rmSync(wrong, { force: true, recursive: true }));
+  cpSync(root, wrong, { recursive: true });
+  const wrongRelease = join(wrong, 'apps/web/release');
+  const wrongFiles = () => readdirSync(join(wrongRelease, 'app.compiled'));
+  const wrongGit = gitIn(wrong).mustGit;
+  wrongGit('checkout', '--ours', '--', 'apps/web/release/app.compiled');
+  const mainsFile = partOf(directory, mainRoots.at(-1)!, 1);
+  const refused = scriptIn(wrongRelease);
+  assert.ok(
+    refused.status !== 0 &&
+      refused.stderr.includes(`origin/main records ${mainsFile}`) &&
+      refused.stderr.includes('git checkout origin/main -- '),
+    `the build must refuse to remove a release main records: ${refused.stdout}${refused.stderr}`,
+  );
+  assert.deepEqual(wrongFiles().sort(), merged);
+  // With no origin/main to ask, the build cannot know, and what it leaves looks
+  // sound on its own. The lineage check is what sees main's release is gone.
+  wrongGit('update-ref', '-d', 'refs/remotes/origin/main');
+  assert.equal(scriptIn(wrongRelease).status, 0);
+  assert.ok(!wrongFiles().includes(mainsFile));
+  assert.equal(scriptIn(wrongRelease, '--check').status, 0);
+  wrongGit('add', 'apps/web/release');
+  wrongGit('commit', '-q', '-m', 'merged the wrong side');
+  assert.match(
+    checkReleaseLineage(wrong).problems.join('\n'),
+    /shares with origin\/main cannot be found/u,
+  );
+  wrongGit('update-ref', 'refs/remotes/origin/main', 'main');
+  const [lost] = checkReleaseLineage(wrong).problems;
+  assert.ok(lost?.includes(`recorded release ${mainRoots.at(-1)!}`), lost);
+
+  // Preflight's remedy.
+  mustGit('checkout', 'origin/main', '--', 'apps/web/release/app.compiled');
   const leftover = partOf(directory, laneHead, 1);
   const check = script('--check');
   assert.notEqual(check.status, 0);
@@ -442,6 +504,8 @@ test('RELEASE-SIZE-1: after a merge that leaves a release file behind, --check r
   assert.ok(!mainRoots.includes(roots().at(-1)!));
   assert.equal(script('--check').status, 0);
   assert.equal(build(), '');
+  commit('merged main');
+  assert.deepEqual(checkReleaseLineage(root).problems, []);
 });
 
 test('RELEASE-SIZE-1: a leftover single-file path in the build setting is refused by name', (t) => {
@@ -462,6 +526,138 @@ test('RELEASE-SIZE-1: a leftover single-file path in the build setting is refuse
     run.stderr,
   );
   assert.ok(!existsSync(old));
+});
+
+test('RELEASE-SIZE-1: a setting that is not a plain path is refused without showing it', (t) => {
+  const variable = 'STAFF_COMPILED_APPLICATION_FILE';
+  const before = process.env[variable];
+  t.after(() => {
+    if (before === undefined) delete process.env[variable];
+    else process.env[variable] = before;
+  });
+  for (const value of [
+    'postgresql://publisher:hunter2@db/postgres',
+    'host=db user=publisher password=hunter2',
+    'publisher:hunter2@db/app.compiled.json',
+    '',
+  ]) {
+    process.env[variable] = value;
+    assert.throws(
+      () => compiledReleaseDirectoryFrom(variable),
+      (error: Error) =>
+        error.message.startsWith(`${variable} does not name a directory`) &&
+        !error.message.includes('hunter2'),
+    );
+  }
+  // A real directory is taken whatever its name.
+  const directory = `${directoryFor(t)}.json`;
+  mkdirSync(directory);
+  process.env[variable] = directory;
+  assert.equal(compiledReleaseDirectoryFrom(variable), directory);
+});
+
+test('RELEASE-SIZE-1: the recorded lineage must begin with the base lineage, in order', () => {
+  const base = ['boot', 'one', 'two'];
+  const refuses = (tree: readonly string[], problem: RegExp) => {
+    assert.match(
+      lineagePrefixProblem(base, tree) ?? 'accepted',
+      problem,
+      'a lineage that lost or moved a recorded release was accepted',
+    );
+  };
+  assert.equal(lineagePrefixProblem(base, base), undefined);
+  assert.equal(lineagePrefixProblem(base, [...base, 'three']), undefined);
+  refuses(['boot', 'one'], /release two \(number 2\) is missing/u);
+  refuses(['boot', 'one', 'mine', 'new'], /release two .* is missing/u);
+  refuses(['boot', 'two', 'one'], /release one .* is moved or changed/u);
+  refuses(['boot', 'one', 'mine', 'two'], /release two .* is moved/u);
+  refuses(['other', 'one', 'two'], /release boot \(the bootstrap\)/u);
+});
+
+test('RELEASE-SIZE-1: the lineage check compares with the commit the branch came from, and refuses without one', (t) => {
+  const root = join(directoryFor(t), '..');
+  const directory = join(root, RELEASE);
+  const single = `${directory}.json`;
+  const { mustGit } = gitIn(root);
+  const commit = (...message: string[]) => {
+    mustGit('add', '-A', 'apps');
+    mustGit('commit', '-q', ...message.flatMap((text) => ['-m', text]));
+    return mustGit('rev-parse', 'HEAD');
+  };
+  const problems = (...bases: string[]) =>
+    checkReleaseLineage(root, bases).problems.join('\n');
+  mustGit('init', '-q', '-b', 'main');
+
+  // Main still holds the single file; the branch holds the directory.
+  mkdirSync(join(single, '..'), { recursive: true });
+  writeFileSync(single, JSON.stringify(small(2)));
+  const old = commit('main, single file');
+  mustGit('checkout', '-q', '-b', 'lane');
+  rmSync(single);
+  writeCompiledRelease(directory, small(3));
+  commit('the directory');
+  assert.match(problems(), /shares with origin\/main cannot be found/u);
+  mustGit('update-ref', 'refs/remotes/origin/main', old);
+  assert.equal(problems(), '');
+  const reordered = small(3);
+  reordered.applications.reverse();
+  writeCompiledRelease(directory, reordered);
+  assert.match(problems(), /release 1{64} .* is moved or changed/u);
+  writeCompiledRelease(directory, small(1));
+  assert.match(problems(), /release 2{64} \(number 2\) is missing/u);
+
+  // A branch merely behind main is compared with where it left main.
+  writeCompiledRelease(directory, small(3));
+  mustGit('checkout', '-q', 'main');
+  mustGit('merge', '-q', '--ff-only', 'lane');
+  writeCompiledRelease(directory, small(5));
+  const ahead = commit('main moved on');
+  mustGit('update-ref', 'refs/remotes/origin/main', ahead);
+  mustGit('checkout', '-q', 'lane');
+  assert.equal(problems(), '');
+
+  // A queue entry is also compared with the entry before it, which main lacks.
+  mustGit('checkout', '-q', '-b', 'queue', 'main');
+  writeCompiledRelease(directory, small(6));
+  const first = commit('first entry');
+  writeCompiledRelease(directory, small(5));
+  commit('second entry, wrong side');
+  assert.equal(problems(), '');
+  assert.match(problems(first), /release 6{64} .* is missing/u);
+  assert.match(problems('0123456789'.repeat(4)), /cannot be found/u);
+
+  // A re-baseline passes only when its own commit declares and performs it.
+  const rebaselined = {
+    application: small(9).applications[8],
+    bootstrap: small(1).bootstrap,
+    schemaVersion: 'northstar.web:compiled-application-release/v1',
+  };
+  mustGit('checkout', '-q', '-b', 'undeclared', 'main');
+  writeCompiledRelease(directory, rebaselined);
+  commit('drop history');
+  assert.match(problems(), /has a line "Re-baseline: <reason>"/u);
+  mustGit('commit', '-q', '--allow-empty', '-m', 'Re-baseline: words only');
+  assert.match(problems(), /release 1{64} .* is missing/u);
+  mustGit('checkout', '-q', '-b', 'declared', 'main');
+  writeCompiledRelease(directory, rebaselined);
+  const declaring = commit('New storage', 'Re-baseline: storage was refused');
+  assert.equal(problems(), '');
+  assert.ok(
+    checkReleaseLineage(root).notes.some((note) =>
+      note.includes(
+        `re-baselined by ${declaring.slice(0, 12)} (storage was refused)`,
+      ),
+    ),
+  );
+  writeCompiledRelease(directory, small(5));
+  writeCompiledRelease(directory, small(2));
+  assert.match(problems(), /release 3{64} .* is missing/u);
+  // ADR-0066's permission ends with the first tenant.
+  writeCompiledRelease(directory, rebaselined);
+  assert.equal(problems(), '');
+  mkdirSync(join(root, 'docs/execution/rulings'), { recursive: true });
+  writeFileSync(join(root, 'docs/execution/rulings/first-tenant.md'), '');
+  assert.match(problems(), /release 1{64} .* is missing/u);
 });
 
 test('RELEASE-SIZE-1: no file in the repository approaches the size GitHub refuses', () => {

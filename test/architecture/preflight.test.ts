@@ -152,6 +152,7 @@ test('preflight runs every check the lanes keep failing on, each with a remedy',
       'file-sizes',
       'records',
       'app-release',
+      'release-lineage',
       'expected-red',
       'hygiene',
       'reachability',
@@ -172,6 +173,10 @@ test('preflight runs every check the lanes keep failing on, each with a remedy',
   );
   assert.match(commands.get('records') ?? '', /scripts\/check-records\.sh$/u);
   assert.match(commands.get('app-release') ?? '', /check:app-release$/u);
+  assert.match(
+    commands.get('release-lineage') ?? '',
+    /check:release-lineage$/u,
+  );
   assert.match(
     commands.get('expected-red') ?? '',
     /scripts\/check-expected-red\.sh$/u,

@@ -26,6 +26,7 @@ import {
   writeCompiledRelease,
 } from './compiled-release-files.js';
 import { emptyApplicationDefinition } from './empty-application-definition.js';
+import { releaseFilesOnMain } from './release-lineage-base.js';
 import {
   narrowAcknowledgementToDeclared,
   readRetainableAcknowledgementFor,
@@ -114,7 +115,10 @@ function recordedAcknowledgement(
 }
 // A re-baseline ignores the recorded lineage; its write drops every old file.
 if (!checkOnly && !preTenantRebaseline && existsSync(outputPath)) {
-  for (const file of removeUnlistedReleaseFiles(outputPath)) {
+  for (const file of removeUnlistedReleaseFiles(
+    outputPath,
+    releaseFilesOnMain,
+  )) {
     console.log(`REMOVED_UNLISTED_RELEASE_FILE ${file}`);
   }
 }

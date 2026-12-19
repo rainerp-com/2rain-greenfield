@@ -279,6 +279,13 @@ export function steps(changed) {
         'regenerate the release, never hand-merge it. In a merge first run: git checkout origin/main -- apps/web/release/app.compiled (it keeps the file your branch added; the build removes that one and prints its name). Then: corepack pnpm --filter @north-star/web build:app-release (add -- --pre-tenant-rebaseline when the lineage changes), then regenerate test/postgres/fresh-tenant-full-replay-schema.snapshot.json',
     },
     {
+      id: 'release-lineage',
+      title: 'every release main recorded is still there, in order',
+      command: ['corepack', 'pnpm', 'check:release-lineage'],
+      remedy:
+        'take the directory of main, then rebuild: git checkout origin/main -- apps/web/release/app.compiled && corepack pnpm --filter @north-star/web build:app-release . If the base cannot be found: git fetch origin main . A deliberate ADR-0066 re-baseline is declared in its own commit (the refusal above says how)',
+    },
+    {
       id: 'expected-red',
       title: 'expected-red manifests name live production text',
       command: ['bash', 'scripts/check-expected-red.sh'],

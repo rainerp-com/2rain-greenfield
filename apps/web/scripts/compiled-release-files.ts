@@ -34,12 +34,12 @@ export class CompiledReleaseRefusal extends Error {
   override readonly name = 'CompiledReleaseRefusal';
 }
 
-interface PartReference {
+export interface PartReference {
   readonly releaseRoot: string;
   readonly sha256: string;
 }
 
-interface ReleaseIndex {
+export interface ReleaseIndex {
   readonly applications: readonly PartReference[];
   readonly bootstrap: PartReference;
   readonly envelopeVersion: typeof ENVELOPE_V1 | typeof ENVELOPE_V2;
@@ -51,7 +51,7 @@ interface ReleaseIndex {
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function readCompiledRelease(directory: string): any {
-  const index = readIndex(directory);
+  const index = readReleaseIndex(directory);
   const references = [index.bootstrap, ...index.applications];
   const listed = new Set(references.map(partFile));
   const present = new Set(readdirSync(directory));
@@ -68,11 +68,8 @@ export function readCompiledRelease(directory: string): any {
   if (unlisted.length > 0) {
     refuse(
       directory,
-      `the index does not list ${unlisted.join(', ')}; delete it (build:app-release removes leftover release files itself)`,
+      `the index does not list ${unlisted.join(', ')}; in a merge take main's side (${takeMainsSide(directory)}) and run build:app-release, which removes your branch's leftover; otherwise delete it`,
     );
-  }
-  if (listed.size !== references.length) {
-    refuse(directory, 'the index lists a part twice');
   }
   const bootstrap = readPart(directory, index.bootstrap);
   const applications = index.applications.map((reference) =>
@@ -94,12 +91,18 @@ export function readCompiledRelease(directory: string): any {
  * Only the build calls it, before it reads: a merge that takes one side's index
  * leaves the other side's file behind, and so does a build that was stopped.
  * Nothing is removed unless the index is valid, every release it lists is
- * intact, and the leftovers are all files named as release files are.
+ * intact, the leftovers are all files named as release files are, and main
+ * (asked through `recordedOnMain`) records none of them: a leftover of main's
+ * means the merge took the wrong side, and removing it would drop its release.
  */
 export function removeUnlistedReleaseFiles(
   directory: string,
+  recordedOnMain: (
+    directory: string,
+    files: readonly string[],
+  ) => readonly string[],
 ): readonly string[] {
-  const index = readIndex(directory);
+  const index = readReleaseIndex(directory);
   const listed = new Set(
     [index.bootstrap, ...index.applications].map((reference) => {
       if (!existsSync(join(directory, partFile(reference)))) {
@@ -116,6 +119,13 @@ export function removeUnlistedReleaseFiles(
   const unlisted = readdirSync(directory).filter(
     (file) => file !== COMPILED_RELEASE_INDEX_FILE && !listed.has(file),
   );
+  const mains = recordedOnMain(directory, unlisted);
+  if (mains.length > 0) {
+    refuse(
+      directory,
+      `origin/main records ${mains.join(', ')} and the index does not list it, so the merge took the wrong side; take main's side (${takeMainsSide(directory)}) and run build:app-release`,
+    );
+  }
   for (const file of unlisted) rmSync(join(directory, file));
   return unlisted;
 }
@@ -129,10 +139,17 @@ export function compiledReleaseDirectoryFrom(
 ): string | undefined {
   const value = process.env[variable];
   if (value === undefined) return undefined;
-  if (
-    value.endsWith('.json') ||
-    statSync(value, { throwIfNoEntry: false })?.isFile()
-  ) {
+  const found = /^[^:@=]+$/u.test(value)
+    ? statSync(value, { throwIfNoEntry: false })
+    : undefined;
+  if (found?.isDirectory()) return value;
+  // A database URL or a connection string pasted here by mistake is not shown.
+  if (!/^[\p{L}\p{N}_.\-+,~/ ]+$/u.test(value)) {
+    throw new CompiledReleaseRefusal(
+      `${variable} does not name a directory, and its value is not a plain path, so it is not shown. Set it to the release directory, for example apps/web/release/app.compiled`,
+    );
+  }
+  if (found?.isFile() || value.endsWith('.json')) {
     throw new CompiledReleaseRefusal(
       `${variable} is ${value}, the old single release file. Set it to the release directory instead: ${join(dirname(value), basename(value) === 'index.json' ? '' : 'app.compiled')}`,
     );
@@ -154,7 +171,7 @@ export function writeCompiledRelease(
   // Refuse before anything is written or removed: a conflicted index, or a file
   // that is not a release file, is a person's to resolve.
   if (existsSync(join(directory, COMPILED_RELEASE_INDEX_FILE))) {
-    readIndex(directory);
+    readReleaseIndex(directory);
   }
   refuseForeignFiles(directory);
   const record = (release: unknown): PartReference => {
@@ -204,17 +221,32 @@ function readPart(directory: string, reference: PartReference): unknown {
   return release;
 }
 
-function readIndex(directory: string): ReleaseIndex {
-  const path = join(directory, COMPILED_RELEASE_INDEX_FILE);
-  let value: unknown;
+/** The index of `directory`: the versioned shape, each part listed once. */
+export function readReleaseIndex(directory: string): ReleaseIndex {
+  let text: string;
   try {
-    value = JSON.parse(readFileSync(path, 'utf8')) as unknown;
-  } catch (error) {
+    text = readFileSync(join(directory, COMPILED_RELEASE_INDEX_FILE), 'utf8');
+  } catch {
     return refuse(
       directory,
-      error instanceof SyntaxError
-        ? 'index.json is not valid JSON; in a merge, take one side of the directory, else restore it from git'
-        : 'it is not a directory holding a readable index.json',
+      'it is not a directory holding a readable index.json',
+    );
+  }
+  return parseReleaseIndex(directory, text);
+}
+
+/** As `readReleaseIndex`, for an index read from elsewhere, such as a commit. */
+export function parseReleaseIndex(
+  directory: string,
+  text: string,
+): ReleaseIndex {
+  let value: unknown;
+  try {
+    value = JSON.parse(text) as unknown;
+  } catch {
+    return refuse(
+      directory,
+      `index.json is not valid JSON; in a merge take main's side (${takeMainsSide(directory)}) and run build:app-release, otherwise restore it from git`,
     );
   }
   if (
@@ -235,6 +267,10 @@ function readIndex(directory: string): ReleaseIndex {
       directory,
       'the index is not the versioned shape; restore it from git',
     );
+  }
+  const references = [value.bootstrap, ...value.applications];
+  if (new Set(references.map(partFile)).size !== references.length) {
+    return refuse(directory, 'the index lists a part twice');
   }
   return {
     applications: value.applications,
@@ -286,6 +322,11 @@ function partFile(reference: PartReference): string {
 
 function sha256(bytes: string | Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** Main's, never "one side": the other side drops a release main recorded. */
+function takeMainsSide(directory: string): string {
+  return `git checkout origin/main -- ${directory}`;
 }
 
 function refuse(directory: string, problem: string): never {

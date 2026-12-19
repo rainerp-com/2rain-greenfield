@@ -78,7 +78,8 @@ check:app-release` and `check:demo-release` (the shell has no lineage), and
 `corepack pnpm --filter @north-star/api dev:reset` for your dev database. ALWAYS
 regenerate `test/postgres/fresh-tenant-full-replay-schema.snapshot.json` after a
 re-baseline (its generator, or the `regen-snapshot` PR label) and commit it if
-it differs. Commit with the change that needed it, body `Re-baseline: <reason>`.
+it differs. Commit with the change that needed it, body `Re-baseline: <reason>`
+(`check:release-lineage` refuses a dropped release without it).
 History claims run on synthetic lineages; read the head with
 `parseCompiledApplication` or `applications ?? [application]`. After a
 planner-refused re-baseline no transition from the predecessor exists: an
