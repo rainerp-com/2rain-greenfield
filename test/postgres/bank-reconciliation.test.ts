@@ -2170,7 +2170,7 @@ test(
               );
               assert.ok(
                 summary.includes(
-                  '6.75 CAD (statement 2026-05-01 to 2026-05-31)',
+                  '-3.00 CAD (statement 2026-05-01 to 2026-05-31)',
                 ),
                 'the Complete review does not show the total',
               );
