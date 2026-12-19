@@ -4,6 +4,7 @@ import {
   type DerivedTerm,
 } from './line-totals.js';
 import type { LogicBlockDefinition, LogicBlockUse } from './logic-block.js';
+import { pricingFieldIds, type LinePricing } from './line-pricing.js';
 import { quantityOutputs } from './quantity-entry.js';
 import type { QuantityEntry } from './quantity-entry-schema.js';
 
@@ -134,6 +135,8 @@ export interface LogicBlockCatalogOperation {
       readonly fieldId: string;
       readonly expression?: DerivedTerm;
       readonly absentAs?: Readonly<Record<string, string>>;
+      /** BILLING-RULES-REDO-1: a priced line's rules read these inputs. */
+      readonly pricing?: LinePricing;
       /** The totals of the record's own lines the formula reads. */
       readonly totals?: readonly { readonly fieldId: string }[];
     }[];
@@ -295,6 +298,10 @@ export function platformDerivationEdges(
           add(id, field.fieldId);
       for (const id of Object.keys(field.absentAs ?? {}))
         add(id, field.fieldId);
+      // CALCULATIONS-JOINT-1: a priced line is calculated from its pricing
+      // inputs as much as from its gross.
+      for (const id of field.pricing ? pricingFieldIds(field.pricing) : [])
+        add(id, field.fieldId);
     }
     for (const entry of op.inputContract?.quantityEntries ?? []) {
       if (entry.entityId !== entityId) continue;
@@ -303,6 +310,9 @@ export function platformDerivationEdges(
         for (const to of quantityOutputs(entry)) add(from, to);
       }
       for (const to of quantityOutputs(entry)) add(entry.fieldId, to);
+      // CALCULATIONS-JOINT-1: the stock cost is converted from the price per
+      // entered unit.
+      if (entry.price) add(entry.price.enteredFieldId, entry.price.fieldId);
     }
   }
   return edges;

@@ -26,13 +26,18 @@
       "original": "      // and a totals refresh stays one.\n      { keepPatched: true, totalsOnly: input.totalsOnly === true },",
       "replacement": "      // and a totals refresh stays one.\n      { keepPatched: true, totalsOnly: false },",
       "test": {
-        "files": ["test/postgres/calculations-joint.test.ts"]
+        "files": ["test/postgres/calculations-joint-lanes.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/calculations-joint.test.ts",
-          "name": "a line write refreshes the totals of an order with a quantity and keeps its linked discount, until the order is saved",
-          "expected": "A change of this record's lines would make a calculation change a value the lines read"
+          "file": "test/postgres/calculations-joint-lanes.test.ts",
+          "name": "a line write keeps a linked value no line reads; only a save of the record reads it again",
+          "expected": "a line write read the linked record again for a value no line reads"
+        },
+        {
+          "file": "test/postgres/calculations-joint-lanes.test.ts",
+          "name": "a line write whose new total makes a calculation set the entered quantity converts it and keeps the linked value",
+          "expected": "a line write read the linked record again when a calculation set the entered quantity"
         }
       ]
     },
@@ -174,6 +179,153 @@
           "file": "test/unit/calculations-joint.test.ts",
           "name": "a calculation that reads a value computed from a total never sets a value the lines read, nor one a linked read is calculated with",
           "expected": "a calculation that lets a line write re-read a linked value was approvable"
+        }
+      ]
+    },
+    {
+      "name": "joint-refresh-totals-only-unread-link",
+      "claim": "UNIVERSAL-CALCULATIONS-2 r5 A, on its own assertion: the totals refresh itself reads no linked record, also for a linked value no line reads (which no later check refuses).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    new Set(),\n    { totalsOnly: true },\n",
+      "replacement": "    new Set(),\n    { totalsOnly: false },\n",
+      "test": {
+        "files": ["test/postgres/calculations-joint-lanes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calculations-joint-lanes.test.ts",
+          "name": "a line write keeps a linked value no line reads; only a save of the record reads it again",
+          "expected": "a line write read the linked record again for a value no line reads"
+        },
+        {
+          "file": "test/postgres/calculations-joint-lanes.test.ts",
+          "name": "a line write whose new total makes a calculation set the entered quantity converts it and keeps the linked value",
+          "expected": "a line write read the linked record again when a calculation set the entered quantity"
+        }
+      ]
+    },
+    {
+      "name": "joint-quantity-redo-totals-only",
+      "claim": "M6 on the quantity redo: when a calculation run by a totals refresh sets the entered quantity, the derive that follows reads no linked record.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        new Set(),\n        { keepPatched: true, totalsOnly: input.totalsOnly === true },",
+      "replacement": "        new Set(),\n        { keepPatched: true, totalsOnly: false },",
+      "test": {
+        "files": ["test/postgres/calculations-joint-lanes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calculations-joint-lanes.test.ts",
+          "name": "a line write whose new total makes a calculation set the entered quantity converts it and keeps the linked value",
+          "expected": "a line write read the linked record again when a calculation set the entered quantity"
+        },
+        {
+          "file": "test/postgres/calculations-joint-lanes.test.ts",
+          "name": "a line write whose new total makes a calculation set a quantity a linked read is calculated with is refused; nothing is stored",
+          "expected": "a line write stored a formula of the entered quantity from a newer linked value than the record was saved with"
+        }
+      ]
+    },
+    {
+      "name": "joint-derive-refuses-link-on-refresh",
+      "claim": "M4c inside deriveStoredDecimals: on a totals refresh, a formula of a quantity a calculation set and a linked record's value is refused, never calculated from a newer linked value.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (totalsOnly) refuseLinkReadOnRefresh(",
+      "replacement": "    if (false && totalsOnly) refuseLinkReadOnRefresh(",
+      "test": {
+        "files": ["test/postgres/calculations-joint-lanes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calculations-joint-lanes.test.ts",
+          "name": "a line write whose new total makes a calculation set a quantity a linked read is calculated with is refused; nothing is stored",
+          "expected": "a line write stored a formula of the entered quantity from a newer linked value than the record was saved with"
+        }
+      ]
+    },
+    {
+      "name": "joint-block-rederive-pricing-refused",
+      "claim": "BILLING-RULES-REDO-1 with calculations: a percent off a calculation sets that gives no price refuses the write by name; the amount is never stored blank.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "never stored blank.\n    if (outcome.kind === 'pricingInvalid')\n      throw pricingRefusal(outcome.reason, field.fieldId);\n    if (outcome.kind === 'overflow')",
+      "replacement": "never stored blank.\n    if (outcome.kind === 'overflow')",
+      "test": {
+        "files": ["test/postgres/calculations-joint-lanes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calculations-joint-lanes.test.ts",
+          "name": "a priced line whose percent off a calculation sets is priced from it, and refused by name when the percent gives no price",
+          "expected": "a percent off over 100 set by a calculation stored a line with no amount"
+        }
+      ]
+    },
+    {
+      "name": "joint-entered-price-converted-again",
+      "claim": "INVENTORY-FOR-CUSTOM-APPS-1 with calculations: when a calculation sets the price per entered unit, the stock cost the posting reads is converted again from it.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          ...(entry.price ? [entry.price.enteredFieldId] : []),\n        ].some(",
+      "replacement": "          ...[],\n        ].some(",
+      "test": {
+        "files": ["test/postgres/calculations-joint-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calculations-joint-price.test.ts",
+          "name": "a price per case that a calculation sets is the price the stored cost per each is converted from",
+          "expected": "the stock cost was converted from a price the line no longer holds"
+        }
+      ]
+    },
+    {
+      "name": "joint-linked-move-refreshes-totals",
+      "claim": "LINKED-STEP-MOVE with stored totals: a stepped move of a line refreshes its header's stored formulas over a total of its lines, as the by-hand move does.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "as the by-hand move does.\n        const totalChanges = await refreshHeaderTotals(",
+      "replacement": "as the by-hand move does.\n        const totalChanges = await (async (\n          ..._args: Parameters<typeof refreshHeaderTotals>\n        ): ReturnType<typeof refreshHeaderTotals> => [])(",
+      "test": {
+        "files": ["test/postgres/linked-step-move-controls.test.ts"],
+        "namePattern": "^CALCULATIONS-JOINT-1: "
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-move-controls.test.ts",
+          "name": "CALCULATIONS-JOINT-1: a stepped move of a line refreshes the total its header stores, as the by-hand move does",
+          "expected": "a stepped move of a line left the total its header stores stale"
+        }
+      ]
+    },
+    {
+      "name": "joint-cycle-sees-pricing-inputs",
+      "claim": "The calculation cycle check sees that a priced amount is calculated from its pricing inputs.",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "original": "field.pricing ? pricingFieldIds(field.pricing) : []",
+      "replacement": "false && field.pricing ? pricingFieldIds(field.pricing) : []",
+      "test": {
+        "files": ["test/unit/calculations-joint.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/calculations-joint.test.ts",
+          "name": "a calculation never reads the amount of a line it prices: pricing inputs are inputs",
+          "expected": "a calculation that sets a percent off and reads the amount it prices was approvable"
+        }
+      ]
+    },
+    {
+      "name": "joint-cycle-sees-entered-price",
+      "claim": "The calculation cycle check sees that the stock cost is converted from the price per entered unit.",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "original": "      if (entry.price) add(",
+      "replacement": "      if (false && entry.price) add(",
+      "test": {
+        "files": ["test/unit/calculations-joint.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/calculations-joint.test.ts",
+          "name": "a calculation never reads the stock cost converted from the entered price it sets",
+          "expected": "a calculation that sets an entered price and reads the stock cost converted from it was approvable"
         }
       ]
     }

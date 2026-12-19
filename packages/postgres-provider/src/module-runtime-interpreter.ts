@@ -3142,6 +3142,8 @@ export class PostgresModuleRuntimeInterpreter
    * selection sources. The by-hand parts that act only on a patch or a
    * create (numbers, dateTime, addresses, derived and resolved values,
    * selection header, template lines) are not reached: the patch is empty.
+   * The stored totals of a header whose line B is are refreshed last, as
+   * after the by-hand move.
    * Returns B's accepted command (its child invocation, amendment 16).
    */
   async #runLinkedMove(
@@ -3230,8 +3232,11 @@ export class PostgresModuleRuntimeInterpreter
           request.definition,
           parsed,
         );
-        const preparation = await prepareMutationOnClient(
+        const prepareMutation = prepareMutationOnClient.bind(
+          null,
           this.#quantityGrant(request.view, policyVersion),
+        );
+        const preparation = await prepareMutation(
           client,
           request,
           storage,
@@ -3267,9 +3272,27 @@ export class PostgresModuleRuntimeInterpreter
           dated,
           parsed.recordId,
         );
+        // CALCULATIONS-JOINT-1: B may be a line. Its state move refreshes
+        // its header's stored formulas over a total of its lines (a total of
+        // the lines in some stages), as the by-hand move does.
+        const totalChanges = await refreshHeaderTotals(
+          client,
+          storage,
+          request,
+          prepareMutation,
+          entity,
+          parsed,
+          verifier,
+          this.#boundWriteInvariants(storage),
+        );
         return acceptedCommand(
           request,
-          preparation,
+          totalChanges.length
+            ? {
+                ...preparation,
+                changes: [...preparation.changes, ...totalChanges],
+              }
+            : preparation,
           {
             changeDocumentId: randomUUID(),
             correlationId,
@@ -4961,11 +4984,7 @@ async function deriveStoredDecimals(
     // larger than the line) is refused by name on every document, never
     // stored blank and silently left out of a total.
     if (outcome.kind === 'pricingInvalid')
-      throw failure(
-        'MODULE_DERIVED_PRICING_INVALID',
-        `The line cannot be priced: ${outcome.reason}`,
-        field.fieldId,
-      );
+      throw pricingRefusal(outcome.reason, field.fieldId);
     if (outcome.kind === 'overflow') overflow ??= field.fieldId;
     // X7: a civil-day duration between date-times captured in two zones has
     // no one clock to count on; it is refused by name, never guessed.
@@ -5730,6 +5749,10 @@ async function rederiveAfterLogicBlocks(
         field.fieldId,
       );
     }
+    // CALCULATIONS-JOINT-1: a percent off or an amount off a calculation set
+    // that gives no price is refused as a typed one is, never stored blank.
+    if (outcome.kind === 'pricingInvalid')
+      throw pricingRefusal(outcome.reason, field.fieldId);
     if (outcome.kind === 'overflow') overflow ??= field.fieldId;
     if (outcome.kind === 'zoneMismatch') zoneMismatch ??= field.fieldId;
     const value =
@@ -5759,6 +5782,15 @@ async function rederiveAfterLogicBlocks(
     zoneMismatch,
     classifications,
   };
+}
+
+/** BILLING-RULES-REDO-1: a priced line whose inputs give no price. */
+function pricingRefusal(reason: string, fieldId: string) {
+  return failure(
+    'MODULE_DERIVED_PRICING_INVALID',
+    `The line cannot be priced: ${reason}`,
+    fieldId,
+  );
 }
 
 function refuseDerivedOverflow(
@@ -6558,12 +6590,18 @@ async function prepareMutationOnClient(
     const own = entries?.filter((entry) => entry.entityId === entity.entityId);
     if (
       own?.some((entry) =>
-        [entry.enteredFieldId, entry.enteredCodeId, entry.fieldId].some((id) =>
-          logic.setFieldIds.includes(id),
-        ),
+        [
+          entry.enteredFieldId,
+          entry.enteredCodeId,
+          entry.fieldId,
+          // CALCULATIONS-JOINT-1: the price per entered unit, from which the
+          // stock cost (and nothing else) is converted.
+          ...(entry.price ? [entry.price.enteredFieldId] : []),
+        ].some((id) => logic.setFieldIds.includes(id)),
       )
     ) {
-      // A block set an entered quantity, its unit or the base quantity: the
+      // A block set an entered quantity, its unit, its price or the base
+      // quantity: the
       // quantity entry is prepared again from what was submitted plus the
       // block's values (its own completeness rules apply), then every
       // formula is derived from that, as on any write.
