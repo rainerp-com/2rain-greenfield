@@ -29,7 +29,13 @@ INSERT INTO platform.capability_engine_grants(capability_id,binding,permission_i
   ('northstar.ledger:capability.ledger_books_close','','northstar.ledger:permission.journal_read','northstar.ledger:capability.journal'),
   ('northstar.ledger:capability.ledger_books_reopen','','northstar.ledger:permission.books_reopen','northstar.ledger:capability.books'),
   ('northstar.ledger:capability.general_ledger','','northstar.ledger:permission.journal_post','northstar.ledger:capability.journal'),
-  ('northstar.ledger:capability.ledger_report_read','northstar.ledger:read_model.journal_inquiry_v1','northstar.ledger:permission.journal_read','northstar.ledger:capability.journal');
+  ('northstar.ledger:capability.ledger_report_read','northstar.ledger:read_model.journal_inquiry_v1','northstar.ledger:permission.journal_read','northstar.ledger:capability.journal'),
+  -- INTERCOMPANY-2 (0185/0189), already on the batch base (batch 245).
+  ('northstar.ledger:capability.ledger_intercompany_designate','','northstar.ledger:permission.books_configure','northstar.ledger:capability.books'),
+  ('northstar.ledger:capability.ledger_intercompany_designate','','northstar.ledger:permission.journal_read','northstar.ledger:capability.journal'),
+  ('northstar.ledger:capability.ledger_intercompany_post','','northstar.ledger:permission.intercompany_post','northstar.ledger:capability.journal'),
+  ('northstar.ledger:capability.ledger_intercompany_post','','northstar.ledger:permission.journal_read','northstar.ledger:capability.journal'),
+  ('northstar.ledger:capability.ledger_intercompany_reverse','','northstar.ledger:permission.intercompany_post','northstar.ledger:capability.journal');
 
 -- The design whose generation finished verification (unchanged from 0118).
 CREATE FUNCTION north_star_internal.staff_verified_app(t uuid,e uuid)

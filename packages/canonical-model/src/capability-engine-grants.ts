@@ -48,6 +48,24 @@ export const CAPABILITY_ENGINE_GRANTS: readonly CapabilityEngineGrant[] =
     row('general_ledger', 'journal_post', 'journal'),
     // STOCK-ACCOUNT-SETUP-1 (migration 0193): explicit-only.
     row('ledger_stock_setup', 'stock_setup', 'books', '', true),
+    // INTERCOMPANY-2 (0192's catalog, batch 245).
+    row('ledger_intercompany_designate', 'books_configure', 'books'),
+    row('ledger_intercompany_designate', 'journal_read', 'journal'),
+    row('ledger_intercompany_post', 'intercompany_post', 'journal'),
+    row('ledger_intercompany_post', 'journal_read', 'journal'),
+    row('ledger_intercompany_reverse', 'intercompany_post', 'journal'),
+    // DEFERRED-REVENUE-1 (migration 0198).
+    row('ledger_recognition_run', 'recognition_run', 'books'),
+    row('ledger_recognition_reverse', 'recognition_run', 'books'),
+    // BANK-RECONCILIATION-1 (migration 0199).
+    row('bank_deposit', 'bank_deposit', 'bank'),
+    row('bank_deposit_void', 'bank_deposit', 'bank'),
+    row('bank_statement', 'bank_reconcile', 'bank'),
+    row('bank_match', 'bank_reconcile', 'bank'),
+    row('bank_line_post', 'bank_reconcile', 'bank'),
+    row('bank_complete', 'bank_reconcile', 'bank'),
+    row('bank_reopen', 'bank_unreconcile', 'bank'),
+    row('bank_discard', 'bank_reconcile', 'bank'),
     row(
       'ledger_report_read',
       'journal_read',

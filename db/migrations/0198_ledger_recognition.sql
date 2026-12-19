@@ -1076,3 +1076,10 @@ REVOKE ALL ON FUNCTION north_star_internal.ledger_recognition_account(uuid,text,
 REVOKE ALL ON FUNCTION north_star_internal.ledger_recognition_periods(bigint,date,date,date) FROM PUBLIC, north_star_runtime, north_star_module_runtime;
 REVOKE ALL ON FUNCTION north_star_internal.ledger_recognition_months(date,date) FROM PUBLIC, north_star_runtime, north_star_module_runtime;
 REVOKE ALL ON FUNCTION north_star_internal.ledger_recognition_add_months(date,integer) FROM PUBLIC, north_star_runtime, north_star_module_runtime;
+
+-- Batch 245: OWNER-SEAT-1's engine grant catalog (0192) carries the grants
+-- each registered capability's executor declares; the recognition run and its
+-- reversal hold recognition_run on the books (ledger-capability-executor.ts).
+INSERT INTO platform.capability_engine_grants(capability_id,binding,permission_id,resource_id) VALUES
+  ('northstar.ledger:capability.ledger_recognition_run','','northstar.ledger:permission.recognition_run','northstar.ledger:capability.books'),
+  ('northstar.ledger:capability.ledger_recognition_reverse','','northstar.ledger:permission.recognition_run','northstar.ledger:capability.books');

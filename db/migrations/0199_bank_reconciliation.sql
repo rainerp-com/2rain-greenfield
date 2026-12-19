@@ -1232,3 +1232,15 @@ GRANT EXECUTE ON FUNCTION platform.bank_apply_deposit(uuid,uuid,bigint,text,uuid
   platform.bank_apply_discard(uuid,uuid,bigint,text,uuid,text,text,jsonb),
   platform.bank_deposit_candidates(uuid,uuid,bigint),
   platform.bank_reconciliation_review(uuid,uuid,bigint,uuid,integer) TO north_star_runtime;
+
+-- Batch 245: OWNER-SEAT-1's engine grant catalog (0192) carries the grants
+-- each registered capability's executor declares (ledger-capability-executor.ts).
+INSERT INTO platform.capability_engine_grants(capability_id,binding,permission_id,resource_id) VALUES
+  ('northstar.ledger:capability.bank_deposit','','northstar.ledger:permission.bank_deposit','northstar.ledger:capability.bank'),
+  ('northstar.ledger:capability.bank_deposit_void','','northstar.ledger:permission.bank_deposit','northstar.ledger:capability.bank'),
+  ('northstar.ledger:capability.bank_statement','','northstar.ledger:permission.bank_reconcile','northstar.ledger:capability.bank'),
+  ('northstar.ledger:capability.bank_match','','northstar.ledger:permission.bank_reconcile','northstar.ledger:capability.bank'),
+  ('northstar.ledger:capability.bank_line_post','','northstar.ledger:permission.bank_reconcile','northstar.ledger:capability.bank'),
+  ('northstar.ledger:capability.bank_complete','','northstar.ledger:permission.bank_reconcile','northstar.ledger:capability.bank'),
+  ('northstar.ledger:capability.bank_reopen','','northstar.ledger:permission.bank_unreconcile','northstar.ledger:capability.bank'),
+  ('northstar.ledger:capability.bank_discard','','northstar.ledger:permission.bank_reconcile','northstar.ledger:capability.bank');
