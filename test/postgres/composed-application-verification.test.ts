@@ -329,7 +329,10 @@ test(
             targetReleaseRoot: target.compiled.releaseRoot,
           }),
           (error: unknown) => {
-            assert.ok(error instanceof ReleaseReverseTransitionRefusal);
+            assert.ok(
+              error instanceof ReleaseReverseTransitionRefusal,
+              `not a reverse-transition refusal: ${String(error instanceof Error ? (error.stack ?? error) : error)}`,
+            );
             // Assert ONLY what this test proves: the profile-only name is not
             // applied to an edge whose profiles are equal. The fallback code
             // this currently lands on is itself inaccurate after the index
