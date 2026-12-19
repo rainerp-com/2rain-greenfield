@@ -28,6 +28,8 @@ import type {
   ReportRevision,
 } from '@north-star/canonical-model';
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
+import { logicBlockReviewLines } from './logic-block-review.js';
+import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
 import {
   baseLayout,
   type LayoutBody,
@@ -96,6 +98,7 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly documentTemplateRevisions?:
     readonly DocumentTemplateRevision[] | undefined;
   readonly workflows?: readonly WorkflowDefinition[];
+  readonly logicBlocks?: readonly LogicBlockDefinition[];
   readonly documentFields?: readonly (
     | {
         readonly type: 'files';
@@ -1005,6 +1008,14 @@ export function renderReleaseDiff(input: {
         `Removes workflow “${workflow.workflowId}” from future receipt events.`,
       );
   }
+  lines.push(
+    ...logicBlockReviewLines(from.logicBlocks, to.logicBlocks, (id) => {
+      const label: unknown =
+        to.fields.find(({ fieldId }) => fieldId === id)?.label ??
+        to.entities.find(({ entityId }) => entityId === id)?.label;
+      return typeof label === 'string' ? label : undefined;
+    }),
+  );
   for (const s of to.surfaces) {
     const measure = s.measure as MeasureRevision | undefined;
     if (

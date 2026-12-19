@@ -3625,6 +3625,14 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Scored offline by a scripted model over the listed Pattern -> Sheet offer; a BUILD_CASES base needs a parts list and a work order built first and a capped live run, which BOM-7b adds with the planning agent tasks (design note BOM-PLANNING §8).',
     },
+    // SANDBOXED-LOGIC-1: scored offline by a scripted model through the
+    // same member the Customize form saves (test/unit/logic-block.test.ts).
+    saveLogicBlock: {
+      since: '2026-12-18',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (form and drafter give the same member, a failing example is repaired through the draft check in test/postgres/logic-block-customize.test.ts; SANDBOXED-LOGIC-2 drafts a block with its uses on a record type and computes a real record in test/postgres/logic-block-record.test.ts); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     arrangeLayout: noCase('No request orders, hides or relabels list columns.'),
     saveListView: noCase('No request saves a filtered or sorted list view.'),
     addMetricCard: noCase('No request adds a metric card to Today.'),

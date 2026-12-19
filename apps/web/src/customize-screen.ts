@@ -342,6 +342,11 @@ import {
   formulaSelector,
   formulaSubmission,
 } from './customize-formula.js';
+import {
+  logicBlockFromForm,
+  type LogicBlockForm,
+} from '../../../packages/customization/src/logic-block-draft.js';
+import { canonicalize as canonicalJson } from '../../../packages/canonical-model/src/canonicalize.js';
 import { FONT_STYLESHEET_HREF } from './surface-assets.js';
 
 /** The page shape the app server writes; the stylesheet is the runtime's own. */
@@ -414,6 +419,11 @@ export interface CustomizeScreenService {
   status(actor?: TrustedRequestContext): Promise<CustomizationStatus>;
   targets(actor?: TrustedRequestContext): Promise<CustomizationTargets>;
   workflows?(actor?: TrustedRequestContext): Promise<readonly LiveWorkflow[]>;
+  /** SANDBOXED-LOGIC-1: run a calculation's examples; nothing is recorded. */
+  checkLogicBlock?(
+    block: unknown,
+    actor?: TrustedRequestContext,
+  ): Promise<LogicBlockCheckView>;
 }
 
 const FIELD_ROWS = 6;
@@ -624,6 +634,8 @@ export async function renderCustomizeScreen(
             ),
           ),
         );
+      if (url.searchParams.get('logicBlock') !== null)
+        return page('Add a calculation', logicBlockEditor() + backLink());
       const ratio = url.searchParams.get('ratio');
       if (ratio)
         return page(
@@ -634,6 +646,29 @@ export async function renderCustomizeScreen(
     }
     switch (submission.action) {
       case 'draft':
+        // SANDBOXED-LOGIC-1: a calculation; "Run examples" records nothing.
+        if (submission.kind === 'saveLogicBlock') {
+          const member = logicBlockFromForm(submission);
+          if (typeof member === 'string')
+            return page(
+              'Add a calculation',
+              logicBlockEditor(submission, undefined, member) + backLink(),
+            );
+          if (submission.intent === 'check') {
+            if (!service.checkLogicBlock)
+              return failure('Running examples is not set up here.');
+            return page(
+              'Add a calculation',
+              logicBlockEditor(
+                submission,
+                await service.checkLogicBlock(member.block, actor),
+              ) + backLink(),
+            );
+          }
+          return drafted(
+            await service.draft(member, 'visualBuilder', undefined, actor),
+          );
+        }
         // TIME-CLOCK §5.4: the time block, drafted with the recommended
         // rules when the release has none (added at draft, A3).
         if (submission.kind === 'addTimeEntries') {
@@ -1473,6 +1508,7 @@ function overviewGroups(
         calculatedDisplaySelector(targets),
         formulaSelector(targets.validationTargets),
         ratioSelector(targets),
+        logicBlockSelector(),
         structureSelector(targets),
       ].join(''),
     },
@@ -2054,6 +2090,11 @@ function ratioTargets(targets: CustomizationTargets) {
     const operands = ratioOperandsOf(target);
     return operands.length >= 2 ? [{ target, operands }] : [];
   });
+}
+
+/** SANDBOXED-LOGIC-1: the way into the calculation form. */
+function logicBlockSelector(): string {
+  return '<form method="get" data-customize-form="logicBlockPicker"><fieldset class="panel"><legend>Add a calculation</legend><p>A rule the settings do not cover, such as weekend rates, a minimum rental length or a customer discount, written as code with examples you can check.</p><input type="hidden" name="customize" value=""><input type="hidden" name="logicBlock" value="new"><p><button class="primary-action">Set up a calculation</button></p></fieldset></form>';
 }
 
 function ratioSelector(targets: CustomizationTargets): string {
@@ -4574,4 +4615,68 @@ function bookingSlotTasksForms(
         `<form method="post"><fieldset class="panel"><legend>Book ${escapeHtml(t.roleLabel)} from the ${escapeHtml(t.ownerLabel)} page</legend><p>${escapeHtml(bookingSlotTasksSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><button>Review booking Tasks</button></fieldset></form>`,
     )
     .join('');
+}
+
+/**
+ * SANDBOXED-LOGIC-1: the Customize form for a calculation. The owner (or the
+ * assistant's proposal, opened here) edits the description, inputs, outputs,
+ * code and examples; "Run examples" checks them in the sandbox without
+ * recording anything; "Draft calculation" records the change for a different
+ * person to review and approve.
+ */
+export interface LogicBlockExampleView {
+  readonly label: string;
+  readonly passed: boolean;
+  readonly expected: Readonly<Record<string, unknown>>;
+  readonly actual:
+    | { readonly values: Readonly<Record<string, unknown>> }
+    | { readonly message: string };
+}
+
+export type LogicBlockCheckView =
+  | {
+      readonly status: 'passed' | 'failed';
+      readonly examples: readonly LogicBlockExampleView[];
+    }
+  | { readonly status: 'refused'; readonly message: string };
+
+const EMPTY: LogicBlockForm = {
+  id: '',
+  label: '',
+  description: '',
+  inputs: '',
+  outputs: '',
+  body: '',
+  examples: '',
+  uses: '',
+};
+
+function results(check: LogicBlockCheckView): string {
+  if (check.status === 'refused')
+    return `<section class="panel" aria-label="Example results" data-logic-check="refused"><p role="alert">${escapeHtml(check.message)}</p></section>`;
+  const rows = check.examples
+    .map(
+      (example) =>
+        `<tr data-example-passed="${String(example.passed)}"><td>${escapeHtml(example.label)}</td><td>${example.passed ? 'Passed' : 'Failed'}</td><td><code>${escapeHtml(canonicalJson(example.expected))}</code></td><td>${
+          'values' in example.actual
+            ? `<code>${escapeHtml(canonicalJson(example.actual.values))}</code>`
+            : escapeHtml(example.actual.message)
+        }</td></tr>`,
+    )
+    .join('');
+  return `<section class="panel" aria-label="Example results" data-logic-check="${check.status}"><p role="status">${check.status === 'passed' ? 'Every example passed.' : 'An example failed. Fix the code or the example and run them again; a failing example cannot be drafted or approved.'}</p><table><thead><tr><th>Example</th><th>Result</th><th>Expected</th><th>Returned</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+}
+
+export function logicBlockEditor(
+  form: Partial<LogicBlockForm> = {},
+  check?: LogicBlockCheckView,
+  problem?: string,
+): string {
+  const value = { ...EMPTY, ...form };
+  const field = (name: keyof LogicBlockForm) => escapeHtml(value[name]);
+  return `<h1>Add a calculation</h1><p>A calculation the settings do not cover, written as a small piece of code with examples. It only reads the inputs you list and only returns the outputs you list; it cannot save, post or approve anything. Money is a whole number of the smallest unit (cents).</p>${
+    problem
+      ? `<p role="alert" data-logic-problem>${escapeHtml(problem)}</p>`
+      : ''
+  }${check ? results(check) : ''}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}" placeholder="Rental charge"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9-]{0,63}" value="${field('id')}" placeholder="rental-charge"></label><label>What it calculates <textarea name="description" required rows="3">${field('description')}</textarea></label><label>Inputs (one per line: key | integer, text, boolean, date or rows | Label; a list's columns indented under it) <textarea name="inputs" required rows="6">${field('inputs')}</textarea></label><label>Outputs (same form) <textarea name="outputs" required rows="4">${field('outputs')}</textarea></label><label>Code (the inside of compute(input), returning the outputs) <textarea name="body" required rows="12" spellcheck="false">${field('body')}</textarea></label><label>Examples (one per line: Label | {inputs} | {expected outputs}) <textarea name="examples" required rows="6" spellcheck="false">${field('examples')}</textarea></label><label>Where it is used (optional JSON: the record type, the field each input reads, the fields it sets always or only when left empty, and yes-or-no guards that refuse a save; every value is checked against its field before it is saved) <textarea name="uses" rows="8" spellcheck="false">${field('uses')}</textarea></label><p><button name="intent" value="check">Run examples</button> <button class="primary-action" name="intent" value="draft">Draft calculation</button></p></form>`;
 }

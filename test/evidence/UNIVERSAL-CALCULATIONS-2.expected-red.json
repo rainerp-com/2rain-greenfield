@@ -722,8 +722,8 @@
       "name": "stored-total-refresh-reads-totals-only",
       "claim": "Fix round 4 (A, orchestrator ruling): a line write refreshes its header's stored TOTALS only; the header's linked values keep the snapshot its last save stored (the one its lines were priced from) and move only with a header save, which re-derives every line reading them, so no record holds lines priced from two linked values.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    prior,\n    new Set(),\n    true,\n  );",
-      "replacement": "    prior,\n    new Set(),\n    false,\n  );",
+      "original": "    { totalsOnly: true },\n  );",
+      "replacement": "    { totalsOnly: false },\n  );",
       "test": {
         "files": ["test/postgres/universal-calculations-2.test.ts"]
       },

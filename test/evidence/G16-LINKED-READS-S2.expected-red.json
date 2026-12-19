@@ -121,8 +121,8 @@
       "name": "header-derived-before-lines",
       "claim": "Lines are re-derived from the header patch after the header derived its own values, so a line reading header H2 = f(H1) gets the new H2 when H1 is edited (amendment 5).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                        input.recordId,\n                        input.patch,\n                        verifier,",
-      "replacement": "                        input.recordId,\n                        entered.patch,\n                        verifier,",
+      "original": "                        input.recordId,\n                        // SANDBOXED-LOGIC-2: a header field a block set is\n                        // re-read by the lines like a typed one.\n                        preparation.input.patch,\n                        verifier,",
+      "replacement": "                        input.recordId,\n                        // SANDBOXED-LOGIC-2: a header field a block set is\n                        // re-read by the lines like a typed one.\n                        entered.patch,\n                        verifier,",
       "test": {
         "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
       },

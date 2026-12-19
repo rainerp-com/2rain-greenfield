@@ -88,7 +88,7 @@ import {
 } from './apply/shared.js';
 import { addValidation } from './apply/validation.js';
 import { applyGuardMove } from './guard-move.js';
-import { saveWorkflow } from './apply/workflow.js';
+import { saveLogicBlock, saveWorkflow } from './apply/workflow.js';
 export {
   TENANT_LOCAL_PREFIX,
   type CustomizationRefusalCode,
@@ -431,6 +431,8 @@ export function applyOne(
       return applyDocumentTemplate(authored, patch);
     case 'saveWorkflow':
       return saveWorkflow(authored, patch);
+    case 'saveLogicBlock':
+      return saveLogicBlock(authored, patch);
     case 'addDocumentField':
     case 'addUploadCategory':
       return addDocumentDeclaration(authored, patch);

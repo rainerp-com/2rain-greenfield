@@ -69,6 +69,7 @@ const declarationKeys = {
   calculatedDisplayFields: 'fieldId',
   formulaRules: 'ruleId',
   workflows: 'workflowId',
+  logicBlocks: 'logicBlockId',
   mapPlacements: 'placementId',
   stateMachines: 'machineId',
 } as const;
@@ -95,16 +96,36 @@ function declarations(def: Definition) {
   return ids;
 }
 
-function referencedIds(value: unknown, out = new Set<string>()) {
+const proseKeys = ['label', 'message', 'text', 'value', 'bodyDigest'];
+// SANDBOXED-LOGIC-1/2: a logic block's prose and sample values are skipped
+// for that patch kind only; every other kind keeps the narrower list, so a
+// `description` or `examples` key elsewhere still counts for conflicts.
+const logicBlockProseKeys = [...proseKeys, 'description', 'examples'];
+
+function referencedIds(
+  value: unknown,
+  out = new Set<string>(),
+  skipped: readonly string[] = proseKeys,
+) {
   if (typeof value === 'string') {
     if (/^[\w.]+:[\w.-]+$|^tenant-section\//u.test(value)) out.add(value);
+  } else if (Array.isArray(value)) {
+    for (const child of value) referencedIds(child, out, skipped);
   } else if (value && typeof value === 'object') {
+    const keys =
+      (value as { kind?: unknown }).kind === 'saveLogicBlock'
+        ? logicBlockProseKeys
+        : skipped;
     for (const [key, child] of Object.entries(value))
-      if (!['label', 'message', 'text', 'value', 'bodyDigest'].includes(key))
-        referencedIds(child, out);
+      if (!keys.includes(key)) referencedIds(child, out, keys);
   }
   return out;
 }
+/** The IDs a replayed change binds, for upgrade conflict detection. */
+export function replayReferencedIds(patch: unknown): Set<string> {
+  return referencedIds(patch);
+}
+
 function bindings(
   patch: unknown,
   before: Map<string, Member>,
