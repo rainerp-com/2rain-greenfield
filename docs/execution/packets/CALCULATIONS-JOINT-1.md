@@ -1,0 +1,51 @@
+# CALCULATIONS-JOINT-1 — one branch for SANDBOXED-LOGIC-2 and UNIVERSAL-CALCULATIONS-2, with their joint defects fixed
+
+Status: BUILT (gates green; full CI rides the orchestrator batch)
+CI tier: pending full
+Branch `packet/CALCULATIONS-JOINT-1`: UNIVERSAL-CALCULATIONS-2 `7924fe0dd` (UC) merged with SANDBOXED-LOGIC-2 `089fc852c` (SL) at `943a70fee`, then this packet's fixes. No migration, no permission or grant change. MRI below is `module-runtime-interpreter.ts`.
+
+Invariant: after any committed write on any route, no stored derived value is stale or wrong, and a posted record's frozen amounts do not change.
+
+## Ruling (orchestrator; recorded as taken)
+
+A stored formula that reads both a total over the record's lines and a linked record's value is refused when it is bound, by the field's name, in plain words; Customize and the AI drafter go through the same check, and the drafter is told the rule. Reading taken by this lane: the same through a stored value that is itself computed from a total, at any depth (UC r5 section B is the same stale value one step removed). The two-field form is admitted: the linked value in its own field, then the total and that field.
+
+## Review items (SL r5, UC r5) -> what changed
+
+- M1 -> `deriveStoredDecimals` takes named `DeriveOptions { keepPatched, totalsOnly }`; every caller updated. UC's control `stored-total-refresh-reads-totals-only` re-pointed to the new text (same protection removed).
+- M2 -> both sides kept whole. M3 -> the quantity redo passes the pinned view.
+- M4a -> `rederiveAfterLogicBlocks` refuses `MODULE_POSTED_AMOUNT_FROZEN` when a calculation would change a stored formula of a posted or issued document.
+- M4b -> it reads the totals, so `sum(lines) x [field a calculation sets]` keeps its total.
+- M4c (review: follow-up, not blocking) -> fixed: a totals refresh that would recalculate a formula reading a link is refused by name. A move without arguments needs no change: it runs no calculation (control `logic-block-no-argument-move`).
+- M5 -> a line write whose new total makes a calculation change a header value the lines read is refused whole. Also refused earlier, at drafting and approval, with M4c's shape: `logicBlockTotalProblems`.
+- M6, and SL r5 section 3 (a header save changing two fields stored a mixed amount on a line with a quantity entry) -> the derive inside the preparation always keeps the values the write already carries.
+- UC r5 A (an order with a quantity field re-read its linked discount on a line write) -> the totals-only intent travels on the prepared input (`MutationInput.totalsOnly`, set only by `refreshStoredTotals`, never parsed from a caller) and reaches every derive inside the preparation.
+- M7 -> UC's three files moved to new shard 116 (330 s by estimate), this packet's two to new shard 117 (300 s); 102 is 415 s. No budget or timeout changed.
+
+## Tests and controls
+
+- Unit and architecture (lane): `calculations-joint` 5/5 (4 red before the fix); the ten related unit files and the four shard, lock, hygiene and logic-block architecture files green. Typecheck clean, eslint and prettier clean on touched files, `regen-shared --check` current, `expected-red validate` 3982 live.
+- PostgreSQL, hosted: `calculations-joint` 6/6, `measured-template-lines` 1/1, `logic-block-formula` 1/1, `logic-block-rederive` 1/1, `derived-chains` 3/3 (https://github.com/arpabove/arp/actions/runs/50544849709, at `fb4e08f7f`); `calculations-joint-posted` 1/1, `universal-calculations-2`, `-2-posted` and `logic-block-quantity-entry` green (https://github.com/arpabove/arp/actions/runs/50544243792, at `207d5998e`; only test files changed after it).
+- Red first: `calculations-joint-posted` failed at `c9fe71def` with the precondition refusal instead of FROZEN (https://github.com/arpabove/arp/actions/runs/50543346144). `calculations-joint` did NOT reach its cases before the fix: its fixture failed release verification twice, then its unit record clashed. Its five cases are shown red by their controls only.
+- New controls (`test/evidence/CALCULATIONS-JOINT-1.expected-red.json`, 10): four unit ones run red and restored in the lane; five PostgreSQL ones, with SL's `logic-block-quantity-chain` and `-carried-drop`, in https://github.com/arpabove/arp/actions/runs/50545790237. In that run `joint-prepare-keeps-totals-only` and UC's `stored-total-refresh-reads-totals-only` went red for another reason than declared: with the protection removed, the new M5 refusal now stops the line write before a wrong value is stored. Both now declare that refusal; both re-run red and restored with SL's `logic-block-quantity-redo` and `-pair` (4/4, https://github.com/arpabove/arp/actions/runs/50546729410, at `2bf46c866`). The other controls of both packets were not re-run; their production text is still live.
+
+## Open (not built, not hidden)
+
+- A value a calculation SETS on a posted document (not a formula) is not frozen here; the rule covers stored formulas. Owner ruling if wanted.
+- After release verification, a type's FIXED base unit exists archived and its code is reserved, so a person must restore it rather than create it (seen while arranging the new test; older than both packets).
+- A calculation already approved whose shape is now refused keeps its release; the line write that would go stale is refused by name until the calculation is changed.
+- UC's C1, C2 and SL's overflow-before-the-block item stay as those records list them. Reader rung 128 may need renumbering at integration.
+- `derived-chains` (shard 34) takes 397 s on the base `3071170a5` (https://github.com/arpabove/arp/actions/runs/50545821301) and 473 s here (one run each), against an estimate of 240 s; with its neighbours the shard is over 480 s in fact. Not moved here. `origin/main` is 97 commits ahead and not merged.
+
+## Test it yourself
+
+```
+node --import tsx --test test/unit/calculations-joint.test.ts
+node --import tsx --test test/postgres/calculations-joint.test.ts test/postgres/calculations-joint-posted.test.ts
+```
+
+In Customize, on an order with lines and a client: fill a money field with the sum of the lines times the client's discount. It is refused, and the message says to read the discount into its own field first. Do that and it is accepted. Change the client's discount, then add a line without saving the order: the total moves, the discount on the order does not. Save the order: the discount and every line move together.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "CALCULATIONS-JOINT-1", "base": "7924fe0dd37af3dc3a48e5f1d86584877783febb", "head": "2bf46c866fb0dd5ddc2f918e5bb1a0547f24a0a7", "changedPaths": [".github/workflows/ci.yml", "apps/api/src/composition-root.ts", "apps/web/src/customize-screen.ts", "docs/execution/audits/AI-COVERAGE.md", "docs/execution/packets/SANDBOXED-LOGIC-1.md", "docs/execution/packets/SANDBOXED-LOGIC-2.md", "package.json", "packages/canonical-model/src/index.ts", "packages/canonical-model/src/line-totals.ts", "packages/canonical-model/src/logic-block-use.ts", "packages/canonical-model/src/logic-block.ts", "packages/canonical-model/src/normalize.ts", "packages/canonical-model/src/schemas.ts", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/apply.ts", "packages/customization/src/apply/shared.ts", "packages/customization/src/apply/workflow.ts", "packages/customization/src/authoring-rules.ts", "packages/customization/src/derived-value.ts", "packages/customization/src/index.ts", "packages/customization/src/logic-block-draft.ts", "packages/customization/src/logic-block-review.ts", "packages/customization/src/patch.ts", "packages/customization/src/render.ts", "packages/customization/src/sandbox.ts", "packages/customization/src/upgrade-diagnostics.ts", "packages/customization/src/upgrade-replay.ts", "packages/postgres-provider/src/composed-application-runtime.ts", "packages/postgres-provider/src/customization-service.ts", "packages/postgres-provider/src/logic-block-binding.ts", "packages/postgres-provider/src/logic-block-compile.ts", "packages/postgres-provider/src/logic-block-draft-worker.ts", "packages/postgres-provider/src/logic-block-isolate-worker.ts", "packages/postgres-provider/src/logic-block-runtime.ts", "packages/postgres-provider/src/logic-block-verification.ts", "packages/postgres-provider/src/logic-block.ts", "packages/postgres-provider/src/module-runtime-interpreter.ts", "packages/postgres-provider/src/workflow-compile.ts", "scripts/run-matrix.sh", "test/agent/build-eval-cases.ts", "test/architecture/logic-block-authority.test.ts", "test/architecture/repository-hygiene.test.ts", "test/architecture/test-lock-observability.test.ts", "test/evidence/CALCULATIONS-JOINT-1.expected-red.json", "test/evidence/G16-LINKED-READS-S2.expected-red.json", "test/evidence/SANDBOXED-LOGIC-1.expected-red.json", "test/evidence/SANDBOXED-LOGIC-2.expected-red.json", "test/evidence/UNIVERSAL-CALCULATIONS-2.expected-red.json", "test/fixtures/g2/language-conformance/decisions/SANDBOXED-LOGIC-1.json", "test/fixtures/g2/language-conformance/decisions/SANDBOXED-LOGIC-2.json", "test/helpers/calculations-joint-fixture.ts", "test/helpers/logic-block-fixture.ts", "test/helpers/measured-entry-fixture.ts", "test/helpers/posted-amounts-fixture.ts", "test/helpers/reachability-producers.ts", "test/postgres/calculations-joint-posted.test.ts", "test/postgres/calculations-joint.test.ts", "test/postgres/logic-block-customize.test.ts", "test/postgres/logic-block-formula.test.ts", "test/postgres/logic-block-line-fill.test.ts", "test/postgres/logic-block-move.test.ts", "test/postgres/logic-block-quantity-entry.test.ts", "test/postgres/logic-block-record.test.ts", "test/postgres/logic-block-rederive.test.ts", "test/postgres/logic-block-release.test.ts", "test/postgres/logic-block-targets.test.ts", "test/postgres/logic-block-template-lines.test.ts", "test/postgres/universal-calculations-2-posted.test.ts", "test/postgres/universal-calculations-2.test.ts", "test/postgres/universal-calculations.test.ts", "test/unit/calculations-joint.test.ts", "test/unit/customization-ai-draft-gates.test.ts", "test/unit/customization-upgrade.test.ts", "test/unit/logic-block-review-fixes.test.ts", "test/unit/logic-block-use.test.ts", "test/unit/logic-block.test.ts"], "symbols": []}
+```
