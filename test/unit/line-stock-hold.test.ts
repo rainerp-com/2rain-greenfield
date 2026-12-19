@@ -172,6 +172,15 @@ test('the declaration check refuses a hold that places on a reopen or names no l
     }),
     'lineStock.hold',
   );
+  // Rule B(iii) alone: Cancel leaves Open, where the record never holds
+  // (Reopen releases), so dropping it changes no derived list; the check
+  // that every move ending the record is a declared release refuses it.
+  assert.equal(
+    broken((h) => {
+      h.releaseMoves = [INVOICE, REOPEN];
+    }),
+    'lineStock.hold',
+  );
   // A drifted derived list is refused.
   assert.equal(
     broken((h) => {

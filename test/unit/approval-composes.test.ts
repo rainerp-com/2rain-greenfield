@@ -617,6 +617,18 @@ test('rule B(i): a Reopen out of a released step into a take step must hold; ref
       ?.reason,
     'lineStock.hold',
   );
+  // Rule B(i) alone: take steps widened to Open (leave moves recomputed to
+  // match) change no derived hold list, but Open is reached holding nothing.
+  const widened = structuredClone(a);
+  Object.assign(takeOf(widened).lineStock.host.takeIn as Row, {
+    states: [state('open'), PARTS_USED, DONE],
+    leaveMoves: [move('cancel'), move('invoice')],
+  });
+  assert.equal(
+    lineStockDeclarationProblem(widened, guardableMachineIds(widened as never))
+      ?.reason,
+    'lineStock.hold',
+  );
 });
 
 test('review round 3 item 1 shape (Send back, Reject, Resubmit): served with the hold on Approve; Resubmit holds only when declared and named', () => {
