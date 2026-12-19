@@ -328,6 +328,23 @@
           "expected": "a calculation that sets an entered price and reads the stock cost converted from it was approvable"
         }
       ]
+    },
+    {
+      "name": "joint-verification-arranges-fixed-unit",
+      "claim": "Release verification arranges the fixed base unit before it saves a record whose quantity is in that unit, so a type with ordinary lines and a fixed-unit quantity can be released.",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "original": "          d.arrange.some((spec) => spec.shared)",
+      "replacement": "          false",
+      "test": {
+        "files": ["test/postgres/calculations-joint-lanes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calculations-joint-lanes.test.ts",
+          "name": "CALCULATIONS-JOINT-1: a totals refresh keeps linked values and a priced line follows its calculation",
+          "expected": "Unavailable"
+        }
+      ]
     }
   ]
 }

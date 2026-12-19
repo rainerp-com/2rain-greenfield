@@ -3289,7 +3289,12 @@ class SemanticVerificationExecutor {
         );
         if (
           Object.keys(pendingLinks).length ||
-          Object.values(pendingValues).some((v) => v && typeof v === 'object')
+          Object.values(pendingValues).some(
+            (v) => v && typeof v === 'object',
+          ) ||
+          // CALCULATIONS-JOINT-1: a quantity in one fixed base unit names no
+          // record, yet its save needs the unit to exist. Arranged once.
+          d.arrange.some((spec) => spec.shared)
         )
           await this.#arrange(
             d.arrange,
