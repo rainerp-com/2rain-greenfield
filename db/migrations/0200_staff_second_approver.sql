@@ -40,8 +40,7 @@ DECLARE staff_name text; current_eligible boolean; BEGIN
     IF (outcome='appoint' AND current_eligible AND NOT north_star_internal.staff_design_review_only(t,target))
       OR (outcome='remove' AND NOT current_eligible) THEN RETURN NULL; END IF;
     RETURN jsonb_build_object('staff',target,'name',staff_name,'approver',outcome='appoint',
-      'unlocks','approve a platform release, an upgrade to a new platform release, a customization (design) or a workflow retry or cancel, each only when another person made it: never a change they drafted, asked an AI to draft, or authored a patch of');
-  END IF;
+      'unlocks','approve a platform release, an upgrade to a new platform release, a customization (design) or a workflow retry or cancel, each only when another person made it: never a change they drafted, asked an AI to draft, or authored a patch of'); END IF;
   IF current_eligible = (outcome='appoint') THEN RETURN NULL; END IF;
   RETURN jsonb_build_object('staff',target,'name',staff_name,'reviewer',outcome='appoint',
     'unlocks','approve a customization (design) another person drafted; never a platform release, never an upgrade to a new platform release, never a workflow retry or cancel'); END $$;
