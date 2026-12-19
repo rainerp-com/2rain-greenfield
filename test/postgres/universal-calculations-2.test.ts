@@ -484,7 +484,11 @@ test(
                   ),
                 );
               // 153.94 + 180.00 = 333.94 / 8 = 41.7425 -> 41.74
-              assert.equal((await header())[h('lines_eighth')], '41.74');
+              assert.equal(
+                (await header())[h('lines_eighth')],
+                '41.74',
+                'the stored total over the lines is not their amount as written',
+              );
               const current = await world.read('custom_client', gamma);
               const raised = await world.invoke('custom_client_update', {
                 recordId: gamma,
@@ -520,7 +524,11 @@ test(
                 '153.94',
               ]);
               // 180.00 + 180.00 + 153.94 = 513.94 / 8 = 64.2425 -> 64.24
-              assert.equal(afterLines[h('lines_eighth')], '64.24');
+              assert.equal(
+                afterLines[h('lines_eighth')],
+                '64.24',
+                "a line write left its header's stored total formula stale",
+              );
               // The contract's save re-reads the client and re-derives every
               // line at 20 % together: 160.00 + 160.00 + 136.84 = 456.84 / 8
               // = 57.105 -> half even 57.10.
@@ -545,7 +553,11 @@ test(
                 ['160', '160', '136.84'],
                 'a contract save left lines priced at the earlier linked value',
               );
-              assert.equal(afterSave[h('lines_eighth')], '57.1');
+              assert.equal(
+                afterSave[h('lines_eighth')],
+                '57.1',
+                'a header save that re-derived its lines left its stored total over them stale',
+              );
             },
           );
 
@@ -704,6 +716,7 @@ test(
                   h('lines_eighth')
                 ],
                 '20',
+                'a header save that re-derived its lines left its stored total over them stale',
               );
             },
           );
