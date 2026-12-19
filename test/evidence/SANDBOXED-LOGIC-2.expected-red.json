@@ -725,6 +725,57 @@
           "expected": "the base quantity did not follow the quantity a calculation set"
         }
       ]
+    },
+    {
+      "name": "logic-block-quantity-carried-drop",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Fourth review (L-A remainder): when the quantity redo recomputes a derived value equal to the stored one, the value the header's re-derive carried in the write (computed from the old quantity) leaves the patch; without it a header edit to Quantity 4, Factor 4 stores Amount 80 (Net price 40 x the old 2 BOX) and Tax 8 instead of 40 and 4.",
+      "original": "            changed.add(field.fieldId);\n          delete patch[field.fieldId];\n",
+      "replacement": "            changed.add(field.fieldId);\n",
+      "test": {
+        "files": ["test/postgres/logic-block-quantity-entry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-quantity-entry.test.ts",
+          "name": "a calculation that sets a line quantity: the base follows it on create and edit, and a header re-derivation stores the new chain",
+          "expected": "a re-derived line kept the amount its header re-derive computed from the old quantity"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-quantity-carried-dependents",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Fourth review (second face): when the redo's recomputed value differs from the value the write carried, the formulas reading it recompute; without it the third-step Tax (Amount x 0.1) keeps the carried 8 computed from the stale Amount 80 although Amount itself is restored to 40.",
+      "original": "          if (!sameDerivedValue(field, patch[field.fieldId] ?? null, value))\n",
+      "replacement": "          if (false)\n",
+      "test": {
+        "files": ["test/postgres/logic-block-quantity-entry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-quantity-entry.test.ts",
+          "name": "a calculation that sets a line quantity: the base follows it on create and edit, and a header re-derivation stores the new chain",
+          "expected": "a re-derived line kept the amount its header re-derive computed from the old quantity"
+        }
+      ]
+    },
+    {
+      "name": "logic-block-quantity-pair",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Fourth review: a block that changes the entered amount and keeps the stored unit (2 BOX -> 1 BOX) is prepared as the whole pair, the unit taken from the stored row; without it the header edit to Quantity 4, Factor 4 is refused as an incomplete measured quantity.",
+      "original": "          if (logic.setFieldIds.includes(other) && !Object.hasOwn(paired, id)) {\n",
+      "replacement": "          if (false && !Object.hasOwn(paired, id)) {\n",
+      "test": {
+        "files": ["test/postgres/logic-block-quantity-entry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/logic-block-quantity-entry.test.ts",
+          "name": "a calculation that sets a line quantity: the base follows it on create and edit, and a header re-derivation stores the new chain",
+          "expected": "Supply the complete measured quantity"
+        }
+      ]
     }
   ]
 }

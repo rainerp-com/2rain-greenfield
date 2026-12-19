@@ -1,4 +1,4 @@
-// postgres-suite: postgres-113 (estimate 100 s)
+// postgres-suite: postgres-115 (estimate 110 s)
 /**
  * SANDBOXED-LOGIC-2 third review on PostgreSQL: an approved calculation that
  * sets a line's measured quantity (the entered amount and its unit), on a
@@ -7,6 +7,7 @@
  *   Required   = Quantity per x the header's Quantity      (block input)
  *   Net price  = Unit price x the header's Factor          (header-derived)
  *   Amount     = Net price x the entered amount            (block-set)
+ *   Tax        = Amount x 0.1                              (third step)
  *
  * The block packs the required count: by the each below twelve, by the box
  * of twelve from twelve. The base quantity and its evidence follow the
@@ -18,7 +19,10 @@
  * sets. A header edit that changes both the Factor and the Quantity
  * re-derives the line (review L-A): the stored amount is the NEW net price
  * times the NEW entered amount, never the old net price times the new
- * amount. Each assertion names the check whose removal reds it
+ * amount. A second header edit whose correct new amount equals the stored
+ * one (half the quantity at double the price) stores that amount and the tax
+ * read from it, never the amount (and tax) the header's re-derive computed
+ * from the old quantity before the block ran (fourth review). Each assertion names the check whose removal reds it
  * (test/evidence/SANDBOXED-LOGIC-2.expected-red.json).
  *
  * Packing is a test case only: every block is general (rule 17).
@@ -63,6 +67,7 @@ const REQUIRED = lf('required');
 const UNIT_PRICE = lf('unit_price');
 const NET_PRICE = lf('net_price');
 const AMOUNT = lf('amount');
+const TAX = lf('tax');
 
 const times = (left: unknown, right: unknown) => ({
   kind: 'arithmetic',
@@ -78,6 +83,13 @@ const STALE_CHAIN =
 /** Review follow-up 2: the quantity entry was not prepared after the block. */
 const STALE_BASE =
   'the base quantity did not follow the quantity a calculation set';
+/**
+ * Fourth review (L-A remainder): a recomputed amount equal to the stored one
+ * left the header re-derive's pre-block amount (old quantity) in the write,
+ * and the tax reading it kept the value computed from that amount.
+ */
+const STALE_CARRIED =
+  'a re-derived line kept the amount its header re-derive computed from the old quantity';
 
 function quantityAuthored() {
   const { authored: measured, entry } = measuredTemplateFixture();
@@ -109,6 +121,7 @@ function quantityAuthored() {
         decimal('Unit price'),
         decimal('Net price'),
         decimal('Amount'),
+        decimal('Tax'),
       ].map((f) => ({ kind: 'addField', entity: LINES, field: f })),
       derived(
         LINES,
@@ -124,6 +137,11 @@ function quantityAuthored() {
         LINES,
         AMOUNT,
         times(field(NET_PRICE), field(entry.enteredFieldId)),
+      ),
+      derived(
+        LINES,
+        TAX,
+        times(field(AMOUNT), { kind: 'decimalLiteral', value: '0.1' }),
       ),
     ].map((patch) => customization.CustomizationPatchSchema.parse(patch)),
   );
@@ -270,6 +288,7 @@ test(
                 b.evidence.denominator,
                 NET_PRICE,
                 AMOUNT,
+                TAX,
               ]
                 .map((id, i) => `${column(id)}::text AS c${i}`)
                 .join(', ')}
@@ -286,6 +305,7 @@ test(
               ratio: `${String(r.c5 ?? null)}/${String(r.c6 ?? null)}`,
               net: canonical(r.c7 ?? null),
               amount: canonical(r.c8 ?? null),
+              tax: canonical(r.c9 ?? null),
             };
           };
 
@@ -318,6 +338,7 @@ test(
               ratio: '1/1',
               net: '15',
               amount: '90',
+              tax: '9',
             },
             STALE_BASE,
           );
@@ -351,6 +372,7 @@ test(
               ratio: '12/1',
               net: '15',
               amount: '30',
+              tax: '3',
             },
             STALE_BASE,
           );
@@ -367,6 +389,7 @@ test(
               ratio: '1/1',
               net: '15',
               amount: '90',
+              tax: '9',
             },
             STALE_BASE,
           );
@@ -396,8 +419,38 @@ test(
               ratio: '12/1',
               net: '20',
               amount: '40',
+              tax: '4',
             },
             STALE_CHAIN,
+          );
+
+          // Fourth review: half the quantity at double the price. Header
+          // Quantity 8 -> 4 (Required 24 -> 12, the block packs 1 BOX, base
+          // 12) and Factor 2 -> 4 (Net price 20 -> 40). The header's
+          // re-derive first computes Amount 40 x 2 (the old entered amount)
+          // = 80 and Tax 8; after the block Amount = 40 x 1 = 40, equal to
+          // the stored 40, and Tax 4. Stored: 40 and 4, never 80 and 8.
+          const before = await world.read('custom_specification', headerId);
+          const halfEdit = await world.invoke('custom_specification_update', {
+            recordId: headerId,
+            expectedRevision: before.revision,
+            patch: { [QUANTITY]: '4', [FACTOR]: '4' },
+          });
+          assert.equal(halfEdit.outcome, 'succeeded', JSON.stringify(halfEdit));
+          assert.deepEqual(
+            await lineRow(lineId),
+            {
+              required: '12',
+              entered: '1',
+              unit: 'BOX',
+              base: '12',
+              baseUnit: 'EA',
+              ratio: '12/1',
+              net: '40',
+              amount: '40',
+              tax: '4',
+            },
+            STALE_CARRIED,
           );
         } finally {
           await runtime.close();

@@ -4588,8 +4588,20 @@ async function deriveStoredDecimals(
       outcome.kind === 'value' ? (outcome.value as ImmutableJsonValue) : null;
     values[field.fieldId] = value;
     if (prior) {
-      if (sameDerivedValue(field, prior.values[field.fieldId] ?? null, value))
+      if (sameDerivedValue(field, prior.values[field.fieldId] ?? null, value)) {
+        // Fourth review (L-A remainder): under `keepPatched` the write may
+        // carry a value derived before this step (a header re-derive's,
+        // from the old quantity). A recomputed value equal to the stored
+        // one replaces it: the carried value leaves the patch (the stored
+        // value stands), and when it differed, the values reading this
+        // field recompute from the stored value, not the carried one.
+        if (keepPatched && Object.hasOwn(patch, field.fieldId)) {
+          if (!sameDerivedValue(field, patch[field.fieldId] ?? null, value))
+            changed.add(field.fieldId);
+          delete patch[field.fieldId];
+        }
         continue;
+      }
       changed.add(field.fieldId);
     }
     // N1 (X7 fix round): an absent derived value on a create is written as
@@ -5658,7 +5670,26 @@ async function prepareMutationOnClient(
       // quantity entry is prepared again from what was submitted plus the
       // block's values (its own completeness rules apply), then every
       // formula is derived from that, as on any write.
-      const patch = await prepareQuantities(
+      // Fourth review: a block that changes the entered amount and gives
+      // the unit the row already stores sets only the amount (a stored
+      // value is not part of the change), so the entry is prepared as the
+      // whole pair: the half the write leaves alone is the stored one. It
+      // is taken out again afterwards (no change, no audit, no lock).
+      const paired: Record<string, ImmutableJsonValue> = {
+        ...submitted.patch,
+        ...blockValues,
+      };
+      const completed: string[] = [];
+      for (const entry of lockedPrior ? (own ?? []) : [])
+        for (const [id, other] of [
+          [entry.enteredFieldId, entry.enteredCodeId],
+          [entry.enteredCodeId, entry.enteredFieldId],
+        ] as const)
+          if (logic.setFieldIds.includes(other) && !Object.hasOwn(paired, id)) {
+            paired[id] = lockedPrior!.values[id] ?? null;
+            completed.push(id);
+          }
+      const prepared = await prepareQuantities(
         {
           client,
           storage,
@@ -5671,7 +5702,7 @@ async function prepareMutationOnClient(
               : null),
           recordId: input.recordId,
           relations: input.relations,
-          patch: { ...submitted.patch, ...blockValues },
+          patch: paired,
           prior: lockedPrior?.values ?? null,
           restore: false,
           grant,
@@ -5681,6 +5712,9 @@ async function prepareMutationOnClient(
         (id) =>
           request.definition.inputContract?.fields.find((f) => f.fieldId === id)
             ?.bounds,
+      );
+      const patch = Object.fromEntries(
+        Object.entries(prepared).filter(([id]) => !completed.includes(id)),
       );
       // Review L-A: the values this write already derived (a header's
       // re-derive of its line carries them) stay the working values of the
