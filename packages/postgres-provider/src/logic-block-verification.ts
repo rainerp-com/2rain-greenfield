@@ -192,12 +192,25 @@ export function logicBlockUseIssues(
   }
   // Review N1: no calculation reads a value the platform calculates from a
   // field a calculation on the same record type sets.
-  const bound = blocks.flatMap((block) =>
-    (block.uses ?? []).map((use) => ({ block, use })),
+  issues.push(
+    ...logicBlockCycleProblems(
+      operations,
+      blocks.flatMap((block) =>
+        (block.uses ?? []).map((use) => ({ block, use })),
+      ),
+      fieldOf,
+    ),
   );
-  issues.push(...logicBlockCycleProblems(operations, bound, fieldOf));
   // CALCULATIONS-JOINT-1: nor does one let a line write change what the lines
   // or a formula with a linked value read.
-  issues.push(...logicBlockTotalProblems(operations, bound, fieldOf));
+  issues.push(
+    ...logicBlockTotalProblems(
+      operations,
+      blocks.flatMap((block) =>
+        (block.uses ?? []).map((use) => ({ block, use })),
+      ),
+      fieldOf,
+    ),
+  );
   return issues;
 }
