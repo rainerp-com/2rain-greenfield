@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "packet": "CALCULATIONS-JOINT-1",
+  "entries": [
+    {
+      "name": "joint-prepare-keeps-carried-values",
+      "claim": "M6 (both reviews): the second derive inside the preparation of a record with a quantity entry keeps the values its header's re-derive computed as working values, so a header save that changes two fields never stores an amount mixing an old value with a new one.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      // and a totals refresh stays one.\n      { keepPatched: true, totalsOnly: input.totalsOnly === true },",
+      "replacement": "      // and a totals refresh stays one.\n      { keepPatched: false, totalsOnly: input.totalsOnly === true },",
+      "test": {
+        "files": ["test/postgres/calculations-joint.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calculations-joint.test.ts",
+          "name": "a header save that changes two fields stores the whole new chain on a line with a quantity entry",
+          "expected": "a header save stored a line amount mixing the old price with the new count"
+        }
+      ]
+    },
+    {
+      "name": "joint-prepare-keeps-totals-only",
+      "claim": "UNIVERSAL-CALCULATIONS-2 r5 A: a totals refresh of a record with a quantity entry stays totals only in the second derive inside its preparation, so a line write never takes a new linked value into the header.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      // and a totals refresh stays one.\n      { keepPatched: true, totalsOnly: input.totalsOnly === true },",
+      "replacement": "      // and a totals refresh stays one.\n      { keepPatched: true, totalsOnly: false },",
+      "test": {
+        "files": ["test/postgres/calculations-joint.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calculations-joint.test.ts",
+          "name": "a line write refreshes the totals of an order with a quantity and keeps its linked discount, until the order is saved",
+          "expected": "a line write took the new linked discount into an order with a quantity"
+        }
+      ]
+    },
+    {
+      "name": "joint-block-rederive-reads-totals",
+      "claim": "M4b: a formula over a total of the lines and a field a calculation sets is re-derived with the total, never with it absent.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "beside a block's value reads as absent.\n  const totals = storedTotalsOf(derived);\n  if (totals.length)",
+      "replacement": "beside a block's value reads as absent.\n  const totals = storedTotalsOf(derived);\n  if (false && totals.length)",
+      "test": {
+        "files": ["test/postgres/calculations-joint.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calculations-joint.test.ts",
+          "name": "a formula over the lines total and a field a calculation sets keeps the total",
+          "expected": "a formula over a total lost the total when a calculation set its other operand"
+        }
+      ]
+    },
+    {
+      "name": "joint-block-rederive-posted-frozen",
+      "claim": "M4a: the platform refuses, by name, a write whose calculation would recalculate a stored formula of a posted or issued document.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (frozen)\n",
+      "replacement": "    if (false && frozen)\n",
+      "test": {
+        "files": ["test/postgres/calculations-joint-posted.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calculations-joint-posted.test.ts",
+          "name": "CALCULATIONS-JOINT-1: a calculation never recalculates an issued document's stored formulas",
+          "expected": "a calculation recalculated an issued document's stored formula"
+        }
+      ]
+    },
+    {
+      "name": "joint-refresh-refuses-line-read",
+      "claim": "M5: a line write whose totals refresh would make a calculation change a header value the lines read is refused whole; no line is left stale.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (\n    progressEditTouchesHeaderRead(\n      update.inputContract",
+      "replacement": "  if (\n    false &&\n    progressEditTouchesHeaderRead(\n      update.inputContract",
+      "test": {
+        "files": ["test/postgres/calculations-joint.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calculations-joint.test.ts",
+          "name": "a line write whose new total makes a calculation change a value the lines read is refused; nothing is stored",
+          "expected": "a line write let a calculation change a header value its lines read, and left the lines stale"
+        }
+      ]
+    },
+    {
+      "name": "joint-refresh-refuses-link-read",
+      "claim": "M4c: a totals refresh never recalculates, after a calculation, a formula reading a linked record; the header never holds two values of one linked field.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (input.totalsOnly) refuseLinkReadOnRefresh(",
+      "replacement": "    if (false && input.totalsOnly) refuseLinkReadOnRefresh(",
+      "test": {
+        "files": ["test/postgres/calculations-joint.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calculations-joint.test.ts",
+          "name": "a line write whose new total makes a calculation change the other operand of a linked read is refused; no second linked value is stored",
+          "expected": "a line write stored a formula from a newer linked value than the order holds"
+        }
+      ]
+    },
+    {
+      "name": "joint-total-and-link-refused",
+      "claim": "Orchestrator ruling: a stored formula reading a total of its lines and a linked record's value together is refused at bind.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      ownFromTotals.has(declaration.fieldId) &&\n      termHeaderReads",
+      "replacement": "      false &&\n      ownFromTotals.has(declaration.fieldId) &&\n      termHeaderReads",
+      "test": {
+        "files": ["test/unit/calculations-joint.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/calculations-joint.test.ts",
+          "name": "ruling: a stored formula reading a total of its lines and a linked value is refused, in plain words, from the editor and the AI drafter",
+          "expected": "a stored formula over a total and a linked value was admitted"
+        },
+        {
+          "file": "test/unit/calculations-joint.test.ts",
+          "name": "ruling: the same through a field computed from a total, at any depth",
+          "expected": "a stored formula over a value computed from a total and a linked value was admitted"
+        }
+      ]
+    },
+    {
+      "name": "joint-total-and-link-through-chain",
+      "claim": "The ruling holds through any chain of the record's own values computed from a total.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "for (let grew = ownFromTotals.size > 0; grew;)",
+      "replacement": "for (let grew = false; grew;)",
+      "test": {
+        "files": ["test/unit/calculations-joint.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/calculations-joint.test.ts",
+          "name": "ruling: the same through a field computed from a total, at any depth",
+          "expected": "a stored formula over a value computed from a total and a linked value was admitted"
+        }
+      ]
+    },
+    {
+      "name": "joint-approval-refuses-line-read",
+      "claim": "M5 at drafting and approval: a calculation reading a value computed from a total may not set a value the lines read.",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "original": "        if (line) {",
+      "replacement": "        if (false && line) {",
+      "test": {
+        "files": ["test/unit/calculations-joint.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/calculations-joint.test.ts",
+          "name": "a calculation that reads a value computed from a total never sets a value the lines read, nor one a linked read is calculated with",
+          "expected": "a calculation that lets a line write change a value the lines read was approvable"
+        }
+      ]
+    },
+    {
+      "name": "joint-approval-refuses-link-read",
+      "claim": "M4c at drafting and approval: nor a value a formula reads together with a linked record's value.",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "original": "        if (linked)\n",
+      "replacement": "        if (false && linked)\n",
+      "test": {
+        "files": ["test/unit/calculations-joint.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/calculations-joint.test.ts",
+          "name": "a calculation that reads a value computed from a total never sets a value the lines read, nor one a linked read is calculated with",
+          "expected": "a calculation that lets a line write re-read a linked value was approvable"
+        }
+      ]
+    }
+  ]
+}

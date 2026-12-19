@@ -5462,13 +5462,14 @@ async function rederiveAfterLogicBlocks(
     );
   // CALCULATIONS-JOINT-1 (M4a): a posted or issued document's stored amounts
   // are never recalculated, from a block's value either.
-  const posted = await documentIsPosted(
+  const postedRules = postedRulesFor(view, entity.entityId);
+  const frozen = await documentIsPosted(
     client,
     storage,
     entity,
     input,
     prior,
-    postedRulesFor(view, entity.entityId),
+    postedRules,
   );
   const patch: Record<string, ImmutableJsonValue> = { ...input.patch };
   const changed = new Set(setFieldIds);
@@ -5502,7 +5503,7 @@ async function rederiveAfterLogicBlocks(
       delete patch[field.fieldId];
       continue;
     }
-    if (posted)
+    if (frozen)
       throw failure(
         'MODULE_POSTED_AMOUNT_FROZEN',
         "a calculation cannot recalculate a posted or issued document's amounts",
