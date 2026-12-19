@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/line-stock-hold.test.ts",
           "name": "lines cannot change while held; reopening releases, the step again holds the same quantity, not twice",
-          "expected": "\\+\\ \\ \\ \\{"
+          "expected": "\\+   \\{"
         },
         {
           "file": "test/postgres/line-stock-hold.test.ts",
