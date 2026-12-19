@@ -428,12 +428,12 @@ test('RELEASE-SIZE-1: after a merge that leaves a release file behind, --check r
   mustGit('checkout', 'main', '--', 'apps/web/release/app.compiled');
   const leftover = partOf(directory, laneHead, 1);
   const check = script('--check');
-  assert.notEqual(
-    check.status,
-    0,
-    '--check must refuse a leftover release file',
+  assert.notEqual(check.status, 0);
+  // Stale or not, the leftover file itself is what --check refuses.
+  assert.ok(
+    check.stderr.includes(`the index does not list ${leftover}`),
+    `--check must refuse a leftover release file: ${check.stderr}`,
   );
-  assert.ok(check.stderr.includes(`the index does not list ${leftover}`));
   assert.deepEqual(files(), merged, '--check removed a file');
 
   assert.ok(build().includes(`REMOVED_UNLISTED_RELEASE_FILE ${leftover}\n`));
