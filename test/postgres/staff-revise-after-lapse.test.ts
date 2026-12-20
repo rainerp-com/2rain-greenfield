@@ -156,6 +156,10 @@ test('a choice field whose review lapsed or was withdrawn is sent again with oth
       assert.deepEqual(await pass(), ['PREPARED']);
       await lapse(pallet.patchId);
       assert.deepEqual(await pass(), []);
+      assert.ok(
+        !(await roots()).includes(pallet.releaseId),
+        'a lapsed review that can never go live is still a live root',
+      );
       const palletAgain = await drafted(palletMove('Pallet move', 'Count'));
       await request(palletAgain.patchId);
       assert.deepEqual(
