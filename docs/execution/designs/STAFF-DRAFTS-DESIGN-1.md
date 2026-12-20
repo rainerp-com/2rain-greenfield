@@ -292,4 +292,3 @@ The review (verdict REVISE at `9afe94553`) kept option B and corrected it; where
 - **Withdraw** (REQUESTED or prepared-but-undecided) is built; a withdrawn review leaves Decisions
   (the 0195 terms gained one predicate). Working set, rebase on stale, owner withdraw and the
   generic screen are vertical B, as is R8 (SQL allow-list walking change sets).
-
