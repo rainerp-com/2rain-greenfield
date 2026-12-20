@@ -10,7 +10,10 @@ import {
 } from '../../canonical-model/src/record-members.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import type { PostgresCustomizationService } from './customization-service.js';
+import type {
+  PostgresCustomizationService,
+  StaffReviewSubmit,
+} from './customization-service.js';
 import { submitConfirmed } from './staff-refund-draft.js';
 import type { Pool, PoolClient } from 'pg';
 import {
@@ -327,7 +330,7 @@ export function staffFieldPreview(
   drafts?: {
     readonly key: Buffer;
     readonly write: PostgresCustomizationService['draftStaffPreview'];
-    readonly submit?: PostgresCustomizationService['prepareStaffReview'];
+    readonly submit?: StaffReviewSubmit;
   },
 ) {
   return async (

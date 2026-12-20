@@ -23,6 +23,9 @@ import {
   type StaffRealm,
 } from './staff-protocol.js';
 
+/** STAFF-DRAFTS-1: the closest a review-request hint brings the next pass. */
+const STAFF_WORKER_HINT_SPACING_MILLISECONDS = 3000;
+
 function setting(name: string) {
   const value = process.env[name];
   check(value && value.trim());
@@ -154,7 +157,8 @@ async function main() {
     // `worker` runs the pass on its loop; `activations` runs one pass.
     const verifier = new pg.Pool({
       connectionString: setting('STAFF_ACTIVATION_DATABASE_URL'),
-      max: 2,
+      // One more connection holds the review-request LISTEN (STAFF-DRAFTS-1).
+      max: 3,
     });
     let closePublisher: (() => Promise<unknown>) | undefined;
     try {
@@ -245,6 +249,20 @@ async function main() {
             ? 75
             : 0;
       };
+      // STAFF-DRAFTS-1 (ruling 5, review R4): a review request wakes the loop
+      // early through NOTIFY on a fixed channel with an empty payload. Any
+      // database login can notify, so it is only a hint: at most one early
+      // pass every few seconds, and the poll stays.
+      const { STAFF_REVIEW_REQUEST_CHANNEL } =
+        await import('@north-star/postgres-provider/customization-service');
+      let hinted = () => {};
+      const listener = mode === 'worker' ? await verifier.connect() : undefined;
+      if (listener) {
+        listener.on('notification', (message) => {
+          if (message.channel === STAFF_REVIEW_REQUEST_CHANNEL) hinted();
+        });
+        await listener.query(`LISTEN ${STAFF_REVIEW_REQUEST_CHANNEL}`);
+      }
       if (mode === 'activations') {
         // One pass: 1 on a failure or give-up, 75 (try again) when waiting.
         // A one-shot run keeps no failure count between runs; only the
@@ -266,8 +284,10 @@ async function main() {
       // reported and retried with back-off up to ten intervals; the loop does
       // not end on it. Per-attempt failures are bounded inside the pass.
       let delay = interval;
+      let lastPass = 0;
       while (!stopping) {
         try {
+          lastPass = Date.now();
           await pass();
           delay = interval;
         } catch (error) {
@@ -284,13 +304,25 @@ async function main() {
         if (stopping) break;
         const wait = delay;
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, wait);
+          let timer = setTimeout(resolve, wait);
           wake = () => {
             clearTimeout(timer);
             resolve();
           };
+          hinted = () => {
+            // Rate limit: never sooner than a few seconds after the last pass.
+            const early = Math.max(
+              0,
+              lastPass + STAFF_WORKER_HINT_SPACING_MILLISECONDS - Date.now(),
+            );
+            clearTimeout(timer);
+            timer = setTimeout(resolve, early);
+            hinted = () => {};
+          };
         });
+        hinted = () => {};
       }
+      listener?.release();
     } finally {
       await closePublisher?.();
       await verifier.end();
@@ -360,7 +392,30 @@ async function main() {
     const { createPilotApplication } =
       await import('./pilot-composition-root.js');
     check(rateKey);
+    // STAFF-DRAFTS-1: Customize drafting on this process's own runtime login
+    // (no installer login); submitting asks the staff worker for a review.
+    // STAFF_ERP_DRAFTING=off leaves the draft screens out.
+    const draftingSetting = process.env.STAFF_ERP_DRAFTING ?? 'on';
+    check(draftingSetting === 'on' || draftingSetting === 'off');
+    const { openStaffDraftingService } = await import('./staff-drafting.js');
+    const { readStaffRelease } = await import('./staff-publisher.js');
+    const drafts =
+      draftingSetting === 'on'
+        ? await openStaffDraftingService(
+            setting('STAFF_RUNTIME_DATABASE_URL'),
+            realm,
+            await readStaffRelease(
+              process.env.STAFF_AUTHORED_APPLICATION_FILE ??
+                new URL('../../web/release/app.authored.json', import.meta.url)
+                  .pathname,
+              process.env.STAFF_COMPILED_APPLICATION_FILE ??
+                new URL('../../web/release/app.compiled.json', import.meta.url)
+                  .pathname,
+            ),
+          )
+        : undefined;
     const app = await createPilotApplication({
+      ...(drafts && { drafting: drafts.drafting }),
       realm,
       // This server installs no additional per-query filters.
       queryPolicyNarrowing: 'none',
@@ -395,7 +450,7 @@ async function main() {
     server = createServer(tls, (req, res) => {
       app.server.emit('request', req, res);
     });
-    close = app.close;
+    close = () => Promise.all([app.close(), drafts?.close()]);
   } else if (mode === 'contact') {
     check(contactRealm);
     const channelKey = await readFile(setting('CONTACT_CHANNEL_KEY_FILE'));

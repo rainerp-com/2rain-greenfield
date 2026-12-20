@@ -28,8 +28,9 @@ import { check, type StaffRealm } from './staff-protocol.js';
  * realm's own tenant and environment only. Its swap and verification run on
  * the verifier login, as on the staff publish path; its storage worker runs on
  * the materializer login, checked here to be exactly that role and nothing more.
- * No ERP request reaches this object; only `activateApprovedAttempt`,
- * `reconcileServing` and `stageDraftedUpgrades` (OWNER-SEAT-3) are used.
+ * No ERP request reaches this object. It activates approved attempts,
+ * reconciles serving, stages drafted platform upgrades (OWNER-SEAT-3) and
+ * prepares the reviews signed-in authors requested (STAFF-DRAFTS-1).
  */
 export async function openStaffPublisher(
   databaseUrl: string,
@@ -55,7 +56,11 @@ export async function openStaffPublisher(
     /** Test seams of the publishing service, never set by `staff worker`. */
     seams?: Pick<
       CustomizationServiceOptions,
-      'activationKernel' | 'afterSwapBeforeScope' | 'afterStagedStorage'
+      | 'activationKernel'
+      | 'afterSwapBeforeScope'
+      | 'afterStagedStorage'
+      | 'afterReviewStorageStaged'
+      | 'releaseLockTimeoutMilliseconds'
     >;
   } = {},
 ) {
@@ -135,6 +140,9 @@ export async function openStaffPublisher(
         firstPartyAuthored: release.authored,
         providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
         writeInvariants: INVENTORY_WRITE_INVARIANTS,
+        // STAFF-DRAFTS-1 (review R5): a held release lock makes the pass
+        // report WAITING instead of hanging it.
+        releaseLockTimeoutMilliseconds: 30_000,
         ...options.seams,
       },
     );
@@ -152,6 +160,12 @@ export async function openStaffPublisher(
             ...(memory && { memory }),
             checkStorageLogin: checkMaterializer,
           }),
+        // STAFF-DRAFTS-1: prepare requested reviews; the inserts go through
+        // the verifier login's definer function only (review R1).
+        prepareRequestedReviews: async () => {
+          await checkMaterializer();
+          return service.prepareRequestedReviews(verifier);
+        },
       },
       close: () => Promise.all(pools.map((pool) => pool.end())),
     };

@@ -9,6 +9,7 @@ import {
   assertActivationLineageKept,
   CustomizationServiceRefusal,
   type UpgradeStagingMemory,
+  type StaffReviewRequestOutcome,
 } from '@north-star/postgres-provider/customization-service';
 import { ModuleStorageMaterializationError } from '../../../packages/postgres-provider/src/module-storage-materializer.js';
 import { PostgresReleaseApprovalService } from '@north-star/postgres-provider/release-approval-service';
@@ -278,6 +279,8 @@ export interface StaffPublisher {
   stageDraftedUpgrades?(
     memory?: UpgradeStagingMemory,
   ): Promise<readonly unknown[]>;
+  /** STAFF-DRAFTS-1: prepare the reviews signed-in authors requested. */
+  prepareRequestedReviews?(): Promise<StaffReviewRequestOutcome[]>;
 }
 
 /**
@@ -678,7 +681,20 @@ export async function runStaffWorkerPass(
           { status: 'FAILED', reason: describeRefusal(error).reason },
         ])
     : [];
-  return { decisions, activations, staged };
+  // STAFF-DRAFTS-1 (review R5): requested reviews last; each request is
+  // handled in its own try/catch inside, and nothing here ends the pass.
+  let reviews: StaffReviewRequestOutcome[] = [];
+  if (worker.publisher.prepareRequestedReviews)
+    try {
+      reviews = await worker.publisher.prepareRequestedReviews();
+    } catch (error) {
+      process.stderr.write(
+        'STAFF_REVIEW_REQUESTS_WAITING ' +
+          JSON.stringify(describeRefusal(error)) +
+          '\n',
+      );
+    }
+  return { decisions, activations, staged, reviews };
 }
 
 export async function runDecisionVerifier(
