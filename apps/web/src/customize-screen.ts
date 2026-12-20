@@ -324,6 +324,18 @@ type DraftOutcome =
       readonly patchId: string;
       readonly renderedDiff: string;
       readonly workflowReviewDigest?: string;
+      /** SHARED-RECORD-TYPE-1: how each incoming record type was resolved. */
+      readonly reuse?: readonly {
+        readonly incoming: string;
+        readonly use: 'existing' | 'keepBoth';
+        readonly entity: string;
+        readonly parts: readonly {
+          readonly part: string;
+          readonly name: string;
+          readonly outcome: string;
+          readonly reasons?: readonly string[];
+        }[];
+      }[];
       readonly status: 'drafted';
     }
   | {
@@ -2943,9 +2955,43 @@ function renderDraft(
   }
   return page(
     'Review the change',
-    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${diffBlock(outcome.renderedDiff)}${preview}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
+    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${reuseSummary(outcome.reuse)}${diffBlock(outcome.renderedDiff)}${preview}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
     `data-customize-result="drafted" data-patch-id="${escapeHtml(outcome.patchId)}"`,
   );
+}
+
+/**
+ * SHARED-RECORD-TYPE-1: every part of each incoming record type and what
+ * happened to it (already there, mapped, added, left out), so nothing is
+ * merged or dropped unseen.
+ */
+function reuseSummary(
+  reuse: Extract<DraftOutcome, { status: 'drafted' }>['reuse'],
+): string {
+  if (!reuse?.length) return '';
+  const said = {
+    same: 'already there',
+    mapped: 'mapped',
+    added: 'added',
+    leftOut: 'left out',
+  } as Record<string, string>;
+  return reuse
+    .map(
+      (type) =>
+        `<section data-customize-reuse="${escapeHtml(type.incoming)}"><h2>${escapeHtml(
+          type.use === 'existing'
+            ? `${type.incoming}: uses the existing record type`
+            : `${type.incoming}: kept as a separate record type`,
+        )}</h2><ul>${type.parts
+          .map(
+            (p) =>
+              `<li data-reuse-outcome="${escapeHtml(p.outcome)}">${escapeHtml(
+                `${p.part === 'lineTable' ? 'lines' : p.part} ${p.name}: ${said[p.outcome] ?? p.outcome}${p.reasons?.length ? ` (${p.reasons.join('; ')})` : ''}`,
+              )}</li>`,
+          )
+          .join('')}</ul></section>`,
+    )
+    .join('');
 }
 
 async function liveLinks(loadTargets: LoadTargets): Promise<string> {

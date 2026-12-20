@@ -63,7 +63,8 @@ test('the three configurations compose into one application, with nothing refuse
   );
 });
 
-test("G01: the repair business's own Invoice is refused in the combined application", () => {
+test("G01 closed: the repair business's own Invoice uses the rental business's Invoice through the reuse block", () => {
+  // Alone, the repair business's Invoice is still refused as a duplicate.
   const [, repair] = BUSINESSES[1]!;
   const h35 = repair.find((s) => s.id.startsWith('H35 '))!;
   const parsed = parseCustomizationPatch(h35.build!(composed.authored, []));
@@ -74,11 +75,31 @@ test("G01: the repair business's own Invoice is refused in the combined applicat
     undefined,
     true,
   );
-  assert.equal(applied.status, 'refused');
   assert.equal(
     (applied as { code: string }).code,
     'CUSTOMIZE_RECORD_TYPE_EXISTS',
   );
+  // With the owner's choice, every same part maps and only the Job link is
+  // added; every incoming part (the receivable rules too) is listed.
+  const [report, ...more] = composed.reused['repair:H35']!;
+  assert.equal(more.length, 0);
+  assert.equal(report!.entity, 'northstar.app:entity.custom_invoice');
+  assert.deepEqual(
+    report!.parts.filter((p) => p.outcome !== 'same').map((p) => p.name),
+    ['Job'],
+  );
+  assert.deepEqual(
+    report!.parts.filter((p) => p.part === 'rule').map((p) => p.name),
+    ['declareLifecycle', 'declareOpenItem', 'declareOpenItemPosting'],
+  );
+  const index = composed.kept.indexOf('repair:H35');
+  assert.deepEqual(composed.chain[index], {
+    kind: 'addLink',
+    entity: 'northstar.app:entity.custom_invoice',
+    label: 'Job',
+    target: 'northstar.app:entity.custom_job',
+    required: false,
+  });
 });
 
 test('G02: the combined business publishes as fifteen reviewed changes of at most sixteen members', () => {
@@ -136,7 +157,6 @@ test('the gap list is frozen: one plain line each, observed by a named test', ()
   assert.deepEqual(
     COMBINED_BUSINESS_GAPS.map((g) => g.id),
     [
-      'G01-shared-record-type',
       'G02-publish-time',
       'G03-employee-role',
       'G04-stock-books',

@@ -5,11 +5,19 @@
  * every incoming part is listed; references follow the mapping.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 
 import {
   applyCustomizationPatches,
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+  customizationTargets,
+  DRAFT_CUSTOMIZATION_TOOL,
+  draftPatchFromRequest,
   parseCustomizationPatch,
+  type DraftingModel,
   proposeRecordTypeReuse,
   resolveRecordTypeReuse,
   type CustomizationPatch,
@@ -144,7 +152,9 @@ test('without a choice the colliding Invoice is refused by name, and the proposa
     'CUSTOMIZE_REUSE_CHOICE_NEEDED',
   );
   assert.deepEqual(
-    (refused as { questions: { name: string }[] }).questions.map((q) => q.name),
+    (refused as unknown as { questions: { name: string }[] }).questions.map(
+      (q) => q.name,
+    ),
     ['Invoice'],
   );
   const [proposal, ...rest] = proposeRecordTypeReuse({
@@ -233,7 +243,9 @@ test('a conflicting lifecycle is refused by name; leaving it out is listed', () 
   assert.equal(left.status, 'resolved', JSON.stringify(left));
   assert.ok(
     (
-      left as { report: { parts: { name: string; outcome: string }[] }[] }
+      left as unknown as {
+        report: { parts: { name: string; outcome: string }[] }[];
+      }
     ).report[0]!.parts.some(
       (p) => p.name === 'declareLifecycle' && p.outcome === 'leftOut',
     ),
@@ -306,7 +318,9 @@ test('every incoming part is listed, including the rules that are already there'
   const resolved = resolveOf(businessB(), [useInvoice()]);
   assert.equal(resolved.status, 'resolved');
   const names = (
-    resolved as { report: { parts: { part: string; name: string }[] }[] }
+    resolved as unknown as {
+      report: { parts: { part: string; name: string }[] }[];
+    }
   ).report[0]!.parts.map((p) => `${p.part}:${p.name}`);
   assert.ok(
     names.includes('rule:declareLifecycle'),
@@ -393,5 +407,86 @@ test('keep both renames the incoming type and every reference to it', () => {
     applied.status,
     'applied',
     JSON.stringify(applied).slice(0, 800),
+  );
+});
+
+test('the AI drafter proposes the same reuse choice through the same change set, which resolves the same way', async () => {
+  const application = normalizeApplicationPackage(
+    JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),
+  );
+  const targets = customizationTargets(
+    application as unknown as Parameters<typeof customizationTargets>[0],
+  );
+  const seen: Parameters<DraftingModel['next']>[0][] = [];
+  const answers = [
+    {
+      tool: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+      input: { kinds: ['addRecordType', 'addLink', 'changeSet'] },
+    },
+    {
+      tool: DRAFT_CUSTOMIZATION_TOOL,
+      input: {
+        kind: 'changeSet',
+        patches: [
+          job(),
+          invoice('Invoice', [
+            ...invoiceFields,
+            { label: 'Notes', type: 'longText' },
+          ]),
+          {
+            kind: 'addLink',
+            entity: ent('invoice'),
+            label: 'Job',
+            target: ent('job'),
+          },
+        ],
+        reuse: [useInvoice()],
+      },
+    },
+  ];
+  let index = 0;
+  const model: DraftingModel = {
+    modelId: 'scripted',
+    next(request) {
+      seen.push(request);
+      const answer = answers[index++];
+      return Promise.resolve({
+        text: answer ? '' : 'no tool',
+        toolCalls: answer
+          ? [
+              {
+                id: `c${String(index)}`,
+                input: answer.input,
+                name: answer.tool,
+              },
+            ]
+          : [],
+      });
+    },
+  };
+  const drafted = await draftPatchFromRequest(
+    model,
+    'Add the repair business: a Job and its Invoice, using our Invoice',
+    targets,
+  );
+  assert.equal(drafted.status, 'parsed', JSON.stringify(drafted));
+  const patch = (drafted as { patch: CustomizationPatch }).patch;
+  assert.deepEqual((patch as { reuse?: unknown }).reuse, [useInvoice()]);
+  assert.ok(
+    'reuse' in
+      (seen[1]!.tools[0]!.inputSchema as { properties: object }).properties,
+    'the drafting tool offers the reuse choice',
+  );
+  const resolved = resolveRecordTypeReuse({
+    namespace: NS,
+    chain,
+    change: patch,
+  });
+  assert.equal(resolved.status, 'resolved', JSON.stringify(resolved));
+  assert.deepEqual(
+    (
+      resolved as { change: { patches: { kind: string }[] } }
+    ).change.patches.map((m) => m.kind),
+    ['addRecordType', 'addField', 'addLink'],
   );
 });

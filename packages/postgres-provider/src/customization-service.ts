@@ -45,6 +45,10 @@ import {
   type UpgradeCode,
   CUSTOMIZATION_PATCH_VERSION,
   parseCustomizationPatch,
+  proposeRecordTypeReuse,
+  resolveRecordTypeReuse,
+  type ReuseProposal,
+  type ReuseReport,
   matchesCustomerCreditRefund,
   matchesLinkedDocument,
   preparePatchForRecording,
@@ -532,6 +536,8 @@ export type DraftOutcome =
       readonly renderedDiff: string;
       readonly revisionId: MintedUuid;
       readonly reused: boolean;
+      /** SHARED-RECORD-TYPE-1: how each incoming record type was resolved. */
+      readonly reuse?: readonly ReuseReport[];
       readonly status: 'drafted';
     }
   | {
@@ -2390,7 +2396,7 @@ export class PostgresCustomizationService {
     actor?: TrustedRequestContext,
     preview?: StaffPreviewBase,
   ): Promise<DraftOutcome> {
-    const parsed = parseCustomizationPatch(input);
+    let parsed = parseCustomizationPatch(input);
     if (parsed.status === 'invalid') {
       return Object.freeze({
         issues: parsed.issues,
@@ -2413,6 +2419,38 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_DRAFT_STALE',
         message: 'The application changed. Preview this change again.',
       };
+    // SHARED-RECORD-TYPE-1: the owner's "use an existing record type"
+    // choice is resolved against the active chain into ordinary members
+    // before anything else sees the change; the draft records only those.
+    let reuse: readonly ReuseReport[] | undefined;
+    if (parsed.patch.kind === 'changeSet' && parsed.patch.reuse) {
+      const resolved = resolveRecordTypeReuse({
+        namespace: parseNormalizedApplicationPackageJson(
+          this.#tip.normalizedDefinitionBytes,
+        ).package.namespace,
+        chain: await this.#readPatches(context, active.chain),
+        change: parsed.patch,
+      });
+      if (resolved.status === 'refused')
+        return Object.freeze({
+          status: 'refused' as const,
+          code: resolved.code,
+          message: resolved.message,
+          issues: resolved.questions.map(
+            (q) =>
+              `${q.incoming} / ${q.part} ${q.name}: ${q.reasons.join('; ')}`,
+          ),
+        });
+      const again = parseCustomizationPatch(resolved.change);
+      if (again.status !== 'parsed')
+        return Object.freeze({
+          status: 'invalid' as const,
+          issues: again.status === 'invalid' ? again.issues : [again.message],
+          message: 'the resolved change is not well formed',
+        });
+      parsed = again;
+      reuse = resolved.report;
+    }
     const change = parsed.patch;
     if (
       (change.kind === 'changeSet' ? change.patches : [change]).some(
@@ -2784,7 +2822,31 @@ export class PostgresCustomizationService {
       }),
       revisionId: recorded.revisionId,
       reused: recorded.reused,
+      ...(reuse && { reuse }),
       status: 'drafted' as const,
+    });
+  }
+
+  /**
+   * SHARED-RECORD-TYPE-1: what "use the existing record type" would do for
+   * each record type an incoming set adds that already exists, before the
+   * owner chooses: the parts that map or are added and the questions only
+   * the owner can answer. Nothing is recorded.
+   */
+  async proposeRecordTypeReuse(
+    input: unknown,
+    actor?: TrustedRequestContext,
+  ): Promise<readonly ReuseProposal[]> {
+    const parsed = parseCustomizationPatch(input);
+    if (parsed.status !== 'parsed') return [];
+    const context = await this.#context(actor);
+    const active = await this.#active(context);
+    return proposeRecordTypeReuse({
+      namespace: parseNormalizedApplicationPackageJson(
+        this.#tip.normalizedDefinitionBytes,
+      ).package.namespace,
+      chain: await this.#readPatches(context, active.chain),
+      change: parsed.patch,
     });
   }
 

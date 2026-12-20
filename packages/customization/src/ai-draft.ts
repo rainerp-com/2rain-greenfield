@@ -2393,7 +2393,13 @@ function readToolInput(
       const members: unknown[] = [];
       for (const member of patches)
         members.push(...convertMember(member, targets, context, members));
-      change = { kind: 'changeSet', patches: members };
+      // SHARED-RECORD-TYPE-1: a proposed reuse choice passes through as is.
+      const reuse = (input as { reuse?: unknown }).reuse;
+      change = {
+        kind: 'changeSet',
+        patches: members,
+        ...(reuse === undefined ? {} : { reuse }),
+      };
     } else {
       const members = convertMember(input, targets, context, []);
       change =

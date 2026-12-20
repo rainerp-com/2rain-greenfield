@@ -29,12 +29,6 @@ const RENTAL = 'postgres/combined-business-rental.test.ts';
 export const COMBINED_BUSINESS_GAPS: readonly CombinedBusinessGap[] =
   Object.freeze([
     {
-      id: 'G01-shared-record-type',
-      step: 'compose',
-      seenIn: UNIT,
-      line: 'Two businesses that each build an Invoice cannot share one: the second is refused as a duplicate, and no "reuse an existing record type" step merges its fields and links (the owner adds the missing link by hand).',
-    },
-    {
       id: 'G02-publish-time',
       step: 'publish',
       seenIn: UNIT,
