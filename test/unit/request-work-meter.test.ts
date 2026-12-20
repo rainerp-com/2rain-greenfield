@@ -86,7 +86,11 @@ test('PUBLISH-SPEED-1 meter: a merged envelope query counts as the statements th
     meter.observe(client, `${role}; ${roleFacts}`, undefined),
   );
   merged.observe(two, 'RESET ROLE; RESET ALL', undefined);
-  assert.deepEqual(merged.counts(), apart.counts());
+  assert.deepEqual(
+    merged.counts(),
+    apart.counts(),
+    'a merged envelope query was not counted as the statements the server runs',
+  );
   assert.deepEqual(merged.counts(), {
     authorization: 0,
     repeats: 0,

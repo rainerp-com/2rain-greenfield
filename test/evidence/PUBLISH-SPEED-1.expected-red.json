@@ -3,6 +3,28 @@
   "packet": "PUBLISH-SPEED-1",
   "entries": [
     {
+      "name": "publish-speed-meter-counts-merged-statements",
+      "file": "packages/postgres-provider/src/request-work-meter.ts",
+      "claim": "The page statement budget is not loosened by merging round trips: the meter counts each merged envelope query as the statements the server runs, so every page reads what it read before.",
+      "original": "    const merged = mergedEnvelopeStatements(text);",
+      "replacement": "    const merged = null as readonly string[] | null;",
+      "test": {
+        "files": ["test/unit/request-work-meter.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/request-work-meter.test.ts",
+          "name": "SPEED-1 meter: a transaction is a BEGIN, never the cleanup after its COMMIT",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/request-work-meter.test.ts",
+          "name": "PUBLISH-SPEED-1 meter: a merged envelope query counts as the statements the server runs, exactly as when they were sent apart",
+          "expected": "a merged envelope query was not counted as the statements the server runs"
+        }
+      ]
+    },
+    {
       "name": "publish-speed-module-role-switch",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "claim": "Module DML never runs under the wider trusted runtime login: the role read sent in the same round trip as the switch is still checked, so a switch that does not take effect is refused.",
