@@ -1,8 +1,6 @@
-// postgres-suite: postgres-154 (estimate 670 s)
+// postgres-suite: postgres-154 (estimate 700 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { csrf } from '../../apps/api/src/staff-protocol.js';
-import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
 import { netByRole, phaseClock } from '../helpers/from-blank-journey.js';
 import {
@@ -14,147 +12,87 @@ import {
   companyTask,
   companyToday,
   ISSUE_COLUMNS,
-  recordNamed,
   STARTER_CHART,
   stockAccounting,
   stockMovements,
 } from '../helpers/owner-clicks-journey.js';
 import { ownerClicks, type OwnerClicks } from '../helpers/owner-clicks.js';
-import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
-import { publishThroughReview } from '../helpers/staff-customer-credit.js';
-import { grantStock } from '../helpers/staff-fulfilled-sale.js';
-import { assertReviewerApprovals } from '../helpers/staff-passkey-review.js';
 import {
-  assertEnrolledAuthor,
-  ownerOnlySession,
-  planGrant,
-} from '../helpers/staff-planning-session.js';
-import { field } from '../helpers/staff-preview-client.js';
+  approveOnDecisions,
+  clickBillDesign,
+  clickRecordDesign,
+  clickSettlementDesign,
+  waitUntilLive,
+} from '../helpers/owner-clicks-designs.js';
+import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import {
+  launchStaffBrowser,
+  ownerPageFor,
+} from '../helpers/staff-browser-sign-in.js';
+import {
+  startStaffWorkerProcess,
+  type StaffWorkerProcess,
+} from '../helpers/staff-worker-process.js';
 import {
   assertColumns,
   assertShownRows,
   RECEIVE_PREVIEW_COLUMNS,
   TAKE_PREVIEW_COLUMNS,
 } from '../helpers/staff-record-pages.js';
-import { publishSupplyForSale } from '../helpers/staff-supply-for-sale.js';
+import { SALE_DESIGNS } from '../helpers/owner-clicks-purchase-designs.js';
 
-// OWNER-JOURNEYS-4, the sale clicked in a browser. From a blank company the
-// owner enrols and signs in, then clicks the first warehouse on the Location
-// form in its own Chromium page (scripts and styles on, the cookie its
-// sign-in set, real navigation to the staff ERP on one server process: two
-// in-process instances behind a sticky test balancer, the owner pinned to
-// one). The designs are then reached exactly as the from-blank sale reaches
-// them (the order with its stock issue and invoice, the customer receipt,
-// the supply plan and priced receipt): four Builder forms the test
-// assembles and posts, each approved by an invited second person (whose id,
-// and each design's, the test reads from storage) and made live by the
-// staff worker process; these are the named, counted debts at the end.
-// After that, in the same page, the owner clicks every step by its visible
-// or accessible name: books start, chart and stock accounting for receiving
-// and for the sale on the company page; a product, a supplier and a
-// customer; a request and an arrival of 10 at CAD 2.50, received; an order
-// for 6, opened; Take entries from stock and its slip; Take from stock;
-// Bill lines; the invoice's date and Issue; a receipt, its Issue and its
-// application. Each amount and quantity is read from the page before it is
-// confirmed. The page's own request log matches the ERP listener's one for
-// one in both clicked stretches, and any console error, failed resource or
-// error answer fails the journey.
-test('an owner clicks through a sale in a browser', async (t) => {
+// OWNER-JOURNEYS-5, the sale clicked by the owner alone. As the purchase
+// (owner-clicks-purchase): the hosting company's two steps, then, through
+// the deployed staff ERP, identity and worker processes, the owner clicks
+// the first warehouse and designs each record type on Customize: the order
+// with its customer link, lines, fields, product link, stock issue at moving
+// average cost, slip limit and customer invoice; the customer receipt
+// applied to that invoice; the source request with its supply plan and the
+// arrival with its priced receipt. Each is saved, sent for review, found on
+// Decisions by the words its row shows, approved by the owner as the only
+// person who may approve (passkey) and seen live in the sidebar. Then the
+// sale as OWNER-JOURNEYS-4 clicked it on those record types, with the same
+// amounts and balances. The page's request log matches the ERP listener's
+// one for one for the whole journey.
+test('an owner alone builds and runs a sale by clicking', async (t) => {
   const clock = phaseClock();
-  const ns = 'northstar.app:';
-  const local = 'custom_dispatch_orders';
-  const stock = deriveLineStockIds(ns + 'entity.' + local + '_lines');
   const debts = new DebtLedger();
-  let sticky = false;
-  let recording = false;
   const requests: { method: string; path: string }[] = [];
   let clicks: OwnerClicks | undefined;
+  let worker: StaffWorkerProcess | undefined;
   try {
     await withStaffBrowser(
       async (f) => {
-        // The first click: the owner creates the first warehouse on the
-        // Location form. The page's request log and the listener's are
-        // compared for this stretch, and again for everything after the
-        // designs; in between the test posts the designs itself (named debts).
-        const session = await ownerOnlySession(f, async (page) => {
-          clicks = ownerClicks(page, f.realm.erpOrigin);
-          sticky = recording = true;
-          await clicks.watch();
-          await clickFirstLocation(clicks);
-          clicks.assertClean('while the first location was clicked');
-          assertBrowserOnly(requests.splice(0), clicks.takeRequests());
-          clicks.stop();
-          sticky = recording = false;
-          return recordNamed(f, 'location', 'location_name', 'North depot');
-        });
-        await assertEnrolledAuthor(session);
-        const { handle, visit, builder, actor } = session;
-        clock.mark('sign-in and invitation');
-
-        // The designs, as the from-blank sale reaches them (no seeding).
-        const ordered = await publishThroughReview(
-          session,
-          new URLSearchParams({
-            _csrf: csrf(handle),
-            previewBase: field((await visit(builder)).html, 'previewBase'),
-            previewLabel: 'Dispatch orders',
-            previewHeaderLink: ns + 'entity.party',
-            previewHeaderLinkLabel: 'Customer',
-            previewLink: ns + 'entity.item',
-            previewLinkLabel: 'Product',
-            previewLines: 'Entries',
-            previewValue: 'Requested',
-            previewType: 'exactDecimal',
-            previewStock: 'demandAndTakeWithCost',
-            previewStockLimit: 'Batch size',
-            previewColumn1: 'Quote',
-            previewFormat1: 'money',
-            previewColumn2: 'Charge',
-            previewFormat2: 'money',
-            previewInvoice: 'Customer bill',
-            previewInvoiceAmount: 'Charge',
-            previewInvoicePrefix: 'CB',
-          }),
-          'priced order',
-        );
-        const grant = planGrant(f, ordered.permissions);
-        for (const suffix of ['create', 'lines_create', 'action_open'])
-          await grant(ns + 'permission.' + local + '_' + suffix);
-        await grantStock(grant, stock);
-        for (const permission of [
-          local + '_customer_bill_generate',
-          'custom_customer_bill_update',
-          'custom_customer_bill_action_issue',
-        ])
-          await grant(ns + 'permission.' + permission);
-        const receipts = await publishThroughReview(
-          session,
-          new URLSearchParams({
-            _csrf: csrf(handle),
-            previewBase: field((await visit(builder)).html, 'previewBase'),
-            previewLabel: 'Customer receipt',
-            previewReceiptTarget: ns + 'entity.custom_customer_bill',
-            previewReceiptPrefix: 'RC',
-            previewApplication: 'Payment allocation',
-            previewType: 'text',
-          }),
-          'customer receipt',
-        );
-        const grantReceipt = planGrant(f, receipts.permissions);
-        for (const permission of [
-          'custom_customer_receipt_create',
-          'custom_customer_receipt_action_issue',
-          'custom_payment_allocation_create',
-        ])
-          await grantReceipt(ns + 'permission.' + permission);
-        await publishSupplyForSale(f, session, stock.takeOperationId, false);
-        clock.mark('designs');
-
-        // From here on, only the owner's browser talks to the ERP.
-        sticky = recording = true;
-        const o = clicks!;
+        const { realm } = f;
+        worker = startStaffWorkerProcess(f);
+        const browser = await launchStaffBrowser(f);
+        f.review!.onClose(() => browser.close());
+        const { page } = await ownerPageFor(browser, f);
+        const o = (clicks = ownerClicks(
+          page,
+          realm.erpOrigin,
+          realm.identityOrigin,
+        ));
+        // Everything from the first click on is the owner's browser.
+        requests.splice(0);
         await o.watch();
-        await o.home();
+        await clickFirstLocation(o);
+        clock.mark('sign-in and warehouse');
+
+        // The four designs, each clicked, sent, approved alone and live.
+        for (const design of SALE_DESIGNS) {
+          if (design.kind === 'record') await clickRecordDesign(o, design);
+          else if (design.kind === 'bill') await clickBillDesign(o, design);
+          else await clickSettlementDesign(o, design);
+          await approveOnDecisions(
+            page,
+            realm.identityOrigin,
+            design.row,
+            true,
+          );
+          await waitUntilLive(o, design.entry);
+        }
+        clock.mark('designs');
 
         // The company page: books start, chart, stock accounting for the
         // receipt and for the sale (with cost of sales).
@@ -418,15 +356,14 @@ test('an owner clicks through a sale in a browser', async (t) => {
         o.assertClean('during the sale');
         assertBrowserOnly(requests, o.takeRequests());
         o.stop();
-        await assertReviewerApprovals(f, actor.principalId, 4);
       },
       {
         drafts: true,
         blank: true,
+        deployed: true,
         debts,
-        sticky: () => sticky,
         onErpRequest: ({ method, path }) => {
-          if (recording) requests.push({ method, path });
+          requests.push({ method, path });
         },
       },
     );
@@ -435,8 +372,7 @@ test('an owner clicks through a sale in a browser', async (t) => {
     t.diagnostic('phases so far: ' + JSON.stringify(clock.seconds));
     t.diagnostic('last clicked steps:');
     for (const line of clicks?.trace() ?? []) t.diagnostic(line);
-    // The same in the error itself, which is all a runner that keeps no
-    // output (the expected-red gate) reports.
+    t.diagnostic('staff worker: ' + (worker?.output() ?? ''));
     if (error instanceof Error)
       error.message +=
         '\nphases so far: ' +
@@ -447,17 +383,12 @@ test('an owner clicks through a sale in a browser', async (t) => {
   }
   t.diagnostic(JSON.stringify(clock.seconds));
   t.diagnostic('debts: ' + JSON.stringify(debts.counts()));
-  // OWNER-JOURNEYS-4 (ruling 3): every step not done by the owner on a
-  // page, by name and counted. The first two are the hosting company's.
-  // fixtureHostsStaffDraftWriter: on the deployed product an owner cannot
-  // yet save or submit a design; the test runs that service itself, as
-  // database superuser (one save and one submit per design).
+  // OWNER-JOURNEYS-5: only the hosting company's two steps remain. The
+  // draft writer the test hosted (fixtureHostsStaffDraftWriter), the posted
+  // designs, the reviewer's stored id and the design chosen by stored id are
+  // gone; any of them returning fails here.
   assertDebts(debts, {
     operatorInstallsTenantWithCompany: 1,
     operatorInvitesFirstOwner: 1,
-    fixtureHostsStaffDraftWriter: 8,
-    designsPostedNotClicked: 4,
-    reviewerIdReadFromStorage: 1,
-    designChosenByStoredId: 4,
   });
 });

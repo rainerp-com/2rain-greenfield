@@ -77,10 +77,10 @@ export const PURCHASE_DESIGNS: readonly ClickedDesign[] = [
   ...SUPPLY_DESIGNS,
   {
     kind: 'bill',
-    row: '"Supplier bill"',
+    row: 'Supplier bill',
     entry: 'Supplier bill',
     name: 'Supplier bill',
-    receipt: 'Entries · Source requests',
+    receipt: 'Arrivals · Source requests',
     account: 'Party',
     product: 'Require a Product link to Item on each line',
     prefix: 'SB',
@@ -89,7 +89,7 @@ export const PURCHASE_DESIGNS: readonly ClickedDesign[] = [
   },
   {
     kind: 'settlement',
-    row: '"Outgoing funds"',
+    row: 'Outgoing funds',
     entry: 'Outgoing funds',
     button: 'Preview settlement',
     nameLabel: 'Payment record name',
@@ -129,7 +129,7 @@ export const SALE_DESIGNS: readonly ClickedDesign[] = [
   },
   {
     kind: 'settlement',
-    row: '"Customer receipt"',
+    row: 'Customer receipt',
     entry: 'Customer receipt',
     section: 'New customer receipt',
     button: 'Preview receipt',

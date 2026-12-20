@@ -103,8 +103,10 @@ export function ownerClicks(
     done: () => boolean | Promise<boolean>,
     what: string,
   ) => {
-    for (const deadline = Date.now() + 20_000; !(await done());) {
-      assert.ok(Date.now() < deadline, what + ' within 20 s');
+    // OWNER-JOURNEYS-5: a Customize preview or save compiles the design and
+    // can take tens of seconds on a loaded machine; 60 s, then it fails.
+    for (const deadline = Date.now() + 60_000; !(await done());) {
+      assert.ok(Date.now() < deadline, what + ' within 60 s');
       await page.waitForTimeout(50);
     }
   };
@@ -384,7 +386,7 @@ export function ownerClicks(
           .filter({ visible: true, hasText: exactly(name) }),
         '"' + name + '"',
       );
-      await navigation(() => control.click());
+      await navigation(() => control.click({ timeout: 60_000 }));
     },
 
     /**

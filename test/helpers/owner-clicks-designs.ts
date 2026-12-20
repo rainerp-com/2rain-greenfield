@@ -32,6 +32,7 @@ export interface ClickedRecordDesign {
 
 /** The owner's way to the Builder: a record's page, More, Customize. */
 export async function openBuilder(o: OwnerClicks) {
+  await o.home();
   await o.sidebar('Locations');
   await o.open('NORTH');
   await o.press('Customize');
@@ -47,19 +48,22 @@ async function saveAndSend(o: OwnerClicks, what: string) {
   const sent = await o.text();
   assert.match(sent, /Sent for review/u, what + ' not sent: ' + sent);
   // The change's line on Customize says when the staff worker has prepared
-  // it for review; the owner opens the page again until it does.
-  await openBuilder(o);
+  // it for review; the owner opens the page again until it does (Decisions
+  // is not asked meanwhile: its requests share a small allowance).
   for (const deadline = Date.now() + 90_000; ;) {
-    const shown = await o.text();
-    if (/Ready on Decisions|Ready for a reviewer on Decisions/u.test(shown))
-      return;
-    assert.doesNotMatch(shown, /Refused: /u, what + ' was refused: ' + shown);
-    assert.ok(
-      Date.now() < deadline,
-      what + ' was not prepared within 90 s: ' + shown,
-    );
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+    await new Promise((resolve) => setTimeout(resolve, 3000));
     await o.reload();
+    const shown = await o.text();
+    const line =
+      /Your review requests (.*?)(?:Changes approved by their own author|$)/u.exec(
+        shown,
+      )?.[1];
+    assert.ok(line, what + ': Customize shows no review requests: ' + shown);
+    // The newest request is the first line.
+    const newest = line.split(/(?=Linked change: )/u)[0] ?? '';
+    if (/Ready (?:on|for a reviewer on) Decisions/u.test(newest)) return;
+    assert.doesNotMatch(newest, /Refused: /u, what + ' was refused: ' + newest);
+    assert.ok(Date.now() < deadline, what + ' not prepared in 90 s: ' + newest);
   }
 }
 
@@ -95,6 +99,9 @@ export async function clickRecordDesign(
   if (design.stock) {
     // The stock choices are offered once the record's links are previewed.
     await o.fill('Stock action', design.stock, form());
+    // "Preview again after changing this choice": the slip limit and the
+    // invoice are offered for the chosen stock action.
+    if (design.limit || design.invoice) await o.press('Preview record');
     if (design.limit)
       await o.fill(
         'Limit per slip (optional field name)',
@@ -176,19 +183,34 @@ export async function clickSettlementDesign(
  * author who is the only person who may approve, the button reads "Approve
  * my own change" and the review says so.
  */
-export async function approveOnDecisions(
+/**
+ * Decisions (the identity service's page, by its address): Find pending
+ * decisions, again until the change's row appears, and the one row that
+ * names `row`. A pending change's row reads "customize · " and what it
+ * changes, which names the record type (for example: Entries of "Source
+ * requests" ...). The staff worker prepares a sent change within seconds.
+ */
+export async function pendingRow(
   page: Page,
   identityOrigin: string,
   row: string,
-  own: boolean,
 ) {
   await page.goto(identityOrigin + '/decisions');
-  await page.getByRole('button', { name: 'Find pending decisions' }).click();
-  // A pending change's row reads "customize · " and what it changes, which
-  // names the record type (for example: Entries of "Source requests" ...).
   const rows = page.getByRole('button').filter({ hasText: /^customize · / });
-  await rows.first().waitFor();
   const pick = rows.filter({ hasText: row });
+  for (const deadline = Date.now() + 90_000; ;) {
+    await page.getByRole('button', { name: 'Find pending decisions' }).click();
+    await page.waitForTimeout(1000);
+    if ((await pick.count()) > 0) break;
+    assert.ok(
+      Date.now() < deadline,
+      'no pending change naming ' +
+        row +
+        ' within 90 s; the page shows ' +
+        JSON.stringify(await page.getByRole('button').allInnerTexts()),
+    );
+    await page.waitForTimeout(2000);
+  }
   assert.equal(
     await pick.count(),
     1,
@@ -197,6 +219,16 @@ export async function approveOnDecisions(
       '; the page shows ' +
       JSON.stringify(await rows.allInnerTexts()),
   );
+  return pick;
+}
+
+export async function approveOnDecisions(
+  page: Page,
+  identityOrigin: string,
+  row: string,
+  own: boolean,
+) {
+  const pick = await pendingRow(page, identityOrigin, row);
   await pick.click();
   await page.getByRole('button', { name: 'Review terms' }).click();
   await page

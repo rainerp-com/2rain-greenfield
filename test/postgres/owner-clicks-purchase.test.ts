@@ -307,7 +307,7 @@ test('an owner alone builds and runs a purchase by clicking', async (t) => {
     t.diagnostic('phases so far: ' + JSON.stringify(clock.seconds));
     t.diagnostic('last clicked steps:');
     for (const line of clicks?.trace() ?? []) t.diagnostic(line);
-    t.diagnostic('staff worker: ' + (worker?.output().slice(-4000) ?? ''));
+    t.diagnostic('staff worker: ' + (worker?.output() ?? ''));
     if (error instanceof Error)
       error.message +=
         '\nphases so far: ' +
