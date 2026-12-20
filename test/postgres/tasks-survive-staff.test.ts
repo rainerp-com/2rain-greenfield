@@ -644,8 +644,16 @@ test(
               session(memberHandle),
               itemPath(duplicate),
             );
+            const box =
+              /<section[^>]*data-task-journal="[^"]*">[\s\S]*?<\/section>/u.exec(
+                page.html,
+              )?.[0];
+            assert.ok(box, 'no unfinished-task box');
+            assert.ok(
+              !box.includes(survivor),
+              'the record page showed a typed value',
+            );
             assert.match(page.html, /was started by Pilot owner/u);
-            assert.doesNotMatch(page.html, /Renamed after Confirm[\s\S]*TS3-/u);
             const dismiss = formFor(
               page.html,
               new RegExp(`^Dismiss ${label}$`, 'u'),

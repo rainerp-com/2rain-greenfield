@@ -42,6 +42,23 @@
       ]
     },
     {
+      "name": "ts3-staff-record-status-has-no-values",
+      "claim": "What another signed-in person sees of an unfinished Task on the record page (who, when, which steps) carries no typed value.",
+      "file": "db/migrations/0205_task_journal.sql",
+      "original": "  SELECT j.journal_id, j.action_id, j.task_label, j.starter_name,",
+      "replacement": "  SELECT j.journal_id, j.action_id, j.task_label, j.frame::text,",
+      "test": {
+        "files": ["test/postgres/tasks-survive-staff.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-staff.test.ts",
+          "name": "M1: Finish binds the reviewed revision: the item changed after Confirm, so the archive is refused in plain words, never done with newer values; Dismiss by another person who may edit it ends the Task with an audit line",
+          "expected": "the record page showed a typed value"
+        }
+      ]
+    },
+    {
       "name": "ts3-staff-claim-outside-snapshot",
       "claim": "Finish works for a staff session: the journal is claimed in its own read-write transaction, where the live session check can publish its clock observation; no step is lost to a swallowed refusal.",
       "file": "packages/postgres-provider/src/task-journal.ts",
