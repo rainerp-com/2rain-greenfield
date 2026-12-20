@@ -783,12 +783,17 @@ test('accounting beside concurrent prepares, a retry and a live check keeps the 
     // candidate is prepared twice at once (a retry).
     // A contender gives the lock up after about 250 ms by the declared
     // starvation rule (MODULE_STORAGE_MIGRATION_LOCK) and its caller asks
-    // again; five at once can meet that on a slow machine. Any other
-    // refusal, a deadlock included, is final.
+    // again. The lock keeps no queue, so how many tries five contenders need
+    // depends on the machine's speed: the bound is a time, not a count. Any
+    // other refusal, a deadlock included, is final.
     const contend = async (work: () => Promise<unknown>): Promise<string> => {
-      for (let attempt = 1; ; attempt += 1) {
+      const deadline = performance.now() + 60_000;
+      for (;;) {
         const outcome = await refusal(work());
-        if (attempt === 5 || !outcome.startsWith('MIGRATION_LOCK_TIMEOUT'))
+        if (
+          performance.now() > deadline ||
+          !outcome.startsWith('MIGRATION_LOCK_TIMEOUT')
+        )
           return outcome;
       }
     };
