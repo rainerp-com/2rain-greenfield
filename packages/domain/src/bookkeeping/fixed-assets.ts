@@ -153,7 +153,7 @@ const DESCRIPTIONS: Readonly<Record<FixedAssetStep, string>> = Object.freeze({
   accounts:
     'Choose the accounts assets put in service from now on use: accumulated depreciation, depreciation expense, and gain or loss on disposal.',
   register:
-    'Puts a bought asset in service from its posted purchase line on a fixed asset account. Nothing is posted; depreciation starts in the in-service month, which must be open. With only an asset number, takes back an asset put in service by mistake while none of it is depreciated (reverse its months first) or disposed of; its history is kept.',
+    'Puts a bought asset in service from its posted purchase line; nothing is posted, and the in-service month must be open. With only an asset number, takes back an asset put in service by mistake while none of it is depreciated or disposed of.',
   run: "Posts a month's straight-line depreciation for every asset due; the review lists each asset and amount. With an asset number, undoes that asset's latest posted month instead.",
   dispose:
     'Removes an asset from the books on a day, with any sale proceeds, once every earlier month is depreciated. The review shows the gain or loss.',
