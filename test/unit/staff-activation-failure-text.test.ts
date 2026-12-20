@@ -35,7 +35,7 @@ test('an unexpected activation failure stores a fixed sentence and logs a redact
   );
   assert.match(
     failed.detail,
-    / code=23505 table=release_x constraint=release_x_key name=Error at=\S+staff-activation-failure-text\.test\.ts:\d+:\d+,\S+:\d+:\d+$/u,
+    / code=23505 table=release_x constraint=release_x_key name=Error at=\S+staff-activation-failure-text\.test\.ts:\d+:\d+(?:,[^\s,]+:\d+:\d+)?$/u,
   );
 
   for (const empty of [new Error(''), new Error('   '), '', undefined]) {

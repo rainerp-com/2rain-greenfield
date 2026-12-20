@@ -587,13 +587,20 @@ test('the deployed staff worker process finishes cut go-lives, skips stale appro
       });
       // HARDEN-1 (L1): a person sees a fixed sentence; the raw error is in
       // the worker's log detail only.
-      assert.deepEqual(unswapped, {
+      // The log detail keeps the error's name and where it was raised
+      // (file:line, owner ruling 5), never a value.
+      const { detail: unswappedDetail, ...unswappedRest } =
+        unswapped as typeof unswapped & { detail?: string };
+      assert.deepEqual(unswappedRest, {
         attempt: g.attempt,
         status: 'FAILED',
         reason: UNEXPECTED_ACTIVATION_FAILURE,
-        detail: 'active_release_pointer_exact_swap is not enabled',
         failures: 1,
       });
+      assert.match(
+        unswappedDetail ?? '',
+        /^active_release_pointer_exact_swap is not enabled name=Error at=\S+\.ts:\d+:\d+(?:,[^\s,]+:\d+:\d+)?$/u,
+      );
       // HARDEN-1 (L3): a give-up that cannot be written is reported, does not
       // throw out of the pass, and is written on the next pass.
       await pool.query(

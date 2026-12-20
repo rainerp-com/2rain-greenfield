@@ -701,7 +701,11 @@ export function workerLogDetail(error: unknown): string {
                 line,
               )?.[1],
           )
-          .filter((frame): frame is string => frame !== undefined)
+          // Node's own frames say nothing about where the product failed.
+          .filter(
+            (frame): frame is string =>
+              frame !== undefined && !frame.startsWith('node:'),
+          )
           .slice(0, 2)
       : [];
   // The whole line stays within 500 characters; the message gives way first.
