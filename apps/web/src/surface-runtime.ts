@@ -4150,6 +4150,11 @@ async function submitSurfaceRuntimeIntentInContext(
       return showMoveReview(undefined, moveArguments);
     }
     try {
+      // TASKS-SURVIVE-2: a stored (`g2.`) grant is read before its input.
+      await gateways.operationMediation.resolveConfirmationGrant(
+        view,
+        submission.confirmationGrant,
+      );
       input = gateways.operationMediation.reviewedInput(
         view,
         operation.operationId,
@@ -6676,6 +6681,7 @@ async function submitPayment(
     if (confirm) {
       // The signed line ID is also the retry key. Let the gateway recover an
       // accepted result even when that application has settled the payment.
+      await gateways.operationMediation.resolveConfirmationGrant(view, grant);
       gateways.operationMediation.assertConfirmationGrant(
         view,
         route.definition,
@@ -6865,6 +6871,7 @@ async function submitUnapply(
       'applied',
     );
     if (confirm) {
+      await gateways.operationMediation.resolveConfirmationGrant(view, grant);
       const releaseKey = gateways.operationMediation.assertConfirmationGrant(
         view,
         unapply.definition,

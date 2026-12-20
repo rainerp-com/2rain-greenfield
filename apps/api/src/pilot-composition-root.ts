@@ -79,7 +79,8 @@ export async function createPilotApplication(options: {
     new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 2 }),
   );
   const approvalPool = options.approvalDatabaseUrl
-    ? new pg.Pool({ connectionString: options.approvalDatabaseUrl, max: 2 })
+    ? // TASKS-SURVIVE-2: one grant row insert per rendered review besides the attestations.
+      new pg.Pool({ connectionString: options.approvalDatabaseUrl, max: 4 })
     : undefined;
   const scanner =
     options.scanner &&

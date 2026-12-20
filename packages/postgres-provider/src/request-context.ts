@@ -988,6 +988,77 @@ export async function recordStaffCustomizationProposal(
   return rows[0]!.patch_id;
 }
 
+/**
+ * TASKS-SURVIVE-2: write a rendered confirmation grant row (0204). `issuer`
+ * must be the approval issuer pool: only that login may execute the issue
+ * function. The staff session digest stays private to this module; the
+ * database writes the row only while that session is live for the person.
+ */
+export async function issueConfirmationGrantRow(
+  issuer: Pool,
+  context: TrustedRequestContext,
+  tokenDigest: Buffer,
+  claims: {
+    readonly releaseId: string;
+    readonly releaseContentHash: string;
+    readonly releaseFence: number;
+    readonly operationId: string;
+    readonly targetRecordId: string;
+    readonly expectedRevision: number | null;
+    readonly inputDigest: string;
+    readonly reviewedInput?: Readonly<Record<string, unknown>>;
+    readonly grantId: string | null;
+  },
+): Promise<void> {
+  await issuer.query(
+    'SELECT platform.confirmation_grant_issue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',
+    [
+      tokenDigest,
+      context.tenantId,
+      context.environmentId,
+      context.principalId,
+      staffSessions.get(context)?.digest ?? null,
+      claims.releaseId,
+      claims.releaseContentHash,
+      claims.releaseFence,
+      claims.operationId,
+      claims.targetRecordId,
+      claims.expectedRevision,
+      claims.inputDigest,
+      claims.reviewedInput === undefined
+        ? null
+        : JSON.stringify(claims.reviewedInput),
+      claims.grantId,
+    ],
+  );
+}
+
+/** TASKS-SURVIVE-2: read a confirmation grant row on the runtime login. */
+export async function readConfirmationGrantRow(
+  runtime: Pool,
+  context: TrustedRequestContext,
+  tokenDigest: Buffer,
+) {
+  const { rows } = await runtime.query<{
+    release_id: string;
+    release_content_hash: string;
+    fence: string;
+    operation_id: string;
+    target_record_id: string;
+    expected_revision: string | null;
+    input_digest: string;
+    reviewed_input: Record<string, unknown> | null;
+    single_use_id: string | null;
+  }>('SELECT * FROM platform.confirmation_grant_read($1,$2,$3,$4,$5)', [
+    tokenDigest,
+    context.tenantId,
+    context.environmentId,
+    context.principalId,
+    staffSessions.get(context)?.digest ?? null,
+  ]);
+  return rows[0];
+}
+
 export async function setTrustedIdentity(
   client: PoolClient,
   context: TrustedRequestContext,

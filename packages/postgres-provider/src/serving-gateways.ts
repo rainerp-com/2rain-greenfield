@@ -1,4 +1,5 @@
 import { statementIssuePermission } from '../../canonical-model/src/customer-statement.js';
+import { postgresConfirmationGrantStore } from './confirmation-grant-store.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
@@ -170,6 +171,11 @@ export function composeServingGateways(
   const actorIssuer = humanActorIssuer();
   const operationMediation = capabilityMediationAuthority(
     options.capabilityOperationExecutorFactories ?? [],
+    {
+      store: postgresConfirmationGrantStore(runtimePool, options.approvalPool),
+      // TASKS-SURVIVE-2 (ruling 13): this deploy accepts stored grants only.
+      issue: false,
+    },
   );
   const interpreter: PostgresModuleRuntimeInterpreter =
     new PostgresModuleRuntimeInterpreter(

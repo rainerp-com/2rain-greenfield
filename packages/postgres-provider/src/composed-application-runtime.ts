@@ -406,7 +406,7 @@ export async function createComposedApplicationRuntime(
     approvalPool = rolePool(
       options.databaseUrl,
       'north_star_approval_issuer',
-      2,
+      4,
     );
     const runtimeContext = await trustedContext(identities.runtime);
     const selected = await withReleaseScopeLock(
