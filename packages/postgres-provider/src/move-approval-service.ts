@@ -26,6 +26,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import type { RecordApprovalRequest } from '../../runtime/src/record-approvals.js';
+import { recordReadState } from '../../runtime/src/record-read-state.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -430,66 +431,29 @@ export class PostgresMoveApprovalService {
     // The record is read through its operation's read-back (the record type's
     // get query) as the viewer; anything but an exact read hides the values.
     // A move's read-back is the record's get query; a change approval's
-    // operation reads back a line, so its header's own get query is used.
-    const headerGet = (recordType: string) => {
-      const ids = (
-        (view.projections.query.payload as { queries?: unknown }).queries as
-          readonly { readonly queryId?: unknown }[] | undefined
-      )?.map((candidate) => String(candidate.queryId));
-      return (ids ?? [])
-        .map((id) => registeredQueryFromPinnedView(view, id))
-        .find(
-          (candidate) =>
-            candidate?.lifecycle === 'active' &&
-            candidate.queryType === 'get' &&
-            candidate.sourceEntityId === recordType,
-        );
-    };
-    const readable = async (row: RecordApprovalRequest) => {
-      const readBack = operations.find(
-        (operation) => operation.operationId === row.operationId,
-      )?.readBackQueryId;
-      const own = readBack
-        ? registeredQueryFromPinnedView(view, readBack)
-        : undefined;
-      const query =
-        own?.queryType === 'get' && own.sourceEntityId === row.recordType
-          ? own
-          : headerGet(row.recordType);
-      if (
-        !queries ||
-        query?.queryType !== 'get' ||
-        query.sourceEntityId !== row.recordType ||
-        (query.legalEntityScope && !row.companyId)
-      )
-        return false;
-      try {
-        const result = await queries.invoke(view, {
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          queryId: query.queryId,
-          arguments: {
-            recordId: row.recordId,
-            includeArchived: true,
-            ...(query.legalEntityScope
-              ? { [query.legalEntityScope.operand.parameterId]: row.companyId }
-              : {}),
-          },
-        });
-        return (
-          result.outcome === 'exact' &&
-          result.records[0]?.recordId === row.recordId
-        );
-      } catch (error) {
-        if (error instanceof SemanticQueryPolicyDeniedError) return false;
-        throw error;
-      }
-    };
+    // operation reads back a line, so its header's own get query is used
+    // (record-read-state.ts, shared with workflow approvals).
+    const readable = (row: RecordApprovalRequest) =>
+      recordReadState(queries, view, {
+        recordType: row.recordType,
+        recordId: row.recordId,
+        companyId: row.companyId,
+        readBackQueryId: operations.find(
+          (operation) => operation.operationId === row.operationId,
+        )?.readBackQueryId,
+      });
     for (const { reviewedLine, ...unchecked } of rows) {
-      const row: Omit<RecordApprovalRequest, 'reviewedLine'> = (await readable(
-        unchecked as RecordApprovalRequest,
-      ))
-        ? unchecked
-        : { ...unchecked, valuesHidden: true as const };
+      // BATCH-250A fix (review M2-c): only a policy denial is "may not
+      // read"; any other failure hides the values and is said apart.
+      const state = await readable(unchecked as RecordApprovalRequest);
+      const row: Omit<RecordApprovalRequest, 'reviewedLine'> =
+        state === 'read'
+          ? unchecked
+          : {
+              ...unchecked,
+              valuesHidden: true as const,
+              readRefused: state,
+            };
       if (!reviewedLine || row.valuesHidden) {
         requests.push(row);
         continue;

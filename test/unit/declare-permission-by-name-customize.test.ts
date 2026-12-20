@@ -602,7 +602,9 @@ test('review F1: a role recorded with add but no view replays on every later dra
   const fresh = role([CREATE], 'new-clerk');
   const candidate = applied([...recorded, unrelated, fresh]);
   assert.match(
-    JSON.stringify(customization.draftedRoleMissingRead(parse(fresh), candidate)),
+    JSON.stringify(
+      customization.draftedRoleMissingRead(parse(fresh), candidate),
+    ),
     /must also view the record it changes/u,
     'a role drafted now with add but no view was not asked for the view',
   );
@@ -636,9 +638,8 @@ test('review F1 ruling: the roles page names an existing role that may add a rec
     [CREATE],
     'the role was widened',
   );
-  const { unreadRoles } = await import(
-    '../../apps/web/src/component-registry.js'
-  );
+  const { unreadRoles } =
+    await import('../../apps/web/src/component-registry.js');
   const line = unreadRoles({ choices: [], unread });
   assert.match(
     line,

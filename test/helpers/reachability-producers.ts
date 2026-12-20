@@ -274,6 +274,7 @@ export const reachabilityProducers = [
     'test/unit/task-dismiss-edit.test.ts',
     'test/unit/cost-object-sources-followups.test.ts',
     'test/unit/declare-permission-by-name-customize.test.ts',
+    'test/unit/approval-read-state.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

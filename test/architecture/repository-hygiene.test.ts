@@ -51,6 +51,7 @@ const suiteDefinitions = [
       'test/unit/ai-import-corpus.test.ts',
       'test/unit/apply-split-digests.test.ts',
       'test/unit/approval-composes.test.ts',
+      'test/unit/approval-read-state.test.ts',
       'test/unit/bank-completion-review.test.ts',
       'test/unit/bank-receipt-selection.test.ts',
       'test/unit/bank-statement-csv.test.ts',

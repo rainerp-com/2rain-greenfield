@@ -12,10 +12,7 @@
  * (narrowing ruling, migration 0195).
  */
 import { compareCodeUnits } from '../../../canonical-model/src/diagnostics.js';
-import type {
-  CustomizationPatch,
-  SingleCustomizationPatch,
-} from '../patch.js';
+import type { CustomizationPatch, SingleCustomizationPatch } from '../patch.js';
 import { type Json, type Outcome, list, refusal } from './shared.js';
 
 type SaveStaffRole = Extract<

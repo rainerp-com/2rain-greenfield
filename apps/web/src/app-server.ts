@@ -74,6 +74,7 @@ import {
 } from './customize-screen.js';
 import {
   loadWorkflowApprovals,
+  workflowStepReadState,
   WORKFLOW_APPROVALS_HREF,
   type WorkflowApprovalsService,
 } from './workflow-approvals.js';
@@ -1091,6 +1092,9 @@ async function handleRequest(
               trustedContextForRequestRuntimeView(view),
               workflowApprovals,
               submission,
+              gateways?.queryGateway &&
+                ((plan) =>
+                  workflowStepReadState(view, gateways.queryGateway, plan)),
             ),
           ),
       );

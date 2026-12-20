@@ -12,7 +12,11 @@ import { ReportChoicesSchema } from '../../packages/canonical-model/src/schemas.
 import { draftReport } from '../../packages/customization/src/report-revision.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
-import { APPROVAL_READ_REQUIRED_SENTENCE } from '../../packages/runtime/src/record-approvals.js';
+import { escapeHtml } from '../../apps/web/src/html.js';
+import {
+  APPROVAL_READ_REQUIRED_SENTENCE,
+  approvalReadSentence,
+} from '../../packages/runtime/src/record-approvals.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -553,10 +557,26 @@ test(
           // approves; the server refuses Approve with a closed code, never a
           // policy error, and the request still waits for someone who may
           // read it (the owner).
+          // Review fix M2-a: the owner asked for this Pay and its approval
+          // does not let the requester decide, so the owner cannot approve
+          // it; the page names what is missing, never the owner.
           assert.ok(
-            decidingPage.includes(APPROVAL_READ_REQUIRED_SENTENCE),
+            decidingPage.includes(
+              escapeHtml(
+                approvalReadSentence(
+                  { readRefused: 'policy', status: 'PENDING' },
+                  false,
+                ),
+              ),
+            ),
             'the page does not say who may approve',
           );
+          assert.ok(
+            !decidingPage.includes(APPROVAL_READ_REQUIRED_SENTENCE) &&
+              !/the owner always can/u.test(decidingPage),
+            'the page says the owner can approve a request the owner made and may not decide',
+          );
+          assert.equal(deciding[0]!.readRefused, 'policy');
           assert.doesNotMatch(decidingPage, /value="APPROVED"/u);
           assert.match(decidingPage, /value="DECLINED"/u);
           assert.equal(

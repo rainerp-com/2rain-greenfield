@@ -133,7 +133,10 @@ import type {
   RecordApprovalGateway,
   RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
-import { APPROVAL_READ_REQUIRED_SENTENCE } from '../../../packages/runtime/src/record-approvals.js';
+import {
+  APPROVAL_READ_UNAVAILABLE_SENTENCE,
+  approvalReadSentence,
+} from '../../../packages/runtime/src/record-approvals.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
 import {
   issueAccountGuidance,
@@ -7462,7 +7465,9 @@ export function renderRecordApprovals(
     selfRefused: 'Another authorized person must decide this request.',
     alreadyDecided: 'This request already has a decision.',
     notDecidable: 'This request is no longer available to you.',
-    readRequired: APPROVAL_READ_REQUIRED_SENTENCE,
+    readRequired:
+      'You may not read this record, so you cannot approve this request. Someone who may read the record approves it.',
+    readUnavailable: APPROVAL_READ_UNAVAILABLE_SENTENCE,
     invalid: 'Choose a decision and enter a reason of up to 1,000 characters.',
   };
   const cards = requests
@@ -7515,7 +7520,7 @@ export function renderRecordApprovals(
               })
               .join('')
           : request.valuesHidden
-            ? '<div><dt>Proposed values</dt><dd data-approval-values-hidden>Not shown: you may not read this record.</dd></div>'
+            ? `<div><dt>Proposed values</dt><dd data-approval-values-hidden>${request.readRefused === 'policy' ? 'Not shown: you may not read this record.' : 'Not shown: this record could not be read just now.'}</dd></div>`
             : '';
       const record =
         recordHref && !request.valuesHidden
@@ -7528,10 +7533,21 @@ export function renderRecordApprovals(
           : '';
       const replacement = request.status === 'APPROVED';
       // BATCH-250A (review M2): no Approve for a record the person may not
-      // read; Decline stays, and the sentence says who approves.
+      // read; Decline stays, and the sentence says who approves. Review fix
+      // M2-a/M2-c: the owner is named only where the owner truly can approve
+      // this request, and a read that failed for another reason is said apart.
+      type MayDecide = {
+        readonly requesterMayDecide?: boolean;
+      };
+      const requesterMayDecide =
+        (operation as { readonly changeApproval?: MayDecide } | undefined)
+          ?.changeApproval?.requesterMayDecide ??
+        (operation?.effect as { readonly approval?: MayDecide } | undefined)
+          ?.approval?.requesterMayDecide ??
+        false;
       const buttons = `${
         request.valuesHidden
-          ? `<p data-approval-read-required>${escapeHtml(APPROVAL_READ_REQUIRED_SENTENCE)}</p>`
+          ? `<p data-approval-read-required>${escapeHtml(approvalReadSentence(request, requesterMayDecide))}</p>`
           : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
       }${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
       return `<article class="panel" data-record-approval><h2>${escapeHtml(operation?.label ?? 'Record change')}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${target}<div><dt>Requested by</dt><dd>${escapeHtml(request.requestedBy)}</dd></div>${inputs}</dl><form method="post" action="/?recordApprovals"><input type="hidden" name="approvalId" value="${escapeHtml(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form></article>`;
@@ -7560,6 +7576,16 @@ export function renderRecordApprovals(
   };
 }
 
+/**
+ * BATCH-250A fix (review M2-b, M2-c): a workflow step on a record the
+ * operator may not read, or that could not be read. No owner is named: who
+ * else may approve a workflow step is not known here.
+ */
+export const WORKFLOW_READ_REQUIRED_SENTENCE =
+  'You may not read this record, so you cannot approve this step. You can decline it; another person who may read the record and approve workflow steps approves it.';
+export const WORKFLOW_READ_UNAVAILABLE_SENTENCE =
+  'This record could not be read just now, so this step cannot be approved. Try again in a moment, or decline it.';
+
 function renderApprovalPlan(plan: ApprovalPlan): string {
   const identity = {
     runId: plan.runId,
@@ -7568,11 +7594,11 @@ function renderApprovalPlan(plan: ApprovalPlan): string {
     digest: plan.digest,
   };
   return `<article class="panel" data-workflow-approval>
-    <h3>${escapeHtml(plan.summary)}</h3>
+    <h3>${plan.valuesHidden ? (plan.readRefused === 'unavailable' ? 'A step on a record that could not be read just now' : 'A step on a record you may not read') : escapeHtml(plan.summary)}</h3>
     <dl><dt>Company</dt><dd>${plan.companyId === null ? 'Tenant-wide' : `<code>${escapeHtml(plan.companyId)}</code>`}</dd>
         <dt>Operation</dt><dd><code>${escapeHtml(plan.operationId)}</code></dd></dl>
     <h4>Exact inputs</h4>
-    ${plan.valuesHidden ? `<p data-approval-values-hidden>Not shown: you may not read this record.</p><p data-approval-read-required>${escapeHtml(APPROVAL_READ_REQUIRED_SENTENCE)}</p>` : `<pre class="workflow-plan-input"><code>${escapeHtml(JSON.stringify(plan.input, null, 2))}</code></pre>`}
+    ${plan.valuesHidden ? (plan.readRefused === 'unavailable' ? `<p data-approval-values-hidden>Not shown: this record could not be read just now.</p><p data-approval-read-required>${escapeHtml(WORKFLOW_READ_UNAVAILABLE_SENTENCE)}</p>` : `<p data-approval-values-hidden>Not shown: you may not read this record.</p><p data-approval-read-required>${escapeHtml(WORKFLOW_READ_REQUIRED_SENTENCE)}</p>`) : `<pre class="workflow-plan-input"><code>${escapeHtml(JSON.stringify(plan.input, null, 2))}</code></pre>`}
     <form action="${WORKFLOW_APPROVALS_HREF}" method="post">
       ${Object.entries(identity)
         .map(

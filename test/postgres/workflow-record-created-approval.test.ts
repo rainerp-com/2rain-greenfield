@@ -13,6 +13,11 @@ import {
   trustedContext,
 } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { PostgresWorkflowWorker } from '../../packages/postgres-provider/src/workflow-worker.js';
+import {
+  loadWorkflowApprovals,
+  workflowStepReadState,
+} from '../../apps/web/src/workflow-approvals.js';
+import { renderWorkflowApprovals } from '../../apps/web/src/surface-runtime.js';
 import { workflowAutomationPrincipal } from '../../packages/postgres-provider/src/workflow-admission.js';
 import { compileWorkflowBody } from '../../packages/postgres-provider/src/workflow-compile.js';
 import { PostgresWorkflowConsumer } from '../../packages/postgres-provider/src/workflow-consumer.js';
@@ -516,10 +521,67 @@ test(
                 false,
                 'an approver who may not read the record approved the workflow step',
               );
+              // BATCH-250A fix (review M2-b, M2-d, ruling): the approval page
+              // asks the same read gateway as the record page and hides the
+              // summary and the inputs where it refuses; Approve is refused
+              // before the worker is asked.
+              const summary = hiddenStep.summary;
+              const page = await loadWorkflowApprovals(
+                operator,
+                worker,
+                {
+                  action: 'approve',
+                  runId: waiting,
+                  cursor: '0',
+                  fence: plan.fence,
+                  digest: plan.plan_digest,
+                },
+                async (entry) =>
+                  workflowStepReadState(
+                    await gateways.loadView(operator),
+                    runtime.queryGateway,
+                    entry,
+                  ),
+              );
+              assert.equal(page.message?.code, 'WORKFLOW_APPROVAL_REFUSED');
+              const shown = page.worklist.approvals.find(
+                (entry) => entry.runId === waiting,
+              )!;
+              assert.equal(shown.readRefused, 'policy');
+              assert.equal(
+                shown.summary,
+                '',
+                'an approver who may not read the record saw the workflow step summary',
+              );
+              const html = renderWorkflowApprovals(
+                await gateways.loadView(operator),
+                page,
+              ).html;
+              assert.match(html, /A step on a record you may not read/u);
+              if (summary) assert.ok(!html.includes(summary));
+              assert.doesNotMatch(html, /value="approve"/u);
+              assert.equal(
+                await workflowStepReadState(
+                  await gateways.loadView(operator),
+                  runtime.queryGateway,
+                  hiddenStep,
+                ),
+                'policy',
+                'the read gateway let an approver who may not read the record read it',
+              );
             } finally {
               await readGrant(false);
             }
             assert.notEqual((await listed())?.input, null);
+            assert.equal(
+              await workflowStepReadState(
+                await gateways.loadView(operator),
+                runtime.queryGateway,
+                (await listed())!,
+              ),
+              'read',
+              'the read gateway refused an approver who may read the record',
+            );
             assert.equal(
               await decide(waiting, plan.fence, plan.plan_digest, 'APPROVED'),
               true,
