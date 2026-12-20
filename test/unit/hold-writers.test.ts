@@ -204,7 +204,10 @@ test('review B1: a decline before the take steps is still offered and compiles; 
     .customerLinkTargets?.find((t) => t.revisionId === REVISION)
     ?.moves?.map((m) => m.operationId);
   assert.ok(offered?.includes(CANCEL), JSON.stringify(offered));
-  assert.ok(!offered?.includes(move('done')), JSON.stringify(offered));
+  assert.ok(
+    !offered?.includes(move('done')),
+    `a customer decision could move the record out of a take step: ${JSON.stringify(offered)}`,
+  );
   assert.equal(
     customerDecisionStaffOnly(normalized(taking), ENTITY, CANCEL),
     null,
