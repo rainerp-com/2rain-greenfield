@@ -195,6 +195,8 @@ interface LedgerAction {
   readonly target: 'company' | 'document';
   /** A role must name this operation's permission itself. */
   readonly explicitRoleOnly?: boolean;
+  /** The local demo's manager (the owner's stand-in) is not given it either. */
+  readonly localDemoOwnerWithheld?: boolean;
   /** Checked inside the write transaction, before the apply. */
   readonly review?: (
     client: PoolClient,
@@ -216,6 +218,9 @@ const bankAction = (
     apply,
     argumentKeys: Object.freeze([...argumentKeys]),
     engineGrants: Object.freeze([grant]),
+    // BANK-RECONCILIATION-1: the owner's until the owner names it on a role
+    // (ENGINE-GRANTS-EXPLICIT-1, migration 0202).
+    explicitRoleOnly: true,
     target: 'company',
     bankStep: step,
   });
@@ -438,6 +443,7 @@ const STOCK_SETUP: LedgerAction = Object.freeze({
   engineGrants: Object.freeze([LEDGER_STOCK_SETUP_GRANT]),
   // A permanent choice: a role must include the permission by name.
   explicitRoleOnly: true,
+  localDemoOwnerWithheld: true,
   target: 'company',
   review: reviewStockSetup,
 });
@@ -508,6 +514,9 @@ const INTERCOMPANY_POST: LedgerAction = Object.freeze({
     LEDGER_INTERCOMPANY_POST_GRANT,
     LEDGER_JOURNAL_READ_GRANT,
   ]),
+  // INTERCOMPANY-2 ruling 5: the owner's until the owner names it on a role
+  // (ENGINE-GRANTS-EXPLICIT-1, migration 0202).
+  explicitRoleOnly: true,
   target: 'company',
 });
 
@@ -516,6 +525,7 @@ const INTERCOMPANY_REVERSE: LedgerAction = Object.freeze({
   apply: 'platform.ledger_apply_intercompany_reverse',
   argumentKeys: Object.freeze(['transactionId', 'date']),
   engineGrants: Object.freeze([LEDGER_INTERCOMPANY_POST_GRANT]),
+  explicitRoleOnly: true,
   target: 'company',
 });
 
@@ -1054,6 +1064,7 @@ const ledgerFactory = (
     capabilityId: action.capabilityId,
     engineGrants: action.engineGrants,
     ...(action.explicitRoleOnly ? { explicitRoleOnly: true } : {}),
+    ...(action.localDemoOwnerWithheld ? { localDemoOwnerWithheld: true } : {}),
     singleUseConfirmation: true,
     verificationRefusal: {
       code: 'SEMANTIC_OPERATION_INPUT_INVALID',

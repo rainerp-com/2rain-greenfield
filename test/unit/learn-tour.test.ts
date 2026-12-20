@@ -411,10 +411,6 @@ test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those 
     'bookkeeping_books_close',
     'bookkeeping_books_reopen',
     'bookkeeping_intercompany_designate',
-    'bookkeeping_intercompany_post',
-    'bookkeeping_intercompany_reverse',
-    'bookkeeping_bank_deposit',
-    'bookkeeping_bank_statement',
   ]) {
     assert.ok(
       unreached.some(
@@ -430,5 +426,27 @@ test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those 
   // Batch 245: DEFERRED-REVENUE-1's Recognize revenue and Reverse last
   // recognition (2) and BANK-RECONCILIATION-1's eight bank Tasks (8), all
   // composition-run on the company page (57, 179 before).
-  assert.deepEqual([unreached.length, guide.document.tasks.length], [67, 189]);
+  // ENGINE-GRANTS-EXPLICIT-1: intercompany post/reverse and the eight bank
+  // Tasks are explicit-only too, so Admin's guide has none of them (ten
+  // composition-run tasks fewer: 67, 189 before).
+  for (const name of [
+    'bookkeeping_intercompany_post',
+    'bookkeeping_intercompany_reverse',
+    'bookkeeping_bank_deposit',
+    'bookkeeping_bank_deposit_void',
+    'bookkeeping_bank_statement',
+    'bookkeeping_bank_match',
+    'bookkeeping_bank_line_post',
+    'bookkeeping_bank_complete',
+    'bookkeeping_bank_reopen',
+    'bookkeeping_bank_discard',
+  ])
+    assert.ok(
+      !guide.document.tasks.some(
+        (candidate) =>
+          candidate.operationId === `northstar.app:operation.${name}`,
+      ),
+      "Admin's guide offers " + name,
+    );
+  assert.deepEqual([unreached.length, guide.document.tasks.length], [57, 179]);
 });
