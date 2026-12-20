@@ -31,7 +31,27 @@
       "kills": [
         {
           "file": "test/unit/record-type-reuse.test.ts",
+          "name": "without a choice the colliding Invoice is refused by name, and the proposal shows the mapping",
+          "expected": "rule:declareLifecycle:same"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "use existing: only the missing field and link are added, references follow, and the change applies",
+          "expected": "does not list every incoming part"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "a conflicting unit is refused by name; an incompatible field is never mapped silently",
+          "expected": "does not list every incoming part"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
           "name": "every incoming part is listed, including the rules that are already there",
+          "expected": "does not list every incoming part"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "a differently named type maps onto the existing one and every reference follows",
           "expected": "does not list every incoming part"
         }
       ]
@@ -55,7 +75,7 @@
     },
     {
       "name": "unmapped-type-reference",
-      "claim": "No incoming reference is left pointing at the incoming type after it was mapped onto (or renamed beside) an existing one. Without the rewrite the last guard refuses each stale reference by name.",
+      "claim": "No incoming reference is left pointing at the incoming type after it was renamed beside (or mapped onto) an existing one: identities the plan does not name exactly follow the type's local prefix. Without that rewrite the last guard refuses each stale reference by name instead of drafting it.",
       "file": "packages/customization/src/record-type-reuse.ts",
       "original": "    const to = found && locals.get(found.owner);\n",
       "replacement": "    const to = found && undefined;\n",
@@ -63,11 +83,6 @@
         "files": ["test/unit/record-type-reuse.test.ts"]
       },
       "kills": [
-        {
-          "file": "test/unit/record-type-reuse.test.ts",
-          "name": "a differently named type maps onto the existing one and every reference follows",
-          "expected": "still refers to"
-        },
         {
           "file": "test/unit/record-type-reuse.test.ts",
           "name": "keep both renames the incoming type and every reference to it",
