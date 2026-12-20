@@ -9,9 +9,7 @@
       "original": "      !expectedByKey.has(key) &&\n      !inert?.accepted.get(key)?.has(canonicalize(actualValue))\n",
       "replacement": "      !expectedByKey.has(key) &&\n      !inert?.accepted.has(key)\n",
       "test": {
-        "files": [
-          "test/postgres/module-storage-retired-generation.test.ts"
-        ]
+        "files": ["test/postgres/module-storage-retired-generation.test.ts"]
       },
       "kills": [
         {
@@ -28,9 +26,7 @@
       "original": "             AND NOT (sibling.state = ANY($1::text[]))\n",
       "replacement": "             AND NOT (sibling.state = ANY($1::text[])) AND false\n",
       "test": {
-        "files": [
-          "test/postgres/module-storage-retired-generation.test.ts"
-        ]
+        "files": ["test/postgres/module-storage-retired-generation.test.ts"]
       },
       "kills": [
         {
@@ -47,9 +43,7 @@
       "original": "        if (storage.manifestRoot !== recordedRoot) {\n",
       "replacement": "        if (storage.manifestRoot !== recordedRoot && Date.now() < 0) {\n",
       "test": {
-        "files": [
-          "test/postgres/module-storage-retired-generation.test.ts"
-        ]
+        "files": ["test/postgres/module-storage-retired-generation.test.ts"]
       },
       "kills": [
         {
@@ -66,9 +60,7 @@
       "original": "        else if (claimed !== shape) add(conflicting, label, key, shape);\n",
       "replacement": "        else if (claimed !== shape) add(accepted, label, key, shape);\n",
       "test": {
-        "files": [
-          "test/postgres/module-storage-retired-generation.test.ts"
-        ]
+        "files": ["test/postgres/module-storage-retired-generation.test.ts"]
       },
       "kills": [
         {

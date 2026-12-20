@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "packet": "STORAGE-RETIRE-2",
+  "entries": [
+    {
+      "name": "abandoned-option-union-exact",
+      "claim": "Claim 1, the check is no weaker: an enum-domain check is accepted wider than the accounted roots only by options a retired plan names. The mutant accepts any extra option; a hand-added option no plan names passes.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "        (option) => check.enumOptionIds.includes(option) || abandoned.has(option),\n",
+      "replacement": "        () => true,\n",
+      "test": {
+        "files": ["test/postgres/module-storage-revise-after-refusal.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-revise-after-refusal.test.ts",
+          "name": "a choice option refused, then another option proposed instead, goes live",
+          "expected": "an option no live or refused plan names is drift"
+        }
+      ]
+    },
+    {
+      "name": "widening-never-narrows",
+      "claim": "Claim 1, nothing a live check admits is dropped: a widening over an abandoned option writes the union. The mutant writes the target alone; the abandoned option disappears from the check.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "    enumOptionIds: [...new Set([...liveSet, ...targetSet])].toSorted(\n",
+      "replacement": "    enumOptionIds: [...targetSet].toSorted(\n",
+      "test": {
+        "files": ["test/postgres/module-storage-revise-after-refusal.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-revise-after-refusal.test.ts",
+          "name": "a choice option refused, then another option proposed instead, goes live",
+          "expected": "the live check keeps every option, live or abandoned (the union)"
+        }
+      ]
+    },
+    {
+      "name": "converge-only-empty-tables",
+      "claim": "Claim 2: a table a refused change staged is converged only while provably empty (and never live). The mutant drops the emptiness test; a table holding a row gets the new column.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "          : found.kind !== 'r' || !found.empty\n",
+      "replacement": "          : found.kind !== 'r'\n",
+      "test": {
+        "files": ["test/postgres/module-storage-revise-after-refusal.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-revise-after-refusal.test.ts",
+          "name": "a refused record type whose table holds a row is not converged, and the refusal says why",
+          "expected": "a table that is not provably empty is never converged"
+        }
+      ]
+    },
+    {
+      "name": "was-live-never-inert",
+      "claim": "Claim 8 (L6): a target the activation history shows was swapped in is never read as a retired, inert plan, whatever its generation state. The mutant skips the history; a rolled-back release that was live has its column silently accepted.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "        if (everActive.has(row.target_release_id)) continue;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/module-storage-revise-after-refusal.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-revise-after-refusal.test.ts",
+          "name": "a release that was live once is never read as a refused change, even with a prepared generation",
+          "expected": "a target the activation history shows was live is never inert"
+        }
+      ]
+    },
+    {
+      "name": "application-refuses-undeclared-option",
+      "claim": "Claim 7 (M3): the database check may admit an option a refused change added, so the application is the guard: the interpreter, which every form, API, import, workflow and AI write runs through, refuses an option the live release does not declare. The mutant accepts any text.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      valid = typeof value === 'string' && field.enumOptionIds.includes(value);\n",
+      "replacement": "      valid = typeof value === 'string';\n",
+      "test": {
+        "files": ["test/postgres/module-runtime.test.ts"],
+        "namePattern": "metamorphic random namespace executes the compiled declared-semantics contract"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-runtime.test.ts",
+          "name": "metamorphic random namespace executes the compiled declared-semantics contract without module code",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}
