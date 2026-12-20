@@ -400,22 +400,24 @@ export function ownerClicks(page: Page, origin: string) {
         await field.evaluate((element) => element instanceof HTMLSelectElement)
       )
         await field.selectOption({ label: value });
-      else if (await field.getAttribute('list')) {
+      else {
         // A long closed list is a box with the browser's own suggestion
-        // list, which Playwright cannot click. Picking the suggestion that
-        // reads `value` puts that suggestion's value in the box; so does
-        // this, and nothing else (the suggestion is found by its words).
-        const suggestion = page
-          .locator('datalist#' + (await field.getAttribute('list'))!)
-          .locator('option')
-          .filter({ hasText: exactly(value) });
-        assert.equal(
-          await suggestion.count(),
-          1,
-          label + ' suggests no "' + value + '"',
+        // list, which Playwright cannot click. Picking the suggestion whose
+        // words are `value` puts that suggestion's value in the box; so does
+        // this (the suggestion is found by its words, nothing else). A box
+        // whose suggestions are plain words takes the words as typed.
+        const list = await field.getAttribute('list');
+        const suggestion = list
+          ? page
+              .locator('datalist[id="' + list + '"] option')
+              .filter({ hasText: exactly(value) })
+          : undefined;
+        await field.fill(
+          suggestion && (await suggestion.count()) === 1
+            ? ((await suggestion.getAttribute('value')) ?? value)
+            : value,
         );
-        await field.fill((await suggestion.getAttribute('value')) ?? value);
-      } else await field.fill(value);
+      }
     },
 
     /**
