@@ -21,6 +21,7 @@ import {
   stockSettlementRead,
   type StockSettlementRead,
 } from '../../canonical-model/src/item-flow.js';
+import type { RecordProfitabilityPosting } from '../../canonical-model/src/record-profitability.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
   isTimeEntryRollup,
@@ -185,19 +186,7 @@ export interface SemanticRecordDto {
           readonly cost: string;
           readonly margin: string;
         }[];
-        readonly postings?: readonly {
-          readonly entryId: string;
-          readonly entryNumber: string;
-          readonly line: number;
-          readonly day: string;
-          readonly kind: string;
-          /** COST-OBJECT-SOURCES-1: absent before 0202. */
-          readonly source?: 'journal' | 'document' | 'stock';
-          readonly accountCode: string;
-          readonly currency: string;
-          readonly side: 'debit' | 'credit';
-          readonly amount: string;
-        }[];
+        readonly postings?: readonly RecordProfitabilityPosting[];
         readonly postingsTruncated?: boolean;
         /**
          * JOB-PROFITABILITY-2: what the figures are made of; 'document' is an
