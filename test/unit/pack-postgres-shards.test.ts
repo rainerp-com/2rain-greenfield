@@ -7,7 +7,10 @@ import test from 'node:test';
 
 import {
   main,
+  measuredSeconds,
   packGeneralShards,
+  parseArguments,
+  RUNS_TO_LOWER,
   STEP_SECONDS,
   tagChanges,
 } from '../../scripts/pack-postgres-shards.mjs';
@@ -239,5 +242,71 @@ test('regen-shared writes the build step condition from the tags (review L3)', (
   assert.throws(
     () => regenCiMatrix('.', step('matrix.shard == 3'), [shards[0]!]),
     /needs the build/u,
+  );
+});
+
+test('a file that needs the build skips only when CI is unset (review L2)', () => {
+  // A skip on the build's presence alone would pass silently on a CI shard
+  // whose build step stopped running (or never ran).
+  for (const file of BUILD_GENERAL_FILES) {
+    const source = readFileSync(file, 'utf8');
+    for (const skip of source.matchAll(
+      /skip:[^,]*?existsSync\('dist\/apps\/[^)]*\)/gsu,
+    ))
+      assert.match(
+        skip[0],
+        /process\.env\.CI === undefined &&/u,
+        `${file}: a dist/ skip not limited to runs outside CI`,
+      );
+    assert.match(
+      source,
+      /skip:\s*process\.env\.CI === undefined &&\s*!existsSync\('dist\/apps\//u,
+      `${file}: the production smoke skips only when CI is unset`,
+    );
+  }
+});
+
+test('the packer refuses unknown or incomplete arguments (review L5)', () => {
+  assert.deepEqual(parseArguments(['--check', '--seconds', 't.json']), {
+    check: true,
+    repack: false,
+    secondsPath: 't.json',
+  });
+  for (const argv of [
+    ['--chekc'],
+    ['--seconds'],
+    ['--seconds', '--check'],
+    ['--check', '--check'],
+    ['extra'],
+  ])
+    assert.throws(
+      () => parseArguments(argv),
+      /POSTGRES_SHARD_ARGUMENT_INVALID/u,
+      argv.join(' '),
+    );
+  assert.throws(() => main(['--chekc']), /POSTGRES_SHARD_ARGUMENT_INVALID/u);
+});
+
+test('one measured run never lowers an estimate; the median of three may (review L5)', () => {
+  assert.equal(RUNS_TO_LOWER, 3);
+  assert.equal(measuredSeconds(120, 200), 200, 'one run below the tag');
+  assert.equal(measuredSeconds(260.4, 200), 260, 'one run above the tag');
+  assert.equal(measuredSeconds([100, 120], 200), 200, 'two runs below');
+  assert.equal(measuredSeconds([130, 90, 400], 200), 130, 'median of three');
+  assert.equal(
+    measuredSeconds([90, 100, 110, 400], 200),
+    105,
+    'median of four',
+  );
+  const lowered = packGeneralShards([m('a', 1, 300)], LIMITS, {
+    measured: { [f('a')]: 120 },
+  });
+  assert.equal(lowered.members[0]!.seconds, 300);
+  assert.throws(
+    () =>
+      packGeneralShards([m('a', 1, 300)], LIMITS, {
+        measured: { [f('a')]: [] },
+      }),
+    /POSTGRES_SHARD_MEASURED_INVALID/u,
   );
 });

@@ -113,7 +113,9 @@ export function preparedTemplateKey(
  * a copy keeps does not matter), and the catalog of relations (with their
  * row security flags and options), view definitions, sequence positions,
  * schemas, enum and domain types, columns (with their grants), constraints,
- * indexes, functions, triggers and row policies (CI-SPEED-2, review L1).
+ * indexes, functions, triggers and row policies (CI-SPEED-2, review L1);
+ * relation owners, each policy's permissive flag, rules and event triggers
+ * (BATCH-248, review L3).
  */
 export async function databaseFingerprint(pool: pg.Pool): Promise<string> {
   const client = await pool.connect();
@@ -124,7 +126,8 @@ export async function databaseFingerprint(pool: pg.Pool): Promise<string> {
         SELECT 'rel ' || n.nspname || '.' || c.relname || ' ' || c.relkind::text
                || ' ' || coalesce(array_to_string(c.relacl, ','), '')
                || ' rls ' || c.relrowsecurity || ' ' || c.relforcerowsecurity
-               || ' ' || coalesce(array_to_string(c.reloptions, ','), '') AS entry
+               || ' ' || coalesce(array_to_string(c.reloptions, ','), '')
+               || ' owner ' || pg_get_userbyid(c.relowner) AS entry
           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
            AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp%'
@@ -185,8 +188,17 @@ export async function databaseFingerprint(pool: pg.Pool): Promise<string> {
         UNION ALL
         SELECT 'pol ' || schemaname || '.' || tablename || '.' || policyname || ' '
                || coalesce(qual, '') || ' ' || coalesce(with_check, '') || ' '
-               || array_to_string(roles, ',') || ' ' || cmd
+               || array_to_string(roles, ',') || ' ' || cmd || ' ' || permissive
           FROM pg_policies
+        UNION ALL
+        SELECT 'rule ' || schemaname || '.' || tablename || '.' || rulename || ' ' || definition
+          FROM pg_rules
+         WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
+        UNION ALL
+        SELECT 'evt ' || evtname || ' ' || evtevent || ' ' || evtfoid::regprocedure::text
+               || ' ' || evtenabled::text || ' ' || coalesce(array_to_string(evttags, ','), '')
+               || ' owner ' || pg_get_userbyid(evtowner)
+          FROM pg_event_trigger
       ) entries`);
     const tables = await client.query<{ name: string }>(`
       SELECT format('%I.%I', n.nspname, c.relname) AS name

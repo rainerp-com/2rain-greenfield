@@ -2,7 +2,9 @@
 // CI-SPEED-2: assign the general PostgreSQL shards from the file tags.
 //
 //   node scripts/pack-postgres-shards.mjs                  # fix the layout in place
-//   node scripts/pack-postgres-shards.mjs --seconds t.json # first take measured seconds
+//   node scripts/pack-postgres-shards.mjs --seconds t.json # first take measured seconds:
+//       { file: seconds } (one run: may only raise the estimate) or
+//       { file: [s, s, s] } (three or more runs: the median, may also lower it)
 //   node scripts/pack-postgres-shards.mjs --check          # exit 1 if it would move a file;
 //                                                          # also says whether --repack helps
 //   node scripts/pack-postgres-shards.mjs --repack         # pack every file from scratch
@@ -19,7 +21,9 @@
 // them first-fit, longest first; so a batch that arrives with hand numbers
 // needs this one command. `--repack` packs every file first-fit decreasing.
 // Ties break on the shard number and the file name: same input, same tags.
-// A named suite (`postgres-composed`, ...) is never touched.
+// A named suite (`postgres-composed`, ...) is never touched. An unknown
+// argument, or `--seconds` without a path, is refused (exit 2), so a mistyped
+// `--check` never rewrites tags (BATCH-248, review L5).
 import console from 'node:console';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -91,6 +95,27 @@ function place(bins, file, seconds, limits) {
   bins.push({ number: bins.length + 1, files: [file] });
 }
 
+/** Runs needed before a measurement may lower an estimate (their median). */
+export const RUNS_TO_LOWER = 3;
+
+/**
+ * The seconds a measurement gives a file tagged `tagged`: one run (a number,
+ * or an array shorter than RUNS_TO_LOWER) may only raise the estimate; the
+ * median of RUNS_TO_LOWER or more runs replaces it either way (review L5).
+ */
+export function measuredSeconds(value, tagged) {
+  const runs = (Array.isArray(value) ? [...value] : [value]).sort(
+    (a, b) => a - b,
+  );
+  const middle = Math.floor(runs.length / 2);
+  const median =
+    runs.length % 2 === 1
+      ? runs[middle]
+      : (runs[middle - 1] + runs[middle]) / 2;
+  const rounded = Math.max(1, Math.round(median));
+  return runs.length >= RUNS_TO_LOWER ? rounded : Math.max(tagged, rounded);
+}
+
 /**
  * Pure. `members`: [{ file, number, seconds }] for every general-shard file.
  * `measured`: { file: seconds } overriding estimates. Returns the new
@@ -114,15 +139,21 @@ export function packGeneralShards(
       throw new Error(
         `POSTGRES_SHARD_MEASURED_UNKNOWN: ${file} is in the measured table but carries no general-shard tag`,
       );
-    if (!Number.isFinite(value) || value <= 0)
+    const runs = Array.isArray(value) ? value : [value];
+    if (
+      runs.length === 0 ||
+      runs.some(
+        (run) => typeof run !== 'number' || !Number.isFinite(run) || run <= 0,
+      )
+    )
       throw new Error(
-        `POSTGRES_SHARD_MEASURED_INVALID: ${file} has ${String(value)} s`,
+        `POSTGRES_SHARD_MEASURED_INVALID: ${file} has ${JSON.stringify(value)} s`,
       );
   }
   const seconds = new Map(
     members.map(({ file, seconds: tagged }) => [
       file,
-      file in measured ? Math.max(1, Math.round(measured[file])) : tagged,
+      file in measured ? measuredSeconds(measured[file], tagged) : tagged,
     ]),
   );
   const files = [...known].sort(byName);
@@ -217,11 +248,32 @@ function readMeasured(root, path) {
   return parsed.files ?? parsed;
 }
 
+/** Strict command line: { check, repack, secondsPath } or a thrown refusal. */
+export function parseArguments(argv) {
+  const options = { check: false, repack: false, secondsPath: undefined };
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === '--check' && !options.check) options.check = true;
+    else if (argument === '--repack' && !options.repack) options.repack = true;
+    else if (argument === '--seconds' && options.secondsPath === undefined) {
+      const path = argv[index + 1];
+      if (path === undefined || path.startsWith('--'))
+        throw new Error(
+          'POSTGRES_SHARD_ARGUMENT_INVALID: --seconds needs the path of a measured-seconds JSON file',
+        );
+      options.secondsPath = path;
+      index += 1;
+    } else
+      throw new Error(
+        `POSTGRES_SHARD_ARGUMENT_INVALID: ${argument} (known: --check, --repack, --seconds <file.json>, each once)`,
+      );
+  }
+  return options;
+}
+
 export function main(argv, root = process.cwd()) {
-  const check = argv.includes('--check');
-  const repack = argv.includes('--repack');
-  const at = argv.indexOf('--seconds');
-  const measured = readMeasured(root, at === -1 ? undefined : argv[at + 1]);
+  const { check, repack, secondsPath } = parseArguments(argv);
+  const measured = readMeasured(root, secondsPath);
   const limits = JSON.parse(readFileSync(join(root, LIMITS), 'utf8'));
   const members = readShardTags(root);
   const current = new Set(members.map(({ number }) => number)).size;

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-136 (estimate 200 s)
+// postgres-suite: postgres-136 (estimate 350 s)
 /**
  * CI-SPEED-1: the prepared template database a test world is cloned from
  * (test/helpers/prepared-template.ts, wired into withAgentWorlds). Every world
@@ -104,10 +104,36 @@ async function refusedUntilRestored(
 const SYSTEM = "('pg_catalog', 'information_schema')";
 
 test('the first world over an application installs in place; later worlds are cloned from one prepared template, each its own database', async () => {
+  // BATCH-248 (review L4): evidence apart from the flags the code sets --
+  // the cluster's own list of databases.
+  const preparedDatabases = async (url: string): Promise<string[]> => {
+    const admin = new pg.Pool({ connectionString: adminUrl(url, 'postgres') });
+    try {
+      const found = await admin.query<{ datname: string }>(
+        "SELECT datname FROM pg_database WHERE datname LIKE 'prepared\\_%' ORDER BY 1",
+      );
+      return found.rows.map(({ datname }) => datname);
+    } finally {
+      await admin.end();
+    }
+  };
   const first = await worlds.fresh('prepared-first', application());
+  const afterFirst = await preparedDatabases(first.databaseUrl);
   const second = await worlds.fresh('prepared-second', application());
+  const afterSecond = await preparedDatabases(first.databaseUrl);
   const third = await worlds.fresh('prepared-third', application());
   try {
+    assert.deepEqual(
+      afterFirst,
+      [],
+      'a template existed after the first world',
+    );
+    assert.equal(afterSecond.length, 1, 'the second world made no template');
+    assert.deepEqual(
+      await preparedDatabases(first.databaseUrl),
+      afterSecond,
+      'the third world made another template',
+    );
     // Review M1: the first world runs on the runtime that installed the release.
     assert.equal(first.installedInPlace, true, 'the first world was cloned');
     assert.equal(first.preparedFrom, undefined);
