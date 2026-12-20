@@ -208,7 +208,7 @@ fi
 
 test('the ancestry and the remainder parts scan every commit exactly once', (t) => {
   const { git, scan } = createScanSandbox(t);
-  const scans = allScopes.map(scan);
+  const scans = allScopes.map((scope) => scan(scope));
   for (const { output, status } of scans) assert.equal(status, 0, output);
 
   const everything = git('rev-list', '--all').split('\n').sort();
