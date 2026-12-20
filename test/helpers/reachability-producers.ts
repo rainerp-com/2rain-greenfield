@@ -240,6 +240,7 @@ export const reachabilityProducers = [
     'test/unit/calculations-joint.test.ts',
     'test/unit/logic-block-review-fixes.test.ts',
     'test/unit/logic-block-use.test.ts',
+    'test/unit/posted-freeze.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

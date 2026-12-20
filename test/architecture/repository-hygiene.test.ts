@@ -179,6 +179,7 @@ const suiteDefinitions = [
       'test/unit/open-item-posting-customize.test.ts',
       'test/unit/openai-model.test.ts',
       'test/unit/party-definition.test.ts',
+      'test/unit/posted-freeze.test.ts',
       'test/unit/production-start.test.ts',
       'test/unit/progress-binder.test.ts',
       'test/unit/progress-chain.test.ts',

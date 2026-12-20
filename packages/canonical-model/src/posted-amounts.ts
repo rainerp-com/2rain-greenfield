@@ -100,6 +100,62 @@ export function postedAmountRules(
           });
       }
   }
+  // POSTED-FREEZE-1 (ruling 3): the records a posted document's FROZEN
+  // stored total reads (its lines, or the records linked to it) follow the
+  // document, so a write that would change that total is refused at the
+  // write itself, before the refresh. A total nothing posts or bills adds
+  // no rule.
+  const frozen = frozenValueIds(catalog);
+  for (const op of catalog) {
+    if (!isRecord(op) || !isRecord(op.effect) || !isRecord(op.inputContract))
+      continue;
+    const header = isRecord(op.effect.entity) ? op.effect.entity.targetId : '';
+    const derived = op.inputContract.derivedFields;
+    if (typeof header !== 'string' || !Array.isArray(derived)) continue;
+    for (const field of derived) {
+      if (!isRecord(field) || !frozen.has(String(field.fieldId))) continue;
+      for (const total of Array.isArray(field.totals) ? field.totals : [])
+        if (
+          isRecord(total) &&
+          total.lineEntityId === entityId &&
+          total.source !== 'timeEntries' &&
+          typeof total.relationId === 'string'
+        )
+          for (const own of ownRules(catalog, header))
+            add({ ...own, relationId: total.relationId });
+    }
+  }
+  return rules;
+}
+
+/** A document's own posted or issued states (no line rules). */
+function ownRules(
+  catalog: readonly unknown[],
+  entityId: string,
+): readonly PostedAmountRule[] {
+  const rules: PostedAmountRule[] = [];
+  for (const op of catalog) {
+    if (!isRecord(op)) continue;
+    if (op.documentPosting !== undefined) {
+      const posting = DocumentPostingBinding.parse(op.documentPosting);
+      if (posting.header.entity === entityId)
+        rules.push({
+          relationId: null,
+          stateFieldId: posting.state.field,
+          posted: posting.state.to,
+        });
+    }
+    if (op.openItem !== undefined)
+      for (const item of openItemTypesOf(
+        OpenItemOperationBinding.parse(op.openItem),
+      ))
+        if (item.entityId === entityId)
+          rules.push({
+            relationId: null,
+            stateFieldId: item.stateFieldId,
+            draft: item.states.draft,
+          });
+  }
   return rules;
 }
 
@@ -200,23 +256,26 @@ export function frozenValueIds(
           formulas.push({ fieldId: field.fieldId, reads });
         }
   }
-  for (let grew = true; grew;) {
+  const closures: [readonly string[], readonly string[]][] = [
+    ...formulas.map((formula): [string[], string[]] => [
+      [formula.fieldId],
+      [...formula.reads],
+    ]),
+    ...calculations.map((use): [string[], string[]] => [
+      use.sets.map((set) => set.fieldId),
+      use.inputs.map((input) => input.fieldId),
+    ]),
+  ];
+  let grew = true;
+  while (grew) {
     grew = false;
-    const close = (target: boolean, reads: Iterable<string>) => {
-      if (!target) return;
-      for (const id of reads)
-        if (!frozen.has(id)) {
-          frozen.add(id);
-          grew = true;
-        }
-    };
-    for (const formula of formulas)
-      close(frozen.has(formula.fieldId), formula.reads);
-    for (const use of calculations)
-      close(
-        use.sets.some((set) => frozen.has(set.fieldId)),
-        use.inputs.map((input) => input.fieldId),
-      );
+    for (const [targets, reads] of closures)
+      if (targets.some((id) => frozen.has(id)))
+        for (const id of reads)
+          if (!frozen.has(id)) {
+            frozen.add(id);
+            grew = true;
+          }
   }
   return frozen;
 }
@@ -240,9 +299,8 @@ function namedFieldIds(value: unknown, out: Set<string>, top = false): void {
       (key === 'fieldId' || key.endsWith('FieldId') || key === 'relationId')
     )
       out.add(entry);
-    else if (key === 'relationIds' && Array.isArray(entry))
-      for (const id of entry)
-        if (typeof id === 'string') out.add(id);
-        else namedFieldIds(entry, out);
+    else if (key === 'relationIds' && Array.isArray(entry)) {
+      for (const id of entry) if (typeof id === 'string') out.add(id);
+    } else namedFieldIds(entry, out);
   }
 }

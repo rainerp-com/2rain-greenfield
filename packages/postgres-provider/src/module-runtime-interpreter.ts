@@ -5056,7 +5056,7 @@ function refuseLinkReadOnRefresh(
   if (reads)
     throw failure(
       'MODULE_LOGIC_BLOCK_REFUSED',
-      "A change of this record's lines would recalculate a value that reads a linked record, which is only read again when the record itself is saved.",
+      "A change of this record's lines would recalculate a value that reads a linked record, which is only read again when the record itself is saved. Save the record itself first, then change its lines.",
       field.fieldId,
     );
 }
@@ -5343,7 +5343,7 @@ async function refreshStoredTotals(
   )
     throw failure(
       'MODULE_LOGIC_BLOCK_REFUSED',
-      "A change of this record's lines would make a calculation change a value the lines read.",
+      "A change of this record's lines would make a calculation change a value the lines read. Save the record itself first (its calculation gives a new value its lines read), then change its lines.",
       header.entityId,
     );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
@@ -5517,7 +5517,11 @@ async function refuseFrozenValueWrite(
   );
 }
 
-/** POSTED-FREEZE-1: the frozen value IDs of the pinned release, once. */
+/**
+ * POSTED-FREEZE-1: the frozen value IDs of the pinned release, once per
+ * operation catalog AND calculation definition: a saved calculation changes
+ * the second without the first.
+ */
 function frozenValuesFor(
   view: SemanticOperationExecutionRequest['view'],
   storage: StorageTargetPayloadV1,
@@ -5525,14 +5529,18 @@ function frozenValuesFor(
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
-  const known = frozenByCatalog.get(catalog);
+  const definition =
+    (storage as Partial<PinnedStorageTarget>).logicBlockDefinition ?? NO_BLOCKS;
+  let byDefinition = frozenByCatalog.get(catalog);
+  if (!byDefinition) {
+    byDefinition = new WeakMap();
+    frozenByCatalog.set(catalog, byDefinition);
+  }
+  const known = byDefinition.get(definition);
   if (known) return known;
-  const blocks =
-    (storage as Partial<PinnedStorageTarget>).logicBlockDefinition
-      ?.logicBlocks ?? [];
   const frozen = frozenValueIds(
     catalog,
-    blocks.flatMap((block) =>
+    (definition.logicBlocks ?? []).flatMap((block) =>
       (block.uses ?? []).map((use) => ({
         entityId: use.entityId,
         inputs: use.inputs,
@@ -5540,10 +5548,14 @@ function frozenValuesFor(
       })),
     ),
   );
-  frozenByCatalog.set(catalog, frozen);
+  byDefinition.set(definition, frozen);
   return frozen;
 }
-const frozenByCatalog = new WeakMap<object, ReadonlySet<string>>();
+const NO_BLOCKS: LogicBlockDefinitionSlice = Object.freeze({});
+const frozenByCatalog = new WeakMap<
+  object,
+  WeakMap<object, ReadonlySet<string>>
+>();
 
 /** UNIVERSAL-CALCULATIONS-2 (d): the posted-document rules of an entity. */
 function postedRulesFor(

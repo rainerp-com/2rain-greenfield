@@ -48,6 +48,7 @@ import {
   chargeNote,
   invoiceLineStages,
   job,
+  pieceNote,
 } from '../helpers/posted-freeze-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -141,6 +142,23 @@ test(
             assert.match(
               JSON.stringify(door2),
               /no other writer moves undeclared/u,
+            );
+            // Ruling 3's posted total is refused where it would be built: a
+            // billed amount that is a stored total of the document's lines.
+            const total = await service.draft(
+              { kind: 'changeSet', patches: pieceNote() } as Parameters<
+                typeof service.draft
+              >[0],
+              'visualBuilder',
+            );
+            assert.equal(
+              total.status,
+              'rejected',
+              'POSTED-FREEZE-1 ruling 3: a billed amount totalling lines was admitted',
+            );
+            assert.match(
+              JSON.stringify(total),
+              /cannot read a total of lines the server/u,
             );
           } finally {
             await opened.close();
@@ -331,8 +349,10 @@ test(
                 [field('charge_note_lines_quantity')]: '3',
               }),
             (error: { code?: string; subjectId?: string }) =>
+              // The quantity the move carries: the calculation computes the
+              // issued amount from it, so it is frozen with the amount.
               error.code === FROZEN &&
-              error.subjectId === field('charge_note_lines_amount'),
+              error.subjectId === field('charge_note_lines_quantity'),
             'POSTED-FREEZE-1 calculation: a calculation changed an issued line amount',
           );
           assert.deepEqual(await lineRow('charge_note', charge.line.recordId), {

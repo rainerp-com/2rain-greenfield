@@ -195,3 +195,74 @@ export const job = () => [
     requesterMayDecide: true,
   },
 ];
+
+/**
+ * Ruling 3: a receivable document whose billed Amount is a stored total of
+ * its Pieces (a line table that is not the item's lines), with stages on
+ * the pieces. The compiler refuses it (a stored value never totals lines of
+ * an open item's document).
+ */
+export const pieceNote = () => {
+  const patches = JSON.parse(
+    JSON.stringify(pricedDocument('priced_invoice'))
+      .replaceAll('priced_invoice', 'piece_note')
+      .replaceAll('Priced invoice', 'Piece note')
+      .replaceAll('"PI"', '"PN"'),
+  ) as Record<string, unknown>[];
+  const header = patches[0] as { fields: unknown[] };
+  header.fields.push({
+    label: 'Amount',
+    type: 'money',
+    currency: { kind: 'stored', fieldLabel: 'Currency' },
+  });
+  const item = patches.find((patch) => patch.kind === 'declareOpenItem')!;
+  delete item.lines;
+  item.amountField = field('piece_note_amount');
+  const pieces = entity('piece_note_pieces');
+  return [
+    ...patches,
+    {
+      kind: 'addLineTable',
+      entity: entity('piece_note'),
+      label: 'Pieces',
+      fields: [
+        { label: 'Piece', type: 'text' },
+        {
+          label: 'Value',
+          type: 'money',
+          currency: { kind: 'stored', fieldLabel: 'Currency' },
+          required: true,
+        },
+      ],
+    },
+    {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: entity('piece_note'),
+      value: {
+        kind: 'total',
+        label: 'Sum of Value (Pieces)',
+        relationId: relation('piece_note_pieces_parent'),
+        operator: 'sum',
+        aggregandFieldId: field('piece_note_pieces_value'),
+      },
+    },
+    {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: entity('piece_note'),
+      value: {
+        kind: 'derived',
+        fieldId: field('piece_note_amount'),
+        expression: { kind: 'value', label: 'Sum of Value (Pieces)' },
+      },
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: pieces,
+      initial: 'Planned',
+      states: [{ label: 'Planned' }, { label: 'Revalued' }],
+      transitions: [{ label: 'Revalue', from: 'Planned', to: 'Revalued' }],
+    },
+  ];
+};
