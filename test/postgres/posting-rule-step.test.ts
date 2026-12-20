@@ -913,6 +913,15 @@ test(
           (await read('deposit', zero)).values[field('deposit_kept')],
           '0.00',
         );
+        // POSTING-RULES-3 (review B1): only the lock answers this one. The
+        // record holds no entry, so the kernel's held-entry guard is silent,
+        // and a move is not a field write, so the freeze is silent too.
+        assert.match(
+          await stepOf('deposit_action_recheck', zero),
+          /MODULE_POSTING_RULE_REFUSED.*Only its reverse step takes it out of its posted state/su,
+          'a record posted with nothing left its posted state by another step',
+        );
+        assert.equal((await entries(pool, zero)).length, 0);
         // The reverse step lifts it: then the edit goes through.
         assert.equal(await stepOf('deposit_action_restore', zero), 'succeeded');
         assert.equal(

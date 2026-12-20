@@ -477,7 +477,7 @@
     },
     {
       "name": "posting-rule-lock-not-enforced",
-      "claim": "Orchestrator rulings (third round): every field write of a record passes the posted-record lock in the shared mutation preparation, on the row as it will be written; a record that took its post step with nothing posted is locked too.",
+      "claim": "Orchestrator rulings (third round): every write of a record passes the posted-record lock in the shared mutation preparation, on the row as it will be written; a record that took its post step with nothing posted is locked too, so it leaves its posted state only by the reverse step (POSTING-RULES-3, review B1: the one case neither the freeze nor the kernel answers).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "  if (!verifying && entity.legalEntity) {",
       "replacement": "  if (false && !verifying && entity.legalEntity) {",
@@ -489,7 +489,7 @@
         {
           "file": "test/postgres/posting-rule-step.test.ts",
           "name": "POSTING-RULES-1: every writer of a posted record meets the lock in the shared mutation preparation",
-          "expected": "a record posted with nothing was edited to post something"
+          "expected": "a record posted with nothing left its posted state by another step"
         }
       ]
     },
