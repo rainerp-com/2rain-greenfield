@@ -202,10 +202,12 @@ const ARGUMENTS: Readonly<Record<FixedAssetStep, readonly string[]>> =
       'disposalAccountCode',
     ],
     register: [
+      'description',
       'entryNumber',
       'lineNumber',
       'residual',
       'inService',
+      'lifeMonths',
       'withdrawAssetNumber',
     ],
     run: ['month', 'reverseAssetNumber'],
@@ -272,6 +274,18 @@ export function fixedAssetTaskInputReview(pool: Pool) {
         if (value) args[argument] = value;
       }
       const at = (argument: string) => inputOf.get(argument);
+      // The register Task's inputs are all optional on the page: a withdrawal
+      // takes only the asset number, putting in service needs the description
+      // and the useful life too (the apply refuses fixedAsset.invalidTerms
+      // otherwise). Said here, before anything can be confirmed.
+      if (
+        step === 'register' &&
+        (args.withdrawAssetNumber
+          ? Object.keys(args).some((key) => key !== 'withdrawAssetNumber')
+          : !args.description ||
+            !/^[1-9][0-9]{0,3}$/u.test(args.lifeMonths ?? ''))
+      )
+        return refused(PLAIN['fixedAsset.invalidTerms']!);
       try {
         const register = await read<{ register: RegisterRow[] | null }>(
           view,

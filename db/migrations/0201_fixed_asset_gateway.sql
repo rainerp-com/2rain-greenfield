@@ -442,7 +442,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         WHEN (r->>'periodsPosted')::integer >= (r->>'lifeMonths')::integer THEN 'fully depreciated' ELSE 'in service' END,
       'costShown', north_star_internal.fixed_asset_decimal((r->>'cost')::bigint, r->>'currency'),
       'accumulatedShown', north_star_internal.fixed_asset_decimal((r->>'accumulated')::bigint, r->>'currency'),
-      'netShown', north_star_internal.fixed_asset_decimal((r->>'netBookValue')::bigint, r->>'currency'))
+      'netShown', north_star_internal.fixed_asset_decimal(CASE WHEN fa.withdrawn_at IS NOT NULL THEN 0
+        ELSE (r->>'netBookValue')::bigint END, r->>'currency'))
       ORDER BY n.asset_number NULLS LAST, r->>'assetId'), '[]')
     FROM jsonb_array_elements(platform.fixed_asset_read(company)) r
     JOIN platform.fixed_assets fa ON (fa.tenant_id, fa.environment_id, fa.company_id, fa.asset_id) = (t, e, company, (r->>'assetId')::uuid)
@@ -494,7 +495,7 @@ RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_ca
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   revision bigint; s platform.fixed_asset_account_settings; a platform.fixed_assets; asset uuid; live platform.fixed_asset_depreciations;
   accumulated bigint; proceeds bigint; gain bigint; account uuid; line record; k integer; result jsonb; day date;
-  live_count integer; later integer; proceeds_account record; BEGIN
+  live_count integer; later integer; proceeds_code text; proceeds_label text; BEGIN
   PERFORM north_star_internal.fixed_asset_principal();
   IF NOT EXISTS (SELECT FROM platform.active_release_pointers p
       WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (t, e, released, pinned_fence)) THEN
@@ -561,14 +562,14 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       account := north_star_internal.fixed_asset_code(company, north_star_internal.fixed_asset_arg(args, 'proceedsAccountCode'));
       PERFORM north_star_internal.fixed_asset_account(company, account, ARRAY['northstar.ledger:role.cash',
         'northstar.ledger:role.undeposited_funds','northstar.ledger:role.currency_clearing'], NULL);
-      SELECT x.account_code AS code, x.label INTO proceeds_account FROM platform.ledger_accounts x
+      SELECT x.account_code, x.label INTO proceeds_code, proceeds_label FROM platform.ledger_accounts x
         WHERE (x.tenant_id, x.environment_id, x.company_id, x.account_id) = (t, e, company, account); END IF;
     gain := proceeds - (a.cost - accumulated);
     RETURN jsonb_build_object('revision', revision, 'assetNumber', args->>'assetNumber', 'currency', a.currency_code,
       'cost', north_star_internal.fixed_asset_decimal(a.cost, a.currency_code),
       'accumulated', north_star_internal.fixed_asset_decimal(accumulated, a.currency_code),
       'proceeds', north_star_internal.fixed_asset_decimal(proceeds, a.currency_code),
-      'proceedsCode', proceeds_account.code, 'proceedsLabel', proceeds_account.label,
+      'proceedsCode', proceeds_code, 'proceedsLabel', proceeds_label,
       'gain', north_star_internal.fixed_asset_decimal(gain, a.currency_code),
       'disposalCode', (SELECT x.account_code FROM platform.ledger_accounts x WHERE (x.tenant_id, x.environment_id, x.company_id, x.account_id) = (t, e, company, a.disposal_account_id)));
   ELSIF kind = 'accounts' THEN
@@ -722,6 +723,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     RAISE EXCEPTION 'fixedAsset.reviewChanged'; END IF;
   PERFORM FROM platform.fixed_assets x WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, h.company)
     ORDER BY x.asset_id FOR UPDATE;
+  -- The company's books row, shared, after the asset locks: a Close (which
+  -- takes it FOR UPDATE) and this confirmation never cross. Whichever is
+  -- second waits; a run then reads the month closed, or the Close sees the
+  -- run's open lines (fixed_asset_close_guard).
+  PERFORM FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, h.company) FOR SHARE;
   plan := north_star_internal.fixed_asset_run_plan(h.company, month);
   IF plan->>'digest' IS DISTINCT FROM north_star_internal.fixed_asset_arg(args, 'digest') THEN
     RAISE EXCEPTION 'fixedAsset.reviewChanged'; END IF;

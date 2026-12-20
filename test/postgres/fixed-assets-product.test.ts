@@ -5,6 +5,7 @@ import test from 'node:test';
 import pg from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { bookkeepingFixedAssetActions } from '../../packages/domain/src/bookkeeping/fixed-assets.js';
 import { worldOver } from '../agent/agent-world.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
@@ -277,6 +278,61 @@ test(
             );
           const digestOf = async (company: string, month: string) =>
             String((await review(company, 'run', { month })).digest);
+          /**
+           * The company page's own review step of a fixed-asset Task (the
+           * composed taskInputReview the page calls), as the manager, with
+           * the typed values by argument name: what it binds and shows, by
+           * argument name, or its refusal.
+           */
+          const actions = bookkeepingFixedAssetActions(
+            (kind, name) => `${NS}${kind}.${name}`,
+          );
+          const pageReview = async (
+            step: 'accounts' | 'register' | 'run' | 'dispose',
+            company: string,
+            typed: Record<string, string>,
+          ): Promise<{
+            refused?: string;
+            bound?: Record<string, string>;
+            shown?: Record<string, string>;
+          }> => {
+            const action = actions.find(
+              (x) =>
+                x.actionId === `${NS}action.bookkeeping_fixed_asset_${step}`,
+            )! as unknown as Parameters<
+              typeof app.runtime.taskInputReview.review
+            >[1];
+            const inputId = (argument: string) =>
+              `${NS}input.bookkeeping_fixed_asset_${step}_${argument.replace(/[A-Z]/gu, (c) => '_' + c.toLowerCase())}`;
+            const result = await app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              (view) =>
+                app.runtime.taskInputReview.review(
+                  view,
+                  action,
+                  company,
+                  Object.fromEntries(
+                    Object.entries(typed).map(([k, v]) => [inputId(k), v]),
+                  ),
+                ),
+            );
+            assert.ok(result, 'the page has no review for ' + step);
+            if (result.kind !== 'reviewed')
+              return { refused: String(result.message) };
+            const byArgument = (values: Readonly<Record<string, string>>) =>
+              Object.fromEntries(
+                Object.entries(values).map(([id, v]) => [
+                  id
+                    .slice(inputId('').length)
+                    .replace(/_([a-z])/gu, (_m, c: string) => c.toUpperCase()),
+                  v,
+                ]),
+              );
+            return {
+              bound: byArgument(result.inputs),
+              shown: byArgument(result.shown),
+            };
+          };
 
           // Two companies the owner builds through the product.
           const company = async (code: string, extra: [string, string][]) => {
@@ -1032,6 +1088,31 @@ test(
                   [2, '600.00', 'in service'],
                 ],
               );
+              // A withdrawn asset has no net value on the books.
+              assert.deepEqual(
+                register.map((r) => [r.assetNumber, r.netShown]),
+                [
+                  [1, '0.00'],
+                  [2, '600.00'],
+                ],
+                'a withdrawn asset shows a net value',
+              );
+              // The engine never disposes of it either, even when asked
+              // directly (a probe, rolled back): the asset row's guard.
+              const scrapped = await probe(
+                manager,
+                'SELECT platform.fixed_asset_dispose($1,$2,$3)',
+                [
+                  b,
+                  await assetIdOf(b, 1),
+                  JSON.stringify({
+                    date: '2026-09-05',
+                    proceeds: '0',
+                    proceedsAccountId: null,
+                    expectedGain: '-60000',
+                  }),
+                ],
+              );
               const plan = await review(b, 'run', { month: '2026-09' });
               assert.deepEqual(
                 (plan.rows as Record<string, unknown>[]).map(
@@ -1046,6 +1127,11 @@ test(
                 direct,
                 /fixedAsset\.withdrawn/u,
                 'a withdrawn asset was depreciated: ' + direct,
+              );
+              assert.match(
+                scrapped,
+                /fixedAsset\.withdrawn/u,
+                'a withdrawn asset was disposed of: ' + scrapped,
               );
               // An asset with depreciation posted (company A's lathe, two
               // months) is not taken back. Last: nothing after reads A.
@@ -1447,6 +1533,421 @@ test(
                 await close('2026-11-30', '2026-09-30'),
                 'succeeded',
               );
+            },
+          );
+          await t.test(
+            'an asset scrapped with no sale proceeds: the review shows the loss, the confirmation posts it',
+            async () => {
+              // Company B's machine #2 (600.00, three months posted to 1595)
+              // thrown away on 2026-12-05: proceeds and account left empty.
+              const typed = {
+                assetNumber: '2',
+                date: '2026-12-05',
+                proceeds: '',
+                proceedsAccountCode: '',
+              };
+              const seen = await pageReview('dispose', b, typed);
+              assert.ok(
+                !('refused' in seen),
+                'an asset could not be scrapped without proceeds: ' +
+                  JSON.stringify(seen),
+              );
+              assert.equal(seen.bound!.expectedGain, '-450.00');
+              assert.match(
+                seen.shown!.expectedGain!,
+                /proceeds 0\.00 CAD: loss 450\.00 to account 6900/u,
+              );
+              assert.doesNotMatch(seen.shown!.expectedGain!, / into /u);
+              const read = await review(b, 'dispose', {
+                assetNumber: '2',
+                date: '2026-12-05',
+              });
+              assert.equal(read.proceedsCode, null);
+              assert.equal(read.gain, '-450.00');
+              const before = {
+                entries: await entries(b),
+                cost: await balance(b, '1500'),
+                accumulated: await balance(b, '1595'),
+                loss: await balance(b, '6900'),
+                cash: await balance(b, '1000'),
+              };
+              assert.equal(
+                await task('bookkeeping_fixed_asset_dispose', b, {
+                  ...typed,
+                  expectedGain: seen.bound!.expectedGain!,
+                }),
+                'succeeded',
+              );
+              assert.equal(await entries(b), before.entries + 1);
+              assert.equal(await balance(b, '1500'), before.cost - 60000);
+              assert.equal(
+                await balance(b, '1595'),
+                before.accumulated + 15000,
+              );
+              assert.equal(await balance(b, '6900'), before.loss + 45000);
+              assert.equal(await balance(b, '1000'), before.cash);
+              assert.equal(
+                await count(
+                  `SELECT coalesce(sum(CASE side WHEN 'D' THEN amount ELSE -amount END),0) AS n FROM platform.ledger_lines
+                   WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)`,
+                  [tenant, environment, b],
+                ),
+                0,
+              );
+              const register = (await review(b, 'register', {}))
+                .register as Record<string, unknown>[];
+              assert.deepEqual(
+                register
+                  .filter((r) => r.assetNumber === 2)
+                  .map((r) => [r.accumulatedShown, r.netShown, r.status]),
+                [['150.00', '0.00', 'disposed']],
+              );
+            },
+          );
+
+          // Company C: a third company, for every optional input of the four
+          // Tasks and a run confirmation racing a Close.
+          const c3 = await company('FA-C', []);
+          const bought3 = await buy(c3, [120000, 60000]);
+          assert.equal(
+            await task('bookkeeping_fixed_asset_accounts', c3, {
+              accumulatedAccountCode: '1590',
+              expenseAccountCode: '6100',
+              disposalAccountCode: '6900',
+            }),
+            'succeeded',
+          );
+
+          await t.test(
+            'every optional input of the four Tasks, with and without a value',
+            async () => {
+              // Set fixed asset accounts: its three inputs are all required.
+              const put = {
+                description: 'Press',
+                entryNumber: bought3,
+                lineNumber: '1',
+                inService: '2026-08-15',
+                lifeMonths: '12',
+                residual: '',
+                withdrawAssetNumber: '',
+              };
+              // Put asset in service: every input is optional on the page.
+              const withoutResidual = await pageReview('register', c3, put);
+              assert.match(
+                withoutResidual.shown?.entryNumber ?? '',
+                /debit 1200\.00 CAD; residual 0\.00$/u,
+                JSON.stringify(withoutResidual),
+              );
+              const withResidual = await pageReview('register', c3, {
+                ...put,
+                residual: '100.00',
+              });
+              assert.match(
+                withResidual.shown?.entryNumber ?? '',
+                /residual 100\.00$/u,
+              );
+              const terms = /Fill in the description/u;
+              for (const missing of ['description', 'lifeMonths', 'inService'])
+                assert.match(
+                  (await pageReview('register', c3, { ...put, [missing]: '' }))
+                    .refused ?? '',
+                  terms,
+                  'putting in service reviewed without ' + missing,
+                );
+              for (const missing of ['entryNumber', 'lineNumber'])
+                assert.match(
+                  (await pageReview('register', c3, { ...put, [missing]: '' }))
+                    .refused ?? '',
+                  /No such line/u,
+                  'putting in service reviewed without ' + missing,
+                );
+              // The confirmation refuses what the review refuses.
+              assert.match(
+                await task('bookkeeping_fixed_asset_register', c3, {
+                  ...put,
+                  lifeMonths: '',
+                }),
+                /fixedAsset\.invalidTerms/u,
+              );
+              // Residual absent (null) and present.
+              assert.equal(
+                await task('bookkeeping_fixed_asset_register', c3, {
+                  ...put,
+                  residual: null,
+                  withdrawAssetNumber: null,
+                }),
+                'succeeded',
+              );
+              assert.equal(
+                await task('bookkeeping_fixed_asset_register', c3, {
+                  ...put,
+                  description: 'Drill',
+                  lineNumber: '2',
+                  lifeMonths: '6',
+                  residual: '100.00',
+                }),
+                'succeeded',
+              );
+              // The withdrawal: the asset number alone, never with the rest.
+              assert.match(
+                (
+                  await pageReview('register', c3, {
+                    ...put,
+                    withdrawAssetNumber: '2',
+                  })
+                ).refused ?? '',
+                terms,
+                'a withdrawal reviewed with the other inputs filled',
+              );
+              const withdraw = await pageReview('register', c3, {
+                withdrawAssetNumber: '2',
+              });
+              assert.match(
+                withdraw.shown?.withdrawAssetNumber ?? '',
+                /^Takes back asset #2 Drill \(cost 600\.00 CAD/u,
+              );
+              assert.equal(
+                await task('bookkeeping_fixed_asset_register', c3, {
+                  description: '',
+                  entryNumber: '',
+                  lineNumber: '',
+                  inService: '',
+                  lifeMonths: '',
+                  residual: '',
+                  withdrawAssetNumber: '2',
+                }),
+                'succeeded',
+              );
+
+              // Depreciate fixed assets: the review code empty, typed as
+              // shown, typed otherwise; the asset number empty and filled.
+              const run = await pageReview('run', c3, { month: '2026-08' });
+              const digest = run.bound?.digest ?? '';
+              assert.equal(digest, await digestOf(c3, '2026-08'));
+              assert.match(
+                run.shown?.digest ?? '',
+                /#1 Press: 100\.00 CAD posts \(debit 6100, credit 1590\)/u,
+              );
+              assert.ok(
+                !(
+                  await pageReview('run', c3, {
+                    month: '2026-08',
+                    digest,
+                  })
+                ).refused,
+              );
+              assert.match(
+                (
+                  await pageReview('run', c3, {
+                    month: '2026-08',
+                    digest: '0'.repeat(64),
+                  })
+                ).refused ?? '',
+                /Something changed since you reviewed this run/u,
+              );
+              const before = await entries(c3);
+              assert.match(
+                await task('bookkeeping_fixed_asset_run', c3, {
+                  month: '2026-08',
+                  digest: null,
+                  reverseAssetNumber: null,
+                }),
+                /fixedAsset\.reviewChanged/u,
+              );
+              assert.equal(
+                await task('bookkeeping_fixed_asset_run', c3, {
+                  month: '2026-08',
+                  digest,
+                  reverseAssetNumber: '',
+                }),
+                'succeeded',
+              );
+              assert.equal(await entries(c3), before + 1);
+              assert.match(
+                (await pageReview('run', c3, { month: '2026-08' })).refused ??
+                  '',
+                /^Nothing is due for 2026-08/u,
+              );
+              const undo = await pageReview('run', c3, {
+                month: '2026-08',
+                reverseAssetNumber: '1',
+              });
+              assert.match(
+                undo.shown?.reverseAssetNumber ?? '',
+                /reverses asset #1 month 1 on 2026-08-31: debit 1590 100\.00, credit 6100 100\.00 CAD/u,
+              );
+              assert.equal(
+                await task('bookkeeping_fixed_asset_run', c3, {
+                  month: '2026-08',
+                  digest: undo.bound!.digest!,
+                  reverseAssetNumber: '1',
+                }),
+                'succeeded',
+              );
+              assert.equal(await balance(c3, '6100'), 0);
+              assert.equal(
+                await task('bookkeeping_fixed_asset_run', c3, {
+                  month: '2026-08',
+                  digest: await digestOf(c3, '2026-08'),
+                }),
+                'succeeded',
+              );
+              assert.equal(await balance(c3, '6100'), 10000);
+
+              // Dispose of asset (reviews only: September stays due for the
+              // next subtest): proceeds and account each empty and filled,
+              // the gain or loss empty, typed as shown and typed otherwise.
+              const sale = { assetNumber: '1', date: '2026-09-05' };
+              for (const proceeds of ['', '0.00']) {
+                const scrap = await pageReview('dispose', c3, {
+                  ...sale,
+                  proceeds,
+                  proceedsAccountCode: '',
+                });
+                assert.equal(
+                  scrap.bound?.expectedGain,
+                  '-1100.00',
+                  'a scrap with proceeds "' +
+                    proceeds +
+                    '" was not reviewed: ' +
+                    JSON.stringify(scrap),
+                );
+              }
+              const sold = await pageReview('dispose', c3, {
+                ...sale,
+                proceeds: '700.00',
+                proceedsAccountCode: '1000',
+              });
+              assert.equal(sold.bound?.expectedGain, '-400.00');
+              assert.match(
+                sold.shown?.expectedGain ?? '',
+                /proceeds 700\.00 CAD into 1000 · Account 1000: loss 400\.00/u,
+              );
+              for (const [proceeds, account] of [
+                ['700.00', ''],
+                ['', '1000'],
+                ['0.00', '1000'],
+              ] as const)
+                assert.match(
+                  (
+                    await pageReview('dispose', c3, {
+                      ...sale,
+                      proceeds,
+                      proceedsAccountCode: account,
+                    })
+                  ).refused ?? '',
+                  /Type the account the proceeds were received into/u,
+                  `proceeds "${proceeds}" with account "${account}"`,
+                );
+              assert.equal(
+                (
+                  await pageReview('dispose', c3, {
+                    ...sale,
+                    proceeds: '700.00',
+                    proceedsAccountCode: '1000',
+                    expectedGain: '-400.00',
+                  })
+                ).bound?.expectedGain,
+                '-400.00',
+              );
+              assert.match(
+                (
+                  await pageReview('dispose', c3, {
+                    ...sale,
+                    proceeds: '700.00',
+                    proceedsAccountCode: '1000',
+                    expectedGain: '-399.00',
+                  })
+                ).refused ?? '',
+                /The gain or loss is -400\.00, not -399\.00/u,
+              );
+              const kept = await entries(c3);
+              assert.match(
+                await task('bookkeeping_fixed_asset_dispose', c3, {
+                  ...sale,
+                  proceeds: null,
+                  proceedsAccountCode: null,
+                  expectedGain: null,
+                }),
+                /fixedAsset\.invalidDisposal/u,
+              );
+              assert.equal(await entries(c3), kept);
+              const register = (await review(c3, 'register', {}))
+                .register as Record<string, unknown>[];
+              assert.deepEqual(
+                register.map((r) => [r.assetNumber, r.netShown, r.status]),
+                [
+                  [1, '1100.00', 'in service'],
+                  [2, '0.00', 'withdrawn'],
+                ],
+                'the register shows a withdrawn asset with a net value',
+              );
+            },
+          );
+
+          await t.test(
+            'a run confirmation and a Close of its month never cross (two sessions)',
+            async () => {
+              const digest = await digestOf(c3, '2026-09');
+              const before = {
+                runs: await runs(c3),
+                entries: await entries(c3),
+              };
+              // Session 1, a Close of September in progress: it holds the
+              // company's books row as Close does (FOR UPDATE) and has moved
+              // closed-through, not yet committed. (The audited Close event
+              // is skipped: the row lock is what this subtest is about.)
+              const closing = await pool.connect();
+              let outcome: string;
+              try {
+                await closing.query('BEGIN');
+                const pid = (
+                  await closing.query<{ pid: number }>(
+                    'SELECT pg_backend_pid() AS pid',
+                  )
+                ).rows[0]!.pid;
+                await closing.query(
+                  'SELECT FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=($1,$2,$3) FOR UPDATE',
+                  [tenant, environment, c3],
+                );
+                await closing.query(
+                  'SET LOCAL session_replication_role = replica',
+                );
+                await closing.query(
+                  "UPDATE platform.ledger_companies SET closed_through='2026-09-30' WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)",
+                  [tenant, environment, c3],
+                );
+                // Session 2, the run confirmation of September.
+                const pending = task('bookkeeping_fixed_asset_run', c3, {
+                  month: '2026-09',
+                  digest,
+                });
+                let waited = false;
+                for (let i = 0; i < 100 && !waited; i += 1) {
+                  waited =
+                    (await count(
+                      "SELECT count(*) AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND pid <> $1 AND datname = current_database()",
+                      [pid],
+                    )) > 0;
+                  if (!waited)
+                    await new Promise((resolve) => setTimeout(resolve, 100));
+                }
+                assert.ok(waited, 'the run confirmation did not wait');
+                await closing.query('COMMIT');
+                outcome = await pending;
+              } finally {
+                await closing.query('ROLLBACK').catch(() => undefined);
+                closing.release();
+              }
+              assert.equal(
+                await runs(c3),
+                before.runs,
+                'a run was confirmed into a month a Close was closing: ' +
+                  outcome,
+              );
+              assert.match(outcome, /ledger\.closedBooks/u);
+              assert.equal(await entries(c3), before.entries);
+              assert.equal(await openLines(c3), 0);
             },
           );
         } finally {
