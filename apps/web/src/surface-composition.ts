@@ -61,6 +61,7 @@ import { offsetLabel } from '../../../packages/canonical-model/src/date-time-fie
 import { TIME_TOTAL_OPEN_NOTE } from '../../../packages/canonical-model/src/time-totals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import { plainRefusalSentence } from './plain-refusals.js';
+import { uncertainFailure } from './task-refusal-certainty.js';
 import {
   actionBookingSlot,
   bookingCode,
@@ -3181,10 +3182,15 @@ export async function submitCompositionAction(
 /**
  * TASKS-SURVIVE-3 (B1): an answer from the door itself that it refused, as
  * opposed to an error whose outcome is unknown (a lost connection, an
- * executor failure, anything unrecognised).
+ * executor failure, anything unrecognised). BATCH-249F (R1): an allow-list
+ * by meaning: a refusal class is counted only when what it carries is a
+ * business or policy "no" decided from committed facts; anything that says
+ * "busy", "timed out", "cancelled" or "lost" (`uncertainFailure`) is never a
+ * refusal, so the journal stays unknown.
  */
-function typedRefusal(failure: unknown): boolean {
+export function typedRefusal(failure: unknown): boolean {
   if (!(failure instanceof Error)) return false;
+  if (uncertainFailure(failure)) return false;
   if (failure.message === 'The operation was refused.') return true;
   if (
     [
@@ -3871,11 +3877,12 @@ async function submitTaskStage(
       // dismissed by starting again (the same audit line as Dismiss; what
       // was typed is erased); another person's stays for them or an editor.
       // Should its Dismiss fail (a Finish elsewhere has it running again),
-      // it blocks as a running one does.
+      // it blocks as a running one does. BATCH-249F: the database dismisses
+      // it only if it holds it refused when the dismissal locks it.
       const mine = journals.filter(
         (journal) =>
           journal.actionId === action.actionId &&
-          journal.refusedReason !== null &&
+          journal.refusedReason != null &&
           journal.startedByMe,
       );
       const name = mine.length
@@ -3887,7 +3894,7 @@ async function submitTaskStage(
       for (const journal of mine)
         if (
           await gateways.taskJournal
-            .dismiss(view, journal.journalId, false, name)
+            .dismiss(view, journal.journalId, false, name, true)
             .then(
               (result) => result !== null,
               () => false,
@@ -3899,7 +3906,7 @@ async function submitTaskStage(
           journal.actionId === action.actionId &&
           journal.started &&
           !dismissed.has(journal.journalId) &&
-          !(journal.refusedReason !== null && !journal.startedByMe),
+          !(journal.refusedReason != null && !journal.startedByMe),
       );
       if (started)
         return taskDocument(
@@ -5424,6 +5431,8 @@ export interface TaskJournalGateway {
     journalId: string,
     mayEdit: boolean,
     dismisserName: string | null,
+    /** BATCH-249F: only when the database holds it refused right now. */
+    refusedOnly?: boolean,
   ): Promise<{
     readonly label: string;
     readonly done: readonly string[];
@@ -5534,7 +5543,7 @@ function renderTaskJournals(
           : '';
       // BATCH-249E: a refused step says so, with its reason, what stays done
       // and what was not done; starting the Task again is open to everyone.
-      if (journal.refusedReason !== null)
+      if (journal.refusedReason != null)
         return `<section class="composition-rail__group" data-task-journal-refused data-task-journal="${h(journal.actionId)}"><h3>Unfinished task</h3><p role="status"><strong>${h(journal.label)}</strong> was started by ${h(who)} at ${h(when)} UTC and was refused at ${h(journal.remaining[0] ?? '')}: ${h(journal.refusedReason)}</p><p>Done, and staying done: ${list(journal.done)}.</p><p>Not done: ${list(journal.remaining)}.</p><p>${journal.startedByMe ? 'Starting it again dismisses this one first.' : 'It does not stop anyone starting it again.'}</p>${finish}${dismiss}</section>`;
       return `<section class="composition-rail__group" data-task-journal="${h(journal.actionId)}"><h3>Unfinished task</h3><p role="status"><strong>${h(journal.label)}</strong> was started by ${h(who)} at ${h(when)} UTC and ${journal.running ? 'is still running. Dismiss is offered if it stays still for two minutes' : 'did not finish'}.</p><p>Done: ${list(journal.done)}.</p><p>Still to do: ${list(journal.remaining)}.</p>${journal.uncertain ? `<p>${h(journal.remaining[0] ?? '')} may already be done; finishing checks it and never does it twice.</p>` : ''}${finish}${dismiss}</section>`;
     })

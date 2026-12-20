@@ -198,6 +198,7 @@ export const reachabilityProducers = [
     'test/unit/x3-guarded-moves.test.ts',
     'test/unit/customize-posting-rule.test.ts',
     'test/unit/task-dismiss-edit.test.ts',
+    'test/unit/task-refusal-certainty.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

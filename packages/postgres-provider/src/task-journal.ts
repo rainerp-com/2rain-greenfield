@@ -287,22 +287,26 @@ export function createTaskJournal(pool: Pool) {
      * edit the record, dismisses an unfinished Task. Null when there is no
      * such unfinished journal or the person may not dismiss it. Throws a
      * `TaskJournalRefusal('running')` while the Task may still be running.
+     * BATCH-249F: `refusedOnly` (the starter's restart) dismisses only a
+     * journal the database holds refused at that moment; null otherwise.
      */
     async dismiss(
       view: RequestRuntimeView,
       journalId: string,
       mayEdit: boolean,
       dismisserName: string | null,
+      refusedOnly = false,
     ): Promise<TaskJournalDismissal | null> {
       return (
         (await write<TaskJournalDismissal | null>(
           view,
-          'SELECT platform.task_journal_dismiss($1,$2,$3,$4) AS value',
+          'SELECT platform.task_journal_dismiss($1,$2,$3,$4,$5) AS value',
           (context) => [
             journalId,
             staffSessionHandleParameter(context),
             mayEdit,
             dismisserName,
+            refusedOnly,
           ],
         )) ?? null
       );
