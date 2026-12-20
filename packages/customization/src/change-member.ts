@@ -214,9 +214,31 @@ const REFUSED_IN_SETS: Readonly<Record<string, string>> = {
   unNarrowPermission: 'Lifts an action restriction',
 };
 
+/**
+ * BATCH-249A (HOLD-EDIT-1 review I9): an `extendLifecycle` member is titled
+ * by what it carries, so a change that only says what actions mean, or only
+ * what they do to held stock, is not titled "Adds a stage".
+ */
+function lifecyclePhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'extendLifecycle') return null;
+  const m = member as {
+    readonly states?: readonly unknown[];
+    readonly transitions?: readonly unknown[];
+    readonly meanings?: readonly unknown[];
+    readonly stock?: unknown;
+  };
+  if ((m.states?.length ?? 0) + (m.transitions?.length ?? 0) > 0) return null;
+  if (m.meanings?.length)
+    return m.stock === undefined
+      ? 'Says what actions mean'
+      : 'Says what actions mean and what they do to held stock';
+  return m.stock === undefined ? null : 'Changes what actions do to held stock';
+}
+
 /** "Adds the field “Due date”", or the kind's phrase alone. */
 export function changeMemberTitle(member: { readonly kind: string }): string {
   const phrase =
+    lifecyclePhrase(member) ??
     (Object.hasOwn(MEMBER_KINDS, member.kind)
       ? MEMBER_KINDS[member.kind as ChangeSetMember['kind']]
       : undefined) ??
@@ -238,11 +260,21 @@ export function changeKindEffects(
     : null;
 }
 
-/** The effects a member's kind always has ([] when its kind has no entry). */
+/**
+ * The effects a member always has: its kind's ([] when its kind has no
+ * entry), plus `stock` for an `extendLifecycle` that carries the owner's
+ * stock answer (BATCH-249A, HOLD-EDIT-1 review I9).
+ */
 export function changeMemberKindEffects(member: {
   readonly kind: string;
 }): readonly ChangeSetEffect[] {
-  return changeKindEffects(member.kind) ?? [];
+  const byKind = changeKindEffects(member.kind) ?? [];
+  const carriesStock =
+    member.kind === 'extendLifecycle' &&
+    (member as { readonly stock?: unknown }).stock !== undefined;
+  return carriesStock
+    ? CHANGE_SET_EFFECTS.filter((e) => e === 'stock' || byKind.includes(e))
+    : byKind;
 }
 
 /**
