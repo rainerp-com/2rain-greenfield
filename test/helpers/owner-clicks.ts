@@ -70,6 +70,15 @@ export function ownerClicks(
   // listeners stay for the life of the page so no event is missed.
   let navigations = 0;
   let loads = 0;
+  let scripted = 0;
+  // Page loads the page itself asked for (a link, a form, a script's
+  // submit), counted when it asks (CDP Page.frameRequestedNavigation),
+  // before any request is on the network, plus those the driver starts by
+  // address. A load the page has asked for and not finished is pending.
+  let requested = 0;
+  let addressed = 0;
+  let step = 'before the first step';
+  const pending = () => Math.max(requested + addressed, navigations);
   const inflight = new Set<Request>();
   page.on('request', (request) => {
     if (
@@ -78,13 +87,16 @@ export function ownerClicks(
       !request.redirectedFrom()
     )
       navigations++;
-    if (['fetch', 'xhr'].includes(request.resourceType()))
+    if (['fetch', 'xhr'].includes(request.resourceType())) {
       inflight.add(request);
+      scripted++;
+    }
   });
   page.on('requestfinished', (request) => inflight.delete(request));
   page.on('requestfailed', (request) => inflight.delete(request));
   page.on('load', () => loads++);
   const note = (what: string) => {
+    if (!what.startsWith(' ')) step = what;
     steps.push(
       ((Date.now() - started) / 1000).toFixed(1) +
         's ' +
@@ -92,7 +104,7 @@ export function ownerClicks(
         ' (loads ' +
         String(loads) +
         '/' +
-        String(navigations) +
+        String(pending()) +
         ', ' +
         page.url() +
         ')',
@@ -113,7 +125,7 @@ export function ownerClicks(
   /** Every page load started has loaded; no script request is in flight. */
   const settled = () =>
     until(
-      () => loads >= navigations && inflight.size === 0,
+      () => loads >= pending() && inflight.size === 0,
       'the page did not settle',
     );
 
@@ -126,9 +138,16 @@ export function ownerClicks(
   const onFailed = (request: Request) =>
     problems.push(
       'blocked or failed: ' +
+        request.method() +
+        ' ' +
+        request.resourceType() +
+        ' ' +
         request.url() +
         ' ' +
-        String(request.failure()?.errorText),
+        String(request.failure()?.errorText) +
+        ' (during: ' +
+        step +
+        ')',
     );
   const onRequest = (request: Request) => {
     const url = new URL(request.url());
@@ -158,9 +177,9 @@ export function ownerClicks(
    */
   const navigation = async (run: () => Promise<unknown>) => {
     await settled();
-    const before = navigations;
+    const before = pending();
     await run();
-    await until(() => navigations > before, 'the click started no page load');
+    await until(() => pending() > before, 'the click started no page load');
     await settled();
     note('  shows ' + (await heading()));
   };
@@ -234,6 +253,12 @@ export function ownerClicks(
       if (!devtools) {
         devtools = await page.context().newCDPSession(page);
         await devtools.send('Network.enable');
+        await devtools.send('Page.enable');
+        const main = (await devtools.send('Page.getFrameTree')).frameTree.frame
+          .id;
+        devtools.on('Page.frameRequestedNavigation', (event) => {
+          if (event.frameId === main) requested++;
+        });
         // Every request the page makes reaches the ERP, so the two logs
         // (the page's and the listener's) can be compared one for one.
         await devtools.send('Network.setCacheDisabled', {
@@ -251,6 +276,11 @@ export function ownerClicks(
             );
         });
       }
+      // Loads the page started by address while not watched (the identity
+      // pages of the invitation) were never asked for by the page: count
+      // them as addressed, so a load the page asks for now shows at once.
+      await settled();
+      addressed = navigations - requested;
       page.on('console', onConsole);
       page.on('pageerror', onPageError);
       page.on('requestfailed', onFailed);
@@ -297,7 +327,10 @@ export function ownerClicks(
     /** The signed-in home page, as typed into the address bar. */
     async home() {
       note('home');
-      await navigation(() => page.goto(origin + '/'));
+      await navigation(() => {
+        addressed++;
+        return page.goto(origin + '/');
+      });
     },
 
     /** OWNER-JOURNEYS-5: open the same page again (the browser's reload). */
@@ -513,7 +546,46 @@ export function ownerClicks(
         main.getByRole('combobox', { name: label, exact: true }),
         'search box "' + label + '"',
       );
+      // The editor answers each search of the box and drops (aborts) a
+      // search a newer one replaces. A person clicks into the box, sees the
+      // first list, types, and waits for the list to answer what was typed
+      // before picking; so does this, so no search is ever cut short (an
+      // aborted request fails the journey, ruling 8b).
+      const answered = () =>
+        box.evaluate((element) => {
+          const field = element.closest('[data-reference-field]');
+          return {
+            seq: Number(
+              field
+                ?.querySelector('[data-reference-lookup]')
+                ?.getAttribute('data-reference-seq') ?? 0,
+            ),
+            busy: field?.getAttribute('aria-busy') === 'true',
+          };
+        });
+      const idle = async (after: number) => {
+        let steady = -1;
+        await until(
+          async () => {
+            const now = await answered();
+            const quiet =
+              now.seq > after &&
+              !now.busy &&
+              inflight.size === 0 &&
+              loads >= pending();
+            const done = quiet && steady === scripted;
+            steady = quiet ? scripted : -1;
+            if (!done) await page.waitForTimeout(150);
+            return done;
+          },
+          'the search box "' + label + '" did not answer',
+        );
+      };
+      await box.click();
+      await idle(-1);
+      const shown = (await answered()).seq;
       await box.fill(search);
+      await idle(shown);
       // Only the open result list of this box is visible.
       const offered = page.getByRole('option', { name: option, exact: true });
       await offered.waitFor({ state: 'visible', timeout: 10_000 });
@@ -521,9 +593,14 @@ export function ownerClicks(
       await (await one(offered, 'offered ' + option)).click();
       const chosen = main.getByRole('combobox', { name: label, exact: true });
       // A choice that moves priced lines is answered by the whole page
-      // instead (the script repeats it as the ordinary submit): wait until
-      // the box shows the choice, is no longer busy, and that page (if any)
-      // has loaded.
+      // instead (the script repeats it as the ordinary submit). The box
+      // shows the chosen name only once the choice is applied (the typed
+      // words until then), so wait until it shows it, is not busy, and the
+      // page is settled, twice in a row with no page load or script request
+      // started between. The editor may keep its result list open while the
+      // box has focus; the next step moves the focus on, as a person does.
+      // (No key is pressed here: Escape would stop a page that is loading.)
+      let steady = -1;
       for (let wait = 0; ; wait++) {
         const box = await chosen
           .evaluate((element) => ({
@@ -536,14 +613,12 @@ export function ownerClicks(
         const landed =
           box?.value === option &&
           !box.busy &&
-          loads >= navigations &&
+          loads >= pending() &&
           inflight.size === 0;
-        if (landed && box.expanded === 'false') break;
-        // The editor keeps the result list open while the box has focus
-        // after a choice; a person closes it (Escape) before moving on.
-        if (landed && box.expanded === 'true') await chosen.press('Escape');
+        if (landed && steady === pending() + scripted) break;
+        steady = landed ? pending() + scripted : -1;
         assert.ok(
-          wait < 200,
+          wait < 50,
           'the editor did not keep ' +
             option +
             ' for ' +
@@ -552,11 +627,11 @@ export function ownerClicks(
             JSON.stringify({
               box,
               loads,
-              navigations,
+              pending: pending(),
               inflight: [...inflight].map((request) => request.url()),
             }),
         );
-        await page.waitForTimeout(100);
+        await page.waitForTimeout(200);
       }
       await settled();
     },
