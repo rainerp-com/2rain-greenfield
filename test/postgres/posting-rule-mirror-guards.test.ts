@@ -39,6 +39,10 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provi
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  renderSurfaceRuntimeWithData,
+  submitSurfaceRuntimeIntent,
+} from '../../apps/web/src/surface-runtime.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { migrationsDirectory } from '../helpers/customization-fixture.js';
 import { installableOpenItems } from '../helpers/open-item-fixture.js';
@@ -267,6 +271,66 @@ async function proof(
       revisions.set(recordId, revisions.get(recordId)! + 1);
     return result;
   };
+  /**
+   * POSTING-RULES-3 (review M-1): presses a step on the record's own page,
+   * as the person does, and returns the page the press answers with.
+   */
+  const pressOnPage = async (type: string, label: string, recordId: string) => {
+    const pageUrl =
+      '/?' +
+      new URLSearchParams({
+        surface: `${ns}surface.custom_${type}_detail`,
+        record: recordId,
+        [`${ns}parameter.custom_${type}_get_legal_entity_scope`]: COMPANY,
+      }).toString();
+    const gateways = {
+      queryGateway: runtime.queryGateway,
+      operationGateway: runtime.operationGateway,
+      operationMediation: runtime.operationMediation,
+    };
+    const page = await runtime.entry.run(MANAGER, (view) =>
+      renderSurfaceRuntimeWithData(view, pageUrl, gateways),
+    );
+    assert.equal(page.statusCode, 200, page.html);
+    const hidden = (html: string) =>
+      Object.fromEntries(
+        Array.from(
+          html.matchAll(
+            /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
+          ),
+          (m) => [m[1]!, m[2]!.replaceAll('&quot;', '"')],
+        ),
+      ) as Record<string, string>;
+    const form = Array.from(
+      page.html.matchAll(/<form\b[^>]*>([\s\S]*?)<\/form>/gu),
+      (m) => m[1]!,
+    ).find((candidate) =>
+      new RegExp(`>\\s*${label}\\s*</button>`, 'u').test(candidate),
+    );
+    assert.ok(form, `the ${type} page offers ${label}`);
+    const fields = hidden(form);
+    const button = new RegExp(
+      `<button[^>]*\\bname="([^"]+)"[^>]*\\bvalue="([^"]*)"[^>]*>\\s*${label}\\s*</button>`,
+      'u',
+    ).exec(form);
+    if (button) fields[button[1]!] = button[2]!;
+    const press = (input: Record<string, string>) =>
+      runtime.entry.run(MANAGER, (view) =>
+        submitSurfaceRuntimeIntent(view, pageUrl, input, gateways),
+      );
+    let answered = await press(fields);
+    // A move a person confirms: confirm, as the page asks.
+    if (answered.statusCode === 200)
+      answered = await press(hidden(answered.html));
+    return answered;
+  };
+  /** The plain sentence a refused press shows, or the page when there is none. */
+  const pageSentence = (page: { statusCode: number; html: string }) =>
+    page.statusCode === 422
+      ? (/<main role="alert" data-plain-refusal>[\s\S]*?<p>([\s\S]*?)<\/p>/u.exec(
+          page.html,
+        )?.[1] ?? page.html)
+      : `${page.statusCode} ${page.html}`;
   const stateOf = async (type: string, recordId: string) =>
     String(
       (await world.read(`custom_${type}`, recordId)).values[
@@ -456,8 +520,14 @@ async function proof(
   const refusedCancel = await stepOf('cash_sale', 'cancel', deposited);
   assert.match(
     refusedCancel,
-    /receiptDeposited|deposit/iu,
+    /This record's money is in a bank deposit\. Void the deposit first, then take this step\./u,
     `a deposited cash sale was cancelled (H2 scenario A): ${refusedCancel}`,
+  );
+  // Review M-1: the person pressing Cancel on the page reads that sentence.
+  assert.equal(
+    pageSentence(await pressOnPage('cash_sale', 'Cancel', deposited)),
+    'This record&#39;s money is in a bank deposit. Void the deposit first, then take this step.',
+    'the page did not say why a deposited cash sale cannot be cancelled',
   );
   assert.equal(
     (await entriesOf(deposited)).length,
@@ -528,8 +598,13 @@ async function proof(
   const refusedMirror = await stepOf('asset_purchase', 'cancel', capitalized);
   assert.match(
     refusedMirror,
-    /sourceCapitalized|asset/iu,
+    /This record's cost is registered as a fixed asset\. Dispose of or withdraw the asset first, then take this step\./u,
     `a capitalized purchase was cancelled (H2 scenario C): ${refusedMirror}`,
+  );
+  assert.equal(
+    pageSentence(await pressOnPage('asset_purchase', 'Cancel', capitalized)),
+    'This record&#39;s cost is registered as a fixed asset. Dispose of or withdraw the asset first, then take this step.',
+    'the page did not say why a capitalized purchase cannot be cancelled',
   );
   assert.equal((await entriesOf(capitalized)).length, 1);
   const withdrawn = await purchase('800');

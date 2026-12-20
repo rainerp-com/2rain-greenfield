@@ -133,6 +133,13 @@ export function postingRuleRefusalMessage(
       return 'A line names a cost object or dimension this company cannot post to.';
     case 'ledger.unknownCurrency':
       return 'The currency is not one the books know.';
+    // POSTING-RULES-3 (review M-1): the two guards a reverse step meets
+    // beside the kernel (0199/0208, 0191/0206/0208). Neither names the
+    // deposit or the asset: the person reversing may not see the books.
+    case 'bank.receiptDeposited':
+      return "This record's money is in a bank deposit. Void the deposit first, then take this step.";
+    case 'fixedAsset.sourceCapitalized':
+      return "This record's cost is registered as a fixed asset. Dispose of or withdraw the asset first, then take this step.";
     case 'ledger.oneEntryPerTransaction':
       return 'This step already wrote a journal entry; a posting rule cannot add a second.';
     default:
@@ -158,7 +165,7 @@ export async function postRuleStep(
     ]);
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    if (/^(postingRule|ledger)\.[A-Za-z]+/u.test(message))
+    if (/^(postingRule|ledger|bank|fixedAsset)\.[A-Za-z]+/u.test(message))
       throw new PostingRuleRefusal(
         message.split(':')[0]!,
         postingRuleRefusalMessage(message, write),
