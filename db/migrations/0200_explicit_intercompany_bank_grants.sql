@@ -9,12 +9,18 @@
 -- A role that names a permission is unaffected: staff_selected_grants admits a
 -- named permission before it consults the explicit set. The two recognition
 -- rows (0198) stay implied (DEFERRED-REVENUE-1 ruling 8).
-DO $$
-DECLARE flagged integer; BEGIN
+DO $$ DECLARE flagged integer; BEGIN
+  -- Intercompany post (its two rows) and reverse (one row).
   UPDATE platform.capability_engine_grants SET explicit_only = true
    WHERE binding = '' AND NOT explicit_only AND capability_id IN (
      'northstar.ledger:capability.ledger_intercompany_post',
-     'northstar.ledger:capability.ledger_intercompany_reverse',
+     'northstar.ledger:capability.ledger_intercompany_reverse');
+  GET DIAGNOSTICS flagged = ROW_COUNT;
+  IF flagged <> 3 THEN
+    RAISE EXCEPTION 'expected 3 intercompany engine grant rows, found %', flagged; END IF;
+  -- The eight bank rows.
+  UPDATE platform.capability_engine_grants SET explicit_only = true
+   WHERE binding = '' AND NOT explicit_only AND capability_id IN (
      'northstar.ledger:capability.bank_deposit',
      'northstar.ledger:capability.bank_deposit_void',
      'northstar.ledger:capability.bank_statement',
@@ -24,8 +30,5 @@ DECLARE flagged integer; BEGIN
      'northstar.ledger:capability.bank_reopen',
      'northstar.ledger:capability.bank_discard');
   GET DIAGNOSTICS flagged = ROW_COUNT;
-  -- Intercompany post (2 rows), reverse (1) and the eight bank rows.
-  IF flagged <> 11 THEN
-    RAISE EXCEPTION 'expected 11 engine grant rows to become explicit-only, found %', flagged;
-  END IF;
-END $$;
+  IF flagged <> 8 THEN
+    RAISE EXCEPTION 'expected 8 bank engine grant rows, found %', flagged; END IF; END $$;
