@@ -531,7 +531,10 @@ test('a keyed member with other members in the same change asks for two steps', 
 test('a keyed priced record type builds its line table on the key', () => {
   const authored = applied({ ...pricedVisitPatch(), key: 'site_visit_2' });
   const entities = list(authored, 'entities').map((e) => String(e.entityId));
-  assert.ok(entities.includes(`${ns}:entity.custom_site_visit_2`));
+  assert.ok(
+    entities.includes(`${ns}:entity.custom_site_visit_2`),
+    'the priced record type follows the key',
+  );
   assert.ok(
     entities.includes(`${ns}:entity.custom_site_visit_2_lines`),
     'the line table follows the key',
