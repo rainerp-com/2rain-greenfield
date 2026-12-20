@@ -350,12 +350,9 @@ export type SurfaceDataRenderState =
           };
           /**
            * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
-           * author as the sole owner (the reason says by whom and when).
+           * author as the sole owner (the reason says when).
            */
-          readonly ownApproval?: {
-            readonly label: string;
-            readonly author: string;
-          };
+          readonly ownApproval?: { readonly label: string };
         }[];
         /**
          * BUILDER-SUPPLIER-REOPEN-UI-1: the author's saved supplier

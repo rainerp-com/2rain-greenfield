@@ -515,12 +515,9 @@ export interface SurfaceRuntimeGateways {
           };
           /**
            * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
-           * author as the sole owner (the reason says by whom and when).
+           * author as the sole owner (the reason says when).
            */
-          readonly ownApproval?: {
-            readonly label: string;
-            readonly author: string;
-          };
+          readonly ownApproval?: { readonly label: string };
         }[];
         /** BUILDER-SUPPLIER-REOPEN-UI-1: plain 'ready' only; prefill only. */
         savedPayable?: StaffPayableChoice & { readonly label: string };
@@ -566,12 +563,9 @@ export interface SurfaceRuntimeGateways {
           };
           /**
            * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
-           * author as the sole owner (the reason says by whom and when).
+           * author as the sole owner (the reason says when).
            */
-          readonly ownApproval?: {
-            readonly label: string;
-            readonly author: string;
-          };
+          readonly ownApproval?: { readonly label: string };
         }[];
         fieldType?: StaffLineValueType;
         document?: DocumentLabels;

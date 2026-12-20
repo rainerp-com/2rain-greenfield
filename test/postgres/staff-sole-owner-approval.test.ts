@@ -48,8 +48,9 @@ type Session = Awaited<ReturnType<typeof planningSession>>;
 /** The own approval without its departures list (checked on its own). */
 const withoutDepartures = (own: unknown) => {
   if (own === null || typeof own !== 'object') return own;
-  const { departures: _departures, ...rest } = own as Record<string, unknown>;
-  return rest;
+  return Object.fromEntries(
+    Object.entries(own).filter(([key]) => key !== 'departures'),
+  );
 };
 
 /** A refusal as the page tells it apart: the message, then any detail. */
@@ -1093,7 +1094,7 @@ test('a blank company with one person: draft, send, review and approve alone on 
       // change approved by its own author.
       assert.match(
         history.html,
-        /data-own-approvals><h2>Changes approved by their own author<\/h2><ul><li data-own-approval><strong>[^<]+<\/strong>: approved by [^<]+, its own author, on \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC; nobody else checked it<\/li>/u,
+        /data-own-approvals><h2>Changes approved by their own author<\/h2><ul><li data-own-approval><strong>[^<]+<\/strong>: approved by its own author, the sole owner, on \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC; nobody else checked it<\/li>/u,
         'the Customize history does not say the change was self-approved',
       );
     },

@@ -172,35 +172,27 @@ export async function ownApprovedChanges(
   readonly {
     reason: string;
     failures: number;
-    ownApproval: { label: string; author: string };
+    ownApproval: { label: string };
   }[]
 > {
-  const { rows } = await client.query<{
-    label: string;
-    author: string;
-    approved: string;
-  }>(
+  const { rows } = await client.query<{ label: string; approved: string }>(
     `SELECT coalesce(nullif(patch.display_label,''), 'Linked change') AS label,
-            coalesce(account.display_name, 'its author') AS author,
             to_char(approval.decided_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI "UTC"') AS approved
        FROM platform.release_approvals AS approval
        JOIN platform.release_activation_preparations AS prep USING (tenant_id, environment_id, preparation_id)
        JOIN platform.customization_patches AS patch
          ON patch.tenant_id = prep.tenant_id AND patch.environment_id = prep.environment_id
         AND patch.patch_id = prep.staff_review_patch_id
-       LEFT JOIN platform.staff_accounts AS account
-         ON account.tenant_id = approval.tenant_id AND account.environment_id = approval.environment_id
-        AND account.principal_id = approval.approving_human_id
       WHERE approval.tenant_id = $1 AND approval.environment_id = $2
         AND approval.staff_own_approval IS NOT NULL
       ORDER BY approval.decided_at DESC, approval.approval_id
       LIMIT 5`,
     [context.tenantId, context.environmentId],
   );
-  return rows.map(({ label, author, approved }) => ({
-    reason: `approved by ${author}, its own author, on ${approved}; nobody else checked it`,
+  return rows.map(({ label, approved }) => ({
+    reason: `approved by its own author, the sole owner, on ${approved}; nobody else checked it`,
     failures: 0,
-    ownApproval: { label, author },
+    ownApproval: { label },
   }));
 }
 
