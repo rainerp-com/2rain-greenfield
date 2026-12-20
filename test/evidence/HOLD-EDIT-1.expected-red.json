@@ -321,8 +321,8 @@
       "name": "hold-edit-decided-newly",
       "claim": "Review B1 (orchestrator ruling 2): only a list a customer-decided move newly joins counts, compared list by list with the binding before the member, so a live record type whose decided move a binding already names keeps every lifecycle change that leaves it as it is. The mutant counts every list the move is on; a plain new step on such a record type is refused and the lifecycle is frozen.",
       "file": "packages/customization/src/apply/line-stock-edit.ts",
-      "original": "          !listOf(beforeHost, group, key).includes(operationId),\n",
-      "replacement": "          beforeHost !== null,\n",
+      "original": "          (!listOf(beforeHost, group, key).includes(operationId) ||\n",
+      "replacement": "          (beforeHost !== null ||\n",
       "test": {
         "files": ["test/unit/hold-edit.test.ts"]
       },
