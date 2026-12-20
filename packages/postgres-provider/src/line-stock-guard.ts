@@ -16,6 +16,7 @@ import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import {
   termHeaderReads,
+  termOperandKeys,
   type CompiledDerivedField,
 } from '../../canonical-model/src/line-totals.js';
 import {
@@ -355,20 +356,31 @@ export function lineStockHoldMoveFeedsLines(
         binding.host.limitPerSlip,
       ].filter((id): id is string => id !== undefined),
     );
-    return operations.some(
-      (op) =>
-        op.lifecycle === 'active' &&
-        op.effect?.kind === 'updateRecordEffect' &&
-        op.effect.entity?.targetId === binding.host.lineEntity &&
-        (op.inputContract?.derivedFields ?? []).some(
-          (field) =>
-            held.has(field.fieldId) &&
-            termHeaderReads(field.expression).some(
-              (read) =>
-                read.relationId === binding.host.lines && changed(read.fieldId),
-            ),
-        ),
-    );
+    return operations.some((op) => {
+      if (
+        op.lifecycle !== 'active' ||
+        op.effect?.kind !== 'updateRecordEffect' ||
+        op.effect.entity?.targetId !== binding.host.lineEntity
+      )
+        return false;
+      // Review B2: a stored value of the line reading another one (Needed =
+      // Factor, Factor = Per unit x the order's Units) is fed through it. The
+      // derived fields are pinned in evaluation order, so one pass sees the
+      // chain: a field feeds when it reads a changed header value or a field
+      // already feeding.
+      const feeding = new Set<string>();
+      for (const field of op.inputContract?.derivedFields ?? []) {
+        if (
+          termHeaderReads(field.expression).some(
+            (read) =>
+              read.relationId === binding.host.lines && changed(read.fieldId),
+          ) ||
+          [...termOperandKeys(field.expression)].some((key) => feeding.has(key))
+        )
+          feeding.add(field.fieldId);
+      }
+      return [...held].some((fieldId) => feeding.has(fieldId));
+    });
   });
 }
 export const LINE_STOCK_HOLD_MOVE_FEEDS_LINES =

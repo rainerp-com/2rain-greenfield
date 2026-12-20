@@ -1,4 +1,4 @@
-// postgres-suite: postgres-132 (estimate 900 s)
+// postgres-suite: postgres-153 (estimate 360 s)
 /**
  * HOLD-WRITERS-1 on PostgreSQL (review of batch 246, findings H1, M1 to M3,
  * L1, L2): every way a record moves meets its stock hold as the by-hand
@@ -33,6 +33,7 @@ const rf = (name: string) => `${NS}:field.reservation_${name}`;
 const move = (local: string) => op(`repair_order_action_${local}`);
 const UNITS = fld('repair_order_units');
 const PER_UNIT = fld('repair_order_lines_per_unit');
+const FACTOR = fld('repair_order_lines_factor');
 const NEEDED = fld('repair_order_lines_needed');
 const STATE = `${NS}:derived_state_field.machine.custom_repair_order`;
 const FEEDS =
@@ -81,17 +82,26 @@ const before = [
       {
         kind: 'addField',
         entity: ent('repair_order_lines'),
+        field: { label: 'Factor', type: 'decimal', scale: 2 },
+      },
+      {
+        kind: 'addField',
+        entity: ent('repair_order_lines'),
         field: { label: 'Needed', type: 'decimal', scale: 2 },
       },
     ],
   },
+  // Review B2: the held quantity reads the order's Units through a chain
+  // (Needed = Factor, Factor = Per unit x the order's Units), so the hold
+  // move's check must follow the line's values in evaluation order; the
+  // first link of the chain is the direct header read.
   {
     kind: 'addDerivedValue',
     schemaVersion: 'v6',
     entity: ent('repair_order_lines'),
     value: {
       kind: 'derived',
-      fieldId: NEEDED,
+      fieldId: FACTOR,
       expression: {
         kind: 'arithmetic',
         operator: 'multiply',
@@ -102,6 +112,16 @@ const before = [
           fieldId: UNITS,
         },
       },
+    },
+  },
+  {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: ent('repair_order_lines'),
+    value: {
+      kind: 'derived',
+      fieldId: NEEDED,
+      expression: { kind: 'field', fieldId: FACTOR },
     },
   },
   // The approval declares the argument; taking it off keeps the argument.
@@ -190,6 +210,24 @@ const before = [
   },
 ];
 
+/**
+ * The changes above in two change sets (at most 16 changes each), applied in
+ * the same order: one publish each instead of one per change. The world
+ * took 1000 s to build with fourteen publishes; its cases take seconds.
+ */
+const shippedTogether = (changes: readonly unknown[]) => {
+  const flat = changes.flatMap((c) =>
+    (c as { kind: string }).kind === 'changeSet'
+      ? (c as { patches: unknown[] }).patches
+      : [c],
+  );
+  const half = Math.ceil(flat.length / 2);
+  return [
+    { kind: 'changeSet', patches: flat.slice(0, half) },
+    { kind: 'changeSet', patches: flat.slice(half) },
+  ];
+};
+
 test(
   'HOLD-WRITERS-1: the decision door, a hold move with values, a line move and a linked move each meet the stock hold',
   { timeout: 1_800_000 },
@@ -202,7 +240,7 @@ test(
           pool,
           'hold-writers',
           {
-            before,
+            before: shippedTogether(before),
             hold: {
               on: [move('parts_used'), move('quick_parts')],
               releaseOn: [move('cancel'), move('invoice'), move('reopen')],
@@ -311,6 +349,107 @@ test(
           );
 
           await step(
+            'B1: the door counts a move out of the take steps only from a take step, and refuses any such move while a slip waits',
+            async () => {
+              // The released binding with take steps put in, as a release
+              // that declares them would carry them.
+              const app = `jsonb_set(platform.document_app(p.tenant_id, p.environment_id), '{operations}',
+                (SELECT jsonb_agg(CASE WHEN o #>> '{lineStock,host,entity}' = $1
+                    THEN jsonb_set(o, '{lineStock,host,takeIn}', $3::jsonb) ELSE o END ORDER BY i)
+                   FROM jsonb_array_elements(platform.document_app(p.tenant_id, p.environment_id)->'operations')
+                        WITH ORDINALITY x(o, i)))`;
+              const takeIn = (states: string[], leaveMoves: string[]) =>
+                JSON.stringify({
+                  field: STATE,
+                  states: states.map(
+                    (st) => `${NS}:state.custom_repair_order_${st}`,
+                  ),
+                  leaveMoves,
+                });
+              const edge = async (operationId: string, taking: string) =>
+                Number(
+                  (
+                    await pool.query<{ n: string }>(
+                      `SELECT count(*) AS n FROM platform.active_release_pointers p,
+                              platform.contact_decision_edge(${app}, $1, $2)`,
+                      [ent('repair_order'), operationId, taking],
+                    )
+                  ).rows[0]?.n,
+                );
+              // Done starts in Parts used: refused when that is a take step,
+              // offered when the take steps are elsewhere.
+              assert.equal(
+                await edge(
+                  move('done'),
+                  takeIn(['parts_used'], [move('done')]),
+                ),
+                0,
+                'a customer decision could move the record out of a take step',
+              );
+              assert.equal(
+                await edge(move('done'), takeIn(['open'], [move('done')])),
+                1,
+                'a move starting before the take steps was refused',
+              );
+              // A slip waits on a record whose take steps changed under it.
+              const waiting = await job('JOB-H', '1', '1');
+              const idle = await job('JOB-I', '1', '1');
+              w.succeeded(await w.take(waiting.recordId));
+              const waits = async (recordId: string, operationId: string) =>
+                (
+                  await pool.query<{ waits: boolean }>(
+                    `SELECT platform.contact_decision_slip_waits(p.tenant_id, p.environment_id, ${app},
+                              platform.document_storage(p.tenant_id, p.environment_id), $1, $2, $4::uuid, $5::uuid) AS waits
+                       FROM platform.active_release_pointers p`,
+                    [
+                      ent('repair_order'),
+                      operationId,
+                      takeIn(['parts_used'], [move('done')]),
+                      COMPANY,
+                      recordId,
+                    ],
+                  )
+                ).rows[0]?.waits;
+              assert.equal(
+                await waits(waiting.recordId, move('done')),
+                true,
+                'a customer decision could leave the take steps while a slip waits',
+              );
+              assert.equal(await waits(idle.recordId, move('done')), false);
+              assert.equal(
+                await waits(waiting.recordId, move('invoice')),
+                false,
+              );
+            },
+          );
+
+          await step(
+            'H1 (review, lower): the door’s re-read refuses a decision on a record type with a calculation reading its step',
+            async () => {
+              const edge = async (fieldId: string) =>
+                Number(
+                  (
+                    await pool.query<{ n: string }>(
+                      `SELECT count(*) AS n FROM platform.active_release_pointers p,
+                              platform.contact_decision_edge(
+                                jsonb_set(platform.document_app(p.tenant_id, p.environment_id), '{logicBlocks}',
+                                  jsonb_build_array(jsonb_build_object('uses', jsonb_build_array(jsonb_build_object(
+                                    'entityId', $1::text, 'inputs', jsonb_build_array(jsonb_build_object('port', 'step', 'fieldId', $3::text))))))),
+                                $1, $2)`,
+                      [ent('repair_order'), move('done'), fieldId],
+                    )
+                  ).rows[0]?.n,
+                );
+              assert.equal(
+                await edge(STATE),
+                0,
+                'a customer decision would skip a calculation that reads the step',
+              );
+              assert.equal(await edge(UNITS), 1);
+            },
+          );
+
+          await step(
             'M1 cannot happen through Customize: a calculation may not read the record’s step',
             async () => {
               const drafted = await w.opened.service.draft(
@@ -347,6 +486,11 @@ test(
                 'visualBuilder',
               );
               assert.notEqual(drafted.status, 'drafted');
+              // Review (lower): refused for the reason, not any malformed draft.
+              assert.match(
+                JSON.stringify(drafted),
+                /The calculation uses [^"]*derived_state_field[^"]*, which is not a field of /u,
+              );
             },
           );
 
