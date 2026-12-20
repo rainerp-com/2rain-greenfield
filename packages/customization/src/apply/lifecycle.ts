@@ -7,6 +7,7 @@ import { lineStockMintedEntities } from '../../../canonical-model/src/line-stock
 import { receiveLifecycleStock } from './lifecycle-receive.js';
 import {
   MOVE_KIND_SENTENCES,
+  cancelMarkProblem,
   rederiveHoldsForMeanings,
 } from './move-meaning.js';
 import { countLifecycleLines } from './progress.js';
@@ -84,7 +85,9 @@ export function extendLifecycle(
     const said = declareMeanings(authored, machine, patch.meanings);
     if (said) return said;
     const held = rederiveHoldsForMeanings(authored, patch.entity);
-    return held ? refusal('CUSTOMIZE_LINE_STOCK_INVALID', held) : null;
+    if (held) return refusal('CUSTOMIZE_LINE_STOCK_INVALID', held);
+    const booked = cancelMarkProblem(authored, patch.entity);
+    return booked ? refusal('CUSTOMIZE_TARGET_NOT_FOUND', booked) : null;
   }
   if (
     patch.transitions.length > 0 &&
@@ -257,6 +260,8 @@ export function extendLifecycle(
   if (patch.transitions.some((transition) => transition.cancels)) {
     const held = rederiveHoldsForMeanings(authored, patch.entity);
     if (held) return refusal('CUSTOMIZE_LINE_STOCK_INVALID', held);
+    const booked = cancelMarkProblem(authored, patch.entity);
+    if (booked) return refusal('CUSTOMIZE_TARGET_NOT_FOUND', booked);
   }
   if (lineHeader) {
     lineLifecycleSurface(

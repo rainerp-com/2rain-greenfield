@@ -62,6 +62,7 @@ const suiteDefinitions = [
       'test/unit/calculated-display.test.ts',
       'test/unit/calculations-joint.test.ts',
       'test/unit/calendar-recurrence.test.ts',
+      'test/unit/cancel-effects.test.ts',
       'test/unit/canonical-model/compile-perf-equivalence.test.ts',
       'test/unit/canonical-model/diagnostic-ordering.test.ts',
       'test/unit/canonical-model/disclosure-tier.test.ts',

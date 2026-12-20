@@ -424,6 +424,7 @@ export function refusalForMoveCode(
     case 'LINE_STOCK_SLIP_WAITING':
     case 'LINE_STOCK_HOLD_REFUSED':
     case 'LINE_STOCK_DRAFT_REFUSED':
+    case 'MODULE_MOVE_BOOKINGS_OPEN': // CANCEL-EFFECTS-1: an open booking blocks B's move; says why.
       return 'rule';
     case 'MODULE_MOVE_APPROVAL_REQUIRED':
     case 'MODULE_OPERATION_PRECONDITION_UNSUPPORTED':

@@ -1,7 +1,14 @@
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import { randomUUID } from 'node:crypto';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
-import { bookingStateLimit } from '../../../packages/canonical-model/src/booking.js';
+import {
+  BOOKING_LIMITED_COMMANDS,
+  bookingStateLimit,
+} from '../../../packages/canonical-model/src/booking.js';
+import {
+  cancelledOnlyStates,
+  compiledStateField,
+} from '../../../packages/canonical-model/src/cancel-effects.js';
 import { calculatedDisplaysForQuery } from '../../../packages/runtime/src/calculated-display.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -577,6 +584,21 @@ export function firstStepGuardHolds(
     )?.sourceEntityId !== entityId
   )
     return true;
+  // CANCEL-EFFECTS-1 (ruling 6): Hold, Confirm and Change hours are not
+  // offered on a record in a state only cancelling moves reach (the booking
+  // executor refuses them there, BOOKING_OWNER_CANCELLED).
+  const booking = (operation as { booking?: { operation?: string } }).booking;
+  if (booking && BOOKING_LIMITED_COMMANDS.includes(String(booking.operation))) {
+    const payload = view.projections.operation.payload;
+    const field = compiledStateField(payload, entityId);
+    const state = field ? record.values[field] : undefined;
+    if (
+      field &&
+      typeof state === 'string' &&
+      cancelledOnlyStates(payload, entityId, field).has(state)
+    )
+      return false;
+  }
   return (
     evaluateRegisteredOperationPrecondition(
       operation.precondition,

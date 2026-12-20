@@ -8,6 +8,7 @@ import {
   customerDecisionStaffOnly,
 } from '../../../canonical-model/src/line-stock.js';
 import type { SingleCustomizationPatch } from '../patch.js';
+import { customerDecisionBookingRefusal } from '../../../canonical-model/src/cancel-effects.js';
 import { statePrecondition } from './editor.js';
 import {
   type Json,
@@ -365,6 +366,13 @@ export function applyCustomerLink(
             : CUSTOMER_DECISION_CALCULATION_REFUSAL,
         );
     }
+    // CANCEL-EFFECTS-1 (ruling 4): a customer cannot cancel the record's
+    // bookings, so a decide link may not use a move that needs them gone.
+    const booked = customerDecisionBookingRefusal(authored, patch.entityId, [
+      patch.purpose.approveOperationId,
+      patch.purpose.declineOperationId,
+    ]);
+    if (booked) return refusal('CUSTOMIZE_TARGET_NOT_FOUND', booked);
     const locked = lockDecidedRecord(
       authored,
       patch.entityId,
