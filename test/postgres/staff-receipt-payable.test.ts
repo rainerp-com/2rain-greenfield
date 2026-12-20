@@ -2155,7 +2155,8 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       assert.notEqual(replay.instance, offered.instance);
       assert.match(
         replay.html,
-        /OPERATION_CONFIRMATION_REQUIRED/u,
+        // TASKS-SURVIVE-1: another pilot answers that the review expired.
+        /data-diagnostic-code="OPERATION_REVIEW_EXPIRED"/u,
         'another pilot accepted this confirmation',
       );
       const retriedIssue = await confirmIssue(parts.bill, issueTerms);

@@ -9,6 +9,7 @@ import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import type { staffBillingCommands } from './staff-issued-invoice.js';
 import type { planningSession } from './staff-planning-session.js';
 import {
+  EXPIRED_REVIEW,
   checkStaffPostingReview,
   retryStaffIssue,
 } from './staff-payment-form.js';
@@ -281,7 +282,8 @@ export async function payFromSecondSameNamedCredit(
   // returns the one accepted result, and nothing is written again.
   const replay = await confirm();
   assert.notEqual(replay.instance, reviewed.instance);
-  assert.ok(replay.html.includes('OPERATION_CONFIRMATION_REQUIRED'));
+  // TASKS-SURVIVE-1: another pilot answers that the review expired.
+  assert.ok(replay.html.includes(EXPIRED_REVIEW));
   await unchanged('another pilot accepted the confirmation');
   const retried = await confirm();
   assert.equal(retried.instance, reviewed.instance);
