@@ -57,8 +57,8 @@
       "name": "confirmation-grant-expiry",
       "claim": "An expired grant (database clock) is not read, so an expired review cannot confirm.",
       "file": "db/migrations/0204_confirmation_grants.sql",
-      "original": "IS NOT DISTINCT FROM session AND g.expires_at > clock_timestamp(); END $$;",
-      "replacement": "IS NOT DISTINCT FROM session; END $$;",
+      "original": "IS NOT DISTINCT FROM session AND g.expires_at > clock_timestamp();",
+      "replacement": "IS NOT DISTINCT FROM session;",
       "test": {
         "files": ["test/postgres/confirmation-grant-rows.test.ts"]
       },
