@@ -165,6 +165,54 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 REVOKE ALL ON FUNCTION platform.task_journal_open(text, bytea, text, text, bigint, text, text, text, text, jsonb, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.task_journal_open(text, bytea, text, text, bigint, text, text, text, text, jsonb, jsonb) TO north_star_runtime;
 
+-- BATCH-249D: one statement per Task boundary, sent by the ERP login outside
+-- any transaction of its own (so without the envelope's login check and
+-- identity statements). The same authority checks run here instead: the
+-- login is the unprivileged north_star_runtime (as the envelope checks it);
+-- tenant, environment and person are the trusted request's, and a staff
+-- session's handle must resolve to that person exactly as the envelope's
+-- write identity resolves it; they are set for this one transaction only.
+-- Then what the journal learns at the boundary is written together: the
+-- opening (at Confirm; the starter's name read here), the run that just
+-- committed and what it produced, then either the next run's exact input
+-- (returned as stored: a run written earlier keeps its first input) or the
+-- end (the journal is erased; the record's other unfinished Tasks are
+-- returned as task_journal_on_record returns them, labels only, so the page
+-- drawn next does not ask again). Each part keeps its own function's checks.
+-- BATCH-249F (J1): the next run's write carries its attempt (249E, R1).
+CREATE FUNCTION platform.task_journal_write(t uuid, e uuid, p uuid, handle bytea, foreground boolean, token text,
+  opening jsonb, done_run integer, done_produced jsonb, next_run integer, next_input jsonb, finish boolean,
+  attempt uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE login record; finished_record text; BEGIN
+  SELECT r.rolsuper, r.rolbypassrls, r.rolcanlogin, r.rolcreatedb, r.rolcreaterole, r.rolinherit, r.rolreplication
+    INTO login FROM pg_catalog.pg_roles r WHERE r.rolname = session_user;
+  IF session_user::text <> 'north_star_runtime' OR login.rolcanlogin IS NOT TRUE OR login.rolsuper OR login.rolbypassrls
+      OR login.rolcreatedb OR login.rolcreaterole OR login.rolinherit OR login.rolreplication THEN
+    RAISE EXCEPTION 'taskJournal.refused' USING ERRCODE = '42501'; END IF;
+  IF t IS NULL OR e IS NULL OR p IS NULL OR (opening IS NOT NULL AND jsonb_typeof(opening) <> 'object') THEN
+    RAISE EXCEPTION 'taskJournal.refused' USING ERRCODE = '22023'; END IF;
+  IF handle IS NOT NULL AND platform.staff_session_principal(t, e, handle, true, foreground IS TRUE) IS DISTINCT FROM p THEN
+    RAISE EXCEPTION 'taskJournal.refused' USING ERRCODE = '42501'; END IF;
+  PERFORM set_config('north_star.tenant_id', t::text, true), set_config('north_star.environment_id', e::text, true),
+    set_config('north_star.principal_id', p::text, true);
+  IF opening IS NOT NULL THEN
+    PERFORM platform.task_journal_open(token, handle, platform.viewer_display_name(), opening ->> 'releaseId',
+      (opening ->> 'fence')::bigint, opening ->> 'surfaceId', opening ->> 'actionId', opening ->> 'recordId',
+      opening ->> 'label', opening -> 'runLabels', opening -> 'frame'); END IF;
+  IF done_run IS NOT NULL THEN PERFORM platform.task_journal_done(token, handle, done_run, done_produced); END IF;
+  IF finish IS TRUE THEN
+    SELECT j.record_id INTO finished_record FROM platform.task_journals j
+     WHERE j.token_digest = north_star_internal.task_journal_owned(token, handle);
+    PERFORM platform.task_journal_close(token, handle);
+    IF finished_record IS NULL THEN RETURN NULL; END IF;
+    RETURN jsonb_build_object('recordId', finished_record, 'journals',
+      coalesce((SELECT jsonb_agg(to_jsonb(o) ORDER BY o.started_at) FROM platform.task_journal_on_record(finished_record) o), '[]')); END IF;
+  IF next_run IS NOT NULL THEN RETURN platform.task_journal_step(token, handle, next_run, next_input, attempt); END IF;
+  RETURN NULL; END $$;
+REVOKE ALL ON FUNCTION platform.task_journal_write(uuid, uuid, uuid, bytea, boolean, text, jsonb, integer, jsonb, integer, jsonb, boolean, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.task_journal_write(uuid, uuid, uuid, bytea, boolean, text, jsonb, integer, jsonb, integer, jsonb, boolean, uuid) TO north_star_runtime;
+
 -- The whole journal, to the person presenting its token: what Finish needs.
 CREATE FUNCTION platform.task_journal_claim(token text, handle bytea)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$

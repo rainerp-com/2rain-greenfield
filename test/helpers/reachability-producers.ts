@@ -282,6 +282,7 @@ export const reachabilityProducers = [
     'test/unit/xlsx-writer.test.ts',
     'test/unit/hold-edit.test.ts',
     'test/unit/verification-leftovers.test.ts',
+    'test/unit/task-journal-refused-missing.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

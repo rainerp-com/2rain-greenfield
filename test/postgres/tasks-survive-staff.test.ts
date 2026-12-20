@@ -392,6 +392,15 @@ test(
               lost.status === 0 || lost.status === 502,
               'the killed process answered',
             );
+            // BATCH-249D: a journal boundary is one statement outside a
+            // transaction of its own, which the database would still commit
+            // after its process died; its backend is ended too, so the cut
+            // lands before the journal recorded it, as the explicit
+            // transaction's rollback on the dead connection did.
+            await holder.query(
+              `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                WHERE wait_event_type = 'Lock' AND wait_event = 'advisory' AND pid <> pg_backend_pid()`,
+            );
           } finally {
             await holder.query('SELECT pg_advisory_unlock(774412)');
             holder.release();

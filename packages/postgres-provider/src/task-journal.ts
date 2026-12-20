@@ -6,7 +6,7 @@
  * a trusted transaction as the signed-in person; a staff session's handle is
  * verified inside the database before a private value is returned.
  */
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import {
   trustedContextForRequestRuntimeView,
@@ -14,13 +14,13 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
+  callTrustedDefiner,
   staffSessionHandleParameter,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
 
 export interface TaskJournalOpening {
-  readonly starterName: string | null;
   readonly surfaceId: string;
   readonly actionId: string;
   readonly recordId: string;
@@ -76,6 +76,27 @@ export interface TaskJournalStatus {
   readonly refusedReason: string | null;
 }
 
+/**
+ * BATCH-249D: what the journal learns at one boundary of a confirmed Task,
+ * written in one statement: the opening (at Confirm), the run that just
+ * committed with what it produced, then the next run's exact input or the
+ * end. The opening always comes with the first run's input.
+ */
+export interface TaskJournalBoundary {
+  readonly opening?: TaskJournalOpening;
+  readonly done?: {
+    readonly run: number;
+    readonly produced: ImmutableJsonValue;
+  };
+  /** BATCH-249F (J1): `attempt` is this write's attempt id (BATCH-249E). */
+  readonly next?: {
+    readonly run: number;
+    readonly input: ImmutableJsonValue;
+    readonly attempt: string;
+  };
+  readonly finish?: true;
+}
+
 /** What a Dismiss wrote to the audit line, by step label. */
 export interface TaskJournalDismissal {
   readonly label: string;
@@ -112,7 +133,55 @@ function refusal(error: unknown): TaskJournalRefusal {
   );
 }
 
+export interface TaskJournalStatusRow {
+  journal_id: string;
+  action_id: string;
+  task_label: string;
+  starter_name: string | null;
+  started_by_me: boolean;
+  started_at: Date | string;
+  release_id: string;
+  fence: string | number;
+  run_labels: string[];
+  next_run: number;
+  run_count: number;
+  uncertain: boolean;
+  started: boolean;
+  running: boolean;
+  /** BATCH-249E; absent (an older row shape) reads as not refused. */
+  refused_reason?: string | null;
+}
+
+export function journalStatus(row: TaskJournalStatusRow): TaskJournalStatus {
+  return {
+    journalId: row.journal_id,
+    actionId: row.action_id,
+    label: row.task_label,
+    starterName: row.starter_name,
+    startedByMe: row.started_by_me,
+    startedAt: new Date(row.started_at),
+    releaseId: row.release_id,
+    fence: Number(row.fence),
+    runLabels: row.run_labels,
+    nextRun: row.next_run,
+    runCount: row.run_count,
+    uncertain: row.uncertain,
+    started: row.started,
+    running: row.running,
+    refusedReason:
+      typeof row.refused_reason === 'string' ? row.refused_reason : null,
+  };
+}
+
 export function createTaskJournal(pool: Pool) {
+  /**
+   * BATCH-249D: the record's unfinished Tasks as the statement that finished
+   * a Task returned them, for the rest of that one request (its page).
+   */
+  const answered = new WeakMap<
+    RequestRuntimeView,
+    { readonly recordId: string; readonly rows: readonly TaskJournalStatus[] }
+  >();
   const write = async <T>(
     view: RequestRuntimeView,
     sql: string,
@@ -136,28 +205,66 @@ export function createTaskJournal(pool: Pool) {
   const handle = (view: RequestRuntimeView) =>
     staffSessionHandleParameter(trustedContextForRequestRuntimeView(view));
   return Object.freeze({
-    async open(
+    /**
+     * BATCH-249D: one boundary, one statement (`task_journal_write`), outside
+     * any transaction of its own: the function checks the login and the
+     * person itself. Returns the next run's input as stored (null at the end).
+     */
+    async write(
       view: RequestRuntimeView,
       token: string,
-      opening: TaskJournalOpening,
-    ): Promise<void> {
-      await write(
-        view,
-        'SELECT platform.task_journal_open($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb) AS value',
-        (context) => [
-          token,
-          staffSessionHandleParameter(context),
-          opening.starterName,
-          view.release.releaseId,
-          view.pointer.fence,
-          opening.surfaceId,
-          opening.actionId,
-          opening.recordId,
-          opening.label,
-          JSON.stringify(opening.runLabels),
-          JSON.stringify(opening.frame),
-        ],
-      );
+      boundary: TaskJournalBoundary,
+    ): Promise<ImmutableJsonValue> {
+      const { opening, done, next, finish } = boundary;
+      if (opening && next?.run !== 0) throw new TaskJournalRefusal('refused');
+      let row: { value: ImmutableJsonValue } | undefined;
+      try {
+        row = await callTrustedDefiner<{ value: ImmutableJsonValue }>(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          'SELECT platform.task_journal_write($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9::jsonb,$10,$11::jsonb,$12,$13::uuid) AS value',
+          [
+            token,
+            opening
+              ? JSON.stringify({
+                  releaseId: view.release.releaseId,
+                  fence: view.pointer.fence,
+                  surfaceId: opening.surfaceId,
+                  actionId: opening.actionId,
+                  recordId: opening.recordId,
+                  label: opening.label,
+                  runLabels: opening.runLabels,
+                  frame: opening.frame,
+                })
+              : null,
+            done?.run ?? null,
+            done && done.produced !== null
+              ? JSON.stringify(done.produced)
+              : null,
+            finish ? null : (next?.run ?? null),
+            finish || !next ? null : JSON.stringify(next.input),
+            finish === true,
+            finish || !next ? null : next.attempt,
+          ],
+        );
+      } catch (error) {
+        throw refusal(error);
+      }
+      const stored = row?.value ?? null;
+      if (finish) {
+        const end = stored as {
+          readonly recordId?: unknown;
+          readonly journals?: unknown;
+        } | null;
+        if (typeof end?.recordId === 'string' && Array.isArray(end.journals))
+          answered.set(view, {
+            recordId: end.recordId,
+            rows: (end.journals as TaskJournalStatusRow[]).map(journalStatus),
+          });
+        return null;
+      }
+      if (next && stored === null) throw new TaskJournalRefusal('refused');
+      return stored;
     },
     async claim(
       view: RequestRuntimeView,
@@ -184,27 +291,6 @@ export function createTaskJournal(pool: Pool) {
         throw refusal(error);
       }
     },
-    async step(
-      view: RequestRuntimeView,
-      token: string,
-      run: number,
-      input: ImmutableJsonValue,
-      attempt: string,
-    ): Promise<ImmutableJsonValue> {
-      const stored = await write<ImmutableJsonValue>(
-        view,
-        'SELECT platform.task_journal_step($1,$2,$3,$4::jsonb,$5::uuid) AS value',
-        (context) => [
-          token,
-          staffSessionHandleParameter(context),
-          run,
-          JSON.stringify(input),
-          attempt,
-        ],
-      );
-      if (stored === undefined) throw new TaskJournalRefusal('refused');
-      return stored;
-    },
     async committed(
       view: RequestRuntimeView,
       token: string,
@@ -229,23 +315,6 @@ export function createTaskJournal(pool: Pool) {
       } catch (error) {
         throw refusal(error);
       }
-    },
-    async done(
-      view: RequestRuntimeView,
-      token: string,
-      run: number,
-      produced: ImmutableJsonValue,
-    ): Promise<void> {
-      await write(
-        view,
-        'SELECT platform.task_journal_done($1,$2,$3,$4::jsonb) AS value',
-        (context) => [
-          token,
-          staffSessionHandleParameter(context),
-          run,
-          produced === null ? null : JSON.stringify(produced),
-        ],
-      );
     },
     /**
      * BATCH-249E: the door of the step `attempt` wrote refused it. The
@@ -315,48 +384,30 @@ export function createTaskJournal(pool: Pool) {
       view: RequestRuntimeView,
       recordId: string,
     ): Promise<readonly TaskJournalStatus[]> {
+      const known = answered.get(view);
+      if (known?.recordId === recordId) return known.rows;
       const context = trustedContextForRequestRuntimeView(view);
+      // BATCH-249D: asked once per read snapshot (its memo), so a page and a
+      // task step read the record's journals once; a write ends the snapshot,
+      // so a read after it is fresh.
+      const load = async (client: PoolClient) =>
+        (
+          await client.query<TaskJournalStatusRow>(
+            'SELECT * FROM platform.task_journal_on_record($1)',
+            [recordId],
+          )
+        ).rows;
       const rows = await withTrustedRequestRead(
         pool,
         context,
-        async (client) =>
-          (
-            await client.query<{
-              journal_id: string;
-              action_id: string;
-              task_label: string;
-              starter_name: string | null;
-              started_by_me: boolean;
-              started_at: Date;
-              release_id: string;
-              fence: string;
-              run_labels: string[];
-              next_run: number;
-              run_count: number;
-              uncertain: boolean;
-              started: boolean;
-              running: boolean;
-              refused_reason: string | null;
-            }>('SELECT * FROM platform.task_journal_on_record($1)', [recordId])
-          ).rows,
+        (client, held) =>
+          held
+            ? held.memo(`task-journal-on-record:${recordId}`, () =>
+                load(client),
+              )
+            : load(client),
       );
-      return rows.map((row) => ({
-        journalId: row.journal_id,
-        actionId: row.action_id,
-        label: row.task_label,
-        starterName: row.starter_name,
-        startedByMe: row.started_by_me,
-        startedAt: row.started_at,
-        releaseId: row.release_id,
-        fence: Number(row.fence),
-        runLabels: row.run_labels,
-        nextRun: row.next_run,
-        runCount: row.run_count,
-        uncertain: row.uncertain,
-        started: row.started,
-        running: row.running,
-        refusedReason: row.refused_reason,
-      }));
+      return rows.map(journalStatus);
     },
   });
 }
