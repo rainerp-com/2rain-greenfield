@@ -1,0 +1,462 @@
+// postgres-suite: postgres-155 (estimate 420 s)
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { digest } from '../../apps/api/src/staff-protocol.js';
+import {
+  openStaffPublisher,
+  readStaffRelease,
+} from '../../apps/api/src/staff-publisher.js';
+import type { DraftOutcome } from '../../packages/postgres-provider/src/customization-service.js';
+import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
+import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import { ownerSession, sessionFor } from '../helpers/staff-preview-client.js';
+
+const ns = 'northstar.app:';
+const roleRead = ns + 'permission.inventory_transaction_read';
+const AUTHOR = [
+  'northstar.runtime:permission.customize_author',
+  'northstar.runtime:customization.application',
+] as const;
+
+// STAFF-APPROVAL-MERGE-1: the recovery and trust fixes of the STAFF-DRAFTS-1
+// review on the merged tree (pilot mode, real logins, the production drafting
+// service on the runtime login, the staff worker's request step):
+//  B1  a worker process killed mid-preparation is recovered by later passes;
+//  B2  an admission the runtime login forges while the worker stages is never
+//      trusted, and the worker's own admission after a cut is accepted;
+//  N6  the inserting function checks the request's author itself;
+//  N7  a lapsed review is sent again on the same base without a redraft;
+//  FORCE RLS: the definer functions owned by a non-superuser installer.
+test('the staff worker recovers a killed pass, never trusts a forged admission, and lets a lapsed review be sent again', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      const review = f.review;
+      assert.ok(review);
+      const { pool, realm } = f;
+      const { tenantId, environmentId } = realm;
+      const enter = (handle: string) =>
+        staffRequestEntry(review.runtime, () => ({
+          tenantId,
+          environmentId,
+          digest: digest(handle),
+          foreground: false,
+        })).enter({});
+      const owner = await enter(await ownerSession(f));
+      const base = async () => {
+        const live = await readVerifiedServing(review.runtime, owner);
+        assert.ok(live);
+        return {
+          pointerId: live.pointerId,
+          releaseId: live.releaseId,
+          fence: live.fence,
+        };
+      };
+      const role = (key: string): unknown => ({
+        kind: 'saveStaffRole',
+        role: {
+          roleKey: key,
+          label: key.replace(/-/gu, ' '),
+          applicationPermissions: [roleRead],
+        },
+      });
+      const field = (label: string): unknown => ({
+        kind: 'addField',
+        entity: ns + 'entity.location',
+        field: { type: 'text', label },
+        screens: 'record',
+      });
+      const drafted = async (
+        change: unknown,
+      ): Promise<Extract<DraftOutcome, { status: 'drafted' }>> => {
+        const outcome = await review.drafting.draftStaffPreview(
+          change,
+          owner,
+          await base(),
+        );
+        assert.equal(outcome.status, 'drafted', JSON.stringify(outcome));
+        return outcome as Extract<DraftOutcome, { status: 'drafted' }>;
+      };
+      const request = async (patch: string) =>
+        review.drafting.requestStaffReview(patch, owner, await base());
+      const requests = async (patch: string) =>
+        (
+          await pool.query<{
+            request_id: string;
+            status: string;
+            refusal_code: string | null;
+            attempts: number;
+            generation_id: string | null;
+            generation_released: boolean;
+            candidate_admitted: boolean;
+          }>(
+            `SELECT request_id, status, refusal_code, attempts, generation_id,
+                    generation_released, candidate_admitted
+               FROM platform.staff_customize_review_requests
+              WHERE patch_id=$1 ORDER BY requested_at, request_id`,
+            [patch],
+          )
+        ).rows;
+      const preparations = async (patch: string) =>
+        (
+          await pool.query<{ preparation_id: string }>(
+            `SELECT p.preparation_id FROM platform.release_activation_preparations p
+               JOIN platform.customization_patches k
+                 ON (k.tenant_id,k.environment_id,k.resulting_release_id)=(p.tenant_id,p.environment_id,p.target_release_id)
+              WHERE k.patch_id=$1 AND p.reviewed_diff IS NOT NULL ORDER BY p.created_at`,
+            [patch],
+          )
+        ).rows.map((row) => row.preparation_id);
+      const offered = async (preparation: string) =>
+        (
+          await pool.query<{ terms: unknown }>(
+            `SELECT north_star_internal.staff_release_terms($1,$2,$3,'customize') AS terms`,
+            [tenantId, environmentId, preparation],
+          )
+        ).rows[0]?.terms ?? null;
+      const generation = async (id: string) =>
+        (
+          await pool.query<{ state: string }>(
+            'SELECT state FROM north_star_internal.module_storage_generations WHERE generation_id=$1',
+            [id],
+          )
+        ).rows[0]?.state;
+      const pass = async () =>
+        (await review.prepareRequested()).map((outcome) =>
+          outcome.status === 'REFUSED' ? outcome.code : outcome.status,
+        );
+      const releaseFiles = await readStaffRelease(
+        'apps/web/release/app.authored.json',
+        'apps/web/release/app.compiled',
+      );
+      const seamed = async (
+        seams: Parameters<typeof openStaffPublisher>[4] extends infer O
+          ? O extends { seams?: infer S }
+            ? S
+            : never
+          : never,
+      ) => {
+        const opened = await openStaffPublisher(
+          review.databaseUrl('postgres'),
+          realm,
+          review.verifier,
+          releaseFiles,
+          { seams },
+        );
+        try {
+          return (await opened.publisher.prepareRequestedReviews()).map(
+            (outcome) =>
+              outcome.status === 'REFUSED' ? outcome.code : outcome.status,
+          );
+        } finally {
+          await opened.close();
+        }
+      };
+
+      // 1. A prepared review: its evidence is the template a forger copies.
+      const template = await drafted(role('recovery-template'));
+      await request(template.patchId);
+      assert.deepEqual(await pass(), ['PREPARED']);
+      const [templatePrep] = await preparations(template.patchId);
+      assert.ok(templatePrep);
+
+      // 2. Review B2, scenario A: the runtime login forges verification
+      // evidence and an admission for the candidate while the worker stages
+      // its storage (after any check made before staging). The worker
+      // verifies the candidate itself and refuses it.
+      const forged = await drafted(field('Forged dock note'));
+      await request(forged.patchId);
+      const forge = async () => {
+        const runtime = await review.runtime.connect();
+        try {
+          await runtime.query('BEGIN');
+          await runtime.query(
+            `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),
+                    set_config('north_star.principal_id',$3,true)`,
+            [tenantId, environmentId, owner.principalId],
+          );
+          await runtime.query(
+            `INSERT INTO platform.release_verification_evidence
+             SELECT (jsonb_populate_record(v, jsonb_build_object('verification_evidence_id',r.verification_evidence_id,
+               'release_root',r.content_hash,'created_by',$3::uuid))).*
+               FROM platform.release_verification_evidence v
+               JOIN platform.tenant_releases r ON r.release_id=$2
+              WHERE v.verification_evidence_id=(SELECT verification_evidence_id FROM platform.release_activation_preparations
+                WHERE preparation_id=$1)
+             ON CONFLICT DO NOTHING`,
+            [templatePrep, forged.releaseId, owner.principalId],
+          );
+          await runtime.query(
+            `INSERT INTO platform.tenant_release_admissions(tenant_id,environment_id,release_id,verification_evidence_id,admitted_by)
+             SELECT tenant_id,environment_id,release_id,verification_evidence_id,$2 FROM platform.tenant_releases WHERE release_id=$1
+             ON CONFLICT DO NOTHING`,
+            [forged.releaseId, owner.principalId],
+          );
+          await runtime.query('COMMIT');
+        } finally {
+          runtime.release();
+        }
+      };
+      let forgedDuringStaging = false;
+      assert.deepEqual(
+        await seamed({
+          afterReviewStorageStaged: async () => {
+            await forge();
+            forgedDuringStaging = true;
+          },
+        }),
+        ['NOT_REPRODUCIBLE'],
+        'the worker trusted an admission the runtime login forged while it staged storage',
+      );
+      assert.ok(forgedDuringStaging, 'the forgery did not run during staging');
+      assert.deepEqual(await preparations(forged.patchId), []);
+      const [forgedRow] = await requests(forged.patchId);
+      assert.deepEqual(
+        [forgedRow?.status, forgedRow?.refusal_code],
+        ['REFUSED', 'NOT_REPRODUCIBLE'],
+      );
+      // Its storage is retired by the next pass (nothing else to claim).
+      assert.deepEqual(await pass(), []);
+      assert.equal(await generation(forgedRow!.generation_id!), 'EXPIRED');
+
+      // 3. Review B1: a real worker process is killed after it staged storage
+      // for a request and before it inserted the review. The row stays
+      // PREPARING with that generation; once the claim lapses (5 minutes),
+      // the next pass gives it back but does not claim it while the storage
+      // is staged, and the pass after retires the storage and prepares it.
+      const killed = await drafted(field('Killed dock note'));
+      await request(killed.patchId);
+      const child = spawn(
+        process.execPath,
+        [
+          '--import',
+          'tsx',
+          'test/helpers/staff-review-worker-child.ts',
+          review.databaseUrl('postgres'),
+          review.databaseUrl('north_star_activation_verifier'),
+          JSON.stringify(realm),
+        ],
+        { stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      let output = '';
+      let errors = '';
+      child.stderr.on('data', (chunk: Buffer) => {
+        errors += chunk.toString();
+      });
+      const exited = new Promise<NodeJS.Signals | number | null>((resolve) =>
+        child.once('exit', (code, signal) => resolve(signal ?? code)),
+      );
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(
+          () => reject(new Error('the worker never staged: ' + errors)),
+          240_000,
+        );
+        child.stdout.on('data', (chunk: Buffer) => {
+          output += chunk.toString();
+          if (output.includes('STAGED\n')) {
+            clearTimeout(timer);
+            resolve();
+          }
+        });
+        child.once('exit', () => {
+          clearTimeout(timer);
+          reject(new Error('the worker exited before staging: ' + errors));
+        });
+      });
+      child.kill('SIGKILL');
+      assert.equal(await exited, 'SIGKILL');
+      const [cut] = await requests(killed.patchId);
+      assert.equal(cut?.status, 'PREPARING');
+      assert.ok(cut?.generation_id, 'no generation was recorded before staging');
+      assert.equal(await generation(cut.generation_id), 'PREPARED');
+      await pool.query(
+        `UPDATE platform.staff_customize_review_requests SET claimed_at=claimed_at - interval '6 minutes'
+          WHERE request_id=$1`,
+        [cut.request_id],
+      );
+      assert.deepEqual(
+        await pass(),
+        [],
+        'a returned claim was claimed again while its own storage was staged',
+      );
+      assert.equal((await requests(killed.patchId))[0]?.status, 'REQUESTED');
+      assert.deepEqual(
+        await pass(),
+        ['PREPARED'],
+        'a request whose worker was killed was not recovered',
+      );
+      assert.equal(
+        await generation(cut.generation_id),
+        'EXPIRED',
+        'the killed pass left its storage staged',
+      );
+      const [killedPrep] = await preparations(killed.patchId);
+      assert.ok(killedPrep && (await offered(killedPrep)));
+
+      // 4. Review B2, scenario B: the worker verifies and admits a candidate,
+      // then is cut before it records that it did. The next pass verifies it
+      // again, finds its own evidence reproduced, and prepares the review.
+      const resumed = await drafted(role('recovery-resumed'));
+      await request(resumed.patchId);
+      assert.deepEqual(
+        await seamed({
+          afterReviewCandidateAdmitted: async () => {
+            throw new Error('cut after admission');
+          },
+        }),
+        ['RETRY'],
+      );
+      const [unflagged] = await requests(resumed.patchId);
+      assert.equal(unflagged?.candidate_admitted, false);
+      assert.equal(
+        (
+          await pool.query(
+            'SELECT 1 FROM platform.tenant_release_admissions WHERE release_id=$1',
+            [resumed.releaseId],
+          )
+        ).rowCount,
+        1,
+        'the cut pass did not admit the candidate',
+      );
+      assert.deepEqual(
+        await pass(),
+        ['PREPARED'],
+        "the worker refused its own admission after a cut",
+      );
+
+      // 5. Review N6: the inserting function checks the author itself. A
+      // request row for another Customize author, written behind the
+      // request function's back, naming the owner's patch, is refused.
+      const other = randomUUID();
+      await pool.query(
+        "INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status) VALUES($1,$2,$3,$4,'Other author','attended','active')",
+        [tenantId, environmentId, other, randomBytes(32)],
+      );
+      const roleId = randomUUID();
+      await pool.query(
+        'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,$4)',
+        [tenantId, environmentId, roleId, 'recovery-author-' + roleId],
+      );
+      for (const grant of [AUTHOR, [roleRead, ns + 'resource.none']])
+        await pool.query(
+          `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+           VALUES($1,$2,$3,$4,$5)`,
+          [tenantId, environmentId, roleId, ...grant],
+        );
+      await pool.query(
+        `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id)
+         VALUES($1,$2,$3,gen_random_uuid(),$4)`,
+        [tenantId, environmentId, roleId, other],
+      );
+      const otherHandle = await sessionFor(f, other);
+      const smuggled = await drafted(role('recovery-smuggled'));
+      const live = await base();
+      await pool.query(
+        `INSERT INTO platform.staff_customize_review_requests(tenant_id,environment_id,patch_id,principal_id,session_family_id,
+           expected_pointer_id,expected_release_id,expected_fence,candidate_release_id)
+         SELECT $1,$2,$3,$4,s.family_id,$5,$6,$7,$8 FROM platform.staff_sessions s WHERE s.application_digest=$9`,
+        [
+          tenantId,
+          environmentId,
+          smuggled.patchId,
+          other,
+          live.pointerId,
+          live.releaseId,
+          live.fence,
+          smuggled.releaseId,
+          digest(otherHandle),
+        ],
+      );
+      assert.deepEqual(
+        await pass(),
+        ['STALE'],
+        "a review was prepared for a person who did not author the change",
+      );
+      assert.deepEqual(await preparations(smuggled.patchId), []);
+
+      // 6. Review N7 and STEP 4: a prepared review that nobody decided within
+      // its window lapses; its author sends it again on the same base
+      // without redrafting. The lapsed review leaves Decisions; the new one
+      // is offered instead.
+      // At most three open requests per author: the two above are withdrawn.
+      for (const done of [killed, resumed])
+        assert.equal(
+          await review.drafting.withdrawStaffReview(done.patchId, owner),
+          true,
+        );
+      assert.ok(await offered(templatePrep));
+      await pool.query(
+        `UPDATE platform.staff_customize_review_requests SET updated_at=updated_at - interval '24 hours'
+          WHERE patch_id=$1`,
+        [template.patchId],
+      );
+      assert.equal(
+        (await review.drafting.staffReviewRequestStatus(template.patchId, owner))
+          ?.status,
+        'EXPIRED',
+      );
+      assert.equal(
+        await offered(templatePrep),
+        null,
+        'a lapsed review stayed on Decisions',
+      );
+      const again = await request(template.patchId);
+      assert.equal(again.status, 'requested');
+      assert.deepEqual(await pass(), ['PREPARED']);
+      const resent = (await preparations(template.patchId)).filter(
+        (id) => id !== templatePrep,
+      );
+      assert.equal(resent.length, 1, 'the re-sent review was not prepared');
+      assert.ok(await offered(resent[0]!), 'the re-sent review is not offered');
+      assert.equal(
+        (await review.drafting.staffReviewRequestStatus(template.patchId, owner))
+          ?.status,
+        'PREPARED',
+      );
+      // An offered review is not sent twice.
+      assert.equal(
+        (await request(template.patchId)).requestId,
+        again.requestId,
+      );
+
+      // 7. FORCE RLS probe (STAFF-DRAFTS-1 review check 6): every table,
+      // view, sequence and function of the two schemas is handed to a
+      // non-superuser installer without BYPASSRLS, as an installation that
+      // does not run as a superuser has it, and one request is prepared.
+      const installer = 'north_star_installer_probe';
+      await pool.query(
+        `CREATE ROLE ${installer} NOSUPERUSER NOBYPASSRLS NOLOGIN`,
+      );
+      await pool.query(`DO $$ DECLARE o record; BEGIN
+        FOR o IN SELECT c.oid::regclass AS name, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname IN ('platform','north_star_internal') AND c.relkind IN ('r','p','v','m')
+            AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid='pg_class'::regclass AND d.objid=c.oid AND d.deptype='e') LOOP
+          EXECUTE format('ALTER %s %s OWNER TO ${installer}',
+            CASE o.relkind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' ELSE 'TABLE' END, o.name); END LOOP;
+        FOR o IN SELECT p.oid::regprocedure AS name, p.prokind FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+          WHERE n.nspname IN ('platform','north_star_internal') AND p.prokind IN ('f','p')
+            AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e') LOOP
+          EXECUTE format('ALTER %s %s OWNER TO ${installer}',
+            CASE o.prokind WHEN 'p' THEN 'PROCEDURE' ELSE 'FUNCTION' END, o.name); END LOOP; END $$`);
+      const owned = await pool.query<{ superuser: boolean; bypass: boolean }>(
+        `SELECT r.rolsuper AS superuser, r.rolbypassrls AS bypass FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner
+          WHERE p.oid='platform.staff_insert_review_preparation(uuid,uuid,uuid,uuid,jsonb,jsonb)'::regprocedure`,
+      );
+      assert.deepEqual(owned.rows[0], { superuser: false, bypass: false });
+      const probe = await drafted(role('recovery-installer-probe'));
+      await request(probe.patchId);
+      assert.deepEqual(
+        await pass(),
+        ['PREPARED'],
+        'a definer function owned by a non-superuser installer could not prepare a review',
+      );
+      assert.ok(
+        await offered((await preparations(probe.patchId))[0]!),
+        'the probe review is not offered',
+      );
+    },
+    { drafts: true },
+  );
+});

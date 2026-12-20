@@ -2151,6 +2151,54 @@ export async function ensureReleaseAdmitted(
   });
 }
 
+/**
+ * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review B2): admission by the staff
+ * worker itself. Unlike `ensureReleaseAdmitted`, an admission row that already
+ * exists proves nothing (the runtime login can write one): the candidate's
+ * calculations pass their examples and its verification plan is executed in
+ * this call, and stored evidence must be exactly what that execution
+ * produces. Only then is a missing admission registered.
+ */
+export async function admitReleaseVerifiedHere(
+  pool: pg.Pool,
+  context: TrustedRequestContext,
+  identity: PersistedReleaseIdentity,
+  release: ParsedRelease,
+  providerErrorMappings: readonly ModuleProviderErrorMapping[],
+  writeInvariants: readonly ModuleWriteInvariantProvider[],
+  capabilityOperationExecutorFactories: readonly PostgresCapabilityOperationExecutorFactory[],
+  workflowVerifierPool?: pg.Pool,
+): Promise<void> {
+  const logicIssues = await releaseLogicBlockIssues(
+    JSON.parse(
+      Buffer.from(release.normalizedDefinitionBytes).toString('utf8'),
+    ) as object,
+  );
+  if (logicIssues.length) throw new LogicBlockReleaseRefusal(logicIssues);
+  await new PostgresReleaseVerificationService(
+    pool,
+    providerErrorMappings,
+    capabilityOperationExecutorFactories,
+    workflowVerifierPool,
+    writeInvariants,
+  ).executeSemanticCandidateAndReproduce(context, {
+    compiledRelease: release.compiled,
+    evidenceId: identity.evidenceId,
+    releaseId: identity.releaseId,
+  });
+  const repository = new PostgresImmutableReleaseRepository(pool);
+  if (await repository.getTenantRelease(context, identity.releaseId)) return;
+  await repository.registerTenantRelease(context, {
+    appPackageRevisionId: identity.revisionId,
+    compiledRelease: release.compiled,
+    createdBy: context.principalId,
+    environmentId: context.environmentId,
+    releaseId: identity.releaseId,
+    tenantId: context.tenantId,
+    verificationEvidenceId: identity.evidenceId,
+  });
+}
+
 async function observeFreshTenantIntermediateActivation(
   options: ComposedApplicationRuntimeOptions,
   pool: pg.Pool,

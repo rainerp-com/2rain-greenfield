@@ -669,7 +669,7 @@ let files: Awaited<ReturnType<typeof readStaffRelease>> | undefined;
 async function release() {
   files ??= await readStaffRelease(
     'apps/web/release/app.authored.json',
-    'apps/web/release/app.compiled.json',
+    'apps/web/release/app.compiled',
   );
   return files;
 }

@@ -10,7 +10,10 @@ import {
   PostgresCurrentPolicyGateway,
   currentPolicyBindingsFromPermissions,
 } from './current-policy.js';
-import { checkRetainedWorkflowReplay } from './release-verification-service.js';
+import {
+  checkRetainedWorkflowReplay,
+  ReleaseVerificationIntegrityError,
+} from './release-verification-service.js';
 import { RemovedWorkflowAction } from './workflow-sdk-version.js';
 import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
 import {
@@ -122,6 +125,7 @@ import {
   assertExactSwapTriggerEnabled,
   ensurePersistedRelease,
   ensureReleaseAdmitted,
+  admitReleaseVerifiedHere,
   ensureScope,
   migrate,
   parseCompiledApplication,
@@ -416,6 +420,12 @@ export interface CustomizationServiceOptions {
    * orphan the next pass retires). Never set by `staff worker`.
    */
   readonly afterReviewStorageStaged?: () => Promise<void>;
+  /**
+   * Test seam (STAFF-APPROVAL-MERGE-1, review B2): runs after the worker
+   * verified and admitted a requested review's candidate and before it
+   * records that it did. Never set by `staff worker`.
+   */
+  readonly afterReviewCandidateAdmitted?: () => Promise<void>;
   /**
    * Test seam: the activation kernel a swap runs through (default: the
    * PostgreSQL kernel over the runtime pool). A test cuts it between the
@@ -762,8 +772,73 @@ export type UpgradeStaging =
  */
 export type UpgradeStagingMemory = Map<
   string,
-  { readonly at: string; readonly result: UpgradeStaging }
+  {
+    readonly at: string;
+    readonly result: UpgradeStaging;
+    /**
+     * STAFF-APPROVAL-MERGE-1 (OWNER-SEAT-3 review M1): when, on the worker's
+     * monotonic clock (milliseconds), it is tried again by itself: a refusal
+     * that prepared nothing waits 30 s, then twice as long each time, at most
+     * 30 minutes; one that prepared storage waits 30 minutes. Absent: never
+     * (a downgrade).
+     */
+    readonly retryAt?: number;
+    /** Consecutive refusals at this live state. */
+    readonly tries?: number;
+    /**
+     * M3: errors that clear by themselves, counted; the third in a row is
+     * remembered like a refusal.
+     */
+    readonly transient?: number;
+  }
 >;
+
+/** STAFF-APPROVAL-MERGE-1 (OWNER-SEAT-3 review M1): the staging back-off. */
+export const UPGRADE_STAGING_RETRY_MS = Object.freeze({
+  first: 30_000,
+  most: 30 * 60_000,
+  afterStorage: 30 * 60_000,
+});
+const TRANSIENT_STAGING_LIMIT = 3;
+
+/**
+ * M1: how long a refused staging waits before the worker tries it again by
+ * itself, after its `tries`-th refusal in a row at one live state.
+ */
+export function upgradeStagingRetryDelay(
+  tries: number,
+  storagePrepared: boolean,
+): number {
+  return storagePrepared
+    ? UPGRADE_STAGING_RETRY_MS.afterStorage
+    : Math.min(
+        UPGRADE_STAGING_RETRY_MS.first * 2 ** Math.max(tries - 1, 0),
+        UPGRADE_STAGING_RETRY_MS.most,
+      );
+}
+
+/**
+ * STAFF-APPROVAL-MERGE-1 (OWNER-SEAT-3 review M2): platform package versions
+ * compared segment by segment, numerically where both are numbers.
+ */
+export function comparePackageVersions(left: string, right: string): number {
+  const a = left.split(/[.+-]/u);
+  const b = right.split(/[.+-]/u);
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    const x = a[i] ?? '0';
+    const y = b[i] ?? '0';
+    const numeric = /^\d+$/u.test(x) && /^\d+$/u.test(y);
+    const order = numeric
+      ? Math.sign(Number(x) - Number(y))
+      : x < y
+        ? -1
+        : x > y
+          ? 1
+          : 0;
+    if (order) return order;
+  }
+  return 0;
+}
 
 const TRANSIENT_STAGING_CODES = new Set([
   '40001',
@@ -1016,12 +1091,29 @@ function staffReviewRefusalFor(error: unknown): StaffReviewRefusalCode | null {
       return 'ROLE_NOT_DELEGABLE';
     if (error.code === 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS')
       return 'STORAGE_REFUSED';
+    // STAFF-APPROVAL-MERGE-1 (review I4): a calculation that fails its own
+    // examples is a candidate that does not verify.
+    if (error.code === 'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED')
+      return 'NOT_REPRODUCIBLE';
     // Unverified pointer, waiting swap: the next pass tries again.
     return null;
   }
   if (error instanceof ModuleStorageMaterializationError)
     return 'STORAGE_REFUSED';
   return null;
+}
+
+/**
+ * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review N4): a condition that clears
+ * by itself (an unverified pointer, a waiting swap, a held release lock) gives
+ * the claim back without spending one of the three attempts.
+ */
+function staffReviewWaits(error: unknown): boolean {
+  if (error instanceof CustomizationServiceRefusal)
+    return staffReviewRefusalFor(error) === null;
+  return (
+    error instanceof Error && 'code' in error && String(error.code) === '55P03'
+  );
 }
 
 /** STAFF-DRAFTS-1: the ERP waits this long for the release-scope lock. */
@@ -3494,19 +3586,27 @@ export class PostgresCustomizationService {
           (await client.query<R>(sql, [tenantId, environmentId, ...values]))
             .rows,
       );
+    // STAFF-APPROVAL-MERGE-1 (review N3): each orphan in its own try/catch;
+    // the SQL marks it released only once its generation is gone or terminal.
     for (const orphan of await call<{
       request_id: string;
       generation_id: string;
     }>(
       'SELECT * FROM platform.staff_review_generations_to_release($1,$2)',
       [],
-    )) {
-      await this.#retireGeneration(orphan.generation_id);
-      await call(
-        'SELECT platform.staff_review_generation_released($1,$2,$3,$4)',
-        [orphan.request_id, orphan.generation_id],
-      );
-    }
+    ))
+      try {
+        await this.#retireGeneration(orphan.generation_id);
+        await call(
+          'SELECT platform.staff_review_generation_released($1,$2,$3,$4)',
+          [orphan.request_id, orphan.generation_id],
+        );
+      } catch (error) {
+        console.error('STAFF_REVIEW_ORPHAN_NOT_RETIRED', {
+          request: orphan.request_id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     const claimed = await call<{
       request_id: string;
       patch_id: MintedUuid;
@@ -3521,7 +3621,9 @@ export class PostgresCustomizationService {
     ]);
     const outcomes: StaffReviewRequestOutcome[] = [];
     for (const request of claimed) {
-      const mark = async (outcome: StaffReviewRefusalCode | 'RETRY') => {
+      const mark = async (
+        outcome: StaffReviewRefusalCode | 'RETRY' | 'WAIT',
+      ) => {
         const [row] = await call<{ marked: string | null }>(
           'SELECT platform.staff_mark_review_request($1,$2,$3,$4,$5) AS marked',
           [request.request_id, request.claim_token, outcome],
@@ -3552,7 +3654,9 @@ export class PostgresCustomizationService {
       } catch (error) {
         const code = staffReviewRefusalFor(error);
         try {
-          const marked = await mark(code ?? 'RETRY');
+          const marked = await mark(
+            code ?? (staffReviewWaits(error) ? 'WAIT' : 'RETRY'),
+          );
           outcomes.push({
             request: request.request_id,
             status:
@@ -3586,6 +3690,36 @@ export class PostgresCustomizationService {
         WHERE tenant_id=$1 AND environment_id=$2 AND generation_id=$3 AND state='PREPARED'`,
       [context.tenantId, context.environmentId, generationId],
     );
+  }
+
+  /**
+   * STAFF-APPROVAL-MERGE-1 (OWNER-SEAT-3 review M3): prepared storage for one
+   * upgrade's candidate on the live release that no preparation names (a
+   * staging that failed or was cut after storage) is retired. The caller holds
+   * the release-scope lock, so no staging of it is in flight. A requested
+   * review never targets an upgrade's candidate (the request refuses one).
+   */
+  async #retireOrphanUpgradeStorage(
+    admin: pg.PoolClient,
+    context: TrustedRequestContext,
+    sourceReleaseId: MintedUuid,
+    candidateReleaseId: MintedUuid,
+  ) {
+    const orphans = await admin.query<{ generation_id: string }>(
+      `SELECT g.generation_id FROM north_star_internal.module_storage_generations g
+        WHERE g.tenant_id=$1 AND g.environment_id=$2 AND g.source_release_id=$3
+          AND g.target_release_id=$4 AND g.state='PREPARED'
+          AND NOT EXISTS (SELECT FROM platform.release_activation_preparations p
+            WHERE (p.tenant_id,p.environment_id,p.preparation_id)=(g.tenant_id,g.environment_id,g.preparation_id))`,
+      [
+        context.tenantId,
+        context.environmentId,
+        sourceReleaseId,
+        candidateReleaseId,
+      ],
+    );
+    for (const orphan of orphans.rows)
+      await this.#retireGeneration(orphan.generation_id);
   }
 
   async #prepareRequest(
@@ -3696,16 +3830,6 @@ export class PostgresCustomizationService {
       if (withoutStorage && record.kind !== 'saveStaffRole')
         return 'KIND_NOT_ADMITTED';
       const identity = await this.#identity(context, record.resultingReleaseId);
-      // Review R6: a candidate the runtime login already registered (the
-      // ERP can write release rows) is trusted only if a worker admitted it.
-      if (
-        !request.admitted &&
-        (await new PostgresImmutableReleaseRepository(pool).getTenantRelease(
-          context,
-          identity.releaseId,
-        ))
-      )
-        return 'NOT_REPRODUCIBLE';
       // Another storage plan in flight, or an orphan nobody owns, blocks.
       const competing = await admin.query(
         `SELECT 1 FROM north_star_internal.module_storage_generations g
@@ -3762,16 +3886,39 @@ export class PostgresCustomizationService {
         }
         await this.options.afterReviewStorageStaged?.();
       }
-      await ensureReleaseAdmitted(
-        pool,
-        context,
-        identity,
-        candidate,
-        this.options.providerErrorMappings ?? [],
-        this.options.writeInvariants,
-        this.options.capabilityOperationExecutorFactories ?? [],
-        full.adminPool,
-      );
+      // Review R6, closed by STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review
+      // B2): until a worker has recorded that it admitted this candidate, the
+      // worker verifies it itself in this pass, whatever admission or
+      // evidence rows exist (the ERP's runtime login can write both, also
+      // while this pass runs): stored evidence must be exactly what this
+      // execution produces. The worker's own admission from a pass that was
+      // cut before it recorded the flag is reproduced and accepted.
+      try {
+        await (request.admitted
+          ? ensureReleaseAdmitted
+          : admitReleaseVerifiedHere)(
+          pool,
+          context,
+          identity,
+          candidate,
+          this.options.providerErrorMappings ?? [],
+          this.options.writeInvariants,
+          this.options.capabilityOperationExecutorFactories ?? [],
+          full.adminPool,
+        );
+      } catch (error) {
+        // Stored evidence that does not reproduce, or that is not even
+        // readable as this candidate's evidence, is refused the same way.
+        if (error instanceof ReleaseVerificationIntegrityError)
+          return 'NOT_REPRODUCIBLE';
+        if (error instanceof LogicBlockReleaseRefusal)
+          throw new CustomizationServiceRefusal(
+            'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',
+            error.message,
+          );
+        throw error;
+      }
+      await this.options.afterReviewCandidateAdmitted?.();
       const [admittedNow] = await call<{ recorded: boolean }>(
         'SELECT platform.staff_record_review_admission($1,$2,$3,$4) AS recorded',
         [request.request_id, request.claim_token],
@@ -3864,8 +4011,18 @@ export class PostgresCustomizationService {
    */
   async prepareUpgradeReview(
     upgradeId: string,
+    /**
+     * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review I1): the preparation is
+     * inserted only through `platform.staff_insert_upgrade_preparation` on
+     * this verifier login; the runtime login writes nothing.
+     */
+    verifier?: pg.Pool,
+    progress?: { storagePrepared: boolean },
   ): Promise<{ status: 'prepared'; preparationId: MintedUuid }> {
-    return this.#approveOrStage(upgradeId, undefined, true) as Promise<{
+    return this.#approveOrStage(upgradeId, undefined, true, {
+      ...(verifier && { verifier }),
+      ...(progress && { progress }),
+    }) as Promise<{
       status: 'prepared';
       preparationId: MintedUuid;
     }>;
@@ -3891,8 +4048,16 @@ export class PostgresCustomizationService {
     options: {
       memory?: UpgradeStagingMemory;
       checkStorageLogin?: () => Promise<void>;
+      /**
+       * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review I1): the verifier
+       * login, the only one that may insert an upgrade's preparation in pilot.
+       */
+      verifier?: pg.Pool;
+      /** The worker's monotonic clock in milliseconds (tests inject one). */
+      now?: () => number;
     } = {},
   ): Promise<readonly UpgradeStaging[]> {
+    const now = options.now ?? (() => performance.now());
     const context = await this.#context();
     const live = await readPointer(this.connection.runtimePool, context);
     const base = await this.#releaseIdForRoot(
@@ -3911,18 +4076,33 @@ export class PostgresCustomizationService {
     const older = await this.#olderThanLiveBase(context, live.releaseId, base);
     const results: UpgradeStaging[] = [];
     for (const upgrade of upgrades) {
+      const held = options.memory?.get(upgrade.upgradeId);
       if (older) {
-        results.push({
+        const result: UpgradeStaging = {
           upgradeId: upgrade.upgradeId,
           status: 'refused',
           code: 'CUSTOMIZE_UPGRADE_DOWNGRADE',
           message:
             'this staff worker runs an older platform release than the live one; it never stages a downgrade',
-        });
+        };
+        // M2: shown on Customize too, written once per live state.
+        if (held?.at !== at) {
+          options.memory?.set(upgrade.upgradeId, { at, result });
+          await this.#recordStagingRefusal(
+            context,
+            live.releaseId,
+            result,
+            'never',
+          );
+        }
+        results.push(result);
         continue;
       }
-      const held = options.memory?.get(upgrade.upgradeId);
-      if (held?.at === at) {
+      if (
+        held?.at === at &&
+        (held.retryAt === undefined || now() < held.retryAt) &&
+        held.result.status !== 'prepared'
+      ) {
         // Still shown to the owner (a no-op unless something cleared it).
         await this.#recordStagingRefusal(context, live.releaseId, held.result);
         results.push({ ...held.result, held: true } as UpgradeStaging);
@@ -3931,8 +4111,13 @@ export class PostgresCustomizationService {
       let result: UpgradeStaging;
       try {
         await options.checkStorageLogin?.();
-      } catch {
+      } catch (error) {
         // Nothing was prepared: shown, and checked again on the next pass.
+        // Review L2: the cause goes to the worker's log.
+        console.error('STAFF_UPGRADE_STORAGE_LOGIN', {
+          upgrade: upgrade.upgradeId,
+          error: error instanceof Error ? error.message : String(error),
+        });
         result = {
           upgradeId: upgrade.upgradeId,
           status: 'refused',
@@ -3944,19 +4129,43 @@ export class PostgresCustomizationService {
           context,
           live.releaseId,
           result,
-          false,
+          'next',
         );
         results.push(result);
         continue;
       }
+      const progress = { storagePrepared: false };
       try {
-        const staged = await this.prepareUpgradeReview(upgrade.upgradeId);
+        const staged = await this.prepareUpgradeReview(
+          upgrade.upgradeId,
+          options.verifier,
+          progress,
+        );
         options.memory?.delete(upgrade.upgradeId);
         await this.#resolveStagingRefusal(context, live.releaseId);
         results.push({ upgradeId: upgrade.upgradeId, ...staged });
         continue;
       } catch (error) {
-        if (transientStagingError(error)) throw error;
+        const same = held?.at === at ? held : undefined;
+        if (transientStagingError(error)) {
+          // M3: a condition that clears by itself is retried on the next
+          // pass, up to three in a row; then it is remembered like a refusal.
+          const transient = (same?.transient ?? 0) + 1;
+          if (transient < TRANSIENT_STAGING_LIMIT) {
+            options.memory?.set(upgrade.upgradeId, {
+              at,
+              result: same?.result ?? {
+                upgradeId: upgrade.upgradeId,
+                status: 'prepared',
+                preparationId: upgrade.upgradeId,
+              },
+              transient,
+              ...(same?.tries !== undefined && { tries: same.tries }),
+              retryAt: now(),
+            });
+            throw error;
+          }
+        }
         result =
           error instanceof CustomizationServiceRefusal ||
           error instanceof ModuleStorageMaterializationError
@@ -3974,10 +4183,21 @@ export class PostgresCustomizationService {
                   'an internal check stopped it; the details are in the staff worker log',
                 reason: error instanceof Error ? error.message : String(error),
               };
+        const tries = (same?.tries ?? 0) + 1;
+        options.memory?.set(upgrade.upgradeId, {
+          at,
+          result,
+          tries,
+          retryAt: now() + upgradeStagingRetryDelay(tries, progress.storagePrepared),
+        });
+        await this.#recordStagingRefusal(
+          context,
+          live.releaseId,
+          result,
+          progress.storagePrepared ? 'later' : 'soon',
+        );
+        results.push(result);
       }
-      options.memory?.set(upgrade.upgradeId, { at, result });
-      await this.#recordStagingRefusal(context, live.releaseId, result);
-      results.push(result);
     }
     return results;
   }
@@ -3987,7 +4207,7 @@ export class PostgresCustomizationService {
     context: TrustedRequestContext,
     sourceReleaseId: MintedUuid,
     result: UpgradeStaging,
-    remembered = true,
+    retry: 'soon' | 'later' | 'next' | 'never' = 'soon',
   ) {
     if (result.status === 'prepared') return;
     await recordUpgradeRefusal(this.connection.runtimePool, context, {
@@ -3996,17 +4216,28 @@ export class PostgresCustomizationService {
       message:
         'This platform upgrade could not be put up for a decision, because ' +
         result.message.replace(/\.$/u, '') +
-        '. Your current release stays live. The staff worker tries again ' +
-        (remembered
-          ? 'only after the live application changes or the worker restarts.'
-          : 'on its next pass.'),
+        '. Your current release stays live. ' +
+        {
+          soon: 'The staff worker tries again by itself, waiting a little longer each time (at most 30 minutes).',
+          later:
+            'The staff worker prepared storage for it, so it tries again by itself in 30 minutes.',
+          next: 'The staff worker tries again on its next pass.',
+          never:
+            'The staff worker never stages a downgrade; deploy the live platform release or a newer one.',
+        }[retry],
       sourceReleaseId,
       baseReleaseRoot: this.#tip.compiled.releaseRoot,
       staging: true,
     } as UpgradeRefusal);
   }
 
-  /** Review fix 6: this service's base was recorded before the live base. */
+  /**
+   * Review fix 6, judged by version since STAFF-APPROVAL-MERGE-1 (OWNER-SEAT-3
+   * review M2): this service's platform package version is lower than the
+   * live base's. Equal versions are not a downgrade (an approver still decides
+   * the staged change). A live base whose version cannot be read is treated as
+   * newer: nothing is staged.
+   */
   async #olderThanLiveBase(
     context: TrustedRequestContext,
     liveReleaseId: MintedUuid,
@@ -4014,20 +4245,38 @@ export class PostgresCustomizationService {
   ): Promise<boolean> {
     const liveBase = (await this.#state(context, liveReleaseId)).baseReleaseId;
     if (!liveBase || liveBase === base) return false;
-    return withTrustedRequestTransaction(
+    const mine = parseNormalizedApplicationPackageJson(
+      this.#tip.normalizedDefinitionBytes,
+    ).package.version;
+    const stored = await withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,
       async (client) =>
         (
-          await client.query<{ older: boolean }>(
-            `SELECT mine.created_at < live.created_at AS older
-               FROM platform.tenant_releases mine, platform.tenant_releases live
-              WHERE mine.tenant_id=$1 AND mine.environment_id=$2 AND mine.release_id=$3
-                AND live.tenant_id=$1 AND live.environment_id=$2 AND live.release_id=$4`,
-            [context.tenantId, context.environmentId, base, liveBase],
+          await client.query<{ desired_state: Buffer }>(
+            `SELECT revision.desired_state
+               FROM platform.tenant_releases release
+               JOIN platform.app_package_revisions revision
+                 ON (revision.tenant_id,revision.revision_id)=(release.tenant_id,release.app_package_revision_id)
+              WHERE (release.tenant_id,release.environment_id,release.release_id)=($1,$2,$3)`,
+            [context.tenantId, context.environmentId, liveBase],
           )
-        ).rows[0]?.older !== false,
+        ).rows[0]?.desired_state,
     );
+    let theirs: unknown;
+    try {
+      theirs = stored
+        ? (
+            JSON.parse(stored.toString('utf8')) as {
+              package?: { version?: unknown };
+            }
+          ).package?.version
+        : undefined;
+    } catch {
+      theirs = undefined;
+    }
+    if (typeof theirs !== 'string') return true;
+    return comparePackageVersions(mine, theirs) < 0;
   }
 
   /** A staging refusal shown to the owner clears once the upgrade is staged. */
@@ -4057,6 +4306,10 @@ export class PostgresCustomizationService {
     patchId: string,
     reviewedDigest: string | undefined,
     stage: boolean,
+    staging: {
+      verifier?: pg.Pool;
+      progress?: { storagePrepared: boolean };
+    } = {},
   ): Promise<
     ApprovalOutcome | { status: 'prepared'; preparationId: MintedUuid }
   > {
@@ -4221,40 +4474,147 @@ export class PostgresCustomizationService {
       }
       await assertExactSwapTriggerEnabled(admin);
       if (stage) {
-        if (storageElements(candidate.compiled).length === 0) {
-          await admit();
-          const preparationId = await prepareReleaseWithoutStorageTransition(
+        // STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review I1 and B2): the
+        // worker verifies the candidate itself (an admission row the ERP
+        // wrote proves nothing), builds the rows on the runtime login's reads
+        // only, and inserts them through the verifier-only definer function,
+        // which re-checks the upgrade, the live base and the staged storage.
+        const verifier = staging.verifier;
+        if (!verifier)
+          throw new Error(
+            'staging an upgrade needs the staff worker verifier login',
+          );
+        const admitHere = () =>
+          admitReleaseVerifiedHere(
             this.connection.runtimePool,
             context,
-            active.pointer,
-            parent.compiled.releaseRoot,
             identity,
-            candidate.compiled,
-            binding,
-          );
-          return { status: 'prepared' as const, preparationId };
-        }
-        const { prepared, preparationId } = await this.#prepareStorage(
-          context,
-          identity,
-        );
-        await this.options.afterStagedStorage?.();
-        await admit();
-        await withTrustedRequestTransaction(
-          this.connection.runtimePool,
-          context,
-          (client) =>
-            insertModuleReleasePreparation(
-              client,
+            candidate,
+            this.options.providerErrorMappings ?? [],
+            this.options.writeInvariants,
+            this.options.capabilityOperationExecutorFactories ?? [],
+            this.#full().adminPool,
+          ).catch((error: unknown) => {
+            if (error instanceof LogicBlockReleaseRefusal)
+              throw new CustomizationServiceRefusal(
+                'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',
+                error.message,
+              );
+            if (
+              error instanceof ReleaseVerificationIntegrityError &&
+              error.code === 'VERIFICATION_EVIDENCE_NOT_REPRODUCED'
+            )
+              throw new CustomizationServiceRefusal(
+                'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+                'the stored verification evidence of this upgrade is not what the staff worker reproduces',
+              );
+            throw error;
+          });
+        const rows: Record<string, Readonly<Record<string, unknown>>> = {};
+        const collect: PreparationRowWriter = async (row, values) => {
+          rows[row] = values;
+        };
+        const preparationId = randomUUID() as MintedUuid;
+        let generationId: string | undefined;
+        try {
+          let prepared:
+            | Awaited<ReturnType<PostgresModuleStorageMaterializer['prepare']>>
+            | undefined;
+          if (storageElements(candidate.compiled).length === 0) {
+            await admitHere();
+          } else {
+            // OWNER-SEAT-3 review M3: storage an earlier staging of this
+            // upgrade prepared and never named in a preparation is retired
+            // first (under this release-scope lock no other staging runs).
+            await this.#retireOrphanUpgradeStorage(
+              admin,
               context,
-              active.pointer,
-              identity,
-              candidate.compiled,
-              prepared,
-              preparationId,
-              binding,
+              active.releaseId,
+              upgrade!.candidateReleaseId,
+            );
+            generationId = randomUUID();
+            staging.progress && (staging.progress.storagePrepared = true);
+            prepared = (
+              await this.#prepareStorage(
+                context,
+                identity,
+                preparationId,
+                generationId,
+              )
+            ).prepared;
+            await this.options.afterStagedStorage?.();
+            await admitHere();
+          }
+          await withTrustedRequestTransaction(
+            this.connection.runtimePool,
+            context,
+            (client) =>
+              prepared
+                ? insertModuleReleasePreparation(
+                    client,
+                    context,
+                    active.pointer,
+                    identity,
+                    candidate.compiled,
+                    prepared,
+                    preparationId,
+                    binding,
+                    undefined,
+                    undefined,
+                    collect,
+                  )
+                : insertReleasePreparationWithoutStorageTransition(
+                    client,
+                    context,
+                    active.pointer,
+                    parent.compiled.releaseRoot,
+                    identity,
+                    candidate.compiled,
+                    binding,
+                    preparationId,
+                    undefined,
+                    undefined,
+                    undefined,
+                    collect,
+                  ),
+          );
+          await withActivationVerifierTransaction(verifier, context, (client) =>
+            client.query(
+              'SELECT platform.staff_insert_upgrade_preparation($1,$2,$3,$4,$5)',
+              [
+                context.tenantId,
+                context.environmentId,
+                upgrade!.upgradeId,
+                preparationRowJson(rows.receipt!),
+                preparationRowJson(rows.preparation!),
+              ],
             ),
-        );
+          ).catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : '';
+            if (/STAFF_UPGRADE_(STALE|ALREADY_STAGED)/u.test(message))
+              throw new CustomizationServiceRefusal(
+                'CUSTOMIZE_DRAFT_STALE',
+                'the live application changed while this upgrade was being staged',
+              );
+            if (/STAFF_UPGRADE_UNAVAILABLE/u.test(message))
+              throw new CustomizationServiceRefusal(
+                'CUSTOMIZE_CHANGE_NOT_FOUND',
+                'there is no drafted upgrade to stage',
+              );
+            if (/STAFF_UPGRADE_ANOTHER_REVIEW_PENDING/u.test(message))
+              throw new CustomizationServiceRefusal(
+                'CUSTOMIZE_DRAFT_STALE',
+                "another change's storage is waiting for a decision; this upgrade is staged once that one is decided or lapses",
+              );
+            throw error;
+          });
+        } catch (error) {
+          // M3: storage this attempt prepared and no preparation names is
+          // retired now, not left to grow one generation per pass.
+          if (generationId)
+            await this.#retireGeneration(generationId).catch(() => undefined);
+          throw error;
+        }
         return { status: 'prepared' as const, preparationId };
       }
       const approver = await trustedContext(

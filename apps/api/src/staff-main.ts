@@ -36,7 +36,8 @@ async function main() {
   const mode = process.argv[2];
   // The old setting stops every mode that reads or supervises it, before any
   // service or database connection opens.
-  const compiledRelease = ['services', 'worker', 'activations'].includes(
+  // STAFF-APPROVAL-MERGE-1: `erp` reads it too since STAFF-DRAFTS-1 (drafting).
+  const compiledRelease = ['services', 'worker', 'activations', 'erp'].includes(
     mode ?? '',
   )
     ? compiledReleaseDirectoryFrom('STAFF_COMPILED_APPLICATION_FILE')
@@ -255,14 +256,55 @@ async function main() {
       // pass every few seconds, and the poll stays.
       const { STAFF_REVIEW_REQUEST_CHANNEL } =
         await import('@north-star/postgres-provider/customization-service');
-      let hinted = () => {};
-      const listener = mode === 'worker' ? await verifier.connect() : undefined;
-      if (listener) {
-        listener.on('notification', (message) => {
-          if (message.channel === STAFF_REVIEW_REQUEST_CHANNEL) hinted();
-        });
-        await listener.query(`LISTEN ${STAFF_REVIEW_REQUEST_CHANNEL}`);
-      }
+      // STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review N5): a hint that arrives
+      // during a pass is kept for the next wait, and a lost LISTEN connection
+      // is reported and opened again before the next wait (the poll covers
+      // the gap); an idle pool connection's error never ends the process.
+      let hintPending = false;
+      const keepHint = () => {
+        hintPending = true;
+      };
+      let hinted = keepHint;
+      verifier.on('error', (error) => {
+        process.stderr.write(
+          'STAFF_WORKER_CONNECTION_LOST ' +
+            JSON.stringify({ reason: error.message }) +
+            '\n',
+        );
+      });
+      let listener: pg.PoolClient | undefined;
+      const listen = async () => {
+        let client: pg.PoolClient | undefined;
+        try {
+          client = await verifier.connect();
+          const held = client;
+          held.on('error', (error) => {
+            process.stderr.write(
+              'STAFF_REVIEW_LISTEN_LOST ' +
+                JSON.stringify({ reason: error.message }) +
+                '\n',
+            );
+            if (listener === held) listener = undefined;
+            held.release(error);
+          });
+          held.on('notification', (message) => {
+            if (message.channel === STAFF_REVIEW_REQUEST_CHANNEL) hinted();
+          });
+          await held.query(`LISTEN ${STAFF_REVIEW_REQUEST_CHANNEL}`);
+          listener = held;
+        } catch (error) {
+          process.stderr.write(
+            'STAFF_REVIEW_LISTEN_LOST ' +
+              JSON.stringify({
+                reason: error instanceof Error ? error.message : String(error),
+              }) +
+              '\n',
+          );
+          if (client && listener !== client)
+            client.release(error instanceof Error ? error : true);
+        }
+      };
+      if (mode === 'worker') await listen();
       if (mode === 'activations') {
         // One pass: 1 on a failure or give-up, 75 (try again) when waiting.
         // A one-shot run keeps no failure count between runs; only the
@@ -302,6 +344,7 @@ async function main() {
           delay = Math.min(delay * 2, interval * 10);
         }
         if (stopping) break;
+        if (!listener) await listen();
         const wait = delay;
         await new Promise<void>((resolve) => {
           let timer = setTimeout(resolve, wait);
@@ -309,6 +352,8 @@ async function main() {
             clearTimeout(timer);
             resolve();
           };
+          const pending = hintPending;
+          hintPending = false;
           hinted = () => {
             // Rate limit: never sooner than a few seconds after the last pass.
             const early = Math.max(
@@ -319,8 +364,9 @@ async function main() {
             timer = setTimeout(resolve, early);
             hinted = () => {};
           };
+          if (pending) hinted();
         });
-        hinted = () => {};
+        hinted = keepHint;
       }
       listener?.release();
     } finally {
@@ -408,8 +454,8 @@ async function main() {
               process.env.STAFF_AUTHORED_APPLICATION_FILE ??
                 new URL('../../web/release/app.authored.json', import.meta.url)
                   .pathname,
-              process.env.STAFF_COMPILED_APPLICATION_FILE ??
-                new URL('../../web/release/app.compiled.json', import.meta.url)
+              compiledRelease ??
+                new URL('../../web/release/app.compiled', import.meta.url)
                   .pathname,
             ),
           )

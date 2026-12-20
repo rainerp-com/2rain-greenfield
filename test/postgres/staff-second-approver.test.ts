@@ -388,6 +388,9 @@ test('the owner names a second approver, who approves a platform upgrade the own
         const compiled: unknown = readCompiledRelease(
           'apps/web/release/app.compiled',
         );
+        // STAFF-APPROVAL-MERGE-1 (OWNER-SEAT-3 review M2): the new platform
+        // release carries a higher package version; older or newer is judged
+        // by it.
         const next = platformLabelVariant(
           'Upgraded stock code',
           false,
@@ -395,7 +398,13 @@ test('the owner names a second approver, who approves a platform upgrade the own
           compiled,
           false,
           false,
-          authored,
+          {
+            ...authored,
+            package: {
+              ...(authored.package as Record<string, unknown>),
+              version: '1.0.1',
+            },
+          },
         );
         const booted = await createComposedApplicationRuntime({
           authenticateRequest: async () => null,
@@ -423,6 +432,28 @@ test('the owner names a second approver, who approves a platform upgrade the own
           compiled: next.envelope,
           acknowledgement: next.acknowledgement,
         };
+        // STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review I1): pilot mode, and
+        // the runtime login cannot insert a preparation or its receipt; the
+        // worker stages the upgrade through the verifier-only inserter.
+        assert.deepEqual(
+          (
+            await pool.query<Record<string, unknown>>(
+              `SELECT (SELECT mode FROM north_star_internal.staff_store_mode) AS mode,
+                 has_table_privilege('north_star_runtime','platform.release_activation_preparations','INSERT') AS prepares,
+                 has_table_privilege('north_star_runtime','platform.transition_preparation_receipts','INSERT') AS receipts,
+                 has_function_privilege('north_star_runtime','platform.staff_insert_upgrade_preparation(uuid,uuid,uuid,jsonb,jsonb)','EXECUTE') AS runtime_stages,
+                 has_function_privilege('north_star_activation_verifier','platform.staff_insert_upgrade_preparation(uuid,uuid,uuid,jsonb,jsonb)','EXECUTE') AS verifier_stages`,
+            )
+          ).rows[0],
+          {
+            mode: 'pilot',
+            prepares: false,
+            receipts: false,
+            runtime_stages: false,
+            verifier_stages: true,
+          },
+          'the runtime login can still put an upgrade in front of reviewers',
+        );
         assert.deepEqual(await review.activations({ release }), []);
         // A second pass stages nothing new (same upgrade, pointer and fence).
         assert.deepEqual(await review.activations({ release }), []);
@@ -660,6 +691,19 @@ test('the owner names a second approver, who approves a platform upgrade the own
           ['CUSTOMIZE_UPGRADE_DOWNGRADE'],
           'the older release worker did not refuse the downgrade: ' +
             JSON.stringify(olderStaged),
+        );
+        // M2: the refused downgrade is recorded for the owner's Customize page.
+        assert.equal(
+          (
+            await pool.query<{ n: number }>(
+              `SELECT count(*)::integer AS n FROM platform.customization_upgrade_refusals
+                WHERE tenant_id=$1 AND environment_id=$2 AND NOT resolved
+                  AND diagnostic->>'staging'='true' AND diagnostic->>'code'='CUSTOMIZE_UPGRADE_DOWNGRADE'`,
+              [tenantId, environmentId],
+            )
+          ).rows[0]!.n,
+          1,
+          'a refused downgrade is not shown on Customize',
         );
 
         // 7. Another company: its owner cannot name this company's person,

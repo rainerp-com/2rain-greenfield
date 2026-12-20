@@ -485,6 +485,85 @@ export class PostgresReleaseVerificationService {
     );
   }
 
+  /**
+   * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review B2): the staff worker's own
+   * verification of a candidate. With no stored evidence it executes and
+   * persists exactly as `executeSemanticCandidateAndPersist`. Stored evidence
+   * is never trusted, whoever wrote it (the ERP's runtime login can insert
+   * evidence and admission rows): the plan is executed again here under the
+   * stored run id, and its result-set digest must equal the stored one, or
+   * `VERIFICATION_EVIDENCE_NOT_REPRODUCED` is thrown. A candidate with
+   * workflow definitions and stored evidence is refused the same way: their
+   * verification persists rows and is not re-run here.
+   */
+  async executeSemanticCandidateAndReproduce(
+    context: TrustedRequestContext,
+    command: ExecuteReleaseVerificationCommand,
+  ): Promise<DurableReleaseVerificationEvidence> {
+    const snapshot = snapshotExecutionCommand(command);
+    assertClosedCommand(snapshot);
+    const binding = releaseVerificationBinding(snapshot.compiledRelease);
+    await this.assertStagedCandidate(context, snapshot, binding);
+    const existing = await this.read(
+      context,
+      snapshot.evidenceId,
+      snapshot.compiledRelease,
+    );
+    if (!existing)
+      return this.executeSemanticCandidateAndPersist(context, command);
+    const notReproduced = () =>
+      failure(
+        'VERIFICATION_EVIDENCE_NOT_REPRODUCED',
+        'the stored verification evidence is not what this candidate produces',
+      );
+    if (binding.workflows) throw notReproduced();
+    const actorIssuer = verificationActorIssuer();
+    const interpreter = PostgresModuleRuntimeInterpreter.forReleaseVerification(
+      this.pool,
+      actorIssuer,
+      this.providerErrorMappings,
+      this.writeInvariants,
+      () => this.#candidatePolicy(snapshot.compiledRelease),
+      this.capabilityOperationExecutorFactories,
+    );
+    const derive = verificationScenarioDeriver(
+      snapshot.compiledRelease,
+      binding,
+    );
+    const executed = await this.#executeSemanticCandidateWithExecutor(
+      context,
+      snapshot,
+      binding,
+      interpreter,
+      actorIssuer,
+      (executor): Promise<ExecutedVerificationResultSet> => {
+        const executionCommand = {
+          ...executionBinding(binding),
+          providerRunId: existing.providerRunId,
+        };
+        return derive
+          ? executeVerificationPlan(
+              binding.plan,
+              executionCommand,
+              (scenario) => executor.execute(scenario),
+              derive,
+            )
+          : executeVerificationPlan(
+              binding.plan,
+              executionCommand,
+              (scenario) => executor.execute(scenario),
+            );
+      },
+    );
+    if (
+      validateExecutedVerificationPlan(binding.plan, executed, binding)
+        .status !== 'passed' ||
+      executed.resultSetDigest !== existing.resultSetDigest
+    )
+      throw notReproduced();
+    return existing;
+  }
+
   async executeSemanticCandidateWithExecutor(
     context: TrustedRequestContext,
     command: ExecuteReleaseVerificationCommand,

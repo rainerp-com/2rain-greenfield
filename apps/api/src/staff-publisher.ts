@@ -60,6 +60,7 @@ export async function openStaffPublisher(
       | 'afterSwapBeforeScope'
       | 'afterStagedStorage'
       | 'afterReviewStorageStaged'
+      | 'afterReviewCandidateAdmitted'
       | 'releaseLockTimeoutMilliseconds'
     >;
   } = {},
@@ -155,10 +156,17 @@ export async function openStaffPublisher(
         reconcileServing: () => service.reconcileServing(),
         // OWNER-SEAT-3: drafted upgrades onto this release, staged for a
         // decision; the storage login is fully checked first (review fix 7).
-        stageDraftedUpgrades: (memory?: UpgradeStagingMemory) =>
+        // STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review I1): the preparation
+        // is inserted on the verifier login only, as for requested reviews.
+        stageDraftedUpgrades: (
+          memory?: UpgradeStagingMemory,
+          now?: () => number,
+        ) =>
           service.stageDraftedUpgrades({
             ...(memory && { memory }),
+            ...(now && { now }),
             checkStorageLogin: checkMaterializer,
+            verifier,
           }),
         // STAFF-DRAFTS-1: prepare requested reviews; the inserts go through
         // the verifier login's definer function only (review R1).

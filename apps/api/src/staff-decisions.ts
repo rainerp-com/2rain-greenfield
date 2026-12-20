@@ -278,6 +278,7 @@ export interface StaffPublisher {
   /** OWNER-SEAT-3: stage drafted platform upgrades for a staff decision. */
   stageDraftedUpgrades?(
     memory?: UpgradeStagingMemory,
+    now?: () => number,
   ): Promise<readonly unknown[]>;
   /** STAFF-DRAFTS-1: prepare the reviews signed-in authors requested. */
   prepareRequestedReviews?(): Promise<StaffReviewRequestOutcome[]>;
@@ -304,6 +305,8 @@ export interface ActivationWorker {
   readonly noticeAfter?: number;
   /** OWNER-SEAT-3: upgrades it could not stage, kept for its lifetime. */
   readonly staging?: UpgradeStagingMemory;
+  /** STAFF-APPROVAL-MERGE-1: the staging back-off's clock (tests inject one). */
+  readonly stagingClock?: () => number;
 }
 
 export type ActivationResult =
@@ -676,7 +679,7 @@ export async function runStaffWorkerPass(
     await worker.publisher.reconcileServing();
   const staged = worker.publisher.stageDraftedUpgrades
     ? await worker.publisher
-        .stageDraftedUpgrades(worker.staging)
+        .stageDraftedUpgrades(worker.staging, worker.stagingClock)
         .catch((error: unknown) => [
           { status: 'FAILED', reason: describeRefusal(error).reason },
         ])

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import type { Browser, Page } from '@playwright/test';
 import pg from 'pg';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
@@ -497,8 +498,8 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         const authored = JSON.parse(
           await readFile('apps/web/release/app.authored.json', 'utf8'),
         ) as Record<string, unknown>;
-        const compiled: unknown = JSON.parse(
-          await readFile('apps/web/release/app.compiled.json', 'utf8'),
+        const compiled: unknown = readCompiledRelease(
+          'apps/web/release/app.compiled',
         );
         // The new platform release also adds an optional purchase order
         // field: its upgrade changes storage (the materializer branch).
@@ -634,12 +635,16 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         };
         const memory = new Map();
         const refusedStaged: Staging[] = [];
+        // STAFF-APPROVAL-MERGE-1 (review M1): the worker's clock, injected.
+        let clock = 0;
+        const stagingClock = () => clock;
         for (let pass = 0; pass < 3; pass += 1)
           await review.activations({
             release,
             seams: refusing,
             staging: memory,
             staged: refusedStaged,
+            stagingClock,
           });
         assert.equal(
           storagePrepared,
@@ -657,8 +662,74 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         );
         assert.match(
           await customizeShows(),
-          /A platform upgrade is not ready for a decision<\/h2><p>This platform upgrade could not be put up for a decision, because admission refused this candidate in the test\. Your current release stays live\. The staff worker tries again only after the live application changes or the worker restarts\.<\/p>/u,
+          /A platform upgrade is not ready for a decision<\/h2><p>This platform upgrade could not be put up for a decision, because admission refused this candidate in the test\. Your current release stays live\. The staff worker prepared storage for it, so it tries again by itself in 30 minutes\.<\/p>/u,
           'a refused staging is not shown to the owner on Customize',
+        );
+        // STAFF-APPROVAL-MERGE-1 (OWNER-SEAT-3 review M1, M3): 30 minutes
+        // later it is tried again by itself, with no restart; the storage the
+        // refused attempt prepared was retired, not left behind.
+        const preparedGenerations = async () =>
+          (
+            await pool.query<{ n: number }>(
+              `SELECT count(*)::integer AS n FROM north_star_internal.module_storage_generations
+                WHERE tenant_id=$1 AND environment_id=$2 AND target_release_id=$3 AND state='PREPARED'`,
+              [tenantId, environmentId, candidate],
+            )
+          ).rows[0]!.n;
+        assert.equal(
+          await preparedGenerations(),
+          0,
+          'a refused staging left its storage prepared',
+        );
+        clock += 30 * 60_000 - 1;
+        await review.activations({
+          release,
+          seams: refusing,
+          staging: memory,
+          stagingClock,
+        });
+        assert.equal(storagePrepared, 1, 'it was retried before 30 minutes');
+        clock += 1;
+        await review.activations({
+          release,
+          seams: refusing,
+          staging: memory,
+          stagingClock,
+        });
+        assert.equal(
+          storagePrepared,
+          2,
+          'a refused staging was not tried again by itself after 30 minutes',
+        );
+        // M3: an error that clears by itself (a statement timeout) is retried
+        // on the next passes, but the third in a row is remembered; no pass
+        // leaves its storage behind.
+        let timedOut = 0;
+        const timingOut = {
+          afterStagedStorage: async () => {
+            timedOut += 1;
+            throw Object.assign(new Error('canceling statement due to statement timeout'), {
+              code: '57014',
+            });
+          },
+        };
+        const timeoutMemory = new Map();
+        for (let pass = 0; pass < 5; pass += 1)
+          await review.activations({
+            release,
+            seams: timingOut,
+            staging: timeoutMemory,
+            stagingClock,
+          });
+        assert.equal(
+          timedOut,
+          3,
+          'a recurring database error prepared storage on every pass',
+        );
+        assert.equal(
+          await preparedGenerations(),
+          0,
+          'a staging that failed with a database error left its storage prepared',
         );
         assert.deepEqual(await staged(), []);
 

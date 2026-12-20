@@ -211,6 +211,8 @@ export interface BrowserStaffFixture {
       staging?: ActivationWorker['staging'];
       /** OWNER-SEAT-3: receives the pass's staging outcomes. */
       staged?: unknown[];
+      /** STAFF-APPROVAL-MERGE-1: the staging back-off's clock. */
+      stagingClock?: () => number;
     }) => ReturnType<typeof runApprovedActivations>;
     /** A connection string for one login of the fixture database. */
     databaseUrl: (user: string) => string;
@@ -593,6 +595,9 @@ export async function withStaffBrowser<T>(
                       publisher: (reused || cut || published).publisher,
                       failures: options?.failures ?? failures,
                       staging: options?.staging ?? staging,
+                      ...(options?.stagingClock && {
+                        stagingClock: options.stagingClock,
+                      }),
                       ...(options?.retryLimit
                         ? { retryLimit: options.retryLimit }
                         : {}),
