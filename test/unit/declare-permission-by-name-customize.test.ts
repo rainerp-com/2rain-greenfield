@@ -521,12 +521,12 @@ test('review M4: a composed role that may add an owner-built record but not view
   assert.equal(
     refused.status,
     'refused',
-    JSON.stringify(refused).slice(0, 300),
+    'a role that may add but not view was made without asking for the view',
   );
   assert.match(
     JSON.stringify(refused),
     /A role that may “[^”]+” must also view the record it changes: add “[^”]+” \(northstar\.app:permission\.custom_example_read\)\./u,
-    'a role that may add but not view was made without asking for the view',
+    'the refusal does not name the view the role needs',
   );
   const made = applied([recordType, role([CREATE, READ])]);
   assert.ok(
