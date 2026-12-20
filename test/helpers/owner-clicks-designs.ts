@@ -59,6 +59,15 @@ export const designTitlePattern = (name: string) =>
   );
 
 /**
+ * BATCH-250B: how long the staff worker may take to prepare a sent design
+ * for review (it compiles the candidate and stages its storage).
+ * OWNER-JOURNEYS-5 waited 90 s, which one sale run on the lane's machine
+ * (two journeys at once) exceeded; each run prints its measured times
+ * (`PREPARED`), stated in the record.
+ */
+const PREPARE_WAIT = 180_000;
+
+/**
  * Save draft, then Send for review, on the previewed design; then wait on
  * the design's request line, which changes by itself (review round, ruling
  * 6: nothing is reloaded, Decisions is not asked), until it says it is ready
@@ -83,7 +92,8 @@ async function saveAndSend(o: OwnerClicks, name: string, title: string) {
     name + ': the sent page does not say the list fills itself in: ' + sent,
   );
   let line: string | undefined;
-  for (const deadline = Date.now() + 90_000; ;) {
+  const sentAt = Date.now();
+  for (const deadline = sentAt + PREPARE_WAIT; ;) {
     line = await o.requestLine(title);
     if (!line) {
       const shown = (await o.requestTitles()).filter((one) =>
@@ -97,7 +107,7 @@ async function saveAndSend(o: OwnerClicks, name: string, title: string) {
     }
     assert.ok(
       line || Date.now() < deadline,
-      name + ': Customize shows no request line ' + title + ' within 90 s',
+      name + ': Customize shows no request line ' + title + ' in time',
     );
     if (!line) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -110,13 +120,24 @@ async function saveAndSend(o: OwnerClicks, name: string, title: string) {
       /Waiting for: the staff worker to (?:finish )?prepar/u,
       name + ': the line does not say what it waits for: ' + line,
     );
-    assert.ok(Date.now() < deadline, name + ' not prepared in 90 s: ' + line);
+    assert.ok(
+      Date.now() < deadline,
+      name + ' not prepared in ' + String(PREPARE_WAIT / 1000) + ' s: ' + line,
+    );
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   assert.match(
     line,
     /Waiting for: an approval on Decisions\./u,
     name + ': the ready line does not say what it waits for: ' + line,
+  );
+  // For the record (BATCH-250B): how long the staff worker took.
+  console.log(
+    'PREPARED ' +
+      name +
+      ' in ' +
+      ((Date.now() - sentAt) / 1000).toFixed(1) +
+      ' s',
   );
   return title;
 }
