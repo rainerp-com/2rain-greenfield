@@ -327,7 +327,7 @@
     },
     {
       "name": "priced-record-uses-key",
-      "claim": "Review F4: a keyed priced record type builds its line table and price rule on the key. The mutant derives them from the label.",
+      "claim": "Review F4: a keyed priced record type builds its line table and price rule on the key. The mutant derives them from the label, and the change is refused (the line table names a record type that is not there).",
       "file": "packages/customization/src/apply/priced-record.ts",
       "original": "  const entity = recordTypeEntityId(ns, patch.label, patch.key);\n",
       "replacement": "  const entity = recordTypeEntityId(ns, patch.label);\n",
@@ -338,7 +338,7 @@
         {
           "file": "test/unit/label-key.test.ts",
           "name": "a keyed priced record type builds its line table on the key",
-          "expected": "the line table follows the key"
+          "expected": "Choose a tenant record type for this line table"
         }
       ]
     }
