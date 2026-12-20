@@ -101,6 +101,11 @@
           "file": "test/unit/hold-edit.test.ts",
           "name": "orchestrator ruling 5: an upgrade replays the members in order over the base, so the remembered steps are derived again the same way and the second change is refused at replay too",
           "expected": "\\+ 'replayConflict'"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "BATCH-249A review I9: the set review titles a stock-only change by what it does and lists its stock effect",
+          "expected": "PLACEHOLDER-249A"
         }
       ]
     },
@@ -314,6 +319,11 @@
           "file": "test/unit/hold-edit.test.ts",
           "name": "review B1 (orchestrator ruling 2): with take steps and a customer Decline that already leaves them, a plain new step is applied; only a decided move newly joining a list from a take step is refused, naming the link and the move",
           "expected": "\\+ 'applied'"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "BATCH-249A review L1: making the from-step of a decided leave move a take step is refused at apply, naming the link and the move",
+          "expected": "PLACEHOLDER-249A"
         }
       ]
     },
@@ -348,6 +358,11 @@
           "file": "test/unit/hold-edit.test.ts",
           "name": "review B1 (orchestrator ruling 2): with take steps and a customer Decline that already leaves them, a plain new step is applied; only a decided move newly joining a list from a take step is refused, naming the link and the move",
           "expected": "\\+ 'applied'"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "BATCH-249A review L1: making the from-step of a decided leave move a take step is refused at apply, naming the link and the move",
+          "expected": "PLACEHOLDER-249A"
         }
       ]
     },
