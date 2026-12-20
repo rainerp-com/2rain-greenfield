@@ -27,6 +27,12 @@ export async function fulfillRequest(
   location: string,
   valued: boolean,
   books?: Awaited<ReturnType<typeof enrolBuilderBooks>>,
+  // UI-GAPS-1: how the review names the product, location and request.
+  names: { product: string; location: string; record: string } = {
+    product: 'Sample (UNIT-1)',
+    location: 'Main (MAIN)',
+    record: 'Order 1',
+  },
 ) {
   const { runtime } = world;
   const stock = deriveLineStockIds(ns + 'entity.' + source + '_lines');
@@ -66,7 +72,7 @@ export async function fulfillRequest(
     if (check)
       assert.deepEqual(
         reviewed.review.rows.map((row) => row.slice(0, 5)),
-        [[product, location, '6', 'EA', recordId]],
+        [[names.product, names.location, '6', 'EA', names.record]],
         'review must identify the original request, product, location, quantity and unit',
       );
     if (

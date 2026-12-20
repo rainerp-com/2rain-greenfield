@@ -1,0 +1,64 @@
+import { ledgerRefusalSentence } from './ledger-refusals.js';
+
+/**
+ * UI-GAPS-1: the one place the page turns a provider refusal that already
+ * carries a plain sentence into that sentence, instead of "Save unavailable"
+ * or "cannot yet present in plain language".
+ *
+ * Three kinds of refusal carry a sentence today:
+ * - a ledger refusal named in LEDGER_REFUSAL_SENTENCES (the page's own words);
+ * - a stock posting refusal whose code is listed below: the provider writes
+ *   its message from a fixed table of sentences (inventory-posting-service's
+ *   stock books refusals, `ledger.costObjectUnavailable` among them) and
+ *   never puts a record, an id or an amount in it;
+ * - a Task engine's refusal in words (raise, bill lines, collect, generate
+ *   charges: `SEMANTIC_OPERATION_INPUT_INVALID` whose message is a sentence,
+ *   not a `family.name` key). Those engines name only the record the person
+ *   pressed the Task on, its own lines, the Task's label and fixed limits:
+ *   things the person was already shown.
+ *
+ * Anything else -- a refusal named only by a key, a database message, a
+ * failure with no refusal identity -- returns null and keeps the page's
+ * ordinary diagnostic, so no other message text reaches the page.
+ */
+export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+  'INVENTORY_STOCK_ACCOUNTING_INCOMPLETE',
+]);
+
+const KEY = /^[a-z][A-Za-z]*(?:\.[A-Za-z]+)+$/u;
+const MAXIMUM_SENTENCE = 600;
+
+export function plainRefusalSentence(error: unknown): string | null {
+  const ledger = ledgerRefusalSentence(error);
+  if (ledger) return ledger;
+  if (
+    !(error instanceof Error) ||
+    !('code' in error) ||
+    typeof error.code !== 'string'
+  )
+    return null;
+  // A stock posting refusal's message is "CODE: sentence".
+  const code = error.code;
+  const message = (
+    error.name === 'InventoryPostingError' &&
+    error.message.startsWith(code + ': ')
+      ? error.message.slice(code.length + 2)
+      : error.message
+  ).trim();
+  if (
+    message === '' ||
+    message.length > MAXIMUM_SENTENCE ||
+    KEY.test(message) ||
+    !/[.!?]$/u.test(message)
+  )
+    return null;
+  if (
+    error.name === 'InventoryPostingError' &&
+    PLAIN_STOCK_REFUSAL_CODES.has(code)
+  )
+    return message;
+  if (error.name === 'Error' && code === 'SEMANTIC_OPERATION_INPUT_INVALID')
+    return message;
+  return null;
+}
