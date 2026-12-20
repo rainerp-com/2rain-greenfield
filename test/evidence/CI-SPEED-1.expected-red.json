@@ -43,7 +43,7 @@
       "claim": "A changed migration never reuses a template made from the old migrations: the template key digests every migration file's bytes.",
       "file": "test/helpers/prepared-template.ts",
       "original": "    hash.update(readFileSync(join(directory, name)));",
-      "replacement": "    hash.update(join(directory, name));",
+      "replacement": "    hash.update(name);",
       "test": {
         "files": ["test/unit/prepared-template.test.ts"],
         "namePattern": "a changed migration"
