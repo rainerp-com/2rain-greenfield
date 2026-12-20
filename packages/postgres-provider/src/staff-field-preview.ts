@@ -1235,7 +1235,18 @@ export function staffRefundActivePreview(
       context,
       async (client, snapshot) => {
         if (!snapshot) return null;
-        return staffPageDefinition(client, context, view);
+        const { rows } = await client.query<{ desired_state: Buffer }>(
+          ACTIVE_STAFF_DEFINITION_SQL,
+          [
+            context.tenantId,
+            context.environmentId,
+            view.pointer.pointerId,
+            view.pointer.fence,
+            view.release.releaseId,
+            view.release.contentHash,
+          ],
+        );
+        return rows.length === 1 ? rows[0]!.desired_state : null;
       },
     );
     if (!bytes) return null;

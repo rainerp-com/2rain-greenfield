@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/owner-clicks-second-approver.test.ts",
           "name": "with a second approver chosen by name, the owner’s design is approved by that person",
-          "expected": "no pending change named Source requests: new record type within 90 s"
+          "expected": "no pending change named Source requests: new record type and 6 more changes within 90 s"
         }
       ]
     },
