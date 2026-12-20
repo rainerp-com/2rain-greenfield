@@ -509,10 +509,6 @@ const STAFF_REVIEW_SQL_REFUSALS: Readonly<
     'CUSTOMIZE_CHANGE_NOT_FOUND',
     'This saved change is unavailable.',
   ],
-  STAFF_REVIEW_DRAFTED_BY_ANOTHER: [
-    'CUSTOMIZE_DRAFTED_BY_ANOTHER',
-    'Someone else already drafted this change. They can send it for review.',
-  ],
   STAFF_REVIEW_STALE: [
     'CUSTOMIZE_DRAFT_STALE',
     'The application changed. Preview this change again.',

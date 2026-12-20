@@ -118,7 +118,7 @@ DECLARE s platform.staff_sessions; k platform.customization_patches; live platfo
   IF k.authored_by IS DISTINCT FROM s.principal_id THEN RAISE EXCEPTION 'STAFF_REVIEW_UNAVAILABLE'; END IF;
   IF EXISTS (SELECT FROM platform.customization_patches o WHERE (o.tenant_id,o.environment_id,o.resulting_release_id)
       =(t,e,k.resulting_release_id) AND o.patch_id<>k.patch_id) THEN
-    RAISE EXCEPTION 'STAFF_REVIEW_DRAFTED_BY_ANOTHER'; END IF;
+    RAISE EXCEPTION 'STAFF_REVIEW_UNAVAILABLE'; END IF;
   IF EXISTS (SELECT FROM platform.customization_upgrades u WHERE (u.tenant_id,u.environment_id,u.candidate_release_id)
       =(t,e,k.resulting_release_id)) THEN RAISE EXCEPTION 'STAFF_REVIEW_UNAVAILABLE'; END IF;
   SELECT * INTO live FROM platform.active_release_pointers a WHERE a.tenant_id=t AND a.environment_id=e FOR SHARE;

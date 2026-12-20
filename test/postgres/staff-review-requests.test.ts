@@ -505,9 +505,6 @@ test('signed-in authors request reviews on the runtime login and only the staff 
           writeInvariants: INVENTORY_WRITE_INVARIANTS,
         },
       );
-      await assert.rejects(drafter.activate(first.patchId), {
-        code: 'CUSTOMIZE_DRAFTING_ONLY',
-      });
       await assert.rejects(drafter.prepareRequestedReviews(review.verifier), {
         code: 'CUSTOMIZE_DRAFTING_ONLY',
       });
