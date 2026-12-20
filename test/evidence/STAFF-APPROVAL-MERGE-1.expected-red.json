@@ -22,7 +22,7 @@
     },
     {
       "name": "worker-verifies-forged-admission",
-      "claim": "An admission and verification evidence the runtime login writes while the worker stages storage are never trusted: the worker verifies the candidate itself, so a release that was never verified cannot reach reviewers and go live (review B2, scenario A).",
+      "claim": "An admission and verification evidence the runtime login writes are never trusted: the worker verifies every unflagged candidate itself and records its witness first; a worker that trusted an existing admission instead writes no witness, and the inserting function (review L1) refuses every preparation it builds, so a release that was never verified cannot reach reviewers and go live (review B2, scenario A).",
       "file": "packages/postgres-provider/src/customization-service.ts",
       "original": "          request.admitted ? ensureReleaseAdmitted : admitReleaseVerifiedHere\n",
       "replacement": "          ensureReleaseAdmitted\n",
@@ -34,7 +34,7 @@
         {
           "file": "test/postgres/staff-review-recovery.test.ts",
           "name": "the staff worker recovers a killed pass, never trusts a forged admission, and lets a lapsed review be sent again",
-          "expected": "the worker trusted an admission the runtime login forged while it staged storage"
+          "expected": "the worker did not verify the candidate itself, so the inserting function found no witness for its evidence"
         }
       ]
     },
@@ -247,9 +247,9 @@
     },
     {
       "name": "storage-reviews-off-by-default",
-      "claim": "With the ERP's default drafting setting (no-storage) a change that adds storage is not sent for review, until packet STORAGE-RETIRE-1 removes the residual of storage refused after staging (orchestrator ruling 4).",
+      "claim": "With the ERP's default drafting setting (no-storage) a change that adds storage is neither offered for review nor sent, until packet STORAGE-RETIRE-1 removes the residual of storage refused after staging (orchestrator ruling 4).",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "      this.options.storageReviewsOff &&\n",
+      "original": "      this.options.storageReviewsOff === true &&\n",
       "replacement": "      false &&\n",
       "test": {
         "files": ["test/postgres/staff-storage-refusal.test.ts"]
@@ -259,6 +259,11 @@
           "file": "test/postgres/staff-storage-refusal.test.ts",
           "name": "a storage change refused before staging leaves nothing behind; an upgrade never stages beside a waiting field; the post-staging residual is explicit",
           "expected": "a change that adds storage was sent for review with storage reviews off"
+        },
+        {
+          "file": "test/postgres/staff-storage-refusal.test.ts",
+          "name": "with storage reviews off by default, a new field is not offered for review and an old press reads why on the normal page",
+          "expected": "a change that adds storage was offered for review with storage reviews off"
         }
       ]
     }

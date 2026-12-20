@@ -18,9 +18,15 @@ import {
 import type {
   PostgresCustomizationService,
   StaffReviewSubmit,
+  StaffReviewWithheld,
 } from './customization-service.js';
 import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
-import { submitConfirmedStaffChange } from './staff-refund-draft.js';
+import {
+  staffReviewNotSent,
+  staffReviewOffer,
+  submitConfirmedStaffChange,
+  type StaffReviewNotSent,
+} from './staff-refund-draft.js';
 import {
   ACTIVE_STAFF_DEFINITION_SQL,
   pairedBuilderEntity,
@@ -69,8 +75,11 @@ export type StaffRoleDraftResult =
               readonly status: 'saved' | 'reused';
               readonly reviewToken: string;
             }
+          | { readonly status: 'saved' | 'reused'; readonly withheld: string }
         >;
-        submit?(token: string): Promise<'submitted' | 'stale' | 'refused'>;
+        submit?(
+          token: string,
+        ): Promise<'submitted' | 'stale' | 'refused' | StaffReviewNotSent>;
       };
     };
 
@@ -135,6 +144,8 @@ export function staffRoleDraft(
     readonly key: Buffer;
     readonly write: PostgresCustomizationService['draftStaffPreview'];
     readonly submit?: StaffReviewSubmit;
+    /** Review r2 R4: the sentence shown in place of "Send for review". */
+    readonly withheld?: StaffReviewWithheld;
     /** Review fix S1: required; the composer never previews uncounted. */
     readonly losses: PostgresCustomizationService['staffRoleHolderLosses'];
   },
@@ -361,13 +372,16 @@ export function staffRoleDraft(
               ? ('reused' as const)
               : ('saved' as const);
             if (!submit) return status;
-            return {
+            return staffReviewOffer(
               status,
-              reviewToken:
+              outcome.patchId,
+              context,
+              drafts.withheld,
+              () =>
                 outcome.patchId +
                 '.' +
                 reviewSignature(outcome.patchId).toString('hex'),
-            };
+            );
           }
           return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
             ? ('stale' as const)
@@ -411,6 +425,8 @@ export function staffRoleDraft(
                 return error.code === 'CUSTOMIZE_DRAFT_STALE'
                   ? ('stale' as const)
                   : ('refused' as const);
+              const notSent = staffReviewNotSent(error);
+              if (notSent) return notSent;
               throw error;
             }
           },

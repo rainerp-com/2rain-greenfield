@@ -173,6 +173,8 @@ export async function createPilotApplication(options: {
                 key: options.rateKey,
                 write: options.drafting.draftStaffPreview,
                 submit: options.drafting.requestStaffReview,
+                // Review r2 R4: shown in place of "Send for review".
+                withheld: options.drafting.staffReviewWithheld,
                 // STAFF-APPROVAL-MERGE-1: the author's request status line.
                 requests: options.drafting.staffReviewRequestLines,
               }
@@ -185,6 +187,7 @@ export async function createPilotApplication(options: {
             key: options.rateKey,
             write: options.drafting.draftStaffPreview,
             submit: options.drafting.requestStaffReview,
+            withheld: options.drafting.staffReviewWithheld,
           }),
         }),
         // ROLE-PUBLISH-SIGNED-1: the staff role composer, same writer. Review
@@ -195,6 +198,7 @@ export async function createPilotApplication(options: {
             key: options.rateKey,
             write: options.drafting.draftStaffPreview,
             submit: options.drafting.requestStaffReview,
+            withheld: options.drafting.staffReviewWithheld,
             losses: options.drafting.staffRoleHolderLosses,
           }),
         }),
