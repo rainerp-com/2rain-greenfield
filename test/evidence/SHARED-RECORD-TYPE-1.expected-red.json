@@ -73,6 +73,11 @@
           "file": "test/unit/record-type-reuse.test.ts",
           "name": "F1 (BATCH-247A): a rule later taken off the existing type is not reported as already there",
           "expected": "does not list every incoming part"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "F2 (BATCH-247A): the report says who chose a rule it applies",
+          "expected": "does not list every incoming part"
         }
       ]
     },
