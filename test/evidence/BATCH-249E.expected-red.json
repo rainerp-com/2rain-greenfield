@@ -89,6 +89,11 @@
           "file": "test/postgres/tasks-refused.test.ts",
           "name": "ruling 4 (database): a refusal is recorded only by the attempt that wrote the step last and only with no receipt under its key",
           "expected": "a stale attempt recorded refused"
+        },
+        {
+          "file": "test/postgres/tasks-refused.test.ts",
+          "name": "R1 and question 2 (BATCH-249F, database): a second attempt at a step whose earlier attempt is unknown stores no attempt and can never be recorded refused; the restart dismisses refused journals only",
+          "expected": "recorded refused while an earlier attempt may commit"
         }
       ]
     }
