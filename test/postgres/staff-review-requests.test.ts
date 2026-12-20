@@ -302,7 +302,7 @@ test('signed-in authors request reviews on the runtime login and only the staff 
            has_table_privilege('north_star_runtime','platform.transition_preparation_receipts','INSERT') AS runtime_receipts,
            has_table_privilege('north_star_runtime','platform.staff_customize_review_requests','SELECT') AS runtime_reads_requests,
            has_function_privilege('north_star_runtime','platform.staff_insert_review_preparation(uuid,uuid,uuid,uuid,jsonb,jsonb)','EXECUTE') AS runtime_inserts,
-           has_function_privilege('north_star_runtime','platform.staff_mark_review_request(uuid,uuid,uuid,uuid,text)','EXECUTE') AS runtime_marks,
+           has_function_privilege('north_star_runtime','platform.staff_mark_review_request(uuid,uuid,uuid,uuid,text,text)','EXECUTE') AS runtime_marks,
            has_function_privilege('north_star_runtime','platform.staff_claim_review_requests(uuid,uuid,integer)','EXECUTE') AS runtime_claims,
            has_function_privilege('north_star_activation_verifier','platform.staff_insert_review_preparation(uuid,uuid,uuid,uuid,jsonb,jsonb)','EXECUTE') AS verifier_inserts,
            has_function_privilege('north_star_runtime','platform.staff_request_customize_review(uuid,uuid,bytea,uuid,uuid,uuid,bigint)','EXECUTE') AS runtime_requests,
