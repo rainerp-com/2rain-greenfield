@@ -230,7 +230,10 @@ test('the owner raises a design reviewer to full approver from a list; a refused
           const index = rows.findIndex((row) =>
             row.label.startsWith(name + ' ·'),
           );
-          assert.ok(index >= 0, name + ' is not in the list of appointable people');
+          assert.ok(
+            index >= 0,
+            name + ' is not in the list of appointable people',
+          );
           await ownerPage
             .getByRole('button', { name: /^approver ·/u })
             .nth(index)
@@ -241,19 +244,21 @@ test('the owner raises a design reviewer to full approver from a list; a refused
           );
           return sign();
         };
-        const verify = async (proof: string, status = 'recorded') => {
+        const verify = async (proof: string, what = 'decision') => {
           const results = await runDecisionVerifier(verifier, r);
           assert.deepEqual(
             results
               .filter((row) => 'proof' in row && row.proof === proof)
               .map((row) => row.status),
-            [status],
-            'the verifier did not ' + status.replace('ed', '') + ' the decision',
+            ['recorded'],
+            'the verifier did not record the ' + what,
           );
         };
 
         // 1. The owner names a design reviewer by passkey.
-        await verify((await typed('Name design reviewer', 'appoint', raised)).proof);
+        await verify(
+          (await typed('Name design reviewer', 'appoint', raised)).proof,
+        );
         assert.equal(await designOnly(raised), true);
         assert.equal(await events(raised), 1);
 
@@ -263,8 +268,14 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         assert.deepEqual(
           choices.map((row) => [row.target, row.label]).sort(),
           [
-            [raised, 'Raised person · sign-in name Raised person · now design reviewer'],
-            [later, 'Later person · sign-in name Later person · now no approval role'],
+            [
+              raised,
+              'Raised person · sign-in name Raised person · now design reviewer',
+            ],
+            [
+              later,
+              'Later person · sign-in name Later person · now no approval role',
+            ],
           ].sort(),
           'the appointable people are not listed by name and standing',
         );
@@ -288,7 +299,7 @@ test('the owner raises a design reviewer to full approver from a list; a refused
           'only while they hold a staff role for all companies',
         ])
           assert.ok(raise.terms.includes(fact), 'the terms omit: ' + fact);
-        await verify(raise.proof);
+        await verify(raise.proof, 'raise');
         assert.deepEqual(
           await latest(raised),
           {
@@ -338,7 +349,11 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         const results = await runDecisionVerifier(verifier, r);
         assert.deepEqual(
           results
-            .filter((row) => 'proof' in row && [first.proof, second.proof].includes(row.proof))
+            .filter(
+              (row) =>
+                'proof' in row &&
+                [first.proof, second.proof].includes(row.proof),
+            )
             .map((row) => row.status),
           ['recorded', 'refused'],
         );
@@ -420,13 +435,15 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         const compiled: unknown = JSON.parse(
           await readFile('apps/web/release/app.compiled.json', 'utf8'),
         );
+        // The new platform release also adds an optional purchase order
+        // field: its upgrade changes storage (the materializer branch).
         const next = platformLabelVariant(
           'Upgraded stock code',
           false,
           undefined,
           compiled,
           false,
-          false,
+          true,
           authored,
         );
         const booted = await createComposedApplicationRuntime({
@@ -482,8 +499,8 @@ test('the owner raises a design reviewer to full approver from a list; a refused
           'staging twice gave ' + preparations.length + ' decisions',
         );
         const upgradePrep = preparations[0]!.preparation_id;
-        // The upgrade's replay adds a record type: the storage branch.
-        assert.equal(preparations[0]!.storage, true);
+        // A prepared storage generation: the storage-changing branch.
+        assert.equal(preparations[0]!.storage, true, 'no storage was prepared');
         // It appears by itself on the raised approver's screen, once; never
         // on the owner's (the owner authored the replayed patch).
         assert.deepEqual(
@@ -501,7 +518,8 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         await nextWindow();
 
         // 7. The raised approver approves it; before the worker runs, the
-        // owner removes them. Their stored approval never goes live.
+        // owner removes them. The worker's next pass applies the removal
+        // first, then refuses their stored approval: it never goes live.
         const { proof: storedApproval } = await confirm(
           raisedPage,
           origin,
@@ -510,7 +528,6 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         await verify(storedApproval);
         const removal = await typed('Name second approver', 'remove', raised);
         assert.match(removal.terms, /removal takes effect at once/u);
-        await verify(removal.proof);
         await review.activations({ release });
         assert.equal(
           (await session.active()).release,

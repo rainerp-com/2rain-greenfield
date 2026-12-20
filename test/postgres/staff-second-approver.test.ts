@@ -15,11 +15,8 @@ import { bootstrapStaff } from '../../apps/api/src/staff-identity.js';
 import { openStaffPublisher } from '../../apps/api/src/staff-publisher.js';
 import { csrf, type StaffRealm } from '../../apps/api/src/staff-protocol.js';
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { openCustomizationService } from '../../packages/postgres-provider/src/customization-service.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
-import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
-import { withActivationVerifierTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
 import { platformLabelVariant } from '../helpers/customization-upgrade-suite.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
@@ -417,29 +414,32 @@ test('the owner names a second approver, who approves a platform upgrade the own
         await booted.close();
         assert.equal(drafted?.status, 'drafted', JSON.stringify(drafted));
         assert.ok(drafted?.status === 'drafted');
-        const stager = await openCustomizationService({
-          activationKernel: () =>
-            new PostgresReleaseActivationService(verifier, {
-              transaction: withActivationVerifierTransaction,
-            }),
+        // OWNER-SEAT-3: the staff worker of the new release stages it (the
+        // upgrade changes no storage: the no-storage branch).
+        const release = {
+          authored: next.authored,
+          compiled: next.envelope,
           acknowledgement: next.acknowledgement,
-          firstPartyAuthored: next.authored,
-          compiledApplication: next.envelope,
-          databaseUrl: review.databaseUrl('postgres'),
-          tenantSlug: 'staff-browser',
-          migrationsDirectory: 'db/migrations',
-          capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
-          providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
-          writeInvariants: INVENTORY_WRITE_INVARIANTS,
-        });
-        let upgradePrep: MintedUuid;
-        try {
-          upgradePrep = (
-            await stager.service.prepareUpgradeReview(drafted.upgradeId)
-          ).preparationId;
-        } finally {
-          await stager.close();
-        }
+        };
+        assert.deepEqual(await review.activations({ release }), []);
+        // A second pass stages nothing new (same upgrade, pointer and fence).
+        assert.deepEqual(await review.activations({ release }), []);
+        const staged = (
+          await pool.query<{ preparation_id: MintedUuid }>(
+            `SELECT p.preparation_id FROM platform.release_activation_preparations p
+               JOIN platform.customization_upgrades u
+                 ON (u.tenant_id,u.environment_id,u.source_release_id,u.candidate_release_id)
+                  =(p.tenant_id,p.environment_id,p.expected_release_id,p.target_release_id)
+              WHERE u.tenant_id=$1 AND u.environment_id=$2 AND u.upgrade_id=$3`,
+            [tenantId, environmentId, drafted.upgradeId],
+          )
+        ).rows.map((row) => row.preparation_id);
+        assert.equal(
+          staged.length,
+          1,
+          'the worker did not stage the upgrade once',
+        );
+        const upgradePrep = staged[0]!;
         // The upgrade replays the owner's patch: its terms name the owner as
         // an author, and the runtime (not a person) as the release's maker.
         const { rows: upgradeTerms } = await pool.query<{

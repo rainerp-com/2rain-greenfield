@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "OWNER-SEAT-3",
+  "entries": [
+    {
+      "name": "approver-raise-takes-effect",
+      "claim": "Raising a design reviewer to full approver takes effect as its own eligibility event; without the trigger's one admitted unchanged event the raise does nothing (release approved by nobody the owner can name).",
+      "file": "db/migrations/0201_staff_approver_raise.sql",
+      "original": "  IF FOUND AND prior_eligibility IS NOT DISTINCT FROM NEW.eligible\n     AND NOT (NEW.eligible AND north_star_internal.staff_approver_raise(\n       NEW.tenant_id, NEW.principal_id, NEW.authority_event_id)) THEN",
+      "replacement": "  IF FOUND AND prior_eligibility IS NOT DISTINCT FROM NEW.eligible THEN",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "the verifier did not record the raise"
+        }
+      ]
+    },
+    {
+      "name": "refused-decision-shown-not-applied",
+      "claim": "An owner-seat decision the verifier refuses is a terminal receipt the screen shows as not applied, never left as Confirmed and awaiting (missing audit row).",
+      "file": "db/migrations/0201_staff_approver_raise.sql",
+      "original": "    not_applied := 'reviewed decision changed'; END IF;",
+      "replacement": "    NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "a refused decision is not shown as not applied"
+        }
+      ]
+    },
+    {
+      "name": "upgrade-staged-once",
+      "claim": "Staging a drafted upgrade twice at the same live pointer and fence returns the one existing preparation, never a second decision (repeated release decision).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "        if (existing.rows[0])\n          return {",
+      "replacement": "        if (existing.rows[0] && false)\n          return {",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "staging twice gave 2 decisions"
+        }
+      ]
+    },
+    {
+      "name": "removed-approver-stored-approval",
+      "claim": "Removing an approver takes effect before the worker's next activation: their approval stored but not yet live never goes live (release activated that should be refused).",
+      "file": "db/migrations/0200_staff_second_approver.sql",
+      "original": "  PERFORM platform.set_release_approver_eligibility(proof.tenant_id,subject,proof.outcome='appoint',",
+      "replacement": "  PERFORM platform.set_release_approver_eligibility(proof.tenant_id,subject,true,",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "a removed approver stored approval went live"
+        }
+      ]
+    }
+  ]
+}

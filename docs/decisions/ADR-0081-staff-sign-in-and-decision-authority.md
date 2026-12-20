@@ -474,3 +474,28 @@ owner; the decision path does not.
 
 Rejected: loosening the maker check for the owner or for upgrades; letting replayed patches stop
 counting as authored; an operator-created second approver at each platform release.
+
+## Amendment 2026-12-20 — the raise takes effect; the worker stages upgrades (accepted)
+
+**Status: accepted. Orchestrator charter, 2026-12-20 (packet OWNER-SEAT-3).**
+
+Correction to the amendment above: "a design reviewer may be raised to a full approver" never
+took effect. Its consume wrote an eligibility event equal to the current one, the approver policy
+trigger (0005) refused it, the decision rolled back and the owner saw "Confirmed". And "nothing
+in production calls" `prepareUpgradeReview` meant claim 4 of OWNER-SEAT-2 held only in a test.
+
+- **The raise is its own event.** The trigger admits exactly one unchanged event: eligible=true
+  over a design-review-only eligibility whose authority is this tenant's `approver appoint`
+  proof naming that person (migration 0201). It bumps the approver policy version like every
+  event. Every other unchanged event is still refused. Lowering a full approver to design
+  reviewer is refused before signing: remove first, then name them design reviewer.
+- **A refused owner-seat decision says so.** A `reviewer`/`approver` decision the verifier
+  refuses is a terminal receipt (`not-applied`, with its reason), never retried; the decisions
+  screen reads "Not applied, because …".
+- **The worker stages upgrades.** Each staff worker pass stages every drafted upgrade of the live
+  release onto the worker's own first-party release through `prepareUpgradeReview`, which returns
+  the existing preparation for the same upgrade, pointer and fence. No new login or grant.
+- **Terms.** The appointment counts in every company and environment of the account; it unlocks
+  releases, upgrades, designs, workflow approval steps and workflow retry or cancel, each only
+  for another person's work; naming or removing any approver voids approvals stored but not yet
+  live; a person with only company-scoped roles cannot decide.
