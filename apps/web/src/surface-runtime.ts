@@ -287,7 +287,15 @@ export function withStaffSession(
         '<a href="/auth/signin">Sign in with a passkey</a></main>',
       ),
     };
+  // OWNER-JOURNEYS-5 (ruling 5): "Ready on Decisions" links to Decisions at
+  // the configured identity origin, never at an address built from input.
+  const decisions = escapeHtml(staff.identityOrigin + '/decisions');
   const html = page.html
+    .replace(
+      /<span data-staff-decisions>([^<]*)<\/span>/gu,
+      (_, words: string) =>
+        '<a data-staff-decisions href="' + decisions + '">' + words + '</a>',
+    )
     .replace(
       '<div class="shell-account__menu">',
       '<div class="shell-account__menu">' + account,

@@ -95,6 +95,7 @@ import {
   renderSurfaceRuntime,
   savedPayablePrefill,
   taskRecoveryNotice,
+  withStaffSession,
 } from '../src/surface-runtime.js';
 import {
   INTENT_RENDERED_ARITY,
@@ -4435,6 +4436,106 @@ test('the drafting banner shows the author each review request with its status s
       html,
       /did not go live/u,
       'a review request was shown as an activation that was given up',
+    );
+  });
+});
+
+// OWNER-JOURNEYS-5 review round (rulings 5, 6): a request line says plainly
+// what it waits for; "Ready on Decisions" links to Decisions at the
+// configured identity origin only; the list marks itself as changing by
+// itself only while it waits for the staff worker.
+test('a waiting review request says what for, links to Decisions and changes by itself', async () => {
+  await demoEntry().run({}, (view) => {
+    const component = previewRenderer(view);
+    const banner = (status: string, reason: string) =>
+      component('draftBanner', {
+        base: 'a'.repeat(64),
+        back: '/',
+        entityLabel: 'Record',
+        invalid: false,
+        activationGiveUps: [
+          {
+            reason,
+            failures: 0,
+            request: {
+              label: 'Outgoing funds: new record type',
+              status,
+              patchId: '0b7f3a52-6a8e-4c1e-9d2f-5a6b7c8d9e0f',
+            },
+          },
+        ],
+      });
+    const requested = banner(
+      'REQUESTED',
+      'Sent. The staff worker prepares the review in a moment.',
+    );
+    assert.match(
+      requested,
+      /data-review-requests data-review-requests-waiting>/u,
+    );
+    assert.match(
+      requested,
+      /<strong>Outgoing funds: new record type<\/strong>: Sent\. The staff worker prepares the review in a moment\. <span data-review-waiting>Waiting for: the staff worker to prepare it for review\. This list changes by itself\.<\/span>/u,
+    );
+    const ready = banner(
+      'PREPARED',
+      'Ready on Decisions. You are the only person who can approve changes, so you can approve this yourself; to have a second person check changes, name a reviewer.',
+    );
+    // Waiting for a person: the list does not fetch itself again.
+    assert.doesNotMatch(ready, /data-review-requests-waiting/u);
+    assert.match(
+      ready,
+      /<span data-staff-decisions>Ready on Decisions<\/span>\. You are the only person/u,
+    );
+    assert.match(ready, /Waiting for: an approval on Decisions\.<\/span>/u);
+    const page = withStaffSession(
+      {
+        html:
+          '<html><head></head><body><main>' + ready + '</main></body></html>',
+        statusCode: 200,
+      },
+      { csrf: 'c', identityOrigin: 'https://id.example.test' },
+    );
+    assert.match(
+      page.html,
+      /<a data-staff-decisions href="https:\/\/id\.example\.test\/decisions">Ready on Decisions<\/a>\. You are/u,
+    );
+    // A request's own words never become a link or an address.
+    const forged = banner(
+      'PREPARED',
+      'Ready on Decisions<a href="https://evil.test">x</a>',
+    );
+    assert.doesNotMatch(
+      withStaffSession(
+        { html: forged, statusCode: 200 },
+        { csrf: 'c', identityOrigin: 'https://id.example.test' },
+      ).html,
+      /href="https:\/\/evil/u,
+    );
+    assert.match(
+      banner('APPROVED', 'Approved. The staff worker makes it live.'),
+      /data-review-requests-waiting>[\s\S]*Waiting for: the staff worker to make it live\. This list changes by itself\./u,
+    );
+    // Just sent: the page was read before the request existed; the list
+    // says so and fills itself in.
+    const sent = component('draftBanner', {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Record',
+      invalid: false,
+      outcome: 'submitted',
+    });
+    assert.match(
+      sent,
+      /data-review-requests data-review-requests-waiting><h2>Your review requests<\/h2><p data-review-waiting>The change you just sent appears here in a moment; this list changes by itself\.<\/p>/u,
+    );
+    const live = banner(
+      'LIVE',
+      'Live: approved and made live by the staff worker.',
+    );
+    assert.doesNotMatch(
+      live,
+      /data-review-requests-waiting|data-review-waiting/u,
     );
   });
 });
