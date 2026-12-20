@@ -56,6 +56,9 @@ BATCH-248A, BATCH-248B, CI-SPEED-1, CI-SPEED-2, CODE-SCAN-CLEAN-1 (added), HARDE
 - `staff-signin` counts the staff tables: 16 -> 18 (`staff_customize_review_requests`, `staff_worker_evidence_witness`); their TRUNCATE refusals are asserted.
 - `module-storage-retired-generation`, five contenders at once: one gave the storage lock up after about 250 ms, as `MODULE_STORAGE_MIGRATION_LOCK` declares, and the test expected none to. A contender now asks again (at most five times); each must still be accepted and any other refusal is final. The lock rule is unchanged.
 
+## Third full PR run (50629258740, superseded): one red, a race in the test
+- `from-blank-sale`: "the patch was not prepared for review". The journey also runs the deployment's own worker process; the request's NOTIFY wakes it, so either worker may claim the request. The test's own pass then claims nothing, and it looked before the other had answered (read in the code; the run's log has no worker failure line). `staff-browser-fixture.ts` now waits, at most four minutes, while another worker holds the claim, and the message names the request's status. Test helpers only.
+
 ## To run on GitHub
 The full PR run. Specifically: shard 61 (document-templates' production smoke after the build step, first time with L2), 136 (prepared-world-template), 148, 77, 157-162 (248A/248B files), the three staff files above, and every control manifest (expected-red validate).
 

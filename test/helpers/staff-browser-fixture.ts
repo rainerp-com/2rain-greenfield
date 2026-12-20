@@ -574,7 +574,24 @@ export async function withStaffBrowser<T>(
               const requested = await drafts.drafting.requestStaffReview(
                 ...args,
               );
-              await prepareRequested();
+              const taken = await prepareRequested();
+              // A journey may also run the deployment's own worker process,
+              // which the same NOTIFY wakes. When that one took the request,
+              // this pass claims nothing: wait for its answer, as a person
+              // reading the status line does.
+              const deadline = Date.now() + 240_000;
+              while (
+                !taken.some((one) => one.request === requested.requestId) &&
+                Date.now() < deadline
+              ) {
+                const { rowCount } = await pool.query(
+                  `SELECT FROM platform.staff_customize_review_requests
+                    WHERE request_id = $1 AND status = 'PREPARING'`,
+                  [requested.requestId],
+                );
+                if (!rowCount) break;
+                await new Promise((resolve) => setTimeout(resolve, 250));
+              }
               return requested;
             });
           };
