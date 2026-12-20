@@ -1,0 +1,197 @@
+import {
+  entity,
+  field,
+  pricedDocument,
+  relation,
+} from './line-pricing-fixture.js';
+
+/**
+ * POSTED-FREEZE-1: the Customize changes that open each route by which a
+ * value of an issued document could change after issue. Everything is an
+ * owner-built record type; the names are examples only.
+ *
+ * - Priced invoice: its lines get their own stages. "Deliver" carries the
+ *   line Amount as a move argument (a typed value), "Note" carries the line
+ *   Item (a value nothing bills). Each argument is declared by an approval
+ *   that is then taken off, so the move is an ordinary one that carries it.
+ * - Priced bill: edits of its lines need an approval while the bill is Open.
+ * - Charge note: a third receivable document whose line Amount is set by a
+ *   calculation from Quantity x Unit price; its lines' "Recount" move
+ *   carries the Quantity.
+ * - Job: a header with a stored total of its lines' Hours, whose own edits
+ *   and whose lines' edits need an approval while it is In progress (F1).
+ */
+const lines = (kind: string) => entity(`${kind}_lines`);
+const lineField = (kind: string, name: string) =>
+  field(`${kind}_lines_${name}`);
+
+/** A third open-item document type, the invoice's shape under another name. */
+export const chargeNote = () =>
+  JSON.parse(
+    JSON.stringify(pricedDocument('priced_invoice'))
+      .replaceAll('priced_invoice', 'charge_note')
+      .replaceAll('Priced invoice', 'Charge note')
+      .replaceAll('"PI"', '"CN"'),
+  ) as unknown[];
+
+const argumentMove = (kind: string, action: string, fieldIds: string[]) => [
+  {
+    kind: 'requireApproval',
+    entity: lines(kind),
+    action,
+    argumentFields: fieldIds,
+  },
+  { kind: 'requireApproval', entity: lines(kind), action, required: false },
+];
+
+export const invoiceLineStages = () => [
+  {
+    kind: 'declareLifecycle',
+    entity: lines('priced_invoice'),
+    initial: 'Planned',
+    states: [{ label: 'Planned' }, { label: 'Delivered' }, { label: 'Noted' }],
+    transitions: [
+      { label: 'Deliver', from: 'Planned', to: 'Delivered' },
+      { label: 'Note', from: 'Planned', to: 'Noted' },
+    ],
+  },
+  ...argumentMove('priced_invoice', 'Deliver', [
+    lineField('priced_invoice', 'amount'),
+  ]),
+  ...argumentMove('priced_invoice', 'Note', [
+    lineField('priced_invoice', 'item'),
+  ]),
+];
+
+export const billLineApproval = () => [
+  {
+    kind: 'requireApproval',
+    entity: lines('priced_bill'),
+    changes: true,
+    whileIn: ['Open'],
+    requesterMayDecide: true,
+  },
+];
+
+export const CHARGE_BLOCK = {
+  logicBlockId: 'charge-note-line-amount',
+  label: 'Charge line amount',
+  description: 'The amount of a charge line is its quantity at its price.',
+  inputs: [
+    { key: 'quantity', label: 'Quantity (thousandths)', type: 'integer' },
+    { key: 'price', label: 'Unit price (cents)', type: 'integer' },
+  ],
+  outputs: [{ key: 'amount', label: 'Amount (cents)', type: 'integer' }],
+  body: 'return { amount: Math.round(input.quantity * input.price / 1000) };',
+  examples: [
+    {
+      label: 'Two at 10.00',
+      input: { quantity: 2000, price: 1000 },
+      output: { amount: 2000 },
+    },
+  ],
+  uses: [
+    {
+      entityId: lines('charge_note'),
+      inputs: [
+        {
+          port: 'quantity',
+          fieldId: lineField('charge_note', 'quantity'),
+          decimals: 3,
+        },
+        {
+          port: 'price',
+          fieldId: lineField('charge_note', 'unit_price'),
+          decimals: 2,
+        },
+      ],
+      sets: [
+        {
+          port: 'amount',
+          fieldId: lineField('charge_note', 'amount'),
+          when: 'always',
+          decimals: 2,
+        },
+      ],
+      guards: [],
+    },
+  ],
+};
+
+export const chargeLineStages = () => [
+  {
+    kind: 'declareLifecycle',
+    entity: lines('charge_note'),
+    initial: 'Planned',
+    states: [{ label: 'Planned' }, { label: 'Recounted' }],
+    transitions: [{ label: 'Recount', from: 'Planned', to: 'Recounted' }],
+  },
+  ...argumentMove('charge_note', 'Recount', [
+    lineField('charge_note', 'quantity'),
+  ]),
+];
+
+export const JOB = entity('freeze_job');
+export const job = () => [
+  {
+    kind: 'addRecordType',
+    label: 'Freeze job',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Hours done', type: 'decimal', scale: 2 },
+    ],
+  },
+  {
+    kind: 'addLineTable',
+    entity: JOB,
+    label: 'Lines',
+    fields: [
+      { label: 'Task', type: 'text' },
+      { label: 'Hours', type: 'decimal', scale: 2, required: true },
+    ],
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: JOB,
+    initial: 'Draft',
+    states: [{ label: 'Draft' }, { label: 'In progress' }],
+    transitions: [{ label: 'Start', from: 'Draft', to: 'In progress' }],
+  },
+  {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: JOB,
+    value: {
+      kind: 'total',
+      label: 'Sum of Hours (Lines)',
+      relationId: relation('freeze_job_lines_parent'),
+      operator: 'sum',
+      aggregandFieldId: lineField('freeze_job', 'hours'),
+    },
+  },
+  {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: JOB,
+    value: {
+      kind: 'derived',
+      fieldId: field('freeze_job_hours_done'),
+      expression: { kind: 'value', label: 'Sum of Hours (Lines)' },
+    },
+  },
+  {
+    kind: 'requireApproval',
+    entity: JOB,
+    changes: true,
+    whileIn: ['In progress'],
+    requesterMayDecide: true,
+  },
+  {
+    kind: 'requireApproval',
+    entity: lines('freeze_job'),
+    changes: true,
+    whileIn: ['In progress'],
+    requesterMayDecide: true,
+  },
+];
